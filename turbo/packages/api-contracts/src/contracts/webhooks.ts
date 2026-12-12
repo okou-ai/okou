@@ -1,3 +1,4 @@
+import { runDiagnosticsSchema } from "../validators/run-diagnostics";
 import {
   array,
   boolean,
@@ -324,6 +325,7 @@ export const runCompletionMetadataSchema = object({
 }).strict();
 
 const webhookCompleteBodySchema = object({
+  diagnostics: runDiagnosticsSchema.optional(),
   runId: string().min(1, "runId is required"),
   exitCode: number(),
   error: string().optional(),

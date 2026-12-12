@@ -1,3 +1,8 @@
+import {
+  runDiagnosticsSchema,
+  type RunDiagnostics,
+} from "@okouai/api-contracts/validators/run-diagnostics";
+import { invokeRunnerRpc, RunnerRpcProtocolError } from "../runner-rpc";
 import { CANONICAL_WORKING_DIR } from "@okouai/api-contracts/contracts/runners";
 import { createInterface } from "node:readline";
 import type { Readable } from "node:stream";
@@ -95,7 +100,7 @@ class Rollout {
 async function findRollout(home: string, thread: string, signal: AbortSignal) {
   const sessions = join(home, "sessions");
   const id = uuid().parse(thread);
-  for (let attempt = 0; attempt < 10; attempt++) {
+  while (!signal.aborted) {
     for await (const path of glob(
       `????/??/??/rollout-*-{${id},${id.replaceAll("-", "")}}.jsonl`,
       { cwd: sessions },
@@ -107,18 +112,31 @@ async function findRollout(home: string, thread: string, signal: AbortSignal) {
   throw new Error("Codex session unavailable");
 }
 
+async function openSession(path: string, signal: AbortSignal) {
+  for (;;) {
+    signal.throwIfAborted();
+    try {
+      return await open(path, "r");
+    } catch (error) {
+      if (!record(error) || error.code !== "ENOENT") throw error;
+      await delay(500, undefined, { signal });
+    }
+  }
+}
+
 async function streamContext(
   path: string,
   rollout: Rollout | ClaudeSession,
   signal: AbortSignal,
-  writer: WritableStreamDefaultWriter<Uint8Array>,
+  update: (value: ContextSnapshot) => void,
 ) {
-  const file = await open(path, "r");
+  // A publisher may start before Claude Code has created the transcript.
+  const file = await openSession(path, signal);
   try {
     const buffer = Buffer.alloc(65536);
     const decoder = new TextDecoder();
     let tail = "";
-    let last = "";
+
     while (!signal.aborted) {
       const { bytesRead } = await file.read(buffer, 0, buffer.length, null);
       if (bytesRead) {
@@ -131,13 +149,7 @@ async function streamContext(
         for (const line of lines) if (line) rollout.ingest(line);
         continue;
       }
-      if (rollout.snapshot) {
-        const next = JSON.stringify(rollout.snapshot);
-        if (last !== next) {
-          await writer.write(Buffer.from(next + "\n"));
-          last = next;
-        }
-      }
+      if (rollout.snapshot) update(rollout.snapshot);
       await delay(750, undefined, { signal });
     }
   } finally {
@@ -145,17 +157,62 @@ async function streamContext(
   }
 }
 
+class DiagnosticsReader {
+  private bytes = Buffer.alloc(0);
+  private result?: RunDiagnostics;
+  async read(chunk: unknown) {
+    if (!Buffer.isBuffer(chunk) || this.bytes.length + chunk.length > 4096)
+      throw new RunnerRpcProtocolError();
+    this.bytes = Buffer.concat([this.bytes, chunk]);
+  }
+  finish(code: number | null) {
+    if (code !== 0) return;
+    const frame: unknown = JSON.parse(this.bytes.toString("utf8"));
+    if (record(frame) && frame.type === "result")
+      this.result = runDiagnosticsSchema.parse(frame.data);
+  }
+  fail() {
+    this.result = undefined;
+  }
+  output() {
+    return this.result;
+  }
+}
+
+// A single producer per sandbox, independent of viewers. Only changed aggregate
+// context is sent to the Runner while nobody is reading the live panel.
 function publisher(
   pump: (
     signal: AbortSignal,
-    writer: WritableStreamDefaultWriter<Uint8Array>,
+    update: (value: ContextSnapshot) => void,
   ) => Promise<void>,
 ): NodeService {
-  return (signal) => {
+  let context: ContextSnapshot | undefined;
+  let usage: RunDiagnostics["usage"];
+  let viewers = 0;
+  const service: NodeService = (signal) => {
     return Promise.resolve({
       serve(stream) {
-        const writer = stream.writable.getWriter();
-        void pump(signal, writer).catch(() => {
+        const write = async () => {
+          viewers++;
+          try {
+            const writer = stream.writable.getWriter();
+            let last = "";
+            while (!signal.aborted) {
+              if (context || usage) {
+                const next = JSON.stringify({ context, usage });
+                if (next !== last) {
+                  await writer.write(Buffer.from(next + "\n"));
+                  last = next;
+                }
+              }
+              await delay(500, undefined, { signal });
+            }
+          } finally {
+            viewers--;
+          }
+        };
+        void write().catch(() => {
           if (!signal.aborted) stream.reset("internal", "Context unavailable");
         });
       },
@@ -164,6 +221,38 @@ function publisher(
       },
     });
   };
+  return Object.assign(service, {
+    start(signal: AbortSignal) {
+      void pump(signal, (value) => {
+        context = value;
+      }).catch(() => {
+        if (!signal.aborted) console.error("Context source unavailable");
+      });
+      const sample = async () => {
+        let sent = "";
+        while (!signal.aborted) {
+          const key = context ? JSON.stringify(context) : "";
+          if (key !== sent || viewers > 0) {
+            const result = await invokeRunnerRpc(
+              "run.diagnostics",
+              key !== sent ? { context } : {},
+              new DiagnosticsReader(),
+              true,
+              AbortSignal.any([signal, AbortSignal.timeout(1500)]),
+            );
+            if (result) {
+              sent = key;
+              usage = result.usage;
+            }
+          }
+          await delay(1000, undefined, { signal });
+        }
+      };
+      void sample().catch(() => {
+        if (!signal.aborted) console.error("Run diagnostics unavailable");
+      });
+    },
+  });
 }
 
 type Bytes = ContextSnapshot["bytes"];
@@ -261,34 +350,27 @@ export function contextService(
 ): NodeService {
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(thread))
     throw new Error("Invalid session ID");
-  return publisher(async (signal, writer) => {
+  return publisher(async (signal, update) => {
     if (claude) {
       const project = CANONICAL_WORKING_DIR.replaceAll("/", "-");
       const path = join(home, "projects", project, thread + ".jsonl");
-      await streamContext(path, new ClaudeSession(), signal, writer);
+      await streamContext(path, new ClaudeSession(), signal, update);
     } else {
       await streamContext(
         await findRollout(home, thread, signal),
         new Rollout(),
         signal,
-        writer,
+        update,
       );
     }
   });
 }
 
 function snapshotService(read: () => ContextSnapshot | undefined) {
-  return publisher(async (signal, writer) => {
-    let last = "";
+  return publisher(async (signal, update) => {
     while (!signal.aborted) {
       const snapshot = read();
-      if (snapshot) {
-        const next = JSON.stringify(snapshot);
-        if (last !== next) {
-          await writer.write(Buffer.from(next + "\n"));
-          last = next;
-        }
-      }
+      if (snapshot) update(snapshot);
       await delay(750, undefined, { signal });
     }
   });

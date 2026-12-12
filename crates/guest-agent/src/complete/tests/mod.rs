@@ -8,6 +8,7 @@ fn payload_uses_the_generated_failure_reason_contract() {
         failure_reason: Some(FailureReason::InputTooLarge.into()),
         last_event_sequence: None,
         sandbox_id: None,
+        diagnostics: None,
         completion: None,
     };
 

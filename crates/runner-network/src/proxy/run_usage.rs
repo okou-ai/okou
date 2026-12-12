@@ -15,6 +15,16 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_QUANTITY: u64 = (1 << 53) - 1;
 const MAX_RESPONSES: u64 = 4096;
 
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GenerationTiming {
+    pub generated: u64,
+    pub generation_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_token_ms: Option<u64>,
+    pub tool_calls: u64,
+}
+
 /// Freezes the addon generation and run identity before execution starts.
 #[derive(Clone)]
 pub struct MitmUsageHandle {
@@ -64,6 +74,8 @@ pub struct RunUsageSnapshot {
     pub complete: bool,
     pub reasons: Vec<CoverageReason>,
     pub totals: TokenTotals,
+    #[serde(default)]
+    pub timing: Option<GenerationTiming>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -151,7 +163,12 @@ impl RunUsageSnapshot {
         ]
         .into_iter()
         .try_fold(0_u64, u64::checked_add);
-        self.sampled_at_ms > 0
+        self.timing.as_ref().is_none_or(|t| {
+            t.generated <= totals.output
+                && t.generation_ms <= MAX_QUANTITY
+                && t.first_token_ms.unwrap_or(0) <= MAX_QUANTITY
+                && t.tool_calls <= MAX_QUANTITY
+        }) && self.sampled_at_ms > 0
             && self.sampled_at_ms <= MAX_QUANTITY
             && self.revision <= MAX_QUANTITY
             && self.observed_responses <= MAX_RESPONSES

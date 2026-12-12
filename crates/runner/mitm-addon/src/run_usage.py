@@ -7,6 +7,7 @@ Flow handles freeze attribution; reads never initialize a run or resolve an IP.
 
 import threading
 import time
+from collections.abc import Generator
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -15,8 +16,10 @@ from mitmproxy import http
 import flow_metadata
 import flow_metadata_keys as metadata_keys
 import model_usage_request
+from usage.json_selective import FIRST_ARRAY_ELEMENT, JsonSelectiveExtractor, Path, ScalarField
 from usage.model_tokens import MODEL_USAGE_CATEGORIES, merge_partitioned_model_usage
 from usage.quantities import MAX_USAGE_QUANTITY, is_usage_quantity
+from usage.sse import SseUsageScanner
 
 MAX_RUNS = 256
 MAX_RESPONSES_PER_RUN = 4096
@@ -49,11 +52,18 @@ class _Run:
     revision: int = 0
     retired_at: float | None = None
     retained: bool = True
+    diagnostics: bool = False
+    measured: set[tuple[str, str]] = field(default_factory=set)
+    generated: int = 0
+    generation_ns: int = 0
+    tool_calls: int = 0
+    first_token_ms: int | None = None
 
     def discard_retained_state(self) -> None:
         """Invalidate flow custody and release details while the caller holds _lock."""
         self.retained = False
         self.responses.clear()
+        self.measured.clear()
         self.pending.clear()
 
 
@@ -66,6 +76,10 @@ class _Flow:
     partitioned_input: bool
     response_key: tuple[str, str] | None = None
     finished: bool = False
+    started: int = 0
+    first: int = 0
+    last: int = 0
+    calls: int = 0
 
 
 _lock = threading.Lock()
@@ -110,7 +124,7 @@ def reconcile(sandboxes: dict, registry_identity: object) -> None:
         return
     # Do not hold the reader lock while projecting a potentially large registry.
     registrations = {
-        entry["runId"]: entry.get("usageGeneration")
+        entry["runId"]: (entry.get("usageGeneration"), entry.get("runDiagnostics") is True)
         for entry in sandboxes.values()
         if len(entry["runId"].encode()) <= MAX_ID_BYTES
     }
@@ -125,7 +139,7 @@ def reconcile(sandboxes: dict, registry_identity: object) -> None:
                 run.retired_at = None
             elif run.retired_at is None:
                 run.retired_at = now
-        for run_id, generation in registrations.items():
+        for run_id, (generation, diagnostics) in registrations.items():
             if run_id in _runs:
                 continue
             if len(_runs) >= MAX_RUNS:
@@ -135,7 +149,7 @@ def reconcile(sandboxes: dict, registry_identity: object) -> None:
                 if retired is None:
                     continue
                 _discard(retired)
-            run = _Run(run_id)
+            run = _Run(run_id, diagnostics=diagnostics)
             if generation != _generation:
                 run.reasons.add("history_lost")
             if _history_discarded:
@@ -189,6 +203,8 @@ def admit(flow: http.HTTPFlow, *, namespace: str | None = None) -> None:
             _mark(run, "retention_lost")
             return
         state = _Flow(run, namespace, flow.id, websocket, partitioned_input)
+        if run.diagnostics and not websocket:
+            state.started = time.monotonic_ns()
         flow.metadata[_FLOW_STATE] = state
         if protocol is None:
             _mark(run, "unsupported_protocol")
@@ -294,6 +310,9 @@ def mark_websocket_pending(flow: http.HTTPFlow) -> None:
             if len(run.pending) >= MAX_RESPONSES_PER_RUN:
                 _mark(run, "retention_lost")
                 return
+            if run.diagnostics:
+                state.started = time.monotonic_ns()
+                state.first = state.last = state.calls = 0
             run.pending.add(state.flow_id)
             run.revision += 1
 
@@ -309,6 +328,19 @@ def terminal_response(flow: http.HTTPFlow) -> None:
             _mark(state.run, "missing_usage")
         elif any(category not in quantities for category in MODEL_USAGE_CATEGORIES):
             _mark(state.run, "missing_categories")
+        if (
+            state.run.diagnostics
+            and quantities
+            and state.response_key
+            and state.response_key not in state.run.measured
+        ):
+            run = state.run
+            run.measured.add(state.response_key)
+            run.tool_calls += state.calls
+            output = quantities.get("tokens.output", 0)
+            if state.first and state.last > state.first and output > 0:
+                run.generated += output
+                run.generation_ns += state.last - state.first
         if state.websocket:
             state.response_key = None
         else:
@@ -351,6 +383,22 @@ def snapshot(run_id: str) -> dict[str, object]:
             "outstandingResponses": len(run.pending),
             "complete": not reasons,
             "reasons": sorted(reasons),
+            **(
+                {
+                    "timing": {
+                        "generated": run.generated,
+                        "generationMs": run.generation_ns // 1_000_000,
+                        "toolCalls": run.tool_calls,
+                        **(
+                            {"firstTokenMs": run.first_token_ms}
+                            if run.first_token_ms is not None
+                            else {}
+                        ),
+                    }
+                }
+                if run.diagnostics
+                else {}
+            ),
             "totals": {
                 "input": run.totals["tokens.input"],
                 "cacheRead": run.totals["tokens.cache_read"],
@@ -359,3 +407,125 @@ def snapshot(run_id: str) -> dict[str, object]:
                 "total": sum(run.totals.values()),
             },
         }
+
+
+# Observe only response shape. Never retain generated text, arguments or reasoning.
+_MAX_ITEM_BYTES = 4096
+_KIND = ScalarField("string", max_bytes=80, overflow_policy="discard")
+_FIRST = FIRST_ARRAY_ELEMENT
+_CHAT: Path = ("choices", _FIRST, "delta")
+_PART: Path = ("candidates", _FIRST, "content", "parts", _FIRST)
+_CALLS: tuple[Path, ...] = (
+    (*_CHAT, "tool_calls", _FIRST, "id"),
+    (*_PART, "functionCall"),
+    ("response", *_PART, "functionCall"),
+)
+_CONTENT: tuple[Path, ...] = (
+    (*_CHAT, "content"),
+    (*_CHAT, "reasoning"),
+    (*_CHAT, "reasoning_content"),
+    (*_CHAT, "tool_calls"),
+    (*_PART, "text"),
+    ("response", *_PART, "text"),
+)
+
+
+def _output(state: _Flow, timestamp: int, tool: bool = False) -> None:
+    if not state.started:
+        return
+    state.last = timestamp
+    state.calls += int(tool)
+    if not state.first:
+        state.first = state.last
+        with _lock:
+            if state.run.first_token_ms is None:
+                state.run.first_token_ms = (state.first - state.started) // 1_000_000
+
+
+def websocket_output(flow: http.HTTPFlow, kind: str | None, body: bytes) -> None:
+    state = _state(flow)
+    if not state or not state.run.diagnostics or not kind:
+        return
+    if kind.endswith(".delta"):
+        _output(state, time.monotonic_ns())
+    elif kind == "response.output_item.added" and len(body) <= _MAX_ITEM_BYTES:
+        parser = JsonSelectiveExtractor(scalar_fields={("item", "type"): _KIND})
+        parser.feed(body)
+        if parser.finish().values.get(("item", "type")) in ("function_call", "custom_tool_call"):
+            _output(state, time.monotonic_ns(), True)
+
+
+class _OutputEvents:
+    def __init__(self, state: _Flow) -> None:
+        self.state = state
+        self.timestamp = 0
+        self.parser = JsonSelectiveExtractor(
+            scalar_fields={
+                ("type",): _KIND,
+                ("item", "type"): _KIND,
+                ("content_block", "type"): _KIND,
+            },
+            value_presence_paths=(*_CALLS, *_CONTENT),
+            max_work_units=16384,
+        )
+
+    def should_capture_event(self, event_name: str | None) -> bool:
+        return (
+            event_name is None
+            or event_name.endswith(".delta")
+            or event_name
+            in ("content_block_start", "content_block_delta", "response.output_item.added")
+        )
+
+    def on_event_start(self, event_name: str | None) -> None:
+        self.parser.reset()
+
+    def on_data(self, chunk: bytes) -> None:
+        self.parser.feed(chunk)
+
+    def on_event_discard(self, event_name: str | None) -> None:
+        self.parser.reset()
+
+    def on_event_end(self, event_name: str | None) -> None:
+        result = self.parser.finish()
+        if not result.complete:
+            return
+        kind = event_name or result.values.get(("type",))
+        tool = (
+            (
+                kind == "content_block_start"
+                and result.values.get(("content_block", "type")) == "tool_use"
+            )
+            or (
+                kind == "response.output_item.added"
+                and result.values.get(("item", "type")) in ("function_call", "custom_tool_call")
+            )
+            or any(k in result.value_present for k in _CALLS)
+        )
+        if (
+            tool
+            or (
+                isinstance(kind, str) and (kind.endswith(".delta") or kind == "content_block_delta")
+            )
+            or any(k in result.value_present for k in _CONTENT)
+        ):
+            _output(self.state, self.timestamp, tool)
+
+
+class _OutputScanner:
+    def __init__(self, state: _Flow) -> None:
+        self.events = _OutputEvents(state)
+        self.scanner = SseUsageScanner(self.events, capture_data_without_event=True)
+
+    def feed_steps(self, chunk: bytes) -> Generator[None]:
+        # Deltas in the same decoded chunk share one arrival time. Parser
+        # overhead must not turn a buffered response into a throughput sample.
+        self.events.timestamp = time.monotonic_ns()
+        yield from self.scanner.feed_steps(chunk)
+
+
+def output_scanner(flow: http.HTTPFlow) -> _OutputScanner | None:
+    state = _state(flow)
+    if not state or not state.run.diagnostics:
+        return None
+    return _OutputScanner(state)

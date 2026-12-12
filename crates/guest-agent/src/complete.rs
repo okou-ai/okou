@@ -54,7 +54,45 @@ struct CompletePayload<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     sandbox_id: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    diagnostics: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     completion: Option<&'a complete::RequestCompletion>,
+}
+
+// Snapshot independently of viewer presence. Older runners and failed reads
+// must not delay or prevent the ordinary completion callback.
+async fn read_diagnostics() -> std::io::Result<Option<serde_json::Value>> {
+    use runner_rpc_proto::{Request, Response, ResponseReader, VERSION};
+    let mut stream = runner_rpc_client::connect_vsock().await?;
+    runner_rpc_proto::write_request(
+        &mut stream,
+        &Request {
+            version: VERSION,
+            method: "run.diagnostics".into(),
+            params: serde_json::value::to_raw_value(&serde_json::json!({}))?,
+            remaining_ms: None,
+        },
+    )
+    .await?;
+    let mut responses = ResponseReader::new(stream);
+    if let Some(Response::Result { data }) = responses.next().await? {
+        let value: serde_json::Value = serde_json::from_str(data.get())?;
+        if value.get("usage").is_some() || value.get("context").is_some() {
+            return Ok(Some(value));
+        }
+    }
+    Ok(None)
+}
+
+async fn final_diagnostics(enabled: bool) -> Option<serde_json::Value> {
+    if !enabled {
+        return None;
+    }
+    tokio::time::timeout(std::time::Duration::from_millis(500), read_diagnostics())
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten()
 }
 
 fn as_optional(value: &str) -> Option<&str> {
@@ -83,19 +121,23 @@ pub async fn report_finalization_for_run(
     finalization: PreparedFinalization,
 ) -> Result<(), AgentError> {
     let api_started_at = Instant::now();
-    let result = report_payload(
-        &runtime.http,
-        payload_for_runtime(
-            runtime,
-            exit_code,
-            failure_reason,
-            cancelled,
-            last_event_sequence,
-            Some(finalization.request()),
-        ),
-        constants::HTTP_MAX_ATTEMPTS,
+    let mut payload = payload_for_runtime(
+        runtime,
+        exit_code,
+        failure_reason,
+        cancelled,
+        last_event_sequence,
+        Some(finalization.request()),
+    );
+    payload.diagnostics = final_diagnostics(
+        runtime
+            .config
+            .user_env
+            .get("OKOU_LIVE_AGENT_CONTEXT")
+            .is_some_and(|v| v == "1"),
     )
     .await;
+    let result = report_payload(&runtime.http, payload, constants::HTTP_MAX_ATTEMPTS).await;
     let api_elapsed = api_started_at.elapsed();
     match result {
         Ok(()) => {
@@ -119,18 +161,15 @@ pub async fn report_user_cancellation_for_run(
     run_id: &str,
     sandbox_id: &str,
     last_event_sequence: Option<u32>,
+    diagnostics_enabled: bool,
 ) {
     if !http.has_api() {
         return;
     }
 
-    if let Err(error) = report_payload(
-        http,
-        metadata_free_payload_for_run(run_id, 1, sandbox_id, last_event_sequence),
-        1,
-    )
-    .await
-    {
+    let mut payload = metadata_free_payload_for_run(run_id, 1, sandbox_id, last_event_sequence);
+    payload.diagnostics = final_diagnostics(diagnostics_enabled).await;
+    if let Err(error) = report_payload(http, payload, 1).await {
         log_warn!(
             LOG_TAG,
             "Complete webhook failed (runner will retry): {error}"
@@ -163,6 +202,7 @@ fn payload_for_runtime<'a>(
         },
         last_event_sequence,
         sandbox_id: as_optional(&config.sandbox_id),
+        diagnostics: None,
         completion,
     }
 }
@@ -179,6 +219,7 @@ fn metadata_free_payload_for_run<'a>(
         failure_reason: None,
         last_event_sequence,
         sandbox_id: as_optional(sandbox_id),
+        diagnostics: None,
         completion: None,
     }
 }

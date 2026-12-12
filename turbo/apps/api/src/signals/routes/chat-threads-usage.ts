@@ -1,3 +1,4 @@
+import { readDiagnostics$ } from "../services/run-diagnostics.service";
 import { chatThreadUsageContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { command } from "ccstate";
 import { notFound } from "../../lib/error";
@@ -37,7 +38,42 @@ const readUsage$ = command(async ({ get, set }, signal: AbortSignal) => {
     : { status: 200 as const, body: result };
 });
 
+const diagnosticsBody$ = bodyResultOf(chatThreadUsageContract.diagnostics);
+const diagnostics$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const auth = get(organizationAuthContext$);
+  const { id } = get(pathParamsOf(chatThreadUsageContract.diagnostics));
+  const body = await get(diagnosticsBody$);
+  signal.throwIfAborted();
+  if (!body.ok) {
+    return body.response;
+  }
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const result = await set(
+    readDiagnostics$,
+    {
+      orgId: auth.orgId,
+      userId: auth.userId,
+      threadId: id,
+      runIds: body.data.runIds,
+    },
+    signal,
+  );
+  return result === null
+    ? notFound("Run diagnostics unavailable")
+    : { status: 200 as const, body: result };
+});
 export const chatThreadUsageRoutes: readonly RouteEntry[] = [
+  {
+    route: chatThreadUsageContract.diagnostics,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "chat-event:read",
+      },
+      diagnostics$,
+    ),
+  },
   {
     route: chatThreadUsageContract.read,
     handler: authRoute(

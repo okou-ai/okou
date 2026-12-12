@@ -1,3 +1,7 @@
+import type {
+  createAgentContexts,
+  AgentContextSignals,
+} from "../agent-context.ts";
 import { command, computed, state, type Computed, type State } from "ccstate";
 import {
   chatThreadDateDividers,
@@ -36,6 +40,7 @@ import {
  * depend on its neighbours.
  */
 export interface ChatThreadRowModel {
+  readonly context?: AgentContextSignals;
   readonly group: ChatEventGroup;
   readonly runWorkSection: RunWorkSection | null;
   readonly statusTailEvents: readonly EnrichedChatEvent[] | undefined;
@@ -440,11 +445,13 @@ function createChatThreadRow(
  * resources. Retained rows keep their identity when the window slides.
  */
 export function createChatThreadRows({
+  contexts,
   includesTail$,
   hasLaterReply$,
   renderedGroups$,
   threadScrollPosition$,
 }: {
+  readonly contexts: ReturnType<typeof createAgentContexts>;
   readonly includesTail$: Computed<boolean>;
   readonly hasLaterReply$: Computed<boolean>;
   readonly renderedGroups$: Computed<readonly ChatEventGroup[]>;
@@ -500,26 +507,40 @@ export function createChatThreadRows({
           );
     const rowsByKey = get(internalRowsByKey$);
 
-    const rows = drafts.map(({ key, model }) => {
-      const draft: ChatThreadRowModel = {
-        ...model,
-        dateDividers: dateDividers ?? model.dateDividers,
-        modelChanges: modelChanges ?? model.modelChanges,
-      };
+    const reconciled = drafts.map(({ key, model }) => {
       const existing = rowsByKey.get(key);
-      if (existing !== undefined) {
-        const current = get(existing.internalModel$);
-        const next = reconcileRowModel(current, draft, previousEvents);
-        if (next !== current) {
-          set(existing.internalModel$, next);
-        }
-        return existing;
-      }
-      const row = createChatThreadRow(
-        reconcileRowModel(undefined, draft, previousEvents),
-        scrollTargetEventId$,
+      const previous = existing ? get(existing.internalModel$) : undefined;
+      const rowModel = reconcileRowModel(
+        previous,
+        {
+          ...model,
+          context: previous?.context,
+          dateDividers: dateDividers ?? model.dateDividers,
+          modelChanges: modelChanges ?? model.modelChanges,
+        },
+        previousEvents,
       );
-      return row;
+      return { existing, previous, rowModel };
+    });
+    const signals = set(
+      contexts.sync$,
+      reconciled.flatMap(({ rowModel }) => {
+        return rowModel.runWorkSection ? [rowModel.runWorkSection] : [];
+      }),
+    );
+    const rows = reconciled.map(({ existing, previous, rowModel }) => {
+      const context = rowModel.runWorkSection
+        ? signals.get(rowModel.runWorkSection.runId)
+        : undefined;
+      const next =
+        rowModel.context === context ? rowModel : { ...rowModel, context };
+      if (!existing) {
+        return createChatThreadRow(next, scrollTargetEventId$);
+      }
+      if (next !== previous) {
+        set(existing.internalModel$, next);
+      }
+      return existing;
     });
     if (!equalArrays(previousRows, rows)) {
       set(

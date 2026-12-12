@@ -1,3 +1,4 @@
+import { runDiagnostics } from "@okouai/db/schema/run-diagnostic";
 import { nativeContinuationSchema } from "@okouai/api-contracts/contracts/runners";
 import {
   runResultSchema,
@@ -177,6 +178,27 @@ function nativeThreadPublication(input: CompletionPublicationInput) {
   });
 }
 
+function publishDiagnostics(
+  qb: QueryBuilder,
+  input: CompletionPublicationInput,
+) {
+  if (!input.body.diagnostics) {
+    return [];
+  }
+  const write = new PgDialect().buildInsertQuery({
+    table: runDiagnostics,
+    select: true,
+    values: sql`SELECT d.id, d.chat_thread_id,
+        ${sql.param(input.at, runDiagnostics.completedAt)},
+        ${sql.param(input.body.diagnostics, runDiagnostics.payload)}
+      FROM completion_decision AS d
+      WHERE d.decision = 'ready' AND d.status IN ('pending','running')
+        AND d.chat_thread_id IS NOT NULL AND d.org_id = ${input.orgId}`,
+    onConflict: sql`do nothing`,
+  });
+  return [qb.$with("completion_run_diagnostics", {}).as(write)];
+}
+
 function terminalCleanup() {
   const dialect = new PgDialect();
   return {
@@ -265,6 +287,7 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
         .as(
           sql`SELECT d.id,d.org_id,d.user_id,d.model_provider_id FROM completion_decision AS d WHERE d.decision = 'ready' AND d.status IN ('pending','running')`,
         ),
+      ...publishDiagnostics(qb, input),
       qb.$with("completion_last_thread_run_meta", {}).as(
         upsertLastThreadRunMetaSql({
           condition: sql`${activeAgentRuns.runId} IN (SELECT id FROM completion_terminal_runs)`,

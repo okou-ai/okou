@@ -46,6 +46,8 @@ struct SandboxEntry<P = NetworkPolicy> {
     registered_at: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     usage_generation: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    run_diagnostics: bool,
     network_log_path: String,
     proxy_log_path: String,
     firewalls: Option<Vec<FirewallEntry>>,
@@ -844,6 +846,18 @@ impl ProxyRegistryHandle {
         registration: &SandboxRegistration<'_>,
         observer: &mut dyn ProxyRegistrationObserver,
     ) -> RunnerResult<RegistryPublication> {
+        self.register_run(source_ip, registration, observer, false)
+            .await
+    }
+
+    /// Only platform-selected runs pay for per-response timing inspection.
+    pub async fn register_run(
+        &self,
+        source_ip: &str,
+        registration: &SandboxRegistration<'_>,
+        observer: &mut dyn ProxyRegistrationObserver,
+        run_diagnostics: bool,
+    ) -> RunnerResult<RegistryPublication> {
         let started = Instant::now();
         let preparation = (|| {
             validate_custom_connector_resource_ownership(
@@ -895,6 +909,7 @@ impl ProxyRegistryHandle {
                 firewall_token: registration.firewall_token.map(String::from),
                 registered_at: now,
                 usage_generation,
+                run_diagnostics,
                 network_log_path: registration.network_log_path.to_string_lossy().into_owned(),
                 proxy_log_path: registration.proxy_log_path.to_string_lossy().into_owned(),
                 firewalls,

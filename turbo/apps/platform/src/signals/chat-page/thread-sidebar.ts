@@ -1,4 +1,4 @@
-import type { createAgentContext } from "../agent-context.ts";
+import type { AgentContextSignals } from "../agent-context.ts";
 import type { DesktopSignals } from "../remote-desktop.ts";
 import type { ChatThreadWorkflowAutomation } from "@okouai/api-contracts/contracts/workflows";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -254,7 +254,7 @@ export type ThreadSidebarArtifactSource =
 export type ThreadSidebarTarget =
   | {
       readonly type: "context";
-      readonly signals: ReturnType<typeof createAgentContext>;
+      readonly signals: AgentContextSignals;
     }
   | {
       readonly type: "desktop";

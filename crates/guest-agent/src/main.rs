@@ -877,6 +877,10 @@ async fn complete_execution(
             &config.run_id,
             &config.sandbox_id,
             state.last_event_sequence,
+            config
+                .user_env
+                .get("OKOU_LIVE_AGENT_CONTEXT")
+                .is_some_and(|v| v == "1"),
         )
         .await;
     }

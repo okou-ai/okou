@@ -1,3 +1,4 @@
+import { runDiagnosticsSchema } from "../validators/run-diagnostics";
 import {
   chatThreadArtifactGoogleDriveRecoverySchema,
   chatThreadArtifactGoogleDriveSyncSchema,
@@ -582,6 +583,27 @@ const chatThreadThreadIdPathParamsSchema = object({
 
 /** Bounded read: money comes from settled usage, independent of chat hints. */
 export const chatThreadUsageContract = c.router({
+  diagnostics: {
+    method: "POST",
+    path: "/api/chat-threads/:id/run-diagnostics",
+    headers: authHeadersSchema,
+    pathParams: chatThreadIdPathParamsSchema,
+    body: object({
+      runIds: array(uuid()).min(1).max(CHAT_THREAD_USAGE_RUN_LIMIT),
+    }),
+    responses: {
+      200: object({
+        runs: array(
+          object({ runId: uuid(), diagnostics: runDiagnosticsSchema }),
+        ),
+      }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Read recent run diagnostics for a private chat thread",
+  },
   read: {
     method: "POST",
     path: "/api/chat-threads/:id/usage",

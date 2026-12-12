@@ -96,7 +96,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.LiveAgentContext]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Show live agent context size and text composition in the chat sidebar. Requires Sandbox nodes.",
+      "Show run duration, tokens, generation speed and context in chat. Keep diagnostics for 7 days. Requires Sandbox nodes.",
     enabled: false,
   },
   [FeatureSwitchKey.SandboxNode]: {

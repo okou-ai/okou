@@ -1,4 +1,9 @@
 import {
+  diagnosticsEnabled$,
+  type AgentContextSignals,
+} from "../../signals/agent-context.ts";
+import { RunSummary } from "./agent-context.tsx";
+import {
   chatRunReferenceHash,
   type ChatRunReference,
 } from "@okouai/api-contracts/contracts/chat-run-reference";
@@ -3027,6 +3032,7 @@ function ActiveRunModelNotice({
 
 function createRunWorkSectionControl(
   section: RunWorkSection | null,
+  context: AgentContextSignals | undefined,
   expanded: boolean,
   onToggle: (key: string) => void,
 ): RunWorkSectionControl | undefined {
@@ -3036,6 +3042,7 @@ function createRunWorkSectionControl(
   const { key, ...control } = section;
   return {
     ...control,
+    context,
     expanded,
     onToggle: () => {
       if (!expanded) {
@@ -3061,6 +3068,7 @@ function ChatThreadRow({
   const {
     group,
     runWorkSection,
+    context,
     statusTailEvents,
     stackFirstOnPrevious,
     holdsStatusRow,
@@ -3069,6 +3077,7 @@ function ChatThreadRow({
     modelChanges,
   } = useGet(row.model$);
   const runWorkExpanded = useGet(row.runWorkExpanded$);
+  const diagnostics = useLastResolved(diagnosticsEnabled$);
   const toggleRunWorkExpanded = useSet(toggleRunWorkExpanded$);
   // Before the first result, or when the summary request fails, show the
   // default thinking row. A resolved false means the thread is idle.
@@ -3102,7 +3111,8 @@ function ChatThreadRow({
         dateDividers={dateDividers}
         runWorkSection={createRunWorkSectionControl(
           runWorkSection,
-          runWorkExpanded,
+          diagnostics ? context : undefined,
+          !diagnostics && runWorkExpanded,
           toggleRunWorkExpanded,
         )}
         statusRow={statusRow}
@@ -3303,61 +3313,68 @@ function FoldedModelChangeDivider({ change }: { change: RunModelChange }) {
   );
 }
 
-function ContextButton({
-  thread,
-  runId,
-}: {
+interface RunWorkSectionProps {
   thread: ChatPanelSignals;
-  runId: string;
-}) {
-  const { t } = useTranslation();
-  const open = useSet(openAgentContext$);
-  return (
-    <Button
-      variant="quiet"
-      size="icon-sm"
-      showTooltip
-      aria-label={t(($) => {
-        return $.agentContext.title;
-      })}
-      onClick={() => {
-        return open(thread, runId);
-      }}
-    >
-      <ChevronRight size={16} aria-hidden />
-    </Button>
-  );
-}
-
-function RunWorkSectionRow({
-  thread,
-  runId,
-  startTime,
-  endTime,
-  stepCount,
-  collapsible,
-  expanded,
-  onToggle,
-}: {
-  thread: ChatPanelSignals;
-  runId: string;
+  context: AgentContextSignals | undefined;
   startTime: number;
   endTime?: number;
   stepCount: number;
   collapsible: boolean;
   expanded: boolean;
   onToggle: () => void;
-}) {
+}
+function RunWorkSectionRow(props: RunWorkSectionProps) {
+  const { thread, context, startTime, endTime } = props;
+  const { t } = useTranslation();
+  const open = useSet(openAgentContext$);
+  if (context) {
+    return (
+      <div
+        data-chat-run-work
+        data-chat-selection-actions-disabled
+        className="flex min-h-9 items-center"
+      >
+        <Button
+          type="button"
+          variant="quiet"
+          size="xs"
+          aria-label={t(($) => {
+            return $.agentContext.title;
+          })}
+          onClick={() => {
+            return open(thread, context);
+          }}
+          className="-ml-1.5 h-auto min-h-9 max-w-full flex-wrap justify-start gap-1.5 rounded-lg px-1.5 font-normal text-muted-foreground"
+        >
+          <span className={CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS}>
+            <Hourglass aria-hidden />
+          </span>
+          <RunSummary
+            signals={context}
+            startTime={startTime}
+            endTime={endTime}
+          />
+          <ChevronRight
+            aria-hidden
+            size={16}
+            className="shrink-0 text-muted-foreground/70"
+          />
+        </Button>
+      </div>
+    );
+  }
+  return <FoldableWorkSection {...props} />;
+}
+function FoldableWorkSection({
+  startTime,
+  endTime,
+  stepCount,
+  collapsible,
+  expanded,
+  onToggle,
+}: RunWorkSectionProps) {
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
-  const switches = useLastResolved(featureSwitches$);
-  const active = useGet(thread.liveRunId$);
-
-  const context =
-    active === runId &&
-    endTime === undefined &&
-    switches?.[FeatureSwitchKey.LiveAgentContext] &&
-    switches[FeatureSwitchKey.SandboxNode];
   const content = (
     <>
       <span className={CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS}>
@@ -3410,7 +3427,7 @@ function RunWorkSectionRow({
           </>
         ) : null}
       </span>
-      {collapsible && !context ? (
+      {collapsible ? (
         <ChevronRight
           aria-hidden
           size={16}
@@ -3456,7 +3473,6 @@ function RunWorkSectionRow({
       ) : (
         <div className={className}>{content}</div>
       )}
-      {context ? <ContextButton thread={thread} runId={runId} /> : null}
     </div>
   );
 }
@@ -7767,6 +7783,7 @@ function PagedUserMessage({
 }
 
 type RunWorkSectionControl = Omit<RunWorkSection, "key"> & {
+  readonly context: AgentContextSignals | undefined;
   readonly expanded: boolean;
   readonly onToggle: () => void;
 };
@@ -7900,7 +7917,7 @@ function PagedAssistantTimeline({
         >
           <RunWorkSectionRow
             thread={thread}
-            runId={item.control.runId}
+            context={item.control.context}
             startTime={item.control.startTime}
             endTime={item.control.endTime}
             stepCount={item.control.stepCount}

@@ -418,6 +418,17 @@ export const chatThreadUnpinContract: ClientDescriptor<
 export const chatThreadUsageContract: ClientDescriptor<
   typeof OriginalChatThreadUsageContract
 > = {
+  diagnostics: {
+    method: "POST",
+    path: "/api/chat-threads/:id/run-diagnostics",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+    },
+  },
   read: {
     method: "POST",
     path: "/api/chat-threads/:id/usage",

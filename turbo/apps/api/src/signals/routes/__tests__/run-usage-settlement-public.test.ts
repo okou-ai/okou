@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { randomUUID } from "node:crypto";
 import {
   chatThreadByIdContract,
@@ -456,3 +458,91 @@ test(
     });
   },
 );
+
+test("completion publishes run diagnostics only for the owning thread during the seven day window", async () => {
+  const owner = await publicChatActor(context, { clockTime: now });
+  owner.ownsFeatureSwitches();
+  const { actor } = owner;
+  if (!actor.orgId) {
+    throw new Error("Expected organization");
+  }
+  await updateFeatureSwitchesForUser(
+    context,
+    { ...actor, orgId: actor.orgId },
+    {
+      [FeatureSwitchKey.LiveAgentContext]: true,
+      [FeatureSwitchKey.SandboxNode]: true,
+    },
+  );
+  const scene = await launchUsageRun(owner, "Check the release");
+  const diagnostics = {
+    usage: {
+      input: 200,
+      cacheRead: 100,
+      cacheCreation: 0,
+      output: 60,
+      requests: 2,
+      partial: false,
+      timing: {
+        generated: 60,
+        generationMs: 1500,
+        firstTokenMs: 325,
+        toolCalls: 1,
+      },
+    },
+  };
+  const client = setupApp({ context, routes: chatThreadUsageRoutes })(
+    chatThreadUsageContract,
+  );
+  const read = (id: string) => {
+    return accept(
+      client.diagnostics({
+        params: { id },
+        headers: session(scene.actor),
+        body: { runIds: [scene.run.runId] },
+      }),
+      [200],
+    );
+  };
+  await callbacks.requestAgentComplete(
+    {
+      runId: scene.run.runId,
+      exitCode: 0,
+      diagnostics,
+      completion: {
+        cliAgentType: scene.framework,
+        cliAgentSessionId: scene.nativeSessionId,
+        cliAgentSessionHistoryDisposition: "native_only",
+      },
+    },
+    scene.headers,
+    [200],
+  );
+  expect((await read(scene.run.threadId)).body.runs).toStrictEqual([
+    { runId: scene.run.runId, diagnostics },
+  ]);
+  expect((await read(randomUUID())).body.runs).toStrictEqual([]);
+  await updateFeatureSwitchesForUser(
+    context,
+    { ...actor, orgId: actor.orgId },
+    { [FeatureSwitchKey.LiveAgentContext]: false },
+  );
+  await accept(
+    client.diagnostics({
+      params: { id: scene.run.threadId },
+      headers: session(scene.actor),
+      body: { runIds: [scene.run.runId] },
+    }),
+    [404],
+  );
+  await updateFeatureSwitchesForUser(
+    context,
+    { ...actor, orgId: actor.orgId },
+    {
+      [FeatureSwitchKey.LiveAgentContext]: true,
+      [FeatureSwitchKey.SandboxNode]: true,
+    },
+  );
+  mockNow(now() + 7 * 86_400_000);
+  expect((await read(scene.run.threadId)).body.runs).toStrictEqual([]);
+});

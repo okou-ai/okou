@@ -552,7 +552,7 @@ async fn dispatch(
         } else {
             scope.error(input, ErrorCode::Unavailable).await;
         }
-    } else if request.method == "run.usage" {
+    } else if matches!(request.method.as_str(), "run.usage" | "run.diagnostics") {
         if let Some(usage) = usage {
             usage
                 .dispatch(Request {

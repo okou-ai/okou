@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::guest_rpc;
 use runner_network::proxy::{
-    CoverageReason, MitmRunUsage, MitmUsageHandle, RunUsageObservation, TokenTotals,
+    CoverageReason, GenerationTiming, MitmRunUsage, MitmUsageHandle, RunUsageObservation,
+    TokenTotals,
 };
 
 const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
@@ -26,18 +27,125 @@ impl Runtime {
 
     pub(crate) fn for_context(&self, context: &ExecutionContext) -> Arc<Run> {
         Arc::new(Run {
+            context: context
+                .platform_environment
+                .get("OKOU_LIVE_AGENT_CONTEXT")
+                .is_some_and(|v| v == "1")
+                .then(Default::default),
             run_id: context.run_id,
             mitm: self.mitm.for_run(context.run_id),
         })
     }
 }
 
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum Framework {
+    Codex,
+    ClaudeCode,
+    Pi,
+    Antigravity,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ContextBytes {
+    instructions: u64,
+    user: u64,
+    assistant: u64,
+    calls: u64,
+    results: u64,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Context {
+    runtime: Framework,
+    input: Option<u64>,
+    window: Option<u64>,
+    bytes: ContextBytes,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DiagnosticsParams {
+    context: Option<Context>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DiagnosticsUsage {
+    input: u64,
+    cache_read: u64,
+    cache_creation: u64,
+    output: u64,
+    requests: u64,
+    partial: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    timing: Option<GenerationTiming>,
+}
+
+#[derive(Serialize)]
+struct DiagnosticsSnapshot {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    context: Option<Context>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    usage: Option<DiagnosticsUsage>,
+}
+
 pub(crate) struct Run {
+    context: Option<std::sync::Mutex<Option<Context>>>,
     run_id: RunId,
     mitm: MitmRunUsage,
 }
 
 impl Run {
+    async fn diagnostics(&self, params: DiagnosticsParams) -> Option<serde_json::Value> {
+        let cache = self.context.as_ref()?;
+        let current = {
+            let mut context = cache.lock().ok()?;
+            if let Some(next) = params.context {
+                let bytes = &next.bytes;
+                if next.window == Some(0)
+                    || [
+                        next.input.unwrap_or(0),
+                        next.window.unwrap_or(0),
+                        bytes.instructions,
+                        bytes.user,
+                        bytes.assistant,
+                        bytes.calls,
+                        bytes.results,
+                    ]
+                    .into_iter()
+                    .any(|n| n > MAX_SAFE_INTEGER)
+                {
+                    return None;
+                }
+                *context = Some(next);
+            }
+            context.clone()
+        };
+        let usage = match self.mitm.snapshot().await {
+            Ok(RunUsageObservation::Available(sample)) if sample.observed_responses > 0 => {
+                Some(DiagnosticsUsage {
+                    input: sample.totals.input,
+                    cache_read: sample.totals.cache_read,
+                    cache_creation: sample.totals.cache_creation,
+                    output: sample.totals.output,
+                    requests: sample.observed_responses,
+                    partial: !sample.complete,
+                    timing: sample.timing,
+                })
+            }
+            _ => None,
+        };
+        serde_json::to_value(DiagnosticsSnapshot {
+            context: current,
+            usage,
+        })
+        .ok()
+    }
+
     async fn snapshot(&self) -> ResultDto {
         let sandbox_proxy = sandbox_proxy_source(self.mitm.snapshot().await);
         ResultDto {
@@ -75,6 +183,21 @@ impl Run {
             deadline: request_deadline,
             ..scope
         };
+        if request.method == "run.diagnostics" {
+            let Ok(params) = serde_json::from_str(request.params.get()) else {
+                scope.error(input, ErrorCode::InvalidRequest).await;
+                return;
+            };
+            let Some(Some(result)) = scope.wait(self.diagnostics(params)).await else {
+                scope.error(input, ErrorCode::Unavailable).await;
+                return;
+            };
+            if let Ok(data) = serde_json::value::to_raw_value(&result) {
+                let mut writer = ResponseWriter::new(input);
+                let _ = scope.wait(writer.send(&Response::Result { data })).await;
+            }
+            return;
+        }
         if serde_json::from_str::<Empty>(request.params.get()).is_err() {
             scope.error(input, ErrorCode::InvalidRequest).await;
             return;
@@ -208,6 +331,7 @@ fn sandbox_proxy_source(snapshot: io::Result<RunUsageObservation>) -> SandboxPro
 pub(crate) fn test_run(run_id: RunId) -> Arc<Run> {
     let (proxy, _crash_rx) = runner_network::proxy::MitmProxy::noop();
     Arc::new(Run {
+        context: None,
         run_id,
         mitm: MitmUsageHandle::from(&proxy).for_run(run_id),
     })

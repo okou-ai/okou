@@ -320,6 +320,7 @@ async fn registry_register_and_unregister() {
             firewall_token: None,
             registered_at: 1000,
             usage_generation: None,
+            run_diagnostics: false,
             network_log_path: "/tmp/network-test-run.jsonl".to_string(),
             proxy_log_path: "/tmp/proxy-test-run.jsonl".to_string(),
             firewalls: None,

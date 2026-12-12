@@ -1,16 +1,5 @@
-import { enum as enumeration, number, object, type infer as Infer } from "zod";
+import type { infer as Infer } from "zod";
+import { contextSnapshotSchema } from "@okouai/api-contracts/validators/run-diagnostics";
 
-const size = number().int().nonnegative();
-export const contextSnapshotSchema = object({
-  runtime: enumeration(["codex", "pi", "claude-code", "antigravity"]),
-  input: size.nullable(),
-  window: size.positive().nullable(),
-  bytes: object({
-    instructions: size,
-    user: size,
-    assistant: size,
-    calls: size,
-    results: size,
-  }).strict(),
-}).strict();
+export { contextSnapshotSchema };
 export type ContextSnapshot = Infer<typeof contextSnapshotSchema>;
