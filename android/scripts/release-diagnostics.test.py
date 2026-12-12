@@ -281,10 +281,41 @@ else:
                 apk.writestr("res/layout.xml", b"different-resource")
             self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
 
-    def test_runner_preserves_failure_logs_on_exit_timeout_and_cancellation(self):
-        for outcome in ("failure", "timeout", "cancel"):
+    def test_runner_reports_blocking_system_ui_and_preserves_logs_and_exit_status(self):
+        startup = (
+            "12-12 11:18:47.809   541  1490 I am_anr  : [0,870,com.android.systemui,818462221,"
+            "Process ProcessRecord{1e7678a 870:com.android.systemui/u0a123} failed to complete startup]\n"
+        )
+        dialog = (
+            "12-12 11:22:06.916   541   654 I input_focus: [Focus entering 85470df "
+            "Application Not Responding: com.android.systemui (server),reason=setFocusedWindow]\n"
+        )
+        recovered = (
+            "12-12 11:22:26.112   541   654 I input_focus: [Focus entering 198d633 "
+            "ai.okou.android.debug/ai.okou.android.MainActivity (server),reason=setFocusedWindow]\n"
+        )
+        start = "12-12 11:22:25.750  2376  2390 I TestRunner: started: launch(NativeTest)\n"
+        failure = "12-12 11:22:39.148  2376  2390 E TestRunner: failed: launch(NativeTest)\n"
+        blocked = startup + dialog + start + failure
+        for outcome, logcat, status in (
+            ("blocked", blocked, 7),
+            ("healthy", start + recovered, 0),
+            ("app-anr", blocked.replace("com.android.systemui", "ai.okou.android.debug"), 7),
+            ("assertion", start + failure, 7),
+            ("unfocused", startup + start + failure, 7),
+            ("other-reason", blocked.replace("failed to complete startup", "Input dispatching timed out"), 7),
+            ("recovered", startup + dialog + start + recovered + failure, 7),
+            ("late", start + startup + dialog + failure, 7),
+            ("timeout", "FATAL EXCEPTION: fixture obfuscated stack\n", 124),
+            ("cancel", "FATAL EXCEPTION: fixture obfuscated stack\n", 143),
+        ):
             with self.subTest(outcome=outcome), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
+                (root / "logcat").write_text(logcat)
+                logs = root / "logs"
+                logs.mkdir()
+                # The screenshot runner can reuse the output directory.
+                (logs / "emulator-5554.log").write_text(blocked)
                 tools = root / "platform-tools"
                 tools.mkdir()
                 adb = tools / "adb"
@@ -303,7 +334,7 @@ else:
         (root / 'reader-stopped').touch()
         sys.exit(0)
     signal.signal(signal.SIGTERM, stop)
-    print('FATAL EXCEPTION: fixture obfuscated stack', flush=True)
+    print((root / 'logcat').read_text(), end='', flush=True)
     (root / 'reader-ready').touch()
     while True:
         time.sleep(0.1)
@@ -317,15 +348,15 @@ import time
 root = Path(os.environ['ANDROID_HOME'])
 while not (root / 'reader-ready').exists():
     time.sleep(0.01)
-if sys.argv[1] == 'failure':
-    sys.exit(7)
+if sys.argv[1] not in ('timeout', 'cancel'):
+    sys.exit(0 if sys.argv[1] == 'healthy' else 7)
 while True:
     time.sleep(0.1)
 ''')
                 runner = subprocess.Popen(
                     [sys.executable, str(SCRIPTS / "run-native-tests.py"),
                      "--timeout-seconds", "2" if outcome == "timeout" else "30",
-                     str(root / "logs"), "--", sys.executable, str(command), outcome],
+                     str(logs), "--", sys.executable, str(command), outcome],
                     env=dict(os.environ, ANDROID_HOME=str(root)),
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 )
@@ -338,9 +369,12 @@ while True:
                             time.sleep(0.01)
                         runner.send_signal(signal.SIGTERM)
                     stdout, stderr = runner.communicate(timeout=15)
-                    self.assertEqual(runner.returncode, {"failure": 7, "timeout": 124, "cancel": 143}[outcome],
-                                     (stdout, stderr))
-                    self.assertIn("FATAL EXCEPTION", (root / "logs/emulator-5554.log").read_text())
+                    self.assertEqual(runner.returncode, status, (stdout, stderr))
+                    self.assertEqual((logs / "emulator-5554.log").read_text(), blocked + logcat)
+                    self.assertEqual(stderr.count(b"::error"), int(outcome == "blocked"), stderr)
+                    if outcome == "blocked":
+                        self.assertIn(b"System UI", stderr)
+                        self.assertIn(b"emulator-5554.log", stderr)
                     self.assertTrue((root / "reader-stopped").exists())
                 finally:
                     if runner.poll() is None:

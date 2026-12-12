@@ -474,6 +474,13 @@ JUnit results at `ci-gate-android`. JUnit, Test Storage, and logcat diagnostics
 are in `android-instrumentation-api35-<revision>-shard-<index>` artifacts, with an
 attempt suffix on reruns.
 
+On a failed run, `scripts/run-native-tests.py` reports an infrastructure error
+if logcat shows a System UI startup ANR whose dialog held input focus from
+before the first test through a test failure. The runner leaves the dialog,
+test results and exit status intact. Check the emulator log and failure
+captures alongside the original assertions. An incomplete log can omit the
+diagnosis.
+
 CI also runs three `build-test` shards on separate runners with two test JVMs
 each. All three run the same command with different shard indices. The `build`
 job runs format and policy checks, Android lint, and Debug APK assembly.

@@ -6,14 +6,62 @@ Requires ANDROID_HOME and an isolated emulator host. Only emulator-* devices are
 observed. Gradle owns device provisioning/teardown; this wrapper owns its command
 process group and read-only logcat children. Exit 124 means the 15-minute command
 deadline expired; other failures/signals retain their exit status.
+On failure, report a System UI startup dialog that held focus into a failing test.
 """
 
 import argparse
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
+import sys
 import time
+
+
+EVENT = re.compile(r"^\d\d-\d\d [\d:.]+\s+\d+\s+\d+ [IE] (am_anr|input_focus|TestRunner)\s*: (.*)")
+
+
+def system_ui_blocked_tests(log):
+    startup_anr = focused = started = False
+    for line in log:
+        event = EVENT.match(line)
+        if not event:
+            continue
+        tag, message = event.groups()
+        if tag == "am_anr" and re.match(r"\[\d+,\d+,com\.android\.systemui,", message):
+            startup_anr = message.endswith(" failed to complete startup]")
+            focused = False
+        elif tag == "input_focus" and message.startswith(("[Focus entering ", "[Focus leaving ")):
+            if started:
+                return False  # Focus did not stay on the dialog through the failure.
+            focused = startup_anr and re.match(
+                r"\[Focus entering \S+ Application Not Responding: com\.android\.systemui \(server\),",
+                message,
+            ) is not None
+        elif tag == "TestRunner" and message.startswith("started: "):
+            if not focused:
+                return False
+            started = True
+        elif tag == "TestRunner" and message.startswith("failed: "):
+            return started and focused
+    return False
+
+
+def report_device_failure(serial, path, start):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as log:
+            # Inspect only the latest connection. Earlier boots remain in the artifact.
+            log.seek(start)
+            if system_ui_blocked_tests(log):
+                print(
+                    "::error title=Android infrastructure failure::System UI failed to start "
+                    f"on {serial}. Its ANR dialog held focus from before tests through a "
+                    f"test failure. See {serial}.log and the original test report.",
+                    file=sys.stderr,
+                )
+    except OSError as error:
+        print(f"Could not inspect {serial} logcat: {error}", file=sys.stderr)
 
 
 def stop(process):
@@ -69,6 +117,7 @@ def run(output, command, timeout=900):
                             # Keep earlier evidence when its logcat stream ends.
                             stream = (output / f"{serial}.log").open("ab")
                             try:
+                                start = stream.tell()
                                 reader = subprocess.Popen(
                                     [adb, "-s", serial, "logcat", "-b", "all", "-v", "threadtime"],
                                     stdout=stream, stderr=diagnostics, start_new_session=True,
@@ -76,22 +125,26 @@ def run(output, command, timeout=900):
                             except BaseException:
                                 stream.close()
                                 raise
-                            readers[serial] = (reader, stream)
+                            readers[serial] = (reader, stream, start)
                 # Polling device availability is independent of test synchronization.
                 try:
                     child.wait(timeout=1)
                 except subprocess.TimeoutExpired:
                     # The command is still running; continue device/logcat discovery.
                     pass
-            return cancelled or (child.returncode if child.returncode >= 0 else 128 - child.returncode)
     finally:
         if child is not None:
             stop(child)
-        for reader, stream in readers.values():
+        for reader, stream, _ in readers.values():
             stop(reader)
             stream.close()
         for sig, handler in previous.items():
             signal.signal(sig, handler)
+
+    if not cancelled and child.returncode > 0:
+        for serial, (_, stream, start) in readers.items():
+            report_device_failure(serial, stream.name, start)
+    return cancelled or (child.returncode if child.returncode >= 0 else 128 - child.returncode)
 
 
 if __name__ == "__main__":
