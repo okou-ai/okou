@@ -113,8 +113,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 private fun TextFieldValue.sameDraftPosition(other: TextFieldValue?): Boolean =
     other != null && text == other.text && selection == other.selection
@@ -130,12 +128,6 @@ private val CompactDraftDisplay = VisualTransformation { text ->
     val line = text.text.replace('\n', ' ').replace('\r', ' ')
     TransformedText(if (line == text.text) text else AnnotatedString(line), OffsetMapping.Identity)
 }
-
-private data class DraftImageRequest(
-    val attachment: DraftChatAttachment,
-    val restoreKeyboard: Boolean,
-    val unavailable: () -> Unit,
-)
 
 private data class AttachmentSendConfirmation(
     val skip: AttachmentSkip,
@@ -571,11 +563,6 @@ internal fun ChatComposerField(
         enabled = suggestionOpen && !imeVisible,
         onBack = ::dismissSuggestions,
     )
-    val latestAttachments by rememberUpdatedState(attachments)
-    // A departing composer can stay mounted. Cancel its pending image lookup on loss of input
-    // so a late result cannot open a viewer or navigate to an uploaded file after sharing starts.
-    var requestedImage by
-        remember(target, draftKey, interactive) { mutableStateOf<DraftImageRequest?>(null) }
     var returnImage by remember(target, draftKey) { mutableStateOf<String?>(null) }
     var restoreKeyboard by remember(target, draftKey) { mutableStateOf(false) }
     var attachmentConfirmation by
@@ -589,7 +576,6 @@ internal fun ChatComposerField(
             destinationReturn = null
             inputBeforeOptions = null
             uploadedAttachmentReturn = null
-            requestedImage = null
             returnImage = null
             restoreKeyboard = false
             restoreSendFocus = false
@@ -645,29 +631,6 @@ internal fun ChatComposerField(
         model.draftImageVisit?.takeIf {
             it.targetKey == target.key && it.draftKey == draftKey
         }
-    LaunchedEffect(requestedImage, target.key, draftKey) {
-        val request = requestedImage ?: return@LaunchedEffect
-        val tapped = request.attachment
-        val candidates = latestAttachments.filter { it.staged && it.contentType.isAttachmentImage }
-        val readable =
-            withContext(Dispatchers.IO) {
-                candidates.mapNotNull { image ->
-                    val file = model.attachmentFile(image.key)
-                    image.key.takeIf { file.isFile && file.canRead() }
-                }
-            }
-        requestedImage = null
-        if (latestAttachments.none { it.key == tapped.key }) return@LaunchedEffect
-        val start = readable.indexOf(tapped.key)
-        if (start >= 0) {
-            if (request.restoreKeyboard) keyboard?.hide()
-            model.showDraftImages(
-                ChatDraftImageVisit(target.key, draftKey, readable, start, request.restoreKeyboard),
-            )
-        } else if (tapped.reference != null && openUploaded != null) {
-            openUploaded(tapped.reference)
-        } else request.unavailable()
-    }
     LaunchedWhenInteractive(returnImage, attachments.isEmpty()) {
         if (returnImage != null && attachments.isEmpty()) {
             attachmentOptionsFocus.requestFocus()
@@ -783,37 +746,44 @@ internal fun ChatComposerField(
                                 }
                             }
                         }
-                    ChatDraftAttachments(
-                        model,
-                        attachments,
-                        progress,
-                        reselect = {
-                            if (editingEnabled)
-                                attachmentPicker?.pick(
-                                    it.contentType.isAttachmentImage ||
-                                        it.contentType.isAttachmentVideo,
-                                    draftKey,
-                                    target.key,
-                                    it.key,
+                    key(target.key, draftKey) {
+                        val restoreImageKeyboard = inputFocused && imeVisible
+                        ChatDraftAttachments(
+                            model,
+                            attachments,
+                            progress,
+                            reselect = {
+                                if (editingEnabled)
+                                    attachmentPicker?.pick(
+                                        it.contentType.isAttachmentImage ||
+                                            it.contentType.isAttachmentVideo,
+                                        draftKey,
+                                        target.key,
+                                        it.key,
+                                    )
+                            },
+                            openUploaded = openUploaded,
+                            remoteImages = attachmentImages,
+                            threadId = target.threadId.orEmpty(),
+                            openLocalImages = { keys, start ->
+                                if (restoreImageKeyboard) keyboard?.hide()
+                                model.showDraftImages(
+                                    ChatDraftImageVisit(
+                                        target.key,
+                                        draftKey,
+                                        keys,
+                                        start,
+                                        restoreImageKeyboard,
+                                    ),
                                 )
-                        },
-                        openUploaded = openUploaded,
-                        remoteImages = attachmentImages,
-                        threadId = target.threadId.orEmpty(),
-                        openLocalImage = { attachment, unavailable ->
-                            requestedImage =
-                                DraftImageRequest(
-                                    attachment,
-                                    inputFocused && imeVisible,
-                                    unavailable,
-                                )
-                        },
-                        restoreImage = returnImage.takeIf { interactive },
-                        onImageFocusRestored = { returnImage = null },
-                        editAvailable = editingEnabled,
-                        horizontalContentPadding = horizontalPadding,
-                        dismissToken = dismissOverlaysToken,
-                    )
+                            },
+                            restoreImage = returnImage,
+                            onImageFocusRestored = { returnImage = null },
+                            editAvailable = editingEnabled,
+                            horizontalContentPadding = horizontalPadding,
+                            dismissToken = dismissOverlaysToken,
+                        )
+                    }
                 }
                 // Opening the sheet can dismiss the IME and switch to the inline layout.
                 val attachmentsOpen =

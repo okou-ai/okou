@@ -1493,7 +1493,7 @@ internal class OkouLiveTransitionTest {
                         openUploaded = {},
                         remoteImages = null,
                         threadId = CHAT_PERSONAL,
-                        openLocalImage = { _, _ -> },
+                        openLocalImages = { _, _ -> },
                         restoreImage = if (imageFocusRestored == 0) attachment.key else null,
                         onImageFocusRestored = { imageFocusRestored++ },
                     )

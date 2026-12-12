@@ -478,6 +478,12 @@ and the existing explicit system playback action unchanged.
 Other cards show file type, name and size and open appropriate preview or
 system video playback.
 
+A tap can open a preview only while the same draft remains interactive.
+If another page or Share selection takes over before the preview opens,
+discard the tap. Returning to the draft can restore an already open file
+preview. It must never replay a pending tap or navigate to an uploaded
+file without a new tap.
+
 | Element                 | Specification                                                                                                                                                                                                                                                                                                                                                                  |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Draft cards             | 8dp gaps, `SurfaceContainerLow`, 1dp decorative `OutlineVariant`, 12dp radius, 4dp padding. Widths are 192dp file and 132dp image at baseline. Use 12 and 8.25 times the scaled 16sp size, capped at available attachment width. Image area height is max of 72dp and two scaled 16sp line heights plus 32dp.                                                                  |

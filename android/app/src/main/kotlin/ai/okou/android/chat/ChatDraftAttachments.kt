@@ -105,19 +105,20 @@ internal fun ChatDraftAttachments(
     openUploaded: ((ChatAttachmentReference) -> Unit)?,
     remoteImages: InlineArtifactImages?,
     threadId: String,
-    openLocalImage: (DraftChatAttachment, () -> Unit) -> Unit,
+    openLocalImages: (List<String>, Int) -> Unit,
     restoreImage: String?,
     onImageFocusRestored: () -> Unit,
     editAvailable: Boolean = true,
     horizontalContentPadding: Dp = 0.dp,
     dismissToken: Int = 0,
 ) {
-    var previewKey by rememberDraftAttachmentPreview()
-    LaunchedEffect(dismissToken) {
-        if (dismissToken > 0) previewKey = null
-    }
     val interactive = LocalDestinationInteractive.current
-    val preview = attachments.firstOrNull { it.key == previewKey }
+    // Only an open file sheet is restorable. A tap belongs to this uninterrupted visit.
+    var requestedKey by remember(interactive, dismissToken) { mutableStateOf<String?>(null) }
+    var openFileKey by rememberDraftAttachmentPreview()
+    LaunchedEffect(dismissToken) {
+        if (dismissToken > 0) openFileKey = null
+    }
     val panelFocus = remember { FocusRequester() }
     val fallbackFocus =
         if (interactive && restoreImage != null && attachments.none { it.key == restoreImage })
@@ -141,11 +142,7 @@ internal fun ChatDraftAttachments(
                     attachmentWidth,
                     remoteImages,
                     threadId,
-                    open = {
-                        if (local != null && attachment.contentType.isAttachmentImage)
-                            openLocalImage(attachment) { previewKey = attachment.key }
-                        else previewKey = attachment.key
-                    },
+                    open = { requestedKey = attachment.key },
                     restoreFocus = interactive && restoreImage == attachment.key,
                     onFocusRestored = onImageFocusRestored,
                     recover = {
@@ -162,36 +159,60 @@ internal fun ChatDraftAttachments(
             }
         }
     }
-    if (interactive && preview != null) {
-        key(preview.key) {
-            val file = model.attachmentFile(preview.key)
-            val cached by
-                produceState<Boolean?>(null, file, preview.staged) {
-                    value = preview.staged && withContext(Dispatchers.IO) { file.isFile }
-                }
+    if (!interactive) return
+    val request = requestedKey
+    val previewKey = request ?: openFileKey ?: return
+    val preview = attachments.firstOrNull { it.key == previewKey } ?: return
+    key(preview.key) {
+        val file = model.attachmentFile(preview.key)
+        var cached by remember(file) { mutableStateOf<Boolean?>(null) }
+        LaunchedEffect(file, preview) {
+            val images =
+                if (request != null && preview.staged && preview.contentType.isAttachmentImage)
+                    model.readableDraftImages(attachments)
+                else null
+            val start = images?.indexOf(preview.key) ?: -1
+            val available =
+                if (images != null) start >= 0
+                else preview.staged && withContext(Dispatchers.IO) { file.isFile && file.canRead() }
+            if (request != requestedKey) return@LaunchedEffect
+            requestedKey = null
             val reference = preview.reference
-            if (cached == false && reference != null && openUploaded != null) {
-                LaunchedEffect(reference, openUploaded) {
-                    previewKey = null
+            when {
+                images != null && available -> openLocalImages(images, start)
+                request != null && !available && reference != null && openUploaded != null ->
                     openUploaded(reference)
+                else -> {
+                    openFileKey = preview.key
+                    cached = available
                 }
-            } else {
-                cached?.let { available ->
-                    ChatAttachmentFilePreview(
-                        preview.filename,
-                        preview.contentType,
-                        preview.size,
-                        file,
-                        available,
-                        tooLarge = preview.failure == AttachmentFailure.TooLarge,
-                    ) {
-                        previewKey = null
-                    }
-                }
+            }
+        }
+        cached?.let { available ->
+            ChatAttachmentFilePreview(
+                preview.filename,
+                preview.contentType,
+                preview.size,
+                file,
+                available,
+                tooLarge = preview.failure == AttachmentFailure.TooLarge,
+            ) {
+                openFileKey = null
             }
         }
     }
 }
+
+private suspend fun ChatComposerModel.readableDraftImages(
+    attachments: List<DraftChatAttachment>,
+): List<String> =
+    withContext(Dispatchers.IO) {
+        attachments.mapNotNull { image ->
+            if (!image.staged || !image.contentType.isAttachmentImage) return@mapNotNull null
+            val file = attachmentFile(image.key)
+            image.key.takeIf { file.isFile && file.canRead() }
+        }
+    }
 
 @Composable
 internal fun ChatDraftAttachmentCount(
