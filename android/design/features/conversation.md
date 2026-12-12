@@ -914,16 +914,16 @@ only the selected content. Future messages never join it.
 In Share conversation and Share reply, explain that workspace mentions
 contribute path and skill name text without uploading workspace files.
 Viewers get copies of attachments and eligible artifact files linked anywhere
-in the shared text. Other links stay links. If a possible artifact link
-overlaps a literal reference label, keep the label intact and show the
-incomplete-preview warning. Check the full link in the joined text of each
-prompt and note, including paths split across parts and labels that become
-part of a link's query or fragment. For absolute links, check the normalized
-path and host. A separate link or an ordinary URL with an artifact path
-only in a query parameter needs no warning. The snapshot encloses chat,
-project, artifact and template titles in brackets. Check each such title
-separately so a URL in it cannot absorb the next workspace label. Keep the
-native titles unadorned. Android cannot predict the server's rewrite.
+in the shared text. Other links stay links. In prompts and feedback notes,
+keep workspace paths and skill names literal. A link inside a workspace
+label or formed by joining the label to adjacent text does not trigger the
+incomplete-preview warning.
+
+The snapshot encloses chat, project, artifact and template titles in brackets
+and can rewrite links inside them. Keep native titles unadorned and check
+each title separately. Warn when a title contains a possible managed file
+link. For absolute links, check the normalized path and host. An ordinary
+URL with an artifact path only in a query parameter needs no warning.
 
 Keep internal context, run provenance and source identifiers out of the
 preview. Use the public quote content without private source labels. Check
@@ -990,20 +990,19 @@ created with the [shared compact panel transition](../shared/components.md#motio
   name, including a multi-dot filename, without displaying the original ID,
   annotation data or a download action. Select two events with different
   names for one file, then deselect the earlier event and check the name.
-- Check a path containing an artifact link. Keep it literal and flag the
-  preview. Repeat with the directory mention `@Reports/artifacts` followed
-  by the text `/ab12cd34ef.pdf`, both in a prompt and in a note. A file
-  between the parts must not break the check in the prompt. Separate the
-  mention from a complete link with a space and verify the warning clears.
-- Put a project named `https://example.org/docs` immediately before the same
-  artifact-shaped workspace path. Check for a warning in the prompt and in
-  a quoted note. A project named `Reports/artifacts` followed by a separate
-  skill named `review` must not create a link across the title boundary.
+- In both previews, check `@Reports/artifacts/ab12cd34ef.pdf` as a workspace
+  path and as the directory mention `@Reports/artifacts` followed by the text
+  `/ab12cd34ef.pdf`. Verify the literal text without a warning in a prompt
+  and in a quoted note. Insert an attachment between the prompt parts and
+  check that its filename and the copy explanation remain visible.
 - Put a skill immediately after an uploaded file URL ending in `#`. Check
-  that `/review` remains visible with a warning, including in a quoted note.
-  Repeat with a `/./` segment in the upload path and with a storage link
-  that specifies port 443. Verify that the warning clears after a space or
-  closing parenthesis, and for an ordinary link ending in `?next=/artifacts/info#`.
+  that `/review` remains visible without a warning, including in a quoted
+  note. Include a separate artifact link and verify the copy explanation.
+- Place a project named `Reports/artifacts/ab12cd34ef.pdf` next to a workspace
+  label. Check for a warning in both the prompt and a quoted note. Repeat
+  with an upload URL containing `/./` and a storage URL with port 443 as
+  titles. An ordinary title URL ending in `?next=/artifacts/info#` or a
+  project named `Reports/artifacts` followed by a skill must stay clear.
 - With an attachment between a suggestion and its quote, compare the
   preview to the shared suggestion title, rationale and note.
 - Select a prompt with an unknown note or malformed reference next to readable
