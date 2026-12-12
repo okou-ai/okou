@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
+import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -33,6 +34,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -84,7 +86,9 @@ class ReplyForkRootTest {
         compose.onNodeWithText("Personal chat").performClick()
         val fork = hasContentDescription("Fork from here")
         compose.waitUntilExactlyOneExists(hasContentDescription("Copy reply"), 10_000)
-        compose.waitUntil(10_000) {
+        compose.waitUntil("Reply fork switch enabled while drafts are loading", 10_000) {
+            // Polling StateFlow doesn't drain the main looper when the switch response arrives.
+            shadowOf(Looper.getMainLooper()).idle()
             session.uiState.value.ready?.settings?.conversationSwitches?.value?.fork == true
         }
         compose.onNode(fork).assertDoesNotExist()
