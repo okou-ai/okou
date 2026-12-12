@@ -708,6 +708,62 @@ class MailDraftModelTest {
 @OptIn(ExperimentalCoroutinesApi::class)
 class MailDraftBounceModelTest {
     @Test
+    fun batchCardCatchesBounceNotifiedBeforeItsFirstSummaryArrives() = runTest {
+        withFixture { fixture ->
+            val sent = mailDraft().copy(status = MailDraftStatus.SENT)
+            fixture.drafts[firstMailId] = sent
+            val release = CompletableDeferred<Unit>()
+            fixture.beforeBatch = { release.await() }
+            val model = fixture.model
+            model.activateBatch(mailBatchId)
+            runCurrent()
+            assertEquals(listOf(mailBatchId), fixture.batchReads)
+
+            fixture.drafts[firstMailId] = sent.copy(bounces = listOf(mailBounce))
+            val change = checkNotNull(chatChanges("mailDraftChanged:$firstMailId"))
+            fixture.changes.emit(change)
+            fixture.changes.emit(change)
+            runCurrent()
+            release.complete(Unit)
+            advanceUntilIdle()
+
+            val members = checkNotNull(model.batches.value[mailBatchId]?.batch?.drafts)
+            assertEquals(listOf(true, null), members.map { it.bounced })
+            assertEquals(listOf(mailBatchId, mailBatchId), fixture.batchReads)
+            assertTrue(fixture.reads.isEmpty())
+        }
+    }
+
+    @Test
+    fun returningToBatchIgnoresRetiredAndUnrelatedChanges() = runTest {
+        withFixture { fixture ->
+            val sent = mailDraft().copy(status = MailDraftStatus.SENT)
+            fixture.drafts[firstMailId] = sent
+            val release = CompletableDeferred<Unit>()
+            fixture.beforeBatch = { release.await() }
+            val model = fixture.model
+            model.activateBatch(mailBatchId)
+            runCurrent()
+            fixture.drafts[firstMailId] = sent.copy(bounces = listOf(mailBounce))
+            fixture.changes.emit(ChatChanges(mailDraftIds = setOf(firstMailId)))
+            runCurrent()
+            model.deactivateBatch(mailBatchId)
+
+            model.activateBatch(mailBatchId)
+            runCurrent()
+            fixture.changes.emit(ChatChanges(mailDraftIds = setOf(unavailableMailId)))
+            runCurrent()
+            release.complete(Unit)
+            advanceUntilIdle()
+
+            val members = checkNotNull(model.batches.value[mailBatchId]?.batch?.drafts)
+            assertEquals(listOf(true, null), members.map { it.bounced })
+            assertEquals(listOf(mailBatchId, mailBatchId), fixture.batchReads)
+            assertTrue(fixture.reads.isEmpty())
+        }
+    }
+
+    @Test
     fun batchBounceArrivingDuringFirstReadsRefreshesOnlyTheStaleDetail() = runTest {
         withFixture { fixture ->
             val sent = mailDraft().copy(status = MailDraftStatus.SENT)

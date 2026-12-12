@@ -1112,10 +1112,13 @@ batch row. A one-email batch whose member bounced shows its email count and
 the row only. For multiple emails, show the affected email count (e.g.
 `2 bounced`) in `Error` after sent and queued progress on both the card and
 the batch panel. Wrap as needed. Count each affected email once, including
-it in the sent total. Omit zero bounce counts. When opened from a bounced
-batch row, show `Bounced` while the email details load. If the first
-detail response lacks the failure already reported by the batch, keep
-that status and refresh the affected email once.
+it in the sent total. Omit zero bounce counts. If mail changes before the
+first summary loads, use the returned list to check which changes affect
+this batch. Refresh the summary once for matching changes without loading
+individual emails for the card. When opened from a bounced batch row, show
+`Bounced` while the email details load. If the first detail response lacks
+the failure already reported by the batch, keep that status and refresh
+the affected email once.
 Keep sent email details read-only and offer the provider link when available.
 If the first bounce status check fails, keep sent email review available.
 Check again when review opens, even if the card is still visible. Show
@@ -1260,6 +1263,10 @@ matching realtime change, following the [shared read rules](../shared/state-and-
   `1 bounced`. Only the affected row shows `Bounced`. Open it before the
   details refresh and verify the failed Cc and Bcc and their reasons appear
   when available. Back returns to the batch.
+- Hold the first summary for a batch card. Report one member's bounce twice
+  before returning the old summary. Verify a single refresh shows `1 bounced`
+  without opening the batch. A change to an unrelated email does not
+  refresh the batch.
 - Hold the first detail reads for two emails. Let the batch report that
   both bounced. Return details with a failure for only one email. Verify
   that only the other email refreshes and shows its failed address and reason

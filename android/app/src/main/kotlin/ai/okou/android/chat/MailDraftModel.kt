@@ -94,6 +94,11 @@ internal constructor(
         val unavailable: Boolean = false,
     )
 
+    private class BatchRead(val job: Job) {
+        var refreshPending = false
+        val changedDraftIds = mutableSetOf<String>()
+    }
+
     internal data class Switches(
         val batchEnabled: Boolean? = null,
         val bounceEnabled: Boolean = false,
@@ -134,8 +139,7 @@ internal constructor(
     private val partPermits = Semaphore(2)
     private val reads = mutableMapOf<String, Job>()
     private val pending = mutableSetOf<String>()
-    private val batchReads = mutableMapOf<String, Job>()
-    private val pendingBatches = mutableSetOf<String>()
+    private val batchReads = mutableMapOf<String, BatchRead>()
     private val unconfirmedWrites = recoveredWrites.toMutableMap()
     private var mountedSwitchObservers = 0
     private var resumedSwitchObservers = 0
@@ -177,6 +181,9 @@ internal constructor(
                             }
                     ) {
                         refreshBatch(id)
+                    } else if (members.isEmpty()) {
+                        // The first summary will tell us which changes belong to this batch.
+                        batchReads[id]?.changedDraftIds?.addAll(change.mailDraftIds)
                     }
                 }
                 visible.keys.toList().forEach { id ->
@@ -342,19 +349,19 @@ internal constructor(
     internal fun deactivateBatch(id: String) {
         visibleBatches.leave(id)
         if (id in visibleBatches.keys) return
-        pendingBatches.remove(id)
-        batchReads.remove(id)?.cancel()
+        batchReads.remove(id)?.job?.cancel()
         batchEntries.value = batchEntries.value - id
     }
 
     private fun refreshBatch(id: String) {
         if (isBatchUnavailable(id)) return
-        if (id in batchReads) {
-            pendingBatches.add(id)
+        batchReads[id]?.let { read ->
+            read.refreshPending = true
             return
         }
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
+                val read = batchReads.getValue(id)
                 val latest = batchEntries.value[id]
                 try {
                     val batch =
@@ -364,9 +371,15 @@ internal constructor(
                     currentCoroutineContext().ensureActive()
                     if (batchEntries.value[id] == latest) {
                         acceptBatch(id, batch)
+                        if (
+                            read.changedDraftIds.isNotEmpty() &&
+                                batch.drafts.any { it.mailDraftId in read.changedDraftIds }
+                        ) {
+                            read.refreshPending = true
+                        }
                     } else {
                         // A member changed while this batch read was in flight.
-                        pendingBatches.add(id)
+                        read.refreshPending = true
                     }
                 } catch (error: ApiFailure) {
                     currentCoroutineContext().ensureActive()
@@ -391,13 +404,13 @@ internal constructor(
                     }
                     report(error)
                 } finally {
-                    if (batchReads[id] === currentCoroutineContext()[Job]) {
+                    if (batchReads[id] === read) {
                         batchReads.remove(id)
-                        if (pendingBatches.remove(id)) refreshBatch(id)
+                        if (read.refreshPending) refreshBatch(id)
                     }
                 }
             }
-        batchReads[id] = job
+        batchReads[id] = BatchRead(job)
         job.start()
     }
 
