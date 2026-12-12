@@ -37,10 +37,6 @@ type UserMessagePartOfType<T extends UserMessagePart["type"]> = Extract<
   UserMessagePart,
   { type: T }
 >;
-type FeedbackNotePartOfType<T extends FeedbackNotePart["type"]> = Extract<
-  FeedbackNotePart,
-  { type: T }
->;
 type UserMessageSourcePart = UserMessagePartOfType<"source">;
 type UserMessageMcpSourcePart = Extract<UserMessageSourcePart, { kind: "mcp" }>;
 type UserMessageExternalSourcePart =
@@ -51,64 +47,11 @@ type UserMessageExternalSourcePart =
       readonly href?: never;
     };
 
-export type UserMessageFeedbackNoteRenderPart =
-  | {
-      readonly type: "artifact";
-      readonly part: FeedbackNotePartOfType<"artifact">;
-    }
-  | {
-      readonly type: "project";
-      readonly part: FeedbackNotePartOfType<"project">;
-    }
-  | {
-      readonly type: "workspace_file";
-      readonly part: FeedbackNotePartOfType<"workspace_file">;
-    }
-  | {
-      readonly type: "workspace_skill";
-      readonly part: FeedbackNotePartOfType<"workspace_skill">;
-    }
-  | {
-      readonly type: "text";
-      readonly part: FeedbackNotePartOfType<"text">;
-    }
-  | {
-      readonly type: "chat_thread";
-      readonly part: FeedbackNotePartOfType<"chat_thread">;
-    }
-  | {
-      readonly type: "template";
-      readonly part: FeedbackNotePartOfType<"template">;
-    };
-
 export type UserMessageRenderPart =
   | {
-      readonly type: "artifact";
-      readonly part: UserMessagePartOfType<"artifact">;
-    }
-  | {
-      readonly type: "project";
-      readonly part: UserMessagePartOfType<"project">;
-    }
-  | {
-      readonly type: "workspace_file";
-      readonly part: UserMessagePartOfType<"workspace_file">;
-    }
-  | {
-      readonly type: "workspace_skill";
-      readonly part: UserMessagePartOfType<"workspace_skill">;
-    }
-  | {
-      readonly type: "text";
-      readonly part: UserMessagePartOfType<"text">;
-    }
-  | {
-      readonly type: "chat_thread";
-      readonly part: UserMessagePartOfType<"chat_thread">;
-    }
-  | {
-      readonly type: "template";
-      readonly part: UserMessagePartOfType<"template">;
+      readonly type: "inline";
+      // Feedback notes use the same inline content as the message body.
+      readonly part: FeedbackNotePart;
     }
   | {
       readonly type: "source";
@@ -138,7 +81,6 @@ export type UserMessageRenderPart =
       readonly type: "feedback";
       readonly suggestionContext?: SuggestionContext;
       readonly part: UserMessagePartOfType<"feedback">;
-      readonly note: readonly UserMessageFeedbackNoteRenderPart[];
     }
   | {
       readonly type: "model";
