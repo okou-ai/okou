@@ -76,9 +76,6 @@ enum Command {
         /// Override the displayed host name
         #[arg(long)]
         name: Option<String>,
-        /// Removed; rejected with guidance (see `reject_removed_no_shell`).
-        #[arg(long, hide = true)]
-        no_shell: bool,
     },
     /// Serve the host end of an `okou pipe` relay connection (reads signed URL from stdin)
     PipeHost {
@@ -115,9 +112,6 @@ enum Command {
         /// Optional friendly name shown for this host in Okou
         #[arg(long)]
         name: Option<String>,
-        /// Removed; rejected with guidance (see `reject_removed_no_shell`).
-        #[arg(long, hide = true)]
-        no_shell: bool,
     },
     /// Remove the installed user background service definition
     Uninstall,
@@ -226,14 +220,7 @@ async fn dispatch(command: Command, pipe_url: Option<String>) -> Result<(), Stri
             client_id,
             name,
         } => run_login(api_url, issuer, client_id, name).await,
-        Command::Run {
-            api_url,
-            name,
-            no_shell,
-        } => {
-            reject_removed_no_shell(no_shell)?;
-            run_foreground(api_url, name).await
-        }
+        Command::Run { api_url, name } => run_foreground(api_url, name).await,
         Command::PipeHost { mode, .. } => {
             let url = pipe_url.ok_or_else(|| "Missing pipe URL".to_string())?;
             let home = home_dir().unwrap_or_else(|_| PathBuf::from("/"));
@@ -275,10 +262,7 @@ async fn dispatch(command: Command, pipe_url: Option<String>) -> Result<(), Stri
             )
             .await
         }
-        Command::Install { name, no_shell } => {
-            reject_removed_no_shell(no_shell)?;
-            run_install(name)
-        }
+        Command::Install { name } => run_install(name),
         Command::Uninstall => run_uninstall(),
         Command::Status => run_status(),
         Command::Logout => run_logout().await,
@@ -393,22 +377,6 @@ async fn run_login(
             }
         }
     }
-}
-
-/// N2: remove — `--no-shell` was removed because access to a host is granted
-/// per device. Service units installed with it must fail loudly instead of
-/// silently gaining remote execution after an upgrade.
-/// Gate: the minimum supported Gateway release is past this one, so no
-/// installed unit still passes the flag.
-fn reject_removed_no_shell(no_shell: bool) -> Result<(), String> {
-    if no_shell {
-        return Err(
-            "`--no-shell` has been removed: access to this host is controlled by device \
-authorization in Okou. Reinstall the service without it: `okou-gateway install`."
-                .to_string(),
-        );
-    }
-    Ok(())
 }
 
 async fn run_foreground(
