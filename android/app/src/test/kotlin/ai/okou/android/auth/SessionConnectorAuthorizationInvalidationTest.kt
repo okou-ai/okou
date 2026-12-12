@@ -1,16 +1,21 @@
 package ai.okou.android.auth
 
+import ai.okou.android.CONNECTOR_AUTHORIZATION_URL
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
 import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.connectors.ConnectorAuthorization
+import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorResult
+import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -21,7 +26,14 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = TestOkouApplication::class)
 class SessionConnectorAuthorizationInvalidationTest : SessionModelTestFixture() {
     @Test
-    fun transcriptAndMailAuthorizationInvalidateTheSameWorkspaceConnectorOptions() {
+    fun transcriptAndMailInvalidateSharedOptionsWhenAccountsArriveFirst() =
+        verifySharedOptionsInvalidation(accountsFirst = true)
+
+    @Test
+    fun transcriptAndMailInvalidateSharedOptionsWhenDetailArrivesFirst() =
+        verifySharedOptionsInvalidation(accountsFirst = false)
+
+    private fun verifySharedOptionsInvalidation(accountsFirst: Boolean) {
         ConnectorApiFixture().use { fixture ->
             check(
                 configure = {
@@ -40,14 +52,17 @@ class SessionConnectorAuthorizationInvalidationTest : SessionModelTestFixture() 
                     val id =
                         if (index == 0) CONNECTOR_CALENDAR_SECONDARY else CONNECTOR_GMAIL_ACCOUNT
                     authorization.setOpen(true, loadBrowse = false)
-                    authorization.select(slug)
-                    authorization.uiState.first { it.accounts.data != null }
+                    authorization.selectAndAwaitBothReads(slug, fixture, accountsFirst)
                     authorization.startAuthorization(id.takeIf { index == 0 }, "oauth", emptyMap())
-                    authorization.uiState.first {
-                        it.action?.busy == false &&
-                            it.action.authorization is ConnectorAuthorization.Browser
+                    val started = authorization.uiState.first { it.action?.busy != true }
+                    assertTrue(
+                        "Expected browser authorization for $slug",
+                        started.action?.authorization is ConnectorAuthorization.Browser,
+                    )
+                    authorization.openBrowser { url ->
+                        assertEquals(CONNECTOR_AUTHORIZATION_URL, url.toString())
+                        true
                     }
-                    authorization.openBrowser { true }
                     if (index == 0) fixture.reauthorizeCalendar() else fixture.authorizeGmail()
                     authorization.checkAuthorization()
                     val authorized =
@@ -60,5 +75,26 @@ class SessionConnectorAuthorizationInvalidationTest : SessionModelTestFixture() 
                 }
             }
         }
+    }
+
+    private suspend fun ConnectorModel.selectAndAwaitBothReads(
+        slug: String,
+        fixture: ConnectorApiFixture,
+        accountsFirst: Boolean,
+    ) {
+        val releaseSecondReply = CountDownLatch(1)
+        try {
+            if (accountsFirst) fixture.detailReplyGate = releaseSecondReply
+            else fixture.accountsReplyGate = releaseSecondReply
+            select(slug)
+            if (accountsFirst) {
+                assertNull(uiState.first { it.accounts.data != null }.detail.data)
+            } else {
+                assertNull(uiState.first { it.detail.data != null }.accounts.data)
+            }
+        } finally {
+            releaseSecondReply.countDown()
+        }
+        uiState.first { it.detail.data != null && it.accounts.data != null }
     }
 }
