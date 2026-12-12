@@ -17,7 +17,7 @@ import { createWebhookCallbackApi } from "./api-bdd-webhooks";
 import { deleteFeatureSwitchesForUser } from "./feature-switches";
 import { createFixtureOperationOwner } from "./fixture-operation-owner";
 
-/** A real paid actor; the selected firewall scenarios own setup through teardown. */
+/** Owns the firewall scenario's workspace and Runs. Call fund for paid scenarios. */
 export function createPublicFirewallFixture(
   context: TestContext,
   options: ApiTestUserOptions = {},
