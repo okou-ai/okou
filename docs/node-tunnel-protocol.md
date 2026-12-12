@@ -153,16 +153,16 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 - Header: `{"alg":"EdDSA","typ":"okou-node-ticket","kid":"<key id>"}`.
 - Payload:
 
-| Field   | Meaning                                                           |
-| ------- | ----------------------------------------------------------------- |
-| `iss`   | Always `okou-api`                                                 |
-| `aud`   | Node ID (the computer-use host ID)                                |
-| `sub`   | `<orgId>:<userId>` of the accessor                                |
-| `scope` | Array of granted Desktop or Gateway services                      |
-| `iat`   | Issued-at, Unix seconds                                           |
-| `exp`   | Expiry, Unix seconds; the API issues 5-minute tickets             |
-| `jti`   | Unique ticket ID                                                  |
-| `link`  | Optional. `loopback` limits the ticket to the loopback link       |
+| Field   | Meaning                                                     |
+| ------- | ----------------------------------------------------------- |
+| `iss`   | Always `okou-api`                                           |
+| `aud`   | Host ID or context audience bound to one Sandbox pipe       |
+| `sub`   | `<orgId>:<userId>` of the accessor                          |
+| `scope` | Granted device services or the built-in context stream      |
+| `iat`   | Issued-at, Unix seconds                                     |
+| `exp`   | Expiry, Unix seconds; the API issues 5-minute tickets       |
+| `jti`   | Unique ticket ID                                            |
+| `link`  | Optional. `loopback` limits the ticket to the loopback link |
 
 - The signing key is derived by the API with HKDF-SHA256 from
   `SECRETS_ENCRYPTION_KEY` and the info string `okou-node-ticket-ed25519-<kid>`.
@@ -362,9 +362,39 @@ connection open. Only the Run's agent `OKOU_TOKEN` with `sandbox-node:publish`
 can register, rotate or release that node. The `sandboxNode` switch controls
 issuance of this capability. No Desktop enrollment or device approval is needed.
 
-The API issues only the host grant for a Sandbox. It does not issue client
-grants or sign or renew tickets for Sandbox targets. A personal API token
-or browser session cannot connect to a registered port, even for the Run owner.
+Manual publications receive only a host grant. Neither browser sessions nor
+personal API tokens can connect to a registered loopback port, including
+`--agent-port`, even for the Run owner.
+
+### Read-only agent context
+
+With both `sandboxNode` and `liveAgentContext` enabled, a turn-scoped
+publisher owns the single Sandbox lease for the Run. Manual publication
+cannot run concurrently. The exact offer marker `svc:agent:context` identifies
+the built-in producer. It opens no port. A session-only
+`POST /api/node-tunnel/sandbox/context` claims that offer once after checking
+Run ownership, assignment, generation and lease. Its `svc:agent` ticket uses
+a separate audience bound to the Run, publisher and pipe. The relay expires
+after five minutes. Reconnection requires another authorized claim.
+
+Each newline-delimited JSON frame carries the runtime name, token usage
+(`input`), window size (`window`) and visible UTF-8 byte counts by category
+(`bytes`). Unknown token values are null. The browser validates these frames
+as untrusted Sandbox data. The relay can observe the counts. The publisher
+sends no messages, tool payloads or session files and stops with the turn.
+
+- Codex reports last input tokens and model window from the thread rollout.
+  Replacement history resets the text counts after compaction.
+- Pi supplies an SDK estimate and window alongside its active messages.
+  Usage can be unknown after compaction.
+- Claude Code adds input, cache reads and cache writes from the latest
+  assistant usage. The live transcript lacks a window size, so the panel
+  omits the percentage.
+- Antigravity reports ACP `usage_update.used` and `size`. Text counts cover
+  only visible events in this Run, excluding any restored session history.
+
+Category percentages measure shares of visible text bytes, independently
+of the runtime's token usage. They exclude hidden reasoning and images.
 
 ### Check registration inside a Sandbox
 

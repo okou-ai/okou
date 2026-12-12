@@ -11,8 +11,8 @@ frame and Send follows draft and attachment eligibility.
 Center the shared `ChatComposerField` in its available pane. Cap the
 composer layout at 768dp before applying its side insets. Use the same
 horizontal frame bounds and base appearance in new chats, existing chats,
-and [For You](for-you.md#directions-and-send-outcomes) at the same pre-IME
-window size and available pane width. Use `SurfaceContainerLow`, 20dp corners
+[reply forks](#reply-forks), and [For You](for-you.md#directions-and-send-outcomes)
+at the same pre-IME window size and available width. Use `SurfaceContainerLow`, 20dp corners
 and 1dp `Outline` for the input frame. On input focus
 draw a 2dp `Primary` outline inside the same bounds. Use Material 3 default
 `bodyLarge` (16/24sp) `OnSurface` text. For empty chat text show `What can I help with?` as a single line in supporting
@@ -134,10 +134,17 @@ or tap Send directly.
 ## Reply forks
 
 Open the shared sheet titled `Fork chat` over the source conversation.
-Show a single source label, the original Project if present, and the
-standard composer with model and attachment controls. Focus the editor
-and keep Send reachable with the keyboard and at large text sizes.
+Label the source `Forked from <chat title>` beside the `fork_right` icon.
+Show the original Project if present and the standard composer with model
+and attachment controls. Focus the editor and keep Send reachable with
+the keyboard and at large text sizes.
 Keep this visit's editor and model separate from both saved drafts.
+
+Apply the [input layout](#input-layout) to the full safe width of the
+[adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs).
+Keep the panel's text insets on the title, source and status only. Verify
+that both input edges match the source chat on a full-width phone sheet
+and that the Project chip starts at the input edge with the keyboard open.
 
 Send starts a new chat in the original destination with context through
 the chosen answer. Show sending progress and prevent repeat submission.
@@ -149,7 +156,8 @@ Recover an uncertain result with the same submission. On a confirmed
 failure in the open sheet, show an inline error and retain the draft
 and its model choice. Never silently move the fork out of its Project.
 On acceptance return to the original reading position and show
-`New chat created` with an optional `Open` action.
+`New chat created` with an optional `Open` action. The new chat's
+history includes a [source link](conversation.md#fork-from-here).
 
 Verify closing before Send creates nothing, restores keyboard focus to
 the invoking action and leaves both saved drafts intact. Check Project

@@ -192,6 +192,11 @@ internal abstract class WorkflowRootTestFixture {
         waitForTag("workflow_detail_title")
     }
 
+    protected fun scrollToRule(id: String) {
+        val inDetail = hasAnyAncestor(hasTestTag("workflow_detail"))
+        compose.onNode(hasScrollToIndexAction() and inDetail).performScrollToKey(id)
+    }
+
     protected fun withHardwareKeyboard(run: () -> Unit) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.setInTouchMode(false)
@@ -1893,6 +1898,7 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         openWorkflowDetail()
         compose.onNodeWithTag("workflow_tab_automations").performClick()
         waitFor("Paused · Needs connection")
+        scrollToRule("github")
         compose.onNodeWithText("Repository · example/release").assertIsDisplayed()
         compose
             .onNodeWithTag("workflow_toggle_github")
@@ -1915,6 +1921,7 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         openWorkflowDetail()
         compose.onNodeWithTag("workflow_tab_automations").performClick()
         waitFor("Paused · Needs connection")
+        scrollToRule("github")
         compose
             .onNodeWithTag("workflow_toggle_github")
             .performScrollTo()
@@ -2048,6 +2055,7 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         openWorkflowDetail()
         compose.onNodeWithTag("workflow_tab_automations").performClick()
         val ruleTag = "workflow_rule_calendar-created"
+        scrollToRule("calendar-created")
         compose.waitUntil(10_000) {
             compose
                 .onAllNodesWithTag("workflow_toggle_calendar-created")
@@ -2114,7 +2122,7 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
             request.getValue("eventConfig").jsonObject.getValue("event").jsonPrimitive.content,
         )
 
-        compose.onNode(hasText("Edit") and inRule).performClick()
+        compose.onNode(hasText("Edit") and inRule).assertIsDisplayed().performClick()
         waitForTag("workflow_save")
         compose.onNodeWithText(updated).assertIsDisplayed()
         calendar.performTextReplacement(" team@example.test ")
@@ -2182,7 +2190,12 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         compose.onNodeWithTag("workflow_tab_automations").performClick()
 
         waitFor("Enabled · Needs connection")
-        compose.onNodeWithTag("workflow_toggle_gmail").assertTextContains("Pause").performClick()
+        scrollToRule("gmail")
+        compose
+            .onNodeWithTag("workflow_toggle_gmail")
+            .assertIsDisplayed()
+            .assertTextContains("Pause")
+            .performClick()
 
         waitFor("Paused · Needs connection")
         compose.onNodeWithText("Sender contains release@example.test").assertIsDisplayed()
@@ -2198,6 +2211,7 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         app.fixture.calendarWarning = WorkflowAutomationVariant11Warning.RECONNECT_REQUIRED
         openWorkflowDetail()
         compose.onNodeWithTag("workflow_tab_automations").performClick()
+        scrollToRule("calendar-created")
 
         waitFor("Paused · Needs connection")
         val inCalendarRow = hasAnyAncestor(hasTestTag("workflow_rule_calendar-created"))

@@ -387,6 +387,17 @@ async fn run_codex_app_server(
             canonical_thread_id: thread_identity.canonical_id.clone(),
             turn_id: turn_id.clone(),
         });
+        // The publisher belongs to this turn, including cancellation and early returns.
+        let _context_publisher = super::live_context::start(
+            runtime,
+            workload_containment,
+            &[
+                "publish-context",
+                runtime.codex_home(),
+                &thread_identity.canonical_id,
+            ],
+            std::process::Stdio::null(),
+        );
         let mut active_input_open = true;
         let mut turn_started_observed = false;
         notification_state.allow_historical_usage = can_replay_historical_usage;

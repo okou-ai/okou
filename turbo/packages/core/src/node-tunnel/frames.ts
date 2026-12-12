@@ -1,5 +1,5 @@
 import type { Stream } from "@libp2p/interface";
-import { byteStream, type ByteStream } from "@libp2p/utils";
+import { byteStream, UnexpectedEOFError, type ByteStream } from "@libp2p/utils";
 import type { NodeTunnelStream } from "./session";
 
 export const PROTOCOL_VERSION = 2;
@@ -26,8 +26,24 @@ export class Channel {
     });
   }
 
+  async readControl(): Promise<Record<string, unknown> | null> {
+    // Only EOF before the first byte of a new message is a clean FIN.
+    let prefix;
+    try {
+      prefix = await this.bytes.read({ bytes: 1 });
+    } catch (error) {
+      if (error instanceof UnexpectedEOFError && !this.failure) return null;
+      throw error;
+    }
+    prefix.append(await this.bytes.read({ bytes: 3 }));
+    return this.readPayload(prefix.getUint32(0));
+  }
+
   async readHeader(): Promise<Record<string, unknown>> {
-    const length = (await this.bytes.read({ bytes: 4 })).getUint32(0);
+    return this.readPayload((await this.bytes.read({ bytes: 4 })).getUint32(0));
+  }
+
+  private async readPayload(length: number): Promise<Record<string, unknown>> {
     if (!length || length > MAX_HEADER_BYTES)
       throw new Error("Invalid tunnel header length");
     const value = decodeJson(

@@ -32,6 +32,7 @@ export const toggleRunWorkExpanded$ = command(({ set }, key: string) => {
 
 export interface RunWorkSection {
   readonly key: string;
+  readonly runId: string;
   readonly anchorEventId: string;
   readonly collapsible: boolean;
   readonly stepCount: number;
@@ -452,6 +453,7 @@ function foldRunWorkGroup(group: RunWorkGroup): RunWorkGroupFolding {
     statusTail,
     section: {
       key: `${unit.runId}:${events[0]!.id}`,
+      runId: unit.runId,
       anchorEventId: anchorEvent.id,
       collapsible: stepCount > 0,
       stepCount,

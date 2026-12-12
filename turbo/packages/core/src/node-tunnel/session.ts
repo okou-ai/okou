@@ -67,6 +67,8 @@ export interface NodeTunnelSession {
     target: string,
     options?: NodeActivityLabels & { readonly signal?: AbortSignal },
   ): Promise<NodeTunnelStream>;
+  /** Round trip to the node, including both legs of a relay connection. */
+  ping(): Promise<number>;
   reauth(ticket: string): Promise<void>;
   close(reason?: string): void;
 }
@@ -130,6 +132,9 @@ class TunnelSessionImpl implements NodeTunnelSession {
   welcome!: NodeTunnelWelcome;
 
   private readonly pendingControls: PendingControl[] = [];
+  // Only end a probe when the link closes. Cancelling one on a live mux
+  // would turn a delayed ACK into an unsolicited ping protocol error.
+  private readonly lifetime = new AbortController();
   private draining = false;
   private closeReason: string | null = null;
   private control!: Channel;
@@ -140,7 +145,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
         this.close(reason);
       },
       () => {
-        this.close("Tunnel link failed");
+        this.close("Tunnel link failed", "abort");
       },
     );
   }
@@ -151,7 +156,8 @@ class TunnelSessionImpl implements NodeTunnelSession {
 
   private async receiveControl(): Promise<void> {
     while (this.closeReason === null) {
-      const message = await this.control.readHeader();
+      const message = await this.control.readControl();
+      if (!message) return this.close("Control stream closed");
       if (message.type === "goaway") this.draining = true;
       else this.pendingControls.shift()?.resolve(message);
     }
@@ -162,7 +168,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
       throw new NodeTunnelError("internal", this.closeReason);
     const reply = this.nextControl(HANDSHAKE_TIMEOUT_MS);
     void this.control.sendHeader(value).catch(() => {
-      this.close("Control write failed");
+      this.close("Control write failed", "abort");
     });
     return reply;
   }
@@ -174,7 +180,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
   ): Promise<void> {
     this.control = new Channel(await this.link.mux.createStream());
     void this.receiveControl().catch(() => {
-      this.close("Control stream closed");
+      this.close("Control stream closed", "abort");
     });
     const message = await this.request({
       type: "hello",
@@ -194,6 +200,12 @@ class TunnelSessionImpl implements NodeTunnelSession {
       );
     }
     this.welcome = welcome;
+  }
+
+  async ping() {
+    const { signal } = this.lifetime;
+    signal.throwIfAborted();
+    return this.link.mux.ping({ signal });
   }
 
   async openStream(
@@ -249,12 +261,14 @@ class TunnelSessionImpl implements NodeTunnelSession {
     this.welcome = { ...this.welcome, ticketExp: message.ticketExp };
   }
 
-  close(reason = "closed by client"): void {
+  close(reason = "closed by client", mode?: "normal" | "abort"): void {
     if (this.closeReason !== null) return;
     this.closeReason = reason;
-    for (const pending of this.pendingControls.splice(0))
-      pending.reject(new NodeTunnelError("internal", reason));
-    this.link.close(reason);
+    this.lifetime.abort();
+    const pending = this.pendingControls.splice(0);
+    for (const request of pending)
+      request.reject(new NodeTunnelError("internal", reason));
+    this.link.close(reason, pending.length ? "abort" : mode);
   }
 
   private nextControl(timeoutMs: number): Promise<Record<string, unknown>> {
@@ -263,7 +277,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
         const index = this.pendingControls.indexOf(entry);
         if (index !== -1) this.pendingControls.splice(index, 1);
         reject(new NodeTunnelError("timeout", "Node did not answer in time"));
-        this.close("Control timed out");
+        this.close("Control timed out", "abort");
       }, timeoutMs);
       const entry: PendingControl = {
         resolve: (value) => {
@@ -291,7 +305,7 @@ export async function startTunnelSession(
 ): Promise<NodeTunnelSession> {
   const session = new TunnelSessionImpl(link);
   const onAbort = () => {
-    session.close("aborted");
+    session.close("aborted", "abort");
   };
   options.signal.addEventListener("abort", onAbort, { once: true });
   try {
@@ -303,7 +317,7 @@ export async function startTunnelSession(
     );
     return session;
   } catch (error) {
-    session.close("handshake failed");
+    session.close("handshake failed", "abort");
     throw error;
   } finally {
     options.signal.removeEventListener("abort", onAbort);

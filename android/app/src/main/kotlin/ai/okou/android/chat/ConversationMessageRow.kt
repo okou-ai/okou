@@ -8,7 +8,6 @@ import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.state.rememberEarlierRepliesExpanded
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -498,9 +497,7 @@ internal fun ConversationActivity(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else if (runningFrame != null) {
-                Canvas(Modifier.size(14.dp)) {
-                    drawRunningWave(color, runningFrame.longValue, row = 0)
-                }
+                ChatRunningWave(runningFrame, row = 0)
             } else {
                 Box(Modifier.size(8.dp).background(color, CircleShape))
             }

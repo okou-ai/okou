@@ -105,18 +105,20 @@ internal class WorkflowGmailRuleRootTest : WorkflowRootTestFixture() {
         openWorkflowDetail()
         compose.onNodeWithTag("workflow_tab_automations").performClick()
         waitFor("Enabled · Needs connection")
+        scrollToRule("gmail")
 
         val inRule = hasAnyAncestor(hasTestTag("workflow_rule_gmail"))
         for (label in
             listOf(
-                "Gmail message · Subject contains Release",
+                "Gmail message received",
+                "Thread ID is “release-thread-64”",
                 "Sender contains release@example.test",
                 "Recipient contains “team@example.test”",
                 "Recipient contains any of “release@example.test”, “ops@example.test”",
                 "Cc does not contain “archive@example.test”",
+                "Subject contains “Release”",
                 "Subject does not contain “newsletter”",
                 "Body does not contain any of “draft, only”, “internal”",
-                "Thread ID is “release-thread-64”",
                 "Connect Gmail to resume this rule.",
             )) {
             compose.onNode(hasText(label) and inRule).assertIsDisplayed()

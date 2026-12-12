@@ -114,7 +114,9 @@ mode to the app and system bars.
   `OnSurfaceVariant` label, with the label identifying the action.
 - Use the page background under content and reading-edge fades. Use `OnSurface`
   for primary text and `OnSurfaceVariant` for supporting copy. Use `Primary`
-  for unread, running, update-available, upload, and loading indicators. Use
+  for unread, running, update-available, upload, and loading indicators.
+  The [chat running pulse](../features/inbox.md#running-pulse) uses
+  `Secondary` to distinguish it from the solid `Primary` unread dot. Use
   `Error` for actionable account or authorization errors, field or upload
   failure, unavailable originals, confirmed email delivery failure (`Bounced`),
   system incompatibility, and installation error. Run failure and temporary
@@ -407,6 +409,9 @@ for its two-line variant.
   `TopAppBar` with Back and a 1dp `OutlineVariant` bottom divider spanning
   the safe width. The body and footer have their own 16dp side padding, with
   12dp bottom padding and separate system insets.
+- The [reply fork composer](../features/composer.md#reply-forks) supplies
+  its own side insets in all three panel layouts. Do not add panel padding
+  to the input or its destination chip.
 - Keep a reading footer pinned when a body line fits above it. Reduce the
   gaps above and below the body when needed to fit that line. If the inset
   viewport is shorter, let the body and footer scroll together. Keep the app

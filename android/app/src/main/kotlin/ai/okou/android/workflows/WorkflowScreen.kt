@@ -1071,6 +1071,7 @@ private fun WorkflowDetailPane(
         }
     val topClearance = if (pinTabs) tabsHeight else 0
     val editEnabled = actionsEnabled && !state.writing && !handoffPending
+    val namedSources = remember(detail.automations) { workflowEventSources(detail.automations) }
     val connectionFeedback =
         state.connectionAccessFeedback().takeIf {
             tab == WorkflowTab.Automations && detail.automations.any { it.source.connector != null }
@@ -1106,8 +1107,13 @@ private fun WorkflowDetailPane(
             if (!detail.canAddAutomation) onEditorFocusRestored()
             return@LaunchedWhenInteractive
         }
-        val visible = position.layoutInfo.visibleItemsInfo.firstOrNull { it.key == targetRuleId }
-        if (visible == null || (topClearance > 0 && visible.offset < topClearance)) {
+        val layout = position.layoutInfo
+        val visible = layout.visibleItemsInfo.firstOrNull { it.key == targetRuleId }
+        if (
+            visible == null ||
+                (topClearance > 0 && visible.offset < topClearance) ||
+                visible.offset + visible.size > layout.viewportEndOffset
+        ) {
             // The workflow header, tabs and Trigger rules heading precede the rule rows.
             val rulesStart = if (connectionFeedback == null) 3 else 4
             position.scrollToItem(rulesStart + targetRuleIndex, scrollOffset = -topClearance)
@@ -1217,6 +1223,7 @@ private fun WorkflowDetailPane(
                             Column(bodyFade) {
                                 WorkflowRuleRow(
                                     rule = rule,
+                                    namedSource = namedSources[rule.id],
                                     state = state,
                                     actionsEnabled = actionsEnabled && !handoffPending,
                                     timezone = timezone,

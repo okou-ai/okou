@@ -272,6 +272,7 @@ import type {
   HeaderWorkflowAutomationEntry,
 } from "../../signals/chat-page/header-automation-menu.ts";
 import {
+  openAgentContext$,
   activeThreadSidebar$,
   openThreadAutomations$,
 } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
@@ -3302,7 +3303,35 @@ function FoldedModelChangeDivider({ change }: { change: RunModelChange }) {
   );
 }
 
+function ContextButton({
+  thread,
+  runId,
+}: {
+  thread: ChatPanelSignals;
+  runId: string;
+}) {
+  const { t } = useTranslation();
+  const open = useSet(openAgentContext$);
+  return (
+    <Button
+      variant="quiet"
+      size="icon-sm"
+      showTooltip
+      aria-label={t(($) => {
+        return $.agentContext.title;
+      })}
+      onClick={() => {
+        return open(thread, runId);
+      }}
+    >
+      <ChevronRight size={16} aria-hidden />
+    </Button>
+  );
+}
+
 function RunWorkSectionRow({
+  thread,
+  runId,
   startTime,
   endTime,
   stepCount,
@@ -3310,6 +3339,8 @@ function RunWorkSectionRow({
   expanded,
   onToggle,
 }: {
+  thread: ChatPanelSignals;
+  runId: string;
   startTime: number;
   endTime?: number;
   stepCount: number;
@@ -3319,6 +3350,14 @@ function RunWorkSectionRow({
 }) {
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
+  const switches = useLastResolved(featureSwitches$);
+  const active = useGet(thread.liveRunId$);
+
+  const context =
+    active === runId &&
+    endTime === undefined &&
+    switches?.[FeatureSwitchKey.LiveAgentContext] &&
+    switches[FeatureSwitchKey.SandboxNode];
   const content = (
     <>
       <span className={CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS}>
@@ -3371,7 +3410,7 @@ function RunWorkSectionRow({
           </>
         ) : null}
       </span>
-      {collapsible ? (
+      {collapsible && !context ? (
         <ChevronRight
           aria-hidden
           size={16}
@@ -3417,6 +3456,7 @@ function RunWorkSectionRow({
       ) : (
         <div className={className}>{content}</div>
       )}
+      {context ? <ContextButton thread={thread} runId={runId} /> : null}
     </div>
   );
 }
@@ -7859,6 +7899,8 @@ function PagedAssistantTimeline({
           className={CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS}
         >
           <RunWorkSectionRow
+            thread={thread}
+            runId={item.control.runId}
             startTime={item.control.startTime}
             endTime={item.control.endTime}
             stepCount={item.control.stepCount}

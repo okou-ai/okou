@@ -226,6 +226,7 @@ pub(super) struct EventProjector<'a> {
     settled_prompt_failure: Option<PromptFailure>,
     usage: UsageTotals,
     completed_prompts: u64,
+    pub(super) context: Option<crate::cli::live_context::AcpContext>,
 }
 
 impl<'a> EventProjector<'a> {
@@ -242,6 +243,7 @@ impl<'a> EventProjector<'a> {
             settled_prompt_failure: None,
             usage: UsageTotals::default(),
             completed_prompts: 0,
+            context: None,
         }
     }
 
@@ -356,6 +358,9 @@ impl<'a> EventProjector<'a> {
                 notice_text_appended: false,
             },
         };
+        if let Some(context) = &mut self.context {
+            context.observe(kind, update, &projected.events);
+        }
         if projected.turn_progress {
             self.clear_terminal_prompt_failure();
         }

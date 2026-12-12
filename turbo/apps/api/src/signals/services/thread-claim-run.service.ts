@@ -3403,6 +3403,12 @@ function prepareRunnerLaunch(input: {
       args.featureSwitchContext,
     ),
     nativeContinuation: args.nativeContinuation,
+    liveAgentContext:
+      isFeatureEnabled(
+        FeatureSwitchKey.LiveAgentContext,
+        args.featureSwitchContext,
+      ) &&
+      isFeatureEnabled(FeatureSwitchKey.SandboxNode, args.featureSwitchContext),
     okouToken: input.okouToken,
     disabledPaidTools: input.disabledPaidTools,
     ...(input.limitsPresentationSlides

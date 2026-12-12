@@ -12,11 +12,10 @@ import {
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
-import { writeDb$ } from "../external/db";
-import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
-import { orgMetadata } from "@okouai/db/schema/org-metadata";
+import { db$ } from "../external/db";
+import { loadOrgPlanCapabilities$ } from "../services/org-plan-entitlement-read.service";
 import { orgConcurrencySubscriptions } from "@okouai/db/schema/org-concurrency-subscription";
-import { asc, eq } from "drizzle-orm";
+import { asc } from "drizzle-orm";
 import {
   activeConcurrencyPriceId,
   activeConcurrencySubscriptionPredicate,
@@ -57,35 +56,12 @@ type ConcurrencyPurchaseTarget =
 
 const loadConcurrencyPurchaseTarget$ = command(
   async (
-    { set },
+    { get, set },
     orgId: string,
     signal: AbortSignal,
   ): Promise<ConcurrencyPurchaseTarget> => {
-    const db = set(writeDb$);
-    const [capabilities] = await db
-      .select({
-        canBuyConcurrency: orgPlanEntitlements.canBuyConcurrency,
-        restrictedBuiltInModels: orgPlanEntitlements.restrictedBuiltInModels,
-      })
-      .from(orgPlanEntitlements)
-      .where(eq(orgPlanEntitlements.orgId, orgId))
-      .limit(1);
+    const capabilities = await set(loadOrgPlanCapabilities$, orgId, signal);
     signal.throwIfAborted();
-    if (!capabilities) {
-      const [org] = await db
-        .select({ orgId: orgMetadata.orgId })
-        .from(orgMetadata)
-        .where(eq(orgMetadata.orgId, orgId))
-        .limit(1);
-      signal.throwIfAborted();
-      if (org) {
-        throw new Error(`Missing org plan entitlement for ${orgId}`);
-      }
-    } else if (capabilities.restrictedBuiltInModels === null) {
-      throw new Error(
-        `Unexpected NULL restricted_built_in_models for org plan entitlement ${orgId}`,
-      );
-    }
     if (capabilities?.canBuyConcurrency !== true) {
       return {
         ok: false,
@@ -96,7 +72,7 @@ const loadConcurrencyPurchaseTarget$ = command(
     if (!priceId) {
       return { ok: false, message: "Concurrency price not configured" };
     }
-    const rows = await db
+    const rows = await get(db$)
       .select({
         id: orgConcurrencySubscriptions.stripeSubscriptionId,
         quantity: orgConcurrencySubscriptions.slots,

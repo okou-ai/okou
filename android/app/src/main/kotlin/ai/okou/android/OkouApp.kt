@@ -2865,7 +2865,7 @@ internal fun OkouApp(
             (newTarget != null || pendingNewChat == null)
     }
     val baseConversationTitleStyle = MaterialTheme.typography.titleMedium
-    val useConversationTitleStyle = target != WorkspaceTarget.ForYou && shareVisit == null
+    fun useConversationTitleStyle(sharing: Boolean) = !sharing && target != WorkspaceTarget.ForYou
     val conversationTitleStyle =
         remember(baseConversationTitleStyle) {
             baseConversationTitleStyle.copy(
@@ -2875,7 +2875,7 @@ internal fun OkouApp(
             )
         }
     val titleLineHeight =
-        if (useConversationTitleStyle) conversationTitleStyle.lineHeight
+        if (useConversationTitleStyle(shareVisit != null)) conversationTitleStyle.lineHeight
         else MaterialTheme.typography.titleLarge.lineHeight
     val subtitleLineHeight = MaterialTheme.typography.labelMedium.lineHeight
     val appBarHeight =
@@ -2884,7 +2884,9 @@ internal fun OkouApp(
                 if (shareVisit != null || (projectSubtitle == null && barModel == null))
                     titleLineHeight.toDp()
                 else titleLineHeight.toDp() + subtitleLineHeight.toDp()
-            maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, textHeight + 16.dp)
+            val selectorPadding =
+                if (shareVisit == null && barModel != null) DetailTitleGap * 2 else 0.dp
+            maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, textHeight + selectorPadding + 16.dp)
         }
     val compactForYouEditor =
         if (forYouVisible && WindowInsets.isImeVisible) {
@@ -3170,15 +3172,15 @@ internal fun OkouApp(
             Alignment.TopStart,
         ) { sharing ->
             val visit = retainLivePageContent(shareVisit != null, shareVisit)
+            val conversationTitle = useConversationTitleStyle(sharing)
+            val titleModel = barModel.takeUnless { sharing }
             WorkspaceDetailTopBar(
                 title = if (sharing) stringResource(R.string.conversation_share_title) else title,
-                titleModifier =
-                    Modifier.chatModelSelector(barModel.takeUnless { sharing }) {
-                        openModelDirectly = true
-                    },
-                subtitle = { if (!sharing) ChatModelSubtitle(barModel, projectSubtitle) },
+                titleActionModifier =
+                    titleModel?.let { Modifier.chatModelSelector(it) { openModelDirectly = true } },
+                subtitle = { if (!sharing) ChatModelSubtitle(titleModel, projectSubtitle) },
                 titleStyle =
-                    if (!sharing && target != WorkspaceTarget.ForYou) conversationTitleStyle
+                    if (conversationTitle) conversationTitleStyle
                     else MaterialTheme.typography.titleLarge,
                 onBack =
                     if (sharing) ::finishShare
@@ -3201,6 +3203,7 @@ internal fun OkouApp(
                     ),
                 backIcon = if (sharing) R.drawable.ic_close else R.drawable.ic_arrow_back,
                 backModifier = if (sharing) Modifier.focusRequester(shareCloseFocus) else Modifier,
+                horizontalInset = if (conversationTitle && window.width < 360) 8.dp else 12.dp,
                 noBackTitleStartInset = if (listWidth == 344) 40.dp else 32.dp,
                 actions =
                     if (sharing) ({ if (visit != null) ConversationShareSelectAll(visit) })

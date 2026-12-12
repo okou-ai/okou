@@ -141,6 +141,7 @@ describe("Node tunnel grants", () => {
     // A Sandbox publisher can run without Remote Devices access.
     await updateFeatureSwitchesForUser(context, memberIdentity, {
       [FeatureSwitchKey.RemoteDevices]: false,
+      [FeatureSwitchKey.LiveAgentContext]: true,
       [FeatureSwitchKey.SandboxNode]: true,
     });
     const unprivilegedLaunch = await chatFixture.sendChatRun(member, {
@@ -227,6 +228,46 @@ describe("Node tunnel grants", () => {
       [200],
     );
 
+    const contextHeaders = { authorization: "Bearer clerk-session" };
+    const openContext = (headers = contextHeaders) => {
+      return tunnel.openAgentContext({ headers, body: { runId } });
+    };
+    const contextOffer = await accept(
+      tunnel.offerSandbox({
+        headers: publisherHeaders,
+        body: { nodeId, targets: ["svc:agent:context"] },
+      }),
+      [200],
+    );
+    await accept(openContext(publisherHeaders), [403]);
+    await accept(
+      openContext({ authorization: "Bearer " + cliToken.token }),
+      [403],
+    );
+    await updateFeatureSwitchesForUser(context, memberIdentity, {
+      [FeatureSwitchKey.SandboxNode]: true,
+      [FeatureSwitchKey.LiveAgentContext]: false,
+    });
+    await accept(openContext(), [404]);
+    await updateFeatureSwitchesForUser(context, memberIdentity, {
+      [FeatureSwitchKey.SandboxNode]: true,
+      [FeatureSwitchKey.LiveAgentContext]: true,
+    });
+    const stream = await accept(openContext(), [200]);
+    expect(stream.body.authorization.ticketExp).toBeLessThanOrEqual(
+      stream.body.grant.exp,
+    );
+    expect(stream.body.grant.pipeId).toBe(contextOffer.body.grant.pipeId);
+    expect(stream.body.authorization.nodeId).toBe(
+      `context:${runId}:${nodeId}:${stream.body.grant.pipeId}`,
+    );
+    expect(stream.body.grant).not.toHaveProperty("hostSig");
+    await accept(openContext(), [404]);
+    await accept(
+      tunnel.releaseSandbox({ headers: publisherHeaders, body: { nodeId } }),
+      [200],
+    );
+
     const latest = await accept(
       tunnel.offerSandbox({
         headers: publisherHeaders,
@@ -234,6 +275,7 @@ describe("Node tunnel grants", () => {
       }),
       [200],
     );
+    await accept(openContext(), [404]);
     await withMockNowForTest(now() + 61_000, () => {
       return accept(
         tunnel.offerSandbox({

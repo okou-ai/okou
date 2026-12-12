@@ -41,7 +41,10 @@ import {
   mockGoogleFormsConnectorOAuth,
 } from "./helpers/api-bdd-connectors";
 import { createRunsApi } from "./helpers/api-bdd-runs";
-import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import {
+  createWebhookCallbackApi,
+  deliverOrganizationCreated,
+} from "./helpers/api-bdd-webhooks";
 import {
   createWorkflowsBddApi,
   mockGoogleCalendarConnectorOAuth,
@@ -855,6 +858,31 @@ describe("okou workflow automations", () => {
     expect(listRes.body[0]).toMatchObject(expectedMatch);
     expect(detailRes.body.automations).toHaveLength(1);
     expect(detailRes.body.automations[0]).toMatchObject(expectedMatch);
+  });
+
+  it("requires Team for an existing workflow before and during Clerk provisioning", async () => {
+    const { createWorkflowFor, automations } = setupClients();
+    const actor = bdd.user();
+    const { id: workflowId } = await createWorkflowFor(actor);
+
+    async function webhookErrorCode() {
+      const response = await accept(
+        automations.create({
+          headers: AUTH_HEADERS,
+          params: { workflowId },
+          body: { kind: "event", eventType: "webhook-received" },
+        }),
+        [402],
+      );
+      return response.body.error.code;
+    }
+
+    await expect(webhookErrorCode()).resolves.toBe("TEAM_REQUIRED");
+    const [, during] = await Promise.all([
+      deliverOrganizationCreated(context, actor),
+      webhookErrorCode(),
+    ]);
+    expect(during).toBe("TEAM_REQUIRED");
   });
 
   it("workflow-automations-006 requires Team for webhook automation creation", async () => {

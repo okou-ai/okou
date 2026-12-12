@@ -1,5 +1,6 @@
 import { liveArtifactFile$ } from "./artifact-file-share-access.service";
 import type { SharedThreadAttachmentCopy } from "./shared-thread-attachments.service";
+import type { PublicShareSegment } from "./chat-user-message.service";
 import { randomUUID } from "node:crypto";
 import type { SharedThreadAudience } from "@okouai/api-contracts/contracts/shared-thread-visibility";
 import {
@@ -34,8 +35,8 @@ import {
   measureSharedThreadPhase,
 } from "./shared-thread-telemetry";
 import {
-  ARTIFACT_REFERENCE_PATTERN as REFERENCE_PATTERN,
   artifactTextReferences,
+  replaceArtifactTextReferences,
 } from "../../lib/artifact-text-references";
 import {
   artifactFileReference,
@@ -461,14 +462,48 @@ function snapshotPolicy(
   });
 }
 
+type SnapshotText = string | readonly PublicShareSegment[];
+
+function snapshotTextReferences(content: SnapshotText): string[] {
+  if (typeof content === "string") {
+    return artifactTextReferences(content);
+  }
+  const references = new Set<string>();
+  for (const { text } of content) {
+    for (const reference of artifactTextReferences(text)) {
+      references.add(reference);
+    }
+  }
+  return [...references];
+}
+
 function replaceSnapshotReferences(
-  content: string,
+  content: SnapshotText,
   replacements: ReadonlyMap<string, string>,
 ): string {
-  return content.replace(REFERENCE_PATTERN, (match) => {
-    const value = match.replace(/[.,;!]+$/u, "");
-    return `${replacements.get(value) ?? value}${match.slice(value.length)}`;
-  });
+  function replaceLinks(text: string) {
+    return replaceArtifactTextReferences(text, replacements);
+  }
+  if (typeof content === "string") {
+    return replaceLinks(content);
+  }
+  return content
+    .map(({ text, workspaceLabel }, index) => {
+      const rendered = replaceLinks(text);
+      // Readers linkify the final plain text. A closing parenthesis ends an
+      // artifact reference but can still join the next label to the URL.
+      const separated = rendered.replace(
+        /https?:\/\/\S+/giu,
+        (token, offset: number) => {
+          const left = index > 0 && offset === 0;
+          const right =
+            workspaceLabel !== "" && offset + token.length === rendered.length;
+          return `${left ? " " : ""}${token}${right ? " " : ""}`;
+        },
+      );
+      return separated + workspaceLabel;
+    })
+    .join("");
 }
 
 function snapshotReferenceUrl(
@@ -563,17 +598,20 @@ function legacyAttachmentReferences(args: {
   );
 }
 
+export interface SharedThreadArtifactInput {
+  readonly messages: readonly SharedMessage[];
+  readonly segmentsByMessage: ReadonlyMap<
+    number,
+    readonly PublicShareSegment[]
+  >;
+  readonly attachmentCopies: ReadonlyMap<string, SharedThreadAttachmentCopy>;
+}
+
 /** Discover only the selected messages and their managed static dependencies. */
 export const prepareSharedThreadArtifacts$ = command(
   async (
     { set },
-    args: SnapshotOwner & {
-      readonly messages: readonly SharedMessage[];
-      readonly attachmentCopies: ReadonlyMap<
-        string,
-        SharedThreadAttachmentCopy
-      >;
-    },
+    args: SnapshotOwner & SharedThreadArtifactInput,
     signal: AbortSignal,
   ): Promise<{
     messages: SharedMessage[];
@@ -639,10 +677,10 @@ export const prepareSharedThreadArtifacts$ = command(
 
     // Resolution stays inside the owning action; no reactive capability is
     // passed through a command argument or escaping callback.
-    async function rewrite(content: string): Promise<string> {
+    async function rewrite(content: SnapshotText): Promise<string> {
       const replacements = new Map(
         await mapConcurrent(
-          artifactTextReferences(content),
+          snapshotTextReferences(content),
           10,
           async (value) => {
             const source = value.replaceAll("&amp;", "&");
@@ -679,7 +717,9 @@ export const prepareSharedThreadArtifacts$ = command(
       }
       messages.push({
         ...message,
-        content: await rewrite(message.content),
+        content: await rewrite(
+          args.segmentsByMessage.get(message.messageIndex) ?? message.content,
+        ),
         ...(attachments === undefined ? {} : { attachments }),
       });
     }

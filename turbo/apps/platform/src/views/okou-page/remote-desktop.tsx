@@ -1,4 +1,4 @@
-import { Button, Input, cn } from "@okouai/ui";
+import { Button, Input, ToggleButton, cn } from "@okouai/ui";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import {
@@ -17,6 +17,7 @@ import {
 } from "../../signals/remote-desktop.ts";
 import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import { detach, Reason } from "../../signals/utils.ts";
+import { DesktopStatistics } from "./remote-desktop-statistics.tsx";
 
 function DesktopPrompt({
   signals,
@@ -104,6 +105,45 @@ function DesktopPrompt({
   );
 }
 
+function DesktopControl({
+  signals,
+  active,
+}: {
+  readonly signals: DesktopSignals;
+  readonly active: boolean;
+}) {
+  const { t } = useTranslation();
+  const toggle = useSet(signals.toggle$);
+  return (
+    <ToggleButton
+      aria-label={t(($) => {
+        return $.remoteDesktop.input;
+      })}
+      title={
+        active
+          ? t(($) => {
+              return $.remoteDesktop.release;
+            })
+          : t(($) => {
+              return $.remoteDesktop.control;
+            })
+      }
+      selected={active}
+      onClick={toggle}
+      className={cn(
+        "size-8 shrink-0 justify-center p-0",
+        !active ? "border-transparent bg-transparent" : "hover:bg-primary/20",
+      )}
+    >
+      <MousePointer2
+        size={16}
+        aria-hidden
+        className={cn(active && "fill-current")}
+      />
+    </ToggleButton>
+  );
+}
+
 interface DesktopProps {
   readonly connectionId: string;
   readonly name: string;
@@ -123,7 +163,6 @@ export function RemoteDesktop({
   const mount = useSet(signals.mount$);
   const phase = useGet(signals.phase$);
   const generation = useGet(signals.generation$);
-  const toggle = useSet(signals.toggle$);
   const connected = phase === "watching" || phase === "controlling";
   const popoutLabel = t(($) => {
     return $.remoteDesktop.popout;
@@ -142,32 +181,23 @@ export function RemoteDesktop({
           className="shrink-0 text-muted-foreground"
         />
         <span
-          className="min-w-0 flex-1 truncate px-1 text-sm font-medium"
+          className="min-w-0 flex-1 truncate px-1 text-sm font-medium tabular-nums"
           title={name}
         >
           {name}
         </span>
         {connected && (
           <>
-            <span
-              role="status"
-              className="sr-only items-center gap-1.5 text-xs text-muted-foreground @[30rem]:not-sr-only @[30rem]:flex"
-            >
-              <span className="size-1.5 rounded-full bg-emerald-500" />
+            <DesktopStatistics signals={signals} />
+            <DesktopControl
+              signals={signals}
+              active={phase === "controlling"}
+            />
+            <span className="sr-only" role="status">
               {t(($) => {
                 return $.remoteDesktop[phase];
               })}
             </span>
-            <Button size="sm" variant="quiet" onClick={toggle}>
-              <MousePointer2 size={14} aria-hidden />
-              {phase === "controlling"
-                ? t(($) => {
-                    return $.remoteDesktop.release;
-                  })
-                : t(($) => {
-                    return $.remoteDesktop.control;
-                  })}
-            </Button>
           </>
         )}
         {popout && (

@@ -65,7 +65,15 @@
     <string name="workflow_mail_thread_id">L\'ID du fil est %1$s</string>
     <string name="workflow_mail_labeled">Libellé Gmail appliqué</string>
     <string name="workflow_mail_received">Message Gmail reçu</string>
-    <string name="workflow_mail_subject_contains">Message Gmail · L’objet contient %1$s</string>
+    <string name="workflow_watched_chat">Discussion surveillée</string>
+    <string name="workflow_run_outcome">Résultat de l’exécution</string>
+    <string name="workflow_run_completed">Terminée</string>
+    <string name="workflow_run_failed">Échouée</string>
+    <string name="workflow_run_canceled">Annulée</string>
+    <string name="workflow_output_pattern">Motif de sortie</string>
+    <string name="workflow_parent_page">Page parente</string>
+    <string name="workflow_page">Page</string>
+    <string name="workflow_data_source">Source de données</string>
     <string name="workflow_manual">Manuel</string>
     <string name="workflow_match_subject">L’objet contient</string>
     <string name="workflow_meet">Google Meet</string>
@@ -113,6 +121,7 @@
     <string name="workflow_use_in_chat">Utiliser dans le chat</string>
     <string name="workflow_view_connection">Voir les connexions</string>
     <string name="workflow_webhook">Webhook reçu</string>
+    <string name="workflow_rule_id">ID de la règle</string>
     <string name="workflow_weekday_schedule">En semaine à %1$s</string>
     <string name="workflow_weekdays">En semaine</string>
     <string name="workflow_write_failed">Impossible d’enregistrer. Vos modifications sont conservées.</string>

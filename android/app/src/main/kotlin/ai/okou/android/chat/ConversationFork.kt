@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetScroll
+import ai.okou.android.SettingsSheetSidePadding
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.settings.DefaultModelSettings
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -85,9 +87,11 @@ internal fun ConversationForkHost(
         onDismiss = { model.closeFork(target) },
         contentKey = target.key,
         scroll = SettingsSheetScroll.None,
+        contentHandlesHorizontalPadding = true,
     ) {
+        val textPadding = Modifier.padding(horizontal = SettingsSheetSidePadding)
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().then(textPadding),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -112,7 +116,7 @@ internal fun ConversationForkHost(
                     else R.string.composer_first_send_rejected,
                 ),
                 modifier =
-                    Modifier.padding(bottom = 8.dp).semantics {
+                    textPadding.padding(bottom = 8.dp).semantics {
                         liveRegion = LiveRegionMode.Polite
                     },
                 style = MaterialTheme.typography.bodyMedium,
@@ -126,6 +130,8 @@ internal fun ConversationForkHost(
             target,
             modifier =
                 Modifier.weight(1f, fill = false)
+                    .align(Alignment.CenterHorizontally)
+                    .widthIn(max = ConversationContentMaxWidth)
                     .padding(
                         top =
                             if (destination == null) 0.dp

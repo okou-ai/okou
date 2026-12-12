@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
-import ai.okou.android.api.generated.BankingWorkspaceStatusGrantStatus
 import ai.okou.android.api.generated.BankingWorkspaceStatusSessionStatus
 import ai.okou.android.openWebLink
 import android.text.format.DateUtils
@@ -25,8 +24,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlin.time.Instant
 
 internal val LocalBankingActions = staticCompositionLocalOf<BankingActionModel?> { null }
 
@@ -69,6 +68,11 @@ internal fun BankingActionCard(
                 } catch (_: IllegalStateException) {}
             }
         }
+    }
+    // A paused split-screen window can still display the card and its sheet.
+    LifecycleStartEffect(model) {
+        model.startObservingExpiry()
+        onStopOrDispose { model.stopObservingExpiry() }
     }
     LifecycleResumeEffect(model, key) {
         model.activate(key, block.request)
@@ -203,8 +207,7 @@ internal fun BankingStatusNote(
             state.pendingConnection -> R.string.banking_pending to false
             state.status?.session?.status == BankingWorkspaceStatusSessionStatus.FAILED ->
                 R.string.banking_connect_failed to true
-            state.status?.grant?.status == BankingWorkspaceStatusGrantStatus.EXPIRED ->
-                R.string.connector_access_expired to false
+            state.grantExpired -> R.string.connector_access_expired to false
             state.status?.connection?.repairInstitutions?.isNotEmpty() == true ->
                 R.string.banking_repair_needed to true
             else -> null
@@ -223,16 +226,13 @@ internal fun BankingStatusNote(
 internal fun BankingGrantSummary(state: BankingState, request: BankingAccessRequest) {
     if (!state.matches(request)) return
     RecoveryNote(stringResource(R.string.banking_active, state.activeGrantAccountIds.size))
-    state.activeGrant
-        ?.expiresAt
-        ?.let { expiry -> runCatching { Instant.parse(expiry) }.getOrNull() }
-        ?.let { instant ->
-            val formatted =
-                DateUtils.formatDateTime(
-                    LocalContext.current,
-                    instant.toEpochMilliseconds(),
-                    DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME,
-                )
-            RecoveryNote(stringResource(R.string.banking_expires, formatted))
-        }
+    state.activeDeadline?.let { instant ->
+        val formatted =
+            DateUtils.formatDateTime(
+                LocalContext.current,
+                instant.toEpochMilliseconds(),
+                DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME,
+            )
+        RecoveryNote(stringResource(R.string.banking_expires, formatted))
+    }
 }

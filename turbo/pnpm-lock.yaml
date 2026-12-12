@@ -42,6 +42,9 @@ patchedDependencies:
   '@earendil-works/pi-coding-agent@1.5.2':
     hash: 4e98798bbf70af0241f24591739905337ee86cc524893c3e90408ff957825d06
     path: patches/@earendil-works__pi-coding-agent@1.5.2.patch
+  '@novnc/novnc@1.7.0':
+    hash: 3265a837ac1e7c24266179398943533ff5d24a1f42eee4aa552ad345a149292d
+    path: patches/@novnc__novnc@1.7.0.patch
   '@testing-library/jest-dom@6.9.1':
     hash: 82080105f6adaf176f58b0ec2d5017702df2a069e46194cd9e1b0054f392a8bf
     path: patches/@testing-library__jest-dom@6.9.1.patch
@@ -793,7 +796,7 @@ importers:
         version: 12.3.1
       '@novnc/novnc':
         specifier: 1.7.0
-        version: 1.7.0
+        version: 1.7.0(patch_hash=3265a837ac1e7c24266179398943533ff5d24a1f42eee4aa552ad345a149292d)
       '@okouai/api-contracts':
         specifier: workspace:*
         version: link:../../packages/api-contracts
@@ -11747,7 +11750,7 @@ snapshots:
 
   '@noble/hashes@1.8.0': {}
 
-  '@novnc/novnc@1.7.0': {}
+  '@novnc/novnc@1.7.0(patch_hash=3265a837ac1e7c24266179398943533ff5d24a1f42eee4aa552ad345a149292d)': {}
 
   '@open-draft/deferred-promise@2.2.0': {}
 

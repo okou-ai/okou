@@ -21,14 +21,8 @@ import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.WorkflowAutomation
 import ai.okou.android.api.generated.WorkflowAutomationVariant1
-import ai.okou.android.api.generated.WorkflowAutomationVariant11
-import ai.okou.android.api.generated.WorkflowAutomationVariant12
-import ai.okou.android.api.generated.WorkflowAutomationVariant13
 import ai.okou.android.api.generated.WorkflowAutomationVariant1ScheduleVariant1
 import ai.okou.android.api.generated.WorkflowAutomationVariant1ScheduleVariant3
-import ai.okou.android.api.generated.WorkflowAutomationVariant2
-import ai.okou.android.api.generated.WorkflowAutomationVariant3
-import ai.okou.android.api.generated.WorkflowAutomationVariant4
 import ai.okou.android.api.generated.WorkflowDetail
 import ai.okou.android.chat.chatTime
 import ai.okou.android.collectFocusedSelection
@@ -56,7 +50,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
@@ -117,7 +110,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import java.text.DateFormat
 import java.text.DateFormatSymbols
 import java.text.NumberFormat
@@ -130,6 +122,7 @@ import kotlinx.coroutines.flow.first
 @Composable
 internal fun WorkflowRuleRow(
     rule: WorkflowAutomation,
+    namedSource: WorkflowEventSource?,
     state: WorkflowState,
     actionsEnabled: Boolean,
     timezone: String,
@@ -157,7 +150,6 @@ internal fun WorkflowRuleRow(
             else -> colors.onSurfaceVariant
         }
     val editable = remember(rule, timezone) { rule.editableRule(timezone) }
-    val titleMinWidth = with(LocalDensity.current) { 16.sp.toDp() * 10 }
     val connector = rule.source.connector
     val canOpenConnection = connector != null && onViewConnection != null
     val toggle = state.toggles[rule.id]
@@ -169,22 +161,12 @@ internal fun WorkflowRuleRow(
         Modifier.fillMaxWidth().padding(vertical = 12.dp).testTag("workflow_rule_${rule.id}"),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        FlowRow(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                ruleTitle(rule),
-                Modifier.widthIn(min = titleMinWidth).weight(1f).semantics { heading() },
-                style = workflowBodyStyle(),
-                fontWeight = FontWeight.SemiBold,
-            )
-            Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
-                WorkflowStatus(badge, badgeColor)
-            }
-        }
+        Text(
+            ruleTitle(rule),
+            Modifier.semantics { heading() },
+            style = workflowBodyStyle(),
+            fontWeight = FontWeight.SemiBold,
+        )
         val scheduleZone = ruleScheduleZone(rule)
         val nextRun =
             rule.nextRunAt
@@ -202,33 +184,44 @@ internal fun WorkflowRuleRow(
                 else "$nextRun · $label"
             WorkflowSecondary(schedule, small = true)
         } else {
-            when {
-                rule is WorkflowAutomationVariant3 -> WorkflowGmailConditions(rule.eventConfig)
-                rule.source == RuleSource.Github -> WorkflowGithubConditions(rule)
-                else -> ruleDescription(rule)?.let { WorkflowSecondary(it, small = true) }
-            }
+            WorkflowEventDetails(rule, namedSource)
             if (nextRun != null) WorkflowSecondary(nextRun, small = true)
         }
-        if (connectionRequired) {
-            WorkflowSecondary(
-                stringResource(
-                    if (rule.enabled) R.string.workflow_resume_provider
-                    else R.string.workflow_connect_provider,
-                    stringResource(rule.source.label),
-                ),
-                small = true,
-            )
-        }
-        val failure = state.issue?.takeIf { it.ruleId == rule.id }?.failure
-        when {
-            toggle?.phase == WorkflowTogglePhase.Unconfirmed ->
-                WorkflowNotice(R.string.workflow_rule_unconfirmed)
-            toggle?.phase == WorkflowTogglePhase.Failed || failure == WorkflowWriteFailure.Failed ->
-                WorkflowNotice(R.string.workflow_rule_change_failed)
-            failure == WorkflowWriteFailure.Network ->
-                WorkflowNotice(R.string.workflow_rule_network_failed)
-        }
-        if (rule.official == null) {
+        FlowRow(
+            Modifier.padding(top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                if (connectionRequired) Modifier.fillMaxWidth() else Modifier,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+                    WorkflowStatus(badge, badgeColor)
+                }
+                if (connectionRequired) {
+                    WorkflowSecondary(
+                        stringResource(
+                            if (rule.enabled) R.string.workflow_resume_provider
+                            else R.string.workflow_connect_provider,
+                            stringResource(rule.source.label),
+                        ),
+                        small = true,
+                    )
+                }
+                val failure = state.issue?.takeIf { it.ruleId == rule.id }?.failure
+                when {
+                    toggle?.phase == WorkflowTogglePhase.Unconfirmed ->
+                        WorkflowNotice(R.string.workflow_rule_unconfirmed)
+                    toggle?.phase == WorkflowTogglePhase.Failed ||
+                        failure == WorkflowWriteFailure.Failed ->
+                        WorkflowNotice(R.string.workflow_rule_change_failed)
+                    failure == WorkflowWriteFailure.Network ->
+                        WorkflowNotice(R.string.workflow_rule_network_failed)
+                }
+            }
+            if (rule.official != null) return@FlowRow
             val toggleFocus = remember { FocusRequester() }
             val recoveryFocus = remember { FocusRequester() }
             var connectionFocused by remember { mutableStateOf(false) }
@@ -260,54 +253,48 @@ internal fun WorkflowRuleRow(
                     if (target.requestFocus()) onConnectionFocusRestored()
                 } else if (restoreToggleFocus && toggleEnabled) toggleFocus.requestFocus()
             }
-            FlowRow(
-                Modifier.padding(top = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (showSeparateConnection)
-                    WorkflowAction(
-                        stringResource(R.string.workflow_view_connection),
-                        ::viewConnections,
-                        Modifier.focusRequester(recoveryFocus).onFocusChanged {
-                            connectionFocused = it.isFocused
-                        },
-                        enabled = actionsEnabled && canOpenConnection && !state.writing,
-                    )
+            if (showSeparateConnection)
                 WorkflowAction(
-                    stringResource(
-                        when {
-                            pendingToggle?.enabled == true -> R.string.workflow_enable
-                            pendingToggle?.enabled == false -> R.string.workflow_pause
-                            rule.enabled -> R.string.workflow_pause
-                            needsRecovery -> R.string.workflow_view_connection
-                            else -> R.string.workflow_enable
-                        },
-                    ),
-                    {
-                        if (needsRecovery) viewConnections()
-                        else if (!state.writing && pendingToggle == null) onToggle(rule)
+                    stringResource(R.string.workflow_view_connection),
+                    ::viewConnections,
+                    Modifier.focusRequester(recoveryFocus).onFocusChanged {
+                        connectionFocused = it.isFocused
                     },
-                    enabled = toggleEnabled,
-                    pendingStatus = pendingStatus,
-                    showPendingProgress = pendingToggle?.phase != WorkflowTogglePhase.Unconfirmed,
-                    modifier =
-                        Modifier.focusRequester(toggleFocus)
-                            .then(
-                                if (needsRecovery) Modifier
-                                else Modifier.testTag("workflow_toggle_${rule.id}"),
-                            ),
+                    enabled = actionsEnabled && canOpenConnection && !state.writing,
                 )
-                if (editable != null)
-                    WorkflowEditorAction(
-                        R.string.workflow_edit,
-                        enabled = actionsEnabled && !state.writing && pendingToggle == null,
-                        restoreFocus = restoreEditorFocus,
-                        onFocusRestored = onEditorFocusRestored,
-                    ) { focused ->
-                        onEdit(editable, focused)
-                    }
-            }
+            WorkflowAction(
+                stringResource(
+                    when {
+                        pendingToggle?.enabled == true -> R.string.workflow_enable
+                        pendingToggle?.enabled == false -> R.string.workflow_pause
+                        rule.enabled -> R.string.workflow_pause
+                        needsRecovery -> R.string.workflow_view_connection
+                        else -> R.string.workflow_enable
+                    },
+                ),
+                {
+                    if (needsRecovery) viewConnections()
+                    else if (!state.writing && pendingToggle == null) onToggle(rule)
+                },
+                enabled = toggleEnabled,
+                pendingStatus = pendingStatus,
+                showPendingProgress = pendingToggle?.phase != WorkflowTogglePhase.Unconfirmed,
+                modifier =
+                    Modifier.focusRequester(toggleFocus)
+                        .then(
+                            if (needsRecovery) Modifier
+                            else Modifier.testTag("workflow_toggle_${rule.id}"),
+                        ),
+            )
+            if (editable != null)
+                WorkflowEditorAction(
+                    R.string.workflow_edit,
+                    enabled = actionsEnabled && !state.writing && pendingToggle == null,
+                    restoreFocus = restoreEditorFocus,
+                    onFocusRestored = onEditorFocusRestored,
+                ) { focused ->
+                    onEdit(editable, focused)
+                }
         }
     }
 }
@@ -339,10 +326,6 @@ private fun ruleTitle(rule: WorkflowAutomation): String =
                 }
             if (preset == null) rule.scheduleSummary else scheduleTitle(preset)
         }
-        is WorkflowAutomationVariant3 ->
-            rule.eventConfig.match?.subject?.contains?.let {
-                stringResource(R.string.workflow_mail_subject_contains, it)
-            } ?: stringResource(rule.eventLabel)
         else -> stringResource(rule.eventLabel)
     }
 
@@ -369,18 +352,6 @@ private fun scheduleTitle(schedule: RuleFields): String =
                 checkNotNull(schedule.monthDay),
                 schedule.time,
             )
-    }
-
-@Composable
-private fun ruleDescription(rule: WorkflowAutomation): String? =
-    when (rule) {
-        is WorkflowAutomationVariant1 -> null
-        is WorkflowAutomationVariant2 -> rule.eventConfig.outputPattern
-        is WorkflowAutomationVariant4 -> rule.eventConfig.labelName
-        is WorkflowAutomationVariant11 -> rule.eventConfig.calendarId
-        is WorkflowAutomationVariant12 -> rule.eventConfig.calendarId
-        is WorkflowAutomationVariant13 -> rule.eventConfig.calendarId
-        else -> stringResource(rule.source.label)
     }
 
 private fun ruleScheduleZone(rule: WorkflowAutomation): String? =

@@ -18,9 +18,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.security.MessageDigest
 import java.util.UUID
+import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -101,8 +104,23 @@ internal data class BankingConnectLaunch(
     val url: HttpUrl?,
 )
 
+/** The same choice survives refresh only while the account stays continuously eligible. */
+internal class BankingAccountChoice(val id: String)
+
+private val BankingWorkspaceStatus?.healthyAccounts
+    get() = this?.connection?.accounts.orEmpty().filterNot { it.repairRequired }
+
+private val BankingWorkspaceStatus.activeDeadline: Instant?
+    get() =
+        grant
+            ?.takeIf { it.status == BankingWorkspaceStatusGrantStatus.ACTIVE }
+            ?.expiresAt
+            ?.let { Instant.parseOrNull(it) }
+
 internal data class BankingState(
     val status: BankingWorkspaceStatus? = null,
+    val choices: Map<String, BankingAccountChoice> = emptyMap(),
+    val locallyExpired: Boolean = false,
     val reading: Boolean = true,
     val failed: Boolean = false,
     val disabled: Boolean = false,
@@ -114,21 +132,27 @@ internal data class BankingState(
     val connectLaunch: BankingConnectLaunch? = null,
 ) {
     val healthyAccounts
-        get() = status?.connection?.accounts.orEmpty().filterNot { it.repairRequired }
+        get() = status.healthyAccounts
 
     val hasManageableAccounts: Boolean
-        get() =
-            healthyAccounts.isNotEmpty() ||
-                status?.connection?.repairInstitutions?.isNotEmpty() == true
+        get() = choices.isNotEmpty() || status?.connection?.repairInstitutions?.isNotEmpty() == true
+
+    val grantExpired
+        get() = locallyExpired || status?.grant?.status == BankingWorkspaceStatusGrantStatus.EXPIRED
 
     val activeGrant
-        get() = status?.grant?.takeIf { it.status == BankingWorkspaceStatusGrantStatus.ACTIVE }
+        get() =
+            status?.grant?.takeIf {
+                !locallyExpired && it.status == BankingWorkspaceStatusGrantStatus.ACTIVE
+            }
+
+    val activeDeadline
+        get() = status?.activeDeadline?.takeUnless { locallyExpired }
 
     val activeGrantAccountIds: Set<String>
         get() {
             val granted = activeGrant?.accountIds ?: return emptySet()
-            val healthyIds = healthyAccounts.map { it.id }.toSet()
-            return granted.filterTo(linkedSetOf()) { it in healthyIds }
+            return granted.filterTo(linkedSetOf()) { it in choices }
         }
 
     fun matches(request: BankingAccessRequest): Boolean =
@@ -146,6 +170,7 @@ internal constructor(
     changes: Flow<Unit>,
     private val onAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
+    private val clock: Clock = Clock.System,
     recovered: Map<String, BankingRecovery> = emptyMap(),
 ) : ViewModel() {
     private enum class StatusCheck {
@@ -166,9 +191,12 @@ internal constructor(
             ),
         )
     internal val state = mutable.asStateFlow()
+    // Only resumed cards drive reads. Visible, paused cards still observe local expiry.
     private val visible = VisibleConversationCards<BankingCardKey>()
     private val requests = mutableMapOf<BankingCardKey, BankingAccessRequest>()
     private var read: Job? = null
+    private var expiryObservers = 0
+    private var expiry: Job? = null
     private var queuedCheck: StatusCheck? = null
     private var preserveWriteFailedOnNextRead = false
     private var pending: BankingPendingWrite? = recovered.values.firstNotNullOfOrNull { it.write }
@@ -181,6 +209,7 @@ internal constructor(
     internal fun activate(key: BankingCardKey, request: BankingAccessRequest) {
         requests[key] = request
         if (visible.enter(key)) {
+            refreshExpiry()
             val retained = visible.keys.map { it.clientEventId }.toSet()
             mutable.update { state ->
                 state.copy(
@@ -216,6 +245,40 @@ internal constructor(
     }
 
     internal fun refresh() = refresh(StatusCheck.Explicit)
+
+    internal fun startObservingExpiry() {
+        expiryObservers++
+        if (expiryObservers == 1) refreshExpiry()
+    }
+
+    internal fun stopObservingExpiry() {
+        expiryObservers--
+        if (expiryObservers == 0) cancelExpiry()
+    }
+
+    private fun cancelExpiry() {
+        expiry?.cancel()
+        expiry = null
+    }
+
+    private fun refreshExpiry() {
+        cancelExpiry()
+        val deadline = mutable.value.activeDeadline ?: return
+        val remaining = deadline - clock.now()
+        if (!remaining.isPositive()) {
+            mutable.update { it.copy(locallyExpired = true) }
+        } else if (expiryObservers > 0) {
+            expiry = viewModelScope.launch {
+                // A wall-clock correction can leave time on the grant after the delay.
+                var wait = remaining
+                while (wait.isPositive()) {
+                    delay(wait)
+                    wait = deadline - clock.now()
+                }
+                mutable.update { it.copy(locallyExpired = true) }
+            }
+        }
+    }
 
     private fun refresh(
         check: StatusCheck,
@@ -311,25 +374,26 @@ internal constructor(
         status: BankingWorkspaceStatus,
         finishRead: Boolean = true,
         clearWriteFailed: Boolean = true,
-        saveConfirmed: Boolean = false,
+        writeSucceeded: Boolean = false,
         check: StatusCheck = StatusCheck.Passive,
     ) {
         val operation = pending
         val confirmed =
-            when (operation?.kind) {
-                BankingWrite.Save ->
-                    status.grant?.let { grant ->
-                        grant.status == BankingWorkspaceStatusGrantStatus.ACTIVE &&
-                            targetCommitment(grant) == operation.target &&
-                            grantCommitment(grant) != operation.before
-                    } == true
-                BankingWrite.Revoke ->
-                    status.grant?.status != BankingWorkspaceStatusGrantStatus.ACTIVE
-                BankingWrite.Connect ->
-                    status.session != null &&
-                        bankingCommitment(status.session.id) != operation.before
-                null -> false
-            }
+            writeSucceeded ||
+                when (operation?.kind) {
+                    BankingWrite.Save ->
+                        status.grant?.let { grant ->
+                            grant.status == BankingWorkspaceStatusGrantStatus.ACTIVE &&
+                                targetCommitment(grant) == operation.target &&
+                                grantCommitment(grant) != operation.before
+                        } == true
+                    BankingWrite.Revoke ->
+                        status.grant?.status != BankingWorkspaceStatusGrantStatus.ACTIVE
+                    BankingWrite.Connect ->
+                        status.session != null &&
+                            bankingCommitment(status.session.id) != operation.before
+                    null -> false
+                }
         val settled =
             confirmed ||
                 when (operation?.kind) {
@@ -338,14 +402,23 @@ internal constructor(
                     BankingWrite.Connect -> check != StatusCheck.Passive
                     null -> false
                 }
-        val didSave = saveConfirmed || confirmed && operation?.kind == BankingWrite.Save
+        val didSave = confirmed && operation?.kind == BankingWrite.Save
+        val didRevoke = confirmed && operation?.kind == BankingWrite.Revoke
         if (settled) {
             pending = null
             writeCard = null
         }
+        val now = clock.now()
         mutable.update {
+            // A confirmed revoke also retires healthy choices, even for taps from an older frame.
+            val previous = if (didRevoke) emptyMap() else it.choices
             it.copy(
                 status = status,
+                choices =
+                    status.healthyAccounts.associate { account ->
+                        account.id to (previous[account.id] ?: BankingAccountChoice(account.id))
+                    },
+                locallyExpired = status.activeDeadline?.let { deadline -> deadline <= now } == true,
                 reading = if (finishRead) false else it.reading,
                 failed = false,
                 writeFailed = if (clearWriteFailed) false else it.writeFailed,
@@ -354,6 +427,7 @@ internal constructor(
                 saveRevision = if (didSave) it.saveRevision + 1 else it.saveRevision,
             )
         }
+        refreshExpiry()
     }
 
     private fun begin(): Boolean {
@@ -429,17 +503,13 @@ internal constructor(
     internal fun saveGrant(
         key: BankingCardKey,
         request: BankingAccessRequest,
-        accountIds: Set<String>,
+        selection: Set<BankingAccountChoice>,
         duration: SaveBankingGrantRequestDuration,
     ) {
         val current = mutable.value
-        if (
-            accountIds.isEmpty() ||
-                !current.healthyAccounts.map { it.id }.containsAll(accountIds) ||
-                !begin()
-        )
+        if (selection.isEmpty() || selection.any { current.choices[it.id] !== it } || !begin())
             return
-        val body = SaveBankingGrantRequest(accountIds.toList(), duration, request.reason)
+        val body = SaveBankingGrantRequest(selection.map { it.id }, duration, request.reason)
         writeCard = key.clientEventId
         pending =
             BankingPendingWrite(
@@ -458,9 +528,7 @@ internal constructor(
             try {
                 val result = service.save(body)
                 ensureActive()
-                pending = null
-                writeCard = null
-                publish(result, saveConfirmed = true)
+                publish(result, writeSucceeded = true)
             } catch (error: ApiFailure) {
                 writeFailure(error)
             } finally {
@@ -469,17 +537,21 @@ internal constructor(
         }
     }
 
-    internal fun revokeGrant(key: BankingCardKey) {
-        if (!begin()) return
+    // An action on the displayed grant can arrive before the timer or the next UI frame.
+    internal fun recheckGrant(displayed: BankingWorkspaceStatusGrant): Boolean {
+        refreshExpiry()
+        return mutable.value.activeGrant == displayed
+    }
+
+    internal fun revokeGrant(key: BankingCardKey, confirmedGrant: BankingWorkspaceStatusGrant) {
+        if (!recheckGrant(confirmedGrant) || !begin()) return
         writeCard = key.clientEventId
         pending = BankingPendingWrite(BankingWrite.Revoke)
         viewModelScope.launch {
             try {
                 val result = service.revoke()
                 ensureActive()
-                pending = null
-                writeCard = null
-                publish(result)
+                publish(result, writeSucceeded = true)
             } catch (error: ApiFailure) {
                 writeFailure(error)
             } finally {
@@ -609,6 +681,8 @@ internal constructor(
         mutable.update {
             it.copy(
                 status = it.status.takeUnless { sessionFailure || disabled },
+                choices = if (sessionFailure || disabled) emptyMap() else it.choices,
+                locallyExpired = !sessionFailure && !disabled && it.locallyExpired,
                 reading = false,
                 failed = reading && !disabled,
                 writeFailed = !reading && !disabled,
@@ -617,6 +691,7 @@ internal constructor(
             )
         }
         if (sessionFailure || disabled) {
+            cancelExpiry()
             queuedCheck = null
             preserveWriteFailedOnNextRead = false
         }

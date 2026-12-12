@@ -1710,8 +1710,7 @@ private fun ChatStatusGlyph(status: ChatRowStatus, runningFrame: LongState, row:
     Box(Modifier.padding(start = 8.dp).size(16.dp), contentAlignment = Alignment.Center) {
         when (status) {
             ChatRowStatus.Unread -> Canvas(Modifier.size(8.dp)) { drawCircle(color) }
-            ChatRowStatus.Running ->
-                Canvas(Modifier.size(14.dp)) { drawRunningWave(color, runningFrame.longValue, row) }
+            ChatRowStatus.Running -> ChatRunningWave(runningFrame, row)
             ChatRowStatus.Muted ->
                 Icon(
                     painterResource(R.drawable.ic_notifications_off),

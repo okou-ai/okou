@@ -6,6 +6,7 @@ import { webhookStripeContract } from "@okouai/api-contracts/contracts/webhooks"
 import Stripe from "stripe";
 import { describe, expect, it } from "vitest";
 
+import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 import { apiTestEnvironment } from "../../../__tests__/test-environment";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -16,6 +17,7 @@ import { billingStatusRoutes } from "../billing-status";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
 import { webhooksStripeRoutes } from "../webhooks-stripe";
 import { createBddApi } from "./helpers/api-bdd";
+import { deliverOrganizationCreated } from "./helpers/api-bdd-webhooks";
 import {
   createChatEventsFixture,
   okouTokenFromExecution,
@@ -574,6 +576,57 @@ describe("GET /api/billing/status", () => {
 
     expect(body.concurrencyLimit).toBe(10);
     expect(body.concurrencySubscriptions).toStrictEqual([]);
+  });
+
+  it("keeps billing metadata and plan capabilities together during provisioning and upgrade", async () => {
+    const actor = createBillingWebhookFixture();
+    signIn(actor);
+
+    async function readPlan() {
+      const { tier, planKey, status, canBuyCredits } =
+        await readBillingStatus();
+      return { tier, planKey, status, canBuyCredits };
+    }
+
+    const pending = {
+      tier: "limited-free-1",
+      planKey: null,
+      status: "suspended",
+      canBuyCredits: false,
+    };
+    const free = {
+      tier: "limited-free-1",
+      planKey: "limited-free-1",
+      status: "active",
+      canBuyCredits: true,
+    };
+    const pro = {
+      tier: "pro",
+      planKey: "pro",
+      status: "active",
+      canBuyCredits: true,
+    };
+
+    await expect(readPlan()).resolves.toStrictEqual(pending);
+    const [, provisioning] = await Promise.all([
+      deliverOrganizationCreated(context, actor),
+      readPlan(),
+    ]);
+    expect([pending, free]).toContainEqual(provisioning);
+    await expect(readPlan()).resolves.toStrictEqual(free);
+
+    const [, upgrading] = await Promise.all([
+      postSubscriptionInvoicePaid(context.signal, {
+        ...actor,
+        tier: "pro",
+        customerId: apiTestStripeCustomerId(actor.orgId),
+        subscriptionId: generatedStripeSubscriptionId(),
+        currentPeriodEnd: new Date("2099-04-20T00:00:00.000Z"),
+      }),
+      readPlan(),
+    ]);
+    expect([free, pro]).toContainEqual(upgrading);
+    await expect(readPlan()).resolves.toStrictEqual(pro);
   });
 
   it("billing-status-027 returns defaults when org billing row does not exist", async () => {

@@ -6,7 +6,7 @@ Use a shared small Material 3 `TopAppBar` with Back, title, an optional
 subtitle, and the end actions. As an explicit
 conversation-only typography exception for dynamic chat titles, the chat title
 uses 18/24sp (`FontWeight.Medium`, weight 500, `0sp` tracking) and
-the subtitle uses default `labelMedium` (12/16sp, weight 500, `OnSurfaceVariant`).
+the subtitle uses default `labelMedium` (12/16sp, weight 500).
 Keep each to one visible line with full accessible names. In an existing chat,
 More lists Find messages, Chat resources, and eligible Share
 conversation before the divider and management actions.
@@ -15,17 +15,39 @@ The [Queue layout](composer.md#queue-and-stop) defines when Queue appears beside
 In New Chat (including the wide welcome pane) and existing chats, show the
 [composer selection](composer.md#per-chat-settings) under the title. Show
 only the model name. Omit provider logos, reasoning effort and speed.
-End the selector with a 16dp down chevron when available. Keep the Project
-name after the selector, separated by a middle dot. Give both names space
-to ellipsize independently.
+Align the model with the start of the title, followed by the optional
+Project (**Model ⌄ · Project**). Use `OnSurface` for the enabled model
+and its adjacent 16dp down chevron. Use `OnSurfaceVariant` for the
+Project and a 2dp decorative dot with 4dp on each side. Show the dot
+only between names. Changing or removing the Project keeps the model
+aligned with the title.
 When the model is unknown or the only selectable model is the selected
 `Okou`, keep the Project subtitle alone if present. Keep a known selection
-visible but disabled while the catalog is unavailable.
+visible but disabled in `OnSurfaceVariant` without a chevron while the
+catalog is unavailable.
 
-Use the title area as one model button with a minimum 48dp target. Preserve
-the title heading and announce the full model name. Check the
-default layout with and without a Project, then verify access at 320dp with
-200% text and with Queue and More present. Exclude selection mode and For You.
+Show both names in full when they fit. Reserve the separator and any
+chevron. On overflow, ellipsize the Project at the end first. Shorten
+the model only when it cannot fit alongside the Project ellipsis or a
+narrower full Project name. Keep the heading and full accessible names.
+
+Use one model button around both lines with a minimum 48 × 48dp target.
+Keep the resting surface flat. Clip the [native ripple](../shared/components.md#press-hover-and-selection)
+to the button's 8dp corners and use the same shape for keyboard focus.
+Use the existing 4dp title gaps in the [shared app bar](../shared/layout-and-navigation.md#app-bars)
+as horizontal padding inside the button, with 4dp above and below.
+Preserve the text width and alignment as the model loads.
+With Back, start both lines at 64dp, or 60dp below 360dp where the edge
+inset follows Home at 8dp. Without Back, keep the 32/40dp text inset
+in the respective two-pane layouts. Exclude selection mode and For You.
+
+Check that “GPT 6.2 Sol” and “Okou Android” both fit at 360dp with Back
+and More. Switch between short and long Projects and verify the model
+stays at the leading edge even when it needs most of the row.
+Check light and dark resting, pressed and disabled states, then verify
+access at 320dp with 200% text, with and without Queue beside More.
+Pressing the padded area opens Model directly. Back, Queue and More
+retain independent targets.
 
 Center the transcript in a column up to 768dp. Use 24dp side insets on
 phones and 32dp at 600dp window width. Start the first item 24dp below
@@ -787,17 +809,23 @@ turn with a reply, and Back from the event link.
 
 Show settled usage once per run, at its last visible assistant turn, including
 failed and stopped turns. A steer can split a run into several display turns.
-Use the latest non-revoked usage event as a refresh hint and the settled usage
-read as the source of the total and breakdown. Read hinted runs in batches of
-at most 100 from the visible timeline. A run without a hint takes no space.
-Show a confirmed zero.
+Read visible ended runs in batches of at most 100. Use settled usage for the
+total and breakdown, including a confirmed zero.
 
-Reserve the action slot on a cold eligible read and show a
-`SurfaceContainerHigh` skeleton after 250ms. Keep settled usage in the
-account and workspace's [process-memory cache](../shared/state-and-feedback.md#data-patterns)
-while refreshing a newer hint.
-Clear it when access is lost. Use the shared bounded automatic retries. On
-exhaustion without settled usage, remove the placeholder silently.
+Credit usage is optional. On a cold read, reserve a blank, non-interactive
+slot without a skeleton. Use the button's `72dp` minimum width and match
+its height, including icon, scaled text and padding. When the total arrives,
+fade the icon and amount in together from 0% to 100% opacity over 150ms with
+[decelerating entry](../shared/components.md#motion). Keep the other actions
+in place. Show the result immediately when animations are disabled.
+
+Show settled usage from the account and workspace's
+[process-memory cache](../shared/state-and-feedback.md#data-patterns)
+immediately. Keep it visible during refresh and update the amount in place.
+Clear it when access is lost. If the result has no usage or the shared
+bounded retries end without data, release the slot's width silently.
+Keep the row height and other actions in place, including at large font
+sizes. Remove the entire row if there are no other actions.
 
 Open the shared [adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
 with the title Credit usage and a Total credits row. Use locale-formatted
@@ -820,9 +848,17 @@ focus to the usage action when the panel closes.
   conversation shows the copy failure through its
   [shared Snackbar](../shared/state-and-feedback.md#snackbar-and-undo).
 - For a run with multiple display turns, check that only the last has usage.
-  Verify a textless failed run, a stopped run, zero credits, and a run without
-  a usage hint. Hold a cold read through 250ms and verify the action slot keeps
-  its height when the amount arrives.
+  Verify a textless failed run, a stopped run, zero credits, and an empty result.
+  Hold a cold read beyond 250ms and verify the slot stays blank and has no
+  action. Check the fade and stable row height when the amount arrives.
+  At 320dp and 200% font scale, return an empty result, then a total on
+  refresh. Verify that the row height and the positions of Copy and Share
+  stay fixed and that Credit usage appears only with the total.
+  For a failed turn with no other actions, return an empty result and then
+  a total on refresh. Verify the row disappears and the credit action fades
+  in when the total arrives.
+  Reopen with cached usage and repeat with animations off. In both cases
+  verify the total appears immediately.
 - View the details in phone, wide, and short layouts, in light and dark themes,
   and at 320dp and 200% font scale. Verify focus return and that Share conversation
   selection hides the reply actions.
@@ -1582,13 +1618,28 @@ institutions need repair.
 [mixed form sheet](../shared/components.md#mixed-form-sheets). Show the purpose,
 read-only scope, repair notices and healthy account checkbox rows. Account names
 and institution/type/last four digits wrap. Use the shared policy menu row for
-`1 hour`, `24 hours`, `7 days` (default), and `30 days`. Selection and
-duration are ephemeral; live refresh prunes unavailable accounts without losing
-manual choices. `Cancel` and Back return focus to the originating card action.
+`1 hour`, `24 hours`, `7 days` (default), and `30 days`. Start a new request
+with no accounts selected, including when access covers another purpose.
+`Manage` shows the matching grant. When the user taps `Change`, prefill
+only healthy accounts from the displayed grant if it is still current and
+unexpired. A tap at or after its deadline opens an empty selection.
+Disable `Allow access` until at least one account is checked.
+
+Keep the selection and duration in the open editor through refresh, grant
+replacement and expiry. Remove unavailable accounts from the selection.
+New, repaired and returning accounts stay unchecked until selected, even
+before the first checkbox interaction. Apply edits in order. If the user
+unchecks an account and immediately taps `Allow access`, exclude that
+account. Submit only the remaining checked, eligible accounts. An empty
+selection never submits. `Cancel` and Back return focus to the originating
+card action.
 
 `Allow access` waits for confirmation before showing the active account count
 and local expiry. Changing access preserves the draft on failure. `Revoke` uses
 the shared destructive confirmation dialog explaining the workspace scope.
+After a confirmed `Revoke` from this sheet, clear the account selection,
+including any accounts prefilled by `Change`. Require a new choice before
+allowing access again. Keep the draft if the revocation fails.
 Ambiguous save, connect or revoke results show `Check status` and prevent
 blind write replay. A passive grant read settles an ambiguous save or revoke
 only when it confirms the write. A successful explicit `Check status`
@@ -1599,6 +1650,15 @@ operation flags and irreversible comparison commitments, never account details
 or connection URLs. Reauthorization uses the same before/after proof to settle
 a successful save without replaying it.
 
+At the grant deadline, remove the active summary, `Continue` and `Revoke`
+from the visible card and sheet without waiting for an update. This includes
+split-screen windows that are still visible while paused. Dismiss the revoke
+dialog if the grant expires or changes. On confirmation, check that the
+displayed grant still matches the latest known grant and has not reached
+its deadline, even if the dialog is still visible. An open summary returns to
+an empty selection on expiry. Refresh from the server on foreground return.
+Local expiry cannot confirm a pending write.
+
 After verified matching access, `Continue` explicitly sends the requested
 follow-up; allowing access never sends it automatically. Recheck access and
 the existing event receipt before sending. The same card reuses its event
@@ -1607,10 +1667,12 @@ after a receipt and `Check status` for an uncertain send.
 
 Acceptance: exercise connect/pending, healthy selection and duration, repair,
 active access/change/revoke, load failure, feature unavailable, response loss,
-repeated `Continue`, and foreground/realtime updates. Verify light/dark, 320dp at
-200% font scale, and a compact-height sheet with every action reachable. Check
-the leading account mark and confirm that a failed save stays next to the footer
-actions after scrolling the account list.
+repeated `Continue`, and foreground/realtime updates. Check duration-only edits,
+account removal and return, revocation during an edit, expiry without an
+event and taps on `Change` or revoke confirmation at the deadline. Verify
+light/dark, 320dp at 200% font scale, and a compact-height sheet with every
+action reachable. Check the leading account mark and confirm that a failed
+save stays next to the footer actions after scrolling the account list.
 
 ### Cloud Browser input requests
 

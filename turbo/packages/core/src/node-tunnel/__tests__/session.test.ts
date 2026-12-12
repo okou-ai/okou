@@ -127,6 +127,21 @@ describe("node tunnel session", () => {
     });
   });
 
+  it("measures a round trip to the paired node without opening a service", async () => {
+    const link = fakeNode();
+    const session = await start(link);
+    await expect(session.ping()).resolves.toBeGreaterThanOrEqual(0);
+    expect(link.node.opens).toHaveLength(0);
+    session.close();
+  });
+
+  it("settles a pending latency probe when the session closes", async () => {
+    const session = await start(fakeNode());
+    const probe = session.ping();
+    session.close();
+    await expect(probe).rejects.toThrow();
+  });
+
   it("rejects a node whose ID does not match the expected device", async () => {
     const link = fakeNode(undefined, { ...WELCOME, nodeId: "other" });
     await expect(start(link)).rejects.toMatchObject({ code: "node_mismatch" });

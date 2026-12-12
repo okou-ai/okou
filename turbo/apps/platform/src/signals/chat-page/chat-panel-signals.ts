@@ -1,3 +1,4 @@
+import type { createAgentContext } from "../agent-context.ts";
 import type { TranscriptPages } from "./chat-transcript-pages.ts";
 import type { ChatRunUsageSignals } from "./chat-run-usage.ts";
 import type { ChatRelationSignals } from "./chat-relations.ts";
@@ -200,6 +201,10 @@ export interface ChatPanelSignals {
     Promise<boolean>,
     [ChatClipboardPayload, AbortSignal]
   >;
+  readonly liveRunId$: Computed<string | null>;
+  readonly agentContext$: Computed<ReturnType<
+    typeof createAgentContext
+  > | null>;
   // -- Paged events (sole rendering path) ----------------------------------
   readonly latestRunFinishCreatedAt$: Computed<Promise<string | undefined>>;
   readonly latestAssistantTextCreatedAt$: Computed<Promise<string | undefined>>;

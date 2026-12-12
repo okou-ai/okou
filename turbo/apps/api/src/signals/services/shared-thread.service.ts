@@ -30,7 +30,10 @@ import {
 } from "./shared-thread-attachments.service";
 import { visibleChatEventPredicate } from "./chat-event-visibility.service";
 import { generateSharedThreadTitle } from "./chat-title.service";
-import { projectUserMessageForPublicShare } from "./chat-user-message.service";
+import {
+  projectUserMessageForPublicShare,
+  type PublicShareSegment,
+} from "./chat-user-message.service";
 import {
   canonicalArchivedChatEventContent,
   canonicalArchivedChatEventError,
@@ -40,6 +43,7 @@ import {
 } from "./canonical-chat-event-read.service";
 import { readSharedThreadChatEventHistory$ } from "./chat-event-history.service";
 import {
+  type SharedThreadArtifactInput,
   type SharedThreadArtifactPlan,
   prepareSharedThreadArtifacts$,
   SHARED_THREAD_LINK_LAYOUT_SEGMENT,
@@ -269,14 +273,7 @@ function sharedThreadMessageColumns(messages: readonly SharedMessage[]) {
 
 type PreparedSharedThreadMessages =
   | { readonly kind: "attachments-forbidden" }
-  | {
-      readonly kind: "prepared";
-      readonly messages: readonly SharedMessage[];
-      readonly attachmentCopies: ReadonlyMap<
-        string,
-        SharedThreadAttachmentCopy
-      >;
-    };
+  | { readonly kind: "prepared"; readonly input: SharedThreadArtifactInput };
 
 const prepareSharedThreadMessages$ = command(
   async (
@@ -288,6 +285,7 @@ const prepareSharedThreadMessages$ = command(
   ): Promise<PreparedSharedThreadMessages> => {
     const runIndices = new Map<string, number>();
     const attachmentCopies = new Map<string, SharedThreadAttachmentCopy>();
+    const segmentsByMessage = new Map<number, readonly PublicShareSegment[]>();
     const messages: SharedMessage[] = [];
     for (const row of rows) {
       if (
@@ -298,19 +296,19 @@ const prepareSharedThreadMessages$ = command(
       ) {
         return { kind: "attachments-forbidden" };
       }
-      const content =
-        row.eventType === "output.message"
-          ? row.content
-          : row.userMessage
-            ? projectUserMessageForPublicShare(row.userMessage)
-            : row.content;
+      const document =
+        row.eventType === "output.message" ? null : row.userMessage;
+      const projection = document
+        ? projectUserMessageForPublicShare(document)
+        : null;
+      const content = projection?.content ?? row.content;
       const attachments = await set(
         prepareSharedThreadMessageAttachments$,
         {
           userId: args.userId,
           orgId: args.orgId,
           shareId,
-          document: row.eventType === "output.message" ? null : row.userMessage,
+          document,
           copies: attachmentCopies,
         },
         signal,
@@ -322,6 +320,9 @@ const prepareSharedThreadMessages$ = command(
         continue;
       }
       const runIndex = localIndex(row.runId, runIndices);
+      if (projection?.segments) {
+        segmentsByMessage.set(messages.length, projection.segments);
+      }
       messages.push({
         messageIndex: messages.length,
         role: row.eventType === "output.message" ? "assistant" : "user",
@@ -330,7 +331,10 @@ const prepareSharedThreadMessages$ = command(
         ...(runIndex === undefined ? {} : { runIndex }),
       });
     }
-    return { kind: "prepared", messages, attachmentCopies };
+    return {
+      kind: "prepared",
+      input: { messages, attachmentCopies, segmentsByMessage },
+    };
   },
 );
 
@@ -574,21 +578,17 @@ const prepareAndPersistSharedThread$ = command(
     args: CreateSharedThreadArgs,
     snapshot: {
       readonly id: string;
-      readonly messages: readonly SharedMessage[];
-      readonly attachmentCopies: ReadonlyMap<
-        string,
-        SharedThreadAttachmentCopy
-      >;
+      readonly input: SharedThreadArtifactInput;
       readonly title: Promise<string>;
     },
     signal: AbortSignal,
   ) => {
-    const { id, messages, attachmentCopies, title } = snapshot;
+    const { id, title, input } = snapshot;
     const preparationStartedAt = performance.now();
     const preparation = await settle(
       set(
         prepareSharedThreadArtifacts$,
-        { ...args, threadId: id, messages, attachmentCopies },
+        { ...args, threadId: id, ...input },
         signal,
       ),
       signal,
@@ -615,7 +615,7 @@ const prepareAndPersistSharedThread$ = command(
     if (args.audience === undefined) {
       await set(
         publishSharedThreadAttachments$,
-        attachmentCopies.values(),
+        input.attachmentCopies.values(),
         signal,
       );
     }
@@ -686,7 +686,7 @@ export const createSharedThread$ = command(
     if (prepared.kind === "attachments-forbidden") {
       return prepared;
     }
-    const { messages, attachmentCopies } = prepared;
+    const { messages } = prepared.input;
 
     if (messages.length === 0) {
       return { kind: "no-shareable-messages" };
@@ -712,7 +712,7 @@ export const createSharedThread$ = command(
         set(
           prepareAndPersistSharedThread$,
           args,
-          { id: shareId, messages, attachmentCopies, title },
+          { id: shareId, input: prepared.input, title },
           signal,
         ),
       ]),
