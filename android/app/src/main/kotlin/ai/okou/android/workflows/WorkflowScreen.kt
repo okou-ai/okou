@@ -1102,8 +1102,13 @@ private fun WorkflowDetailPane(
             if (!detail.canAddAutomation) onEditorFocusRestored()
             return@LaunchedEffect
         }
-        val visible = position.layoutInfo.visibleItemsInfo.firstOrNull { it.key == targetRuleId }
-        if (visible == null || (topClearance > 0 && visible.offset < topClearance)) {
+        val layout = position.layoutInfo
+        val visible = layout.visibleItemsInfo.firstOrNull { it.key == targetRuleId }
+        if (
+            visible == null ||
+                (topClearance > 0 && visible.offset < topClearance) ||
+                visible.offset + visible.size > layout.viewportEndOffset
+        ) {
             // The workflow header, tabs and Trigger rules heading precede the rule rows.
             val rulesStart = if (connectionFeedback == null) 3 else 4
             position.scrollToItem(rulesStart + targetRuleIndex, scrollOffset = -topClearance)

@@ -119,9 +119,9 @@ rule for themselves. System-managed rules are read-only.
   New rules start paused. Enable, pause, and action-required status
   update the same row after server confirmation. Return focus to its
   applicable action. After saving or closing either a schedule or event
-  rule editor, scroll the saved or edited rule into view if needed and
-  restore focus to it. Enabled schedules show the server-confirmed next
-  run.
+  rule editor, reveal the saved or edited rule and restore focus to it.
+  Scroll if the tabs cover its heading or its status and actions extend
+  below the viewport. Enabled schedules show the server-confirmed next run.
 - Gmail and Google Calendar rules require a usable connection before
   saving. Keep the edit and `View connections` next to Save while unavailable.
   Return from Connectors with the same input and restore Save when

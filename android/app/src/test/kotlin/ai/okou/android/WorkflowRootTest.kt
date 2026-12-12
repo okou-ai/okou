@@ -2122,7 +2122,7 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
             request.getValue("eventConfig").jsonObject.getValue("event").jsonPrimitive.content,
         )
 
-        compose.onNode(hasText("Edit") and inRule).performClick()
+        compose.onNode(hasText("Edit") and inRule).assertIsDisplayed().performClick()
         waitForTag("workflow_save")
         compose.onNodeWithText(updated).assertIsDisplayed()
         calendar.performTextReplacement(" team@example.test ")
