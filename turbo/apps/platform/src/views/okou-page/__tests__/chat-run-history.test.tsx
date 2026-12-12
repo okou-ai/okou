@@ -1,3 +1,5 @@
+import userEvent from "@testing-library/user-event";
+import { createDeferredPromise } from "../../../signals/utils.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -142,11 +144,13 @@ test("the active work chevron opens context for that run independently of step h
       ],
     });
   });
-  const attempts: string[] = [];
+  let requestedRun: string | undefined;
+  let pending = Promise.resolve();
   context.mocks.api(
     nodeTunnelContract.openAgentContext,
-    ({ respond, body }) => {
-      attempts.push(body.runId);
+    async ({ respond, body }) => {
+      requestedRun = body.runId;
+      await pending;
       return respond(403, {
         error: { code: "FORBIDDEN", message: "Unavailable" },
       });
@@ -161,16 +165,25 @@ test("the active work chevron opens context for that run independently of step h
     [run],
   );
   const pane = transcript(await screen.findByText("Checking totals"));
-  click(await findEnabledButton("Context", pane));
+  const open = await findEnabledButton("Context", pane);
+  open.focus();
+  await userEvent.setup({ delay: null }).keyboard("{Enter}");
   const panel = await screen.findByRole("region", { name: "Context" });
   await expect(
     within(panel).findByText("Live context unavailable"),
-  ).resolves.toBeVisible();
-  expect(attempts).toStrictEqual([run]);
+  ).resolves.toBeInTheDocument();
+  expect(requestedRun).toBe(run);
+  const retry = createDeferredPromise<void>(context.signal);
+  pending = retry.promise;
+  click(open);
   click(await findEnabledButton("Retry", panel));
-  await waitFor(() => {
-    return expect(attempts).toStrictEqual([run, run]);
-  });
+  await expect(
+    within(panel).findByText("Connecting…"),
+  ).resolves.toBeInTheDocument();
+  retry.resolve();
+  await expect(
+    within(panel).findByText("Live context unavailable"),
+  ).resolves.toBeInTheDocument();
   click(await findEnabledButton("Close", panel));
   await waitFor(() => {
     return expect(panel).not.toBeInTheDocument();

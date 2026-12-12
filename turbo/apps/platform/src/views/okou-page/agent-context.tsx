@@ -80,7 +80,7 @@ export function AgentContextPanel({
   const title = t(($) => {
     return $.agentContext.title;
   });
-  const runtime = snapshot ? runtimeNames[snapshot.runtime ?? "codex"] : null;
+  const runtime = snapshot ? runtimeNames[snapshot.runtime] : null;
   const status = {
     live: t(($) => {
       return $.agentContext.live;

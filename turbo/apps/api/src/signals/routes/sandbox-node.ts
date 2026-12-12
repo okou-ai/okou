@@ -217,18 +217,22 @@ const openContext$ = command(async ({ get, set }, signal: AbortSignal) => {
       exp: nodes.pipeExp,
     });
   signal.throwIfAborted();
-  if (!offer) {
+  const issuedAt = Math.floor(now() / 1000);
+  if (!offer || offer.exp <= issuedAt) {
     return unavailable();
   }
   const nodeId = `context:${runId}:${offer.nodeId}:${offer.pipeId}`;
-  const ticket = signNodeTicket({
-    nodeId,
-    orgId: auth.orgId,
-    userId: auth.userId,
-    maxTtlSeconds: offer.exp - Math.floor(instant / 1000),
-    scope: ["svc:agent"],
-    loopbackOnly: false,
-  });
+  const ticket = signNodeTicket(
+    {
+      nodeId,
+      orgId: auth.orgId,
+      userId: auth.userId,
+      maxTtlSeconds: offer.exp - issuedAt,
+      scope: ["svc:agent"],
+      loopbackOnly: false,
+    },
+    issuedAt,
+  );
   return {
     status: 200 as const,
     body: {
