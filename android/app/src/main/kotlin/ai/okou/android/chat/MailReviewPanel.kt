@@ -158,25 +158,14 @@ private fun observeMailBatch(
     id: String,
     reviewing: Boolean = false,
 ): BatchEntry? {
-    val interactive = LocalDestinationInteractive.current
-    val active = remember(model, id) { mutableListOf<Boolean>() }
-    DisposableEffect(model, id) {
-        onDispose {
-            if (active.isNotEmpty()) {
-                active.clear()
-                model.deactivateBatch(id)
-            }
-        }
-    }
-    DisposableEffect(model, id, reviewing, interactive) {
-        if (interactive && active.firstOrNull() != reviewing) {
-            val wasActive = active.isNotEmpty()
-            active.clear()
-            active += reviewing
+    // A preview must not start a read. Once active, retain the batch through the exit animation.
+    var activated by remember(model, id, reviewing) { mutableStateOf(false) }
+    if (LocalDestinationInteractive.current || activated) {
+        DisposableEffect(model, id, reviewing) {
             model.activateBatch(id, reviewing)
-            if (wasActive) model.deactivateBatch(id)
+            activated = true
+            onDispose { model.deactivateBatch(id) }
         }
-        onDispose {}
     }
     var resumed by remember(model, id, reviewing) { mutableStateOf(false) }
     LifecycleResumeEffect(model, id, reviewing) {
