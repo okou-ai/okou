@@ -219,7 +219,7 @@ time.monotonic=monotonic;time.sleep=sleep
 """
 
 SYSTEMCTL = r"""#!/usr/bin/env python3
-import fcntl,json,os,sys,time
+import fcntl,json,os,sys
 from pathlib import Path
 root=Path(os.environ['FIXTURE_HOST']);statefile=root/'states.json';states=json.loads(statefile.read_text()) if statefile.exists() else {};args=sys.argv[1:];op=args[0]
 jobsfile=root/'stop-jobs.json';jobs=json.loads(jobsfile.read_text()) if jobsfile.exists() else {}
@@ -276,12 +276,10 @@ elif op in ('stop','reset-failed'):
   for name in names:
    if name not in jobs:(root/'run/systemd/transient'/name).unlink(missing_ok=True)
  statefile.write_text(json.dumps(states));jobsfile.write_text(json.dumps(jobs))
- if op=='reset-failed' and os.environ.get('PAUSE_CLEANUP_BEFORE_RELOAD'):
-  (root/'cleanup-wrote-unit-files').touch()
-  deadline=time.monotonic()+4
-  while not (root/'cleanup-can-reload').exists():
-   assert time.monotonic()<deadline
-   time.sleep(.02)
+ if op=='reset-failed' and os.environ.get('CLEANUP_RELOAD_GATE'):
+  with open(os.environ['CLEANUP_RELOAD_GATE']) as gate:
+   (root/'cleanup-wrote-unit-files').touch()
+   fcntl.flock(gate,fcntl.LOCK_EX)
 elif op=='disable':
  for d in roots:
   for directory in (root/d).glob('*.wants'):
@@ -415,12 +413,22 @@ class CleanupTests(unittest.TestCase):
                 stderr=subprocess.PIPE,
                 text=True,
             ) as process:
-                try:
-                    self.assertTrue(select.select([process.stdout], [], [], 15)[0])
-                    self.assertEqual(
-                        json.loads(process.stdout.readline()),
-                        {"ready": sorted(numbers)},
+
+                def read_reply(phase):
+                    self.assertTrue(
+                        select.select([process.stdout], [], [], 15)[0],
+                        f"cleanup timed out waiting for {phase}",
                     )
+                    line = process.stdout.readline()
+                    if not line:
+                        _, errors = process.communicate(timeout=5)
+                        self.fail(
+                            f"cleanup exited with {process.returncode} before {phase}: {errors}"
+                        )
+                    return json.loads(line)
+
+                try:
+                    self.assertEqual(read_reply("ready"), {"ready": sorted(numbers)})
                     process.stdin.write(
                         json.dumps(
                             {
@@ -433,14 +441,10 @@ class CleanupTests(unittest.TestCase):
                         + "\n"
                     )
                     process.stdin.flush()
-                    self.assertTrue(select.select([process.stdout], [], [], 15)[0])
-                    result = json.loads(process.stdout.readline())["results"]
+                    result = read_reply("results")["results"]
                     process.stdin.write(json.dumps({"operation": "release"}) + "\n")
                     process.stdin.flush()
-                    self.assertTrue(select.select([process.stdout], [], [], 15)[0])
-                    self.assertEqual(
-                        json.loads(process.stdout.readline()), {"released": True}
-                    )
+                    self.assertEqual(read_reply("release"), {"released": True})
                     process.stdin.close()
                     status = process.wait(timeout=15)
                     return subprocess.CompletedProcess(
@@ -1812,33 +1816,46 @@ class CleanupTests(unittest.TestCase):
         )
         host = self.stripe_host
 
-        def wait_for(path):
-            deadline = time.monotonic() + 3
-            while not path.exists() and time.monotonic() < deadline:
-                time.sleep(0.02)
-            self.assertTrue(path.exists(), str(path))
-
-        with ThreadPoolExecutor(max_workers=1) as pool:
+        # Release cleanup before joining its thread, including on controller failure.
+        with (
+            ThreadPoolExecutor(max_workers=1) as pool,
+            (host / "cleanup-reload.lock").open("w") as gate,
+        ):
+            fcntl.flock(gate, fcntl.LOCK_EX)
+            # Leave time for cleanup to finish inside the 15s session response limit.
+            deadline = time.monotonic() + 10
             cleanup = pool.submit(
                 self.worker,
                 "cleanup",
                 43,
                 host="metal-b",
-                PAUSE_CLEANUP_BEFORE_RELOAD="1",
+                CLEANUP_RELOAD_GATE=gate.name,
             )
-            try:
-                wait_for(host / "cleanup-wrote-unit-files")
-                self.assertFalse(removed.exists())
-                with self.stripe_controller() as process:
-                    wait_for(host / "var/lib/vm0-runner/stripe/pr-42/.deployment")
-                    (host / "cleanup-can-reload").touch()
-                    output, errors = process.communicate(timeout=10)
-                    self.assertEqual(process.returncode, 0, output + errors)
-            finally:
-                (host / "cleanup-can-reload").touch()
-            result, payload = cleanup.result(timeout=10)
+            while not (host / "cleanup-wrote-unit-files").exists():
+                if cleanup.done():
+                    result, payload = cleanup.result()
+                    self.fail(
+                        f"cleanup finished before the reload gate "
+                        f"(exit {result.returncode}): {result.stderr} {payload}"
+                    )
+                if time.monotonic() >= deadline:
+                    self.fail("cleanup did not reach the reload gate")
+                time.sleep(0.02)
+            self.assertFalse(removed.exists())
+            with self.stripe_controller() as process:
+                try:
+                    output, errors = process.communicate(
+                        timeout=deadline - time.monotonic()
+                    )
+                except subprocess.TimeoutExpired:
+                    self.fail("Stripe controller timed out confirming deployment")
+                self.assertEqual(process.returncode, 0, output + errors)
+                deployment = host / "var/lib/vm0-runner/stripe/pr-42/.deployment"
+                self.assertTrue(deployment.is_file(), str(deployment))
+
+        result, payload = cleanup.result()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(payload["43"]["outcome"], "cleaned")
+        self.assertEqual(payload["43"]["outcome"], "cleaned", payload["43"])
         self.assertEqual(
             (host / "systemctl.log").read_text().count('"daemon-reload"'), 1
         )
