@@ -125,6 +125,14 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 1
+      - name: Verify isolated workflow navigation for issue 55820
+        if: github.event_name == 'workflow_dispatch' && matrix.shard == 1 && !cancelled()
+        working-directory: android
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :app:testDebugUnitTest --tests 'ai.okou.android.WorkflowReturnFocusRootTest.workflowFromResourcesInsideWorkflowChatPushesForwardAndReturnsThroughStack' --no-daemon
+          grep 'testcase name="workflowFromResourcesInsideWorkflowChatPushesForwardAndReturnsThroughStack"' app/build/test-results/testDebugUnitTest/TEST-ai.okou.android.WorkflowReturnFocusRootTest.xml
 
   build:
     needs: detect
