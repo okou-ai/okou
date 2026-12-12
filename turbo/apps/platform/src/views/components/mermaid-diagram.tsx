@@ -112,19 +112,21 @@ export function MermaidDiagramView({
           </span>
         )}
       </button>
-      <details data-slot="mermaid-diagram-source">
-        <summary className="cursor-default text-muted-foreground text-[0.8125rem]">
-          {t(($) => {
-            return $.shared.mermaid.viewSource;
-          })}
-        </summary>
-        {/* The Markdown adapter gives every `pre` a 14px block margin from an
-            unlayered rule, so the tighter gap under the summary has to be
-            important rather than merely more specific. */}
-        <MarkdownCodeBlock className="mt-2!">
-          <code>{signals.code}</code>
-        </MarkdownCodeBlock>
-      </details>
+      {signals.showSource && (
+        <details data-slot="mermaid-diagram-source">
+          <summary className="cursor-default text-muted-foreground text-[0.8125rem]">
+            {t(($) => {
+              return $.shared.mermaid.viewSource;
+            })}
+          </summary>
+          {/* The Markdown adapter gives every `pre` a 14px block margin from an
+              unlayered rule, so the tighter gap under the summary has to be
+              important rather than merely more specific. */}
+          <MarkdownCodeBlock className="mt-2!">
+            <code>{signals.code}</code>
+          </MarkdownCodeBlock>
+        </details>
+      )}
     </div>
   );
 }

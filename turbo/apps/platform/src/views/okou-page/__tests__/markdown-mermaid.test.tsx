@@ -52,10 +52,7 @@ test("markdown-mermaid-003 closing the live fence replaces readable source with 
   ).resolves.toBeVisible();
   const partial = await waitFor(() => {
     const code = [...document.querySelectorAll("pre code")].find((node) => {
-      return (
-        node.textContent?.includes("Alice->>Bob: Approve") &&
-        !node.closest("details")
-      );
+      return node.textContent?.includes("Alice->>Bob: Approve");
     });
     expect(code).toBeVisible();
     return code;
@@ -71,7 +68,7 @@ test("markdown-mermaid-003 closing the live fence replaces readable source with 
   expect(screen.getAllByLabelText("Expand diagram")).toHaveLength(2);
 });
 
-test("markdown-mermaid-001 A finished diagram opens from its inline image and returns to both sources", async () => {
+test("markdown-mermaid-001 A finished diagram opens from its inline image and returns to both inline diagrams", async () => {
   const path = completedMarkdownReply(
     context,
     [flow, sequence + "\n```"].join("\n\n"),
@@ -94,9 +91,7 @@ test("markdown-mermaid-001 A finished diagram opens from its inline image and re
   expect(side).not.toBeInTheDocument();
   const diagrams = screen.getAllByRole("img", { name: "Diagram" });
   expect(diagrams).toHaveLength(2);
-  const sources = screen.getAllByText("Diagram source");
-  expect(sources).toHaveLength(2);
-  for (const element of [...diagrams, ...sources]) {
-    expect(element).toBeVisible();
+  for (const diagram of diagrams) {
+    expect(diagram).toBeVisible();
   }
 });
