@@ -6,13 +6,8 @@ import ai.okou.android.SettingsSheetScroll
 import ai.okou.android.SettingsSheetSidePadding
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.settings.DefaultModelSettings
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -26,12 +21,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -73,7 +66,6 @@ internal fun ConversationForkHost(
         return
     }
     val sending = entry.pending != null
-    val title = thread.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_untitled)
     val destination =
         target.projectId?.let { id ->
             ComposerDestination(
@@ -89,26 +81,6 @@ internal fun ConversationForkHost(
         scroll = SettingsSheetScroll.None,
         contentHandlesHorizontalPadding = true,
     ) {
-        val textPadding = Modifier.padding(horizontal = SettingsSheetSidePadding)
-        Row(
-            Modifier.fillMaxWidth().then(textPadding),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                painterResource(R.drawable.ic_fork_right),
-                null,
-                Modifier.size(20.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                stringResource(R.string.conversation_trigger_external, title),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
         if (entry.forkRejected || sending) {
             Text(
                 stringResource(
@@ -116,9 +88,9 @@ internal fun ConversationForkHost(
                     else R.string.composer_first_send_rejected,
                 ),
                 modifier =
-                    textPadding.padding(bottom = 8.dp).semantics {
-                        liveRegion = LiveRegionMode.Polite
-                    },
+                    Modifier.padding(horizontal = SettingsSheetSidePadding)
+                        .padding(bottom = 8.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.bodyMedium,
                 color =
                     if (sending) MaterialTheme.colorScheme.onSurfaceVariant
