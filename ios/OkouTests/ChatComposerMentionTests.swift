@@ -13,7 +13,7 @@ final class ChatComposerMentionTests: XCTestCase {
   {
     let navigation = MentionNavigationFixture()
     let workspace = try await navigation.workspace()
-    addTeardownBlock { @MainActor in await workspace.close().value }
+    defer { await workspace.close().value }
     let host = UIHostingController(rootView: MentionComposerHarness(workspace: workspace))
     let window = try await mountMentionHost(host)
     defer { unmount(window) }
@@ -68,6 +68,7 @@ final class ChatComposerMentionTests: XCTestCase {
     input.insertText("missing")
     input.insertText("\n")
     XCTAssertTrue(workspace.newChatDraft.hasSuffix("missing\n"))
+    XCTAssertEqual(workspace.newComposer.document.parts.filter { $0 == target.part }, [target.part])
   }
 
   func testFirstSendMovesAChatReferenceIntoTheCreatedConversationAndRetainsFailedDelivery()

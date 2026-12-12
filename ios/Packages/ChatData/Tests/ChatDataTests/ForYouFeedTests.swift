@@ -34,6 +34,8 @@ final class ForYouFeedTests: XCTestCase {
       document: ChatDraftDocument(parts: note),
       attachments: [.init(attachment: extra, url: "https://example.com/notes.txt")])
     let draft = try card.directionDraft(note: edited)
+    let persisted = try JSONDecoder().decode(ComposerDraft.self, from: JSONEncoder().encode(draft))
+    XCTAssertEqual(persisted, draft)
     XCTAssertEqual(
       try card.directionDraft(note: edited), draft, "An unchanged note must be retryable")
     let parts = try XCTUnwrap(draft.draftUserMessage?.parts)
@@ -60,12 +62,11 @@ final class ForYouFeedTests: XCTestCase {
   }
 
   func testNewFeedAndEventTypesCanBeSkipped() throws {
-    for json in [
-      #"{"id":"new","type":"news","content":{}}"#,
-      #"{"id":"new","type":"event","content":{"eventType":"another-event"}}"#
-    ] {
-      let card = try JSONDecoder().decode(ForYouCard.self, from: Data(json.utf8))
-      XCTAssertEqual(card.content, .unsupported)
-    }
+    let feed = #"""
+      [{"id":"new","type":"news","content":{}},
+      {"id":"next","type":"event","content":{"eventType":"another-event"}}]
+      """#
+    let cards = try JSONDecoder().decode([ForYouCard].self, from: Data(feed.utf8))
+    XCTAssertEqual(cards.map(\.content), [.unsupported, .unsupported])
   }
 }

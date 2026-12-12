@@ -12,20 +12,22 @@ final class ChatArtifactTests: XCTestCase {
   func testRecognizedReferencesKeepIdentityAndRejectForeignOrMalformedReferences() throws {
     let apiURL = URL(string: "https://api.okou.ai")!
     let path = "/artifacts/\(reference).html#slide-2"
-    let relative = try XCTUnwrap(ChatArtifactReference.parse(path, webURL: webURL, apiURL: apiURL))
+    func parse(_ value: String) -> ChatArtifact? {
+      ChatArtifactReference.parse(value, webURL: webURL, apiURL: apiURL)
+    }
+    let relative = try XCTUnwrap(parse(path))
     XCTAssertEqual(relative.source, .reference(reference + ".html", fragment: "slide-2"))
-    XCTAssertEqual(
-      ChatArtifactReference.parse("https://app.okou.ai" + path, webURL: webURL, apiURL: apiURL),
-      relative)
+    XCTAssertEqual(parse(webURL.absoluteString + path), relative)
     for value in [
-      "https://evil.invalid" + path, "https://app.okou.ai:8443" + path,
+      "https://app.okou.ai.evil.invalid" + path, "https://evil.invalid" + path,
+      "https://app.okou.ai:8443" + path,
       "https://user@app.okou.ai" + path, "/artifacts/\(reference).html?token=secret#slide-2",
       "//app.okou.ai" + path,
       "/artifacts/invalid.png", "/artifacts/\(reference).HTML", "/artifacts/\(reference).html?x=1",
       "javascript:alert(1)", "https://example.com/report.pdf",
       "https://static.okou.ai/unlisted.html", "https://demo.sites.vm7.io/",
       "https://not-okou.app/page", "https://files.sites.vm7.io/ordinary.html"
-    ] { XCTAssertNil(ChatArtifactReference.parse(value, webURL: webURL, apiURL: apiURL), value) }
+    ] { XCTAssertNil(parse(value), value) }
     let legacy = try XCTUnwrap(
       ChatArtifactReference.parse(
         "/f/reader/id/report.pdf?temporary=discarded#page=2", webURL: webURL, apiURL: apiURL))
@@ -39,7 +41,7 @@ final class ChatArtifactTests: XCTestCase {
       "https://www.okou.ai/f/reader/id/report.pdf",
       "https://platform.okou.ai/f/reader/id/report.pdf",
       "https://a.okou.io/abcdefgh12.tar.gz"
-    ] { XCTAssertNotNil(ChatArtifactReference.parse(value, webURL: webURL, apiURL: apiURL), value) }
+    ] { XCTAssertNotNil(parse(value), value) }
   }
 
   func testHostedSitesResolveAuthorizedPreviewsWithoutChangingTheirStableLinks() async throws {
@@ -68,6 +70,8 @@ final class ChatArtifactTests: XCTestCase {
     XCTAssertEqual(artifact.source.websiteShareURL, sourceURL)
     let resolved = try await commands(fixture).artifacts.resolve(artifact)
     XCTAssertEqual(resolved.artifact, artifact)
+    XCTAssertEqual(resolved.artifact.source.websiteShareURL, sourceURL)
+    XCTAssertNotEqual(resolved.contentURL.host, sourceURL.host)
     XCTAssertEqual(
       resolved.contentURL.absoluteString,
       "https://site-preview.example.invalid/lessons/serve%20practice.html?view=week%2F2#drill%203")
@@ -77,20 +81,20 @@ final class ChatArtifactTests: XCTestCase {
 
   func testOnlyStableWebsiteAddressesCanBeSharedAsLinks() throws {
     let api = URL(string: "https://api.okou.ai")!
-    for address in [
+    let stable = [
       "https://guide.sites.vm0.io/map?day=2#coffee", "https://coastal-hotel-example.okou.app"
-    ] {
-      let site = try XCTUnwrap(ChatArtifactReference.parse(address, webURL: webURL, apiURL: api))
-      XCTAssertEqual(site.source.websiteShareURL?.absoluteString, address)
-    }
-    for address in [
+    ]
+    let privateOrFile = [
       "https://pv-token.okou.app/page", "https://ps-token.sites.vm0.io/",
-      "https://sh-token.okou.app/", "/artifacts/abcdefgh12.pdf",
-      "https://cdn.okou.io/artifacts/user/id/index.html"
-    ] {
+      "https://sh-token.okou.app/",
+      "/artifacts/abcdefgh12.pdf", "https://cdn.okou.io/artifacts/user/id/index.html"
+    ]
+    for address in stable + privateOrFile {
       let artifact = try XCTUnwrap(
         ChatArtifactReference.parse(address, webURL: webURL, apiURL: api))
-      XCTAssertNil(artifact.source.websiteShareURL, address)
+      XCTAssertEqual(
+        artifact.source.websiteShareURL?.absoluteString, stable.contains(address) ? address : nil,
+        address)
     }
   }
 
@@ -124,26 +128,28 @@ final class ChatArtifactTests: XCTestCase {
     let artifact = try XCTUnwrap(
       ChatArtifactReference.parse(
         "/artifacts/\(reference).txt", webURL: webURL, apiURL: fixture.baseURL))
-    var file: ChatAttachmentFile?
-    let result = try await service.download(artifact)
-    file = result.1
-    XCTAssertEqual(result.0.filename, "../../notes.txt")
-    XCTAssertEqual(file?.url.lastPathComponent, "notes.txt")
-    XCTAssertEqual(try Data(contentsOf: result.1.url), Data("Authorized result".utf8))
+    let (metadata, file) = try await service.download(artifact)
+    XCTAssertEqual(metadata.filename, "../../notes.txt")
+    XCTAssertEqual(file.url.lastPathComponent, "notes.txt")
+    XCTAssertEqual(try Data(contentsOf: file.url), Data("Authorized result".utf8))
     XCTAssertEqual(authorizations.withLock { $0 }, 2)
     XCTAssertEqual(storageRequests.withLock { $0.map { $0.url?.path } }, ["/expired", "/fresh"])
     for request in storageRequests.withLock({ $0 }) {
-      XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
-      XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
-      XCTAssertNil(request.value(forHTTPHeaderField: "X-Client-Type"))
-      XCTAssertNil(request.value(forHTTPHeaderField: "X-Client-Version"))
+      for field in [
+        "Authorization", "Cookie", "X-Client-Type", "X-Client-Version", "X-Client-Session-Id",
+        "X-Client-Distribution"
+      ] {
+        XCTAssertNil(request.value(forHTTPHeaderField: field), field)
+      }
     }
-    file = nil
   }
 
   func testDeletedAndDeniedResourcesNeverAcquireFileBytes() async throws {
     for status in [403, 404, 410] {
+      let hits = Mutex(0)
       let fixture = ChatHTTPFixture { request in
+        hits.withLock { $0 += 1 }
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer scope-token")
         guard
           matchesChatRequest(
             request, method: "GET", path: "/api/artifact-references/abcdefgh12.pdf")
@@ -155,7 +161,8 @@ final class ChatArtifactTests: XCTestCase {
       do {
         _ = try await commands(fixture).artifacts.download(source)
         XCTFail("Unavailable resources must not download")
-      } catch { XCTAssertEqual((error as? APIClientError)?.statusCode, status) }
+      } catch let error as APIClientError { XCTAssertEqual(error.statusCode, status) }
+      XCTAssertEqual(hits.withLock { $0 }, 1)
     }
   }
 

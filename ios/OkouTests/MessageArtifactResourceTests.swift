@@ -14,27 +14,27 @@ final class MessageArtifactResourceTests: XCTestCase {
   func testClosingCancelsTheOriginalMetadataReadBeforeAnyContentAccess() async throws {
     let entered = expectation(description: "Metadata HTTP started")
     let cancelled = expectation(description: "Original metadata HTTP was cancelled")
-    let (gate, release) = AsyncStream<Void>.makeStream()
+    let gate = HTTPResponseGate()
     let fixture = try await ArtifactReadFixture.make(
       owner: self,
       beforeDetail: {
         await withTaskCancellationHandler {
           entered.fulfill()
-          for await _ in gate { break }
+          await gate.wait()
         } onCancel: {
           cancelled.fulfill()
         }
       })
     let pending = Task { try await fixture.viewer.card(fixture.artifact(), thumbnail: true) }
     addTeardownBlock {
-      release.finish()
+      gate.open()
       pending.cancel()
       _ = await pending.result
     }
     await fulfillment(of: [entered], timeout: 3)
     fixture.viewer.close()
     await fulfillment(of: [cancelled], timeout: 3)
-    release.finish()
+    gate.open()
     let result = await pending.result
     XCTAssertThrowsError(try result.get())
     XCTAssertEqual(fixture.state.value.withLock { $0.references }, [])
@@ -65,20 +65,21 @@ final class MessageArtifactResourceTests: XCTestCase {
         XCTAssertEqual((error as? APIClientError)?.statusCode, status)
       }
       XCTAssertEqual(reports.withLock { $0 }, [status])
+      XCTAssertTrue(fixture.state.value.withLock { $0.references.isEmpty && $0.transfers == 0 })
     }
   }
 
   func testReplacingPreviewCancelsOriginalAuthorizationAndRejectsRetiredActions() async throws {
     let entered = expectation(description: "Old preview authorization started")
     let cancelled = expectation(description: "Old original HTTP was cancelled")
-    let (gate, release) = AsyncStream<Void>.makeStream()
+    let gate = HTTPResponseGate()
     let fixture = try await ArtifactReadFixture.make(
       owner: self,
       beforeResolve: { request in
         guard request.url?.lastPathComponent == "image00001.png" else { return }
         await withTaskCancellationHandler {
           entered.fulfill()
-          for await _ in gate { break }
+          await gate.wait()
         } onCancel: {
           cancelled.fulfill()
         }
@@ -87,7 +88,7 @@ final class MessageArtifactResourceTests: XCTestCase {
     let old = try XCTUnwrap(fixture.viewer.preview)
     let original = try artifactPreviewTask(fixture.viewer)
     addTeardownBlock {
-      release.finish()
+      gate.open()
       original.cancel()
       _ = await original.result
     }
@@ -96,7 +97,7 @@ final class MessageArtifactResourceTests: XCTestCase {
     fixture.viewer.open(replacement)
     await fulfillment(of: [cancelled], timeout: 3)
     let content = try await artifactPreviewTask(fixture.viewer).value
-    release.finish()
+    gate.open()
     let retired = await original.result
     XCTAssertThrowsError(try retired.get())
     XCTAssertEqual(content.artifact.source, replacement.source)
@@ -115,22 +116,13 @@ private struct ArtifactReadFixture {
 
   let viewer: MessageArtifactStore
   let state: ArtifactReadState
-  let contentType: String
-
-  func share(_ file: ChatAttachmentFile, from previewID: UUID) -> ChatAttachmentFile? {
-    viewer.share(file, previewID: previewID)
-    let shared = viewer.sharing?.file
-    viewer.dismissSharing()
-    return shared
-  }
-
   func artifact(_ id: String = "image00001.png") -> ChatArtifact {
     ChatArtifact(
-      source: .reference(id, fragment: ""), filename: "Message.png", contentType: contentType)
+      source: .reference(id, fragment: ""), filename: "Message.png", contentType: "image/png")
   }
 
   static func make(
-    owner: XCTestCase, contentType: String = "image/png",
+    owner: XCTestCase,
     beforeDetail: @escaping @Sendable () async -> Void = {},
     beforeResolve: @escaping @Sendable (URLRequest) async -> Void = { _ in },
     didFail: @escaping @MainActor (Error) -> Void = {
@@ -138,6 +130,8 @@ private struct ArtifactReadFixture {
     }
   ) async throws -> ArtifactReadFixture {
     let state = ArtifactReadState()
+    let contentType = "image/png"
+    let name = "From detail.png"
     let bytes = UIGraphicsImageRenderer(size: CGSize(width: 16, height: 16)).pngData { context in
       UIColor.systemIndigo.setFill()
       context.fill(CGRect(x: 0, y: 0, width: 16, height: 16))
@@ -149,7 +143,7 @@ private struct ArtifactReadFixture {
     owner.addTeardownBlock { await server.stop() }
     let origin = try await server.start()
     let references: Set<String> = [
-      "image00001.png", "image00002.png", "image00003.png", "image00003"
+      "image00001.png", "image00002.png"
     ]
     let http = ChatHTTPFixture.api { request in
       guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
@@ -158,10 +152,7 @@ private struct ArtifactReadFixture {
           .queryItems?.first(where: { $0.name == "url" })?.value,
         references.contains(where: { link == "/artifacts/" + $0 })
       {
-        let (status, name) = state.value.withLock { value in
-          value.detailLinks.append(link)
-          return (value.detailStatus, value.name)
-        }
+        let status = state.value.withLock { $0.detailStatus }
         await beforeDetail()
         if status != 200 { return failure(status) }
         return ChatHTTPResponse(
@@ -172,15 +163,8 @@ private struct ArtifactReadFixture {
       guard let id = request.url?.lastPathComponent, references.contains(id),
         request.url?.path == "/api/artifact-references/\(id)"
       else { throw URLError(.unsupportedURL) }
-      let (status, name) = state.value.withLock { value in
-        value.references.append(id)
-        var statuses = value.statuses[id] ?? []
-        let status = statuses.isEmpty ? 200 : statuses.removeFirst()
-        value.statuses[id] = statuses
-        return (status, value.name)
-      }
+      state.value.withLock { $0.references.append(id) }
       await beforeResolve(request)
-      if status != 200 { return failure(status) }
       return ChatHTTPResponse(
         body: """
           {"url":"\(origin)/image","downloadUrl":"\(origin)/image","filename":"\(name)","contentType":"\(contentType)"}
@@ -196,7 +180,7 @@ private struct ArtifactReadFixture {
       commands.artifacts.closeFileCache()
       http.session.invalidateAndCancel()
     }
-    return ArtifactReadFixture(viewer: viewer, state: state, contentType: contentType)
+    return ArtifactReadFixture(viewer: viewer, state: state)
   }
 
   private nonisolated static func failure(_ status: Int) -> ChatHTTPResponse {
@@ -206,10 +190,7 @@ private struct ArtifactReadFixture {
 
 private final class ArtifactReadState: Sendable {
   struct Value: Sendable {
-    var name = "From detail.png"
     var detailStatus = 200
-    var statuses: [String: [Int]] = [:]
-    var detailLinks: [String] = []
     var references: [String] = []
     var transfers = 0
   }

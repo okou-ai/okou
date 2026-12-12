@@ -46,12 +46,17 @@ final class ChatSearchUnreadTests: XCTestCase {
       store.list.threads.first { $0.id == SearchUnreadFixture.id(1) }?.indicator, .active)
   }
 
-  func testNewServerDeliveryCanBeReadAfterManualUnreadWithoutReopening() async throws {
+  func testReadReconciliationWaitsForNewHistoryRegardlessOfDeliveryOrder() async throws {
     try await assertNewDeliveryIsRead(indicatorsFirst: false)
+    for refreshing in [false, true] {
+      try await assertNewDeliveryIsRead(indicatorsFirst: true, residentRefresh: refreshing)
+    }
   }
 
-  func testBackgroundCancelsReadReconciliationAfterLateIndicators() async throws {
-    try await assertNewDeliveryIsRead(indicatorsFirst: false, completion: .background)
+  func testConcurrentAndRetiredReadersCannotDuplicateAcknowledgment() async throws {
+    for completion in [ReadCompletion.shared, .background] {
+      try await assertNewDeliveryIsRead(indicatorsFirst: false, completion: completion)
+    }
   }
 
   private enum ReadCompletion: Equatable { case immediate, shared, background }
@@ -191,7 +196,8 @@ final class ChatSearchUnreadTests: XCTestCase {
     store.setPhase(.active)
     store.selectChat(SearchUnreadFixture.id(1))
     store.sidebarInteraction.setOpen(false)
-    await store.selectedConversation?.refresh()
+    let reader = try XCTUnwrap(store.selectedConversation)
+    await reader.refresh(waitForCurrent: true)
     let thread = try XCTUnwrap(store.list.threads.first { $0.id == SearchUnreadFixture.id(1) })
     fixture.state.value.withLock { $0.dropUnreadResponse = true }
     await store.setRead(thread, read: false)
@@ -203,6 +209,7 @@ final class ChatSearchUnreadTests: XCTestCase {
     await store.setRead(thread, read: false)
     XCTAssertNil(store.list.error)
     XCTAssertTrue(store.list.threads.first { $0.id == thread.id }?.isUnread == true)
+    XCTAssertFalse(fixture.state.value.withLock { $0.writes.dropFirst(2).contains("read") })
   }
 
   func testStaleIndicatorRefreshCannotUndoConfirmedRead() async throws {

@@ -35,7 +35,9 @@ final class ChatThreadPinTests: XCTestCase {
     XCTAssertEqual(fixture.writes.last?.pinOrder, "a0V")
     await store.list.refresh(waitForCurrent: true)
     XCTAssertEqual(try pinnedRows(store), [first, third, second])
-    XCTAssertEqual(fixture.writes.count, 2)
+    let moves = fixture.writes
+    XCTAssertEqual(moves.map(\.threadID), [third, third])
+    XCTAssertEqual(Set(moves.compactMap { UUID(uuidString: $0.eventID) }).count, 2)
   }
 
   private func pinnedRows(_ store: WorkspaceStore) throws -> [String] {

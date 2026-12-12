@@ -12,6 +12,7 @@ final class ChatConnectorManagementTests: XCTestCase {
     let fixture = managementFixture(slug: "gmail")
     let service = ChatComposerAccess(client: fixture.client)
     let entries = try await service.managedConnectorOverview()
+    XCTAssertEqual(entries.map(\.target), [.builtin("slack")])
     do {
       _ = try await service.reconnectAccountIDs(for: entries)
       XCTFail("A mismatched inspection was accepted")

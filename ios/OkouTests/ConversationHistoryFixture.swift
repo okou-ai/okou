@@ -33,7 +33,6 @@ final class ConversationHistoryFixture: Sendable {
   init(
     rows initial: [String], issuer: AuthenticationHTTPFixture? = nil,
     beforeRequest: (@Sendable () throws -> Void)? = nil,
-    file: (id: String, url: URL)? = nil,
     snapshot: ChatHTTPFixture.Handler? = nil, send: ChatHTTPFixture.Handler? = nil,
     threadSnapshot: ChatHTTPFixture.Handler? = nil,
     beforeEventRows: (@Sendable (URLRequest) async throws -> Void)? = nil,
@@ -62,13 +61,10 @@ final class ConversationHistoryFixture: Sendable {
           throw URLError(.unsupportedURL)
         }
         let page =
-          requestPath.hasSuffix("/event-rows")
+          requestPath == path + "/event-rows"
           ? try requireChatEventRowsRequest(request, threadID: Self.threadID) { sequence in
             try rows.values.withLock { try Self.rowID(at: sequence, in: $0) }
           } : nil
-        let fileResponse =
-          requestPath == "/api/web/file-url"
-          ? try file.map { try fixtureFileURLResponse(request, id: $0.id, url: $0.url) } : nil
         try beforeRequest?()
         if requestPath == path + "/usage" {
           _ = try runUsageRequestIDs(request, threadID: Self.threadID)
@@ -85,10 +81,6 @@ final class ConversationHistoryFixture: Sendable {
           return response
         }
         switch request.url?.path {
-        case "/api/web/file-url":
-          if let fileResponse { return fileResponse }
-          return try await Self.fallbackResponse(
-            request, path: path, followup: followup, additional: additional)
         case path + "/event-snapshot":
           if let snapshot { return try await snapshot(request) }
           return ChatHTTPResponse(
@@ -221,18 +213,9 @@ final class ConversationHistoryFixture: Sendable {
 
   func append(_ row: String) { rows.values.withLock { $0.append(row) } }
 
-  func revoke(_ sequence: Int) {
-    rows.values.withLock { values in
-      values.append(Self.row(values.count + 1, revokes: sequence))
-    }
-  }
-
   @MainActor
-  func conversation(
-    cache: ChatCache? = nil, sharedSync: ChatSync? = nil,
-    isVisible: @escaping @MainActor () -> Bool = { true }
-  ) -> ConversationStore {
-    let sync = sharedSync ?? ChatSync(client: http.client, cache: cache)
+  func conversation(cache: ChatCache? = nil) -> ConversationStore {
+    let sync = ChatSync(client: http.client, cache: cache)
     return ConversationStore(
       thread: ChatThread(
         id: Self.threadID, title: "History", createdAt: .now,
@@ -240,14 +223,14 @@ final class ConversationHistoryFixture: Sendable {
       sync: sync, commands: ChatCommands(client: http.client, sync: sync),
       graph: makeTestWorkspaceGraph(),
       webURL: http.baseURL, messageMarkdown: MessageMarkdownCache(baseURL: http.baseURL),
-      isVisible: isVisible, didMarkRead: { _ in }, didSend: {}, didFail: { _ in }, didSettle: {})
+      isVisible: { true }, didMarkRead: { _ in }, didSend: {}, didFail: { _ in }, didSettle: {})
   }
 
   static func id(_ sequence: Int) -> String {
     String(format: "60000000-0000-4000-8000-%012d", sequence + 10)
   }
 
-  private static func row(_ sequence: Int, revokes: Int? = nil) -> String {
+  private static func row(_ sequence: Int) -> String {
     let text =
       sequence.isMultiple(of: 5)
       ? "## Message \(sequence)\n\n```swift\nlet example = \(sequence)\n```\n\n| A | B |\n|---|---|\n| 1 | 2 |"
@@ -255,10 +238,7 @@ final class ConversationHistoryFixture: Sendable {
         + String(repeating: "Variable height content. ", count: sequence % 4 + 1)
     let payload: Data
     let type: String
-    if revokes != nil {
-      type = "control.revoke"
-      payload = Data("null".utf8)
-    } else if sequence.isMultiple(of: 2) {
+    if sequence.isMultiple(of: 2) {
       type = "output.message"
       payload = try! JSONEncoder().encode(["content": text])
     } else {
@@ -267,7 +247,7 @@ final class ConversationHistoryFixture: Sendable {
         UserPayload(userMessage: Document(parts: [Part(text: text)])))
     }
     return """
-      {"id":"\(id(sequence))","chatThreadId":"\(threadID)","runId":null,"revokesEventId":\(revokes.map { "\"\(id($0))\"" } ?? "null"),"contextType":null,"contextId":null,"runEventSequenceNumber":null,"runEventId":null,"seqId":\(sequence),"createdAt":"2026-10-08T00:00:00.000Z","eventType":"\(type)","payload":\(String(data: payload, encoding: .utf8)!)}
+      {"id":"\(id(sequence))","chatThreadId":"\(threadID)","runId":null,"revokesEventId":null,"contextType":null,"contextId":null,"runEventSequenceNumber":null,"runEventId":null,"seqId":\(sequence),"createdAt":"2026-10-08T00:00:00.000Z","eventType":"\(type)","payload":\(String(data: payload, encoding: .utf8)!)}
       """
   }
 

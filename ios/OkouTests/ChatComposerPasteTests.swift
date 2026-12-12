@@ -67,6 +67,7 @@ final class ChatComposerPasteTests: XCTestCase {
       conversation.composer.document == expected
     }
     XCTAssertEqual(input.text, expectedNativeText)
+    XCTAssertTrue(fixture.state.value.withLock { $0.messages.isEmpty })
   }
 
   func testLateProviderCannotEnterReplacementWorkspaceDraft() async throws {
@@ -131,6 +132,8 @@ final class ChatComposerPasteTests: XCTestCase {
       guard let replacement = self.textView(in: host.view) else { return false }
       return replacement !== input && !replacement.isFirstResponder && replacement.text.isEmpty
     }
+    XCTAssertFalse(conversation.composer.hasContent)
+    XCTAssertTrue(fixture.state.value.withLock { $0.messages.isEmpty })
   }
 
   private func mount<V: View>(_ host: UIHostingController<V>) async throws -> UIWindow {

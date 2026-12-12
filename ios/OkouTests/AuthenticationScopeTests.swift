@@ -418,8 +418,9 @@ extension XCTestCase {
 }
 
 extension AuthenticationHTTPFixture {
-  fileprivate func replaceAccount() {
+  func replaceAccount() {
     state.withLock {
+      $0.retiredSessionID = $0.sessionID
       $0.userID = "user_replacement_" + UUID().uuidString
       $0.sessionID = "sess_replacement_" + UUID().uuidString
       $0.activeWorkspaceID = "org_two"

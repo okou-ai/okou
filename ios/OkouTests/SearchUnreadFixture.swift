@@ -58,7 +58,6 @@ final class SearchUnreadFixture: Sendable {
     var marker = SearchUnreadFixture.timestamp
     var failWrites = false
     var failNextRead = false
-    var omitThreadIndicators = false
     var dropUnreadResponse = false
     var writes: [String] = []
     var bulkReadGate: HTTPResponseGate?
@@ -111,9 +110,6 @@ final class SearchUnreadFixture: Sendable {
           }
           let timestamps = value.unread.sorted().map { "\"\(Self.id($0))\":\"\(value.marker)\"" }
             .joined(separator: ",")
-          if value.omitThreadIndicators {
-            return ChatHTTPResponse(body: "{\"threads\":{},\"unreadAt\":{}}")
-          }
           return ChatHTTPResponse(
             body:
               "{\"threads\":{\((["\"\(Self.id(1))\":\"active\""] + indicators).joined(separator: ","))},\"unreadAt\":{\(timestamps)}}"

@@ -22,7 +22,7 @@ final class ChatComposerWorkflowTests: XCTestCase {
     let host = UIHostingController(rootView: composer(conversation))
     let window = try await mountMentionHost(host)
     defer { unmount(window) }
-    let input = try XCTUnwrap(inputs(in: host.view).first)
+    let input = try XCTUnwrap(mentionInputs(in: host.view).first)
     try await focusMentionInput(input)
     let workflows = conversation.composer.editor.workflows
     input.insertText("/")
@@ -43,6 +43,7 @@ final class ChatComposerWorkflowTests: XCTestCase {
     input.insertText("\n")
     XCTAssertEqual(input.text, "/rel\n")
     XCTAssertTrue(fixture.state.value.withLock { $0.messages.isEmpty })
+    XCTAssertEqual(conversation.composer.document.text, "/release ")
     // The confirming newline can reach the draft before UIKit settles composition.
     await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
       DispatchQueue.main.async { continuation.resume() }
@@ -68,18 +69,8 @@ final class ChatComposerWorkflowTests: XCTestCase {
 final class ComposerWorkflowResourceTests: XCTestCase {
   func testNewChatWorkflowSurvivesReopenAndUsesTextProtocol() async throws {
     let fixture = workflowFixture()
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    addTeardownBlock {
-      if FileManager.default.fileExists(atPath: directory.path) {
-        try FileManager.default.removeItem(at: directory)
-      }
-    }
-    let storage = ChatDraftStorage(
-      scope: ChatCacheScope(
-        apiBaseURL: fixture.http.baseURL, userID: "user", workspaceID: "workspace"),
-      directory: directory)
-    let workspace = WorkspaceStore(
-      client: fixture.http.client, webURL: fixture.http.baseURL, draftStorage: storage)
+    let directory = CacheTestDirectory(owner: self)
+    let workspace = fixture.http.workspace(draftsIn: directory)
     workspace.setPhase(.active)
     await workspace.prepareWorkspaceComposer()
     workspace.newChatDraft = "Summarize /morning-brief "
@@ -87,8 +78,7 @@ final class ComposerWorkflowResourceTests: XCTestCase {
     XCTAssertTrue(fixture.state.value.withLock { $0.messages.isEmpty })
     await workspace.newComposer.synchronize()
     await workspace.close().value
-    let reopened = WorkspaceStore(
-      client: fixture.http.client, webURL: fixture.http.baseURL, draftStorage: storage)
+    let reopened = fixture.http.workspace(draftsIn: directory)
     addTeardownBlock { @MainActor in await reopened.close().value }
     await reopened.prepareWorkspaceComposer()
     XCTAssertEqual(reopened.newChatDraft, "Summarize /morning-brief ")
@@ -96,7 +86,9 @@ final class ComposerWorkflowResourceTests: XCTestCase {
     await reopened.sendNewChat()
     XCTAssertEqual(reopened.selectedThreadID, AttachmentFlowFixture.threadID)
     XCTAssertEqual(reopened.composerWorkflows.recentIDs(), [ComposerFixtureWorkflowID.morning])
-    let body = try XCTUnwrap(fixture.state.value.withLock { $0.messages.first })
+    let messages = fixture.state.value.withLock { $0.messages }
+    XCTAssertEqual(messages.count, 1)
+    let body = try XCTUnwrap(messages.first)
     let sent = try JSONDecoder().decode(AttachmentFlowFixture.Message.self, from: body)
     XCTAssertEqual(sent.userMessage.parts.map(\.type), ["text"])
     XCTAssertEqual(sent.userMessage.parts.first?.text, "Summarize /morning-brief")
@@ -193,10 +185,6 @@ extension XCTestCase {
       .background(Color(uiColor: .systemBackground))
       .composerSuggestionOverlay()
     }
-  }
-  fileprivate func inputs(in view: UIView) -> [ComposerTextView] {
-    if let view = view as? ComposerTextView { return [view] }
-    return view.subviews.flatMap { inputs(in: $0) }
   }
   fileprivate func workflowTable(in view: UIView) -> UITableView? {
     if let table = view as? UITableView, table.accessibilityIdentifier == "workflow-suggestions" {

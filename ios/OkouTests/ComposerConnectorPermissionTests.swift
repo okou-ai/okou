@@ -32,6 +32,7 @@ final class ComposerConnectorPermissionTests: XCTestCase {
     XCTAssertTrue(saved)
     XCTAssertEqual(server.writes.count, 1)
     let confirmed = try await reopened.store.get(reopened.page).value
+    XCTAssertTrue(confirmed.state.grants.allSatisfy { $0.action == .deny && $0.expiresAt == nil })
     XCTAssertEqual(confirmed.state.grants.map(\.permission).sorted(), ["mail.read", "mail.send"])
     XCTAssertFalse(try reopened.store.get(reopened.controls).hasChanges)
   }
@@ -53,6 +54,8 @@ final class ComposerConnectorPermissionTests: XCTestCase {
       PermissionEditorFixture.Write.self, from: chatRequestBody(request))
     XCTAssertEqual(body.target.kind, "builtin")
     XCTAssertEqual(body.target.connectorSlug, "gmail")
+    XCTAssertEqual(body.grants.map(\.expiresIn), ["always"])
+    XCTAssertEqual(server.writes.count, 1)
   }
 
   func testRejectedWriteRequiresReadbackBeforeAnotherChangeAndDoesNotReplay() async throws {
@@ -76,7 +79,8 @@ final class ComposerConnectorPermissionTests: XCTestCase {
     await resources.apply(.allow("mail.send"))
     _ = await resources.save()
     let value = try await resources.store.get(resources.page).value
-    XCTAssertEqual(value.state.grants.first?.action.rawValue, "allow")
+    XCTAssertEqual(value.state.grants.map(\.permission), ["mail.send"])
+    XCTAssertEqual(value.state.grants.map(\.action), [.allow])
     XCTAssertEqual(server.writes.count, 2)
   }
 
@@ -89,7 +93,9 @@ final class ComposerConnectorPermissionTests: XCTestCase {
     await resources.apply(.deny("mail.send"))
     _ = await resources.save()
     let value = try await resources.store.get(resources.page).value
-    XCTAssertEqual(value.state.grants.first?.action.rawValue, "deny")
+    XCTAssertEqual(value.state.grants.map(\.permission), ["mail.send"])
+    XCTAssertEqual(value.state.grants.map(\.action), [.deny])
+    XCTAssertNil(value.state.grants.first?.expiresAt)
     XCTAssertTrue(composer.canSend)
     XCTAssertEqual(server.writes.count, 1)
   }
@@ -185,7 +191,6 @@ final class PermissionEditorFixture: Sendable {
     let grants: [Edit]
   }
   struct State: Sendable {
-    var failRead = false
     var writeStatus = 200
     var loseWriteResponse = false
     var grants: [String: Edit] = [:]
@@ -272,10 +277,6 @@ final class PermissionEditorFixture: Sendable {
         case "/api/connector-catalog/discovery":
           return ChatHTTPResponse(body: Self.catalog)
         case "/api/connector-catalog/gmail/permissions":
-          if value.failRead {
-            return ChatHTTPResponse(
-              status: 503, body: #"{"error":{"message":"Permission service unavailable"}}"#)
-          }
           return ChatHTTPResponse(body: Self.metadata)
         case "/api/connector-permissions":
           return ChatHTTPResponse(body: try Self.grants(value))

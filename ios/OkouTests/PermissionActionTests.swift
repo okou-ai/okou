@@ -12,10 +12,16 @@ final class PermissionActionTests: XCTestCase {
     let fixture = PermissionHTTPFixture()
     let (conversation, card) = try await setup(fixture)
     defer { conversation.close() }
+    let reviewed = fixture.state.withLock { $0.requests.count }
     fixture.state.withLock { $0.metadataThreadID = UUID().uuidString }
     await card.confirm()
     XCTAssertNotNil(card.error)
-    XCTAssertTrue(fixture.state.withLock { $0.requests.allSatisfy { $0.httpMethod == "GET" } })
+    let reads = fixture.state.withLock { $0.requests }
+    XCTAssertTrue(reads.allSatisfy { $0.httpMethod == "GET" })
+    XCTAssertTrue(
+      reads.dropFirst(reviewed).contains {
+        $0.url?.path == "/api/chat-threads/\(PermissionHTTPFixture.threadID)/metadata"
+      })
     XCTAssertTrue(fixture.state.withLock { $0.events.isEmpty })
   }
 
@@ -59,16 +65,8 @@ final class PermissionActionTests: XCTestCase {
     XCTAssertEqual(refreshed.grants.first?.action, .allow)
     await card.confirm()
     await conversation.refresh()
-    let requests = fixture.state.withLock { $0.requests }
-    XCTAssertEqual(requests.filter { $0.httpMethod == "PUT" }.count, 1)
-    XCTAssertEqual(requests.filter { $0.url!.path == "/api/chat/events" }.count, 1)
+    try assertContinuation(fixture.state.withLock { $0.requests }, grantWrites: 1)
     XCTAssertTrue(conversation.messages.contains { $0.text == "Continue after permission" })
-    let sent = try XCTUnwrap(requests.first { $0.url!.path == "/api/chat/events" })
-    let body = try XCTUnwrap(
-      JSONSerialization.jsonObject(with: chatRequestBody(sent)) as? [String: Any])
-    // The continuation keeps the chat's saved computer access instead of restating it.
-    XCTAssertNil(body["cloudBrowserEnabled"])
-    XCTAssertNil(body["computerUseHostId"])
   }
 
   func testUncertainResumeReadsAcceptedEventBeforeExplicitRetry() async throws {
@@ -99,10 +97,7 @@ final class PermissionActionTests: XCTestCase {
     XCTAssertNil(card.error)
     XCTAssertFalse(card.needsContinuation)
     XCTAssertTrue(conversation.messages.contains { $0.text == "Continue after permission" })
-    XCTAssertEqual(
-      fixture.state.withLock { $0.requests.filter { $0.httpMethod == "PUT" }.count }, 1)
-    XCTAssertEqual(
-      fixture.state.withLock { $0.requests.filter { $0.url!.path == "/api/chat/events" }.count }, 1)
+    try assertContinuation(fixture.state.withLock { $0.requests }, grantWrites: 1)
   }
 
   func testLostGrantReceiptRequiresASeparateDecisionWhenAccessChanges() async throws {
@@ -216,4 +211,25 @@ final class PermissionActionTests: XCTestCase {
       ChatPermissionAction(
         url: url, threadID: PermissionHTTPFixture.threadID))
   }
+}
+
+// Check the complete mutation sequence for both single and batch approvals.
+func assertContinuation(
+  _ requests: [URLRequest], grantWrites: Int, file: StaticString = #filePath, line: UInt = #line
+) throws {
+  let writes = requests.filter { $0.httpMethod != "GET" }
+  let expected =
+    Array(repeating: "PUT /api/connector-permissions", count: grantWrites) + [
+      "POST /api/chat/events"
+    ]
+  XCTAssertEqual(
+    writes.map { ($0.httpMethod ?? "") + " " + ($0.url?.path ?? "") }, expected, file: file,
+    line: line)
+  let sent = try XCTUnwrap(writes.last, file: file, line: line)
+  let body = try XCTUnwrap(
+    JSONSerialization.jsonObject(with: chatRequestBody(sent)) as? [String: Any])
+  XCTAssertEqual(
+    body["threadId"] as? String, PermissionHTTPFixture.threadID, file: file, line: line)
+  XCTAssertNil(body["cloudBrowserEnabled"], file: file, line: line)
+  XCTAssertNil(body["computerUseHostId"], file: file, line: line)
 }

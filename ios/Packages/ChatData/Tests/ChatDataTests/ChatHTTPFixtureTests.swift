@@ -16,7 +16,7 @@ final class ChatHTTPFixtureTests: XCTestCase {
         XCTFail("An unknown origin must not reach a different fixture's handler")
         return ChatHTTPResponse(body: "{}")
       })
-    for scheme in ["https", "http"] {
+    for (index, scheme) in ["https", "http"].enumerated() {
       let url = try XCTUnwrap(
         URL(string: "\(scheme)://unregistered-\(UUID().uuidString).example.invalid/api/me"))
       do {
@@ -25,7 +25,9 @@ final class ChatHTTPFixtureTests: XCTestCase {
       } catch let error as URLError {
         XCTAssertEqual(error.code, .unsupportedURL)
         XCTAssertTrue(error.localizedDescription.contains(url.absoluteString))
-        XCTAssertTrue(reports.withLock { $0.contains { $0.contains("GET \(url.absoluteString)") } })
+        let errors = reports.withLock { $0 }
+        XCTAssertEqual(errors.count, index + 1)
+        XCTAssertTrue(try XCTUnwrap(errors.last).contains("GET \(url.absoluteString)"))
       }
     }
   }
@@ -45,12 +47,18 @@ final class ChatHTTPFixtureTests: XCTestCase {
     let session = try XCTUnwrap(retiring).session
     let url = try XCTUnwrap(retiring).baseURL.appending(path: "retiring")
     let request = Task { try await session.data(from: url) }
-    defer { request.cancel() }
+    defer {
+      continuation.finish()
+      request.cancel()
+      _ = await request.result
+    }
     await fulfillment(of: [started], timeout: 3)
 
     let active = ChatHTTPFixture(
       onUnhandledRequest: { message in reports.withLock { $0.append(message) } },
       handler: { _ in ChatHTTPResponse(body: "Active fixture") })
+    let (first, _) = try await active.session.data(from: active.baseURL)
+    XCTAssertEqual(first, Data("Active fixture".utf8))
     retiring = nil
     do {
       _ = try await request.value
@@ -79,7 +87,8 @@ final class ChatHTTPFixtureTests: XCTestCase {
     server.registerDownload(signed)
     for (method, path, status) in [
       ("GET", "/missing", 404), ("POST", "/icon", 405), ("GET", "/icon?extra=1", 404),
-      ("GET", "/file", 404), ("GET", "/file?signature=other", 404)
+      ("GET", "/file?signature=issued&extra=1", 404), ("GET", "/file", 404),
+      ("GET", "/file?signature=other", 404)
     ] {
       let url = try XCTUnwrap(URL(string: path, relativeTo: origin)?.absoluteURL)
       var request = URLRequest(url: url)
@@ -136,6 +145,7 @@ final class ChatHTTPFixtureTests: XCTestCase {
       _ = await stopping.result
     }
     await fulfillment(of: [cancelled], timeout: 3)
+    XCTAssertFalse(finished.withLock { $0 })
     await gate.release()
     let handlerFinishedAtShutdown = await stopping.value
     XCTAssertTrue(handlerFinishedAtShutdown)

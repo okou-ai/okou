@@ -27,7 +27,9 @@ final class QuotedFollowupTests: XCTestCase {
     let first = try JSONDecoder().decode(QuotedSend.self, from: XCTUnwrap(writes.first))
     let retried = try JSONDecoder().decode(QuotedSend.self, from: XCTUnwrap(writes.last))
     XCTAssertTrue(first.hasTextContent)
-    XCTAssertEqual(first.clientEventId, retried.clientEventId)
+    XCTAssertEqual(first.clientEventId, pending.id)
+    XCTAssertEqual(retried.clientEventId, pending.id)
+    XCTAssertTrue(retried.hasTextContent)
     XCTAssertEqual(first.userMessage, ChatDraftDocument(parts: [selection.part]))
     XCTAssertEqual(retried.userMessage, first.userMessage)
     XCTAssertEqual(conversation.draft, "New work while retrying")
@@ -54,6 +56,7 @@ final class QuotedFollowupTests: XCTestCase {
     defer { unrelated.close() }
     unrelated.quote(selection)
     XCTAssertFalse(unrelated.composer.hasContent)
+    XCTAssertTrue(unrelatedFixture.state.value.withLock { $0.messages.isEmpty })
 
     // Canonically equal text can have different UTF-16 offsets in a stale selection.
     let stale = ChatMessage(
@@ -77,6 +80,7 @@ final class QuotedFollowupTests: XCTestCase {
     conversation.close()
     conversation.quote(selection)
     XCTAssertFalse(conversation.composer.hasContent)
+    XCTAssertEqual(fixture.requests.sentMessages.withLock { $0.count }, 1)
   }
 
   private struct QuotedSend: Decodable {

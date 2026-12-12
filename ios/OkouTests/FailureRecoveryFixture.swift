@@ -11,10 +11,6 @@ final class FailureRecoveryFixture: Sendable {
   struct State {
     var rows: [String]
     var model = "codex-model"
-    var modelResponses: [String: ChatHTTPResponse] = [:]
-    var metadataStatus = 200
-    var metadataGate: HTTPResponseGate?
-    var metadataRequested: (@Sendable () -> Void)?
     var modelSaveStatus = 204
     var modelSaveGate: HTTPResponseGate?
     var modelSaveRequested: (@Sendable () -> Void)?
@@ -22,7 +18,6 @@ final class FailureRecoveryFixture: Sendable {
     var threadEventsGate: HTTPResponseGate?
     var threadEventsRequested: (@Sendable () -> Void)?
     var failNextSend = false
-    var markReadStatus = 200
     var markReadGate: HTTPResponseGate?
     var markReadRequested: (@Sendable () -> Void)?
     var accounts = ModelHTTPFixtures.subscriptions.replacingOccurrences(
@@ -37,8 +32,6 @@ final class FailureRecoveryFixture: Sendable {
     var resetKeys: [String] = []
     var resetGate: HTTPResponseGate?
     var resetRequested: (@Sendable () -> Void)?
-    var accountGate: HTTPResponseGate?
-    var accountRequested: (@Sendable () -> Void)?
     var accountStatus = 200
     var accountStatusAfterReset: Int?
     var billingStatus = 200
@@ -108,13 +101,20 @@ final class FailureRecoveryFixture: Sendable {
       case ("POST", threadPath + "/mark-read"):
         return await Self.readReceiptResponse(state: state)
       case ("GET", threadPath + "/metadata"):
-        return await Self.metadataResponse(state: state)
+        let model = state.value.withLock { $0.model }
+        return ChatHTTPResponse(
+          body: ModelHTTPFixtures.metadata.replacingOccurrences(of: "codex-model", with: model))
       case ("POST", threadPath + "/model-selection"):
         return try await Self.modelSelectionResponse(request, state: state)
       case ("POST", "/api/chat/events"):
         return try Self.sendResponse(request, state: state)
       case ("GET", "/api/me/3rd-party-subscriptions"):
-        return await Self.accountsResponse(state: state)
+        return state.value.withLock { value in
+          value.accountStatus == 200
+            ? ChatHTTPResponse(body: value.accounts)
+            : ChatHTTPResponse(
+              status: value.accountStatus, body: #"{"error":{"message":"Accounts unavailable"}}"#)
+        }
       case ("GET", "/api/billing/status"):
         return await Self.billingResponse(state: state)
       case ("GET", "/api/org"):
@@ -126,8 +126,7 @@ final class FailureRecoveryFixture: Sendable {
       ):
         return try await Self.resetResponse(request, state: state)
       default:
-        let response = try ModelHTTPFixtures.response(request)
-        return state.value.withLock { $0.modelResponses[path] } ?? response
+        return try ModelHTTPFixtures.response(request)
       }
     }
   }
@@ -227,35 +226,7 @@ final class FailureRecoveryFixture: Sendable {
     }
     requested?()
     if let gate { await gate.wait() }
-    let status = state.value.withLock { $0.markReadStatus }
-    return ChatHTTPResponse(
-      status: status,
-      body: status == 200
-        ? #"{"lastReadAt":"2030-01-01T00:00:00Z"}"#
-        : #"{"error":{"message":"Read receipt unavailable"}}"#)
-  }
-
-  private static func metadataResponse(
-    state: FailureRecoveryState
-  ) async -> ChatHTTPResponse {
-    let (response, gate, requested) = state.value.withLock { value in
-      let response =
-        value.metadataStatus == 200
-        ? ChatHTTPResponse(
-          body: ModelHTTPFixtures.metadata.replacingOccurrences(
-            of: "codex-model", with: value.model))
-        : ChatHTTPResponse(
-          status: value.metadataStatus,
-          body: #"{"error":{"message":"Model selection unavailable"}}"#)
-      let gate = value.metadataGate
-      let requested = value.metadataRequested
-      value.metadataGate = nil
-      value.metadataRequested = nil
-      return (response, gate, requested)
-    }
-    requested?()
-    if let gate { await gate.wait() }
-    return response
+    return ChatHTTPResponse(body: #"{"lastReadAt":"2030-01-01T00:00:00Z"}"#)
   }
 
   private static func modelSelectionResponse(
@@ -313,26 +284,6 @@ final class FailureRecoveryFixture: Sendable {
         : ChatHTTPResponse(
           status: value.sendStatus, body: #"{"error":{"message":"Response lost"}}"#)
     }
-  }
-
-  private static func accountsResponse(
-    state: FailureRecoveryState
-  ) async -> ChatHTTPResponse {
-    let (response, gate, requested) = state.value.withLock { value in
-      let response =
-        value.accountStatus == 200
-        ? ChatHTTPResponse(body: value.accounts)
-        : ChatHTTPResponse(
-          status: value.accountStatus, body: #"{"error":{"message":"Accounts unavailable"}}"#)
-      let gate = value.accountGate
-      let requested = value.accountRequested
-      value.accountGate = nil
-      value.accountRequested = nil
-      return (response, gate, requested)
-    }
-    requested?()
-    if let gate { await gate.wait() }
-    return response
   }
 
   private static func billingResponse(

@@ -10,9 +10,14 @@ import XCTest
 final class NotificationStateTests: XCTestCase {
   func testSigningOutClearsManagedNotificationsAndTheIconBadge() async throws {
     let system = NotificationSystemFixture()
-    system.delivered = [try receipt("old", user: "previous")]
+    system.delivered = [
+      try receipt("old", user: "previous"), try receipt("other", user: "previous", run: 2)
+    ]
     system.badgeCount = 3
     let service = notifications(system)
+    await service.refreshNotificationState(userID: nil)
+    XCTAssertTrue(system.delivered.isEmpty)
+    XCTAssertEqual(system.badgeCount, 0)
     await service.refreshNotificationState(userID: nil)
     XCTAssertTrue(system.delivered.isEmpty)
     XCTAssertEqual(system.badgeCount, 0)

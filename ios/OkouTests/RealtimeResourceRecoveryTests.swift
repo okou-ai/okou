@@ -43,9 +43,7 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
     let switchRequested = expectFeatureSwitchRequest(fixture)
     try fixture.server.attached(fixture.workspaceChannel)
     await fulfillment(of: [published, switchRequested], timeout: 3)
-    await fixture.drain()
-    XCTAssertEqual(fixture.models.configuration?.defaultSelection.model, "claude-model")
-    XCTAssertEqual(fixture.metadata.requests.withLock { $0 }, fixture.expectedRequests(rounds: 3))
+    await assertRecovered(fixture)
   }
 
   func testTransportReconnectionRecoversChangesWithoutAnotherNotification() async throws {
@@ -64,9 +62,7 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
     fixture.server.attachAutomatically()
     fixture.service.retry()
     await fulfillment(of: [published, switchRequested], timeout: 3)
-    await fixture.drain()
-    XCTAssertEqual(fixture.models.configuration?.defaultSelection.model, "claude-model")
-    XCTAssertEqual(fixture.metadata.requests.withLock { $0 }, fixture.expectedRequests(rounds: 3))
+    await assertRecovered(fixture)
   }
 
   func testForegroundAuthorizationFailureWaitsForManualRetryAndReadsMissedChanges() async throws {
@@ -90,9 +86,7 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
     fixture.service.retry()
 
     await fulfillment(of: [connected, published, switchRequested], timeout: 3)
-    await fixture.drain()
-    XCTAssertEqual(fixture.models.configuration?.defaultSelection.model, "claude-model")
-    XCTAssertEqual(fixture.metadata.requests.withLock { $0 }, fixture.expectedRequests(rounds: 3))
+    await assertRecovered(fixture)
   }
 
   func testForegroundConnectionFailureRetriesOnBackoffAndRestoresSubscriptionsAndPresence()
@@ -136,9 +130,7 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
     gates[2].open()
 
     await fulfillment(of: [connected, published, presence, switchRequested], timeout: 3)
-    await fixture.drain()
-    XCTAssertEqual(fixture.models.configuration?.defaultSelection.model, "claude-model")
-    XCTAssertEqual(fixture.metadata.requests.withLock { $0 }, fixture.expectedRequests(rounds: 3))
+    await assertRecovered(fixture)
     XCTAssertEqual(delays.withLock { $0 }, [.seconds(3), .seconds(3), .seconds(6)])
   }
 
@@ -165,9 +157,18 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
     fixture.service.setForeground(true)
 
     await fulfillment(of: [connected, published, switchRequested], timeout: 3)
+    await assertRecovered(fixture)
+  }
+
+  private func assertRecovered(
+    _ fixture: RealtimeResourceHarness, file: StaticString = #filePath, line: UInt = #line
+  ) async {
     await fixture.drain()
-    XCTAssertEqual(fixture.models.configuration?.defaultSelection.model, "claude-model")
-    XCTAssertEqual(fixture.metadata.requests.withLock { $0 }, fixture.expectedRequests(rounds: 3))
+    XCTAssertEqual(
+      fixture.models.configuration?.defaultSelection.model, "claude-model", file: file, line: line)
+    XCTAssertEqual(
+      fixture.metadata.requests.withLock { $0 }, fixture.expectedRequests(rounds: 3), file: file,
+      line: line)
   }
 
   private func makeFixture(

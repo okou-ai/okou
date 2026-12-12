@@ -37,6 +37,7 @@ final class ConversationProjectionTests: XCTestCase {
     XCTAssertEqual(conversation.visibleMessages.last?.id, pending.id)
     XCTAssertEqual(conversation.readingPosition, position)
     XCTAssertEqual(conversation.draft, "Keep this next draft")
+    XCTAssertEqual(fixture.requests.sentMessages.withLock { $0.count }, 1)
   }
 
   func testDurableOutputReplacesObservedLiveTextWithTheSameIdentity() async throws {
@@ -71,6 +72,8 @@ final class ConversationProjectionTests: XCTestCase {
         eventID: eventID, chunkIndex: 1, delta: " late chunk"))
     XCTAssertTrue(conversation.streamedOutputs.isEmpty)
     XCTAssertEqual(conversation.draft, "An unsent draft")
+    XCTAssertEqual(
+      conversation.messages.filter { $0.id == eventID }.map(\.text), ["Durable answer"])
   }
 
   func testQueuedOnlyConversationCanBeStoppedAndRevokesQueuedInput() async throws {
@@ -92,14 +95,15 @@ final class ConversationProjectionTests: XCTestCase {
     XCTAssertEqual(payloads.count, 1)
     let body = try XCTUnwrap(
       JSONSerialization.jsonObject(with: try XCTUnwrap(payloads.first)) as? [String: Any])
+    XCTAssertEqual(body["threadId"] as? String, ConversationHistoryFixture.threadID)
+    XCTAssertNil(body["interruptsRunId"])
     XCTAssertEqual(body["revokesEventId"] as? String, ConversationHistoryFixture.id(1))
     XCTAssertEqual(conversation.currentTranscript.history?.canStop, false)
   }
 
   private func row(
     _ index: Int, type: String = "output.message", text: String = "",
-    eventID: String? = nil, runID: String? = ConversationProjectionTests.runID,
-    revokesEventID: String? = nil
+    eventID: String? = nil, runID: String? = ConversationProjectionTests.runID
   ) throws -> String {
     let payload: [String: Any] =
       type == "input.prompt"
@@ -112,7 +116,6 @@ final class ConversationProjectionTests: XCTestCase {
       "payload": payload
     ]
     if let runID { row["runId"] = runID }
-    if let revokesEventID { row["revokesEventId"] = revokesEventID }
     return try JSONSerialization.string(withJSONObject: row)
   }
 }

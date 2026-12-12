@@ -25,7 +25,8 @@ final class VoiceInputTests: XCTestCase {
       XCTAssertEqual(failure.code, .cannotDecodeContentData)
     }
     let reopened = try VoiceDraftSession(
-      client: client, storage: storage, activityDetection: VoiceActivityFixture())
+      client: client, storage: VoiceDraftStorage(directory: root),
+      activityDetection: VoiceActivityFixture())
     let text = try await reopened.finish(recordingID: id)
     XCTAssertEqual(text, "Recovered speech")
   }

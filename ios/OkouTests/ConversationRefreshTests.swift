@@ -48,11 +48,13 @@ final class ConversationRefreshTests: XCTestCase {
       let conversation = fixture.conversation()
       defer { conversation.close() }
       await conversation.refresh()
+      let confirmed = conversation.messages
       fixture.appendMessage()
       responseStatus.withLock { $0 = status }
       await conversation.refresh()
       XCTAssertEqual(conversation.messages.last?.id, ConversationHistoryFixture.id(2))
       XCTAssertNotNil(conversation.syncError)
+      XCTAssertEqual(conversation.messages, confirmed)
       XCTAssertEqual(conversation.needsUpgrade, status == 426)
       responseStatus.withLock { $0 = 200 }
       XCTAssertNotNil(conversation.syncError)

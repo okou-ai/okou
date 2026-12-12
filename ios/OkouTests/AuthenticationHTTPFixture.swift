@@ -18,14 +18,13 @@ final class AuthenticationHTTPFixture: Sendable {
   struct State {
     var userID = "user_startup_" + UUID().uuidString
     var sessionID = "sess_startup_" + UUID().uuidString
+    var retiredSessionID: String?
     var activeWorkspaceID: String? = "org_one"
     var workspaceIDs = ["org_one"]
     var workspaceImages: [String: String] = [:]
     var pending = false
     var signedOut = false
     var failMemberships = false
-    var membershipFailureOffset: Int?
-    var membershipFailureStatus = 400
     var failActivation = false
     var canCreateWorkspace = true
     var hasInvitation = false
@@ -254,12 +253,14 @@ final class AuthenticationHTTPFixture: Sendable {
     for task in pending { await task.value }
   }
 
-  // Mirror Clerk.reconfigure. A poll can be awaiting a shared token fetch even
-  // after sign-out. Drain it before the next fixture installs a new HTTP proxy.
+  // Retire the identity before cancelling its poll and token work. Only the durable
+  // cache writes need to finish before the next SDK instance reads the keychain.
   @MainActor
   private func retire(_ clerk: Clerk) async {
+    clerk.runtime.state.retire()
+    clerk.runtime.stop()
     await SessionTokenFetcher.shared.reset()
-    await clerk.runtime.shutdown()
+    await clerk.runtime.dependencies.cacheWrites.waitForPendingWrites()
   }
 
   @MainActor
@@ -286,12 +287,22 @@ final class AuthenticationHTTPFixture: Sendable {
     await retire(clerk)
   }
 
+  private static var expired: ChatHTTPResponse {
+    ChatHTTPResponse(
+      status: 401, body: #"{"errors":[{"code":"session_ended","message":"Session ended"}]}"#)
+  }
+
   func response(_ request: URLRequest) async throws -> ChatHTTPResponse {
     do {
-      let operation = try state.withLock {
-        try AuthenticationFixtureRequest(
-          request, sessionID: $0.sessionID, workspaces: $0.workspaceIDs)
+      let identity = state.withLock { $0 }
+      // The SDK may already have dispatched a poll when the account was replaced.
+      if let retired = identity.retiredSessionID, request.httpMethod == "POST",
+        request.url?.path == "/v1/client/sessions/\(retired)/tokens"
+      {
+        return Self.expired
       }
+      let operation = try AuthenticationFixtureRequest(
+        request, sessionID: identity.sessionID, workspaces: identity.workspaceIDs)
       return try await response(to: operation, request: request)
     } catch let error as URLError where error.code == .unsupportedURL {
       reportUnhandled(
@@ -350,8 +361,8 @@ final class AuthenticationHTTPFixture: Sendable {
     case .memberships(let offset, let limit):
       let snapshot = state.withLock { $0 }
       await memberships.enter()
-      if snapshot.failMemberships || snapshot.membershipFailureOffset == offset {
-        return failure("Memberships unavailable", status: snapshot.membershipFailureStatus)
+      if snapshot.failMemberships {
+        return failure("Memberships unavailable", status: 400)
       }
       let rows = snapshot.workspaceIDs.dropFirst(offset).prefix(limit).map { id in
         var membership = OrganizationMembership.mockWithoutUserData
@@ -377,21 +388,27 @@ final class AuthenticationHTTPFixture: Sendable {
     case .signOut:
       state.withLock { $0.signedOut = true }
       return try json(ClientEnvelope(response: client()))
-    case .token:
-      let identity = state.withLock { $0 }
-      var claims: [String: Any] = [
-        "exp": 4_102_444_800, "iat": 1_792_540_800,
-        "sid": identity.sessionID, "sub": identity.userID
-      ]
-      if let workspace = identity.activeWorkspaceID { claims["o"] = ["id": workspace] }
-      let payload = try JSONSerialization.data(withJSONObject: claims).base64EncodedString()
-        .replacingOccurrences(of: "=", with: "")
-      let token = "eyJhbGciOiJub25lIn0.\(payload).signature"
-      _ = issued.withLock { $0.insert("Bearer " + token) }
-      return try ChatHTTPResponse(json: ["jwt": token])
+    case .token: return try issueToken(for: request)
     case .nativeAuth:
       throw URLError(.unsupportedURL)
     }
+  }
+
+  private func issueToken(for request: URLRequest) throws -> ChatHTTPResponse {
+    let identity = state.withLock { $0 }
+    guard !identity.signedOut,
+      request.url?.path == "/v1/client/sessions/\(identity.sessionID)/tokens"
+    else { return Self.expired }
+    var claims: [String: Any] = [
+      "exp": 4_102_444_800, "iat": 1_792_540_800,
+      "sid": identity.sessionID, "sub": identity.userID
+    ]
+    if let workspace = identity.activeWorkspaceID { claims["o"] = ["id": workspace] }
+    let payload = try JSONSerialization.data(withJSONObject: claims).base64EncodedString()
+      .replacingOccurrences(of: "=", with: "")
+    let token = "eyJhbGciOiJub25lIn0.\(payload).signature"
+    _ = issued.withLock { $0.insert("Bearer " + token) }
+    return try ChatHTTPResponse(json: ["jwt": token])
   }
 
   private func client() -> Client {

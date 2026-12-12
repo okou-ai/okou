@@ -14,7 +14,7 @@ final class ComposerConnectorAccountTests: XCTestCase {
 
   func testDenyInManagementRefreshesTheChatsMemberPolicy() async throws {
     let fixture = AccountPageFixture()
-    let composer = await makeComposer(fixture, thread: true)
+    let composer = await makeComposer(fixture)
     defer { composer.close() }
     let chat = try open(composer)
     await composer.refresh()
@@ -22,6 +22,7 @@ final class ComposerConnectorAccountTests: XCTestCase {
     await management.apply(.policy(FixtureData.siblingID, .deny))
     let current = try await chat.store.get(chat.page).value
     XCTAssertEqual(current.access.accounts.filter(\.enabled).map(\.id), [FixtureData.accountID])
+    XCTAssertEqual(fixture.editedAccounts, [FixtureData.siblingID])
     let disabled = try await management.store.get(management.page).value
     XCTAssertEqual(
       disabled.policies.first { $0.connectionId == FixtureData.siblingID }?.enabled, false)
@@ -30,25 +31,25 @@ final class ComposerConnectorAccountTests: XCTestCase {
   func testRejectedAccessChangeRequiresReadbackAndNeverReplaysTheWrite() async throws {
     let fixture = AccountPageFixture()
     fixture.backend.state.withLock { $0.rejectPolicyOnce = true }
-    let composer = await makeComposer(fixture, thread: true)
+    let composer = await makeComposer(fixture)
     defer { composer.close() }
     let resources = try open(composer)
     await resources.apply(.policy(FixtureData.accountID, .deny))
     XCTAssertFalse(composer.canSend)
     await resources.apply(.policy(FixtureData.accountID, .deny))
-    XCTAssertEqual(fixture.writes.count, 1)
+    XCTAssertEqual(fixture.editedAccounts, [FixtureData.accountID])
     await resources.retry()
     let confirmed = try await resources.store.get(resources.page).value
     XCTAssertEqual(
       confirmed.access.accounts.filter(\.enabled).map(\.id),
       [FixtureData.accountID, FixtureData.siblingID])
     XCTAssertTrue(composer.canSend)
-    XCTAssertEqual(fixture.writes.count, 1)
+    XCTAssertEqual(fixture.editedAccounts, [FixtureData.accountID])
   }
 
   func testCustomAccountsKeepTheirOwnTargetAcrossPaginationAndAccessChanges() async throws {
     let fixture = AccountPageFixture(custom: true)
-    let composer = await makeComposer(fixture, thread: true)
+    let composer = await makeComposer(fixture)
     defer { composer.close() }
     let resources = try open(composer)
     await resources.loadMore()
@@ -61,21 +62,22 @@ final class ComposerConnectorAccountTests: XCTestCase {
       fixture.pageRequests.allSatisfy {
         AccountPageFixture.query("customConnectorId", $0) == FixtureData.customID
       })
+    XCTAssertEqual(fixture.editedAccounts, [FixtureData.accountID])
     let request = try XCTUnwrap(fixture.writes.last)
     let body = try XCTUnwrap(
       JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [String: Any])
     let target = try XCTUnwrap(body["target"] as? [String: String])
-    XCTAssertEqual(target["customConnectorId"], FixtureData.customID)
+    XCTAssertEqual(target, ["kind": "custom", "customConnectorId": FixtureData.customID])
   }
 
-  private func makeComposer(_ fixture: AccountPageFixture, thread: Bool = false) async
+  private func makeComposer(_ fixture: AccountPageFixture) async
     -> ComposerConnectorStore
   {
     let composer = ComposerConnectorStore(
       service: ChatComposerAccess(client: fixture.http.client),
       authorizationService: ChatConnectorService(client: fixture.http.client),
       webURL: fixture.http.baseURL, graph: makeTestWorkspaceGraph(),
-      threadID: thread ? FixtureData.threadID : nil, didFail: { _ in })
+      threadID: FixtureData.threadID, didFail: { _ in })
     await composer.refresh()
     return composer
   }
@@ -92,8 +94,6 @@ final class ComposerConnectorAccountTests: XCTestCase {
 final class AccountPageFixture: Sendable {
   private typealias FixtureData = ConnectorHTTPFixtures
   struct State: Sendable {
-    var failMore = false
-    var failFirst = false
     var requests: [URLRequest] = []
   }
   final class ServerState: Sendable {
@@ -107,6 +107,14 @@ final class AccountPageFixture: Sendable {
   let http: ChatHTTPFixture
   var pageRequests: [URLRequest] {
     state.withLock { $0.requests.filter { $0.url?.path == "/api/connector-accounts/connections" } }
+  }
+  var editedAccounts: [String] {
+    writes.map { request in
+      let id = request.url?.deletingLastPathComponent().lastPathComponent ?? ""
+      XCTAssertEqual(request.httpMethod, "PUT")
+      XCTAssertEqual(request.url?.path, "/api/connector-account-access/\(id)/policy")
+      return id
+    }
   }
   var writes: [URLRequest] {
     state.withLock {
@@ -152,10 +160,6 @@ final class AccountPageFixture: Sendable {
         state.withLock { $0.requests.append(request) }
         await before(request)
         try Task.checkCancellation()
-        if state.withLock({ cursor == nil ? $0.failFirst : $0.failMore }) {
-          return ChatHTTPResponse(
-            status: 503, body: #"{"error":{"message":"Accounts temporarily unavailable"}}"#)
-        }
         let defaultID = backend.state.withLock { $0.defaultID }
         let first = FixtureData.account(
           custom: custom, isDefault: defaultID == FixtureData.accountID)

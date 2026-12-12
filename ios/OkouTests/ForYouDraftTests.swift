@@ -21,9 +21,9 @@ final class ForYouDraftTests: XCTestCase {
     ])
     let suggestion = ComposerDraft(document: ChatDraftDocument(parts: [recommendation, source]))
     let suggestionJSON = try JSONEncoder().encodeString(suggestion)
-    let consumed = Mutex<MessageJSON?>(nil)
+    let consumed = Mutex<[MessageJSON]>([])
     let fixture = makeFixture(cardID: cardID, suggestionJSON: suggestionJSON) { receipt in
-      consumed.withLock { $0 = receipt }
+      consumed.withLock { $0.append(receipt) }
     }
 
     let original = destinationDraft()
@@ -32,12 +32,7 @@ final class ForYouDraftTests: XCTestCase {
     try await repository.save(original, to: target)
 
     let directory = CacheTestDirectory(owner: self)
-    let scope = ChatCacheScope(
-      apiBaseURL: fixture.http.baseURL, userID: ChatHTTPFixture.userID,
-      workspaceID: ChatHTTPFixture.workspaceID)
-    let store = WorkspaceStore(
-      client: fixture.http.client, webURL: fixture.http.baseURL,
-      draftStorage: ChatDraftStorage(scope: scope, directory: directory.url))
+    let store = fixture.http.workspace(draftsIn: directory)
     addTeardownBlock { @MainActor in
       await store.close().value
       withExtendedLifetime(fixture) {}
@@ -52,7 +47,7 @@ final class ForYouDraftTests: XCTestCase {
     let opened = await store.forYou.choose(card, option: option)
     XCTAssertTrue(opened)
     XCTAssertNil(store.forYou.current)
-    XCTAssertEqual(consumed.withLock { $0?["optionId"]?.string }, option.id)
+    XCTAssertEqual(consumed.withLock { $0.map { $0["optionId"]?.string } }, [option.id])
 
     let conversation = try XCTUnwrap(store.selectedConversation)
     await conversation.composer.synchronize()

@@ -190,7 +190,6 @@ private final class ComputerAuthorizationFixture: Sendable {
   static let threadID = "71000000-0000-4000-8000-000000000001"
   static let requestID = "71000000-0000-4000-8000-000000000003"
   static let hostID = "71000000-0000-4000-8000-000000000004"
-  static let secondHostID = "71000000-0000-4000-8000-000000000005"
 
   struct State: Sendable {
     var threadID = ComputerAuthorizationFixture.threadID
@@ -198,7 +197,6 @@ private final class ComputerAuthorizationFixture: Sendable {
     var online = true
     var expired = false
     var readStatus = 200
-    var hasSecondHost = false
     var grantWrites = 0
     var appliedHostID: String?
     var loseGrantResponse = false
@@ -362,13 +360,9 @@ private final class ComputerAuthorizationFixture: Sendable {
           "{\(common),\"expiresAt\":\"\(expiration)\",\"completedAt\":\(completion),\"cloudBrowserEnabled\":\(approved)}"
       )
     }
-    let secondHost =
-      value.hasSecondHost
-      ? ",{\"id\":\"\(Self.secondHostID)\",\"displayName\":\"Another Preview Mac\",\"status\":\"online\"}"
-      : ""
     return ChatHTTPResponse(
       body:
-        "{\(common),\(host),\"source\":\"chat\",\"expiresAt\":\"\(expiration)\",\"completedAt\":\(completion),\"hosts\":[{\"id\":\"\(Self.hostID)\",\"displayName\":\"Preview Mac\",\"status\":\"\(value.online ? "online" : "offline")\"}\(secondHost)]}"
+        "{\(common),\(host),\"source\":\"chat\",\"expiresAt\":\"\(expiration)\",\"completedAt\":\(completion),\"hosts\":[{\"id\":\"\(Self.hostID)\",\"displayName\":\"Preview Mac\",\"status\":\"\(value.online ? "online" : "offline")\"}]}"
     )
   }
 

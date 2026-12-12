@@ -14,8 +14,7 @@ final class MessageAttachmentTests: XCTestCase {
       try attachmentRow(1, text: ""), try attachmentRow(2, text: "Review these files")
     ])
     let cacheDirectory = CacheTestDirectory(owner: self)
-    let scope = ChatCacheScope(
-      apiBaseURL: fixture.http.baseURL, userID: "reader", workspaceID: "workspace")
+    let scope = fixture.http.memberScope
     let conversation = fixture.conversation(cache: cacheDirectory.cache(scope: scope))
     await conversation.refresh()
     XCTAssertNil(conversation.error)
@@ -28,6 +27,11 @@ final class MessageAttachmentTests: XCTestCase {
       client: fixture.http.client, cache: cacheDirectory.cache(scope: scope))
     let reopened = await sync.cachedHistory(threadID: ConversationHistoryFixture.threadID)
     XCTAssertEqual(reopened?.messages, expected)
+    let foreign = ChatCacheScope(
+      apiBaseURL: scope.apiBaseURL, userID: scope.userID, workspaceID: "foreign")
+    let other = try await cacheDirectory.cache(scope: foreign).loadHistory(
+      threadID: ConversationHistoryFixture.threadID)
+    XCTAssertNil(other)
   }
 
   func testReplacingAndDismissingPreviewsCancelTheirOriginalReads() async throws {

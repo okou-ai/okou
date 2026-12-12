@@ -34,7 +34,7 @@ final class MentionNavigationFixture: Sendable {
     ])
   }
 
-  init(workflows: (@Sendable (URLRequest) async throws -> ChatHTTPResponse)? = nil) {
+  init() {
     let paths = MentionRequestLog()
     self.paths = paths
     http = ChatHTTPFixture.api(
@@ -46,10 +46,6 @@ final class MentionNavigationFixture: Sendable {
         let path = request.url!.path
         if path == "/api/chat-threads/snapshot" { try requireListSnapshotRead(request) }
         switch path {
-        case "/api/workflows/for-composer":
-          guard request.url?.query == nil else { throw URLError(.unsupportedURL) }
-          guard let workflows else { throw URLError(.unsupportedURL) }
-          return try await workflows(request)
         case "/api/workflows/recent":
           return ChatHTTPResponse(body: #"{"workflowIds":null}"#)
         case "/api/feature-switches/enabled":
@@ -201,37 +197,9 @@ func mentionInputStatus(_ input: ComposerTextView) -> String {
 
 @MainActor
 func mentionState(_ input: ComposerTextView, in host: UIView) -> String {
-  let editor = input.mentionEditor
-  let table = mentionTable(in: host)
-  let rows = table.map { table in
-    (0..<table.numberOfSections).map { table.numberOfRows(inSection: $0) }
-  }
-  return mentionInputStatus(input) + "; "
-    + "editable=\(input.isEditable); structured=\(input.usesStructuredDocument); "
-    + "applyingDocument=\(input.isApplyingDocument); "
-    + "hosted=\(mentionInputs(in: host).contains { $0 === input }); "
-    + "caret=\(input.selectedRange); "
-    + "query=\(String(reflecting: editor?.mentionQuery)); "
-    + "source=\(input.mentionSource != nil); "
-    + "sourceThreads=\(String(describing: input.mentionSource?.threads.count)); "
-    + "candidates=\(String(describing: editor?.mentionSuggestions.map(\.referenceID))); "
-    + "selected=\(String(describing: editor?.selectedMentionIndex)); "
-    + "commands=\(String(describing: input.keyCommands?.map { "\(String(reflecting: $0.input))/\($0.modifierFlags.rawValue)" })); "
-    + "table=\(table != nil); tableAttached=\(table?.window != nil); "
-    + "tableInHostWindow=\(host.window != nil && table?.window === host.window); "
-    + "tableHidden=\(String(describing: table?.isHidden)); "
-    + "tableBounds=\(String(describing: table?.bounds)); "
-    + "tableContentSize=\(String(describing: table?.contentSize)); "
-    + "rows=\(String(describing: rows)); "
-    + "visible=\(String(describing: table?.visibleCells.map(\.accessibilityLabel)))"
-}
-
-@MainActor
-func mentionTable(in view: UIView) -> UITableView? {
-  if let table = view as? UITableView, table.accessibilityIdentifier == "mention-suggestions" {
-    return table
-  }
-  return view.subviews.lazy.compactMap { mentionTable(in: $0) }.first
+  let ids = input.mentionEditor?.mentionSuggestions.map(\.referenceID)
+  return mentionInputStatus(input)
+    + " candidates=\(String(describing: ids)) hosted=\(mentionInputs(in: host).contains { $0 === input })"
 }
 
 @MainActor

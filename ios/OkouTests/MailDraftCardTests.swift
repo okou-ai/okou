@@ -162,7 +162,6 @@ private final class MailDraftHTTPFixture: Sendable {
     var sendResult = "sent"
     var sendErrorOnce: Int?
     var reconnect = false
-    var emptyRecipients = false
     var requests: [URLRequest] = []
   }
   final class ServerState: Sendable {
@@ -218,7 +217,7 @@ private final class MailDraftHTTPFixture: Sendable {
     let hasDetails = !state.reconnect && state.status != "deleted"
     var draft: [String: Any] = [
       "version": 3, "provider": state.provider, "from": "sender@example.invalid",
-      "to": state.emptyRecipients || !hasDetails ? [] : ["recipient@example.invalid"],
+      "to": !hasDetails ? [] : ["recipient@example.invalid"],
       "cc": [], "bcc": [], "references": [],
       "subject": state.subject,
       "body": hasDetails ? "An isolated email for review, never sent live." : "",

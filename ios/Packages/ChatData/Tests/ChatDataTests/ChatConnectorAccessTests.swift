@@ -20,6 +20,12 @@ final class ChatConnectorAccessTests: XCTestCase {
     XCTAssertNotNil(saved.expiresAt)
     try await service.setAccountPolicy(
       target: target, connectionID: FixtureData.accountID, policy: .deny)
+    let writes = fixture.state.withLock { $0.requests.filter { $0.httpMethod == "PUT" } }
+    XCTAssertEqual(
+      writes.map { $0.url?.path },
+      [FixtureData.siblingID, FixtureData.accountID].map {
+        "/api/connector-account-access/\($0)/policy"
+      })
     let connectors = try await service.connectors()
     let access = try XCTUnwrap(connectors.first?.access)
     XCTAssertEqual(access.accounts.filter(\.enabled).map(\.id), [FixtureData.siblingID])
@@ -39,17 +45,16 @@ final class ChatConnectorAccessTests: XCTestCase {
     let saved = try await service.load(action)
     XCTAssertEqual(receipt.grants, saved.grants)
     XCTAssertEqual(saved.metadata?.policy(for: "read", grants: saved.grants, at: .now), .allow)
-    let request = try XCTUnwrap(
-      fixture.state.withLock {
-        $0.requests.first {
-          $0.url!.path == "/api/connector-permissions" && $0.httpMethod == "PUT"
-        }
-      })
+    _ = try await service.apply(action, duration: .week, reviewing: saved)
+    let writes = fixture.state.withLock { $0.requests.filter { $0.httpMethod == "PUT" } }
+    XCTAssertEqual(writes.map { $0.url?.path }, ["/api/connector-permissions"])
+    let request = try XCTUnwrap(writes.first)
     let body = try XCTUnwrap(
       JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [String: Any])
     XCTAssertEqual(Set(body.keys), ["target", "mode", "grants"])
     let grants = try XCTUnwrap(body["grants"] as? [[String: String]])
-    XCTAssertEqual(grants.first?["expiresIn"], "24h")
+    XCTAssertEqual(body["mode"] as? String, "patch")
+    XCTAssertEqual(grants, [["permission": "read", "action": "allow", "expiresIn": "24h"]])
   }
 
   func testMemberApprovalGrantsTheExactAccount() async throws {
@@ -68,6 +73,10 @@ final class ChatConnectorAccessTests: XCTestCase {
     let readback = try await service.status(action)
     let accepted = try XCTUnwrap(readback)
     XCTAssertTrue(accepted.memberAccessAllowed)
+    let approvals = fixture.state.withLock { $0.requests.filter { $0.httpMethod == "POST" } }
+    XCTAssertEqual(
+      approvals.map { $0.url?.path },
+      ["/api/connector-account-access/\(FixtureData.siblingID)/approve"])
     let settings = ChatComposerAccess(client: client)
     let policies = try await settings.accountPolicies(target: .builtin("slack"))
     let approved = try XCTUnwrap(policies.first { $0.connectionId == FixtureData.siblingID })

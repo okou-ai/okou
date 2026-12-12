@@ -52,11 +52,12 @@ final class MailDraftBatchParsingTests: XCTestCase {
       \(rejected)
       """
     let opened = try await review.open(source)
-    XCTAssertEqual(opened.batches.count, 1)
-    let batch = try XCTUnwrap(opened.batches.first)
+    XCTAssertEqual(opened.count, 1)
+    let batch = try XCTUnwrap(opened.first)
     XCTAssertEqual(batch.readyIDs, [Fixture.ids[0]])
     let readPaths = review.fixture.state.withLock { $0.requests.compactMap { $0.url?.path } }
     XCTAssertEqual(readPaths, [Fixture.batchPath(Fixture.batchID), Fixture.path(Fixture.ids[0])])
+    XCTAssertTrue(review.fixture.postedIDs.isEmpty)
     await batch.send(ids: batch.readyIDs)
     XCTAssertEqual(review.fixture.postedIDs, [Fixture.ids[0]])
   }
@@ -84,13 +85,13 @@ final class MailDraftBatchTests: XCTestCase {
     XCTAssertTrue(try scope.graph.get(scope.registry.mailBatchEnabled))
     XCTAssertTrue(try scope.graph.get(scope.batch.items).allSatisfy(\.isReady))
     try setEnabled(false, in: scope, revision: 4)
-    let reviewedRequests = fixture.state.withLock { $0.requests.count }
+    let reviewedRequests = fixture.state.withLock { $0.requests }
     await scope.batch.refresh()
     await scope.batch.refresh(id: Fixture.ids[0])
     await scope.batch.send(ids: Fixture.ids)
     await scope.batch.discard(id: Fixture.ids[0])
     await scope.registry.refreshMailDrafts()
-    XCTAssertEqual(fixture.state.withLock { $0.requests.count }, reviewedRequests)
+    XCTAssertEqual(fixture.state.withLock { $0.requests }, reviewedRequests)
     XCTAssertTrue(fixture.state.withLock { $0.requests.allSatisfy { $0.httpMethod == "GET" } })
   }
 
@@ -170,6 +171,8 @@ final class MailDraftBatchTests: XCTestCase {
       XCTAssertEqual(fixture.postedIDs, [id, id], "Only the new explicit Send may retry")
       let sent = try await single.read()
       XCTAssertEqual(sent?.status, .sent)
+      let receipt = try await fixture.http.client.mailDraft(id: id)
+      XCTAssertEqual(receipt?.status, .sent)
     }
   }
 
@@ -197,6 +200,7 @@ final class MailDraftBatchTests: XCTestCase {
       let readback = try await single.read()
       XCTAssertEqual(readback?.status, .draft)
       XCTAssertFalse(try XCTUnwrap(try scope.graph.get(scope.batch.items).first).isReady)
+      XCTAssertTrue(single.requiresReadback)
       scope.registry.deactivate()
       scope.registry.activate()
       await scope.batch.load()

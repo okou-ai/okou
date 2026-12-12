@@ -58,11 +58,17 @@ final class RecommendedFollowupTests: XCTestCase {
     conversation.composer.editor.selectOrAppendText(prompt)
     XCTAssertEqual(conversation.draft, prompt)
     await conversation.send()
-    struct Sent: Decodable { let prompt: String }
+    struct Sent: Decodable {
+      let prompt: String
+      let threadId: String
+    }
     let messages = fixture.requests.sentMessages.withLock { $0 }
     XCTAssertEqual(messages.count, 1)
     let body = try XCTUnwrap(messages.first)
-    XCTAssertEqual(try JSONDecoder().decode(Sent.self, from: body).prompt, prompt)
+    let sent = try JSONDecoder().decode(Sent.self, from: body)
+    XCTAssertEqual(sent.prompt, prompt)
+    XCTAssertEqual(sent.threadId, ConversationHistoryFixture.threadID)
+    XCTAssertEqual(followupRequests(), 1)
     XCTAssertNil(
       ConversationRecommendedFollowup.source(
         source, for: conversation.currentTranscript.followupKey))

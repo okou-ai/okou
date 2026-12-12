@@ -21,7 +21,12 @@ final class ComposerDraftTests: XCTestCase {
     await composer.synchronize()
     composer.text = "New input remains in memory"
     composer.close()
-    XCTAssertEqual(try storage.load(key, as: String.self), "unreadable draft record")
+    let reopened = server.storage()
+    XCTAssertEqual(try reopened.load(key, as: String.self), "unreadable draft record")
+    let next = server.composer(storage: reopened)
+    defer { next.close() }
+    XCTAssertNotNil(next.error)
+    XCTAssertFalse(next.canSend)
     XCTAssertTrue(server.state.value.withLock { $0.paths.isEmpty })
   }
 

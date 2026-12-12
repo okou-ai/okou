@@ -24,7 +24,6 @@ final class ThreadActionsFixture: Sendable {
     var archived = false
     var title = "Planning a useful week"
     var parentStatus = 200
-    var snapshotIncludesThread = true
     var failNext: [String: Int] = [:]
     var nextGate: HTTPResponseGate?
     var nextWriteRequested: (@Sendable () -> Void)?
@@ -273,10 +272,6 @@ final class ThreadActionsFixture: Sendable {
     case "/api/feature-switches/enabled":
       return ChatHTTPResponse(body: "{\"enabled\":[]}")
     case "/api/chat-threads/snapshot":
-      if !state.value.withLock({ $0.snapshotIncludesThread }) {
-        return ChatHTTPResponse(
-          body: #"{"chatThreads":[],"latestEventId":null,"latestSeqId":null}"#)
-      }
       return ChatHTTPResponse(
         body:
           "{\"chatThreads\":[{\"id\":\"\(Self.thread)\",\"title\":\"Planning a useful week\",\"muted\":\(muted),\"createdAt\":\"\(Self.date)\",\"updatedAt\":\"\(Self.date)\",\"sortAt\":\"\(Self.date)\"}],\"latestEventId\":null,\"latestSeqId\":null}"

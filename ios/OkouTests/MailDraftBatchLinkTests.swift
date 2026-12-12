@@ -31,7 +31,9 @@ final class MailDraftBatchLinkTests: XCTestCase {
         XCTAssertEqual(error.code, .unsupportedURL)
       }
     }
-    XCTAssertEqual(rejected.withLock { $0.count }, 3)
+    let errors = rejected.withLock { $0 }
+    XCTAssertEqual(errors.count, 3)
+    XCTAssertTrue(errors[0].contains("POST"))
     XCTAssertTrue(responses.withLock { $0.isEmpty })
     XCTAssertEqual(fixture.batchReadCount(), 0)
 
@@ -64,6 +66,8 @@ final class MailDraftBatchLinkTests: XCTestCase {
     let reread = try await registry.stateStore.get(link.batch).value
     XCTAssertEqual(reread?.drafts.map(\.status), [.sent, .sent, .draft, .draft])
     XCTAssertEqual(fixture.batchReadCount(), 2)
+    XCTAssertTrue(fixture.postedIDs.isEmpty)
+    XCTAssertEqual(reread?.drafts.map(\.mailDraftId), Fixture.ids)
     XCTAssertEqual(Fixture.ids.map(fixture.readCount), [0, 0, 0, 0], "The card reads no email")
   }
 

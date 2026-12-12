@@ -29,6 +29,7 @@ final class SDKFixtureContractTests: XCTestCase {
     }
     let invalid = [
       request("POST", "/v1/client"), request("GET", "/v1/client/sign_ins"),
+      request("POST", "/v1/client/sessions/other/tokens"),
       request("POST", "/v1/client/sessions/other/remove"), request("GET", session + "/tokens"),
       request("GET", paged + "?offset=-1&limit=1"), request("GET", paged + "?offset=0&limit=0"),
       request("GET", paged + "?offset=0&offset=1&limit=1"), request("GET", paged + "?limit=1"),
@@ -58,6 +59,16 @@ final class SDKFixtureContractTests: XCTestCase {
       request("POST", session + "/touch", "intent=select_org&active_organization_id=org_two"))
     XCTAssertEqual(fixture.state.withLock { $0.activeWorkspaceID }, "org_two")
     XCTAssertEqual(seen.withLock { $0 }, 2)
+    let issued = try await fixture.response(request("POST", session + "/tokens"))
+    struct Token: Decodable { let jwt: String }
+    let token = try JSONDecoder().decode(Token.self, from: Data(issued.body.utf8))
+    XCTAssertTrue(fixture.recognizes("Bearer " + token.jwt))
+    XCTAssertFalse(fixture.recognizes("Bearer unrelated"))
+    fixture.replaceAccount()
+    let revoked = try await fixture.response(request("POST", session + "/tokens"))
+    XCTAssertEqual(revoked.status, 401)
+    XCTAssertThrowsError(try JSONDecoder().decode(Token.self, from: Data(revoked.body.utf8)))
+    XCTAssertEqual(seen.withLock { $0 }, 3)
   }
 
   func testOnlyACompleteUpgradeToTheSDKRouteCanAdmitARealtimeConnection() throws {
@@ -69,7 +80,7 @@ final class SDKFixtureContractTests: XCTestCase {
     ].joined(separator: "\r\n")
     XCTAssertEqual(RealtimeHTTPFixture.webSocketKey(in: request), key)
     for (before, after) in [
-      ("GET /?", "POST /?"), ("GET /?", "GET /other?"),
+      ("GET /?", "POST /?"), ("GET /?", "PUT /?"), ("GET /?", "GET /other?"),
       ("Upgrade: websocket", "Upgrade: http"), ("keep-alive, Upgrade", "keep-alive"),
       ("Version: 13", "Version: 12"), (key, "c2hvcnQ="),
       ("Sec-WebSocket-Key: " + key, "Sec-WebSocket-Key: " + key + "\r\nSec-WebSocket-Key: " + key)

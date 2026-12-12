@@ -51,15 +51,17 @@ final class FixtureRequestContractTests: XCTestCase {
     XCTAssertEqual(reported.withLock { $0 }, invalid.count + 1)
     XCTAssertTrue(observed.withLock { $0.isEmpty })
 
-    for path in [
+    let accepted = [
       "/api/projects/events?sinceSeqId=0", "/api/chat-threads/events",
       "/api/chat-threads/events?sinceSeqId=2", "/api/chat/search?keyword=%2B"
-    ] {
+    ]
+    for path in accepted {
       let url = try XCTUnwrap(URL(string: path, relativeTo: fixture.baseURL)?.absoluteURL)
       let (data, _) = try await fixture.session.data(from: url)
       XCTAssertEqual(data, Data("ok".utf8))
     }
-    XCTAssertEqual(observed.withLock { $0.count }, 4)
+    let dispatched = accepted.compactMap { URLComponents(string: $0)?.path }
+    XCTAssertEqual(observed.withLock { $0 }, dispatched)
   }
 
   func testRegisteredWireTypesAndNestedInputAreValidatedBeforeDispatch() async throws {
@@ -73,7 +75,7 @@ final class FixtureRequestContractTests: XCTestCase {
           body: try XCTUnwrap(String(bytes: chatRequestBody(request), encoding: .utf8)))
       })
     let path = "/api/workflows/recent/use"
-    let id = "53000000-0000-4000-8000-000000000019"
+    let id = UUID().uuidString.lowercased()
     for body in [#"{"workflowIds":true}"#, #"{"workflowIds":[1]}"#, #"{"workflowIds":["wrong"]}"#] {
       try await reject(fixture, method: "POST", path, body: Data(body.utf8))
     }
@@ -87,7 +89,8 @@ final class FixtureRequestContractTests: XCTestCase {
       fixture, method: "PATCH", "/api/projects/\(id)", body: Data(#"{"eventId":"\#(id)"}"#.utf8))
     try await reject(
       fixture, method: "POST", "/api/chat-threads/\(id)/usage", body: Data("{}".utf8))
-    XCTAssertEqual(rejected.withLock { $0 }, 9)
+    try await reject(fixture, method: "POST", path, body: Data("not JSON".utf8))
+    XCTAssertEqual(rejected.withLock { $0 }, 10)
     XCTAssertEqual(observed.withLock { $0 }, 0)
     var valid = URLRequest(url: fixture.baseURL.appending(path: "api/workflows/recent/use"))
     let body = Data(#"{"workflowIds":["\#(id)"]}"#.utf8)
@@ -99,8 +102,8 @@ final class FixtureRequestContractTests: XCTestCase {
   }
 
   func testHistoryUsesSeededRowIdentityRequestedLimitAndLastDeliveredCursor() throws {
-    let first = "50000000-0000-4000-8000-000000000011"
-    let second = "50000000-0000-4000-8000-000000000022"
+    let first = UUID().uuidString.lowercased()
+    let second = UUID().uuidString.lowercased()
     let rows = [
       #"{"id":"\#(first)","seqId":3,"chatThreadId":"owned"}"#,
       #"{"id":"\#(second)","seqId":7,"chatThreadId":"owned"}"#
@@ -128,9 +131,11 @@ final class FixtureRequestContractTests: XCTestCase {
     XCTAssertTrue(start.hasMore)
     let end = try page("sinceSeqId=3&sinceEventId=\(first)&limit=1")
     XCTAssertEqual(end.rows.map(\.id), [second])
+    XCTAssertEqual(end.cursor.lastSeqId, 7)
     XCTAssertEqual(end.cursor.lastEventId, second)
     XCTAssertFalse(end.hasMore)
     let caughtUp = try page("sinceSeqId=7&sinceEventId=\(second)")
+    XCTAssertFalse(caughtUp.hasMore)
     XCTAssertTrue(caughtUp.rows.isEmpty)
     XCTAssertEqual(caughtUp.cursor.lastSeqId, 7)
     XCTAssertEqual(caughtUp.cursor.lastEventId, second)
@@ -148,11 +153,11 @@ final class FixtureRequestContractTests: XCTestCase {
     let owner = "63000000-0000-4000-8000-000000000001"
     let sibling = "63000000-0000-4000-8000-000000000002"
     let run = "63000000-0000-4000-8000-000000000003"
-    let receipts = Mutex(0)
+    let receipts = Mutex<[Data]>([])
     let rejected = Mutex(0)
     let fixture = ChatHTTPFixture(
       onUnhandledRequest: { _ in rejected.withLock { $0 += 1 } },
-      onHandledRequest: { _ in receipts.withLock { $0 += 1 } },
+      onHandledRequest: { request in receipts.withLock { $0.append(chatRequestBody(request)) } },
       handler: { request in
         try requireChatEventTarget(request, threadID: owner)
         return try ChatHTTPResponse(json: ["threadId": owner])
@@ -163,19 +168,21 @@ final class FixtureRequestContractTests: XCTestCase {
     }
     try await reject(fixture, method: "POST", path, body: body(for: sibling))
     XCTAssertEqual(rejected.withLock { $0 }, 1)
-    XCTAssertEqual(receipts.withLock { $0 }, 0)
+    XCTAssertTrue(receipts.withLock { $0.isEmpty })
     var valid = URLRequest(url: fixture.baseURL.appending(path: "api/chat/events"))
     valid.httpMethod = "POST"
     valid.httpBody = try body(for: owner)
     let (data, _) = try await fixture.session.data(for: valid)
     XCTAssertEqual(try JSONDecoder().decode([String: String].self, from: data), ["threadId": owner])
-    XCTAssertEqual(receipts.withLock { $0 }, 1)
+    XCTAssertEqual(receipts.withLock { $0 }, [try XCTUnwrap(valid.httpBody)])
   }
 
   func testPermissionContinuationsValidateTheOwnedPromptBeforeObserversAndWrites() async throws {
-    let seen = Mutex(0)
+    let seen = Mutex<[String]>([])
     let reported = Mutex(0)
-    let before: @Sendable (URLRequest) async -> Void = { _ in seen.withLock { $0 += 1 } }
+    let before: @Sendable (URLRequest) async -> Void = { request in
+      seen.withLock { $0.append(request.url?.path ?? "") }
+    }
     let report: @Sendable (String) -> Void = { _ in reported.withLock { $0 += 1 } }
     let single = PermissionHTTPFixture(onUnhandledRequest: report, beforeRequest: before)
     let batch = PermissionBatchHTTPFixture(onUnhandledRequest: report, beforeRequest: before)
@@ -204,7 +211,7 @@ final class FixtureRequestContractTests: XCTestCase {
       }
     }
     XCTAssertEqual(reported.withLock { $0 }, probes.count * 2)
-    XCTAssertEqual(seen.withLock { $0 }, 0)
+    XCTAssertTrue(seen.withLock { $0.isEmpty })
     XCTAssertTrue(single.state.withLock { $0.requests.isEmpty && $0.events.isEmpty })
     XCTAssertTrue(batch.state.withLock { $0.requests.isEmpty && $0.events.isEmpty })
     for http in [single.http, batch.http] {
@@ -221,7 +228,7 @@ final class FixtureRequestContractTests: XCTestCase {
       request.httpBody = try JSONSerialization.data(withJSONObject: second)
       _ = try await http.session.data(for: request)
     }
-    XCTAssertEqual(seen.withLock { $0 }, 6)
+    XCTAssertEqual(seen.withLock { $0 }, Array(repeating: "/api/chat/events", count: 6))
     struct Recorded: Decodable { let id: String }
     for events in [single.state.withLock({ $0.events }), batch.state.withLock({ $0.events })] {
       XCTAssertEqual(
@@ -271,11 +278,15 @@ final class FixtureRequestContractTests: XCTestCase {
         .absoluteURL)
     let (data, _) = try await fixture.http.session.data(from: read)
     struct Receipt: Decodable {
-      struct Grant: Decodable { let permission: String }
+      struct Grant: Decodable {
+        let permission: String
+        let action: String
+      }
       let grants: [Grant]
     }
-    XCTAssertEqual(
-      try JSONDecoder().decode(Receipt.self, from: data).grants.map(\.permission), ["mail.send"])
+    let saved = try JSONDecoder().decode(Receipt.self, from: data).grants
+    XCTAssertEqual(saved.map(\.permission), ["mail.send"])
+    XCTAssertEqual(saved.map(\.action), ["allow"])
     XCTAssertEqual(seen.withLock { $0 }, 2)
     var keepExpiry = valid
     keepExpiry["grants"] = [["permission": "mail.send", "action": "allow"]]

@@ -288,6 +288,29 @@ final class VoiceAudioCaptureTests: XCTestCase {
     XCTAssertEqual(fixture.state.value.withLock { $0.polishRequests }, 0)
   }
 
+  func testShortOrQuietSpeechReachesRecognitionEvenInTheFinalPartialWindow() async throws {
+    for expected in [200, 32_000, 72_000] {
+      let fixture = VoiceComposerFixture()
+      let capture = VoiceCaptureFixture()
+      let composer = fixture.composer(root: temporaryRootWithTeardown(), capture: capture)
+      defer { composer.close() }
+      let window = try await mountVoiceEditor(composer)
+      defer { unmount(window) }
+      let voice = try XCTUnwrap(composer.voice)
+      await voice.start()
+      switch expected {
+      case 200: capture.record(Data(repeating: 1, count: 200))
+      case 32_000: capture.speak(seconds: 1, attenuation: 16)
+      default:
+        capture.record(Data(repeating: 0, count: 64_000))
+        capture.speak(seconds: 1, attenuation: 16, sampleLimit: 4_000)
+      }
+      await voice.finish()
+      XCTAssertEqual(composer.text, "spoken words")
+      XCTAssertEqual(fixture.state.value.withLock { $0.uploadedAudioBytes }, [expected])
+    }
+  }
+
   func testMicrophoneConversionPreservesDurationAndAudibleSamples() throws {
     let format = try XCTUnwrap(
       AVAudioFormat(

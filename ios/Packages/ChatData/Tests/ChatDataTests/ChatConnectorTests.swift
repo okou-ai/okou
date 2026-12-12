@@ -19,7 +19,10 @@ final class ChatConnectorTests: XCTestCase {
         webURL: webURL, threadID: FixtureData.threadID))
   }
   func testTrustedReferencesFenceOriginThreadAndMalformedCallbacks() throws {
-    XCTAssertEqual(try action().kind, .connect(slug: "slack"))
+    let normal = try action()
+    XCTAssertEqual(normal.kind, .connect(slug: "slack"))
+    XCTAssertEqual(normal.threadID, FixtureData.threadID)
+    XCTAssertEqual(normal.callbackPrompt, "Continue")
     XCTAssertEqual(try action("/connectors/_internal/connect").kind, .connect(slug: "_internal"))
     XCTAssertEqual(
       try action("/connectors/slack/reconnect/\(FixtureData.accountID)").kind,
@@ -55,10 +58,12 @@ final class ChatConnectorTests: XCTestCase {
     let valid =
       path
       + "?kind=custom&customConnectorId=\(FixtureData.customID)&threadId=\(FixtureData.threadID)&requestId=\(FixtureData.attemptID)&callbackPrompt=Continue"
+    let approval = try XCTUnwrap(
+      ChatConnectorAction.parse(valid, webURL: webURL, threadID: FixtureData.threadID))
+    XCTAssertTrue(approval.isMemberApproval)
+    XCTAssertEqual(approval.threadID, FixtureData.threadID)
     XCTAssertEqual(
-      ChatConnectorAction.parse(
-        valid, webURL: webURL, threadID: FixtureData.threadID)?
-        .kind,
+      approval.kind,
       .memberApproval(
         target: .custom(FixtureData.customID), connectionID: FixtureData.accountID,
         requestID: FixtureData.attemptID))
@@ -73,12 +78,13 @@ final class ChatConnectorTests: XCTestCase {
         .unavailable)
     }
   }
-  func testOldChatApprovalCannotRequestMemberAccess() {
+  func testOldChatApprovalCannotRequestMemberAccess() throws {
     let link =
       "/connectors/accounts/\(FixtureData.accountID)/select?kind=builtin&connectorSlug=slack&threadId=\(FixtureData.threadID)&callbackPrompt=Continue"
-    XCTAssertEqual(
-      ChatConnectorAction.parse(link, webURL: webURL, threadID: FixtureData.threadID)?.kind,
-      .unavailable)
+    let legacy = try XCTUnwrap(
+      ChatConnectorAction.parse(link, webURL: webURL, threadID: FixtureData.threadID))
+    XCTAssertEqual(legacy.kind, .unavailable)
+    XCTAssertFalse(legacy.isMemberApproval)
   }
 
   func testWrongAccountIdentityNeverGrantsReadiness() async throws {

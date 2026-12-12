@@ -25,6 +25,9 @@ final class ProjectDisclosureStorageTests: XCTestCase {
     let reopened = storage(fixture, scope: scope)
     let retained = try await reopened.load().value
     XCTAssertTrue(retained.isEmpty)
+    XCTAssertEqual(
+      fixture.defaults.dictionary(forKey: key + "-other-workspace") as? [String: Bool],
+      ["foreign": true])
     XCTAssertNil(fixture.defaults.object(forKey: key))
   }
 
@@ -36,11 +39,15 @@ final class ProjectDisclosureStorageTests: XCTestCase {
       scope(origin: "https://other.invalid"), scope(user: "other-user"),
       scope(workspace: "other-workspace")
     ]
-    for scope in scopes {
+    for (index, scope) in scopes.enumerated() {
       let other = storage(fixture, scope: scope)
       let empty = try await other.load().value
       XCTAssertTrue(empty.isEmpty)
-      try await other.setExpanded(true, projectID: "theirs").value
+      let name = "project-" + String(index)
+      try await other.setExpanded(true, projectID: name).value
+      await other.close().value
+      let stored = try await storage(fixture, scope: scope).load().value
+      XCTAssertEqual(stored, [name])
     }
     let original = try await first.load().value
     XCTAssertEqual(original, ["mine"])
@@ -72,7 +79,8 @@ final class ProjectDisclosureStorageTests: XCTestCase {
     XCTAssertEqual(try fixture.integer("SELECT COUNT(*) FROM expanded_projects"), 0)
     XCTAssertEqual(try fixture.integer("SELECT COUNT(*) FROM disclosure_migrations"), 0)
     try fixture.execute("DROP TRIGGER reject_import")
-    let recovered = try await owner.load().value
+    await owner.close().value
+    let recovered = try await storage(fixture, scope: scope).load().value
     XCTAssertEqual(recovered, ["accepted", "rejected"])
     XCTAssertNil(fixture.defaults.object(forKey: key))
   }
@@ -90,6 +98,10 @@ final class ProjectDisclosureStorageTests: XCTestCase {
     } catch ProjectDisclosureError.unsupportedVersion {}
     XCTAssertEqual(try fixture.integer("SELECT COUNT(*) FROM expanded_projects"), 1)
     XCTAssertEqual(try fixture.integer("PRAGMA user_version"), 2)
+    await next.close().value
+    try fixture.execute("PRAGMA user_version = 1")
+    let retained = try await storage(fixture, scope: scope()).load().value
+    XCTAssertEqual(retained, ["keep"])
   }
 
   private func environment() throws -> PreferenceStorageFixture {

@@ -138,6 +138,14 @@ private final class ForkFixture: Sendable {
           return ChatHTTPResponse(
             status: 201,
             body: "{\"id\":\"\(input.clientThreadId)\",\"createdAt\":\"2026-10-20T10:00:00Z\"}")
+        case ("GET", "/api/chat-threads/\(createdThreadID)") where !createdThreadID.isEmpty:
+          return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
+        case ("GET", "/api/chat-threads/\(createdThreadID)/event-snapshot")
+        where !createdThreadID.isEmpty:
+          return missingHistorySnapshot()
+        case ("GET", "/api/chat-threads/\(createdThreadID)/event-rows")
+        where !createdThreadID.isEmpty:
+          return try chatEventRowsResponse(request, threadID: createdThreadID, rows: [])
         case ("GET", "/api/chat-threads/\(createdThreadID)/metadata") where !createdThreadID.isEmpty:
           return ChatHTTPResponse(
             body:

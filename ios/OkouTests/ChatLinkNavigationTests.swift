@@ -20,6 +20,8 @@ final class ChatLinkNavigationTests: XCTestCase {
       .thread(id: ChatLinkFixture.sourceID, runID: ChatLinkFixture.runID(1)))
     // External origins, external source links, and settings routes retain system handling.
     for link in [
+      chat.absoluteString + "?tracking=foreign", chat.absoluteString + "#run-invalid",
+      chat.absoluteString.replacingOccurrences(of: "https://", with: "https://user@"),
       "https://app.example.invalid.evil/chats/\(ChatLinkFixture.sourceID)",
       "https://app.example.invalid:8443/chats/\(ChatLinkFixture.sourceID)",
       "https://example.slack.com/archives/C1/p1",
@@ -44,8 +46,11 @@ final class ChatLinkNavigationTests: XCTestCase {
     await source.refresh()
     XCTAssertFalse(source.visibleMessages.contains { $0.id == ChatLinkFixture.eventID(1) })
 
+    let origin = try XCTUnwrap(URL(string: "https://source.example.invalid"))
+    let address = try XCTUnwrap(
+      URL(string: "\(origin)/chats/\(ChatLinkFixture.sourceID)#run-\(ChatLinkFixture.runID(1))"))
     let openedRun = await store.openChatLink(
-      .thread(id: ChatLinkFixture.sourceID, runID: ChatLinkFixture.runID(1)))
+      try XCTUnwrap(ChatLinkDestination(url: address, webURL: origin)))
     XCTAssertTrue(openedRun)
     let firstRun = try XCTUnwrap(store.selectedConversation)
     XCTAssertEqual(firstRun.readingPosition?.messageID, ChatLinkFixture.eventID(1))
@@ -80,17 +85,17 @@ final class ChatLinkNavigationTests: XCTestCase {
   func testLeavingOrClosingTheWorkspaceCancelsAPendingSourceNavigation() async throws {
     for close in [false, true] {
       let started = expectation(description: "Workflow source lookup started")
-      let gate = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+      let gate = HTTPResponseGate()
       let fixture = ChatLinkFixture(workflow: { _ in
         started.fulfill()
-        for await _ in gate.stream { break }
+        await gate.wait()
         return ChatHTTPResponse(
           body: "{\"automations\":[{\"chatThreadId\":\"\(ChatLinkFixture.sourceID)\"}]}")
       })
       let store = fixture.workspace()
       defer {
         let closing = store.close()
-        gate.continuation.finish()
+        gate.open()
         await closing.value
       }
       await store.refresh()
@@ -103,8 +108,7 @@ final class ChatLinkNavigationTests: XCTestCase {
       } else {
         store.startNewChat()
       }
-      gate.continuation.yield(())
-      gate.continuation.finish()
+      gate.open()
       let opened = await opening.value
       await closing?.value
       XCTAssertFalse(opened)
@@ -121,11 +125,8 @@ final class ChatLinkFixture: Sendable {
   let requests = HistoryRequests()
   let http: ChatHTTPFixture
 
-  init(
-    workflow: ChatHTTPFixture.Handler? = nil,
-    beforeEventRows: (@Sendable (URLRequest) async throws -> Void)? = nil,
-    eventCount: @escaping @Sendable () -> Int = { 60 }
-  ) {
+  init(workflow: ChatHTTPFixture.Handler? = nil) {
+    let count = 60
     let requests = requests
     http = ChatHTTPFixture.api(
       onHandledRequest: { request in
@@ -134,17 +135,10 @@ final class ChatLinkFixture: Sendable {
       handler: { request in
         guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
         let path = request.url?.path ?? ""
-        let page: (after: Int, limit: Int)?
         if path == "/api/chat-threads/\(Self.sourceID)/event-rows" {
-          page = try requireChatEventRowsRequest(request, threadID: Self.sourceID) {
-            $0 <= eventCount() ? Self.eventID($0) : nil
+          let page = try requireChatEventRowsRequest(request, threadID: Self.sourceID) {
+            $0 <= count ? Self.eventID($0) : nil
           }
-        } else {
-          page = nil
-        }
-        if let page {
-          try await beforeEventRows?(request)
-          let count = eventCount()
           let end = min(count, page.after + page.limit)
           let rows = page.after < end ? ((page.after + 1)...end).map(Self.row) : []
           let id = try JSONEncoder().encodeString(end == 0 ? nil : Self.eventID(end))
@@ -192,10 +186,10 @@ final class ChatLinkFixture: Sendable {
   }
 
   @MainActor
-  func workspace(conversationLimit: Int = 8, cache: ChatCache? = nil) -> WorkspaceStore {
+  func workspace() -> WorkspaceStore {
     WorkspaceStore(
       client: http.client, webURL: URL(string: "https://app.example.invalid")!,
-      cache: cache, conversationLimit: conversationLimit)
+      conversationLimit: 8)
   }
 
   static func eventID(_ sequence: Int) -> String {

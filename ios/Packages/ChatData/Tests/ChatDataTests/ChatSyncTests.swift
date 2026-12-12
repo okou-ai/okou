@@ -9,7 +9,9 @@ import XCTest
 @MainActor
 final class ChatSyncTests: XCTestCase {
   func testStructuredRunAndOrdinaryErrorsSurviveHTTPAndOfflineCache() async throws {
-    for payload in ["null", #"{"error":"private diagnostic"}"#] {
+    for payload in [
+      "null", #"{"error":"private diagnostic"}"#, #"{"error":"Timeout","extra":"future metadata"}"#
+    ] {
       try await assertCanonicalFailureSurvivesHTTPAndOfflineCache(payload: payload)
     }
   }

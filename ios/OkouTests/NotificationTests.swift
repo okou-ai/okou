@@ -39,17 +39,22 @@ final class NotificationTests: XCTestCase {
     let observed = writes.withLock { $0 }
     XCTAssertEqual(observed.map(\.0), ["POST", "DELETE"])
     let bodies = try observed.map { try JSONDecoder().decode(Registration.self, from: $0.1) }
-    XCTAssertEqual(bodies[0].deviceToken, String(repeating: "ab", count: 32))
-    XCTAssertEqual(bodies[0].environment, "production")
-    XCTAssertEqual(bodies[0].installationId, bodies[1].installationId)
-    XCTAssertGreaterThan(bodies[1].revision, bodies[0].revision)
+    XCTAssertEqual(bodies.count, 2)
+    let registration = try XCTUnwrap(bodies.first)
+    let removal = try XCTUnwrap(bodies.last)
+    XCTAssertEqual(registration.deviceToken, String(repeating: "ab", count: 32))
+    XCTAssertEqual(registration.environment, "production")
+    XCTAssertEqual(registration.installationId, removal.installationId)
+    XCTAssertGreaterThan(removal.revision, registration.revision)
   }
 
   func testPushRegistrationRecoversThroughTheExplicitNotificationSetupAction() async throws {
     for initialStatus in [503, 401, 426] {
       let status = Mutex(initialStatus)
+      let attempts = Mutex<[String]>([])
       let fixture = ConversationHistoryFixture(additional: { request in
         if request.url?.path == "/api/ios-push-registrations" {
+          attempts.withLock { $0.append(request.httpMethod ?? "") }
           return ChatHTTPResponse(
             status: status.withLock { $0 },
             body: #"{"error":{"message":"Push setup unavailable"}}"#)
@@ -74,6 +79,7 @@ final class NotificationTests: XCTestCase {
       XCTAssertNil(service.registrationError)
       XCTAssertNil(service.error)
       XCTAssertEqual(service.status, .authorized)
+      XCTAssertEqual(attempts.withLock { $0 }, ["POST", "POST"])
     }
   }
 
@@ -97,6 +103,7 @@ final class NotificationTests: XCTestCase {
       NotificationDestination(userInfo: payload(workspace: "org_elsewhere")))
     let deferred = await service.synchronize(elsewhere)
     XCTAssertFalse(deferred)
+    XCTAssertTrue(fixture.requests.values.withLock { $0.isEmpty })
     let destination = try XCTUnwrap(NotificationDestination(userInfo: payload()))
     let work = Task { await service.synchronize(destination) }
     addTeardownBlock {

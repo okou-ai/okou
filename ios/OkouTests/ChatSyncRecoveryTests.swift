@@ -168,8 +168,6 @@ private final class SyncRecoveryFixture: Sendable {
     var messages = ["Saved answer"]
     var listReads = 0
     var listFailures = 0
-    var listHTTPStatus: Int?
-    var retryAfter: String?
     var listOffline = false
     var renameOffline = false
     var renameRequests = 0
@@ -207,16 +205,9 @@ private final class SyncRecoveryFixture: Sendable {
           value.listReads += 1
           let failing = value.listOffline || value.listFailures > 0
           value.listFailures = max(0, value.listFailures - 1)
-          return (value.title, failing, value.listHTTPStatus, value.retryAfter)
+          return (value.title, failing)
         }
         if result.1 {
-          if let status = result.2 {
-            var headers = ["Content-Type": "application/json"]
-            if let retryAfter = result.3 { headers["Retry-After"] = retryAfter }
-            return ChatHTTPResponse(
-              status: status, body: #"{"error":{"message":"Temporarily unavailable"}}"#,
-              headers: headers)
-          }
           throw URLError(.networkConnectionLost)
         }
         return ChatHTTPResponse(

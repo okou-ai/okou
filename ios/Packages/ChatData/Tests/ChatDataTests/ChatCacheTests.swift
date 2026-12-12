@@ -61,17 +61,18 @@ final class ChatCacheTests: XCTestCase {
     try await legacy.replaceThreadList(
       snapshot: Data(#"{"chatThreads":[]}"#.utf8),
       cursor: ChatCacheCursor(eventID: nil, seqID: 0), events: [])
-    try await legacy.replaceHistory(
-      threadID: "chat", rows: [event(1)],
-      cursor: ChatCacheCursor(eventID: event(1).id, seqID: 1), schemaVersion: 8)
-    try await legacy.replaceHistory(
-      threadID: "other", rows: [event(1)],
-      cursor: ChatCacheCursor(eventID: event(1).id, seqID: 1), schemaVersion: 8)
+    for thread in ["chat", "other"] {
+      try await legacy.replaceHistory(
+        threadID: thread, rows: [event(1)],
+        cursor: ChatCacheCursor(eventID: event(1).id, seqID: 1), schemaVersion: 8)
+    }
     let extensionCache = sharedRoot.cache(scope: scope())
     try await extensionCache.replaceHistory(
       threadID: "chat", rows: [event(1), event(2)],
       cursor: ChatCacheCursor(eventID: event(2).id, seqID: 2), schemaVersion: 8)
     let app = sharedRoot.cache(scope: scope(), migratingFrom: legacyRoot.url)
+    let list = try await app.loadThreadList()
+    XCTAssertEqual(list?.snapshot, Data(#"{"chatThreads":[]}"#.utf8))
     let newest = try await app.loadHistory(threadID: "chat")
     XCTAssertEqual(newest?.rows, [event(1), event(2)])
     let imported = try await app.loadHistory(threadID: "other")
@@ -92,6 +93,9 @@ final class ChatCacheTests: XCTestCase {
     let staleReset = try await app.replaceThreadList(
       snapshot: Data(), cursor: empty, events: [], startingAt: old, afterExpiry: true)
     XCTAssertFalse(staleReset)
+    let before = try await other.loadThreadList()
+    XCTAssertEqual(before?.events, [event(11)])
+    XCTAssertEqual(before?.snapshot, Data("old".utf8))
     let accepted = try await app.replaceThreadList(
       snapshot: Data("new".utf8), cursor: empty, events: [], startingAt: advanced, afterExpiry: true
     )
@@ -119,7 +123,8 @@ final class ChatCacheTests: XCTestCase {
     XCTAssertNil(discarded)
     try await reopened.replaceThreadList(
       snapshot: Data("new".utf8), cursor: ChatCacheCursor(eventID: nil, seqID: 0), events: [])
-    let fresh = try await reopened.loadThreadList()
+    await reopened.close()
+    let fresh = try await directory.cache(scope: scope()).loadThreadList()
     XCTAssertEqual(fresh?.snapshot, Data("new".utf8))
   }
 

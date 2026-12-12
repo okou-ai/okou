@@ -24,9 +24,7 @@ final class PermissionBatchTests: XCTestCase {
     await card.refresh()
     let saved = try await ChatBatchPermissions(client: fixture.http.client).load(card.action)
     XCTAssertTrue(saved.allAllowed)
-    let requests = fixture.state.withLock { $0.requests }
-    XCTAssertEqual(requests.filter { $0.httpMethod == "PUT" }.count, 2)
-    XCTAssertEqual(requests.filter { $0.url!.path == "/api/chat/events" }.count, 1)
+    try assertContinuation(fixture.state.withLock { $0.requests }, grantWrites: 2)
   }
 
   func testPartialSaveReadsBackAndOnlyRetriesMissingConnector() async throws {
@@ -43,10 +41,13 @@ final class PermissionBatchTests: XCTestCase {
     await card.confirm()
     XCTAssertNil(card.error)
     XCTAssertTrue(card.allAllowed)
-    let writes = fixture.state.withLock { $0.requests.filter { $0.httpMethod == "PUT" } }
+    let requests = fixture.state.withLock { $0.requests }
+    try assertContinuation(requests, grantWrites: 3)
+    let writes = requests.filter { $0.httpMethod == "PUT" }
     let targets = try writes.map { request in
-      let body = try JSONSerialization.jsonObject(with: chatRequestBody(request)) as! [String: Any]
-      return (body["target"] as! [String: String])["connectorSlug"]!
+      struct Patch: Decodable { let target: ChatConnectorTarget }
+      return try JSONDecoder().decode(Patch.self, from: chatRequestBody(request)).target
+        .connectorSlug
     }
     XCTAssertEqual(targets, ["gmail", "google-drive", "google-drive"])
     XCTAssertTrue(conversation.messages.contains { $0.text == "Continue after permissions" })
@@ -105,9 +106,7 @@ final class PermissionBatchTests: XCTestCase {
     XCTAssertNil(card.error)
     XCTAssertFalse(card.needsContinuation)
     XCTAssertTrue(conversation.messages.contains { $0.text == "Continue after permissions" })
-    let requests = fixture.state.withLock { $0.requests }
-    XCTAssertEqual(requests.filter { $0.httpMethod == "PUT" }.count, 2)
-    XCTAssertEqual(requests.filter { $0.url!.path == "/api/chat/events" }.count, 1)
+    try assertContinuation(fixture.state.withLock { $0.requests }, grantWrites: 2)
   }
 
   func testClosingConversationDuringWriteCannotContinueOrWriteAgain() async throws {
