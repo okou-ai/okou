@@ -8,6 +8,8 @@ export const MAX_STREAMS = 128;
 
 export interface RelayLinkOptions {
   readonly role?: "host" | "client";
+  /** The relay accepted the WebSocket. The other peer may still be absent. */
+  readonly onConnected?: () => void;
   readonly pairTimeoutMs?: number;
   readonly heartbeatIntervalMs?: number;
   readonly relaySilenceTimeoutMs?: number;
@@ -80,6 +82,12 @@ function connect(
       maxOutboundStreams: host ? 0 : MAX_STREAMS + 1,
       streamOptions: { maxStreamWindowSize: 1024 * 1024 },
     })().createStreamMuxer(transport);
+    let onConnected = relay?.onConnected;
+    const accepted = () => {
+      const notify = onConnected;
+      onConnected = undefined;
+      notify?.();
+    };
     let paired = false;
     let ended = false;
     let lastHeard = Date.now();
@@ -167,7 +175,10 @@ function connect(
         close("Invalid tunnel message");
         return;
       }
-      if (data === "pong") return;
+      if (data === "pong") {
+        accepted();
+        return;
+      }
       try {
         const message: unknown = JSON.parse(data);
         if (
@@ -176,6 +187,7 @@ function connect(
           "type" in message
         ) {
           if (message.type === "paired") {
+            accepted();
             ready();
             return;
           }

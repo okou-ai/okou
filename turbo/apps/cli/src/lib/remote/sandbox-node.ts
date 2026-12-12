@@ -171,6 +171,9 @@ export async function publishSandbox(
       const waiting = AbortSignal.any([signal, AbortSignal.timeout(remaining)]);
       const pending = RelayLink.open(buildRelayHostUrl(offer.grant), waiting, {
         role: "host",
+        onConnected() {
+          if (first) options.ready(offer.runId, targets);
+        },
         pairTimeoutMs: offer.leaseSeconds * 1000,
       }).then(
         (session) => {
@@ -189,7 +192,6 @@ export async function publishSandbox(
           if (!waiting.aborted) throw error;
         },
       );
-      if (first) options.ready(offer.runId, targets);
       await Promise.race([
         pending,
         delay(Math.max(1, remaining - 20000), undefined, { ref: false }),

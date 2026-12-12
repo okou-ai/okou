@@ -125,6 +125,7 @@ it("carries HTTP and a separately scoped Agent over real relay sessions and clos
   });
   const agentPort = await listen(agent);
   const controller = new AbortController();
+  let connectedAtPublication = false;
   const ready = deferred<void>();
   const log = (message: string) => {
     throw new Error(message);
@@ -135,6 +136,7 @@ it("carries HTTP and a separately scoped Agent over real relay sessions and clos
       agentPort,
       log,
       ready: () => {
+        connectedAtPublication = waiting.size > 0;
         return ready.resolve();
       },
     },
@@ -149,6 +151,7 @@ it("carries HTTP and a separately scoped Agent over real relay sessions and clos
     await publishing;
   });
   await Promise.race([ready.promise, publishing]);
+  expect(connectedAtPublication).toBe(true);
   const target = "tcp://127.0.0.1:" + webPort;
   const webTunnel = await openCliTunnel({ sandbox: { runId, target }, log });
   expect(webTunnel.session.welcome.kind).toBe("sandbox");
@@ -190,6 +193,14 @@ it("carries HTTP and a separately scoped Agent over real relay sessions and clos
   await expect(
     exchange((agentProxy.address() as AddressInfo).port),
   ).resolves.toBe("agent: request and EOF");
+  await new Promise<void>((resolve) => {
+    web.close(() => {
+      resolve();
+    });
+  });
+  await expect(webTunnel.session.openStream(target)).rejects.toMatchObject({
+    code: "refused",
+  });
   controller.abort();
   await publishing;
   expect(released).toBe(true);

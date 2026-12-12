@@ -108,7 +108,14 @@ export function serveNode(link: TunnelLink, node: NodeRegistration): void {
       await refuse(channel, "refused", "Target is not authorized");
       return;
     }
-    const endpoint = await connect(signal);
+    let endpoint: NodeEndpoint;
+    try {
+      endpoint = await connect(signal);
+    } catch {
+      if (!signal.aborted)
+        await refuse(channel, "refused", "Local service unavailable");
+      return;
+    }
     if (signal.aborted) {
       endpoint.close();
       return;

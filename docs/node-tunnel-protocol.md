@@ -9,9 +9,10 @@ Rust node. See `fixtures/node-tunnel/` for ticket and exec examples.
 Desktop and Gateway advertise `node.tunnel.v2` at registration. The supported
 versions start at Desktop 1.9.1, Gateway 1.7.1, Web 0.1265.1 and CLI 11.10.1.
 Before cutover, drain older Runner images and running guests, refresh cached
-Web clients and confirm the API rollback target supports v2. App 0.1265.1
-still selects v2 by reading the enabled-key list. Its API response carries
-the fixed selection until the Web floor moves past that build.
+Web clients and confirm the API rollback target supports v2. Pre-cutover
+App builds including 0.1265.1 and 0.1266.0 select v2 by reading the enabled-key
+list. App responses carry the fixed selection until the Web floor requires
+a v2-only build.
 
 ## Layers
 

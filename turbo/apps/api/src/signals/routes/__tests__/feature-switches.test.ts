@@ -115,9 +115,15 @@ describe("/api/feature-switches", () => {
       [200],
     );
     expect(enabled.body.enabled).toContain(realAgent);
-    if (app[CLIENT_VERSION_HEADER] === "0.1265.1") {
-      expect(enabled.body.enabled).toContain("nodeTunnel");
-    }
+    expect(enabled.body.enabled).toContain("nodeTunnel");
+    const beforeCutover = await accept(
+      api().enabled({
+        headers,
+        extraHeaders: { ...app, [CLIENT_VERSION_HEADER]: "0.1266.0" },
+      }),
+      [200],
+    );
+    expect(beforeCutover.body.enabled).toContain("nodeTunnel");
 
     const updated = await update(
       {
