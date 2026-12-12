@@ -6,7 +6,7 @@ Use a shared small Material 3 `TopAppBar` with Back, title, an optional
 subtitle, and the end actions. As an explicit
 conversation-only typography exception for dynamic chat titles, the chat title
 uses 18/24sp (`FontWeight.Medium`, weight 500, `0sp` tracking) and
-the subtitle uses default `labelMedium` (12/16sp, weight 500, `OnSurfaceVariant`).
+the subtitle uses default `labelMedium` (12/16sp, weight 500).
 Keep each to one visible line with full accessible names. In an existing chat,
 More lists Find messages, Chat resources, and eligible Share
 conversation before the divider and management actions.
@@ -15,17 +15,34 @@ The [Queue layout](composer.md#queue-and-stop) defines when Queue appears beside
 In New Chat (including the wide welcome pane) and existing chats, show the
 [composer selection](composer.md#per-chat-settings) under the title. Show
 only the model name. Omit provider logos, reasoning effort and speed.
-End the selector with a 16dp down chevron when available. Keep the Project
-name after the selector, separated by a middle dot. Give both names space
-to ellipsize independently.
+Read the second line from context to action: **Project · Model ⌄**. Use
+`OnSurfaceVariant` for the Project and a 2dp decorative dot with 4dp on
+each side. Use `OnSurface` for the enabled model and its trailing 16dp
+down chevron. Show the dot only between names. Without a Project, start
+the model directly under the title.
 When the model is unknown or the only selectable model is the selected
 `Okou`, keep the Project subtitle alone if present. Keep a known selection
-visible but disabled while the catalog is unavailable.
+visible but disabled in `OnSurfaceVariant` without a chevron while the
+catalog is unavailable.
 
-Use the title area as one model button with a minimum 48dp target. Preserve
-the title heading and announce the full model name. Check the
-default layout with and without a Project, then verify access at 320dp with
-200% text and with Queue and More present. Exclude selection mode and For You.
+Fit both names at natural width before truncating. Reserve the dot and
+chevron, then give the model 60% of the text width when both names are
+long. Give either name any space the other leaves unused. Ellipsize at
+the end only on overflow. Keep the heading and full accessible names.
+
+Use one model button around both lines, at least 48dp square. Wrap the
+longer line with 8dp horizontal and 4dp vertical padding inside the 12dp
+rounded ripple and keyboard focus outline. Keep the resting surface flat.
+Use the [shared app bar](../shared/layout-and-navigation.md#app-bars)
+geometry with the same 8dp edge inset as Home below 360dp. Keep the text
+start stable while the model loads and at 32/40dp in the respective
+two-pane layouts without Back. Exclude selection mode and For You.
+
+Check that “Okou Android” and “GPT 6.2 Sol” both fit at 360dp with Back
+and More. Try a long name on either side. Check light and dark resting,
+pressed and disabled states, then verify access at 320dp with 200% text,
+Queue and More. Pressing the padded area opens Model directly. Back,
+Queue and More retain independent targets.
 
 Center the transcript in a column up to 768dp. Use 24dp side insets on
 phones and 32dp at 600dp window width. Start the first item 24dp below

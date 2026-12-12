@@ -26,6 +26,8 @@ import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatModelSubtitle
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ChatRowAction
+import ai.okou.android.chat.ChatTitleHorizontalPadding
+import ai.okou.android.chat.ChatTitleVerticalPadding
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ComposerWorkflowOverlay
 import ai.okou.android.chat.ConfirmedChat
@@ -2903,7 +2905,8 @@ internal fun OkouApp(
             val textHeight =
                 if (projectSubtitle == null && barModel == null) titleLineHeight.toDp()
                 else titleLineHeight.toDp() + subtitleLineHeight.toDp()
-            maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, textHeight + 16.dp)
+            val selectorPadding = if (barModel != null) ChatTitleVerticalPadding * 2 else 0.dp
+            maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, textHeight + selectorPadding + 16.dp)
         }
     val compactForYouEditor =
         if (forYouVisible && WindowInsets.isImeVisible) {
@@ -3180,7 +3183,10 @@ internal fun OkouApp(
                 title =
                     if (shareVisit != null) stringResource(R.string.conversation_share_title)
                     else title,
-                titleModifier = Modifier.chatModelSelector(barModel) { openModelDirectly = true },
+                titleModifier =
+                    if (useConversationTitleStyle)
+                        Modifier.chatModelSelector(barModel) { openModelDirectly = true }
+                    else Modifier,
                 subtitle = { ChatModelSubtitle(barModel, projectSubtitle) },
                 titleStyle =
                     if (useConversationTitleStyle) conversationTitleStyle
@@ -3210,7 +3216,11 @@ internal fun OkouApp(
                     if (shareVisit != null) R.drawable.ic_close else R.drawable.ic_arrow_back,
                 backModifier =
                     if (shareVisit != null) Modifier.focusRequester(shareCloseFocus) else Modifier,
-                noBackTitleStartInset = if (listWidth == 344) 40.dp else 32.dp,
+                horizontalInset =
+                    if (useConversationTitleStyle && window.width < 360) 8.dp else 12.dp,
+                noBackTitleStartInset =
+                    (if (listWidth == 344) 40.dp else 32.dp) -
+                        (if (useConversationTitleStyle) ChatTitleHorizontalPadding else 0.dp),
                 actions =
                     if (shareVisit != null) ({ ConversationShareSelectAll(shareVisit) })
                     else if (settings == null) ({ detailActions() })
