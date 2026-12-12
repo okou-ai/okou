@@ -143,6 +143,7 @@
     <string name="conversation_action_unavailable_title">Ação indisponível</string>
     <string name="conversation_action_unavailable_description">Esta ação não pertence a este chat ou não é mais válida.</string>
     <string name="chat_remote_access">Acesso a dispositivo remoto</string>
+    <string name="chat_remote_shell_unavailable">Este link do Shell não é mais válido. Peça ao Okou para solicitar acesso ao dispositivo remoto.</string>
     <string name="chat_remote_allow">Permitir por 1 hora</string>
     <string name="chat_remote_checking">Verificando a solicitação…</string>
     <string name="chat_remote_check_failed">Não foi possível verificar esta solicitação.</string>

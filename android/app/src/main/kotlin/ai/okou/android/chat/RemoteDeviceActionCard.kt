@@ -133,7 +133,6 @@ internal fun RemoteAuthorizationCard(
     val product =
         when (action.kind) {
             RemoteAuthorizationKind.ComputerUse -> "Computer Use"
-            RemoteAuthorizationKind.DesktopShell -> "Desktop Shell"
             RemoteAuthorizationKind.Ssh -> "SSH"
             RemoteAuthorizationKind.Vnc -> "VNC"
         }

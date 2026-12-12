@@ -79,6 +79,7 @@ import {
   File,
   Copy,
   GitFork,
+  Split,
   Check,
   ChartLine,
   SwatchBook,
@@ -8558,7 +8559,7 @@ function PagedGroupPrimaryActions({
             })}
             onClick={onFork}
           >
-            <GitFork />
+            <Split />
           </Button>
         </IconTooltip>
       )}

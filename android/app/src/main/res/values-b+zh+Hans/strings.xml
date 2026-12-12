@@ -141,6 +141,7 @@
     <string name="conversation_action_unavailable_title">操作不可用</string>
     <string name="conversation_action_unavailable_description">这个操作不属于当前对话，或者已经失效。</string>
     <string name="chat_remote_access">远程设备访问</string>
+    <string name="chat_remote_shell_unavailable">此 Shell 链接已失效。请让 Okou 重新申请远程设备访问权限。</string>
     <string name="chat_remote_allow">允许访问 1 小时</string>
     <string name="chat_remote_checking">正在检查请求…</string>
     <string name="chat_remote_check_failed">无法检查此请求。</string>
