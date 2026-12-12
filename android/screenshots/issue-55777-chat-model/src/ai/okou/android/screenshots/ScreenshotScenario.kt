@@ -90,9 +90,11 @@ class ScreenshotScenario {
             }
             text("New chat").click()
             editor()
-            nav.await(By.desc("Chat options")) { it.isEnabled && it.isClickable }.click()
+            val options = By.clickable(true).hasDescendant(By.desc("Chat options"))
+            nav.await(options) { it.isEnabled }.click()
             text("Chat options")
             nav.await(By.textContains("Model")) { !it.text.orEmpty().contains("Okou") }
+            check(!device.hasObject(By.text("Okou")))
             check(!device.hasObject(By.descContains("Model, Okou")))
             capture("pending.png")
             releaseModels.countDown()
