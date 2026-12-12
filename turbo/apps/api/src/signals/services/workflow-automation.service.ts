@@ -60,23 +60,14 @@ import {
   notionDatabaseItemCreatedEventConfigSchema,
   notionPageContentUpdatedEventConfigSchema,
   webhookReceivedEventConfigSchema,
-  type ChatRunFinishedEventConfig,
   type ChatThreadWorkflowAutomation,
   type GithubAutomationEventConfig,
   type GmailAutomationEventConfig,
   type GoogleCalendarAutomationEventConfig,
   type GoogleCalendarWatchActionRequiredReason,
   type GoogleFormsResponseSubmittedEventConfig,
-  type GoogleFormsResponseSubmittedEventCreateConfig,
-  type GoogleMeetAutomationEventConfig,
   type NotionAutomationEventConfig,
-  type NotionChildPageCreatedEventConfig,
-  type NotionChildPageCreatedEventCreateConfig,
-  type NotionDatabaseItemCreatedEventConfig,
-  type NotionDatabaseItemCreatedEventCreateConfig,
-  type NotionPageContentUpdatedEventConfig,
-  type NotionPageContentUpdatedEventCreateConfig,
-  type WebhookReceivedEventConfig,
+  type WorkflowAutomationCreateRequest,
   type WorkflowAutomationEventType,
   type WorkflowAutomationsListEntry,
   type WorkflowAutomationSummary,
@@ -102,7 +93,7 @@ import {
   type WorkflowScheduleType,
 } from "@okouai/db/schema/workflow";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
-import { command } from "ccstate";
+import { command, type Command, type Setter } from "ccstate";
 import {
   and,
   asc,
@@ -209,10 +200,6 @@ class GoogleFormsAccountSelectionChangedError extends Error {
   }
 }
 
-type ChatRunFinishedAutomationEventType = Extract<
-  WorkflowAutomationEventType,
-  "chat-run-finished"
->;
 type GmailAutomationEventType = Extract<
   WorkflowAutomationEventType,
   "gmail-new-message" | "gmail-label-applied"
@@ -526,12 +513,6 @@ function supportedAutomationEventType(
   );
 }
 
-function supportedChatRunFinishedEventType(
-  eventType: string | null,
-): eventType is ChatRunFinishedAutomationEventType {
-  return eventType === "chat-run-finished";
-}
-
 function supportedGmailEventType(
   eventType: string | null,
 ): eventType is GmailAutomationEventType {
@@ -550,18 +531,6 @@ function supportedGithubEventType(
     eventType === "github-pull-request-review-submitted" ||
     eventType === "github-workflow-job-completed" ||
     eventType === "github-workflow-run-completed"
-  );
-}
-
-function supportedGithubWebhookEventType(
-  eventType: string | null,
-): eventType is GithubWebhookAutomationEventType {
-  return (
-    eventType === "github-deployment-status-created" ||
-    eventType === "github-issue-comment-created" ||
-    eventType === "github-pull-request" ||
-    eventType === "github-pull-request-review-submitted" ||
-    eventType === "github-workflow-job-completed"
   );
 }
 
@@ -1492,170 +1461,38 @@ export const revealWorkflowWebhookSecret$ = command(
   },
 );
 
-interface CreateScheduleAutomationInput {
-  readonly orgId: string;
-  readonly member: WorkflowMember;
-  readonly workflowId: string;
-  readonly schedule: WorkflowSchedule;
-  readonly enabled: boolean;
-  readonly autonomyBudget?: number;
-}
-
-interface CreateGmailEventAutomationInput {
-  readonly orgId: string;
-  readonly member: WorkflowMember;
-  readonly workflowId: string;
-  readonly eventType: GmailAutomationEventType;
-  readonly eventConfig: GmailAutomationEventConfig;
-  readonly enabled: boolean;
-  readonly autonomyBudget?: number;
-}
-
-interface CreateGithubEventAutomationInputBase {
+// The route has validated the request and resolved enabled and ownership.
+type CreateAutomationInput = WorkflowAutomationCreateRequest & {
   readonly orgId: string;
   readonly member: WorkflowMember;
   readonly workflowId: string;
   readonly enabled: boolean;
   readonly autonomyBudget?: number;
-}
-type CreateGithubEventAutomationInput =
-  | (CreateGithubEventAutomationInputBase & {
-      readonly eventType: "github-pull-request";
-      readonly eventConfig: Extract<
-        GithubAutomationEventConfig,
-        {
-          readonly event: "pull_request";
-        }
-      >;
-    })
-  | (CreateGithubEventAutomationInputBase & {
-      readonly eventType: "github-workflow-run-completed";
-      readonly eventConfig: Extract<
-        GithubAutomationEventConfig,
-        {
-          readonly event: "workflow_run_completed";
-        }
-      >;
-    })
-  | (CreateGithubEventAutomationInputBase & {
-      readonly eventType: "github-workflow-job-completed";
-      readonly eventConfig: Extract<
-        GithubAutomationEventConfig,
-        {
-          readonly event: "workflow_job_completed";
-        }
-      >;
-    })
-  | (CreateGithubEventAutomationInputBase & {
-      readonly eventType: "github-pull-request-review-submitted";
-      readonly eventConfig: Extract<
-        GithubAutomationEventConfig,
-        {
-          readonly event: "pull_request_review_submitted";
-        }
-      >;
-    })
-  | (CreateGithubEventAutomationInputBase & {
-      readonly eventType: "github-deployment-status-created";
-      readonly eventConfig: Extract<
-        GithubAutomationEventConfig,
-        {
-          readonly event: "deployment_status_created";
-        }
-      >;
-    })
-  | (CreateGithubEventAutomationInputBase & {
-      readonly eventType: "github-issue-comment-created";
-      readonly eventConfig: Extract<
-        GithubAutomationEventConfig,
-        {
-          readonly event: "issue_comment_created";
-        }
-      >;
-    });
-
-interface CreateChatRunFinishedEventAutomationInput {
-  readonly orgId: string;
-  readonly member: WorkflowMember;
-  readonly workflowId: string;
-  readonly eventType: ChatRunFinishedAutomationEventType;
-  readonly eventConfig: ChatRunFinishedEventConfig;
-  readonly enabled: boolean;
-  readonly autonomyBudget?: number;
-}
-
-interface CreateGoogleCalendarEventAutomationInput {
-  readonly orgId: string;
-  readonly member: WorkflowMember;
-  readonly workflowId: string;
-  readonly eventType: GoogleCalendarAutomationEventType;
-  readonly eventConfig: GoogleCalendarAutomationEventConfig;
-  readonly enabled: boolean;
-  readonly autonomyBudget?: number;
-}
-
-interface CreateGoogleFormsEventAutomationInput {
-  readonly orgId: string;
-  readonly member: WorkflowMember;
-  readonly workflowId: string;
-  readonly eventType: GoogleFormsAutomationEventType;
-  readonly eventConfig:
-    | GoogleFormsResponseSubmittedEventCreateConfig
-    | GoogleFormsResponseSubmittedEventConfig;
-  readonly enabled: boolean;
-  readonly autonomyBudget?: number;
-}
-
-interface CreateGoogleMeetEventAutomationInput {
-  readonly orgId: string;
-  readonly member: WorkflowMember;
-  readonly workflowId: string;
-  readonly eventType: GoogleMeetAutomationEventType;
-  readonly eventConfig: GoogleMeetAutomationEventConfig;
-  readonly enabled: boolean;
-  readonly autonomyBudget?: number;
-}
-
-interface CreateNotionEventAutomationInput {
-  readonly orgId: string;
-  readonly member: WorkflowMember;
-  readonly workflowId: string;
-  readonly eventType: NotionAutomationEventType;
-  readonly eventConfig:
-    | NotionChildPageCreatedEventCreateConfig
-    | NotionChildPageCreatedEventConfig
-    | NotionDatabaseItemCreatedEventCreateConfig
-    | NotionDatabaseItemCreatedEventConfig
-    | NotionPageContentUpdatedEventCreateConfig
-    | NotionPageContentUpdatedEventConfig;
-  readonly enabled: boolean;
-  readonly autonomyBudget?: number;
-}
-
-interface CreateWebhookEventAutomationInput {
-  readonly orgId: string;
-  readonly member: WorkflowMember;
-  readonly workflowId: string;
-  readonly eventType: "webhook-received";
-  readonly eventConfig?: WebhookReceivedEventConfig;
-  readonly enabled: boolean;
-  readonly autonomyBudget?: number;
-}
-
-type CreateAutomationInput =
-  | CreateScheduleAutomationInput
-  | CreateChatRunFinishedEventAutomationInput
-  | CreateGmailEventAutomationInput
-  | CreateGithubEventAutomationInput
-  | CreateGoogleCalendarEventAutomationInput
-  | CreateGoogleFormsEventAutomationInput
-  | CreateGoogleMeetEventAutomationInput
-  | CreateNotionEventAutomationInput
-  | CreateWebhookEventAutomationInput;
-type CreateEventAutomationInput = Exclude<
+};
+type CreateScheduleAutomationInput = Extract<
   CreateAutomationInput,
-  CreateScheduleAutomationInput
+  { schedule: WorkflowSchedule }
 >;
+type CreateEventAutomationInput = Extract<
+  CreateAutomationInput,
+  { kind: "event" }
+>;
+type EventInputs = {
+  [Input in CreateEventAutomationInput as Input["eventType"]]: Input;
+};
+
+type CreateChatRunFinishedEventAutomationInput =
+  EventInputs["chat-run-finished"];
+type CreateGmailEventAutomationInput = EventInputs[GmailAutomationEventType];
+type CreateGithubEventAutomationInput = EventInputs[GithubAutomationEventType];
+type CreateGoogleCalendarEventAutomationInput =
+  EventInputs[GoogleCalendarAutomationEventType];
+type CreateGoogleFormsEventAutomationInput =
+  EventInputs[GoogleFormsAutomationEventType];
+type CreateGoogleMeetEventAutomationInput =
+  EventInputs[GoogleMeetAutomationEventType];
+type CreateNotionEventAutomationInput = EventInputs[NotionAutomationEventType];
+type CreateWebhookEventAutomationInput = EventInputs["webhook-received"];
 
 function automationCreateInputIsSchedule(
   args: CreateAutomationInput,
@@ -1663,86 +1500,34 @@ function automationCreateInputIsSchedule(
   return "schedule" in args;
 }
 
-function automationCreateInputIsChatRunFinished(
-  args: CreateEventAutomationInput,
-): args is CreateChatRunFinishedEventAutomationInput {
-  return supportedChatRunFinishedEventType(args.eventType);
-}
+// Preparation can replace the request config with a resolved account or resource.
+type PreparedEvent<Input extends CreateEventAutomationInput, Config> = Omit<
+  Input,
+  "eventConfig"
+> & {
+  readonly eventConfig: Config;
+};
 
-function automationCreateInputIsGmail(
-  args: CreateEventAutomationInput,
-): args is CreateGmailEventAutomationInput {
-  return supportedGmailEventType(args.eventType);
-}
-function automationCreateInputIsGithubWebhook(
-  args: CreateEventAutomationInput,
-): args is Extract<
-  CreateGithubEventAutomationInput,
-  {
-    readonly eventType: GithubWebhookAutomationEventType;
-  }
-> {
-  return supportedGithubWebhookEventType(args.eventType);
-}
-
-function automationCreateInputIsGoogleCalendar(
-  args: CreateEventAutomationInput,
-): args is CreateGoogleCalendarEventAutomationInput {
-  return supportedGoogleCalendarEventType(args.eventType);
-}
-
-function automationCreateInputIsGoogleForms(
-  args: CreateEventAutomationInput,
-): args is CreateGoogleFormsEventAutomationInput {
-  return supportedGoogleFormsEventType(args.eventType);
-}
-
-function automationCreateInputIsGoogleMeet(
-  args: CreateEventAutomationInput,
-): args is CreateGoogleMeetEventAutomationInput {
-  return supportedGoogleMeetEventType(args.eventType);
-}
-
-function automationCreateInputIsNotion(
-  args: CreateEventAutomationInput,
-): args is CreateNotionEventAutomationInput {
-  return supportedNotionEventType(args.eventType);
-}
-
-type InsertEventAutomationArgs = {
-  readonly threadPreparation: WorkflowThreadPreparation;
+type InsertEventAutomationArgs = CreateEventAutomationWorkflowContext & {
   readonly input:
     | CreateChatRunFinishedEventAutomationInput
-    | CreateGmailEventAutomationInput
     | CreateGithubEventAutomationInput
-    | CreateGoogleCalendarEventAutomationInput
-    | (CreateGoogleFormsEventAutomationInput & {
-        readonly eventConfig: GoogleFormsResponseSubmittedEventConfig;
-      })
     | CreateGoogleMeetEventAutomationInput
-    | (CreateNotionEventAutomationInput & {
-        readonly eventConfig: NotionAutomationEventConfig;
-      });
-  readonly workflowId: string;
-  readonly workflowTitle: string;
-  readonly automationId?: string;
+    | PreparedEvent<CreateGmailEventAutomationInput, GmailAutomationEventConfig>
+    | PreparedEvent<
+        CreateGoogleCalendarEventAutomationInput,
+        GoogleCalendarAutomationEventConfig
+      >
+    | PreparedEvent<
+        CreateGoogleFormsEventAutomationInput,
+        GoogleFormsResponseSubmittedEventConfig
+      >
+    | PreparedEvent<
+        CreateNotionEventAutomationInput,
+        NotionAutomationEventConfig
+      >;
   readonly currentTime: Date;
 };
-function eventAutomationConnectorSlug(
-  input: InsertEventAutomationArgs["input"],
-) {
-  return automationCreateInputIsGmail(input)
-    ? "gmail"
-    : automationCreateInputIsGoogleCalendar(input)
-      ? "google-calendar"
-      : automationCreateInputIsNotion(input)
-        ? "notion"
-        : automationCreateInputIsGoogleForms(input)
-          ? "google-forms"
-          : automationCreateInputIsGoogleMeet(input)
-            ? "google-meet"
-            : null;
-}
 
 const readEventAutomationConnectorId$ = command(
   async (
@@ -1938,7 +1723,9 @@ const insertEventAutomation$ = command(
   ): Promise<CreatedEventAutomation | null> => {
     const db = set(writeDb$);
     const owner = eventAutomationThreadOwner(args);
-    const connectorSlug = eventAutomationConnectorSlug(args.input);
+    const connectorSlug = workflowAutomationAccountConnectorSlug(
+      args.input.eventType,
+    );
     const inserted = await settle(
       (async () => {
         let eventConnectorId: string | null = null;
@@ -1955,14 +1742,14 @@ const insertEventAutomation$ = command(
           return null;
         }
         if (
-          automationCreateInputIsGoogleForms(args.input) &&
+          args.input.eventType === "google-forms-response-submitted" &&
           eventConnectorId !== args.input.eventConfig.connectorId
         ) {
           throw new GoogleFormsAccountSelectionChangedError();
         }
         let warning: GoogleCalendarWatchActionRequiredReason | undefined;
         if (
-          automationCreateInputIsGoogleCalendar(args.input) &&
+          supportedGoogleCalendarEventType(args.input.eventType) &&
           eventConnectorId !== null
         ) {
           const calendarId = parseGoogleCalendarEventConfig(
@@ -2047,7 +1834,7 @@ const insertEventAutomation$ = command(
     if (!isAutomationEventConnectorMissing(inserted.error)) {
       throw inserted.error;
     }
-    if (automationCreateInputIsGoogleForms(args.input)) {
+    if (args.input.eventType === "google-forms-response-submitted") {
       throw new GoogleFormsAccountSelectionChangedError();
     }
     return null;
@@ -3186,11 +2973,6 @@ const cleanFailedGoogleFormsAutomation$ = command(
     }
   },
 );
-const missingGoogleFormsUrlResult = {
-  kind: "bad-request",
-  message: "formUrl is required for Google Forms response automations",
-} as const;
-
 const createGoogleFormsEventAutomationForWorkflow$ = command(
   async (
     { set },
@@ -3200,15 +2982,13 @@ const createGoogleFormsEventAutomationForWorkflow$ = command(
     },
     signal: AbortSignal,
   ): Promise<AutomationResult> => {
-    if (!("formUrl" in args.input.eventConfig)) {
-      return missingGoogleFormsUrlResult;
-    }
+    const { input, context } = args;
+    const owner = { orgId: input.orgId, userId: input.member.userId };
     const connectorId = await set(
       readGoogleFormsActivationAccount$,
       {
-        orgId: args.input.orgId,
-        userId: args.input.member.userId,
-        workflowId: args.context.workflowId,
+        ...owner,
+        workflowId: context.workflowId,
       },
       signal,
     );
@@ -3223,10 +3003,9 @@ const createGoogleFormsEventAutomationForWorkflow$ = command(
     const prepared = await set(
       prepareGoogleFormsResponseEventConfigForPersist$,
       {
-        orgId: args.input.orgId,
-        userId: args.input.member.userId,
+        ...owner,
         connectorId,
-        eventConfig: args.input.eventConfig,
+        eventConfig: input.eventConfig,
       },
       signal,
     );
@@ -3234,25 +3013,18 @@ const createGoogleFormsEventAutomationForWorkflow$ = command(
     if (prepared.kind !== "ok") {
       return prepared;
     }
-    const hadConsumer = args.input.enabled
-      ? await set(
-          hasEnabledGoogleFormsConsumer$,
-          {
-            orgId: args.input.orgId,
-            userId: args.input.member.userId,
-            connectorId: prepared.eventConfig.connectorId,
-            formId: prepared.eventConfig.form.id,
-          },
-          signal,
-        )
+    const watch = {
+      ...owner,
+      connectorId: prepared.eventConfig.connectorId,
+      formId: prepared.eventConfig.form.id,
+    };
+    const hadConsumer = input.enabled
+      ? await set(hasEnabledGoogleFormsConsumer$, watch, signal)
       : false;
     const inserted = await settle(
       set(insertEventAutomation$, {
-        input: { ...args.input, eventConfig: prepared.eventConfig },
-        workflowId: args.context.workflowId,
-        workflowTitle: args.context.workflowTitle,
-        threadPreparation: args.context.threadPreparation,
-        automationId: args.context.automationId,
+        ...context,
+        input: { ...input, eventConfig: prepared.eventConfig },
         currentTime: nowDate(),
       }),
       signal,
@@ -3271,17 +3043,14 @@ const createGoogleFormsEventAutomationForWorkflow$ = command(
       summary,
       prepared.warning,
     );
-    if (!args.input.enabled) {
+    if (!input.enabled) {
       return { kind: "ok", summary: resultSummary };
     }
     const watchResult = await onRejection(
       set(
         ensureGoogleFormsWatchForUser$,
         {
-          orgId: args.input.orgId,
-          userId: args.input.member.userId,
-          formId: prepared.eventConfig.form.id,
-          connectorId: prepared.eventConfig.connectorId,
+          ...watch,
           resetAutomationId: summary.id,
           seedCursor: prepared.seedCursor,
         },
@@ -3305,8 +3074,7 @@ const createGoogleFormsEventAutomationForWorkflow$ = command(
       {
         automationId: summary.id,
         hadConsumer,
-        orgId: args.input.orgId,
-        userId: args.input.member.userId,
+        ...owner,
         eventConfig: prepared.eventConfig,
       },
       signal,
@@ -3410,16 +3178,6 @@ const createGoogleMeetEventAutomationForWorkflow$ = command(
     return { kind: "ok", summary };
   },
 );
-type NotionEventConfigPreparationResult =
-  | {
-      readonly kind: "ok";
-      readonly eventConfig: NotionAutomationEventConfig;
-    }
-  | {
-      readonly kind: "bad-request";
-      readonly message: string;
-    };
-
 const createNotionEventAutomationForWorkflow$ = command(
   async (
     { set },
@@ -3442,95 +3200,30 @@ const createNotionEventAutomationForWorkflow$ = command(
       return account;
     }
     const eventConnectorId = account.connectorId;
-    const eventConfig = args.input.eventConfig;
-    let preparedConfig: NotionEventConfigPreparationResult;
-    if (args.input.eventType === "notion-child-page-created") {
-      preparedConfig =
-        eventConfig.event === "child_page_created"
-          ? await set(
-              prepareNotionChildPageEventConfigForPersist$,
-              {
-                orgId: args.input.orgId,
-                userId: args.input.member.userId,
-                connectorId: eventConnectorId,
-                eventConfig:
-                  "parentPageUrl" in eventConfig
-                    ? eventConfig
-                    : {
-                        provider: "notion",
-                        event: "child_page_created",
-                        parentPageUrl:
-                          eventConfig.parentPage.rawUrl ??
-                          eventConfig.parentPage.url,
-                      },
-              },
-              signal,
-            )
-          : {
-              kind: "bad-request",
-              message: "Unsupported Notion automation event config",
-            };
-    } else if (args.input.eventType === "notion-database-item-created") {
-      preparedConfig =
-        eventConfig.event === "database_item_created"
+    const owner = {
+      orgId: args.input.orgId,
+      userId: args.input.member.userId,
+      connectorId: eventConnectorId,
+    };
+    const { eventConfig } = args.input;
+    const preparedConfig =
+      eventConfig.event === "child_page_created"
+        ? await set(
+            prepareNotionChildPageEventConfigForPersist$,
+            { ...owner, eventConfig },
+            signal,
+          )
+        : eventConfig.event === "database_item_created"
           ? await set(
               prepareNotionDatabaseItemEventConfigForPersist$,
-              {
-                orgId: args.input.orgId,
-                userId: args.input.member.userId,
-                connectorId: eventConnectorId,
-                eventConfig:
-                  "databaseUrl" in eventConfig
-                    ? eventConfig
-                    : {
-                        provider: "notion",
-                        event: "database_item_created",
-                        databaseUrl:
-                          eventConfig.dataSource.rawUrl ??
-                          eventConfig.dataSource.url,
-                      },
-              },
+              { ...owner, eventConfig },
               signal,
             )
-          : {
-              kind: "bad-request",
-              message: "Unsupported Notion automation event config",
-            };
-    } else {
-      preparedConfig =
-        eventConfig.event === "page_content_updated"
-          ? await set(
+          : await set(
               prepareNotionPageContentUpdatedEventConfigForPersist$,
-              {
-                orgId: args.input.orgId,
-                userId: args.input.member.userId,
-                connectorId: eventConnectorId,
-                eventConfig:
-                  "scope" in eventConfig
-                    ? eventConfig.scope.type === "page"
-                      ? {
-                          provider: "notion",
-                          event: "page_content_updated",
-                          pageUrl:
-                            eventConfig.scope.page.rawUrl ??
-                            eventConfig.scope.page.url,
-                        }
-                      : {
-                          provider: "notion",
-                          event: "page_content_updated",
-                          databaseUrl:
-                            eventConfig.scope.dataSource.rawUrl ??
-                            eventConfig.scope.dataSource.url,
-                        }
-                    : eventConfig,
-              },
+              { ...owner, eventConfig },
               signal,
-            )
-          : {
-              kind: "bad-request",
-              message: "Unsupported Notion automation event config",
-            };
-    }
+            );
     signal.throwIfAborted();
     if (preparedConfig.kind !== "ok") {
       return preparedConfig;
@@ -3672,121 +3365,75 @@ const createChatRunFinishedEventAutomationForWorkflow$ = command(
     return { kind: "ok", summary };
   },
 );
+
+// The event key selects both the validated input and the command that accepts it.
+const createByEventType: Readonly<{
+  [T in WorkflowAutomationEventType]: Command<
+    Promise<AutomationResult>,
+    [
+      {
+        readonly context: CreateEventAutomationWorkflowContext;
+        readonly input: EventInputs[T];
+      },
+      AbortSignal,
+    ]
+  >;
+}> = {
+  "chat-run-finished": createChatRunFinishedEventAutomationForWorkflow$,
+  "webhook-received": createWebhookEventAutomationForWorkflow$,
+  "github-workflow-run-completed":
+    createGithubWorkflowRunEventAutomationForWorkflow$,
+  "github-deployment-status-created":
+    createGithubWebhookEventAutomationForWorkflow$,
+  "github-issue-comment-created":
+    createGithubWebhookEventAutomationForWorkflow$,
+  "github-pull-request": createGithubWebhookEventAutomationForWorkflow$,
+  "github-pull-request-review-submitted":
+    createGithubWebhookEventAutomationForWorkflow$,
+  "github-workflow-job-completed":
+    createGithubWebhookEventAutomationForWorkflow$,
+  "google-calendar-event-created":
+    createGoogleCalendarEventAutomationForWorkflow$,
+  "google-calendar-event-updated":
+    createGoogleCalendarEventAutomationForWorkflow$,
+  "google-calendar-event-cancelled":
+    createGoogleCalendarEventAutomationForWorkflow$,
+  "google-forms-response-submitted":
+    createGoogleFormsEventAutomationForWorkflow$,
+  "google-meet-transcript-generated":
+    createGoogleMeetEventAutomationForWorkflow$,
+  "notion-child-page-created": createNotionEventAutomationForWorkflow$,
+  "notion-database-item-created": createNotionEventAutomationForWorkflow$,
+  "notion-page-content-updated": createNotionEventAutomationForWorkflow$,
+  "gmail-new-message": createGmailEventAutomationForWorkflow$,
+  "gmail-label-applied": createGmailEventAutomationForWorkflow$,
+};
+
 const createEventAutomationForWorkflow$ = command(
-  async (
-    { set },
+  async <T extends WorkflowAutomationEventType>(
+    { set }: { readonly set: Setter },
     args: {
-      readonly input: CreateEventAutomationInput;
+      readonly input: EventInputs[T] & { readonly eventType: T };
       readonly workflowId: string;
       readonly workflowTitle: string;
       readonly automationId?: string;
     },
     signal: AbortSignal,
   ): Promise<AutomationResult> => {
-    const { input } = args;
+    const { input, ...workflow } = args;
     const threadPreparation = await set(
       prepareWorkflowUserAutomationThread$,
       {
         orgId: input.orgId,
         userId: input.member.userId,
-        workflowId: args.workflowId,
-        workflowTitle: args.workflowTitle,
+        workflowId: workflow.workflowId,
+        workflowTitle: workflow.workflowTitle,
       },
       signal,
     );
-    const context = { ...args, threadPreparation };
-    if (automationCreateInputIsChatRunFinished(input)) {
-      return await set(
-        createChatRunFinishedEventAutomationForWorkflow$,
-        {
-          context,
-          input,
-        },
-        signal,
-      );
-    }
-    if (input.eventType === "webhook-received") {
-      const createArgs = { context, input };
-      return await set(
-        createWebhookEventAutomationForWorkflow$,
-        createArgs,
-        signal,
-      );
-    }
-    if (input.eventType === "github-workflow-run-completed") {
-      const createArgs = { context, input };
-      return await set(
-        createGithubWorkflowRunEventAutomationForWorkflow$,
-        createArgs,
-        signal,
-      );
-    }
-    if (automationCreateInputIsGithubWebhook(input)) {
-      return await set(
-        createGithubWebhookEventAutomationForWorkflow$,
-        {
-          context,
-          input,
-        },
-        signal,
-      );
-    }
-    if (automationCreateInputIsGoogleCalendar(input)) {
-      const createArgs = { context, input };
-      return await set(
-        createGoogleCalendarEventAutomationForWorkflow$,
-        {
-          context,
-          input: createArgs.input,
-        },
-        signal,
-      );
-    }
-    if (automationCreateInputIsGoogleForms(input)) {
-      return await set(
-        createGoogleFormsEventAutomationForWorkflow$,
-        {
-          context,
-          input,
-        },
-        signal,
-      );
-    }
-    if (automationCreateInputIsGoogleMeet(input)) {
-      const createArgs = { context, input };
-      return await set(
-        createGoogleMeetEventAutomationForWorkflow$,
-        {
-          context,
-          input: createArgs.input,
-        },
-        signal,
-      );
-    }
-    if (automationCreateInputIsNotion(input)) {
-      return await set(
-        createNotionEventAutomationForWorkflow$,
-        {
-          context,
-          input,
-        },
-        signal,
-      );
-    }
-    if (automationCreateInputIsGmail(input)) {
-      return await set(
-        createGmailEventAutomationForWorkflow$,
-        {
-          context,
-          input,
-        },
-        signal,
-      );
-    }
-    return {
-      kind: "bad-request",
-      message: "Unsupported event automation type",
-    };
+    const context = { ...workflow, threadPreparation };
+    const create$ = createByEventType[input.eventType];
+    return await set(create$, { context, input }, signal);
   },
 );
 
