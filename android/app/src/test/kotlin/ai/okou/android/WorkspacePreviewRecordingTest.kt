@@ -33,27 +33,20 @@ internal class WorkspacePreviewRecordingTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun phoneHomeAndSearchEachTraverseTheBodyOnceForSoftwarePlayback() {
+    fun nestedPagesShareOneSoftwareDrawButRetainIndependentPreviews() {
         lateinit var graphics: GraphicsContext
         compose.setContent {
             val context = LocalGraphicsContext.current
             SideEffect { graphics = context }
         }
         compose.runOnIdle {
-            val shared = WorkspaceBackPreview()
-            val outer = WorkspacePageSnapshot(graphics, sharedBackPreview = shared)
-            val phone =
-                WorkspacePageSnapshot(
-                    graphics,
-                    captureBackPreview = true,
-                    sharedBackPreview = shared,
-                )
-            val home = WorkspacePageSnapshot(graphics, captureBackPreview = true)
-            val search = WorkspacePageSnapshot(graphics)
+            val parent = WorkspacePageSnapshot(graphics, captureBackPreview = true)
+            val source = WorkspacePageSnapshot(graphics, captureBackPreview = true)
+            val destination = WorkspacePageSnapshot(graphics)
             val frame = RenderNode("Workspace preview test")
             val size = Size(400f, 640f)
             try {
-                for ((body, color) in listOf(home to Color.Red, search to Color.Blue)) {
+                for ((body, color) in listOf(source to Color.Red, destination to Color.Blue)) {
                     var softwareDraws = 0
                     val canvas = frame.beginRecording(size.width.toInt(), size.height.toInt())
                     try {
@@ -64,13 +57,11 @@ internal class WorkspacePreviewRecordingTest {
                             Canvas(canvas),
                             size,
                         ) {
-                            recordContent(outer) {
-                                recordContent(phone) {
-                                    recordContent(body) {
-                                        if (!drawContext.canvas.nativeCanvas.isHardwareAccelerated)
-                                            softwareDraws++
-                                        drawRect(color)
-                                    }
+                            recordContent(parent) {
+                                recordContent(body) {
+                                    if (!drawContext.canvas.nativeCanvas.isHardwareAccelerated)
+                                        softwareDraws++
+                                    drawRect(color)
                                 }
                             }
                         }
@@ -78,18 +69,15 @@ internal class WorkspacePreviewRecordingTest {
                         frame.endRecording()
                     }
                     assertEquals("Software traversals for $color", 1, softwareDraws)
-                    assertEquals(color.toArgb(), previewPixel(phone))
-                    assertEquals(color.toArgb(), previewPixel(outer))
+                    assertEquals(color.toArgb(), previewPixel(parent))
                 }
-                phone.release()
-                assertEquals(Color.Blue.toArgb(), previewPixel(outer))
-                assertEquals(Color.Red.toArgb(), previewPixel(home))
+                parent.release()
+                assertEquals(Color.Red.toArgb(), previewPixel(source))
             } finally {
                 frame.discardDisplayList()
-                search.release()
-                home.release()
-                phone.release()
-                outer.release()
+                destination.release()
+                source.release()
+                parent.release()
             }
         }
     }

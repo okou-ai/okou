@@ -677,10 +677,8 @@ private enum class WorkspacePreviewPass {
 
 private val RecordingWorkspacePreview = ThreadLocal<WorkspacePreviewPass>()
 
-internal class WorkspaceBackPreview {
+private class WorkspaceBackPreview {
     private var picture: Picture? = null
-    val size: IntSize
-        get() = picture?.let { IntSize(it.width, it.height) } ?: IntSize.Zero
 
     val hasContent: Boolean
         get() = picture != null
@@ -704,9 +702,9 @@ internal class WorkspaceBackPreview {
         return recording
     }
 
-    fun draw(scope: DrawScope, alignment: Alignment = Alignment.TopStart) {
+    fun draw(scope: DrawScope) {
         val recorded = picture ?: return
-        scope.drawAligned(size, alignment) {
+        scope.drawAligned(IntSize(recorded.width, recorded.height)) {
             drawContext.canvas.nativeCanvas.drawPicture(recorded)
         }
     }
@@ -718,13 +716,12 @@ internal class WorkspaceBackPreview {
 
 private inline fun DrawScope.drawAligned(
     recordedSize: IntSize,
-    alignment: Alignment,
     draw: DrawScope.() -> Unit,
 ) {
     val targetSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
     val offset =
         if (recordedSize == targetSize) IntOffset.Zero
-        else alignment.align(recordedSize, targetSize, layoutDirection)
+        else Alignment.TopStart.align(recordedSize, targetSize, layoutDirection)
     if (offset == IntOffset.Zero) draw()
     else translate(offset.x.toFloat(), offset.y.toFloat(), block = draw)
 }
@@ -732,14 +729,11 @@ private inline fun DrawScope.drawAligned(
 internal class WorkspacePageSnapshot(
     private val graphicsContext: GraphicsContext,
     val captureBackPreview: Boolean = false,
-    val sharedBackPreview: WorkspaceBackPreview? = null,
 ) {
     private var hardwareLayer: GraphicsLayer? = null
-    private val software =
-        sharedBackPreview?.takeIf { captureBackPreview } ?: WorkspaceBackPreview()
-    private val backPreview = sharedBackPreview ?: software.takeIf { captureBackPreview }
+    private val software = WorkspaceBackPreview()
     val hasBackPreview: Boolean
-        get() = backPreview?.hasContent == true
+        get() = captureBackPreview && software.hasContent
 
     private var recording = false
     var hasContent: Boolean = false
@@ -759,7 +753,6 @@ internal class WorkspacePageSnapshot(
         val width = scope.size.width.roundToInt()
         val height = scope.size.height.roundToInt()
         if (width <= 0 || height <= 0) {
-            if (captureBackPreview) software.clear()
             release()
             scope.drawContent()
             return
@@ -804,26 +797,22 @@ internal class WorkspacePageSnapshot(
         hasContent = true
     }
 
-    fun draw(
-        scope: DrawScope,
-        alignment: Alignment = Alignment.TopStart,
-        usePreview: Boolean = false,
-    ) {
+    fun draw(scope: DrawScope, usePreview: Boolean = false) {
         if (!hasContent) return
         val nativeCanvas = scope.drawContext.canvas.nativeCanvas
         val layer = hardwareLayer
         if (
             !usePreview && nativeCanvas.isHardwareAccelerated && layer != null && !layer.isReleased
         ) {
-            scope.drawAligned(recordedSize, alignment) { drawLayer(layer) }
+            scope.drawAligned(recordedSize) { drawLayer(layer) }
         } else {
-            (if (usePreview) backPreview else software)?.draw(scope, alignment)
+            software.draw(scope)
         }
     }
 
     fun release() {
         releaseHardwareLayer()
-        if (software !== sharedBackPreview) software.clear()
+        software.clear()
         hasContent = false
         recordedSize = IntSize.Zero
     }
