@@ -410,6 +410,47 @@ test("Connected Google AI remains visible before plan and quota data arrive", as
   expect(within(panel).getByText("Usage unavailable")).toBeInTheDocument();
 });
 
+test("ChatGPT shows its default account when an older account follows another provider", async () => {
+  context.mocks.data.personalModelProviders([
+    account(
+      "Claude",
+      { weekly: quota(65, 168), fiveHour: quota(91, 5) },
+      { isActive: true, createdAt: "2026-03-02T00:00:00Z" },
+    ),
+    account(
+      "ChatGPT",
+      { weekly: quota(30, 168), fiveHour: null },
+      { isActive: false, createdAt: "2026-03-01T00:00:00Z" },
+    ),
+    account(
+      "ChatGPT",
+      { weekly: quota(99, 168), fiveHour: null },
+      { isActive: true, createdAt: "2026-03-03T00:00:00Z" },
+    ),
+  ]);
+  await visit();
+  const { rail, panel } = await preview(ordinary);
+  expect(rail).toHaveAccessibleDescription(
+    "ChatGPT: 99% left; Claude: 65% left",
+  );
+  const codex = within(panel).getByRole("region", { name: "ChatGPT usage" });
+  expect(within(codex).getByRole("meter")).toHaveAttribute(
+    "aria-valuenow",
+    "99",
+  );
+});
+
+test("A ChatGPT plan without a weekly window reports usage unavailable", async () => {
+  context.mocks.data.personalModelProviders([
+    account("ChatGPT", { weekly: null, fiveHour: quota(100, 720) }),
+  ]);
+  await visit();
+  const { rail, panel } = await preview(ordinary);
+  expect(rail).toHaveAccessibleDescription("ChatGPT: —");
+  const codex = within(panel).getByRole("region", { name: "ChatGPT usage" });
+  expect(within(codex).getByText("Usage unavailable")).toBeInTheDocument();
+});
+
 test("Expired Google AI accounts without live usage are omitted from sidebar subscription usage", async () => {
   context.mocks.data.personalModelProviders([
     account("ChatGPT", { weekly: quota(55, 168), fiveHour: null }),
