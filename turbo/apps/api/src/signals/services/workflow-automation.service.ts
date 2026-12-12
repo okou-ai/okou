@@ -159,7 +159,7 @@ import {
   OFFICIAL_WORKFLOW_AUTOMATION_READ_ONLY_MESSAGE,
   OFFICIAL_AUTOMATION_CHANGED_MESSAGE,
 } from "./official-workflow-constants";
-import { orgPlanCapabilitiesFromRow } from "./org-plan-entitlement-read.service";
+import { loadOrgPlanCapabilities$ } from "./org-plan-entitlement-read.service";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import {
@@ -2095,24 +2095,6 @@ interface WebhookAutomationCreateArgs {
   readonly currentTime: Date;
 }
 
-function webhookTierCapabilityColumns() {
-  return {
-    planKey: orgPlanEntitlements.planKey,
-    status: orgPlanEntitlements.status,
-    baseConcurrencyLimit: orgPlanEntitlements.baseConcurrencyLimit,
-    canBuyConcurrency: orgPlanEntitlements.canBuyConcurrency,
-    canBuyCredits: orgPlanEntitlements.canBuyCredits,
-    showUsagePack: orgPlanEntitlements.showUsagePack,
-    autoRechargeAllowed: orgPlanEntitlements.autoRechargeAllowed,
-    restrictedBuiltInModels: orgPlanEntitlements.restrictedBuiltInModels,
-    workflowWebhookAutomationAllowed:
-      orgPlanEntitlements.workflowWebhookTriggerAllowed,
-    audioLifetimeLimit: orgPlanEntitlements.audioLifetimeLimit,
-    audioDailyRateLimit: orgPlanEntitlements.audioDailyRateLimit,
-    audioDailyDurationSeconds: orgPlanEntitlements.audioDailyDurationSeconds,
-  };
-}
-
 function webhookCreationAccessFailure(
   args: WebhookAutomationCreateArgs,
   workflow: WorkflowRow | undefined,
@@ -2181,32 +2163,6 @@ function webhookAutomationValues(args: WebhookAutomationCreateArgs) {
     updatedAt: args.currentTime,
   };
 }
-
-const readWebhookAutomationTierEligible$ = command(
-  async ({ get }, orgId: string, signal: AbortSignal): Promise<boolean> => {
-    const db = get(db$);
-    const [row] = await db
-      .select(webhookTierCapabilityColumns())
-      .from(orgPlanEntitlements)
-      .where(eq(orgPlanEntitlements.orgId, orgId))
-      .limit(1);
-    signal.throwIfAborted();
-    if (row) {
-      return orgPlanCapabilitiesFromRow(row, orgId)
-        .workflowWebhookAutomationAllowed;
-    }
-    const [org] = await db
-      .select({ orgId: orgMetadata.orgId })
-      .from(orgMetadata)
-      .where(eq(orgMetadata.orgId, orgId))
-      .limit(1);
-    signal.throwIfAborted();
-    if (org) {
-      throw new Error(`Missing org plan entitlement for ${orgId}`);
-    }
-    return false;
-  },
-);
 
 function webhookThreadOwner(args: WebhookAutomationCreateArgs) {
   return {
@@ -2551,12 +2507,13 @@ const insertWebhookEventAutomation$ = command(
     args: WebhookAutomationCreateArgs,
     signal: AbortSignal,
   ): Promise<AutomationResult> => {
-    const tierEligible = await set(
-      readWebhookAutomationTierEligible$,
+    const capabilities = await set(
+      loadOrgPlanCapabilities$,
       args.input.orgId,
       signal,
     );
-    if (!tierEligible) {
+    signal.throwIfAborted();
+    if (!capabilities?.workflowWebhookAutomationAllowed) {
       return workflowWebhookTeamRequiredResult();
     }
     // KMS can stall independently of PostgreSQL; prepare before taking any locks.

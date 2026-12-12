@@ -101,7 +101,7 @@ function hasPlanOrMetadata(orgId: string) {
   );
 }
 
-function resolveOrgPlan(
+export function resolveOrgPlan(
   row:
     | { plan: SelectResultFields<typeof ORG_PLAN_CAPABILITY_SELECTION> | null }
     | undefined,
