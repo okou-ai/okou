@@ -125,7 +125,10 @@ export interface ChatThreadFeedbackSignals {
   readonly forwardSelection$: Computed<ChatForwardSelection | null>;
   readonly forwardTarget$: Computed<ChatForwardTarget | null>;
   readonly forwardComposer$: Computed<Promise<ChatForwardComposerState> | null>;
-  readonly startForward$: Command<Promise<boolean>, [AbortSignal]>;
+  readonly startForward$: Command<
+    Promise<boolean>,
+    [ChatForwardSelection | null, AbortSignal]
+  >;
   readonly closeForward$: Command<void, []>;
   readonly setListenersRef$: Command<
     (() => void) | undefined,
@@ -664,21 +667,29 @@ function createStartForward(
   forward: ReturnType<typeof createForwardState>,
 ) {
   return command(
-    async ({ get, set }, signal: AbortSignal): Promise<boolean> => {
+    async (
+      { get, set },
+      response: ChatForwardSelection | null,
+      signal: AbortSignal,
+    ): Promise<boolean> => {
       const selection = get(selection$);
-      if (!selection?.threadId || !selection.runId) {
+      const captured: ChatForwardSelection | null =
+        response ??
+        (selection?.threadId && selection.runId
+          ? {
+              quote: selection.quote,
+              threadId: selection.threadId,
+              runId: selection.runId,
+              ...(selection.eventId !== undefined &&
+              selection.range !== undefined
+                ? { eventId: selection.eventId, range: selection.range }
+                : {}),
+              ...(selection.source ? { source: selection.source } : {}),
+            }
+          : null);
+      if (!captured) {
         return false;
       }
-      const captured: ChatForwardSelection = {
-        quote: selection.quote,
-        threadId: selection.threadId,
-        runId: selection.runId,
-        ...(selection.eventId !== undefined && selection.range !== undefined
-          ? { eventId: selection.eventId, range: selection.range }
-          : {}),
-        ...(selection.source ? { source: selection.source } : {}),
-      };
-
       signal.throwIfAborted();
       const source = get(chatThreadMetaMap$).get(captured.threadId);
       if (!source) {

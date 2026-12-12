@@ -27,6 +27,7 @@ export interface CapturedChatSend {
   readonly clientThreadId?: string;
   readonly userMessage?: UserMessageDocument;
   readonly sourceRunId?: string;
+  readonly sourceEventId?: string;
 }
 
 export function completedConversation(
@@ -263,6 +264,7 @@ export function createChatCapabilityHelpers(context: TestContext) {
           ...(body.sourceRunId === undefined
             ? {}
             : { sourceRunId: body.sourceRunId }),
+          ...(body.sourceEventId ? { sourceEventId: body.sourceEventId } : {}),
         });
       },
     });

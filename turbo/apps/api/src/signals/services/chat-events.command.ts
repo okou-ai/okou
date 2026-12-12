@@ -229,6 +229,7 @@ interface NormalSendBody {
   readonly chatThreadEventId?: string;
   readonly chatThreadSortEventId?: string;
   readonly sourceRunId?: string;
+  readonly sourceEventId?: string;
   /** Null selects Auto; omission keeps the thread selection. */
   readonly model?: string | null;
   readonly runOptions?: {
@@ -383,7 +384,13 @@ const resolveForwardedChatRunSource$ = command(
   async (
     { get },
     auth: OrganizationAuthContext,
-    sourceRunId: string,
+    {
+      sourceRunId,
+      sourceEventId,
+    }: {
+      readonly sourceRunId: string;
+      readonly sourceEventId: string | undefined;
+    },
     timing: ChatEnqueueTimingCollector | undefined,
     signal: AbortSignal,
   ): Promise<ChatRunSourceAnnotation | null> => {
@@ -402,6 +409,12 @@ const resolveForwardedChatRunSource$ = command(
       .where(
         and(
           eq(chatEvents.runId, sourceRunId),
+          sourceEventId
+            ? and(
+                eq(chatEvents.id, sourceEventId),
+                eq(chatEvents.eventType, "output.message"),
+              )
+            : undefined,
           eq(chatEvents.userId, auth.userId),
           eq(chatEvents.orgId, auth.orgId),
         ),
@@ -416,6 +429,7 @@ const resolveForwardedChatRunSource$ = command(
     }
     return {
       runId: sourceRunId,
+      ...(sourceEventId ? { eventId: sourceEventId.toLowerCase() } : {}),
       threadId: source.threadId,
       titleSnapshot: chatRunSourceTitleSnapshot(source.title),
     };
@@ -484,6 +498,7 @@ const resolveNormalSendChatRunSource$ = command(
       readonly auth: OrganizationAuthContext;
       readonly userMessage: UserMessageDocument;
       readonly sourceRunId: string | undefined;
+      readonly sourceEventId: string | undefined;
       readonly enqueueTiming?: ChatEnqueueTimingCollector;
     },
     signal: AbortSignal,
@@ -503,6 +518,9 @@ const resolveNormalSendChatRunSource$ = command(
         ),
       };
     }
+    if (params.sourceEventId && !params.sourceRunId) {
+      return { response: badRequestMessage("Fork requires a source run") };
+    }
     if (params.sourceRunId !== undefined) {
       if (
         params.auth.tokenType === "agent" ||
@@ -517,7 +535,10 @@ const resolveNormalSendChatRunSource$ = command(
       const source = await set(
         resolveForwardedChatRunSource$,
         params.auth,
-        params.sourceRunId,
+        {
+          sourceRunId: params.sourceRunId,
+          sourceEventId: params.sourceEventId,
+        },
         params.enqueueTiming,
         signal,
       );
@@ -2899,6 +2920,7 @@ const startNormalSendReads$ = command(
           auth,
           userMessage: body.userMessage,
           sourceRunId: body.sourceRunId,
+          sourceEventId: body.sourceEventId,
           enqueueTiming: args.enqueueTiming,
         },
         signal,

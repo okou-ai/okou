@@ -171,7 +171,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.ChatThreadFork]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Start a new chat with a reference to a conversation from its menu.",
+      "Start a new chat from a conversation menu or a specific reply.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

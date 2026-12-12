@@ -2183,6 +2183,8 @@
     "fork": {
       "action": "Fork",
       "description": "Mit dieser Auswahl einen neuen Chat starten",
+      "from": "Abgezweigt von {{title}}",
+      "fromHere": "Ab hier verzweigen",
       "sent": "Neuer Chat erstellt"
     },
     "forward": {

@@ -2220,6 +2220,8 @@
     "fork": {
       "action": "Fork",
       "description": "Avvia una nuova chat con questa selezione",
+      "from": "Diramazione di {{title}}",
+      "fromHere": "Crea una diramazione da qui",
       "sent": "Nuova chat creata"
     },
     "forward": {

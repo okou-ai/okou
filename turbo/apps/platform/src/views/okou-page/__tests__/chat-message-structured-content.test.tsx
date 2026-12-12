@@ -94,6 +94,24 @@ test("chat-message-structured-content-002 associates each prompt with its own MC
   ).toBeInTheDocument();
 });
 
+test("a fork links the first message to the precise source reply", async () => {
+  const eventId = "d27b90d8-6b0e-49ef-9ce8-98fdf18584e7";
+  await openReview([
+    entry([
+      {
+        ...reference,
+        type: "chat_fork",
+        runId: "02820622-1539-4230-80e0-e613d36bd0d2",
+        eventId,
+      },
+      { type: "text", text: "Compare both options" },
+    ]),
+  ]);
+  const turn = await messageAt("Compare both options");
+  const link = getNamedLink("Forked from Project Alpha", turn);
+  expect(link).toHaveAttribute("href", `/chats/${sourceChat}#event-${eventId}`);
+});
+
 test("chat-message-structured-content-003 gives the delegated prompt a run anchor and links to the source run", async () => {
   const sourceRun = "02820622-1539-4230-80e0-e613d36bd0d2";
   const destination = "/chats/" + sourceChat + "#run-" + sourceRun;

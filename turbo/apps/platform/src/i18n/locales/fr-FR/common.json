@@ -2220,6 +2220,8 @@
     "fork": {
       "action": "Fork",
       "description": "Démarrer une nouvelle discussion avec cette sélection",
+      "from": "Branche de {{title}}",
+      "fromHere": "Créer une branche ici",
       "sent": "Nouvelle discussion créée"
     },
     "forward": {

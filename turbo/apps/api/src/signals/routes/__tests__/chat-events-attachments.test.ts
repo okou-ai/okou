@@ -25,6 +25,7 @@ import type { ApiTestUser } from "./helpers/api-bdd";
 import { chatEventDisplayText } from "./helpers/chat-event";
 import {
   createChatEventsFixture,
+  eventBackedContents,
   userMessages,
   type PromptMessage,
 } from "./helpers/chat-events-fixture";
@@ -764,6 +765,80 @@ describe("CHAT-02: generation templates and attachments", () => {
       );
     },
   );
+
+  it("forks through the selected output even when the source run has later messages", async () => {
+    const { actor, tracker } = await setupEntitledMemberWithStorage();
+    const source = await fixture.sendChatRun(actor, {
+      prompt: "Draft the initial schedule",
+    });
+    const original = await fixture.runExecution(source.runId);
+    tracker.track(source.runId, original.execution.sandboxToken);
+    fixture.chatCallbacks.mockChatOutputEvents([
+      {
+        eventType: "assistant",
+        sequenceNumber: 1,
+        eventData: {
+          message: {
+            content: [{ type: "text", text: "Initial Wednesday deadline" }],
+          },
+        },
+      },
+      {
+        eventType: "assistant",
+        sequenceNumber: 2,
+        eventData: {
+          message: {
+            content: [{ type: "text", text: "Later Friday revision" }],
+          },
+        },
+      },
+    ]);
+    await fixture.completeChatRunOk(source.runId, original.sandboxHeaders);
+    const history = await fixture.chat.listThreadEvents(actor, source.threadId);
+    const replies = eventBackedContents(history.events, source.runId);
+    expect(
+      replies.map((event) => {
+        return event.content;
+      }),
+    ).toStrictEqual(["Initial Wednesday deadline", "Later Friday revision"]);
+    const reply = replies[0];
+    if (!reply) {
+      throw new Error("Missing first reply");
+    }
+    await fixture.chat.requestSendEvent(
+      actor,
+      {
+        prompt: "Invalid fork",
+        sourceRunId: source.runId,
+        sourceEventId: source.runId,
+      },
+      [400],
+    );
+    const fork = await fixture.chat.sendAndLaunch(actor, {
+      prompt: "Plan the milestones",
+      sourceRunId: source.runId,
+      sourceEventId: reply.id,
+    });
+    const launched = await fixture.runExecution(fork.runId);
+    tracker.track(fork.runId, launched.execution.sandboxToken);
+    expect(launched.execution.prompt).toContain("Draft the initial schedule");
+    expect(launched.execution.prompt).toContain("Initial Wednesday deadline");
+    expect(launched.execution.prompt).not.toContain("Later Friday revision");
+    const { events } = await fixture.chat.listThreadEvents(
+      actor,
+      fork.threadId,
+    );
+    expect(
+      findRunPromptEvent(events, fork.runId).userMessage.parts,
+    ).toContainEqual(
+      expect.objectContaining({
+        type: "chat_fork",
+        threadId: source.threadId,
+        runId: source.runId,
+        eventId: reply.id,
+      }),
+    );
+  });
 
   it(
     "chat-events-attachments-009 projects forwarded passages from the authoritative source title",

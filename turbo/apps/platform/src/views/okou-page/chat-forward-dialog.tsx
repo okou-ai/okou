@@ -48,6 +48,9 @@ export function ChatForwardDialog({
 }) {
   const { t } = useTranslation();
 
+  const selection = useGet(feedback.forwardSelection$);
+  const preview =
+    selection && "forkEventId" in selection ? selection.preview : null;
   const target = useGet(feedback.forwardTarget$);
   const prepared = useLoadable(feedback.forwardComposer$);
   return (
@@ -75,10 +78,19 @@ export function ChatForwardDialog({
               )}
             </DialogTitle>
           </div>
-          <DialogDescription className={target ? "sr-only" : undefined}>
-            {t(($) => {
-              return $.chat.fork.description;
-            })}
+          <DialogDescription
+            className={
+              preview
+                ? "line-clamp-2 break-words"
+                : target
+                  ? "sr-only"
+                  : undefined
+            }
+          >
+            {preview ??
+              t(($) => {
+                return $.chat.fork.description;
+              })}
           </DialogDescription>
         </DialogHeader>
         {prepared.state === "hasData" && prepared.data ? (

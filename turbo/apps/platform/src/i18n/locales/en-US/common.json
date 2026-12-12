@@ -2183,6 +2183,8 @@
     "fork": {
       "action": "Fork",
       "description": "Start a new chat with this selection",
+      "from": "Forked from {{title}}",
+      "fromHere": "Fork from here",
       "sent": "New chat created"
     },
     "forward": {

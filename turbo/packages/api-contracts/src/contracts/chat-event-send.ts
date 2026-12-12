@@ -39,6 +39,8 @@ export const chatNormalSendBodyShape = {
    * run to authoritative thread and member provenance before persisting it.
    */
   sourceRunId: uuid().optional(),
+  /** Persisted output at which to fork the source run. */
+  sourceEventId: uuid().optional(),
   /**
    * Selected model id, or null for Auto. The API resolves the effective
    * provider from org policy and available credentials. Existing threads may

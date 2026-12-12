@@ -2220,6 +2220,8 @@
     "fork": {
       "action": "Fork",
       "description": "Iniciar un chat nuevo con esta selección",
+      "from": "Rama de {{title}}",
+      "fromHere": "Crear rama desde aquí",
       "sent": "Nuevo chat creado"
     },
     "forward": {

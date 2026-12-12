@@ -969,6 +969,7 @@ const registerUserMessageRenderPart$ = command(
       case "workspace_skill": {
         return { type: "workspace_skill", part };
       }
+      case "chat_fork":
       case "chat_thread": {
         if (isChatRunReference(part)) {
           return { type: "source", kind: "chat", part };
@@ -3881,7 +3882,9 @@ const createChatForwardComposerSignals: ChatForwardComposerFactory = (
     ({ set }, signal: AbortSignal): ChatForwardComposerState => {
       signal.throwIfAborted();
       set(composer.setup$, signal);
-      set(composer.feedback.add$, forward);
+      if ("quote" in forward) {
+        set(composer.feedback.add$, forward);
+      }
       return { target, composer };
     },
   );

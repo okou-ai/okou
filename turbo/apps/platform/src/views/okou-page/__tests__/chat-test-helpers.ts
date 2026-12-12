@@ -405,6 +405,7 @@ export function mockChatLifecycle(
         cloudBrowserEnabled?: boolean;
         revokesEventId?: string;
         sourceRunId?: string;
+        sourceEventId?: string;
       },
       runId: string,
     ) => void;
@@ -420,6 +421,7 @@ export function mockChatLifecycle(
       computerUseHostId?: string | null;
       cloudBrowserEnabled?: boolean;
       sourceRunId?: string;
+      sourceEventId?: string;
     }) => void;
     onThreadCreate?: (body: {
       clientThreadId?: string;
@@ -735,6 +737,7 @@ export function mockChatLifecycle(
     cloudBrowserEnabled?: boolean;
     revokesEventId?: string;
     sourceRunId?: string;
+    sourceEventId?: string;
   }) => {
     if (typeof options?.sendGate === "function") {
       await options.sendGate(body);
@@ -964,6 +967,7 @@ export function mockChatLifecycle(
       computerUseHostId: body.computerUseHostId,
       cloudBrowserEnabled: body.cloudBrowserEnabled,
       sourceRunId: body.sourceRunId,
+      sourceEventId: body.sourceEventId,
     });
     threadId = body.clientThreadId ?? body.threadId ?? threadId;
     const responseBody = hasActiveRun()

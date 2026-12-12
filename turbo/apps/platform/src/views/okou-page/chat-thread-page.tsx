@@ -1,4 +1,7 @@
-import type { ChatRunReference } from "@okouai/api-contracts/contracts/chat-run-reference";
+import {
+  chatRunReferenceHash,
+  type ChatRunReference,
+} from "@okouai/api-contracts/contracts/chat-run-reference";
 import { ChatShareHeaderControls } from "./chat-share-selection-controls.tsx";
 import {
   ChatComposerFooter,
@@ -75,6 +78,7 @@ import {
   Video,
   File,
   Copy,
+  GitFork,
   Check,
   ChartLine,
   SwatchBook,
@@ -390,7 +394,7 @@ import {
 } from "../../signals/chat-page/chat-keyboard.ts";
 import { ChatNoticeCard } from "./components/chat-notice-card.tsx";
 import { ChatCardDetails } from "./components/chat-card-details.tsx";
-import { IconTooltipButton } from "../components/icon-tooltip.tsx";
+import { IconTooltip, IconTooltipButton } from "../components/icon-tooltip.tsx";
 import {
   ChatAssistantMessageBody,
   ChatUserMessageBubble,
@@ -6809,7 +6813,7 @@ function ChatRunSourceMessageAnnotation({
       pathname={ROUTES.chat}
       options={{
         pathParams: { threadId: part.threadId },
-        hash: `run-${part.runId}`,
+        hash: chatRunReferenceHash(part),
       }}
       aria-label={t(
         ($) => {
@@ -6819,13 +6823,29 @@ function ChatRunSourceMessageAnnotation({
       )}
       className={`${className} transition-colors hover:bg-state-hover hover:text-foreground`}
     >
-      <AvatarFromUrl
-        avatarUrl={undefined}
-        alt=""
-        className="size-4 shrink-0 overflow-hidden rounded-full object-cover object-top"
-        size={16}
-      />
-      <span className="min-w-0 truncate">{part.titleSnapshot}</span>
+      {part.type === "chat_fork" ? (
+        <>
+          <GitFork size={16} className="shrink-0" />
+          <span className="min-w-0 truncate">
+            {t(
+              ($) => {
+                return $.chat.fork.from;
+              },
+              { title: part.titleSnapshot },
+            )}
+          </span>
+        </>
+      ) : (
+        <>
+          <AvatarFromUrl
+            avatarUrl={undefined}
+            alt=""
+            className="size-4 shrink-0 overflow-hidden rounded-full object-cover object-top"
+            size={16}
+          />
+          <span className="min-w-0 truncate">{part.titleSnapshot}</span>
+        </>
+      )}
     </Link>
   );
 }
@@ -8450,6 +8470,7 @@ function PagedGroupPrimaryActions({
   thread,
   onCopy,
   onShare,
+  onFork,
   shareCopied,
   pdfAction,
   responseFeedback,
@@ -8461,6 +8482,7 @@ function PagedGroupPrimaryActions({
   thread: ChatPanelSignals;
   onCopy: () => Promise<boolean>;
   onShare: ((audience: SharedThreadAudience) => void) | undefined;
+  onFork?: () => void;
   shareCopied: boolean;
   pdfAction?: ReactNode;
   responseFeedback?: ReactNode;
@@ -8519,6 +8541,23 @@ function PagedGroupPrimaryActions({
         />
       )}
       {onShare && <MessageShareMenu onShare={onShare} copied={shareCopied} />}
+      {onFork && (
+        <IconTooltip>
+          <Button
+            type="button"
+            variant="quiet"
+            size="icon-xs"
+            iconSize="sm"
+            className="text-muted-foreground/60"
+            aria-label={t(($) => {
+              return $.chat.fork.fromHere;
+            })}
+            onClick={onFork}
+          >
+            <GitFork />
+          </Button>
+        </IconTooltip>
+      )}
       {pdfAction}
       {responseFeedback}
       {relatedArtifacts ? (
@@ -8549,6 +8588,7 @@ function PagedGroupActions({
 }) {
   const pageSignal = useGet(pageSignal$);
   const copyEvent = useSet(thread.copyEvent$);
+  const startForward = useSet(thread.feedback.startForward$);
   const shareMessage = useSet(thread.sharing.shareMessage$);
   const copiedMessageEventId = useGet(thread.sharing.copiedMessageEventId$);
   const sharingPhase = useGet(thread.sharing.phase$);
@@ -8557,9 +8597,7 @@ function PagedGroupActions({
     return null;
   }
 
-  const firstRunId = group.events.find((m) => {
-    return m.runId;
-  })?.runId;
+  const firstRunId = firstRunIdForEvents(group.events);
   const hasContent = content.length > 0;
 
   const handleCopy = () => {
@@ -8576,6 +8614,26 @@ function PagedGroupActions({
       );
     },
   );
+  // A grouped answer can contain several outputs. Branch after its last one.
+  const reply = persistedMessages.at(-1);
+  const runId = reply?.runId;
+  const handleFork =
+    switches?.[FeatureSwitchKey.ChatThreadFork] && reply && runId
+      ? () => {
+          detach(
+            startForward(
+              {
+                threadId: thread.threadId,
+                runId,
+                forkEventId: reply.id,
+                preview: reply.content,
+              },
+              pageSignal,
+            ),
+            Reason.DomCallback,
+          );
+        }
+      : undefined;
   const feedbackRunId = group.responseFeedbackRunId;
   const shareEventIds = persistedMessages.map((event) => {
     return event.id;
@@ -8603,6 +8661,7 @@ function PagedGroupActions({
         thread={thread}
         onCopy={handleCopy}
         onShare={handleShare}
+        onFork={handleFork}
         shareCopied={copiedMessageEventId === shareEventIds[0]}
         pdfAction={
           hasContent &&

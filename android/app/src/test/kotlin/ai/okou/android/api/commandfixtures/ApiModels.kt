@@ -1692,6 +1692,20 @@ data class SendRequestVariant1UserMessagePartsItemVariant15(
     val `scope`: SendRequestVariant1UserMessagePartsItemVariant15Scope,
 ) : SendRequestVariant1UserMessagePartsItem
 
+@Serializable
+enum class SendRequestVariant1UserMessagePartsItemVariant16Type {
+    @SerialName("chat_fork") CHAT_FORK,
+}
+
+@Serializable
+data class SendRequestVariant1UserMessagePartsItemVariant16(
+    val `type`: SendRequestVariant1UserMessagePartsItemVariant16Type,
+    val `threadId`: String,
+    val `titleSnapshot`: String,
+    val `runId`: String,
+    val `eventId`: String,
+) : SendRequestVariant1UserMessagePartsItem
+
 object SendRequestVariant1UserMessagePartsItemSerializer :
     KSerializer<SendRequestVariant1UserMessagePartsItem> {
     override val descriptor =
@@ -1846,6 +1860,16 @@ object SendRequestVariant1UserMessagePartsItemSerializer :
                             field.isString &&
                             field.content == "workspace_skill")
                     }),
+                ((value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("chat_fork")
+                } == true &&
+                    value.containsKey("threadId") &&
+                    value.containsKey("titleSnapshot") &&
+                    value.containsKey("runId") &&
+                    value.containsKey("eventId")) &&
+                    (value["type"].let { field ->
+                        (field is JsonPrimitive && field.isString && field.content == "chat_fork")
+                    }),
             )
         if (matches.count { it } != 1)
             throw SerializationException(
@@ -1925,6 +1949,11 @@ object SendRequestVariant1UserMessagePartsItemSerializer :
             14 ->
                 input.json.decodeFromJsonElement(
                     SendRequestVariant1UserMessagePartsItemVariant15.serializer(),
+                    value,
+                )
+            15 ->
+                input.json.decodeFromJsonElement(
+                    SendRequestVariant1UserMessagePartsItemVariant16.serializer(),
                     value,
                 )
             else ->
@@ -2011,6 +2040,11 @@ object SendRequestVariant1UserMessagePartsItemSerializer :
                     SendRequestVariant1UserMessagePartsItemVariant15.serializer(),
                     value,
                 )
+            is SendRequestVariant1UserMessagePartsItemVariant16 ->
+                encoder.encodeSerializableValue(
+                    SendRequestVariant1UserMessagePartsItemVariant16.serializer(),
+                    value,
+                )
         }
     }
 }
@@ -2031,6 +2065,7 @@ data class SendRequestVariant1(
     val `chatThreadEventId`: String? = null,
     val `chatThreadSortEventId`: String? = null,
     val `sourceRunId`: String? = null,
+    val `sourceEventId`: String? = null,
     val `model`: CanonicalOptional<String?> = CanonicalOptional.Absent,
     val `runOptions`: SendRequestVariant1RunOptions? = null,
     val `userMessage`: SendRequestVariant1UserMessage,
@@ -2174,6 +2209,7 @@ data class SendRequestVariant4(
     val `chatThreadEventId`: String,
     val `chatThreadSortEventId`: String? = null,
     val `sourceRunId`: String? = null,
+    val `sourceEventId`: String? = null,
     val `model`: CanonicalOptional<String?> = CanonicalOptional.Absent,
     val `runOptions`: SendRequestVariant1RunOptions? = null,
     val `userMessage`: SendRequestVariant1UserMessage,

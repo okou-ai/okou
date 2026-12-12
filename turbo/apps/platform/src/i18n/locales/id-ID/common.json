@@ -2174,6 +2174,8 @@
     "fork": {
       "action": "Fork",
       "description": "Mulai obrolan baru dengan pilihan ini",
+      "from": "Cabang dari {{title}}",
+      "fromHere": "Buat cabang dari sini",
       "sent": "Obrolan baru dibuat"
     },
     "forward": {
