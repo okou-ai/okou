@@ -134,8 +134,8 @@ internal class ArtifactLinkAccess(private val api: ApiClient) {
         var safeToRetry = true
         return retryArtifactOperation(canRetry = { safeToRetry }) {
             if (draft.audience == confirmed.audience) {
-                // PATCH also sets visibility and the service doesn't enforce expectedVisibility.
-                // A role-only retry must not reopen a scope restricted during backoff.
+                // Older servers can ignore expectedVisibility, and it never checks the role.
+                // Recheck both before each role-only attempt, including retries after backoff.
                 val latest = api.read { artifactVisibility(it, artifactId) }
                 if (
                     draft == confirmed.draftFor() ||
