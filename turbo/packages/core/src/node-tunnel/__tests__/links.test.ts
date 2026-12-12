@@ -1,5 +1,7 @@
+import { once } from "node:events";
 import { createServer, type AddressInfo, type Socket } from "node:net";
-import { afterEach, describe, expect, it } from "vitest";
+import { GoAwayCode } from "@libp2p/yamux";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { WebSocketServer, type WebSocket as PeerSocket } from "ws";
 import { TestNode } from "./test-node";
 import {
@@ -26,18 +28,22 @@ const WELCOME = {
   sessionId: "session-1",
   ticketExp: 1_767_225_300,
 };
+
+function sessionOptions(signal = new AbortController().signal) {
+  return { ticket: "ticket", expectedNodeId: NODE_ID, client: CLIENT, signal };
+}
+
 class Peer {
-  readonly closed: Promise<void>;
+  readonly closed: Promise<unknown>;
   readonly node: TestNode;
+  pings = 0;
+  goAway?: number;
+  controlFin = false;
   constructor(
     private readonly socket: PeerSocket,
-    answersPings: () => boolean,
+    behavior: { answersPings: boolean },
   ) {
-    this.closed = new Promise((resolve) => {
-      socket.once("close", () => {
-        resolve();
-      });
-    });
+    this.closed = once(socket, "close");
     this.node = new TestNode(
       (bytes) => {
         socket.send(bytes);
@@ -49,10 +55,30 @@ class Peer {
       },
     );
     socket.on("message", (raw: Buffer, binary: boolean) => {
-      if (binary) this.node.onData(new Uint8Array(raw));
-      else if (raw.toString() === "ping" && answersPings()) socket.send("pong");
+      if (!binary) {
+        if (raw.toString() === "ping" && behavior.answersPings)
+          socket.send("pong");
+        return;
+      }
+      // Observe Yamux control frames on the wire, separately from relay pings.
+      if (raw.length === 12) {
+        const type = raw[1];
+        const flags = raw.readUInt16BE(2);
+        const id = raw.readUInt32BE(4);
+        if (type === 2 && flags === 1 && id === 0) this.pings++;
+        if (type === 3 && id === 0) this.goAway = raw.readUInt32BE(8);
+        if (flags === 4 && id === 1) this.controlFin = true;
+      }
+      this.node.onData(new Uint8Array(raw));
     });
   }
+
+  async waitForRequest() {
+    await vi.waitFor(() => {
+      expect(this.node.opens).toHaveLength(1);
+    });
+  }
+
   pair() {
     this.socket.send(JSON.stringify({ type: "paired" }));
   }
@@ -72,21 +98,19 @@ class Peer {
 }
 
 /** A WebSocket endpoint standing in for the pipe relay or the local node. */
-async function listen() {
+async function startRelay() {
   const wss = new WebSocketServer({ host: "127.0.0.1", port: 0 });
   const peers: Peer[] = [];
-  const arrivals: Array<() => void> = [];
   const behavior = { answersPings: true };
   wss.on("connection", (socket) => {
-    peers.push(
-      new Peer(socket, () => {
-        return behavior.answersPings;
-      }),
-    );
-    for (const arrived of arrivals.splice(0)) arrived();
+    peers.push(new Peer(socket, behavior));
   });
-  await new Promise<void>((resolve) => {
-    wss.once("listening", resolve);
+  await once(wss, "listening");
+  onTestFinished(async () => {
+    for (const client of wss.clients) client.terminate();
+    const closed = once(wss, "close");
+    wss.close();
+    await closed;
   });
   const { port } = wss.address() as AddressInfo;
   return {
@@ -94,24 +118,9 @@ async function listen() {
     url: `ws://127.0.0.1:${port}`,
     behavior,
     /** The nth socket the client dialed; 0 is the first. */
-    async peer(index: number): Promise<Peer> {
-      let peer = peers[index];
-      while (!peer) {
-        await new Promise<void>((resolve) => {
-          arrivals.push(resolve);
-        });
-        peer = peers[index];
-      }
-      return peer;
-    },
-    /** Drops every socket and stops listening. */
-    async stop(): Promise<void> {
-      for (const client of wss.clients) client.terminate();
-      await new Promise<void>((resolve) => {
-        wss.close(() => {
-          resolve();
-        });
-      });
+    async peer(this: void, index: number): Promise<Peer> {
+      while (!peers[index]) await once(wss, "connection");
+      return peers[index];
     },
   };
 }
@@ -122,39 +131,22 @@ async function listenWithoutAnswering() {
   const server = createServer((socket) => {
     sockets.add(socket);
   });
-  await new Promise<void>((resolve) => {
-    server.listen(0, "127.0.0.1", resolve);
-  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
   return {
     port: (server.address() as AddressInfo).port,
-    async stop(): Promise<void> {
+    async stop(this: void) {
       for (const socket of sockets) socket.destroy();
-      await new Promise<void>((resolve) => {
-        server.close(() => {
-          resolve();
-        });
-      });
+      const closed = once(server, "close");
+      server.close();
+      await closed;
     },
   };
 }
 
-const cleanups: Array<() => void | Promise<void>> = [];
-
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-});
-
-async function startRelay() {
-  const relay = await listen();
-  cleanups.push(() => {
-    return relay.stop();
-  });
-  return relay;
-}
-
 /** Opens a relay link whose node end pairs right away. */
 async function openPaired(
-  relay: Awaited<ReturnType<typeof listen>>,
+  relay: Awaited<ReturnType<typeof startRelay>>,
   options: Parameters<typeof RelayLink.open>[2] = {},
 ) {
   const opening = RelayLink.open(
@@ -165,19 +157,40 @@ async function openPaired(
   const peer = await relay.peer(0);
   peer.pair();
   const link = await opening;
-  cleanups.push(() => {
+  onTestFinished(() => {
     link.close("test finished");
   });
   return { link, peer };
 }
 
 describe("relay link", () => {
+  it.each(["client", "host"] as const)(
+    "starts Yamux RTT measurement after relay pairing (%s)",
+    async (role) => {
+      const relay = await startRelay();
+      const onConnected = vi.fn();
+      const opening = RelayLink.open(relay.url, new AbortController().signal, {
+        role,
+        onConnected,
+      });
+      const peer = await relay.peer(0);
+      await vi.waitFor(() => {
+        expect(onConnected).toHaveBeenCalledOnce();
+      });
+      expect(peer.pings).toBe(0);
+      peer.pair();
+      const link = await opening;
+      await vi.waitFor(() => {
+        expect(peer.pings).toBe(1);
+      });
+      link.close("test finished");
+    },
+  );
+
   it("rejects an open aborted while the relay connection is still being set up", async () => {
     // The relay accepts TCP but never answers the WebSocket upgrade.
     const relay = await listenWithoutAnswering();
-    cleanups.push(() => {
-      return relay.stop();
-    });
+    onTestFinished(relay.stop);
     const controller = new AbortController();
     const opening = RelayLink.open(
       `ws://127.0.0.1:${relay.port}/pipe`,
@@ -214,32 +227,18 @@ describe("relay link", () => {
   it("fails a session's pending work when the relay reports the pipe closed", async () => {
     const relay = await startRelay();
     const opening = openRelayTunnel({
-      grant: {
-        relayUrl: relay.url,
-        pipeId: "pipe-1",
-        sub: "org_test:user_test",
-        port: 1,
-        exp: 1_767_225_300,
-        clientSig: "C".repeat(43),
-      },
-      ticket: "ticket",
-      expectedNodeId: NODE_ID,
-      client: CLIENT,
-      signal: new AbortController().signal,
+      grant: await pipeGrants(relay).requestPipe(),
+      ...sessionOptions(),
     });
     const peer = await relay.peer(0);
     peer.pair();
     const session = await opening;
-    cleanups.push(() => {
+    onTestFinished(() => {
       session.close("test finished");
     });
 
     const stream = session.openStream("svc:fs");
-    await expect
-      .poll(() => {
-        return peer.node.opens;
-      })
-      .toHaveLength(1);
+    await peer.waitForRequest();
     peer.sendRaw(JSON.stringify({ type: "closed", reason: "Pipe expired" }));
 
     await expect(stream).rejects.toThrow("Pipe expired");
@@ -293,7 +292,7 @@ function manualWindows() {
 }
 
 /** Pipe grants for `relay`, numbered from `pipe-1` in request order. */
-function pipeGrants(relay: Awaited<ReturnType<typeof listen>>) {
+function pipeGrants(relay: Awaited<ReturnType<typeof startRelay>>) {
   const requested: string[] = [];
   return {
     requested,
@@ -321,10 +320,7 @@ describe("woken relay tunnel", () => {
     const opening = openWokenRelayTunnel({
       requestPipe: pipes.requestPipe,
       windowsMs: [1000, 1000],
-      ticket: "ticket",
-      expectedNodeId: NODE_ID,
-      client: CLIENT,
-      signal: new AbortController().signal,
+      ...sessionOptions(),
       elapse: windows.elapse,
       onRewake: (attempt, total) => {
         rewakes.push([attempt, total]);
@@ -339,7 +335,7 @@ describe("woken relay tunnel", () => {
     const answered = await relay.peer(1);
     answered.pair();
     const session = await opening;
-    cleanups.push(() => {
+    onTestFinished(() => {
       session.close("test finished");
     });
 
@@ -360,10 +356,7 @@ describe("woken relay tunnel", () => {
           : Promise.reject(refused);
       },
       windowsMs: [1000, 1000, 1000],
-      ticket: "ticket",
-      expectedNodeId: NODE_ID,
-      client: CLIENT,
-      signal: new AbortController().signal,
+      ...sessionOptions(),
       elapse: windows.elapse,
     });
 
@@ -381,10 +374,7 @@ describe("woken relay tunnel", () => {
     const opening = openWokenRelayTunnel({
       requestPipe: pipes.requestPipe,
       windowsMs: [1000, 1000],
-      ticket: "ticket",
-      expectedNodeId: NODE_ID,
-      client: CLIENT,
-      signal: controller.signal,
+      ...sessionOptions(controller.signal),
       elapse: manualWindows().elapse,
     });
     const waiting = await relay.peer(0);
@@ -404,10 +394,7 @@ describe("woken relay tunnel", () => {
     const opening = openWokenRelayTunnel({
       requestPipe: pipes.requestPipe,
       windowsMs: [1000, 1500],
-      ticket: "ticket",
-      expectedNodeId: NODE_ID,
-      client: CLIENT,
-      signal: new AbortController().signal,
+      ...sessionOptions(),
       elapse: windows.elapse,
     });
 
@@ -424,14 +411,70 @@ describe("woken relay tunnel", () => {
 });
 
 describe("loopback link", () => {
+  async function openSession() {
+    const { port, peer } = await startRelay();
+    const session = await openLoopbackTunnel({
+      port,
+      ...sessionOptions(),
+      connectTimeoutMs: 30_000,
+    });
+    onTestFinished(() => {
+      session.close("test finished");
+    });
+    return { session, peer: await peer(0) };
+  }
+
+  it("measures RTT and ends an idle session with FIN and normal GOAWAY", async () => {
+    const { session, peer } = await openSession();
+    session.close();
+    await peer.closed;
+    expect(peer.goAway).toBe(GoAwayCode.NormalTermination);
+    expect(peer.controlFin).toBe(true);
+    expect(peer.pings).toBe(1);
+  });
+
+  it.each([
+    ["FIN", GoAwayCode.NormalTermination],
+    ["reset", GoAwayCode.InternalError],
+    ["truncated header", GoAwayCode.InternalError],
+  ] as const)(
+    "sends the right GOAWAY for a control %s",
+    async (cause, code) => {
+      const { peer } = await openSession();
+      const control = peer.node.control;
+      if (cause === "truncated header") control?.send(Uint8Array.of(0, 0));
+      if (cause === "reset") control?.reset();
+      else control?.end();
+      await peer.closed;
+      expect(peer.goAway).toBe(code);
+    },
+  );
+
+  it("aborts a pending renewal when the client closes", async () => {
+    const { session, peer } = await openSession();
+    const renewal = session.reauth("ticket");
+    session.close("cancelled");
+    await expect(renewal).rejects.toThrow("cancelled");
+    await peer.closed;
+    expect(peer.goAway).toBe(GoAwayCode.InternalError);
+  });
+
+  it("resets an outstanding request when closing a busy session", async () => {
+    const { session, peer } = await openSession();
+    const opening = session.openStream("svc:fs");
+    await peer.waitForRequest();
+    session.close("cancelled");
+    await expect(opening).rejects.toThrow("cancelled");
+    await peer.closed;
+    expect(peer.node.resets).toHaveLength(1);
+  });
+
   // The two tests below assert only that the open settles. Which error it
   // settles with depends on the runtime: Node's WebSocket reports the socket
   // the link closes as a failed connection before the link's own reason.
   it("gives up when the port accepts the connection but never answers", async () => {
     const silent = await listenWithoutAnswering();
-    cleanups.push(() => {
-      return silent.stop();
-    });
+    onTestFinished(silent.stop);
 
     await expect(
       LoopbackLink.open(silent.port, new AbortController().signal, 30),
@@ -440,9 +483,7 @@ describe("loopback link", () => {
 
   it("gives up when aborted while connecting", async () => {
     const silent = await listenWithoutAnswering();
-    cleanups.push(() => {
-      return silent.stop();
-    });
+    onTestFinished(silent.stop);
     const controller = new AbortController();
     const opening = LoopbackLink.open(silent.port, controller.signal, 30_000);
 
@@ -461,30 +502,10 @@ describe("loopback link", () => {
   });
 
   it("fails a session's pending work with the node's close reason", async () => {
-    const node = await listen();
-    cleanups.push(() => {
-      return node.stop();
-    });
-    const opening = openLoopbackTunnel({
-      port: node.port,
-      ticket: "ticket",
-      expectedNodeId: NODE_ID,
-      client: CLIENT,
-      signal: new AbortController().signal,
-      connectTimeoutMs: 30_000,
-    });
-    const peer = await node.peer(0);
-    const session = await opening;
-    cleanups.push(() => {
-      session.close("test finished");
-    });
+    const { session, peer } = await openSession();
 
     const stream = session.openStream("svc:fs");
-    await expect
-      .poll(() => {
-        return peer.node.opens;
-      })
-      .toHaveLength(1);
+    await peer.waitForRequest();
     peer.close(1000, "shutdown");
 
     await expect(stream).rejects.toThrow("shutdown");
