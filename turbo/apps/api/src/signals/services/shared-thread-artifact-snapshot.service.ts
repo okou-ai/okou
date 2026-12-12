@@ -1,5 +1,6 @@
 import { liveArtifactFile$ } from "./artifact-file-share-access.service";
 import type { SharedThreadAttachmentCopy } from "./shared-thread-attachments.service";
+import type { PublicShareSegment } from "./chat-user-message.service";
 import { randomUUID } from "node:crypto";
 import type { SharedThreadAudience } from "@okouai/api-contracts/contracts/shared-thread-visibility";
 import {
@@ -461,10 +462,32 @@ function snapshotPolicy(
   });
 }
 
+type SnapshotText = string | readonly PublicShareSegment[];
+
+function snapshotTextReferences(content: SnapshotText): string[] {
+  if (typeof content === "string") {
+    return artifactTextReferences(content);
+  }
+  const references = new Set<string>();
+  for (const { text } of content) {
+    for (const reference of artifactTextReferences(text)) {
+      references.add(reference);
+    }
+  }
+  return [...references];
+}
+
 function replaceSnapshotReferences(
-  content: string,
+  content: SnapshotText,
   replacements: ReadonlyMap<string, string>,
 ): string {
+  if (typeof content !== "string") {
+    return content
+      .map(({ text, workspaceLabel }) => {
+        return replaceSnapshotReferences(text, replacements) + workspaceLabel;
+      })
+      .join("");
+  }
   return content.replace(REFERENCE_PATTERN, (match) => {
     const value = match.replace(/[.,;!]+$/u, "");
     return `${replacements.get(value) ?? value}${match.slice(value.length)}`;
@@ -563,17 +586,20 @@ function legacyAttachmentReferences(args: {
   );
 }
 
+export interface SharedThreadArtifactInput {
+  readonly messages: readonly SharedMessage[];
+  readonly segmentsByMessage: ReadonlyMap<
+    number,
+    readonly PublicShareSegment[]
+  >;
+  readonly attachmentCopies: ReadonlyMap<string, SharedThreadAttachmentCopy>;
+}
+
 /** Discover only the selected messages and their managed static dependencies. */
 export const prepareSharedThreadArtifacts$ = command(
   async (
     { set },
-    args: SnapshotOwner & {
-      readonly messages: readonly SharedMessage[];
-      readonly attachmentCopies: ReadonlyMap<
-        string,
-        SharedThreadAttachmentCopy
-      >;
-    },
+    args: SnapshotOwner & SharedThreadArtifactInput,
     signal: AbortSignal,
   ): Promise<{
     messages: SharedMessage[];
@@ -639,10 +665,10 @@ export const prepareSharedThreadArtifacts$ = command(
 
     // Resolution stays inside the owning action; no reactive capability is
     // passed through a command argument or escaping callback.
-    async function rewrite(content: string): Promise<string> {
+    async function rewrite(content: SnapshotText): Promise<string> {
       const replacements = new Map(
         await mapConcurrent(
-          artifactTextReferences(content),
+          snapshotTextReferences(content),
           10,
           async (value) => {
             const source = value.replaceAll("&amp;", "&");
@@ -679,7 +705,9 @@ export const prepareSharedThreadArtifacts$ = command(
       }
       messages.push({
         ...message,
-        content: await rewrite(message.content),
+        content: await rewrite(
+          args.segmentsByMessage.get(message.messageIndex) ?? message.content,
+        ),
         ...(attachments === undefined ? {} : { attachments }),
       });
     }

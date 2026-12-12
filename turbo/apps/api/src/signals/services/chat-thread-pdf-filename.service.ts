@@ -99,7 +99,7 @@ export const generateChatThreadPdfFilename$ = command(
         row.eventType === "output.message"
           ? (row.content ?? "")
           : row.userMessage
-            ? projectUserMessageForPublicShare(row.userMessage)
+            ? projectUserMessageForPublicShare(row.userMessage).content
             : ""
       ).slice(0, remaining);
       remaining -= content.length;

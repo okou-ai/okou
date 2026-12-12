@@ -17,6 +17,10 @@ import { artifactOgContract } from "@okouai/api-contracts/contracts/artifact-og"
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import {
+  cronProjectChatEventSearchContract,
+  cronSnapshotChatEventsContract,
+} from "@okouai/api-contracts/contracts/cron";
+import {
   chatThreadByIdContract,
   chatThreadEventsContract,
   type UserMessageInputDocument,
@@ -38,6 +42,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
@@ -53,6 +58,8 @@ import { artifactReferenceRoutes } from "../artifact-references";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadDeleteRoutes } from "../chat-threads-delete";
+import { cronProjectChatEventSearchRoutes } from "../cron-project-chat-event-search";
+import { cronSnapshotChatEventsRoutes } from "../cron-snapshot-chat-events";
 import { runnersRoutes } from "../runners";
 import { sharedThreadRoutes } from "../shared-threads";
 import { uploadsCompleteRoutes } from "../uploads-complete";
@@ -473,12 +480,9 @@ async function setupProMember(options?: {
     actor: ApiTestUser,
     text: string,
     threadId?: string,
+    parts: UserMessageInputDocument["parts"] = [{ type: "text", text }],
   ) {
     const clientEventId = randomUUID();
-    const userMessage: UserMessageInputDocument = {
-      version: 1,
-      parts: [{ type: "text", text }],
-    };
     const sent = await accept(
       chatEvents.send({
         headers: signIn(actor),
@@ -487,7 +491,7 @@ async function setupProMember(options?: {
           hasTextContent: true,
           clientEventId,
           model: null,
-          userMessage,
+          userMessage: { version: 1, parts },
           ...(threadId === undefined ? {} : { threadId }),
         },
       }),
@@ -659,6 +663,26 @@ async function sharedCatalogEntries(member: ApiTestUser, threadId: string) {
   return listed.body.artifacts;
 }
 
+async function shareAndRead(
+  member: ApiTestUser,
+  threadId: string,
+  eventIds: string[],
+) {
+  const created = await accept(
+    shares.create({
+      headers: signIn(member),
+      params: { threadId },
+      body: { eventIds },
+    }),
+    [201],
+  );
+  const read = await accept(
+    shares.get({ headers: signIn(null), params: { id: created.body.id } }),
+    [200],
+  );
+  return read.body.messages;
+}
+
 describe("shared-thread-artifacts", () => {
   it(
     "shared-thread-artifacts-004 preserves existing snapshot links and qualifies hostless ones when sharing them again",
@@ -758,6 +782,145 @@ describe("shared-thread-artifacts", () => {
         }),
         [404],
       );
+    },
+  );
+
+  it(
+    "shared-thread-artifacts-026 keeps workspace paths literal without publishing the matching owned file",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { member, sendVisibleMessage } = await setupProMember();
+      const file = await uploadPrivateFile(member, {
+        filename: "private.pdf",
+        contentType: "application/pdf",
+        bytes: Buffer.from("private report"),
+      });
+      const path = `Reports${new URL(file.url).pathname}`;
+      const mention = {
+        type: "workspace_file",
+        workspaceId: randomUUID(),
+        path,
+        entryKind: "file",
+      } as const;
+      const msg = await sendVisibleMessage(member, `@${path}`, undefined, [
+        mention,
+        { type: "feedback", quote: "Review", note: [mention] },
+      ]);
+      const beforeShare = context.mocks.s3.send.mock.calls.length;
+      const messages = await shareAndRead(member, msg.threadId, [msg.eventId]);
+      expect(messages[0]?.content).toBe(
+        `@${path}\n\nThe user quoted this part of your reply:\n\n> Review\n\n@${path}`,
+      );
+      const reads = context.mocks.s3.send.mock.calls
+        .slice(beforeShare)
+        .filter(([command]) => {
+          return (
+            command instanceof GetObjectCommand &&
+            command.input.Key?.startsWith("artifact-references/")
+          );
+        });
+      expect(reads).toHaveLength(0);
+      expect(copyCommandsFromS3()).toHaveLength(0);
+    },
+  );
+
+  it(
+    "shared-thread-artifacts-027 shares a genuine link beside identical workspace text in feedback",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { member, sendVisibleMessage } = await setupProMember();
+      const file = await uploadPrivateFile(member, {
+        filename: "brief.pdf",
+        contentType: "application/pdf",
+        bytes: Buffer.from("public brief"),
+      });
+      const path = new URL(file.url).pathname;
+      const workspaceId = randomUUID();
+      const skill = {
+        type: "workspace_skill",
+        workspaceId,
+        name: "artifacts/ab12cd34ef.pdf",
+        path: "skills/review/SKILL.md",
+        scope: "workspace",
+      } as const;
+      const msg = await sendVisibleMessage(member, "Review", undefined, [
+        skill,
+        { type: "text", text: " https://example.org" },
+        {
+          type: "feedback",
+          quote: "Review",
+          note: [
+            {
+              type: "workspace_file",
+              workspaceId,
+              path: `Reports${path} `,
+              entryKind: "file",
+            },
+            { type: "text", text: "/artifacts/" },
+            { type: "text", text: referenceFromUrl(file.url) },
+            skill,
+          ],
+        },
+      ]);
+      const messages = await shareAndRead(member, msg.threadId, [msg.eventId]);
+      const [link] = messages[0]?.content.match(ARTIFACT_LINK_PATTERN) ?? [];
+      expect(messages[0]?.content).toBe(
+        `/${skill.name} https://example.org\n\nThe user quoted this part of your reply:\n\n> Review\n\n@Reports${path} ${link}/${skill.name}`,
+      );
+      expect(copyCommandsFromS3()).toHaveLength(1);
+      const resolved = await accept(
+        artifactRefs.resolve({
+          headers: signIn(null),
+          params: { reference: referenceFromUrl(link!) },
+          query: {},
+        }),
+        [200],
+      );
+      await expect((await fetch(resolved.body.url)).text()).resolves.toBe(
+        "public brief",
+      );
+    },
+  );
+
+  it(
+    "shared-thread-artifacts-028 shares an archived workspace path without requiring a matching artifact",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const operator = await setupApp({
+        context,
+        routes: [
+          ...cronProjectChatEventSearchRoutes,
+          ...cronSnapshotChatEventsRoutes,
+        ],
+        isolatePg: true,
+      });
+      const { member, sendVisibleMessage } = await setupProMember();
+      const path = "Reports/artifacts/ab12cd34ef.pdf";
+      const msg = await sendVisibleMessage(member, `@${path}`, undefined, [
+        {
+          type: "workspace_file",
+          workspaceId: randomUUID(),
+          path,
+          entryKind: "file",
+        },
+      ]);
+      const headers = { authorization: `Bearer ${env("CRON_SECRET")}` };
+      await accept(
+        operator(cronProjectChatEventSearchContract).project({ headers }),
+        [200],
+      );
+      const archived = await accept(
+        operator(cronSnapshotChatEventsContract).snapshot({ headers }),
+        [200],
+      );
+      expect(archived.body.snapshots).toBe(1);
+
+      // A partial selection reads the archived prefix plus the current tail.
+      const messages = await shareAndRead(member, msg.threadId, [
+        msg.eventId,
+        randomUUID(),
+      ]);
+      expect(messages[0]?.content).toBe(`@${path}`);
     },
   );
 
