@@ -56,27 +56,18 @@ chunk_file=""
 remote_stage=""
 cleanup() {
   local status=$?
-  local pid
-  local -a children=()
+  local pid=$child
   trap - EXIT
   trap '' INT TERM HUP
-  if [ -n "$child" ]; then
-    children+=("$child")
+  # Only one transfer or backoff is active. A signal can precede saving $!.
+  if [ -z "$pid" ]; then
+    pid=$(jobs -pr)
   fi
-  # Include a child launched immediately before a signal, before $! was saved.
-  for pid in $(jobs -pr); do
-    children+=("$pid")
-  done
-  if [ "${#children[@]}" -gt 0 ]; then
-    for pid in "${children[@]}"; do
-      kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
-    done
-    # A guarded SSH caller may need its own five-second cancellation cleanup.
-    sleep 5
-    for pid in "${children[@]}"; do
-      kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
-      wait "$pid" 2>/dev/null || true
-    done
+  if [ -n "$pid" ]; then
+    # Let timeout supervise escalation while guarded SSH retires its own group.
+    kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    kill -KILL -- "-$pid" 2>/dev/null || true
   fi
   if [ -n "$chunk_file" ]; then
     rm -f -- "$chunk_file"
@@ -104,9 +95,9 @@ transfer() {
   for attempt in 1 2 3; do
     status=0
     echo "Native binary staging: host=${remote#*@} attempt=${attempt}/3" >&2
-    # Guarded SSH spends five seconds retiring its caller after TERM. Let it
-    # finish before forced KILL changes a retryable deadline into exit 137.
-    timeout --verbose --kill-after=10s 120s \
+    # Escalate after the guard's five-second cleanup but before the staging
+    # owner's ten-second hard stop, including on external cancellation.
+    timeout --verbose --kill-after=8s 120s \
       ssh "$remote" "$command" <"$input" &
     child=$!
     wait "$child" || status=$?

@@ -671,9 +671,11 @@ trap '
     cloudflare_ssh_emit_master_diagnostics "$master_diagnostics_file" || true
   fi
 ' EXIT
-trap 'operation_signal=HUP; operation_signal_epoch=${EPOCHREALTIME:-unavailable}; exit 129' HUP
-trap 'operation_signal=INT; operation_signal_epoch=${EPOCHREALTIME:-unavailable}; exit 130' INT
-trap 'operation_signal=TERM; operation_signal_epoch=${EPOCHREALTIME:-unavailable}; exit 143' TERM
+# Disarm before EXIT. A second signal from the supervisor's group broadcast
+# must not interrupt cleanup of the caller's separate process group.
+trap 'trap "" HUP INT TERM; operation_signal=HUP; operation_signal_epoch=${EPOCHREALTIME:-unavailable}; exit 129' HUP
+trap 'trap "" HUP INT TERM; operation_signal=INT; operation_signal_epoch=${EPOCHREALTIME:-unavailable}; exit 130' INT
+trap 'trap "" HUP INT TERM; operation_signal=TERM; operation_signal_epoch=${EPOCHREALTIME:-unavailable}; exit 143' TERM
 
 OKOU_CLOUDFLARE_SSH_PROXY_DIAGNOSTICS_DIR="${master_diagnostics_file}.proxies" \
   timeout \

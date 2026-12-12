@@ -84,8 +84,13 @@ echo "$count" > "$CASE_DIR/count"
 case "$SCENARIO" in
   permanent) exit 7 ;;
   exhausted) exit 255 ;;
-  cancelled)
-    trap 'exit 143' TERM
+  cancelled | guarded-cancelled)
+    if [ "$SCENARIO" = guarded-cancelled ]; then
+      # Require the guard to finish escalating its separate caller group.
+      trap '' TERM
+    else
+      trap 'exit 143' TERM
+    fi
     record_process transfer "$$"
     record_process supervisor "$PPID"
     echo ready > "$CASE_DIR/ready"
@@ -273,11 +278,11 @@ TIMEOUT
 chmod +x "$test_root/clock-bin/timeout"
 rm -f -- "$destination"
 status=0
+export OKOU_CLOUDFLARE_SSH_REAL_SSH="$test_root/bin/ssh"
+export OKOU_CLOUDFLARE_SSH_SCRIPTS_DIR="$repo_root/.github/scripts/runner"
 PATH="$test_root/clock-bin:$test_root/guard-bin:$PATH" \
   CASE_DIR="$case_dir" SCENARIO=guarded-timeout STAGE_TEST_REAL_TIMEOUT="$system_timeout" \
-  OKOU_CLOUDFLARE_SSH_REAL_SSH="$test_root/bin/ssh" \
-  OKOU_CLOUDFLARE_SSH_STATE_DIR="$case_dir/state" \
-  OKOU_CLOUDFLARE_SSH_SCRIPTS_DIR="$repo_root/.github/scripts/runner" RUNNER_TEMP="$case_dir" \
+  OKOU_CLOUDFLARE_SSH_STATE_DIR="$case_dir/state" RUNNER_TEMP="$case_dir" \
   bash "$helper" "$test_root/test binary" metal@host.vm3.ai "$destination" \
   >"$case_dir/out" 2>&1 || status=$?
 if [ "$status" -ne 0 ]; then
@@ -290,30 +295,34 @@ cmp "$test_root/test binary" "$destination"
 assert_exited "$case_dir" transfer
 
 # Cancellation retires the external transfer rather than submitting again.
-case_dir="$test_root/cancelled"
-mkdir "$case_dir"
-mkfifo "$case_dir/hold" "$case_dir/ready"
-PATH="$test_root/bin:$PATH" CASE_DIR="$case_dir" SCENARIO=cancelled \
-  bash "$helper" "$test_root/test binary" metal@host.vm3.ai "$destination" \
-  >"$case_dir/out" 2>&1 &
-owner=$!
-# read -t cannot bound the shell's preceding FIFO open if the child exits early.
-if ! ready_marker=$("$system_timeout" --kill-after=1s 10s head -n 1 "$case_dir/ready") || [ "$ready_marker" != ready ]; then
-  kill -TERM "$owner" 2>/dev/null || true
-  wait "$owner" 2>/dev/null || true
-  cat "$case_dir/out" >&2
-  echo 'upload did not become ready for cancellation' >&2
-  exit 1
-fi
-kill -TERM "$owner"
-status=0
-wait "$owner" || status=$?
-if [ "$status" -ne 143 ]; then
-  cat "$case_dir/out" >&2
-  echo "cancelled transfer returned $status, expected 143" >&2
-  exit 1
-fi
-test "$(cat "$case_dir/count")" -eq 1
-assert_exited "$case_dir" transfer
-assert_exited "$case_dir" supervisor
+check_cancellation() {
+  local scenario=$1 bin=$2 case_dir="$test_root/$1" owner ready_marker status=0
+  mkdir -p "$case_dir/state"
+  mkfifo "$case_dir/hold" "$case_dir/ready"
+  PATH="$test_root/$bin:$PATH" CASE_DIR="$case_dir" SCENARIO="$scenario" \
+    OKOU_CLOUDFLARE_SSH_STATE_DIR="$case_dir/state" RUNNER_TEMP="$case_dir" \
+    bash "$helper" "$test_root/test binary" metal@host.vm3.ai "$destination" \
+    >"$case_dir/out" 2>&1 &
+  owner=$!
+  # read -t cannot bound the shell's preceding FIFO open if the child exits early.
+  if ! ready_marker=$("$system_timeout" --kill-after=1s 10s head -n 1 "$case_dir/ready") || [ "$ready_marker" != ready ]; then
+    kill -TERM "$owner" 2>/dev/null || true
+    wait "$owner" 2>/dev/null || true
+    cat "$case_dir/out" >&2
+    echo "upload did not become ready for $scenario" >&2
+    exit 1
+  fi
+  kill -TERM "$owner"
+  wait "$owner" || status=$?
+  if [ "$status" -ne 143 ]; then
+    cat "$case_dir/out" >&2
+    echo "$scenario transfer returned $status, expected 143" >&2
+    exit 1
+  fi
+  assert_exited "$case_dir" transfer
+  assert_exited "$case_dir" supervisor
+  test "$(cat "$case_dir/count")" -eq 1
+}
+check_cancellation cancelled bin
+check_cancellation guarded-cancelled guard-bin
 echo 'stage-native-test-binary: verified publication, isolated writers and cancellation passed'
