@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
-import { ZodType, array, object, string, unknown } from "zod";
+import { ZodType, array, boolean, object, string, unknown } from "zod";
 import {
   voiceIoEditorContextSchema,
   voiceIoTranscribeSegmentOptionsSchema,
@@ -13,6 +13,9 @@ const exampleSchema = array(
     route: string(),
     target: string().optional(),
     body: unknown().optional(),
+    bodyCases: array(
+      object({ name: string(), valid: boolean(), body: unknown() }),
+    ).optional(),
     bodyBase64: string().optional(),
     contentType: string().optional(),
   }),
@@ -92,6 +95,14 @@ describe("iOS fixture request examples", () => {
       }
       if (example.route === "/api/voice-io/transcribe/segment")
         await checkVoiceForm(example.bodyBase64, example.contentType);
+      for (const sample of example.bodyCases ?? []) {
+        if (!(binding.body instanceof ZodType))
+          throw new Error(`Missing body schema: ${key}`);
+        expect(
+          binding.body.safeParse(sample.body).success,
+          key + " " + sample.name,
+        ).toBe(sample.valid);
+      }
       const query = Object.fromEntries(target.searchParams);
       for (const [schema, input] of [
         [binding.pathParams, params],

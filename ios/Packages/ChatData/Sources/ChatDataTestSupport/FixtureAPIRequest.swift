@@ -48,16 +48,10 @@ private struct FixtureOperation: Decodable, Sendable {
         value = json
       }
       guard rules[body].matches(value, rules: rules) else { throw URLError(.unsupportedURL) }
-      if let fields = value as? [String: Any] {
-        switch (method, path) {
-        case ("PATCH", "/api/projects/:id")
-        where fields["name"] == nil && fields["archived"] == nil,
-          ("POST", "/api/chat-threads/:id/usage")
-        where fields["chatEventIds"] == nil && fields["runIds"] == nil:
-          // The server refines these field combinations after decoding the JSON object.
-          throw URLError(.unsupportedURL)
-        default: break
-        }
+      if let fields = value as? [String: Any],
+        !FixtureBodyFields.accepts(fields, method: method, path: path)
+      {
+        throw URLError(.unsupportedURL)
       }
     } else if !data.isEmpty {
       throw URLError(.unsupportedURL)
@@ -115,9 +109,17 @@ private struct FixtureRouteRegistry: Sendable {
 
 /// Validate the registered API request before a test scenario observes it or changes state.
 public func validatedFixtureAPIRequest(_ request: URLRequest) throws -> URLRequest {
-  guard let url = request.url else { throw URLError(.unsupportedURL) }
-  let path = url.path(percentEncoded: true)
+  guard let original = request.url else { throw URLError(.unsupportedURL) }
+  let path = original.path(percentEncoded: true)
   guard path.hasPrefix("/api/") else { return request }
+  var request = request
+  var partsURL = URLComponents(url: original, resolvingAgainstBaseURL: false)
+  if let encoded = partsURL?.percentEncodedQuery, encoded.contains("+") {
+    // The service reads form-style query parameters. Preserve an explicitly encoded plus sign.
+    partsURL?.percentEncodedQuery = encoded.replacingOccurrences(of: "+", with: "%20")
+    request.url = partsURL?.url
+  }
+  guard let url = request.url else { throw URLError(.unsupportedURL) }
   let parts = path.dropFirst().split(separator: "/", omittingEmptySubsequences: false)
   let registry = FixtureRouteRegistry.shared
   let operation = try registry.match(method: request.httpMethod, parts: parts)

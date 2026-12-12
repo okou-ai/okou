@@ -1,3 +1,4 @@
+import { core, json, record, string, toJSONSchema, ZodType } from "zod";
 import { isNoBody } from "../contracts/trpc-contract";
 import { iosRouteBindings } from "../runtime-api-schema/ios-routes";
 import {
@@ -24,6 +25,7 @@ const scalarConstraints = new Set([
   "minItems",
   "maxItems",
   "required",
+  "trim",
 ]);
 const nestedRules = new Set([
   "additionalProperties",
@@ -48,12 +50,27 @@ class RequestRules {
     return id;
   }
 
-  snapshot(snapshot: RuntimeSchemaSnapshot | undefined) {
+  snapshot(snapshot: RuntimeSchemaSnapshot | undefined, source: unknown) {
     if (!snapshot) return undefined;
     if (snapshot.kind !== "json-schema") {
       throw new Error("Expected an iOS fixture request schema");
     }
-    return this.add(snapshot.schema);
+    if (!(source instanceof ZodType))
+      throw new Error("Missing iOS request validator");
+    const shape = toJSONSchema(source, {
+      io: "input",
+      override({ zodSchema, jsonSchema }) {
+        if (zodSchema._zod.def.type !== "string") return;
+        const trims = zodSchema._zod.def.checks?.some((check) => {
+          return (
+            check instanceof core.$ZodCheckOverwrite &&
+            check._zod.def.tx(" A ") === "A"
+          );
+        });
+        if (trims) jsonSchema.trim = true;
+      },
+    });
+    return this.add(record(string(), json()).parse(shape));
   }
 
   private add(schema: JsonValue): number {
@@ -122,12 +139,12 @@ export function renderIosFixtureRoutes(): string {
     return JSON.stringify({
       method,
       path,
-      pathParams: rules.snapshot(request.pathParams),
-      query: rules.snapshot(request.query),
+      pathParams: rules.snapshot(request.pathParams, binding.route.pathParams),
+      query: rules.snapshot(request.query, binding.route.query),
       body:
         request.body?.kind === "opaque"
           ? undefined
-          : rules.snapshot(request.body),
+          : rules.snapshot(request.body, binding.route.body),
       ...(request.body?.kind === "opaque" && !isNoBody(binding.route.body)
         ? { binary: true }
         : {}),

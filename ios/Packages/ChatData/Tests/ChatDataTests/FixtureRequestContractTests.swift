@@ -33,7 +33,8 @@ final class FixtureRequestContractTests: XCTestCase {
         return ChatHTTPResponse(body: "ok")
       })
     let invalid = [
-      ("GET", "/api/unknown-operation"), ("PATCH", "/api/chat-threads/snapshot"),
+      ("GET", "/api/chat/search?keyword=+++"), ("GET", "/api/unknown-operation"),
+      ("PATCH", "/api/chat-threads/snapshot"),
       ("GET", "/api/projects/events?sinceSeqId=-1"),
       ("GET", "/api/projects/events?sinceSeqId=invalid"),
       ("GET", "/api/chat-threads/events?sinceSeqId=0"),
@@ -52,13 +53,13 @@ final class FixtureRequestContractTests: XCTestCase {
 
     for path in [
       "/api/projects/events?sinceSeqId=0", "/api/chat-threads/events",
-      "/api/chat-threads/events?sinceSeqId=2"
+      "/api/chat-threads/events?sinceSeqId=2", "/api/chat/search?keyword=%2B"
     ] {
       let url = try XCTUnwrap(URL(string: path, relativeTo: fixture.baseURL)?.absoluteURL)
       let (data, _) = try await fixture.session.data(from: url)
       XCTAssertEqual(data, Data("ok".utf8))
     }
-    XCTAssertEqual(observed.withLock { $0.count }, 3)
+    XCTAssertEqual(observed.withLock { $0.count }, 4)
   }
 
   func testRegisteredWireTypesAndNestedInputAreValidatedBeforeDispatch() async throws {

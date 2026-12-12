@@ -19,6 +19,7 @@ struct FixtureRequestRule: Decodable, Sendable {
   let maxItems: Int?
   let minLength: Int?
   let maxLength: Int?
+  let trim: Bool?
   let format: String?
   let pattern: String?
   let minimum: Double?
@@ -104,7 +105,7 @@ struct FixtureRequestRule: Decodable, Sendable {
     guard let scalar, literals?.contains(scalar) != false else { return false }
     switch (type, scalar) {
     case ("string", .string(let text)):
-      return matchesString(text)
+      return matchesString(trim == true ? fixtureTrimmedString(text) : text)
     case ("number", .number(let number)), ("integer", .number(let number)):
       return number.isFinite && (type != "integer" || number.rounded() == number)
         && minimum.map { number >= $0 } != false && maximum.map { number <= $0 } != false
@@ -123,4 +124,14 @@ struct FixtureRequestRule: Decodable, Sendable {
     }
     return pattern.map { text.range(of: $0, options: .regularExpression) != nil } ?? true
   }
+}
+
+// ECMAScript WhiteSpace and LineTerminator characters used by the server's String.trim().
+func fixtureTrimmedString(_ text: String) -> String {
+  text.trimmingCharacters(
+    in: CharacterSet(
+      charactersIn:
+        "\u{0009}\u{000A}\u{000B}\u{000C}\u{000D} \u{00A0}\u{1680}\u{2000}\u{2001}\u{2002}\u{2003}\u{2004}"
+        + "\u{2005}\u{2006}\u{2007}\u{2008}\u{2009}\u{200A}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}"
+    ))
 }

@@ -27,6 +27,7 @@ final class RegisteredFixtureRouteTests: XCTestCase {
           withJSONObject: body, options: .fragmentsAllowed)
       }
       XCTAssertNoThrow(try validatedFixtureAPIRequest(request), "\(method) \(target)")
+      try checkBodyCases(row["bodyCases"] as? [[String: Any]] ?? [], request: request)
       var wrongMethod = request
       wrongMethod.httpMethod = "TRACE"
       XCTAssertThrowsError(try validatedFixtureAPIRequest(wrongMethod), "\(method) \(target)")
@@ -37,6 +38,19 @@ final class RegisteredFixtureRouteTests: XCTestCase {
         + (route == "/api/connectors/:connectorSlug/callback" ? [unknown, unknown] : [unknown])
       request.url = try XCTUnwrap(parts.url)
       XCTAssertThrowsError(try validatedFixtureAPIRequest(request), "\(method) \(target)")
+    }
+  }
+  private func checkBodyCases(_ cases: [[String: Any]], request: URLRequest) throws {
+    for sample in cases {
+      let name = try XCTUnwrap(sample["name"] as? String)
+      let accepted = try XCTUnwrap(sample["valid"] as? Bool)
+      var candidate = request
+      candidate.httpBody = try JSONSerialization.data(withJSONObject: try XCTUnwrap(sample["body"]))
+      if accepted {
+        XCTAssertNoThrow(try validatedFixtureAPIRequest(candidate), name)
+      } else {
+        XCTAssertThrowsError(try validatedFixtureAPIRequest(candidate), name)
+      }
     }
   }
 }
