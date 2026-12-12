@@ -97,7 +97,7 @@ class BankingActionModelTest {
                         MutableSharedFlow(),
                         {},
                         { throw it },
-                        recovered,
+                        recovered = recovered,
                     )
                 track(store, replacement)
                 replacement.activate(key, bankingRequest)
@@ -265,7 +265,7 @@ class BankingActionModelTest {
                         MutableSharedFlow(),
                         {},
                         { throw it },
-                        recovered,
+                        recovered = recovered,
                     )
                 track(store, model)
                 model.activate(key, bankingRequest)

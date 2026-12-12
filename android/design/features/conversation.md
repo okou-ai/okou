@@ -1366,8 +1366,10 @@ read-only scope, repair notices and healthy account checkbox rows. Account names
 and institution/type/last four digits wrap. Use the shared policy menu row for
 `1 hour`, `24 hours`, `7 days` (default), and `30 days`. Start a new request
 with no accounts selected, including when access covers another purpose.
-`Manage` shows the matching grant. `Change` starts with only its healthy
-accounts checked. Disable `Allow access` until at least one account is checked.
+`Manage` shows the matching grant. When the user taps `Change`, prefill
+only healthy accounts from the displayed grant if it is still current and
+unexpired. A tap at or after its deadline opens an empty selection.
+Disable `Allow access` until at least one account is checked.
 
 Keep the selection and duration in the open editor through refresh, grant
 replacement and expiry. Remove unavailable accounts from the selection.
@@ -1413,10 +1415,10 @@ Acceptance: exercise connect/pending, healthy selection and duration, repair,
 active access/change/revoke, load failure, feature unavailable, response loss,
 repeated `Continue`, and foreground/realtime updates. Check duration-only edits,
 account removal and return, revocation during an edit, expiry without an
-event and confirmation at the deadline. Verify light/dark, 320dp at 200% font
-scale, and a compact-height sheet with every action reachable. Check the
-leading account mark and confirm that a failed save stays next to the footer
-actions after scrolling the account list.
+event and taps on `Change` or revoke confirmation at the deadline. Verify
+light/dark, 320dp at 200% font scale, and a compact-height sheet with every
+action reachable. Check the leading account mark and confirm that a failed
+save stays next to the footer actions after scrolling the account list.
 
 ### Cloud Browser input requests
 

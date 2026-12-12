@@ -191,6 +191,7 @@ internal fun BankingAccessSheet(
                 if (!showEditor)
                     TextButton(
                         onClick = {
+                            if (!model.recheckGrant(activeGrant)) return@TextButton
                             draft =
                                 state.activeGrantAccountIds.mapTo(linkedSetOf()) {
                                     state.choices.getValue(it)

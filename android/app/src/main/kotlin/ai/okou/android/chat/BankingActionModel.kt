@@ -170,8 +170,8 @@ internal constructor(
     changes: Flow<Unit>,
     private val onAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
-    recovered: Map<String, BankingRecovery> = emptyMap(),
     private val clock: Clock = Clock.System,
+    recovered: Map<String, BankingRecovery> = emptyMap(),
 ) : ViewModel() {
     private enum class StatusCheck {
         Passive,
@@ -537,10 +537,14 @@ internal constructor(
         }
     }
 
-    internal fun revokeGrant(key: BankingCardKey, confirmedGrant: BankingWorkspaceStatusGrant) {
-        // The workspace-wide revoke can be tapped before the timer or the next UI frame.
+    // An action on the displayed grant can arrive before the timer or the next UI frame.
+    internal fun recheckGrant(displayed: BankingWorkspaceStatusGrant): Boolean {
         refreshExpiry()
-        if (mutable.value.activeGrant != confirmedGrant || !begin()) return
+        return mutable.value.activeGrant == displayed
+    }
+
+    internal fun revokeGrant(key: BankingCardKey, confirmedGrant: BankingWorkspaceStatusGrant) {
+        if (!recheckGrant(confirmedGrant) || !begin()) return
         writeCard = key.clientEventId
         pending = BankingPendingWrite(BankingWrite.Revoke)
         viewModelScope.launch {
