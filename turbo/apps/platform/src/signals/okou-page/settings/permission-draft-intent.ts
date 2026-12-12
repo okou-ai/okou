@@ -43,12 +43,6 @@ interface PermissionLike {
   readonly name: string;
 }
 
-interface PermissionGrantFingerprint {
-  readonly permission: string;
-  readonly action: PlatformUserPermissionGrant["action"];
-  readonly expiration: string;
-}
-
 interface PolicyResolutionParams {
   readonly context: PermissionDraftContext;
   readonly draft: PermissionDraftIntent;
@@ -141,114 +135,6 @@ function resolveInitialPermissionPolicy(
   permissionName: string,
 ): FirewallPolicyValue {
   return context.initialResolver.permission(permissionName);
-}
-
-function grantExpirationFingerprint(
-  grant: PlatformUserPermissionGrant,
-): string {
-  return grant.action === "allow" && grant.expiresAt
-    ? `at:${grant.expiresAt}`
-    : "always";
-}
-
-function selectedExpirationFingerprint(
-  action: PlatformUserPermissionGrant["action"],
-  selected: UserPermissionGrantExpiresIn | undefined,
-): string {
-  return action === "allow" && selected !== undefined && selected !== "always"
-    ? `duration:${selected}`
-    : "always";
-}
-
-function grantAction(
-  policy: FirewallPolicyValue,
-): PlatformUserPermissionGrant["action"] | null {
-  switch (policy) {
-    case "allow":
-    case "deny": {
-      return policy;
-    }
-    case "ask": {
-      return null;
-    }
-  }
-}
-
-function comparePermissionGrantFingerprints(
-  a: PermissionGrantFingerprint,
-  b: PermissionGrantFingerprint,
-): number {
-  const permissionCompare = a.permission.localeCompare(b.permission);
-  if (permissionCompare !== 0) {
-    return permissionCompare;
-  }
-  const actionCompare = a.action.localeCompare(b.action);
-  if (actionCompare !== 0) {
-    return actionCompare;
-  }
-  return a.expiration.localeCompare(b.expiration);
-}
-
-function currentPermissionGrantFingerprint({
-  permission,
-  currentPolicy,
-  defaultPolicy,
-  selected,
-}: {
-  readonly permission: string;
-  readonly currentPolicy: FirewallPolicyValue;
-  readonly defaultPolicy: FirewallPolicyValue;
-  readonly selected: UserPermissionGrantExpiresIn | undefined;
-}): PermissionGrantFingerprint | null {
-  const currentAction = grantAction(currentPolicy);
-  const defaultAction = grantAction(defaultPolicy);
-  if (!currentAction || !defaultAction) {
-    return null;
-  }
-  const hasExpiringDefaultAllowGrant =
-    currentAction === "allow" &&
-    currentAction === defaultAction &&
-    selected !== undefined &&
-    selected !== "always";
-  if (currentAction === defaultAction && !hasExpiringDefaultAllowGrant) {
-    return null;
-  }
-  return {
-    permission,
-    action: currentAction,
-    expiration: selectedExpirationFingerprint(currentAction, selected),
-  };
-}
-
-function explicitGrantFingerprints(
-  explicitGrants: ReadonlyMap<string, PlatformUserPermissionGrant>,
-): readonly PermissionGrantFingerprint[] {
-  return [...explicitGrants.entries()]
-    .map(([permission, grant]) => {
-      return {
-        permission,
-        action: grant.action,
-        expiration: grantExpirationFingerprint(grant),
-      };
-    })
-    .sort(comparePermissionGrantFingerprints);
-}
-
-function permissionGrantFingerprintsEqual(
-  a: readonly PermissionGrantFingerprint[],
-  b: readonly PermissionGrantFingerprint[],
-): boolean {
-  if (a.length !== b.length) {
-    return false;
-  }
-  return a.every((item, index) => {
-    const other = b[index];
-    return (
-      item.permission === other.permission &&
-      item.action === other.action &&
-      item.expiration === other.expiration
-    );
-  });
 }
 
 export function createEmptyPermissionDraftIntent(): PermissionDraftIntent {
@@ -860,113 +746,53 @@ export function isPermissionDraftPristine(
   );
 }
 
-function hasPermissionDraftPermissionChange({
-  context,
-  draft,
-  permissionName,
-  selected,
-  grant,
-}: {
-  readonly context: PermissionDraftContext;
-  readonly draft: PermissionDraftIntent;
-  readonly permissionName: string;
-  readonly selected: UserPermissionGrantExpiresIn | undefined;
-  readonly grant: PlatformUserPermissionGrant | undefined;
-}): boolean {
-  const policy = resolvePermissionDraftPolicy({
-    context,
-    draft,
-    permissionName,
-  });
-  if (policy !== resolveInitialPermissionPolicy(context, permissionName)) {
-    return true;
-  }
-  if (selected === undefined || policy !== "allow") {
-    return false;
-  }
-  if (grant?.action === "allow") {
-    return selected !== "always" || Boolean(grant.expiresAt);
-  }
-  return selected !== "always";
-}
-
-function hasPermissionDraftUnknownChange({
-  context,
-  draft,
-  selected,
-  grant,
-}: {
-  readonly context: PermissionDraftContext;
-  readonly draft: PermissionDraftIntent;
-  readonly selected: UserPermissionGrantExpiresIn | undefined;
-  readonly grant: PlatformUserPermissionGrant | undefined;
-}): boolean {
-  const policy = resolvePermissionDraftUnknownPolicy({ context, draft });
-  if (policy !== context.initialResolver.unknown()) {
-    return true;
-  }
-  if (selected === undefined || policy !== "allow") {
-    return false;
-  }
-  if (grant?.action === "allow") {
-    return selected !== "always" || Boolean(grant.expiresAt);
-  }
-  return selected !== "always";
-}
-
-function hasPermissionDraftGroupChange({
-  context,
-  draft,
-  permissions,
-  explicitGrants,
-}: {
+interface PermissionDraftComparison {
   readonly context: PermissionDraftContext;
   readonly draft: PermissionDraftIntent;
   readonly permissions: readonly PermissionLike[];
   readonly explicitGrants: ReadonlyMap<string, PlatformUserPermissionGrant>;
-}): boolean {
-  return permissions.some((permission) => {
-    return hasPermissionDraftPermissionChange({
-      context,
-      draft,
-      permissionName: permission.name,
-      selected: resolvePermissionDraftExpiration({
-        context,
-        draft,
-        permissionName: permission.name,
-      }),
-      grant: explicitGrants.get(permission.name),
-    });
-  });
 }
 
-export function hasAnyPermissionDraftChange({
-  context,
-  draft,
-  permissions,
-  explicitGrants,
-}: {
-  readonly context: PermissionDraftContext;
-  readonly draft: PermissionDraftIntent;
-  readonly permissions: readonly PermissionLike[];
-  readonly explicitGrants: ReadonlyMap<string, PlatformUserPermissionGrant>;
-}): boolean {
-  if (
-    hasPermissionDraftUnknownChange({
-      context,
-      draft,
-      selected: draft.unknownExpiration,
-      grant: explicitGrants.get(UNKNOWN_PERMISSION_GRANT),
-    })
-  ) {
-    return true;
+function* draftPermissions(
+  { context, draft, permissions }: PermissionDraftComparison,
+  baseline: FirewallMetadataPolicyResolver,
+) {
+  for (const { name: permissionName } of permissions) {
+    const params = { context, draft, permissionName };
+    yield {
+      permission: permissionName,
+      policy: resolvePermissionDraftPolicy(params),
+      before: baseline.permission(permissionName),
+      selected: resolvePermissionDraftExpiration(params),
+    };
   }
-  return hasPermissionDraftGroupChange({
-    context,
-    draft,
-    permissions,
-    explicitGrants,
-  });
+  yield {
+    permission: UNKNOWN_PERMISSION_GRANT,
+    policy: resolvePermissionDraftUnknownPolicy({ context, draft }),
+    before: baseline.unknown(),
+    selected: draft.unknownExpiration,
+  };
+}
+
+export function hasAnyPermissionDraftChange(
+  args: PermissionDraftComparison,
+): boolean {
+  const entries = draftPermissions(args, args.context.initialResolver);
+  for (const { permission, policy, before, selected } of entries) {
+    if (policy !== before) {
+      return true;
+    }
+    if (policy === "allow" && selected !== undefined) {
+      const grant = args.explicitGrants.get(permission);
+      if (
+        selected !== "always" ||
+        (grant?.action === "allow" && grant.expiresAt)
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 export function hasPermissionDraftDefaultDifference({
@@ -995,51 +821,65 @@ export function hasPermissionDraftDefaultDifference({
   });
 }
 
-export function hasPermissionDraftResetPersistedEffect({
-  context,
-  draft,
-  permissions,
-  explicitGrants,
-}: {
-  readonly context: PermissionDraftContext;
-  readonly draft: PermissionDraftIntent;
-  readonly permissions: readonly PermissionLike[];
-  readonly explicitGrants: ReadonlyMap<string, PlatformUserPermissionGrant>;
-}): boolean {
-  if (!draft.resetPending) {
+type PermissionOverride = Pick<
+  PlatformUserPermissionGrant,
+  "permission" | "action"
+>;
+
+function isGrantAction(
+  policy: FirewallPolicyValue,
+): policy is PermissionOverride["action"] {
+  return policy === "allow" || policy === "deny";
+}
+
+function comparePermissionOverrides(
+  a: PermissionOverride,
+  b: PermissionOverride,
+): number {
+  const byName = a.permission.localeCompare(b.permission);
+  return byName !== 0 ? byName : a.action.localeCompare(b.action);
+}
+
+export function hasPermissionDraftResetPersistedEffect(
+  args: PermissionDraftComparison,
+): boolean {
+  if (!args.draft.resetPending) {
     return false;
   }
-  const currentFingerprints: PermissionGrantFingerprint[] = [];
-  for (const permission of permissions) {
-    const fingerprint = currentPermissionGrantFingerprint({
-      permission: permission.name,
-      currentPolicy: resolvePermissionDraftPolicy({
-        context,
-        draft,
-        permissionName: permission.name,
-      }),
-      defaultPolicy: context.defaultResolver.permission(permission.name),
-      selected: resolvePermissionDraftExpiration({
-        context,
-        draft,
-        permissionName: permission.name,
-      }),
-    });
-    if (fingerprint) {
-      currentFingerprints.push(fingerprint);
+
+  // Restore clears saved expiries. Selecting a duration requests a new grant,
+  // even when the member selects the original duration again.
+  const saved: PermissionOverride[] = [];
+  for (const [permission, grant] of args.explicitGrants) {
+    if (grant.action === "allow" && grant.expiresAt) {
+      return true;
+    }
+    saved.push({ permission, action: grant.action });
+  }
+
+  const overrides: PermissionOverride[] = [];
+  const entries = draftPermissions(args, args.context.defaultResolver);
+  for (const { permission, policy, before, selected } of entries) {
+    if (!isGrantAction(policy) || !isGrantAction(before)) {
+      continue;
+    }
+    if (policy === "allow" && selected !== undefined && selected !== "always") {
+      return true;
+    }
+    if (policy !== before) {
+      overrides.push({ permission, action: policy });
     }
   }
-  const unknownFingerprint = currentPermissionGrantFingerprint({
-    permission: UNKNOWN_PERMISSION_GRANT,
-    currentPolicy: resolvePermissionDraftUnknownPolicy({ context, draft }),
-    defaultPolicy: context.defaultResolver.unknown(),
-    selected: draft.unknownExpiration,
-  });
-  if (unknownFingerprint) {
-    currentFingerprints.push(unknownFingerprint);
+
+  if (saved.length !== overrides.length) {
+    return true;
   }
-  return !permissionGrantFingerprintsEqual(
-    explicitGrantFingerprints(explicitGrants),
-    currentFingerprints.sort(comparePermissionGrantFingerprints),
-  );
+  saved.sort(comparePermissionOverrides);
+  overrides.sort(comparePermissionOverrides);
+  return saved.some(({ permission, action }, index) => {
+    return (
+      permission !== overrides[index].permission ||
+      action !== overrides[index].action
+    );
+  });
 }
