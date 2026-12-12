@@ -7,7 +7,7 @@ import {
   DropdownMenuRadioItemIndicator,
   DropdownMenuSeparator,
 } from "@okouai/ui";
-import { useGet, useSet } from "ccstate-react";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { Plus, UserRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
@@ -21,7 +21,11 @@ export function useGoogleDrivePickerMenuItem(
 ): ComposerAddMenuItem {
   const { t } = useTranslation();
   const accountLabel = useConnectorAccountLabel();
-  const choice = useGet(signals.googleDrivePicker.accountChoice$);
+  const choice = useLastResolved(signals.googleDrivePicker.accountChoice$) ?? {
+    accounts: null,
+    temporaryAccounts: [],
+    selectedId: undefined,
+  };
   const choose = useSet(signals.googleDrivePicker.choose$);
   const signal = useGet(pageSignal$);
   const row = {
@@ -31,9 +35,8 @@ export function useGoogleDrivePickerMenuItem(
       return $.chat.attachments.googleDrivePicker.action;
     }),
   };
-  const onSelect = () => {
-    detach(choose(undefined, signal), Reason.DomCallback);
-  };
+  // Keep the action bound to the account shown while a refresh is pending.
+  const selectedId = choice.selectedId;
   const current =
     choice.accounts?.find((account) => {
       return account.connectionId === choice.selectedId;
@@ -49,7 +52,13 @@ export function useGoogleDrivePickerMenuItem(
       label: t(($) => {
         return $.chat.attachments.googleDrivePicker.switchAccount;
       }),
-      ...(choice.selectedId ? { onSelect } : {}),
+      ...(selectedId
+        ? {
+            onSelect: () => {
+              detach(choose(selectedId, signal), Reason.DomCallback);
+            },
+          }
+        : {}),
       ...(current ? { current } : {}),
     },
     submenu: (

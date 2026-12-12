@@ -210,7 +210,7 @@ final class NotificationStateTests: XCTestCase {
       return ChatHTTPResponse(body: #"{"unreadCount":9,"badgeCount":0,"removeIdentifiers":[]}"#)
     }
     let service = NotificationService(system: system, defaults: defaults)
-    service.didRegister(deviceToken: Data([1, 2]))
+    service.didRegister(deviceToken: Data(repeating: 0xab, count: 32))
     await service.update(workspace: workspace(fixture, user: "current"))
     service.setForeground(true)
     await service.refreshNotificationState(userID: "current")
@@ -234,7 +234,7 @@ final class NotificationStateTests: XCTestCase {
       return ChatHTTPResponse(body: #"{"unreadCount":9,"badgeCount":0,"removeIdentifiers":[]}"#)
     }
     let background = NotificationService(system: system, defaults: defaults)
-    background.didRegister(deviceToken: Data([1, 2]))
+    background.didRegister(deviceToken: Data(repeating: 0xab, count: 32))
     await background.update(workspace: workspace(backgroundFixture, user: "current"))
     await background.refreshNotificationState(userID: "current")
     await fulfillment(of: [restoredCursor], timeout: 3)
@@ -292,7 +292,7 @@ final class NotificationStateTests: XCTestCase {
       return ChatHTTPResponse(body: #"{"unreadCount":0,"badgeCount":0,"removeIdentifiers":[]}"#)
     }
     let service = notifications(system)
-    service.didRegister(deviceToken: Data([1, 2]))
+    service.didRegister(deviceToken: Data(repeating: 0xab, count: 32))
     await service.update(workspace: workspace(fixture, user: "current"))
     service.setForeground(true)
     let opening = Task { await service.refreshNotificationState(userID: "current") }

@@ -15,7 +15,7 @@ final class IdentityPresentationTests: XCTestCase {
       context.fill(CGRect(x: 0, y: 0, width: 24, height: 24))
     }
     let png = try XCTUnwrap(image.pngData())
-    let server = try ChatFileHTTPServer { _ in
+    let server = try ChatFileHTTPServer(paths: ["/logo.png"]) { _ in
       ChatFileHTTPServer.Response(headers: ["Content-Type": "image/png"], body: png)
     }
     addTeardownBlock { await server.stop() }
@@ -56,7 +56,7 @@ final class IdentityPresentationTests: XCTestCase {
     let gate = AuthenticationRequestGate()
     await gate.hold()
     let observation = await gate.observeRequests()
-    let server = try ChatFileHTTPServer { request in
+    let server = try ChatFileHTTPServer(paths: ["/old.png", "/new.png"]) { request in
       if request.url?.path == "/new.png" { await gate.enter() }
       return ChatFileHTTPServer.Response(headers: ["Content-Type": "image/png"], body: png)
     }

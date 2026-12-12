@@ -38,7 +38,7 @@ final class WorkspaceStartupTests: XCTestCase {
         return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
       case "/api/indicators":
         return ChatHTTPResponse(body: #"{"unreadAt":{},"threads":{}}"#)
-      case "/api/realtime/token":
+      case "/api/realtime/token" where request.httpMethod == "GET":
         if requestedRealtime.withLock({ requested in
           guard !requested else { return false }
           requested = true
@@ -99,7 +99,7 @@ final class WorkspaceStartupTests: XCTestCase {
         return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
       case "/api/indicators":
         return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
-      case "/api/realtime/token":
+      case "/api/realtime/token" where request.httpMethod == "GET":
         return ChatHTTPResponse(
           status: 403, body: "{\"error\":{\"message\":\"No live updates\"}}")
       default: throw URLError(.unsupportedURL)
@@ -182,10 +182,9 @@ final class WorkspaceStartupTests: XCTestCase {
       switch request.url?.path {
       case "/api/chat-threads/snapshot": return threadSnapshot(title: "Cached chat")
       case "/api/chat-threads/events":
-        let since = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
-          .queryItems?.first { $0.name == "sinceSeqId" }?.value
+        let since = try listEventsCursor(request, path: "/api/chat-threads/events")
         let events =
-          updated.withLock { $0 } && since == nil
+          updated.withLock { $0 } && since == 0
           ? """
           {"id":"\(storeEventID(1))","seqId":1,"kind":"renamed",\
           "chatThreadId":"\(storeThreadID)",\
@@ -235,7 +234,7 @@ final class WorkspaceStartupTests: XCTestCase {
           return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
         case "/api/indicators":
           return ChatHTTPResponse(body: #"{"unreadAt":{},"threads":{}}"#)
-        case "/api/realtime/token":
+        case "/api/realtime/token" where request.httpMethod == "GET":
           return ChatHTTPResponse(
             status: 403, body: "{\"error\":{\"message\":\"No live updates\"}}")
         default: throw URLError(.unsupportedURL)
@@ -288,18 +287,19 @@ final class WorkspaceStartupTests: XCTestCase {
       case "/api/chat-threads/\(storeThreadID)/event-snapshot":
         return missingHistorySnapshot()
       case "/api/chat-threads/\(storeThreadID)/event-rows":
-        let cursor = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
-          .queryItems?.first { $0.name == "sinceSeqId" }?.value
-        if cursor == "2" { return historyPage(rows: [], lastSequence: 2) }
-        oldReadStarted.fulfill()
-        await releaseOldResponse.wait()
-        return historyPage(
-          rows: [
-            historyEvent(
-              sequence: 1, type: "output.message", payload: "{\"content\":\"Old workspace answer\"}"
-            ),
-            historyEvent(sequence: 2, type: "run.completed")
-          ], lastSequence: 2)
+        let rows = [
+          historyEvent(
+            sequence: 1, type: "output.message", payload: #"{"content":"Old workspace answer"}"#),
+          historyEvent(sequence: 2, type: "run.completed")
+        ]
+        let page = try chatEventRowsResponse(request, threadID: storeThreadID, rows: rows)
+        if try requireChatEventRowsRequest(
+          request, threadID: storeThreadID, eventIDAt: storeEventID
+        ).after == 0 {
+          oldReadStarted.fulfill()
+          await releaseOldResponse.wait()
+        }
+        return page
       case "/api/chat-threads/\(storeThreadID)" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
       case "/api/chat-threads/\(storeThreadID)/mark-read" where request.httpMethod == "POST":
@@ -334,16 +334,12 @@ final class WorkspaceStartupTests: XCTestCase {
       case "/api/chat-threads/\(storeThreadID)/event-snapshot":
         return missingHistorySnapshot()
       case "/api/chat-threads/\(storeThreadID)/event-rows":
-        let cursor = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
-          .queryItems?.first { $0.name == "sinceSeqId" }?.value
-        if cursor == "2" { return historyPage(rows: [], lastSequence: 2) }
-        return historyPage(
-          rows: [
-            historyEvent(
-              sequence: 1, type: "output.message",
-              payload: "{\"content\":\"Fresh workspace answer\"}"),
-            historyEvent(sequence: 2, type: "run.completed")
-          ], lastSequence: 2)
+        let rows = [
+          historyEvent(
+            sequence: 1, type: "output.message", payload: #"{"content":"Fresh workspace answer"}"#),
+          historyEvent(sequence: 2, type: "run.completed")
+        ]
+        return try chatEventRowsResponse(request, threadID: storeThreadID, rows: rows)
       case "/api/chat-threads/\(storeThreadID)" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
       case "/api/chat-threads/\(storeThreadID)/mark-read" where request.httpMethod == "POST":

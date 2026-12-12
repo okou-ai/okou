@@ -19,12 +19,11 @@ final class UnreadPersistenceTests: XCTestCase {
         return ChatHTTPResponse(
           body: #"{"chatThreads":[],"latestEventId":null,"latestSeqId":null}"#)
       case "/api/chat-threads/events":
-        let since = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
-          .queryItems?.first { $0.name == "sinceSeqId" }?.value
+        let since = try listEventsCursor(request, path: "/api/chat-threads/events")
         let event = """
           {"id":"67000000-0000-4000-8000-000000000001","seqId":1,"kind":"created","chatThreadId":"\(threadID)","title":"New answer","createdAt":"2026-11-09T00:00:00Z"}
           """
-        let events = hasThread.withLock { $0 } && (since == nil || since == "0") ? event : ""
+        let events = hasThread.withLock { $0 } && since == 0 ? event : ""
         return ChatHTTPResponse(body: "{\"events\":[\(events)],\"hasMore\":false}")
       case "/api/indicators":
         if failing.withLock({ $0 }) { throw URLError(.notConnectedToInternet) }

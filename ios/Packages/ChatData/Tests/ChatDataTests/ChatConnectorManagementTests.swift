@@ -88,23 +88,26 @@ final class ChatConnectorManagementTests: XCTestCase {
 
   func testRenameResetAndDisconnectUseExactAccountTargetAndImpact() async throws {
     let requests = Mutex<[URLRequest]>([])
-    let fixture = ChatHTTPFixture { request in
-      var request = request
-      request.httpBody = chatRequestBody(request)
-      requests.withLock { $0.append(request) }
-      switch (request.httpMethod, request.url?.path) {
-      case ("PATCH", "/api/connector-accounts/\(Fixture.accountID)"):
-        return ChatHTTPResponse(body: Fixture.account())
-      case ("GET", "/api/connector-accounts/\(Fixture.accountID)/deletion-impact"):
-        return ChatHTTPResponse(
-          body: """
-            {"connectionId":"\(Fixture.accountID)","explicitSelectionCount":3,"hasSibling":true}
-            """)
-      case ("DELETE", "/api/connector-accounts/\(Fixture.accountID)"):
-        return ChatHTTPResponse(body: "{\"deletedConnectionId\":\"\(Fixture.accountID)\"}")
-      default: throw URLError(.unsupportedURL)
-      }
-    }
+    let fixture = ChatHTTPFixture(
+      onHandledRequest: { request in
+        requests.withLock { $0.append(request) }
+      },
+      handler: { request in
+        var request = request
+        request.httpBody = chatRequestBody(request)
+        switch (request.httpMethod, request.url?.path) {
+        case ("PATCH", "/api/connector-accounts/\(Fixture.accountID)"):
+          return ChatHTTPResponse(body: Fixture.account())
+        case ("GET", "/api/connector-accounts/\(Fixture.accountID)/deletion-impact"):
+          return ChatHTTPResponse(
+            body: """
+              {"connectionId":"\(Fixture.accountID)","explicitSelectionCount":3,"hasSibling":true}
+              """)
+        case ("DELETE", "/api/connector-accounts/\(Fixture.accountID)"):
+          return ChatHTTPResponse(body: "{\"deletedConnectionId\":\"\(Fixture.accountID)\"}")
+        default: throw URLError(.unsupportedURL)
+        }
+      })
     let service = ChatComposerAccess(client: fixture.client)
     try await service.renameAccount(
       target: .builtin("slack"), connectionID: Fixture.accountID,

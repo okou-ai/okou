@@ -475,32 +475,35 @@ private final class MailDraftHTTPFixture: Sendable {
   ) {
     let state = ServerState()
     self.state = state
-    http = ChatHTTPFixture { request in
-      let response = try state.withLock { value in
-        value.requests.append(request)
-        if request.httpMethod == "GET", request.url?.path == Self.path {
-          return value.readStatus == 200
-            ? Self.draft(value) : Self.failure(value.readStatus)
-        }
-        if request.httpMethod == "POST", request.url?.path == Self.path + "/send" {
-          value.status = value.sendResult
-          if let status = value.sendErrorOnce {
-            value.sendErrorOnce = nil
-            return Self.failure(status)
+    http = ChatHTTPFixture(
+      onHandledRequest: { request in
+        state.withLock { $0.requests.append(request) }
+      },
+      handler: { request in
+        let response = try state.withLock { value in
+          if request.httpMethod == "GET", request.url?.path == Self.path {
+            return value.readStatus == 200
+              ? Self.draft(value) : Self.failure(value.readStatus)
           }
-          return Self.draft(value)
+          if request.httpMethod == "POST", request.url?.path == Self.path + "/send" {
+            value.status = value.sendResult
+            if let status = value.sendErrorOnce {
+              value.sendErrorOnce = nil
+              return Self.failure(status)
+            }
+            return Self.draft(value)
+          }
+          if request.httpMethod == "DELETE", request.url?.path == Self.path {
+            value.status = "deleted"
+            value.readStatus = value.readStatusAfterDelete
+            return ChatHTTPResponse(status: 204, body: "")
+          }
+          if request.url?.path == "/api/v2/models" { return userModelsResponse() }
+          throw URLError(.unsupportedURL)
         }
-        if request.httpMethod == "DELETE", request.url?.path == Self.path {
-          value.status = "deleted"
-          value.readStatus = value.readStatusAfterDelete
-          return ChatHTTPResponse(status: 204, body: "")
-        }
-        if request.url?.path == "/api/v2/models" { return userModelsResponse() }
-        throw URLError(.unsupportedURL)
-      }
-      await beforeResponse(request, response)
-      return response
-    }
+        await beforeResponse(request, response)
+        return response
+      })
   }
 
   private static func failure(_ status: Int) -> ChatHTTPResponse {

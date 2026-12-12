@@ -17,16 +17,20 @@ final class SettingsConnectedConnectorsTests: XCTestCase {
     let paths = Mutex<[String]>([])
     let fixture = ChatHTTPFixture { request in
       let path = request.url!.path
-      paths.withLock { $0.append(path) }
       switch path {
-      case "/api/connector-account-access" where request.httpMethod == "GET":
+      case "/api/connector-account-access"
+      where matchesChatRequest(request, method: "GET", path: path):
+        paths.withLock { $0.append(path) }
         return ChatHTTPResponse(body: FixtureData.managedOverview)
       case "/api/connector-accounts/inspect" where request.httpMethod == "POST":
         try FixtureData.validateManagedInspection(request)
+        paths.withLock { $0.append(path) }
         inspecting.fulfill()
         await response.wait()
         return ChatHTTPResponse(body: FixtureData.managedInspection())
-      case "/api/connector-catalog/slack" where request.httpMethod == "GET":
+      case "/api/connector-catalog/slack"
+      where matchesChatRequest(request, method: "GET", path: path):
+        paths.withLock { $0.append(path) }
         return ChatHTTPResponse(
           body: """
             {"connector":{"slug":"slack","label":"Slack","description":"Work messages",
