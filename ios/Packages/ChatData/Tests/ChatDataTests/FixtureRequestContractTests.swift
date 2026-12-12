@@ -151,7 +151,8 @@ final class FixtureRequestContractTests: XCTestCase {
     let url = try XCTUnwrap(URL(string: path, relativeTo: fixture.baseURL)?.absoluteURL)
     let invalid = try [
       page([firstRow, secondRow], 2, second), page([firstRow], 2, second),
-      page([firstRow], 1, second),
+      page([firstRow], 2, first), page([firstRow], 1, second),
+      page([row(0, first, threadID: thread)], 0, first),
       page([row(1, first, threadID: second)], 1, first), page([], 0, nil, more: true)
     ]
     for body in invalid {
@@ -310,7 +311,9 @@ final class FixtureRequestContractTests: XCTestCase {
       ("target", ["kind": "builtin", "connectorSlug": "other"]), ("grants", [grant, grant]),
       ("grants", [grant.merging(["permission": "files.read"]) { _, new in new }]),
       ("grants", [grant.merging(["expiresIn": "soon"]) { _, new in new }]),
-      ("grants", [grant.merging(["action": "deny"]) { _, new in new }])
+      ("grants", [grant.merging(["action": "deny"]) { _, new in new }]),
+      ("grants", [["permission": "mail.send", "action": "deny"]]), ("grants", [[String: String]]()),
+      ("target", ["kind": "custom", "customConnectorId": "53000000-0000-4000-8000-000000000019"])
     ]
     for (key, value) in probes {
       var body = valid
@@ -338,5 +341,10 @@ final class FixtureRequestContractTests: XCTestCase {
     XCTAssertEqual(
       try JSONDecoder().decode(Receipt.self, from: data).grants.map(\.permission), ["mail.send"])
     XCTAssertEqual(seen.withLock { $0 }, 2)
+    var keepExpiry = valid
+    keepExpiry["grants"] = [["permission": "mail.send", "action": "allow"]]
+    write.httpBody = try JSONSerialization.data(withJSONObject: keepExpiry)
+    _ = try await fixture.http.session.data(for: write)
+    XCTAssertEqual(fixture.state.withLock { $0.grants.first?.expiresAt }, "2099-01-01T00:00:00Z")
   }
 }

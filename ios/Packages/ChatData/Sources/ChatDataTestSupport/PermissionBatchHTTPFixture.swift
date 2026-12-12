@@ -214,7 +214,7 @@ public final class PermissionBatchHTTPFixture: Sendable {
         Set(body.grants.map(\.permission)).count == body.grants.count,
         body.grants.allSatisfy({ edit in
           items.contains(["connectorSlug": slug, "permission": edit.permission])
-            && edit.action == "allow" && ["1h", "24h", "7d", "always"].contains(edit.expiresIn)
+            && edit.action == "allow"
         })
       else { throw URLError(.unsupportedURL) }
       self = .patch(slug, body.grants)
@@ -230,7 +230,7 @@ public final class PermissionBatchHTTPFixture: Sendable {
   private struct Edit: Decodable {
     let permission: String
     let action: String
-    let expiresIn: String
+    let expiresIn: String?
   }
 
   private static func connectorPermissions(
@@ -256,11 +256,26 @@ public final class PermissionBatchHTTPFixture: Sendable {
 
   private static func apply(_ edits: [Edit], slug: String, state: inout State) {
     for edit in edits {
+      let previous = state.grants.first {
+        $0.connectorSlug == slug && $0.permission == edit.permission
+      }
+      let expiry: String?
+      switch edit.expiresIn {
+      case nil:
+        // PATCH without a duration preserves only an existing, unexpired allow grant.
+        if previous?.action == "allow", let saved = previous?.expiresAt,
+          let expires = try? Date(saved, strategy: .iso8601), expires > .now
+        {
+          expiry = saved
+        } else {
+          expiry = nil
+        }
+      case "always": expiry = nil
+      default: expiry = state.grantExpiry
+      }
       state.grants.removeAll { $0.connectorSlug == slug && $0.permission == edit.permission }
       state.grants.append(
-        Grant(
-          connectorSlug: slug, permission: edit.permission,
-          expiresAt: edit.expiresIn == "always" ? nil : state.grantExpiry))
+        Grant(connectorSlug: slug, permission: edit.permission, expiresAt: expiry))
     }
   }
 

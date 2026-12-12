@@ -31,7 +31,7 @@ final class ChatAttachmentTests: XCTestCase {
           XCTAssertNil(body.multipart)
           XCTAssertNotNil(request.value(forHTTPHeaderField: "Authorization"))
           return preparedUpload(request: request)
-        case "/storage/file" where request.httpMethod == "PUT":
+        case "/storage/file" where request.httpMethod == "PUT" && request.url?.query == nil:
           XCTAssertEqual(chatRequestBody(request), Data("invoice".utf8))
           XCTAssertEqual(request.httpMethod, "PUT")
           XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
@@ -182,14 +182,14 @@ final class ChatAttachmentTests: XCTestCase {
           let body = try JSONDecoder().decode(Prepare.self, from: chatRequestBody(request))
           XCTAssertEqual(body.multipart, true)
           return preparedUpload(request: request, partCount: 2)
-        case "/storage/1" where request.httpMethod == "PUT":
+        case "/storage/1" where request.httpMethod == "PUT" && request.url?.query == nil:
           XCTAssertEqual(chatRequestBody(request), Data(repeating: 42, count: 5 * 1024 * 1024))
           XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
           if let status = failureStatus.withLock({ $0 }) {
             return ChatHTTPResponse(status: status, body: "")
           }
           return ChatHTTPResponse(status: 200, body: "")
-        case "/storage/2" where request.httpMethod == "PUT":
+        case "/storage/2" where request.httpMethod == "PUT" && request.url?.query == nil:
           XCTAssertEqual(chatRequestBody(request), Data([42]))
           return ChatHTTPResponse(status: 200, body: "")
         case "/api/uploads/multipart/abort" where request.httpMethod == "POST":
@@ -248,7 +248,9 @@ final class ChatAttachmentTests: XCTestCase {
       case "/api/uploads/prepare" where request.httpMethod == "POST":
         return preparedUpload(request: request, partCount: 2)
       case "/storage/1", "/storage/2":
-        guard request.httpMethod == "PUT" else { throw URLError(.unsupportedURL) }
+        guard request.httpMethod == "PUT", request.url?.query == nil else {
+          throw URLError(.unsupportedURL)
+        }
         let index = request.url?.lastPathComponent == "1" ? 0 : 1
         started.fulfill()
         for await _ in gates[index].stream { break }

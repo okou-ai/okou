@@ -104,7 +104,8 @@ final class ChatFollowupSyncTests: XCTestCase {
           body: """
             {"url":"https://\(request.url!.host!)/snapshot","expiresInSeconds":60,"lastEventId":"\(followupEventID(3))","lastSeqId":3}
             """)
-      case "/snapshot": return ChatHTTPResponse(body: initial.joined(separator: "\n") + "\n")
+      case "/snapshot" where request.httpMethod == "GET" && request.url?.query == nil:
+        return ChatHTTPResponse(body: initial.joined(separator: "\n") + "\n")
       case "/api/chat-threads/\(fixtureThread)/event-rows":
         return try chatEventRowsResponse(
           request, threadID: fixtureThread, rows: initial + tail.withLock { $0 })

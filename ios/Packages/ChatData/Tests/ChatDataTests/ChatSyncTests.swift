@@ -128,7 +128,7 @@ final class ChatSyncTests: XCTestCase {
           body: """
             {"url":"https://\(request.url!.host!)/snapshot","expiresInSeconds":60,"lastEventId":"\(syncEventID(1))","lastSeqId":1}
             """)
-      case "/snapshot":
+      case "/snapshot" where request.httpMethod == "GET" && request.url?.query == nil:
         requests.withLock { $0.append(request) }
         return ChatHTTPResponse(body: syncRow(1, text: "Current snapshot") + "\n")
       case syncPath + "/event-rows":
@@ -407,7 +407,8 @@ final class ChatSyncTests: XCTestCase {
           body:
             "{\"url\":\"https://\(request.url!.host!)/snapshot\",\"lastEventId\":\"\(syncEventID(1))\",\"lastSeqId\":1}"
         )
-      case "/snapshot": return ChatHTTPResponse(body: syncRow(1, text: "Snapshot answer") + "\n")
+      case "/snapshot" where request.httpMethod == "GET" && request.url?.query == nil:
+        return ChatHTTPResponse(body: syncRow(1, text: "Snapshot answer") + "\n")
       case syncPath + "/event-rows":
         return try chatEventRowsResponse(
           request, threadID: syncThreadID, rows: [syncRow(2)], snapshot: (1, syncEventID(1)))

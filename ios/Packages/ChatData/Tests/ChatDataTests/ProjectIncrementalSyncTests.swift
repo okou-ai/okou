@@ -105,7 +105,7 @@ final class ProjectIncrementalSyncTests: XCTestCase {
           body: """
             {"url":"\(url.absoluteString)","latestEventId":"\(projectID(1))","latestSeqId":1}
             """)
-      case "/archive.json":
+      case "/archive.json" where request.httpMethod == "GET" && request.url?.query == nil:
         XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
         XCTAssertNil(request.value(forHTTPHeaderField: "X-Client-Session-Id"))
         return projectBaseline()

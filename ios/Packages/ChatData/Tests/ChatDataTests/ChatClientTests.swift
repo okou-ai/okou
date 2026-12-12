@@ -217,7 +217,7 @@ final class ChatClientTests: XCTestCase {
             body: """
               {"url":"https://\(request.url!.host!)/list-snapshot","latestEventId":"\(eventIdentity(10))","latestSeqId":10}
               """)
-        case "/list-snapshot":
+        case "/list-snapshot" where request.httpMethod == "GET" && request.url?.query == nil:
           return ChatHTTPResponse(body: "{\"chatThreads\":[\(threadJSON(id: fixtureThread))]}")
         case "/api/chat-threads/events":
           return try listEventsResponse(
@@ -233,7 +233,7 @@ final class ChatClientTests: XCTestCase {
             body: """
               {"url":"https://\(request.url!.host!)/history-snapshot","lastEventId":"\(eventIdentity(1))","lastSeqId":1}
               """)
-        case "/history-snapshot":
+        case "/history-snapshot" where request.httpMethod == "GET" && request.url?.query == nil:
           return ChatHTTPResponse(
             body: eventJSON(seq: 1, type: "input.prompt", payload: userPayload("Hello")) + "\n")
         case "/api/chat-threads/\(fixtureThread)/event-rows":
@@ -391,7 +391,7 @@ final class ChatCursorRecoveryTests: XCTestCase {
             body: """
               {"url":"https://\(request.url!.host!)/list-snapshot","latestEventId":"\(eventIdentity(sequence))","latestSeqId":\(sequence)}
               """)
-        case "/list-snapshot":
+        case "/list-snapshot" where request.httpMethod == "GET" && request.url?.query == nil:
           let title = current == 1 ? "Old title" : "Rebased title"
           let thread = threadJSON(id: fixtureThread)
             .replacingOccurrences(of: "Original title", with: title)
@@ -415,7 +415,7 @@ final class ChatCursorRecoveryTests: XCTestCase {
             body: """
               {"url":"https://\(request.url!.host!)/history-snapshot","lastEventId":"\(eventIdentity(sequence))","lastSeqId":\(sequence)}
               """)
-        case "/history-snapshot":
+        case "/history-snapshot" where request.httpMethod == "GET" && request.url?.query == nil:
           return Self.historySnapshot(generation: current)
         case "/api/chat-threads/\(fixtureThread)/event-rows":
           if current == 2 && since == "1" {
@@ -490,9 +490,9 @@ final class ChatCursorRecoveryTests: XCTestCase {
             body: """
               {"url":"https://\(request.url!.host!)/list-snapshot-\(count)","latestEventId":"\(eventIdentity(sequence))","latestSeqId":\(sequence)}
               """)
-        case "/list-snapshot-1":
+        case "/list-snapshot-1" where request.httpMethod == "GET" && request.url?.query == nil:
           return ChatHTTPResponse(body: "{\"chatThreads\":[\(threadJSON(id: fixtureThread))]}")
-        case "/list-snapshot-2":
+        case "/list-snapshot-2" where request.httpMethod == "GET" && request.url?.query == nil:
           let thread = threadJSON(id: fixtureThread)
             .replacingOccurrences(of: "Original title", with: "Rebased title")
           return ChatHTTPResponse(body: "{\"chatThreads\":[\(thread)]}")
@@ -564,7 +564,7 @@ final class ChatCursorRecoveryTests: XCTestCase {
           body: """
             {"url":"https://\(request.url!.host!)/snapshot","expiresInSeconds":60,"lastEventId":"\(eventIdentity(sequence))","lastSeqId":\(sequence)}
             """)
-      case "/snapshot":
+      case "/snapshot" where request.httpMethod == "GET" && request.url?.query == nil:
         let count = state.withLock {
           $0.snapshotAuthorization = request.value(forHTTPHeaderField: "Authorization")
           return $0.snapshotCount

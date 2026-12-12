@@ -236,7 +236,7 @@ private final class ForkFixture: Sendable {
             "filename": .string("Voice recording.wav"), "uploadHeaders": .object([:]),
             "contentType": .string("audio/wav"), "uploadUrl": .string(url.absoluteString)
           ])
-        case ("PUT", "/voice-object"):
+        case ("PUT", "/voice-object") where request.url?.query == nil:
           return ChatHTTPResponse(body: "")
         case ("GET", "/api/web/file-url"):
           // The draft's voice chip resolves the uploaded clip to show its length.

@@ -64,7 +64,10 @@ final class AuthenticationHTTPFixture: Sendable {
   private let startup = Mutex<CheckedContinuation<URL, Error>?>(nil)
   private let queue = DispatchQueue(label: "ai.okou.tests.authentication")
 
-  init() throws {
+  private let reportUnhandled: @Sendable (String) -> Void
+
+  init(onUnhandledRequest: @escaping @Sendable (String) -> Void = { XCTFail($0) }) throws {
+    reportUnhandled = onUnhandledRequest
     let parameters = NWParameters.tcp
     parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
     listener = try NWListener(using: parameters)
@@ -265,7 +268,24 @@ final class AuthenticationHTTPFixture: Sendable {
   }
 
   func response(_ request: URLRequest) async throws -> ChatHTTPResponse {
-    if request.httpMethod == "GET", request.url?.path == "/v1/client",
+    do {
+      let operation = try state.withLock {
+        try AuthenticationFixtureRequest(
+          request, sessionID: $0.sessionID, workspaces: $0.workspaceIDs)
+      }
+      return try await response(to: operation, request: request)
+    } catch let error as URLError where error.code == .unsupportedURL {
+      reportUnhandled(
+        "Unhandled Clerk HTTP request: \(request.httpMethod ?? "GET") \(request.url!)")
+      throw error
+    }
+  }
+
+  private func response(to operation: AuthenticationFixtureRequest, request: URLRequest)
+    async throws
+    -> ChatHTTPResponse
+  {
+    if case .client = operation,
       let id = request.value(forHTTPHeaderField: AuthenticationRequestScope.header)
     {
       scopedClientRequests.withLock {
@@ -275,43 +295,42 @@ final class AuthenticationHTTPFixture: Sendable {
     if let override = identityOverride.withLock({ $0 }), let response = try override(request) {
       return response
     }
-    switch request.url!.path {
-    case "/v1/environment":
+    switch operation {
+    case .environment:
       var response = try json(Clerk.Environment.mock)
       response.headers.removeValue(forKey: "Authorization")
       return response
-    case "/v1/client/sign_ins":
+    case .signIn:
       var signIn = SignIn.mock
       signIn.status = .complete
       signIn.createdSessionId = state.withLock { $0.sessionID }
       return try json(SignInEnvelope(response: signIn, client: client()))
-    case "/v1/client":
+    case .client:
       await clientReads.enter()
       return try json(ClientEnvelope(response: client()))
-    case "/v1/me/organization_invitations" where request.httpMethod == "GET":
+    case .invitations:
       let rows = state.withLock { $0.hasInvitation ? [UserOrganizationInvitation.mock] : [] }
       return try json(ResponseEnvelope(response: PageEnvelope(data: rows, totalCount: rows.count)))
-    case "/v1/me/organization_invitations/1/accept" where request.httpMethod == "POST":
+    case .acceptInvitation:
       let invitation = UserOrganizationInvitation.mock
-      state.withLock {
+      try state.withLock {
+        guard $0.hasInvitation else { throw URLError(.unsupportedURL) }
         $0.hasInvitation = false
         $0.workspaceIDs.append(invitation.publicOrganizationData.id)
       }
       return try json(ResponseEnvelope(response: invitation))
-    case "/v1/organizations" where request.httpMethod == "POST":
+    case .createWorkspace:
       var organization = Organization.mock
       organization.id = "org_created"
-      state.withLock {
+      try state.withLock {
+        guard $0.canCreateWorkspace else { throw URLError(.unsupportedURL) }
         $0.createdWorkspaces += 1
         $0.workspaceIDs.append(organization.id)
       }
       return try json(ResponseEnvelope(response: organization))
-    case "/v1/me/organization_memberships" where request.httpMethod == "GET":
+    case .memberships(let offset, let limit):
       let snapshot = state.withLock { $0 }
       await memberships.enter()
-      let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems
-      let offset = try XCTUnwrap(query?.first { $0.name == "offset" }?.value.flatMap(Int.init))
-      let limit = try XCTUnwrap(query?.first { $0.name == "limit" }?.value.flatMap(Int.init))
       if snapshot.failMemberships || snapshot.membershipFailureOffset == offset {
         return failure("Memberships unavailable", status: snapshot.membershipFailureStatus)
       }
@@ -327,24 +346,19 @@ final class AuthenticationHTTPFixture: Sendable {
       return try json(
         ResponseEnvelope(
           response: PageEnvelope(data: rows, totalCount: snapshot.workspaceIDs.count)))
-    case let path where path.hasSuffix("/touch"):
+    case .activate(let workspaceID):
       await activation.enter()
       if state.withLock({ $0.failActivation }) { return failure("Activation unavailable") }
-      let body = try XCTUnwrap(String(data: chatRequestBody(request), encoding: .utf8))
-      let workspaceID = URLComponents(string: "?" + body)?.queryItems?
-        .first(where: { $0.name == "active_organization_id" })?.value
       state.withLock {
         $0.activeWorkspaceID = workspaceID
         $0.pending = false
       }
       let client = client()
       return try json(ActivationEnvelope(response: client.sessions[0], client: client))
-    case let path
-    where path.hasSuffix("/remove")
-      || (path == "/v1/client/sessions" && request.httpMethod == "DELETE"):
+    case .signOut:
       state.withLock { $0.signedOut = true }
       return try json(ClientEnvelope(response: client()))
-    case let path where path.hasSuffix("/tokens"):
+    case .token:
       let identity = state.withLock { $0 }
       var claims: [String: Any] = [
         "exp": 4_102_444_800, "iat": 1_792_540_800,
@@ -354,9 +368,7 @@ final class AuthenticationHTTPFixture: Sendable {
       let payload = try JSONSerialization.data(withJSONObject: claims).base64EncodedString()
         .replacingOccurrences(of: "=", with: "")
       return ChatHTTPResponse(body: "{\"jwt\":\"eyJhbGciOiJub25lIn0.\(payload).signature\"}")
-    default:
-      let message = "Unhandled Clerk HTTP request: \(request.httpMethod ?? "GET") \(request.url!)"
-      await MainActor.run { XCTFail(message) }
+    case .nativeAuth:
       throw URLError(.unsupportedURL)
     }
   }
