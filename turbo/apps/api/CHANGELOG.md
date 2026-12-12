@@ -11,6 +11,30 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.28.0](https://github.com/okou-ai/okou/compare/api-v3.27.0...api-v3.28.0) (2026-12-12)
+
+
+### Features
+
+* show live agent context in the chat sidebar ([#55886](https://github.com/okou-ai/okou/issues/55886)) ([ece73dc](https://github.com/okou-ai/okou/commit/ece73dc2a9966621a189d2638b0f6c5e357d180d))
+
+
+### Bug Fixes
+
+* **api:** capture run packages before attachment verification ([#55874](https://github.com/okou-ai/okou/issues/55874)) ([dcf76a5](https://github.com/okou-ai/okou/commit/dcf76a57be263c570f65146cdb532c1337b47dc9))
+* **api:** keep workspace labels literal in conversation shares ([#55877](https://github.com/okou-ai/okou/issues/55877)) ([2810ef1](https://github.com/okou-ai/okou/commit/2810ef1dba8f6e21bc21a62281644b8684231e55))
+* **api:** read billing and webhook plans consistently during workspace bootstrap ([#55875](https://github.com/okou-ai/okou/issues/55875)) ([1b20604](https://github.com/okou-ai/okou/commit/1b20604eedfdf0b61bfa12b3ad15238f0c3448c9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.24.0
+    * @okouai/core bumped to 8.949.0
+    * @okouai/db bumped to 3.11.3
+    * @okouai/pi-agent-runtime bumped to 1.55.0
+
 ## [3.27.0](https://github.com/okou-ai/okou/compare/api-v3.26.1...api-v3.27.0) (2026-12-12)
 
 

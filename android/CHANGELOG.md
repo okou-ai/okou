@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.132.2](https://github.com/okou-ai/okou/compare/android-v0.132.1...android-v0.132.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **android:** align the reply fork input with the chat composer ([#55888](https://github.com/okou-ai/okou/issues/55888)) ([d5208ed](https://github.com/okou-ai/okou/commit/d5208eddef8f5ebe166ed9f45ddf7a736e7dac45))
+* **android:** distinguish workflow automation sources and conditions ([#55856](https://github.com/okou-ai/okou/issues/55856)) ([ddebdbf](https://github.com/okou-ai/okou/commit/ddebdbf7a6cf846952d512dd59828a95726dfdd3))
+* **android:** keep banking account selection explicit and expire visible grants ([#55813](https://github.com/okou-ai/okou/issues/55813)) ([8bb5009](https://github.com/okou-ai/okou/commit/8bb50093565e58b52fd17bf91cbfb84062d3a267))
+
 ## [0.132.1](https://github.com/okou-ai/okou/compare/android-v0.132.0...android-v0.132.1) (2026-12-12)
 
 
