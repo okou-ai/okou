@@ -47,7 +47,11 @@ async function startFork() {
 test("Fork from here sends the chosen reply and preserves the source draft", async () => {
   const sent = context.mocks.deferred<CapturedChatSend>();
   createChatCapabilityHelpers(context).installCapabilityChat({
-    events: completedConversation(passage, "Later response"),
+    threadTitle: "Launch planning",
+    events: completedConversation(
+      "**Launch risks**\n\n[Review deck](https://app.okou.ai/artifacts/cafe002611.pdf)",
+      "Later response",
+    ),
     onSend: sent.resolve,
   });
   await setupPage({
@@ -59,7 +63,17 @@ test("Fork from here sends the chosen reply and preserves the source draft", asy
   await fill(original, "Keep this draft");
   click(await findFastControl("button", "Fork from here"));
   const dialog = await screen.findByRole("dialog");
-  expect(dialog).toHaveTextContent(passage);
+  const source = await findFastControl(
+    "link",
+    "Forked from Launch planning",
+    dialog,
+  );
+  expect(source).toHaveAttribute(
+    "href",
+    `${RUN_PATH}#event-capability-first-assistant`,
+  );
+  expect(source).toHaveAttribute("target", "_blank");
+  expect(dialog).not.toHaveTextContent(/Launch risks|Review deck|cafe002611/);
   await fill(
     await within(dialog).findByRole("textbox", { name: "Message" }),
     "Explore alternatives",

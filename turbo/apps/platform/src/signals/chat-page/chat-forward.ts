@@ -7,7 +7,7 @@ export interface ChatForwardTarget {
 }
 
 export type ChatForwardSelection = (
-  FeedbackInput | { readonly forkEventId: string; readonly preview: string }
+  FeedbackInput | { readonly forkEventId: string }
 ) & {
   readonly threadId: string;
   readonly runId: string;

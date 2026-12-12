@@ -8626,7 +8626,6 @@ function PagedGroupActions({
                 threadId: thread.threadId,
                 runId,
                 forkEventId: reply.id,
-                preview: reply.content,
               },
               pageSignal,
             ),

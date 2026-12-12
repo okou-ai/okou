@@ -122,7 +122,7 @@ export interface ChatThreadFeedbackSignals {
   readonly start$: Command<void, []>;
   readonly close$: Command<void, []>;
   readonly copy$: Command<Promise<void>, [AbortSignal]>;
-  readonly forwardSelection$: Computed<ChatForwardSelection | null>;
+  readonly forwardSelection$: Computed<ChatForwardContext | null>;
   readonly forwardTarget$: Computed<ChatForwardTarget | null>;
   readonly forwardComposer$: Computed<Promise<ChatForwardComposerState> | null>;
   readonly startForward$: Command<
@@ -576,7 +576,6 @@ function createForwardState(
   closeSelection$: Command<void, []>,
   createComposer: ChatForwardComposerFactory,
 ) {
-  const internalForwardSelection$ = state<ChatForwardSelection | null>(null);
   const preparationResult$ = state<Promise<ChatForwardComposerState> | null>(
     null,
   );
@@ -600,7 +599,7 @@ function createForwardState(
   });
   const resetTarget$ = resetSignal();
   const forwardSelection$ = computed((get) => {
-    return get(internalForwardSelection$);
+    return get(request$)?.forward ?? null;
   });
   const forwardTarget$ = computed((get) => {
     return get(request$)?.target ?? null;
@@ -608,21 +607,10 @@ function createForwardState(
   const forwardComposer$ = computed((get) => {
     return get(preparationResult$);
   });
-  const resetForwardTarget$ = command(({ set }) => {
+  const closeForward$ = command(({ set }) => {
     set(resetTarget$);
     set(request$, null);
     set(preparationResult$, null);
-  });
-  const openForward$ = command(
-    ({ set }, selection: ChatForwardSelection): void => {
-      set(internalForwardSelection$, selection);
-      set(resetForwardTarget$);
-      set(closeSelection$);
-    },
-  );
-  const closeForward$ = command(({ set }): void => {
-    set(internalForwardSelection$, null);
-    set(resetForwardTarget$);
   });
   // An accepted forward ends the dialog; the member stays on the source thread.
   const finishForward$ = command(({ set }): void => {
@@ -636,6 +624,7 @@ function createForwardState(
       parentSignal: AbortSignal,
     ) => {
       parentSignal.throwIfAborted();
+      set(closeSelection$);
       const signal = set(resetTarget$, parentSignal);
       set(request$, {
         ...request,
@@ -657,7 +646,6 @@ function createForwardState(
     forwardTarget$,
     forwardComposer$,
     prepareRequest$,
-    openForward$,
     closeForward$,
   };
 }
@@ -695,7 +683,6 @@ function createStartForward(
       if (!source) {
         throw new Error("Fork source is unavailable");
       }
-      set(forward.openForward$, captured);
       await set(
         forward.prepareRequest$,
         {
