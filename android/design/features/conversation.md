@@ -1146,15 +1146,40 @@ refresh. A deleted or unavailable single card stays visible without an open
 action or trailing chevron. Summarize To recipients, or Cc and Bcc when To
 is empty.
 
-Show `Bounced` when delivery failed for at least one recipient of a sent
-email. Use the existing status text with the Material 3 `Error` color for
+When bounce status is enabled, show `Bounced` when delivery failed for at
+least one recipient of a sent email. Use the Material 3 `Error` color for
 `Bounced` on a single-email card, in its detail panel, and on the affected
 batch row. A one-email batch whose member bounced shows its email count and
-`Bounced` in place of sent progress. A multi-email batch keeps its sent
-progress and adds `Bounced` beside it, wrapping onto a new line when needed.
-Count every sent email in that progress, including bounced emails. When
-opened from a bounced batch row, show `Bounced` while the email details load.
+`Bounced` in place of sent progress. Its batch panel shows the status on
+the row only. For multiple emails, show the affected email count (e.g.
+`2 bounced`) in `Error` after sent and queued progress on both the card and
+the batch panel. Wrap as needed. Count each affected email once, including
+it in the sent total. Omit zero bounce counts. If mail changes before the
+first summary loads, use the returned list to check which changes affect
+this batch. Refresh the summary once for matching changes without loading
+individual emails for the card. When opened from a bounced batch row, show
+`Bounced` while the email details load. If the first detail response lacks
+the failure already reported by the batch, keep that status and refresh
+the affected email once.
 Keep sent email details read-only and offer the provider link when available.
+If the first bounce status check fails, keep sent email review available.
+Check again when review opens, even if the card is still visible. Show
+failures only once bounce display is confirmed enabled. Keep that
+confirmation during a pause while mail remains on screen. After leaving
+all mail views, wait for a fresh confirmation before showing bounce
+statuses, counts or addresses on a new visit.
+
+In single and batch member review, list the reported addresses and their
+localized reasons below the recipient fields. Use wrapping `bodyMedium`
+text in `Error`, with 4dp between entries. Keep the original recipients
+neutral. Do not infer delivery to anyone else. With only a batch status,
+wait for reported details before naming an address or giving a reason.
+Show up to three failures in full. For longer lists, show the first two
+and a Material 3 text button with the remaining count. If the complete,
+nonempty To, Cc and Bcc address set matches the failures ignoring case,
+replace that preview with `All 4 recipients bounced` (using the actual
+count), a shared reason only when identical, and `Show addresses`.
+Expand in place and offer `Show less` to collapse the list.
 
 Open native review in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs).
 A batch lists the unique drafts in stored order, with sent progress, the same
@@ -1265,11 +1290,33 @@ matching realtime change, following the [shared read rules](../shared/state-and-
 - A sent Gmail or Outlook email receives a delivery failure while its card and
   detail panel are open. The status changes from `Sent` to `Bounced` after the
   realtime update. The provider link remains available where supported.
+- Fail the first bounce status check on a standalone sent card. Restore the
+  connection and open the card without leaving the conversation. Once the
+  check succeeds, verify the failed address and reason in review and
+  `Bounced` on the card.
+- Pause and resume a visible bounced card. Keep its status while refreshing.
+  Leave the conversation, disable bounce status and return with the switch
+  read pending. Verify that the card shows `Sent` and review shows no bounce
+  details before or after the disabled result arrives.
 - With a one-email batch visible, its only sent member bounces. The card
   switches from sent progress to `Bounced`.
-- With a multi-email batch open, one sent email bounces. The card shows both
-  sent progress and `Bounced`. The affected row and its detail show
-  `Bounced` while another sent row still shows `Sent`.
+- With two sent emails and one queued, two addresses on the same email
+  bounce. The card and batch panel show `2 of 3 sent`, `1 queued` and
+  `1 bounced`. Only the affected row shows `Bounced`. Open it before the
+  details refresh and verify the failed Cc and Bcc and their reasons appear
+  when available. Back returns to the batch.
+- Hold the first summary for a batch card. Report one member's bounce twice
+  before returning the old summary. Verify a single refresh shows `1 bounced`
+  without opening the batch. A change to an unrelated email does not
+  refresh the batch.
+- Hold the first detail reads for two emails. Let the batch report that
+  both bounced. Return details with a failure for only one email. Verify
+  that only the other email refreshes and shows its failed address and reason
+  without another notification.
+- Expand and collapse long partial and complete lists by keyboard. Check
+  long addresses and progress at 320dp and 200% in both themes. Missing
+  headers never produce an all-recipient summary. Disabling bounce status
+  hides recorded failures and counts while keeping sent review available.
 
 ### Remote device access
 
