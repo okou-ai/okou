@@ -10,14 +10,8 @@ import { DurableObject } from "cloudflare:workers";
 // Shell delivers the host-scoped URL over stdin to the host, which enforces
 // loopback-only access to the granted port.
 //
-// Peers own reliability: every data frame is sequenced and kept until the
-// other side acknowledges it, so a peer whose connection drops reconnects to
-// the same pipe and replays what was lost. The relay therefore treats every
-// socket close as a drop: it keeps the surviving side open while the other
-// side reconnects, drops frames that have no peer to go to, and announces
-// every (re)pairing so both sides resume. A pipe ends only when a peer sends
-// an explicit close message, never because of a close code that a proxy may
-// have rewritten.
+// Legacy pipes allow replacement and replay. Signed tunnel grants pair once
+// and close the surviving socket immediately when its peer disconnects.
 //
 // Text messages are relay control: "ping" is answered with "pong";
 // {"type":"close","reason"} from a peer ends the pipe; the relay sends
@@ -53,6 +47,7 @@ interface SocketMetricsAttachment {
 }
 
 interface PipeMetrics {
+  readonly tunnel?: boolean;
   readonly pipeId: string;
   readonly orgId: string;
   readonly userId: string;
@@ -241,10 +236,12 @@ function recordConnectMetrics(
   port: number,
   role: Role,
   now: number,
+  tunnel: boolean,
 ): PipeMetrics | null {
   if (!existing) {
     return {
       pipeId,
+      tunnel,
       orgId: subject.orgId,
       userId: subject.userId,
       port,
@@ -263,6 +260,7 @@ function recordConnectMetrics(
   if (
     existing.orgId !== subject.orgId ||
     existing.userId !== subject.userId ||
+    Boolean(existing.tunnel) !== tunnel ||
     existing.port !== port
   ) {
     return null;
@@ -350,6 +348,13 @@ export class PipeRendezvous extends DurableObject<Env> {
 
     const existingMetrics =
       await this.ctx.storage.get<PipeMetrics>(PIPE_METRICS_KEY);
+    const tunnel = requestUrl.searchParams.get("mode") === "tunnel";
+    if (
+      tunnel &&
+      (this.current(role) || existingMetrics?.firstPairedAt != null)
+    ) {
+      return new Response("Tunnel already connected", { status: 409 });
+    }
     let metrics = recordConnectMetrics(
       existingMetrics,
       pipeId,
@@ -357,6 +362,7 @@ export class PipeRendezvous extends DurableObject<Env> {
       grantPort,
       role,
       now,
+      tunnel,
     );
     if (!metrics) {
       return new Response("Unauthorized", { status: 401 });
@@ -431,8 +437,6 @@ export class PipeRendezvous extends DurableObject<Env> {
       if (reason !== null) await this.shutdown(1000, reason, "peer_close");
       return;
     }
-    // Without a peer the frame is dropped; the sender replays every frame
-    // its peer has not acknowledged once the peer reconnects.
     const peer = this.current(peerRole(role));
     const byteLength = message.byteLength;
     let forwarded = false;
@@ -441,7 +445,7 @@ export class PipeRendezvous extends DurableObject<Env> {
         peer.send(message);
         forwarded = true;
       } catch {
-        // Peer closed concurrently; sender replays after reconnect.
+        // Peer closed concurrently.
       }
     }
     const stats = readSocketAttachment(ws, role);
@@ -498,7 +502,6 @@ export class PipeRendezvous extends DurableObject<Env> {
     );
   }
 
-  /** Gives a dropped side time to reconnect before ending the pipe. */
   private async onDisconnect(
     ws: WebSocket,
     code: number,
@@ -533,6 +536,14 @@ export class PipeRendezvous extends DurableObject<Env> {
 
     if (folded?.changed) {
       await this.ctx.storage.put(PIPE_METRICS_KEY, folded.metrics);
+    }
+    if (expiresAt !== undefined && storedMetrics?.tunnel) {
+      await this.shutdown(
+        CLOSE_PEER_GONE,
+        "Tunnel peer disconnected",
+        "peer_gone",
+      );
+      return;
     }
     await this.ctx.storage.setAlarm(
       Math.min(
@@ -695,8 +706,9 @@ async function verifyPipeGrant(
   if (!signature) return false;
   const key = await getSigningKey(env.PIPE_SIGNING_SECRET);
   if (!key) return false;
+  const prefix = url.searchParams.get("mode") === "tunnel" ? "v4:tunnel" : "v3";
   const message = UTF8_ENCODER.encode(
-    `v3:${pipeId}:${subject.raw}:${role}:${port}:${exp}`,
+    `${prefix}:${pipeId}:${subject.raw}:${role}:${port}:${exp}`,
   );
   return crypto.subtle.verify("HMAC", key, signature, message);
 }

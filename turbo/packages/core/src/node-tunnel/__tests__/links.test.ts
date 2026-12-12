@@ -1,17 +1,7 @@
 import { createServer, type AddressInfo, type Socket } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocketServer, type WebSocket as PeerSocket } from "ws";
-import {
-  FRAME,
-  MAX_FRAME_PAYLOAD_BYTES,
-  STREAM_WINDOW_BYTES,
-  decodeFrame,
-  decodeUint32,
-  encodeFrame,
-  encodeJson,
-  encodeUint32,
-  type TunnelFrame,
-} from "../frames";
+import { TestNode } from "./test-node";
 import {
   RelayWakeTimeoutError,
   openLoopbackTunnel,
@@ -19,126 +9,53 @@ import {
   openWokenRelayTunnel,
   type NodeTunnelPipeGrant,
 } from "../index";
-import { LoopbackLink, RelayLink, type TunnelLink } from "../links";
+import { LoopbackLink, RelayLink } from "../links";
 
 const NODE_ID = "6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d";
 const CLIENT = { kind: "cli", version: "test" } as const;
 const WELCOME = {
   type: "welcome",
-  version: 1,
+  version: 2,
   nodeId: NODE_ID,
   kind: "desktop",
   nodeVersion: "1.8.0",
   services: ["svc:fs"],
   limits: {
     maxStreams: 128,
-    maxFramePayload: MAX_FRAME_PAYLOAD_BYTES,
-    streamWindow: STREAM_WINDOW_BYTES,
-    connectionWindow: STREAM_WINDOW_BYTES,
   },
   sessionId: "session-1",
   ticketExp: 1_767_225_300,
 };
-const encoder = new TextEncoder();
-const decoder = new TextDecoder();
-
-function data(value: string): Uint8Array<ArrayBuffer> {
-  return encodeFrame(FRAME.DATA, 1, encoder.encode(value));
-}
-
-function text(frame: TunnelFrame): string {
-  return decoder.decode(frame.payload);
-}
-
-/** One WebSocket the client dialed, seen from the far end. */
 class Peer {
-  /** Frames the client sent on this socket. */
-  readonly frames: TunnelFrame[] = [];
-  /** Relay control messages the client sent, other than its pings. */
-  readonly notices: string[] = [];
-  readonly closed: Promise<{ code: number; reason: string }>;
-  private readonly listeners: Array<() => void> = [];
-  private nextSeq = 0;
-
+  readonly closed: Promise<void>;
+  readonly node: TestNode;
   constructor(
     private readonly socket: PeerSocket,
     answersPings: () => boolean,
   ) {
     this.closed = new Promise((resolve) => {
-      socket.once("close", (code: number, reason: Buffer) => {
-        resolve({ code, reason: reason.toString() });
+      socket.once("close", () => {
+        resolve();
       });
     });
-    socket.on("message", (raw: Buffer, isBinary: boolean) => {
-      if (isBinary) {
-        const frame = decodeFrame(new Uint8Array(raw));
-        if (frame) this.frames.push(frame);
-      } else if (raw.toString() !== "ping") {
-        this.notices.push(raw.toString());
-      } else if (answersPings()) {
-        socket.send("pong");
-      }
-      for (const listener of this.listeners.splice(0)) listener();
-    });
-  }
-
-  /** Waits until `check` finds something, looking again on every message. */
-  async until<T>(check: () => T | undefined): Promise<T> {
-    let found = check();
-    while (found === undefined) {
-      await new Promise<void>((resolve) => {
-        this.listeners.push(resolve);
-      });
-      found = check();
-    }
-    return found;
-  }
-
-  /** The first frame from the client that matches. */
-  frame(match: (frame: TunnelFrame) => boolean): Promise<TunnelFrame> {
-    return this.until(() => {
-      return this.frames.find(match);
-    });
-  }
-
-  /** What the client has sent as DATA so far: sequence number and text. */
-  dataFrames(): Array<[number, string]> {
-    return this.frames
-      .filter((frame) => {
-        return frame.type === FRAME.DATA;
-      })
-      .map((frame) => {
-        return [frame.seq, text(frame)];
-      });
-  }
-
-  /** The relay's pairing notice, then the node's RESUME with its count. */
-  pair(nodeReceived = 0): void {
-    this.socket.send(JSON.stringify({ type: "paired" }));
-    this.socket.send(encodeFrame(FRAME.RESUME, 0, encodeUint32(nodeReceived)));
-  }
-
-  /** A DATA frame from the node, with the next sequence number or `seq`. */
-  sendData(value: string, seq = this.nextSeq): void {
-    if (seq === this.nextSeq) this.nextSeq += 1;
-    this.socket.send(encodeFrame(FRAME.DATA, 1, encoder.encode(value), seq));
-  }
-
-  ack(count: number): void {
-    this.socket.send(encodeFrame(FRAME.ACK, 0, encodeUint32(count)));
-  }
-
-  /** Answers the client's hello the way a node does. */
-  async welcome(): Promise<void> {
-    await this.frame((frame) => {
-      return frame.type === FRAME.CONTROL;
-    });
-    this.socket.send(
-      encodeFrame(FRAME.CONTROL, 0, encodeJson(WELCOME), this.nextSeq),
+    this.node = new TestNode(
+      (bytes) => {
+        socket.send(bytes);
+      },
+      {
+        control: () => {
+          return WELCOME;
+        },
+      },
     );
-    this.nextSeq += 1;
+    socket.on("message", (raw: Buffer, binary: boolean) => {
+      if (binary) this.node.onData(new Uint8Array(raw));
+      else if (raw.toString() === "ping" && answersPings()) socket.send("pong");
+    });
   }
-
+  pair() {
+    this.socket.send(JSON.stringify({ type: "paired" }));
+  }
   sendRaw(message: string | Uint8Array): void {
     this.socket.send(message);
   }
@@ -221,27 +138,6 @@ async function listenWithoutAnswering() {
   };
 }
 
-/** Collects what a link delivers and lets a test wait for it. */
-function inboxOf(link: TunnelLink) {
-  const frames: TunnelFrame[] = [];
-  const listeners: Array<() => void> = [];
-  link.onFrame = (frame) => {
-    frames.push(frame);
-    for (const listener of listeners.splice(0)) listener();
-  };
-  return {
-    /** The text of each delivered frame once `count` have arrived. */
-    async texts(count: number): Promise<string[]> {
-      while (frames.length < count) {
-        await new Promise<void>((resolve) => {
-          listeners.push(resolve);
-        });
-      }
-      return frames.map(text);
-    },
-  };
-}
-
 const cleanups: Array<() => void | Promise<void>> = [];
 
 afterEach(async () => {
@@ -292,124 +188,20 @@ describe("relay link", () => {
     await expect(opening).rejects.toBe(reason);
   });
 
-  it("numbers the frames it sends and acknowledges the ones it receives", async () => {
-    const relay = await startRelay();
-    const { link, peer } = await openPaired(relay, { heartbeatIntervalMs: 20 });
-    const inbox = inboxOf(link);
-
-    // Pairing starts with what each end has received so far: nothing.
-    const resume = await peer.frame((frame) => {
-      return frame.type === FRAME.RESUME;
-    });
-    expect(decodeUint32(resume.payload)).toBe(0);
-
-    link.send(data("a"));
-    link.send(data("b"));
-    await peer.frame((frame) => {
-      return frame.type === FRAME.DATA && frame.seq === 1;
-    });
-    expect(peer.dataFrames()).toStrictEqual([
-      [0, "a"],
-      [1, "b"],
-    ]);
-
-    peer.sendData("x");
-    peer.sendData("y");
-    await expect(inbox.texts(2)).resolves.toStrictEqual(["x", "y"]);
-
-    // The heartbeat tells the node how far the client has read.
-    const ack = await peer.frame((frame) => {
-      return frame.type === FRAME.ACK && decodeUint32(frame.payload) === 2;
-    });
-    expect(ack.streamId).toBe(0);
-  });
-
-  it("stops taking DATA when its replay buffer is full until the node acknowledges", async () => {
-    const relay = await startRelay();
-    const { link, peer } = await openPaired(relay);
-
-    const payload = new Uint8Array(MAX_FRAME_PAYLOAD_BYTES);
-    let sent = 0;
-    while (link.hasRoom()) {
-      link.send(encodeFrame(FRAME.DATA, 1, payload));
-      sent += 1;
-    }
-    let roomAgain = false;
-    const waiting = link.waitForRoom().then(() => {
-      roomAgain = true;
-    });
-    await peer.frame((frame) => {
-      return frame.type === FRAME.DATA && frame.seq === sent - 1;
-    });
-    expect(roomAgain).toBe(false);
-
-    peer.ack(sent);
-    await waiting;
-    expect(link.hasRoom()).toBe(true);
-  });
-
-  it("resumes after the connection drops: replays what the node missed and skips what it already has", async () => {
-    const relay = await startRelay();
-    const { link, peer: first } = await openPaired(relay);
-    const inbox = inboxOf(link);
-
-    link.send(data("a"));
-    link.send(data("b"));
-    await first.frame((frame) => {
-      return frame.type === FRAME.DATA && frame.seq === 1;
-    });
-    first.sendData("x");
-    await inbox.texts(1);
-
-    first.drop();
-    // Sent while the relay is away; it waits in the replay buffer.
-    link.send(data("c"));
-
-    // The client dials again. The node got "a" only before the drop.
-    const second = await relay.peer(1);
-    second.pair(1);
-    const resume = await second.frame((frame) => {
-      return frame.type === FRAME.RESUME;
-    });
-    expect(decodeUint32(resume.payload)).toBe(1);
-    await second.frame((frame) => {
-      return frame.type === FRAME.DATA && frame.seq === 2;
-    });
-    expect(second.dataFrames()).toStrictEqual([
-      [1, "b"],
-      [2, "c"],
-    ]);
-
-    // The node replays one frame the client has, then continues. A frame
-    // past a gap is dropped until the one before it arrives.
-    second.sendData("x", 0);
-    second.sendData("y", 1);
-    second.sendData("gap", 3);
-    second.sendData("z", 2);
-    await expect(inbox.texts(3)).resolves.toStrictEqual(["x", "y", "z"]);
-  });
-
-  it("redials when the relay goes silent", async () => {
+  it("fails on a silent relay", async () => {
     const relay = await startRelay();
     relay.behavior.answersPings = false;
-    const { link, peer: first } = await openPaired(relay, {
+    const { link } = await openPaired(relay, {
       heartbeatIntervalMs: 10,
       relaySilenceTimeoutMs: 40,
     });
-
-    // No pong and no frames: the client gives this socket up.
-    await expect(first.closed).resolves.toMatchObject({ code: 4000 });
-    relay.behavior.answersPings = true;
-
-    const second = await relay.peer(1);
-    second.pair();
-    link.send(data("after"));
-    await second.frame((frame) => {
-      return frame.type === FRAME.DATA;
-    });
-    expect(second.dataFrames()).toStrictEqual([[0, "after"]]);
+    await expect(link.closed).resolves.toBe("Relay stopped responding");
   });
-
+  it("ends after a dropped socket", async () => {
+    const { link, peer } = await openPaired(await startRelay());
+    peer.drop();
+    await expect(link.closed).resolves.toBe("link closed");
+  });
   it("ends for good on a terminal close code", async () => {
     const relay = await startRelay();
     const { link, peer } = await openPaired(relay);
@@ -417,20 +209,6 @@ describe("relay link", () => {
     peer.close(4410, "The other side left");
 
     await expect(link.closed).resolves.toBe("The other side left");
-  });
-
-  it("ends when the node acknowledges frames that were never sent, and tells the relay", async () => {
-    const relay = await startRelay();
-    const { link, peer } = await openPaired(relay);
-
-    peer.ack(3);
-
-    const reason = "Peer acknowledged frames that were never sent";
-    await expect(link.closed).resolves.toBe(reason);
-    const notice = await peer.until(() => {
-      return peer.notices[0];
-    });
-    expect(JSON.parse(notice)).toStrictEqual({ type: "close", reason });
   });
 
   it("fails a session's pending work when the relay reports the pipe closed", async () => {
@@ -451,16 +229,17 @@ describe("relay link", () => {
     });
     const peer = await relay.peer(0);
     peer.pair();
-    await peer.welcome();
     const session = await opening;
     cleanups.push(() => {
       session.close("test finished");
     });
 
     const stream = session.openStream("svc:fs");
-    await peer.frame((frame) => {
-      return frame.type === FRAME.OPEN;
-    });
+    await expect
+      .poll(() => {
+        return peer.node.opens;
+      })
+      .toHaveLength(1);
     peer.sendRaw(JSON.stringify({ type: "closed", reason: "Pipe expired" }));
 
     await expect(stream).rejects.toThrow("Pipe expired");
@@ -474,29 +253,11 @@ describe("relay link", () => {
       RelayLink.open(relay.url, new AbortController().signal, {
         pairTimeoutMs: 30,
       }),
-    ).rejects.toThrow("The node did not connect to the relay");
+    ).rejects.toThrow("Timed out waiting for the node to pair");
 
     // The client leaves the relay instead of holding the pipe open.
     const peer = await relay.peer(0);
     await peer.closed;
-    expect(
-      peer.notices.map((notice): unknown => {
-        return JSON.parse(notice);
-      }),
-    ).toStrictEqual([
-      { type: "close", reason: "Could not open the relay tunnel" },
-    ]);
-  });
-
-  it("ends with an error when the relay stays unreachable past the reconnect deadline", async () => {
-    const relay = await listen();
-    const { link } = await openPaired(relay, { reconnectTimeoutMs: 50 });
-
-    await relay.stop();
-
-    await expect(link.closed).resolves.toMatch(
-      /^Lost the pipe relay connection/,
-    );
   });
 });
 
@@ -577,7 +338,6 @@ describe("woken relay tunnel", () => {
 
     const answered = await relay.peer(1);
     answered.pair();
-    await answered.welcome();
     const session = await opening;
     cleanups.push(() => {
       session.close("test finished");
@@ -714,37 +474,20 @@ describe("loopback link", () => {
       connectTimeoutMs: 30_000,
     });
     const peer = await node.peer(0);
-    await peer.welcome();
     const session = await opening;
     cleanups.push(() => {
       session.close("test finished");
     });
 
     const stream = session.openStream("svc:fs");
-    await peer.frame((frame) => {
-      return frame.type === FRAME.OPEN;
-    });
+    await expect
+      .poll(() => {
+        return peer.node.opens;
+      })
+      .toHaveLength(1);
     peer.close(1000, "shutdown");
 
     await expect(stream).rejects.toThrow("shutdown");
     await expect(session.closed).resolves.toBe("shutdown");
-  });
-
-  it("closes on a message that is not a frame", async () => {
-    const node = await listen();
-    cleanups.push(() => {
-      return node.stop();
-    });
-    const opening = LoopbackLink.open(
-      node.port,
-      new AbortController().signal,
-      30_000,
-    );
-    const peer = await node.peer(0);
-    const link = await opening;
-
-    peer.sendRaw(new Uint8Array([FRAME.DATA, 0, 0]));
-
-    await expect(link.closed).resolves.toBe("protocol_error");
   });
 });

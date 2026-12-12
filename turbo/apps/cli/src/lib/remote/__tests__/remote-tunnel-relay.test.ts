@@ -1,11 +1,5 @@
 import type { AddressInfo } from "node:net";
-import {
-  FRAME,
-  decodeFrame,
-  encodeFrame,
-  encodeJson,
-  encodeUint32,
-} from "@okouai/core/node-tunnel/frames";
+import { TestNode } from "@okouai/core/node-tunnel/__tests__/test-node";
 import { http, HttpResponse, ws } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer } from "ws";
@@ -23,16 +17,13 @@ const OPEN_WINDOW_MS = 30_000;
 
 const WELCOME = {
   type: "welcome",
-  version: 1,
+  version: 2,
   nodeId: NODE_ID,
   kind: "desktop",
   nodeVersion: "1.8.0",
   services: ["tcp"],
   limits: {
     maxStreams: 128,
-    maxFramePayload: 65_536,
-    streamWindow: 4_194_304,
-    connectionWindow: 4_194_304,
   },
   sessionId: "session",
   ticketExp: Math.floor(Date.now() / 1000) + 300,
@@ -40,7 +31,7 @@ const WELCOME = {
 
 /**
  * Pipe relay with the node end built in. The node joins only the pipes in
- * `answered`, where it resumes the link and answers hello with `helloReply`.
+ * `answered`, where it answers hello with `helloReply`.
  * On any other pipe the client waits for a peer that never comes, as it does
  * after a wake the node missed.
  */
@@ -60,14 +51,20 @@ async function startRelay(
     );
     const { pathname } = new URL(request.url ?? "/", "http://relay");
     if (!answered.includes(pathname.replace("/v1/pipes/", ""))) return;
-    socket.on("message", (data: Buffer, isBinary: boolean) => {
-      // Text is the relay heartbeat; the node only has to answer hello.
-      if (!isBinary) return;
-      if (decodeFrame(new Uint8Array(data))?.type !== FRAME.CONTROL) return;
-      socket.send(encodeFrame(FRAME.CONTROL, 0, encodeJson(helloReply)));
+    const node = new TestNode(
+      (bytes) => {
+        socket.send(bytes);
+      },
+      {
+        control: () => {
+          return helloReply;
+        },
+      },
+    );
+    socket.on("message", (data: Buffer, binary: boolean) => {
+      if (binary) node.onData(new Uint8Array(data));
     });
     socket.send(JSON.stringify({ type: "paired" }));
-    socket.send(encodeFrame(FRAME.RESUME, 0, encodeUint32(0)));
   });
   await new Promise<void>((resolve) => {
     wss.once("listening", resolve);

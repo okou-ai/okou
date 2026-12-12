@@ -20,6 +20,7 @@ export interface PipeGrantIdentity {
   readonly orgId: string;
   readonly userId: string;
   readonly port: number;
+  readonly mode?: "tunnel";
   readonly maxTtlSeconds?: number;
 }
 
@@ -35,14 +36,19 @@ export function pipeRelayUrl(): string {
 }
 
 function signRoleGrant(
-  pipeId: string,
-  sub: string,
+  grant: {
+    pipeId: string;
+    sub: string;
+    port: number;
+    exp: number;
+    mode?: "tunnel";
+  },
   role: "client" | "host",
-  port: number,
-  exp: number,
 ): string {
+  const { pipeId, sub, port, exp, mode } = grant;
+  const prefix = mode === "tunnel" ? "v4:tunnel" : "v3";
   return createHmac("sha256", getPipeSigningKey())
-    .update(`v3:${pipeId}:${sub}:${role}:${port}:${exp}`)
+    .update(`${prefix}:${pipeId}:${sub}:${role}:${port}:${exp}`)
     .digest("base64url");
 }
 
@@ -54,11 +60,8 @@ export function signPipeHostGrant(params: {
   readonly exp: number;
 }): string {
   return signRoleGrant(
-    params.pipeId,
-    `${params.orgId}:${params.userId}`,
+    { ...params, sub: `${params.orgId}:${params.userId}` },
     "host",
-    params.port,
-    params.exp,
   );
 }
 
@@ -91,11 +94,8 @@ export function verifyPipeClientSignature(params: {
   }
   const expected = Buffer.from(
     signRoleGrant(
-      params.pipeId,
-      `${params.orgId}:${params.userId}`,
+      { ...params, sub: `${params.orgId}:${params.userId}` },
       "client",
-      params.port,
-      params.exp,
     ),
     "utf8",
   );
@@ -129,7 +129,8 @@ export function createPipeGrant(
   const pipeId = randomBytes(32).toString("base64url");
   const sub = `${identity.orgId}:${identity.userId}`;
   const exp = Math.floor(now() / 1000) + ttlSeconds;
-  const clientSig = signRoleGrant(pipeId, sub, "client", identity.port, exp);
-  const hostSig = signRoleGrant(pipeId, sub, "host", identity.port, exp);
+  const grant = { pipeId, sub, port: identity.port, exp, mode: identity.mode };
+  const clientSig = signRoleGrant(grant, "client");
+  const hostSig = signRoleGrant(grant, "host");
   return { pipeId, sub, port: identity.port, exp, clientSig, hostSig };
 }

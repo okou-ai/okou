@@ -6,7 +6,7 @@ use std::sync::Arc;
 use tokio::net::TcpListener;
 
 use crate::node::context::NodeContext;
-use crate::node::services::{self, Via};
+use crate::node::services;
 
 pub const PREFERRED_PORT: u16 = 43127;
 
@@ -42,7 +42,7 @@ pub async fn serve(listener: TcpListener, ctx: Arc<NodeContext>) {
             Ok((stream, _)) => {
                 let ctx = ctx.clone();
                 tokio::spawn(async move {
-                    if let Err(err) = services::serve(stream, ctx, Via::Direct).await {
+                    if let Err(err) = services::serve(stream, ctx).await {
                         tracing::warn!(error = %err, "Node connection failed");
                     }
                 });

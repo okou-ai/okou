@@ -233,7 +233,7 @@ describe("Desktop Shell pipe relay grant route", () => {
         supportedCapabilities: [
           "pipe.direct",
           "directories.pipe",
-          "node.tunnel.v1",
+          "node.tunnel.v2",
         ],
       },
     );

@@ -36,7 +36,7 @@ final class FakeNodeProcess: NodeProcessHandle, @unchecked Sendable {
   }
 
   func ready(port: Int) {
-    onOutputLine(Data(#"{"type":"ready","port":\#(port),"protocol":{"min":1,"max":1}}"#.utf8))
+    onOutputLine(Data(#"{"type":"ready","port":\#(port),"protocol":{"min":2,"max":2}}"#.utf8))
   }
 
   func crash() {
@@ -125,14 +125,14 @@ final class NodeProcessManagerTests: XCTestCase {
   func testReadyLineParsing() {
     XCTAssertEqual(
       NodeControlMessage.readyPort(
-        Data(#"{"type":"ready","port":50123,"protocol":{"min":1,"max":1}}"#.utf8)),
+        Data(#"{"type":"ready","port":50123,"protocol":{"min":2,"max":2}}"#.utf8)),
       50_123)
     XCTAssertNil(
       NodeControlMessage.readyPort(
-        Data(#"{"type":"ready","port":50123,"protocol":{"min":2,"max":3}}"#.utf8)))
+        Data(#"{"type":"ready","port":50123,"protocol":{"min":1,"max":1}}"#.utf8)))
     XCTAssertNil(
       NodeControlMessage.readyPort(
-        Data(#"{"type":"ready","port":0,"protocol":{"min":1,"max":1}}"#.utf8)))
+        Data(#"{"type":"ready","port":0,"protocol":{"min":2,"max":2}}"#.utf8)))
     XCTAssertNil(NodeControlMessage.readyPort(Data("not json".utf8)))
   }
 

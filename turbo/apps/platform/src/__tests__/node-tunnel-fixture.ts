@@ -1,19 +1,7 @@
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
-import {
-  CONNECTION_WINDOW_BYTES,
-  FRAME,
-  MAX_FRAME_PAYLOAD_BYTES,
-  MAX_STREAMS,
-  PROTOCOL_VERSION,
-  STREAM_WINDOW_BYTES,
-  decodeFrame,
-  decodeJson,
-  decodeUint32,
-  encodeFrame,
-  encodeJson,
-  encodeUint32,
-  type TunnelFrame,
-} from "@okouai/core/node-tunnel/frames";
+import { PROTOCOL_VERSION } from "@okouai/core/node-tunnel/frames";
+import { MAX_STREAMS } from "@okouai/core/node-tunnel/links";
+import { TestNode } from "@okouai/core/node-tunnel/__tests__/test-node";
 import { literal, number, object, string, tuple, enum as zEnum } from "zod";
 
 import { now } from "../lib/time.ts";
@@ -22,7 +10,7 @@ import type { BrowserWebSocketPeer } from "../signals/__tests__/test-mocks.ts";
 
 /** The loopback port a node prefers (docs/node-tunnel-protocol.md, L1). */
 const NODE_PORT = 43_127;
-const NODE_URL = `ws://127.0.0.1:${NODE_PORT}/v1/tunnel`;
+const NODE_URL = `ws://127.0.0.1:${NODE_PORT}/v2/tunnel`;
 const RELAY_URL = "wss://pipe.okou.test";
 const RELAY_PIPE_PREFIX = `${RELAY_URL}/v1/pipes/`;
 const TICKET_TTL_SECONDS = 300;
@@ -42,7 +30,6 @@ const helloSchema = object({
   client: object({ kind: zEnum(["web", "cli"]), version: string() }),
 });
 const reauthSchema = object({ type: literal("reauth"), ticket: string() });
-const controlSchema = object({ type: string() });
 const openSchema = object({ target: string() });
 
 interface NodeFsRequest {
@@ -80,10 +67,6 @@ type NodeLink =
 interface NodeConnection {
   /** The session's ticket: the hello ticket, then the newest `reauth` one. */
   ticket: string;
-  /** Connection send credit left; WINDOW frames on stream 0 return it. */
-  credit: number;
-  /** Request text received so far on each open `svc:fs` stream. */
-  readonly requests: Map<number, string>;
 }
 
 /**
@@ -93,10 +76,6 @@ interface NodeConnection {
  * stream, answered by `fs` when it carries the session's current, unexpired
  * ticket. Anything else a client sends that this node does not model fails
  * the run.
- *
- * It serves small exchanges only. Responses must fit the send credit it holds,
- * and it never returns receive credit: a GET head is a few hundred bytes
- * against a 4 MiB window.
  */
 export function mockLoopbackNode(context: TestContext, options: NodeOptions) {
   return mockNode(context, options, { kind: "loopback" });
@@ -133,11 +112,8 @@ export function mockRelayNode(
 
 function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
   const tickets = new Map<string, number>();
-  const connections = new Map<number, NodeConnection>();
-  /** Next sequence number of each relay socket's node frames. */
-  const relaySeq = new Map<number, number>();
+  const nodes = new Map<number, TestNode>();
   const encoder = new TextEncoder();
-  const decoder = new TextDecoder();
   const reauthTickets: string[] = [];
   const requestBearers: string[] = [];
   let wakes = 0;
@@ -184,101 +160,67 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
     });
   }
 
-  function send(
-    peer: BrowserWebSocketPeer,
-    type: number,
-    streamId: number,
-    payload?: Uint8Array,
-  ): void {
-    // Over the relay, node frames carry their sequence number (L2).
-    const seq = relaySeq.get(peer.id);
-    if (seq !== undefined) {
-      relaySeq.set(peer.id, seq + 1);
-    }
-    peer.receiveBinary(encodeFrame(type, streamId, payload, seq));
-  }
-
-  function welcome(peer: BrowserWebSocketPeer, payload: Uint8Array): void {
-    const hello = helloSchema.parse(decodeJson(payload));
-    const ticketExp = tickets.get(hello.ticket);
-    if (ticketExp === undefined) {
-      throw new Error("hello carried a ticket the API did not issue");
-    }
-    connections.set(peer.id, {
-      ticket: hello.ticket,
-      credit: CONNECTION_WINDOW_BYTES,
-      requests: new Map(),
-    });
-    send(
-      peer,
-      FRAME.CONTROL,
-      0,
-      encodeJson({
-        type: "welcome",
-        version: PROTOCOL_VERSION,
-        nodeId: options.nodeId,
-        kind: "desktop",
-        nodeVersion: "1.8.0",
-        services: ["svc:meta", "svc:fs"],
-        limits: {
-          maxStreams: MAX_STREAMS,
-          maxFramePayload: MAX_FRAME_PAYLOAD_BYTES,
-          streamWindow: STREAM_WINDOW_BYTES,
-          connectionWindow: CONNECTION_WINDOW_BYTES,
+  function createNode(peer: BrowserWebSocketPeer) {
+    const connection: NodeConnection = { ticket: "" };
+    return new TestNode(
+      (bytes) => {
+        peer.receiveBinary(bytes);
+      },
+      {
+        control(message) {
+          if (message.type === "hello") {
+            const { ticket } = helloSchema.parse(message);
+            const ticketExp = tickets.get(ticket);
+            if (ticketExp === undefined) {
+              throw new Error("hello carried a ticket the API did not issue");
+            }
+            connection.ticket = ticket;
+            return {
+              type: "welcome",
+              version: PROTOCOL_VERSION,
+              nodeId: options.nodeId,
+              kind: "desktop",
+              nodeVersion: "1.8.0",
+              services: ["svc:meta", "svc:fs"],
+              limits: { maxStreams: MAX_STREAMS },
+              sessionId: `session-${peer.id}`,
+              ticketExp,
+            };
+          }
+          const { ticket } = reauthSchema.parse(message);
+          reauthTickets.push(ticket);
+          if (!unexpired(ticket)) {
+            return {
+              type: "error",
+              code: "ticket_invalid",
+              message: "Ticket is invalid or expired",
+            };
+          }
+          connection.ticket = ticket;
+          return { type: "reauthOk", ticketExp: tickets.get(ticket) };
         },
-        sessionId: `session-${peer.id}`,
-        ticketExp,
-      }),
+        async open(stream, header) {
+          const { target } = openSchema.parse(header);
+          if (target !== "svc:fs") {
+            await stream.sendHeader({
+              type: "error",
+              code: "refused",
+              message: "Unknown target",
+            });
+            return;
+          }
+          await stream.accept();
+          const { readable, writable } = stream.body();
+          const request = await new Response(readable).text();
+          const response = serve(connection, request);
+          if (response === null) {
+            options.onUnansweredRequest?.();
+            return;
+          }
+          await answer(response).pipeTo(writable);
+        },
+      },
     );
-  }
-
-  /** Moves the session to a new ticket, as the node does for `reauth`. */
-  function reauth(
-    peer: BrowserWebSocketPeer,
-    connection: NodeConnection,
-    payload: Uint8Array,
-  ): void {
-    const { ticket } = reauthSchema.parse(decodeJson(payload));
-    reauthTickets.push(ticket);
-    if (!unexpired(ticket)) {
-      send(
-        peer,
-        FRAME.CONTROL,
-        0,
-        encodeJson({
-          type: "error",
-          code: "ticket_invalid",
-          message: "Ticket is invalid or expired",
-        }),
-      );
-      return;
-    }
-    connection.ticket = ticket;
-    send(
-      peer,
-      FRAME.CONTROL,
-      0,
-      encodeJson({ type: "reauthOk", ticketExp: tickets.get(ticket) }),
-    );
-  }
-
-  function open(
-    peer: BrowserWebSocketPeer,
-    connection: NodeConnection,
-    frame: TunnelFrame,
-  ): void {
-    const { target } = openSchema.parse(decodeJson(frame.payload));
-    if (target !== "svc:fs") {
-      send(
-        peer,
-        FRAME.RST,
-        frame.streamId,
-        encodeJson({ code: "refused", message: "Unknown target" }),
-      );
-      return;
-    }
-    connection.requests.set(frame.streamId, "");
-    send(peer, FRAME.OPEN_OK, frame.streamId);
   }
 
   /**
@@ -319,13 +261,7 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
     return options.fs({ path: url.pathname, query: url.searchParams });
   }
 
-  /** Writes the response the way the node does, then half-closes the stream. */
-  function answer(
-    peer: BrowserWebSocketPeer,
-    connection: NodeConnection,
-    streamId: number,
-    response: NodeFsResponse,
-  ): void {
+  function answer(response: NodeFsResponse) {
     const body = encoder.encode(JSON.stringify(response.body));
     const head = encoder.encode(
       [
@@ -336,111 +272,7 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
         "Connection: close",
       ].join("\r\n") + HEAD_END,
     );
-    const bytes = new Uint8Array(head.byteLength + body.byteLength);
-    bytes.set(head, 0);
-    bytes.set(body, head.byteLength);
-    // This node never waits for WINDOW, so a response must fit its credit.
-    if (bytes.byteLength > Math.min(STREAM_WINDOW_BYTES, connection.credit)) {
-      throw new Error("The response exceeds the fake node's send window");
-    }
-    connection.credit -= bytes.byteLength;
-    for (
-      let offset = 0;
-      offset < bytes.byteLength;
-      offset += MAX_FRAME_PAYLOAD_BYTES
-    ) {
-      send(
-        peer,
-        FRAME.DATA,
-        streamId,
-        bytes.slice(offset, offset + MAX_FRAME_PAYLOAD_BYTES),
-      );
-    }
-    send(peer, FRAME.END, streamId);
-  }
-
-  function data(
-    peer: BrowserWebSocketPeer,
-    connection: NodeConnection,
-    frame: TunnelFrame,
-  ): void {
-    const received = connection.requests.get(frame.streamId);
-    if (received === undefined) {
-      // The request on this stream was already answered or reset.
-      return;
-    }
-    const text = received + decoder.decode(frame.payload);
-    const headEnd = text.indexOf(HEAD_END);
-    if (headEnd === -1) {
-      connection.requests.set(frame.streamId, text);
-      return;
-    }
-    connection.requests.delete(frame.streamId);
-    const response = serve(
-      connection,
-      text.slice(0, headEnd + HEAD_END.length),
-    );
-    if (response === null) {
-      options.onUnansweredRequest?.();
-      return;
-    }
-    answer(peer, connection, frame.streamId, response);
-  }
-
-  function receive(peer: BrowserWebSocketPeer, bytes: Uint8Array): void {
-    const frame = decodeFrame(bytes);
-    if (!frame) {
-      throw new Error("The tunnel client sent an invalid frame");
-    }
-    if (frame.type === FRAME.ACK || frame.type === FRAME.RESUME) {
-      // Relay link bookkeeping; this node never needs a replay.
-      return;
-    }
-    const connection = connections.get(peer.id);
-    if (frame.type === FRAME.CONTROL) {
-      const { type } = controlSchema.parse(decodeJson(frame.payload));
-      if (type === "hello") {
-        welcome(peer, frame.payload);
-      } else if (type === "reauth" && connection) {
-        reauth(peer, connection, frame.payload);
-      } else {
-        throw new Error(`Unexpected control message ${type} from a client`);
-      }
-      return;
-    }
-    if (!connection) {
-      throw new Error("The tunnel client sent a frame before hello");
-    }
-    switch (frame.type) {
-      case FRAME.OPEN: {
-        open(peer, connection, frame);
-        return;
-      }
-      case FRAME.DATA: {
-        data(peer, connection, frame);
-        return;
-      }
-      case FRAME.WINDOW: {
-        if (frame.streamId === 0) {
-          connection.credit += decodeUint32(frame.payload) ?? 0;
-        }
-        return;
-      }
-      case FRAME.RST: {
-        connection.requests.delete(frame.streamId);
-        return;
-      }
-      case FRAME.END: {
-        // A GET is answered from its head, before the client half-closes.
-        if (connection.requests.has(frame.streamId)) {
-          throw new Error("The tunnel client ended a request without a head");
-        }
-        return;
-      }
-      default: {
-        throw new Error(`Unexpected frame type ${frame.type} from a client`);
-      }
-    }
+    return new Blob([head, body]).stream();
   }
 
   const sockets = context.mocks.browser.webSocket(
@@ -459,11 +291,8 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
           return;
         }
         queueMicrotask(() => {
-          // The relay pairs the client with the node, which resumes first.
           socket.open();
-          relaySeq.set(socket.id, 0);
           socket.receive(JSON.stringify({ type: "paired" }));
-          socket.receiveBinary(encodeFrame(FRAME.RESUME, 0, encodeUint32(0)));
         });
       },
       onBinary: (bytes, url, peer) => {
@@ -476,7 +305,9 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
           if (!expected) {
             throw new Error(`Unexpected node tunnel endpoint ${url}`);
           }
-          receive(peer, bytes);
+          const node = nodes.get(peer.id) ?? createNode(peer);
+          nodes.set(peer.id, node);
+          node.onData(bytes);
         });
       },
     },

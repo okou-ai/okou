@@ -42,7 +42,7 @@ fn reports_readiness_applies_configuration_and_exits_when_the_parent_closes_stdi
     stdout.read_line(&mut line).unwrap();
     let ready: Value = serde_json::from_str(&line).unwrap();
     assert_eq!(ready["type"], "ready");
-    assert_eq!(ready["protocol"], json!({ "min": 1, "max": 1 }));
+    assert_eq!(ready["protocol"], json!({ "min": 2, "max": 2 }));
     let port = u16::try_from(ready["port"].as_u64().unwrap()).unwrap();
 
     let mut stdin = child.stdin.take().unwrap();

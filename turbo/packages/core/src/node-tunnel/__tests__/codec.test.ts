@@ -5,23 +5,6 @@ import {
   ExecMessageDecoder,
   encodeExecMessage,
 } from "../exec-codec";
-import { MAX_FRAME_PAYLOAD_BYTES, decodeFrame, encodeFrame } from "../frames";
-
-interface FrameCase {
-  name: string;
-  type: number;
-  streamId: number;
-  seq: number;
-  payloadHex: string;
-  bytesHex: string;
-}
-
-interface InvalidFrameCase {
-  name: string;
-  bytesHex: string;
-  zeroPayloadBytes: number;
-}
-
 interface ExecCase {
   name: string;
   type: number;
@@ -48,42 +31,7 @@ const toHex = (bytes: Uint8Array) => {
   return Buffer.from(bytes).toString("hex");
 };
 
-const frames = fixture<{
-  maxFramePayload: number;
-  frames: FrameCase[];
-  invalidFrames: InvalidFrameCase[];
-}>("frames.json");
 const exec = fixture<{ messages: ExecCase[] }>("exec-messages.json");
-
-describe("node tunnel frames (shared fixtures)", () => {
-  it("uses the shared payload limit", () => {
-    expect(MAX_FRAME_PAYLOAD_BYTES).toBe(frames.maxFramePayload);
-  });
-
-  it.each(frames.frames)("encodes and decodes $name", (frame) => {
-    const encoded = encodeFrame(
-      frame.type,
-      frame.streamId,
-      fromHex(frame.payloadHex),
-      frame.seq,
-    );
-    expect(toHex(encoded)).toBe(frame.bytesHex);
-
-    const decoded = decodeFrame(fromHex(frame.bytesHex));
-    expect(decoded).not.toBeNull();
-    expect(decoded?.type).toBe(frame.type);
-    expect(decoded?.streamId).toBe(frame.streamId);
-    expect(decoded?.seq).toBe(frame.seq);
-    expect(toHex(decoded?.payload ?? new Uint8Array())).toBe(frame.payloadHex);
-  });
-
-  it.each(frames.invalidFrames)("rejects $name", (frame) => {
-    const header = fromHex(frame.bytesHex);
-    const bytes = new Uint8Array(header.byteLength + frame.zeroPayloadBytes);
-    bytes.set(header, 0);
-    expect(decodeFrame(bytes)).toBeNull();
-  });
-});
 
 describe("svc:exec messages (shared fixtures)", () => {
   it.each(exec.messages)("encodes $name", (message) => {

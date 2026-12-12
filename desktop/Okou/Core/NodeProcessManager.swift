@@ -55,7 +55,7 @@ public enum NodeControlMessage: Sendable, Equatable {
     return data
   }
 
-  /// Returns the bound port from the node's `ready` line when it speaks protocol v1.
+  /// Returns the bound port from the node's `ready` line when it speaks protocol v2.
   public static func readyPort(_ line: Data) -> Int? {
     guard let value = try? JSONDecoder().decode(JSONValue.self, from: line),
       value["type"].string == "ready",
@@ -63,7 +63,7 @@ public enum NodeControlMessage: Sendable, Equatable {
       port >= 1, port <= 65_535,
       let minimum = value["protocol"]["min"].number,
       let maximum = value["protocol"]["max"].number,
-      minimum <= 1, maximum >= 1
+      minimum <= 2, maximum >= 2
     else { return nil }
     return Int(port)
   }
@@ -117,7 +117,7 @@ public actor NodeProcessManager {
   // Same clients and gates as `CommandExecutor.handlePipeWake`.
   public static let pipeDirectCapability = "pipe.direct"
   public static let directoriesPipeCapability = "directories.pipe"
-  public static let nodeTunnelCapability = "node.tunnel.v1"
+  public static let nodeTunnelCapability = "node.tunnel.v2"
   private static let readyPollInterval: Duration = .milliseconds(100)
   private static let readyTimeout: Duration = .seconds(5)
   /// The node drains for about 3.5 s after stdin EOF so exec children can exit.

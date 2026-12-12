@@ -56,7 +56,7 @@ export async function serveTunnelForward(
   log: (message: string) => void,
   reason: string,
 ): Promise<Server> {
-  // Half-close is forwarded as END, so keep each direction open until its
+  // Half-close is forwarded as FIN, so keep each direction open until its
   // own side ends.
   const server = createServer({ allowHalfOpen: true }, (socket) => {
     socket.pause();

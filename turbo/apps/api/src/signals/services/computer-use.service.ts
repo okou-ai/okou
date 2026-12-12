@@ -900,7 +900,7 @@ export const resolvePipeGrantAccess$ = command(
       readonly runId: string;
       readonly deviceMode: boolean;
       readonly targetHostId: string;
-      /** Host capability the grant needs: `pipe.direct` or `node.tunnel.v1`. */
+      /** Host capability the grant needs: `pipe.direct` or `node.tunnel.v2`. */
       readonly requiredCapability: string;
     },
     signal: AbortSignal,
@@ -1046,7 +1046,7 @@ export const resolveDirectoryPipeAccess$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly targetHostId: string;
-      /** Host capability the pipe needs: `directories.pipe` or `node.tunnel.v1`. */
+      /** Host capability the pipe needs: `directories.pipe` or `node.tunnel.v2`. */
       readonly requiredCapability: string;
     },
     signal: AbortSignal,

@@ -84,7 +84,6 @@ export async function openCliTunnel(options: {
     windowsMs: options.relayWindowsMs ?? RELAY_WINDOWS_MS,
     // The CLI command owns no cancellation; its process exit ends the open.
     signal: new AbortController().signal,
-    relay: { log: options.log },
     onRewake: (attempt, total) => {
       options.log?.(
         `the node has not connected to the relay; waking it again (attempt ${attempt} of ${total})`,
