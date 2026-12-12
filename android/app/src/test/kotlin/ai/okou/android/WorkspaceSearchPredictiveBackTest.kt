@@ -241,6 +241,32 @@ internal class WorkspaceSearchPredictiveBackTest {
     }
 
     @Test
+    fun coveringSearchDiscardsItsInProgressRewind() {
+        render()
+        open()
+        val expanded = query.getUnclippedBoundsInRoot()
+        compose.mainClock.autoAdvance = false
+        try {
+            drag(0.82f)
+            assertTrue(query.getUnclippedBoundsInRoot().width < expanded.width)
+            compose.runOnIdle { input.backCancelled() }
+            compose.mainClock.advanceTimeBy(32)
+            compose.waitForIdle()
+            assertTrue(query.getUnclippedBoundsInRoot().width < expanded.width)
+
+            compose.runOnIdle { covered = true }
+            compose.mainClock.advanceTimeBy(32)
+            compose.waitForIdle()
+            compose.runOnIdle { covered = false }
+            compose.mainClock.advanceTimeBy(32)
+            compose.waitForIdle()
+            assertEquals(expanded, query.getUnclippedBoundsInRoot())
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
     fun zeroScaleClosesSearchOnlyWhenTheGestureCompletes() {
         reduced = true
         render()

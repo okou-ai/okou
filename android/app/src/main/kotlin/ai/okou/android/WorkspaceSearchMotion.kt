@@ -41,20 +41,26 @@ internal fun rememberWorkspaceSearchTransition(
     val animate = animateNavigation && !rememberReducedMotion()
     val backEnabled = ownsBack && LocalDestinationInteractive.current
     val seek = animate && backEnabled && !WindowInsets.isImeVisible
+    val hasBackOwner by rememberUpdatedState(backEnabled)
     val seekEnabled by rememberUpdatedState(seek)
     if (backEnabled) NavigationBackHandler(navigation, onBackCompleted = closeSearch)
 
     LaunchedEffect(state, searchActive, animate) {
         snapshotFlow {
             // Let programmatic entry settle before seeking a Search-to-Home segment.
-            if (seekEnabled && searchActive && state.currentState) {
-                navigation.transitionState.workspaceBackEvent()?.progress?.coerceIn(0f, 1f)
-            } else null
+            val ready = searchActive && state.currentState
+            val progress =
+                if (ready && seekEnabled) {
+                    navigation.transitionState.workspaceBackEvent()?.progress?.coerceIn(0f, 1f)
+                } else null
+            (ready && !hasBackOwner) to progress
         }
-            .collectLatest { progress ->
+            .collectLatest { (retired, progress) ->
                 when {
                     !animate -> state.snapTo(searchActive)
                     progress != null -> state.seekTo(OkouMotion.Standard.transform(progress), false)
+                    // Ownership can change during a rewind, when progress is already absent.
+                    retired && !state.targetState -> state.snapTo(searchActive)
                     searchActive == state.currentState && searchActive != state.targetState ->
                         coroutineScope {
                             // Rewind the current segment for gesture cancellation or Back
