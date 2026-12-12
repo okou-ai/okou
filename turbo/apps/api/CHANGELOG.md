@@ -11,6 +11,13 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.24.8](https://github.com/okou-ai/okou/compare/api-v3.24.7...api-v3.24.8) (2026-12-12)
+
+
+### Bug Fixes
+
+* **api:** expire cli tokens when clerk bans a user ([#55757](https://github.com/okou-ai/okou/issues/55757)) ([0044a80](https://github.com/okou-ai/okou/commit/0044a80fe0d82d04789d2cd52c3b5b06d5e4f407))
+
 ## [3.24.7](https://github.com/okou-ai/okou/compare/api-v3.24.6...api-v3.24.7) (2026-12-12)
 
 
