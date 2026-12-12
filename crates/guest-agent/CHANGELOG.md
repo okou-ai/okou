@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.122.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.121.4...guest-agent-v0.122.0) (2026-12-12)
+
+
+### Features
+
+* show live agent context in the chat sidebar ([#55886](https://github.com/okou-ai/okou/issues/55886)) ([ece73dc](https://github.com/okou-ai/okou/commit/ece73dc2a9966621a189d2638b0f6c5e357d180d))
+
 ## [0.121.4](https://github.com/okou-ai/okou/compare/guest-agent-v0.121.3...guest-agent-v0.121.4) (2026-12-11)
 
 

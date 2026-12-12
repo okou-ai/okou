@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/okou-ai/okou/compare/pipe-worker-v1.1.0...pipe-worker-v1.2.0) (2026-12-12)
+
+
+### Features
+
+* show live agent context in the chat sidebar ([#55886](https://github.com/okou-ai/okou/issues/55886)) ([ece73dc](https://github.com/okou-ai/okou/commit/ece73dc2a9966621a189d2638b0f6c5e357d180d))
+
 ## [1.1.0](https://github.com/okou-ai/okou/compare/pipe-worker-v1.0.1...pipe-worker-v1.1.0) (2026-12-12)
 
 

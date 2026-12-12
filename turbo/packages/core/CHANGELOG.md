@@ -17,6 +17,31 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.949.0](https://github.com/okou-ai/okou/compare/core-v8.948.0...core-v8.949.0) (2026-12-12)
+
+
+### Features
+
+* **app:** show live remote desktop stats and enable input by default ([#55908](https://github.com/okou-ai/okou/issues/55908)) ([312c27f](https://github.com/okou-ai/okou/commit/312c27f41749a4af08d0dceb59808f493b23bad9))
+* show live agent context in the chat sidebar ([#55886](https://github.com/okou-ai/okou/issues/55886)) ([ece73dc](https://github.com/okou-ai/okou/commit/ece73dc2a9966621a189d2638b0f6c5e357d180d))
+
+
+### Bug Fixes
+
+* **core:** start yamux on ready tunnels and close idle sessions cleanly ([#55904](https://github.com/okou-ai/okou/issues/55904)) ([a8f6eb2](https://github.com/okou-ai/okou/commit/a8f6eb25db823b2f833850ea58891515114ae0c7))
+
+
+### Documentation
+
+* archive completed months of the core changelog ([#55910](https://github.com/okou-ai/okou/issues/55910)) ([61f72b2](https://github.com/okou-ai/okou/commit/61f72b23c2eccb019705a19f82eee7fcfa785cf2))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.24.0
+
 ## [8.948.0](https://github.com/okou-ai/okou/compare/core-v8.947.1...core-v8.948.0) (2026-12-12)
 
 

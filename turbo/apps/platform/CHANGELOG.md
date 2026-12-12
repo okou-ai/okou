@@ -14,6 +14,23 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1269.0](https://github.com/okou-ai/okou/compare/app-v0.1268.0...app-v0.1269.0) (2026-12-12)
+
+
+### Features
+
+* **app:** show live remote desktop stats and enable input by default ([#55908](https://github.com/okou-ai/okou/issues/55908)) ([312c27f](https://github.com/okou-ai/okou/commit/312c27f41749a4af08d0dceb59808f493b23bad9))
+* show live agent context in the chat sidebar ([#55886](https://github.com/okou-ai/okou/issues/55886)) ([ece73dc](https://github.com/okou-ai/okou/commit/ece73dc2a9966621a189d2638b0f6c5e357d180d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.24.0
+    * @okouai/core bumped to 8.949.0
+    * @okouai/ui bumped to 1.29.0
+
 ## [0.1268.0](https://github.com/okou-ai/okou/compare/app-v0.1267.1...app-v0.1268.0) (2026-12-12)
 
 

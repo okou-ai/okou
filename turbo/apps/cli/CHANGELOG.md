@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.12.0](https://github.com/okou-ai/okou/compare/cli-v11.11.2...cli-v11.12.0) (2026-12-12)
+
+
+### Features
+
+* show live agent context in the chat sidebar ([#55886](https://github.com/okou-ai/okou/issues/55886)) ([ece73dc](https://github.com/okou-ai/okou/commit/ece73dc2a9966621a189d2638b0f6c5e357d180d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.24.0
+    * @okouai/core bumped to 8.949.0
+    * @okouai/pi-agent-runtime bumped to 1.55.0
+
 ## [11.11.2](https://github.com/okou-ai/okou/compare/cli-v11.11.1...cli-v11.11.2) (2026-12-12)
 
 
