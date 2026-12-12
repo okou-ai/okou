@@ -791,39 +791,54 @@ describe("DB-backed subscription usage cache", () => {
     expect(reads).toBe(3);
   });
 
-  it("reports unavailable Codex credits while the first read is pending and preserves a published zero", async () => {
+  it("keeps the relative reset time and a zero balance when Codex credit details finish later", async () => {
+    const start = Date.UTC(2030, 0, 1);
+    mockNow(start);
     const id = await connectCodexAccount(
       createBddApi(context).user(),
       randomUUID(),
     );
-    const entered = createDeferredPromise<void>(context.signal);
-    const release = createDeferredPromise<void>(context.signal);
+    const usageSent = createDeferredPromise<void>(context.signal);
+    const releaseDetails = createDeferredPromise<void>(context.signal);
     let calls = 0;
     server.use(
-      http.get("https://chatgpt.com/backend-api/wham/usage", async () => {
+      http.get("https://chatgpt.com/backend-api/wham/usage", () => {
         calls += 1;
         if (calls === 1) {
-          entered.resolve();
-          await release.promise;
+          mockNow(start + 1000);
+          usageSent.resolve();
         }
         return HttpResponse.json({
           credits: { unlimited: false, balance: "0" },
           rate_limit: {
-            primary_window: { used_percent: 25, limit_window_seconds: 18_000 },
+            primary_window: {
+              used_percent: calls === 1 ? 100 : 10,
+              limit_window_seconds: 18_000,
+              reset_after_seconds: 3,
+              reset_at: calls === 1 ? null : start / 1000 + 60,
+            },
           },
         });
       }),
+      http.get(
+        "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
+        async () => {
+          await releaseDetails.promise;
+          return HttpResponse.json({ credits: [] });
+        },
+      ),
     );
 
     const first = firstSubscription();
-    await entered.promise;
+    await usageSent.promise;
     const joined = await settleIncludingAbort(
       accept(
         app()(personalSubscriptionsContract).get({ headers, params: { id } }),
         [200],
       ),
     );
-    release.resolve();
+    mockNow(start + 2000);
+    releaseDetails.resolve();
     const published = await first;
     if (!joined.ok) {
       throw joined.error;
@@ -834,10 +849,26 @@ describe("DB-backed subscription usage cache", () => {
       subscriptionUsage: null,
       subscriptionUsageCachedAt: null,
     });
-    const zero = { balance: 0, unlimited: false };
-    expect(published?.subscriptionCredits).toStrictEqual(zero);
-    expect((await firstProvider())?.subscriptionCredits).toStrictEqual(zero);
+    const resetAt = new Date(start + 4000).toISOString();
+    const expected = {
+      subscriptionCredits: { balance: 0, unlimited: false },
+      subscriptionNextResetAt: resetAt,
+      subscriptionUsage: { fiveHour: { remainingPercent: 0, resetAt } },
+    };
+    expect(published).toMatchObject(expected);
+    await expect(firstProvider()).resolves.toMatchObject(expected);
     expect(calls).toBe(1);
+    mockNow(start + 4000);
+    await expect(firstProvider()).resolves.toMatchObject({
+      subscriptionUsageCachedAt: resetAt,
+      subscriptionUsage: {
+        fiveHour: {
+          remainingPercent: 90,
+          resetAt: new Date(start + 60_000).toISOString(),
+        },
+      },
+    });
+    expect(calls).toBe(2);
   });
 
   it("cancels a pending Codex usage GET and recovers the abandoned read after expiry", async () => {

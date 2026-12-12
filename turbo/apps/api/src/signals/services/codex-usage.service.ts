@@ -219,7 +219,10 @@ function periodLabel(seconds: number | null | undefined): string | null {
   return `${seconds}-second window`;
 }
 
-function dateFromResetWindow(window: RateLimitWindow): Date | null {
+function dateFromResetWindow(
+  window: RateLimitWindow,
+  receivedAtMs: number,
+): Date | null {
   if (typeof window.reset_at === "number" && Number.isFinite(window.reset_at)) {
     return new Date(window.reset_at * 1000);
   }
@@ -227,42 +230,49 @@ function dateFromResetWindow(window: RateLimitWindow): Date | null {
     typeof window.reset_after_seconds === "number" &&
     Number.isFinite(window.reset_after_seconds)
   ) {
-    return new Date(now() + window.reset_after_seconds * 1000);
+    return new Date(receivedAtMs + window.reset_after_seconds * 1000);
   }
   return null;
 }
 
-function resetWindowFromUsageWindow(
+function parseCodexWindow(
   window: RateLimitWindow | null | undefined,
-): UsageResetWindow | null {
+  receivedAtMs: number,
+) {
   if (!window) {
-    return null;
+    return { reset: null, usage: null };
   }
-  const period = periodLabel(window.limit_window_seconds);
-  const nextResetAt = dateFromResetWindow(window);
-  if (!period && !nextResetAt) {
-    return null;
-  }
+  const usedPercent = normalizedPercent(window.used_percent);
+  const resetAt = dateFromResetWindow(window, receivedAtMs);
+  const windowSeconds = window.limit_window_seconds ?? null;
+  const period = periodLabel(windowSeconds);
   return {
-    period,
-    nextResetAt,
-    limitWindowSeconds: window.limit_window_seconds ?? null,
+    reset:
+      period || resetAt
+        ? { period, nextResetAt: resetAt, limitWindowSeconds: windowSeconds }
+        : null,
+    usage:
+      usedPercent !== null || resetAt
+        ? {
+            usedPercent,
+            remainingPercent:
+              usedPercent === null ? null : clampPercent(100 - usedPercent),
+            resetAt,
+            windowSeconds,
+          }
+        : null,
   };
 }
 
 function chooseSubscriptionResetWindow(
-  rateLimit: zInfer<typeof rateLimitDetailsSchema> | null | undefined,
+  primary: UsageResetWindow | null,
+  secondary: UsageResetWindow | null,
 ): UsageResetWindow | null {
-  if (!rateLimit) {
-    return null;
-  }
-
-  const windows = [
-    resetWindowFromUsageWindow(rateLimit.primary_window),
-    resetWindowFromUsageWindow(rateLimit.secondary_window),
-  ].filter((window): window is UsageResetWindow => {
-    return window !== null;
-  });
+  const windows = [primary, secondary].filter(
+    (window): window is UsageResetWindow => {
+      return window !== null;
+    },
+  );
 
   windows.sort((left, right) => {
     return (
@@ -284,39 +294,10 @@ function normalizedPercent(value: number | null | undefined): number | null {
     : null;
 }
 
-function subscriptionUsageWindowFromCodexWindow(
-  window: RateLimitWindow | null | undefined,
-): SubscriptionUsageWindowMetadata | null {
-  if (!window) {
-    return null;
-  }
-
-  const usedPercent = normalizedPercent(window.used_percent);
-  const resetAt = dateFromResetWindow(window);
-  const usageWindow = {
-    usedPercent,
-    remainingPercent:
-      usedPercent === null ? null : clampPercent(100 - usedPercent),
-    resetAt,
-    windowSeconds: window.limit_window_seconds ?? null,
-  };
-
-  return usedPercent !== null || resetAt !== null ? usageWindow : null;
-}
-
 function subscriptionUsageFromRateLimit(
-  rateLimit: zInfer<typeof rateLimitDetailsSchema> | null | undefined,
+  primary: SubscriptionUsageWindowMetadata | null,
+  secondary: SubscriptionUsageWindowMetadata | null,
 ): SubscriptionUsageMetadata | null {
-  if (!rateLimit) {
-    return null;
-  }
-
-  const primary = subscriptionUsageWindowFromCodexWindow(
-    rateLimit.primary_window,
-  );
-  const secondary = subscriptionUsageWindowFromCodexWindow(
-    rateLimit.secondary_window,
-  );
   const windows = [primary, secondary].filter(
     (window): window is SubscriptionUsageWindowMetadata => {
       return window !== null;
@@ -359,7 +340,7 @@ export async function fetchCodexUsageMetadata(
 ): Promise<CodexUsageMetadata> {
   const detailsWaiter = new AbortController();
   const detailsSignal = AbortSignal.any([signal, detailsWaiter.signal]);
-  const [response, resetCreditExpiry] = await Promise.all([
+  const [{ response, receivedAtMs }, resetCreditExpiry] = await Promise.all([
     (async () => {
       const acceptedResponse = await settle(
         accept(
@@ -383,7 +364,9 @@ export async function fetchCodexUsageMetadata(
         }
         throw error;
       }
-      return acceptedResponse.value;
+      // Relative resets belong to the usage response. Credit details and
+      // response body reads can finish after a quota window has reset.
+      return { response: acceptedResponse.value, receivedAtMs: now() };
     })(),
     args.readResetCreditExpiry(args, detailsSignal),
   ]).finally(() => {
@@ -396,7 +379,18 @@ export async function fetchCodexUsageMetadata(
   }
 
   signal.throwIfAborted();
-  const resetWindow = chooseSubscriptionResetWindow(parsed.data.rate_limit);
+  const primary = parseCodexWindow(
+    parsed.data.rate_limit?.primary_window,
+    receivedAtMs,
+  );
+  const secondary = parseCodexWindow(
+    parsed.data.rate_limit?.secondary_window,
+    receivedAtMs,
+  );
+  const resetWindow = chooseSubscriptionResetWindow(
+    primary.reset,
+    secondary.reset,
+  );
   const expiry = resetCreditExpiry();
   return {
     accountEmail: extractCodexAccountEmailFromIdToken(args.idToken),
@@ -404,7 +398,10 @@ export async function fetchCodexUsageMetadata(
     workspaceName: workspaceNameFromUsage(parsed.data),
     subscriptionResetPeriod: resetWindow?.period ?? null,
     subscriptionNextResetAt: resetWindow?.nextResetAt ?? null,
-    subscriptionUsage: subscriptionUsageFromRateLimit(parsed.data.rate_limit),
+    subscriptionUsage: subscriptionUsageFromRateLimit(
+      primary.usage,
+      secondary.usage,
+    ),
     subscriptionCredits: subscriptionCreditsFromUsage(parsed.data.credits),
     subscriptionResetCredits:
       parsed.data.rate_limit_reset_credits?.available_count ?? null,
