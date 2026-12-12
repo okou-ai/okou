@@ -152,20 +152,13 @@ internal class PredictiveBackGuardRootTest : WorkflowRootTestFixture() {
     }
 
     @Test
+    @Config(application = WorkflowTriggerRootApplication::class)
     fun directConnectorAndDraftReturnToTheDirectWorkflowBeforeItsSource() {
-        val id = "a2251dc3-8888-4888-8888-888888888888"
-        val payload =
-            """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowName":"Release checklist","workflowId":"$WORKFLOW_RELEASE"},{"type":"text","text":"This workflow started on schedule."}]}}"""
-        app.fixture.chats.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(historyEventWire(id, 1, type = "input.automation", payload = payload)),
-        )
         app.gate.countDown()
         waitFor("Personal chat")
         compose.onNodeWithText("Personal chat").performClick()
-        val source = "trigger_source_$id"
-        waitForTag(source)
-        compose.onNodeWithTag(source).performClick()
+        val source = waitForWorkflowTrigger()
+        source.performClick()
         waitForTag("workflow_detail_title")
         waitFor("View connections")
         compose.onNodeWithText("View connections").performScrollTo().performClick()
@@ -182,6 +175,6 @@ internal class PredictiveBackGuardRootTest : WorkflowRootTestFixture() {
         workflow.assertIsDisplayed()
         back.assertShrinks(workflow)
         back.commit()
-        compose.onNodeWithTag(source).assertIsDisplayed()
+        source.assertIsDisplayed()
     }
 }
