@@ -1,3 +1,4 @@
+import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
 import { getAction } from "./connector-integrations-test-helpers.ts";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import {
@@ -208,9 +209,9 @@ async function allow(review: HTMLElement, name: string): Promise<void> {
   });
 }
 
-test("A batch sends one continuation under the Android occurrence ID", async () => {
+async function openCallbackBatch() {
   mockNow(new Date(NOW), context.signal);
-  mockSavedGrants();
+  const writes = mockSavedGrants();
   mockServiceMetadata();
   const link = new URL(
     batchLink([
@@ -230,6 +231,34 @@ test("A batch sends one continuation under the Android occurrence ID", async () 
   mockAuthorizationCallbackThread(context, RUN_THREAD_ID);
   await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
   const card = await screen.findByTestId("permission-batch-action-card");
+  return { card, sends, writes };
+}
+
+test("A revoked follow-up leaves the same batch card available for details without granting again", async () => {
+  const { card, sends, writes } = await openCallbackBatch();
+  context.mocks.api(chatInputStatusContract.get, ({ params, respond }) => {
+    return respond(200, {
+      threadId: params.threadId,
+      eventId: params.eventId,
+      status: "revoked",
+      input: { eventId: params.eventId, seqId: 5, createdAt: NOW },
+      replacement: null,
+      runId: null,
+      terminal: null,
+    });
+  });
+  await allow(await openReview(card), "Allow all 2 permissions");
+  await within(card).findByText("Follow-up revoked");
+  expect(card).toBeInTheDocument();
+  const details = await openReview(card, "View permission details");
+  expect(within(details).getByText("Follow-up revoked")).toBeInTheDocument();
+  expect(buttonNamed("Allow all 2 permissions", details)).toBeUndefined();
+  expect(writes).toStrictEqual({});
+  expect(sends).toHaveLength(0);
+});
+
+test("A batch sends one continuation under the Android occurrence ID", async () => {
+  const { card, sends } = await openCallbackBatch();
   await allow(await openReview(card), "Allow all 2 permissions");
   expect(sends).toMatchObject([
     {

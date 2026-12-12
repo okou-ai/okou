@@ -235,13 +235,16 @@ test.each(["rejected", "queued", "wrong-thread"] as const)(
         terminal: null,
       });
     });
-    await confirm(await findCard("Allow reports.read"));
+    const card = await findCard("Allow reports.read");
+    await confirm(card);
     const expected = {
       rejected: "Follow-up rejected",
       queued: "Follow-up sent",
       "wrong-thread": "Couldn't update permissions",
     };
-    await screen.findByText(expected[status]);
+    await within(card).findByText(expected[status]);
+    expect(card).toBeInTheDocument();
+    expect(cardButton(card, "Confirm")).toBeUndefined();
     expect(server.writes).toStrictEqual({});
     expect(posts).toBe(0);
   },

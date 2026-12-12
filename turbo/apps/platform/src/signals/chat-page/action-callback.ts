@@ -75,6 +75,7 @@ function createCardReceipt(threadId: string, eventId: string) {
       [200],
       signal,
     );
+    signal.throwIfAborted();
     if (
       !chatActionIdMatches(body.threadId, threadId) ||
       body.eventId !== eventId

@@ -649,6 +649,33 @@ test.each([
   },
 );
 
+test("A rejected follow-up keeps the same connector card and skips reconnect", async () => {
+  reconnectAccount();
+  await open(origin + reconnectRequest(workId));
+  const card = await screen.findByTestId("connector-action-card");
+  context.mocks.api(chatInputStatusContract.get, ({ params, respond }) => {
+    return respond(200, {
+      threadId: params.threadId,
+      eventId: params.eventId,
+      status: "rejected",
+      input: {
+        eventId: params.eventId,
+        seqId: 5,
+        createdAt: new Date(0).toISOString(),
+      },
+      replacement: null,
+      runId: null,
+      terminal: null,
+    });
+  });
+  click(await reconnectCard());
+  await within(card).findByText("Follow-up rejected");
+  expect(card).toBeInTheDocument();
+  expect(card).toHaveTextContent("GitHub · Work GitHub");
+  expect(queryAllByRoleFast("button", card)).toHaveLength(0);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
 test("chat-cards-025 an account removed after rendering cannot open a reconnect dialog", async () => {
   const service = reconnectAccount();
   await open(origin + reconnectRequest(workId));

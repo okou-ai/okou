@@ -30,6 +30,7 @@ import {
 import { detach, Reason } from "../../signals/utils.ts";
 import { PermissionGrantDurationSelect } from "../components/permission-grant-duration-select.tsx";
 import { ConnectorIcon } from "../okou-page/components/settings/connector-icons.tsx";
+import { useCardReceipt } from "../okou-page/use-card-receipt.ts";
 import { AvatarFromUrl } from "../okou-page/sidebar-shared.tsx";
 
 function useBatchResources(signals: PermissionBatchSignals) {
@@ -47,7 +48,9 @@ function useBatchResources(signals: PermissionBatchSignals) {
   const [confirmState, confirm] = useLoadableSet(signals.confirm$);
   const descriptor = signals.descriptor;
   const busy = confirmState.state === "loading";
+  const receipt = useCardReceipt(signals);
   const continued =
+    !receipt &&
     Boolean(descriptor.threadId && descriptor.callbackPrompt) &&
     confirmState.state === "hasData" &&
     confirmState.data === true;
@@ -64,6 +67,7 @@ function useBatchResources(signals: PermissionBatchSignals) {
       target.state === "hasError" ||
       currentGrants.state === "hasError" ||
       currentMetadata.state === "hasError",
+    receipt,
     continued,
     dismissed,
     expiresIn,
@@ -381,6 +385,13 @@ function BatchFeedback({ batch }: BatchViewProps) {
     saveFailed,
     callbackFailed,
   } = batch;
+  if (batch.receipt) {
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        {batch.receipt}
+      </p>
+    );
+  }
   return (
     <>
       {!allowed && (loadFailed || (ready && !complete)) && (
@@ -456,7 +467,7 @@ function BatchActions({
   }
   return (
     <>
-      {!allowed && (
+      {!allowed && !batch.receipt && (
         <Button
           type="button"
           disabled={busy || loadFailed || !complete || saveFailed}
@@ -578,7 +589,9 @@ function BatchCardStatus({ batch }: BatchViewProps) {
   return (
     <>
       <div className="truncate text-[0.9375rem] font-medium leading-5 text-foreground">
-        {!ready ? (
+        {batch.receipt ? (
+          <span role="status">{batch.receipt}</span>
+        ) : !ready ? (
           <LoadingSkeleton
             variant="text"
             label={t(($) => {
@@ -674,7 +687,7 @@ function BatchCardSummary({ batch }: BatchViewProps) {
           />
         }
       >
-        {allowed
+        {allowed || batch.receipt
           ? t(($) => {
               return $.authorization.permissionBatch.details;
             })
