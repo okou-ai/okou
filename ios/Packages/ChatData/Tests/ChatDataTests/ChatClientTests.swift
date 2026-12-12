@@ -201,6 +201,11 @@ final class ChatClientTests: XCTestCase {
       let path = request.url?.path ?? ""
       if path == "/api/chat-threads/snapshot" { try requireListSnapshotRead(request) }
       let since = chatQueryValue("sinceSeqId", in: request)
+      if path == "/api/chat-threads/\(fixtureThread)/event-rows" {
+        _ = try requireChatEventRowsRequest(request, threadID: fixtureThread) {
+          (1...3).contains($0) ? eventIdentity($0) : nil
+        }
+      }
       requests.withLock { $0.append("\(path)?\(since ?? "")") }
       switch path {
       case "/api/chat-threads/snapshot":
@@ -230,17 +235,12 @@ final class ChatClientTests: XCTestCase {
         return ChatHTTPResponse(
           body: eventJSON(seq: 1, type: "input.prompt", payload: userPayload("Hello")) + "\n")
       case "/api/chat-threads/\(fixtureThread)/event-rows":
-        if since == "1" {
-          return ChatHTTPResponse(
-            body: """
-              {"rows":[\(eventJSON(seq: 2, type: "output.message", payload: "{\"content\":\"Answer\"}")),\(eventJSON(seq: 3, type: "run.completed"))],"cursor":{"lastEventId":"\(eventIdentity(3))","lastSeqId":3},"hasMore":false}
-              """)
-        }
-        guard since == "3" else { throw URLError(.badServerResponse) }
-        return ChatHTTPResponse(
-          body:
-            "{\"rows\":[],\"cursor\":{\"lastEventId\":\"\(eventIdentity(3))\",\"lastSeqId\":3},\"hasMore\":false}"
-        )
+        return try chatEventRowsResponse(
+          request, threadID: fixtureThread,
+          rows: [
+            eventJSON(seq: 2, type: "output.message", payload: #"{"content":"Answer"}"#),
+            eventJSON(seq: 3, type: "run.completed")
+          ], snapshot: (1, eventIdentity(1)))
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -374,6 +374,11 @@ final class ChatCursorRecoveryTests: XCTestCase {
       if path == "/api/chat-threads/snapshot" { try requireListSnapshotRead(request) }
       let since = chatQueryValue("sinceSeqId", in: request)
       let current = generation.withLock { $0 }
+      if path == "/api/chat-threads/\(fixtureThread)/event-rows" {
+        _ = try requireChatEventRowsRequest(request, threadID: fixtureThread) {
+          [1, 3, 4].contains($0) ? eventIdentity($0) : nil
+        }
+      }
       requests.withLock { $0.append("\(path)?\(since ?? "")") }
       switch path {
       case "/api/chat-threads/snapshot":
@@ -410,19 +415,13 @@ final class ChatCursorRecoveryTests: XCTestCase {
         return Self.historySnapshot(generation: current)
       case "/api/chat-threads/\(fixtureThread)/event-rows":
         if current == 2 && since == "1" {
-          return ChatHTTPResponse(status: 410, body: "{\"error\":{\"message\":\"Expired\"}}")
+          return ChatHTTPResponse(status: 410, body: #"{"error":{"message":"Expired"}}"#)
         }
-        if current == 2 && since == "3" {
-          return ChatHTTPResponse(
-            body: """
-              {"rows":[\(eventJSON(seq: 4, type: "run.completed"))],"cursor":{"lastEventId":"\(eventIdentity(4))","lastSeqId":4},"hasMore":false}
-              """)
-        }
-        let cursor = current == 1 ? 1 : 4
-        return ChatHTTPResponse(
-          body:
-            "{\"rows\":[],\"cursor\":{\"lastEventId\":\"\(eventIdentity(cursor))\",\"lastSeqId\":\(cursor)},\"hasMore\":false}"
-        )
+        let sequence = current == 1 ? 1 : 3
+        let rows = current == 1 ? [] : [eventJSON(seq: 4, type: "run.completed")]
+        return try chatEventRowsResponse(
+          request, threadID: fixtureThread, rows: rows,
+          snapshot: (sequence, eventIdentity(sequence)))
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -575,6 +574,15 @@ final class ChatCursorRecoveryTests: XCTestCase {
           ]
         return ChatHTTPResponse(body: rows.joined(separator: "\n") + "\n")
       case "/api/chat-threads/\(fixtureThread)/event-rows":
+        let expected = state.withLock { $0.snapshotCount == 1 ? 2 : 4 }
+        guard
+          try requireChatEventRowsRequest(
+            request, threadID: fixtureThread,
+            eventIDAt: {
+              $0 == expected ? eventIdentity(expected) : nil
+            }
+          ).after == expected
+        else { throw URLError(.unsupportedURL) }
         let count = state.withLock {
           $0.tailCount += 1
           return $0.tailCount

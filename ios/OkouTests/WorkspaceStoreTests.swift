@@ -175,17 +175,12 @@ final class WorkspaceStoreTests: XCTestCase {
           body:
             "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}")
       case "/api/chat-threads/\(storeThreadID)/event-rows":
-        let page = try requireChatEventRowsRequest(request, threadID: storeThreadID) {
-          $0 == 2 ? storeEventID(2) : nil
-        }
-        let rows =
-          page.after == 0
-          ? [
-            historyEvent(
-              sequence: 1, type: "output.message", payload: "{\"content\":\"Unread answer\"}"),
-            historyEvent(sequence: 2, type: "run.completed")
-          ] : []
-        return historyPage(rows: rows, lastSequence: 2)
+        let rows = [
+          historyEvent(
+            sequence: 1, type: "output.message", payload: #"{"content":"Unread answer"}"#),
+          historyEvent(sequence: 2, type: "run.completed")
+        ]
+        return try chatEventRowsResponse(request, threadID: storeThreadID, rows: rows)
       case "/api/chat-threads/\(storeThreadID)" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
       case "/api/chat-threads/\(storeThreadID)/mark-read":
@@ -267,13 +262,6 @@ final class WorkspaceStoreTests: XCTestCase {
           guard let input = sentInputs.withLock({ $0.first }) else {
             throw URLError(.badServerResponse)
           }
-          let lastSequence = revoked ? 2 : 3
-          let page = try requireChatEventRowsRequest(request, threadID: storeThreadID) {
-            $0 == lastSequence ? storeEventID(lastSequence) : nil
-          }
-          if page.after == lastSequence {
-            return historyPage(rows: [], lastSequence: lastSequence)
-          }
           var rows = [
             historyEvent(
               sequence: 1, type: "input.prompt",
@@ -293,7 +281,7 @@ final class WorkspaceStoreTests: XCTestCase {
                 sequence: 2, type: "output.message", payload: "{\"content\":\"Received\"}"))
             rows.append(historyEvent(sequence: 3, type: "run.completed"))
           }
-          return historyPage(rows: rows, lastSequence: lastSequence)
+          return try chatEventRowsResponse(request, threadID: storeThreadID, rows: rows)
         case "/api/chat-threads/\(storeThreadID)" where request.httpMethod == "GET":
           return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
         default: throw URLError(.unsupportedURL)
@@ -349,18 +337,13 @@ final class WorkspaceStoreTests: XCTestCase {
           return missingHistorySnapshot()
         }
         if path == "/api/chat-threads/\(id)/event-rows" {
-          let since = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
-            .queryItems?.first { $0.name == "sinceSeqId" }?.value
-          let rows =
-            since == "0"
-            ? [
-              historyEvent(
-                sequence: 1, type: "output.message", payload: "{\"content\":\"Saved reply\"}"),
-              historyEvent(sequence: 2, type: "run.completed")
-            ] : []
-          var response = historyPage(rows: rows, lastSequence: 2)
-          response.body = response.body.replacingOccurrences(of: storeThreadID, with: id)
-          return response
+          let rows = [
+            historyEvent(
+              sequence: 1, type: "output.message", payload: #"{"content":"Saved reply"}"#,
+              threadID: id),
+            historyEvent(sequence: 2, type: "run.completed", threadID: id)
+          ]
+          return try chatEventRowsResponse(request, threadID: id, rows: rows)
         }
         if path == "/api/chat-threads/\(id)" {
           return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
@@ -458,10 +441,7 @@ final class WorkspaceRefreshTests: XCTestCase {
       case "/api/chat-threads/\(storeThreadID)/event-snapshot": return missingHistorySnapshot()
       case "/api/chat-threads/\(storeThreadID)/event-rows":
         let last = updated.withLock { $0 ? 4 : 2 }
-        let page = try requireChatEventRowsRequest(request, threadID: storeThreadID) {
-          $0 <= last ? storeEventID($0) : nil
-        }
-        let rows = (1...last).filter { $0 > page.after }.map { sequence in
+        let rows = (1...last).map { sequence in
           sequence.isMultiple(of: 2)
             ? historyEvent(sequence: sequence, type: "run.completed")
             : historyEvent(
@@ -469,7 +449,7 @@ final class WorkspaceRefreshTests: XCTestCase {
               payload: sequence == 1
                 ? #"{"content":"Cached answer"}"# : #"{"content":"Fresh answer"}"#)
         }
-        return historyPage(rows: rows, lastSequence: last)
+        return try chatEventRowsResponse(request, threadID: storeThreadID, rows: rows)
       case "/api/chat-threads/\(storeThreadID)" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
       case "/api/chat-threads/\(storeThreadID)/mark-read" where request.httpMethod == "POST":
@@ -579,32 +559,29 @@ final class WorkspaceRefreshTests: XCTestCase {
             "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}")
       case "/api/chat-threads/\(storeThreadID)/event-rows":
         let page = try requireChatEventRowsRequest(request, threadID: storeThreadID) {
-          [1, 3].contains($0) ? storeEventID($0) : nil
+          (1...3).contains($0) ? storeEventID($0) : nil
         }
         if page.after == 3 { return historyPage(rows: [], lastSequence: 3) }
         let firstRead = historyReads.withLock {
           $0 += 1
           return $0 == 1
         }
+        var rows = [
+          historyEvent(
+            sequence: 1, type: "input.prompt",
+            payload: #"{"userMessage":{"version":1,"parts":[{"type":"text","text":"Hello"}]}}"#)
+        ]
         if firstRead {
           oldReadStarted.fulfill()
           await releaseOldResponse.wait()
-          return historyPage(
-            rows: [
-              historyEvent(
-                sequence: 1, type: "input.prompt",
-                payload: """
-                  {"userMessage":{"version":1,"parts":[{"type":"text","text":"Hello"}]}}
-                  """)
-            ],
-            lastSequence: 1)
-        }
-        return historyPage(
-          rows: [
+        } else {
+          rows += [
             historyEvent(
-              sequence: 2, type: "output.message", payload: "{\"content\":\"Final answer\"}"),
+              sequence: 2, type: "output.message", payload: #"{"content":"Final answer"}"#),
             historyEvent(sequence: 3, type: "run.completed")
-          ], lastSequence: 3)
+          ]
+        }
+        return try chatEventRowsResponse(request, threadID: storeThreadID, rows: rows)
       case "/api/chat-threads/\(storeThreadID)" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
       case "/api/chat-threads/snapshot":
@@ -720,32 +697,23 @@ final class WorkspaceRefreshTests: XCTestCase {
           return missingHistorySnapshot()
         }
         if path == "/api/chat-threads/\(id)/event-rows" {
-          requests.withLock { $0.append(path) }
-          let since = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
-            .queryItems?.first { $0.name == "sinceSeqId" }?.value
-          let hasUpdate = id == otherID && updated.withLock { $0 }
-          let last = hasUpdate ? 4 : 2
-          let rows: [String]
-          if since == "0" {
-            rows = [
+          var rows = [
+            historyEvent(
+              sequence: 1, type: "output.message", payload: #"{"content":"Initial \#(id)"}"#,
+              threadID: id),
+            historyEvent(sequence: 2, type: "run.completed", threadID: id)
+          ]
+          if id == otherID && updated.withLock({ $0 }) {
+            rows += [
               historyEvent(
-                sequence: 1, type: "output.message",
-                payload: "{\"content\":\"Initial \(id)\"}"),
-              historyEvent(sequence: 2, type: "run.completed")
+                sequence: 3, type: "output.message", payload: #"{"content":"Latest reply"}"#,
+                threadID: id),
+              historyEvent(sequence: 4, type: "run.completed", threadID: id)
             ]
-          } else if since == "2", hasUpdate {
-            rows = [
-              historyEvent(
-                sequence: 3, type: "output.message",
-                payload: "{\"content\":\"Latest reply\"}"),
-              historyEvent(sequence: 4, type: "run.completed")
-            ]
-          } else {
-            rows = []
           }
-          var response = historyPage(rows: rows, lastSequence: last)
-          response.body = response.body.replacingOccurrences(of: storeThreadID, with: id)
-          return response
+          let page = try chatEventRowsResponse(request, threadID: id, rows: rows)
+          requests.withLock { $0.append(path) }
+          return page
         }
         if path == "/api/chat-threads/\(id)" {
           requests.withLock { $0.append(path) }

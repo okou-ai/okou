@@ -208,9 +208,7 @@ private final class HistoryWarmingFixture {
             "latestEventId":"\(warmingListEventID(sequence))","latestSeqId":\(sequence)}
             """)
       case ("GET", "/api/chat-threads/events"):
-        let after =
-          URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
-          .queryItems?.first { $0.name == "sinceSeqId" }?.value.flatMap(Int.init) ?? 0
+        let after = try listEventsCursor(request, path: "/api/chat-threads/events")
         let title = state.title.withLock { $0 }
         var events: [String] = []
         if after < 1 {

@@ -265,10 +265,27 @@ final class ChatLinkFixture: Sendable {
     let requests = requests
     http = ChatHTTPFixture { request in
       guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
-      requests.values.withLock {
-        $0.append("\(request.httpMethod ?? "GET") \(request.url?.path ?? "")")
-      }
       let path = request.url?.path ?? ""
+      let page: (after: Int, limit: Int)?
+      if path == "/api/chat-threads/\(Self.sourceID)/event-rows" {
+        page = try requireChatEventRowsRequest(request, threadID: Self.sourceID) {
+          $0 <= eventCount() ? Self.eventID($0) : nil
+        }
+      } else {
+        page = nil
+      }
+      requests.values.withLock { $0.append("GET \(path)") }
+      if let page {
+        try await beforeEventRows?(request)
+        let count = eventCount()
+        let end = min(count, page.after + page.limit)
+        let rows = page.after < end ? ((page.after + 1)...end).map(Self.row) : []
+        let id = try JSONEncoder().encodeString(end == 0 ? nil : Self.eventID(end))
+        return ChatHTTPResponse(
+          body: """
+            {"rows":[\(rows.joined(separator: ","))],"cursor":{"lastEventId":\(id),"lastSeqId":\(end)},"hasMore":\(end < count)}
+            """)
+      }
       switch path {
       case "/api/v2/models", "/api/feature-switches/enabled":
         return try ModelHTTPFixtures.response(request)
@@ -300,18 +317,6 @@ final class ChatLinkFixture: Sendable {
         return ChatHTTPResponse(
           status: 404,
           body: #"{"error":{"code":"CHAT_EVENT_SNAPSHOT_NOT_FOUND","message":"No snapshot"}}"#)
-      case "/api/chat-threads/\(Self.sourceID)/event-rows":
-        try await beforeEventRows?(request)
-        let after =
-          URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
-          .queryItems?.first { $0.name == "sinceSeqId" }?.value.flatMap(Int.init) ?? 0
-        let count = eventCount()
-        let end = min(count, after + 50)
-        let rows = after < end ? ((after + 1)...end).map(Self.row).joined(separator: ",") : ""
-        return ChatHTTPResponse(
-          body: """
-            {"rows":[\(rows)],"cursor":{"lastEventId":"\(Self.eventID(end))","lastSeqId":\(end)},"hasMore":\(end < count)}
-            """)
       case "/api/chat-threads/\(Self.sourceID)":
         return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
       default: throw URLError(.unsupportedURL)

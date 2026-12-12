@@ -239,6 +239,14 @@ private final class SnapshotLoopbackServer: Sendable {
       close(connection)
       return
     }
+    var incoming = URLRequest(url: requestURL)
+    incoming.httpMethod = String(method)
+    guard method == "GET", (try? validatedFixtureAPIRequest(incoming)) != nil else {
+      onUnhandledRequest(
+        "Unhandled snapshot fixture request: \(method) http://127.0.0.1:\(port.rawValue)\(target)")
+      close(connection)
+      return
+    }
     let body: Data
     let contentHeaders: String
     switch requestURL.path {
@@ -251,7 +259,8 @@ private final class SnapshotLoopbackServer: Sendable {
     case "/thread-snapshot.json.gz":
       body = Self.compressedThreadArchive
       contentHeaders = "Content-Type: application/json\r\nContent-Encoding: gzip\r\n"
-    case "/api/chat-threads/events":
+    case "/api/chat-threads/events"
+    where (try? listEventsCursor(incoming, path: "/api/chat-threads/events")) == 2:
       body = Data(
         """
         {"events":[{"id":"30000000-0000-4000-8000-000000000005","seqId":3,"kind":"renamed","chatThreadId":"\(Self.threadID)","title":"Updated chat","selectedModel":null,"pinOrder":null,"createdAt":"2026-09-17T10:00:01.000Z"}],"hasMore":false}
@@ -271,7 +280,11 @@ private final class SnapshotLoopbackServer: Sendable {
     case "/snapshot.ndjson":
       body = Self.compressedSnapshot
       contentHeaders = "Content-Type: application/x-ndjson\r\nContent-Encoding: gzip\r\n"
-    case "/api/chat-threads/\(Self.threadID)/event-rows":
+    case "/api/chat-threads/\(Self.threadID)/event-rows"
+    where
+      (try? requireChatEventRowsRequest(incoming, threadID: Self.threadID) {
+        $0 == 2 ? Self.lastEventID : nil
+      }.after) == 2:
       body = Data(
         """
         {"rows":[],"cursor":{"lastEventId":"\(Self.lastEventID)","lastSeqId":2},"hasMore":false}

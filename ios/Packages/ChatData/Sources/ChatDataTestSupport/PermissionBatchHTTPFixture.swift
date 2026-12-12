@@ -98,15 +98,33 @@ public final class PermissionBatchHTTPFixture: Sendable {
     http = ChatHTTPFixture(onUnhandledRequest: onUnhandledRequest) { request in
       let path = request.url?.path ?? ""
       let threadPath = "/api/chat-threads/\(Self.threadID)"
+      var request = request
+      request.httpBody = chatRequestBody(request)
+      let permission =
+        path == "/api/connector-permissions" ? try PermissionOperation(request, items: items) : nil
+      let continuation =
+        path == "/api/chat/events"
+        ? try permissionContinuation(request, threadID: Self.threadID) : nil
       let page =
-        path.hasSuffix("/event-rows")
+        path == threadPath + "/event-rows"
         ? try requireChatEventRowsRequest(request, threadID: Self.threadID) { sequence in
           try state.withLock { try $0.historyID(at: sequence) }
         } : nil
+      let catalog = ["gmail": "Gmail", "google-drive": "Google Drive", "neon": "Neon"]
+      let metadata = catalog.first { slug, _ in
+        items.contains { $0["connectorSlug"] == slug }
+          && matchesChatRequest(
+            request, method: "GET", path: "/api/connector-catalog/\(slug)/permissions")
+      }
+      guard
+        permission != nil || continuation != nil || page != nil || metadata != nil
+          || [threadPath, threadPath + "/metadata", threadPath + "/event-snapshot"].contains(
+            where: {
+              matchesChatRequest(request, method: "GET", path: $0)
+            })
+      else { throw URLError(.unsupportedURL) }
       await beforeRequest(request)
       try Task.checkCancellation()
-      var request = request
-      request.httpBody = chatRequestBody(request)
       return try state.withLock { value in
         value.requests.append(request)
         if request.httpMethod == "GET", path == threadPath + "/metadata" {
@@ -115,8 +133,7 @@ public final class PermissionBatchHTTPFixture: Sendable {
             "computerUseHostId": NSNull(), "cloudBrowserEnabled": false
           ])
         }
-        for (slug, label) in ["gmail": "Gmail", "google-drive": "Google Drive", "neon": "Neon"]
-        where request.httpMethod == "GET" && path == "/api/connector-catalog/\(slug)/permissions" {
+        if let (slug, label) = metadata {
           if let status = value.metadataStatus[slug], status != 200 {
             return Self.error(status)
           }
@@ -130,8 +147,8 @@ public final class PermissionBatchHTTPFixture: Sendable {
             ]
           ])
         }
-        if path == "/api/connector-permissions" {
-          return try Self.connectorPermissions(request, state: &value)
+        if let permission {
+          return Self.connectorPermissions(permission, state: &value)
         }
         if request.httpMethod == "GET", path == threadPath + "/event-snapshot" {
           return ChatHTTPResponse(
@@ -156,14 +173,12 @@ public final class PermissionBatchHTTPFixture: Sendable {
         if request.httpMethod == "GET", path == threadPath {
           return Self.response(["lastReadAt": NSNull()])
         }
-        if request.httpMethod == "POST", path == "/api/chat/events" {
-          let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
-          let eventID = body["clientEventId"] as! String
-          if !value.events.contains(where: { $0.contains(eventID) }) {
+        if let continuation {
+          if !value.events.contains(where: { $0.contains(continuation.eventID) }) {
             value.events.append(
               Self.row(
-                id: eventID, sequence: value.events.count + 2, type: "input.prompt",
-                payload: ["userMessage": body["userMessage"]!]))
+                id: continuation.eventID, sequence: value.events.count + 2,
+                type: "input.prompt", payload: ["userMessage": continuation.message]))
           }
           if value.loseResumeResponseOnce {
             value.loseResumeResponseOnce = false
@@ -176,36 +191,67 @@ public final class PermissionBatchHTTPFixture: Sendable {
     }
   }
 
-  private static func connectorPermissions(_ request: URLRequest, state value: inout State) throws
-    -> ChatHTTPResponse
-  {
-    let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems
-    if request.httpMethod == "GET" {
-      if value.grantReadStatus != 200 { return Self.error(value.grantReadStatus) }
-      let slug = query?.first { $0.name == "connectorSlug" }?.value ?? ""
-      return Self.memberGrants(slug, grants: value.grants)
+  private enum PermissionOperation {
+    case read(String)
+    case patch(String, [Edit])
+
+    init(_ request: URLRequest, items: [[String: String]]) throws {
+      let path = "/api/connector-permissions"
+      let slugs = Set(items.compactMap { $0["connectorSlug"] })
+      if let slug = slugs.first(where: {
+        matchesChatRequest(
+          request, method: "GET", path: path, query: ["kind": "builtin", "connectorSlug": $0])
+      }) {
+        self = .read(slug)
+        return
+      }
+      guard matchesChatRequest(request, method: "PUT", path: path),
+        let body = try? JSONDecoder().decode(Body.self, from: chatRequestBody(request)),
+        body.mode == "patch",
+        let slug = body.target["connectorSlug"], slugs.contains(slug),
+        body.target == ["kind": "builtin", "connectorSlug": slug],
+        !body.grants.isEmpty,
+        Set(body.grants.map(\.permission)).count == body.grants.count,
+        body.grants.allSatisfy({ edit in
+          items.contains(["connectorSlug": slug, "permission": edit.permission])
+            && edit.action == "allow" && ["1h", "24h", "7d", "always"].contains(edit.expiresIn)
+        })
+      else { throw URLError(.unsupportedURL) }
+      self = .patch(slug, body.grants)
     }
-    guard request.httpMethod == "PUT" else { throw URLError(.unsupportedURL) }
-    struct Body: Decodable {
-      struct Target: Decodable { let connectorSlug: String }
-      let target: Target
-      let mode: String
-      let grants: [Edit]
-    }
-    let body = try JSONDecoder().decode(Body.self, from: request.httpBody!)
-    if value.failConnector == body.target.connectorSlug { return Self.error(503) }
-    Self.apply(body.grants, slug: body.target.connectorSlug, state: &value)
-    if value.failReadbackAfterWrite { value.grantReadStatus = 503 }
-    if value.loseResponseForConnector == body.target.connectorSlug {
-      value.loseResponseForConnector = nil
-      return Self.error(503)
-    }
-    return Self.memberGrants(body.target.connectorSlug, grants: value.grants)
+  }
+
+  private struct Body: Decodable {
+    let target: [String: String]
+    let mode: String
+    let grants: [Edit]
   }
 
   private struct Edit: Decodable {
     let permission: String
+    let action: String
     let expiresIn: String
+  }
+
+  private static func connectorPermissions(
+    _ operation: PermissionOperation, state value: inout State
+  )
+    -> ChatHTTPResponse
+  {
+    switch operation {
+    case .read(let slug):
+      if value.grantReadStatus != 200 { return Self.error(value.grantReadStatus) }
+      return Self.memberGrants(slug, grants: value.grants)
+    case .patch(let slug, let edits):
+      if value.failConnector == slug { return Self.error(503) }
+      Self.apply(edits, slug: slug, state: &value)
+      if value.failReadbackAfterWrite { value.grantReadStatus = 503 }
+      if value.loseResponseForConnector == slug {
+        value.loseResponseForConnector = nil
+        return Self.error(503)
+      }
+      return Self.memberGrants(slug, grants: value.grants)
+    }
   }
 
   private static func apply(_ edits: [Edit], slug: String, state: inout State) {

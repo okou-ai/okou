@@ -60,10 +60,10 @@ func workspaceStoreFixture(
 
 func historyEvent(
   sequence: Int, type: String, payload: String = "null", id: String? = nil,
-  runID: String? = storeRunID, revokesEventID: String? = nil
+  runID: String? = storeRunID, revokesEventID: String? = nil, threadID: String = storeThreadID
 ) -> String {
   """
-  {"id":"\(id ?? storeEventID(sequence))","chatThreadId":"\(storeThreadID)","runId":\(runID.map { "\"\($0)\"" } ?? "null"),"revokesEventId":\(revokesEventID.map { "\"\($0)\"" } ?? "null"),"contextType":null,"contextId":null,"runEventSequenceNumber":null,"runEventId":null,"seqId":\(sequence),"createdAt":"\(storeDate)","eventType":"\(type)","payload":\(payload)}
+  {"id":"\(id ?? storeEventID(sequence))","chatThreadId":"\(threadID)","runId":\(runID.map { "\"\($0)\"" } ?? "null"),"revokesEventId":\(revokesEventID.map { "\"\($0)\"" } ?? "null"),"contextType":null,"contextId":null,"runEventSequenceNumber":null,"runEventId":null,"seqId":\(sequence),"createdAt":"\(storeDate)","eventType":"\(type)","payload":\(payload)}
   """
 }
 

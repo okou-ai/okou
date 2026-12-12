@@ -432,6 +432,12 @@ private final class SyncRecoveryFixture: Sendable {
       guard request.httpMethod == (writing ? "POST" : "GET") else {
         throw URLError(.unsupportedURL)
       }
+      if path == "/api/chat-threads/\(Self.threadID)/event-rows" {
+        _ = try requireChatEventRowsRequest(request, threadID: Self.threadID) { seq in
+          guard seq <= state.value.withLock({ $0.messages.count }) else { return nil }
+          return String(format: "61000000-0000-4000-8000-%012d", seq)
+        }
+      }
       if let wait = state.value.withLock({ $0.blockedPath == path ? $0.beforeResponse : nil }) {
         try await wait()
       }
@@ -470,12 +476,8 @@ private final class SyncRecoveryFixture: Sendable {
           status: 404,
           body: #"{"error":{"code":"CHAT_EVENT_SNAPSHOT_NOT_FOUND","message":"No snapshot"}}"#)
       case "/api/chat-threads/\(Self.threadID)/event-rows":
-        let after =
-          Int(
-            URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
-              .queryItems?.first { $0.name == "sinceSeqId" }?.value ?? "0") ?? 0
         let messages = state.value.withLock { $0.messages }
-        let rows = messages.enumerated().filter { $0.offset + 1 > after }.map { index, text in
+        let rows = messages.enumerated().map { index, text in
           """
           {"id":"61000000-0000-4000-8000-\(String(format: "%012d", index + 1))",\
           "chatThreadId":"\(Self.threadID)","runId":null,"revokesEventId":null,\
@@ -484,12 +486,7 @@ private final class SyncRecoveryFixture: Sendable {
           "payload":{"content":"\(text)"}}
           """
         }
-        return ChatHTTPResponse(
-          body: """
-            {"rows":[\(rows.joined(separator: ","))],"cursor":{\
-            "lastEventId":"61000000-0000-4000-8000-\(String(format: "%012d", messages.count))",\
-            "lastSeqId":\(messages.count)},"hasMore":false}
-            """)
+        return try chatEventRowsResponse(request, threadID: Self.threadID, rows: rows)
       case "/api/chat-threads/\(Self.threadID)":
         return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
       case "/api/chat-threads/\(Self.threadID)/rename":

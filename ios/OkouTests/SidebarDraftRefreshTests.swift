@@ -229,8 +229,7 @@ private final class SidebarDraftFixture: Sendable {
           status: 404,
           body: #"{"error":{"code":"CHAT_EVENT_SNAPSHOT_NOT_FOUND","message":"No snapshot"}}"#)
       case "/api/chat-threads/\(threadID)/event-rows":
-        return ChatHTTPResponse(
-          body: #"{"rows":[],"cursor":{"lastEventId":null,"lastSeqId":0},"hasMore":false}"#)
+        return try chatEventRowsResponse(request, threadID: threadID, rows: [])
       default: throw URLError(.unsupportedURL)
       }
     }

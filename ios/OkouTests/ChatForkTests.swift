@@ -229,13 +229,13 @@ private final class ForkFixture: Sendable {
           ])
         case ("POST", "/api/uploads/prepare/private"):
           let url = try XCTUnwrap(
-            request.url?.deletingLastPathComponent().appendingPathComponent("voice-object"))
+            URL(string: "/voice-object", relativeTo: request.url)?.absoluteURL)
           return try ChatHTTPResponse(json: [
             "id": MessageJSON.string(ForkFixture.voiceClipID),
             "filename": .string("Voice recording.wav"), "uploadHeaders": .object([:]),
             "contentType": .string("audio/wav"), "uploadUrl": .string(url.absoluteString)
           ])
-        case ("PUT", "/api/uploads/prepare/voice-object"):
+        case ("PUT", "/voice-object"):
           return ChatHTTPResponse(body: "")
         case ("GET", "/api/web/file-url"):
           // The draft's voice chip resolves the uploaded clip to show its length.

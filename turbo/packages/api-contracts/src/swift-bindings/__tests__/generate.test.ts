@@ -17,6 +17,7 @@ import {
   unknown as zUnknown,
 } from "zod";
 import {
+  generatedIosFixtureDirectory,
   generatedSwiftDirectory,
   generatedSwiftDomainDirectory,
   renderSwiftConstants,
@@ -26,6 +27,7 @@ import {
 import { swiftConstantBindings } from "../constants";
 import { swiftRouteBindings } from "../routes";
 import { swiftTypeBindings } from "../types";
+import { renderIosFixtureRoutes } from "../fixture-routes";
 import { renderSwiftRunFailureReasons } from "../run-failure-reasons";
 
 it("keeps the compiled Swift failure cases synchronized with the canonical schema", async () => {
@@ -38,6 +40,15 @@ it("keeps the compiled Swift failure cases synchronized with the canonical schem
       "utf8",
     ),
   ).toBe(renderSwiftRunFailureReasons());
+});
+
+it("keeps native HTTP fixture operations synchronized with every registered iOS route", async () => {
+  expect(
+    await readFile(
+      join(generatedIosFixtureDirectory, "ApiFixtureRoutes.json"),
+      "utf8",
+    ),
+  ).toBe(renderIosFixtureRoutes());
 });
 
 describe("renderSwiftConstants", () => {

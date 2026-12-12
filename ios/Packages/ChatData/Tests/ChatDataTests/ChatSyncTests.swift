@@ -34,8 +34,8 @@ final class ChatSyncTests: XCTestCase {
       switch path {
       case syncPath + "/event-snapshot": return syncMissingSnapshot()
       case syncPath + "/event-rows":
-        return syncSequence(request) == 0
-          ? syncPage([rejection, outputError, row], cursor: 3) : syncPage([], cursor: 3)
+        return try chatEventRowsResponse(
+          request, threadID: syncThreadID, rows: [rejection, outputError, row])
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -69,19 +69,11 @@ final class ChatSyncTests: XCTestCase {
       switch request.url?.path {
       case syncPath + "/event-snapshot": return syncMissingSnapshot()
       case syncPath + "/event-rows":
-        switch syncSequence(request) {
-        case 0: return syncPage([syncRow(1, text: "First answer"), syncRow(2)], cursor: 2)
-        case 2:
-          return later.withLock { $0 }
-            ? syncPage(
-              [
-                syncRow(3, text: "New answer", runID: syncSecondRunID),
-                syncRow(4, runID: syncSecondRunID)
-              ], cursor: 4)
-            : syncPage([], cursor: 2)
-        case 4: return syncPage([], cursor: 4)
-        default: throw URLError(.unsupportedURL)
+        var rows = [syncRow(1, text: "First answer"), syncRow(2)]
+        if later.withLock({ $0 }) {
+          rows += syncSecondAnswer("New answer")
         }
+        return try chatEventRowsResponse(request, threadID: syncThreadID, rows: rows)
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -106,9 +98,9 @@ final class ChatSyncTests: XCTestCase {
       switch request.url?.path {
       case syncPath + "/event-snapshot": return syncMissingSnapshot()
       case syncPath + "/event-rows":
-        return syncSequence(request) == 0
-          ? syncPage([syncRow(1, text: "Prefetched answer"), syncRow(2)], cursor: 2)
-          : syncPage([], cursor: 2)
+        return try chatEventRowsResponse(
+          request, threadID: syncThreadID, rows: [syncRow(1, text: "Prefetched answer"), syncRow(2)]
+        )
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -129,21 +121,21 @@ final class ChatSyncTests: XCTestCase {
     let directory = CacheTestDirectory(owner: self)
     let requests = Mutex<[URLRequest]>([])
     let fixture = ChatHTTPFixture { request in
-      requests.withLock { $0.append(request) }
       switch request.url?.path {
       case syncPath + "/event-snapshot":
+        requests.withLock { $0.append(request) }
         return ChatHTTPResponse(
           body: """
             {"url":"https://\(request.url!.host!)/snapshot","expiresInSeconds":60,"lastEventId":"\(syncEventID(1))","lastSeqId":1}
             """)
       case "/snapshot":
+        requests.withLock { $0.append(request) }
         return ChatHTTPResponse(body: syncRow(1, text: "Current snapshot") + "\n")
       case syncPath + "/event-rows":
-        switch syncSequence(request) {
-        case 1: return syncPage([syncRow(2)], cursor: 2)
-        case 2: return syncPage([], cursor: 2)
-        default: throw URLError(.unsupportedURL)
-        }
+        let page = try chatEventRowsResponse(
+          request, threadID: syncThreadID, rows: [syncRow(2)], snapshot: (1, syncEventID(1)))
+        requests.withLock { $0.append(request) }
+        return page
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -190,21 +182,11 @@ final class ChatSyncTests: XCTestCase {
       switch request.url?.path {
       case syncPath + "/event-snapshot": return syncMissingSnapshot()
       case syncPath + "/event-rows":
-        switch syncSequence(request) {
-        case 0:
-          return syncPage([syncRow(1, text: "Initial answer"), syncRow(2)], cursor: 2)
-        case 2:
-          if hasNewTail.withLock({ $0 }) {
-            return syncPage(
-              [
-                syncRow(3, text: "Later answer", runID: syncSecondRunID),
-                syncRow(4, runID: syncSecondRunID)
-              ], cursor: 4)
-          }
-          return syncPage([], cursor: 2)
-        case 4: return syncPage([], cursor: 4)
-        default: throw URLError(.unsupportedURL)
+        var rows = [syncRow(1, text: "Initial answer"), syncRow(2)]
+        if hasNewTail.withLock({ $0 }) {
+          rows += syncSecondAnswer("Later answer")
         }
+        return try chatEventRowsResponse(request, threadID: syncThreadID, rows: rows)
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -241,17 +223,19 @@ final class ChatSyncTests: XCTestCase {
     let startReads = Mutex(0)
     let tailReads = Mutex(0)
     let initialRows = [syncRow(1, text: "Initial answer"), syncRow(2)]
-    let laterRows = [
-      syncRow(3, text: "Latest answer", runID: syncSecondRunID),
-      syncRow(4, runID: syncSecondRunID)
-    ]
+    let laterRows = syncSecondAnswer("Latest answer")
     let fixture = ChatHTTPFixture { request in
-      requests.withLock { $0.append(request) }
       switch request.url?.path {
-      case syncPath + "/event-snapshot": return syncMissingSnapshot()
+      case syncPath + "/event-snapshot":
+        requests.withLock { $0.append(request) }
+        return syncMissingSnapshot()
       case syncPath + "/event-rows":
-        switch syncSequence(request) {
-        case 0:
+        let cursor = try requireChatEventRowsRequest(request, threadID: syncThreadID) {
+          (1...4).contains($0) ? syncEventID($0) : nil
+        }
+        requests.withLock { $0.append(request) }
+        var rows = initialRows
+        if cursor.after == 0 {
           let first = startReads.withLock {
             $0 += 1
             return $0 == 1
@@ -259,20 +243,19 @@ final class ChatSyncTests: XCTestCase {
           if first {
             firstTailStarted.fulfill()
             await releaseFirstTail.wait()
-            return syncPage(initialRows, cursor: 2)
+          } else {
+            rows += laterRows
           }
-          return syncPage(initialRows + laterRows, cursor: 4)
-        case 2:
-          // The first reader confirms its fresh tail; the next one catches up from that cursor.
-          let first = tailReads.withLock {
-            $0 += 1
-            return $0 == 1
-          }
-          return first
-            ? syncPage([], cursor: 2) : syncPage(laterRows, cursor: 4)
-        case 4: return syncPage([], cursor: 4)
-        default: throw URLError(.unsupportedURL)
+        } else if cursor.after >= 2 {
+          let firstConfirmation =
+            cursor.after == 2
+            && tailReads.withLock {
+              $0 += 1
+              return $0 == 1
+            }
+          if !firstConfirmation { rows += laterRows }
         }
+        return try chatEventRowsResponse(request, threadID: syncThreadID, rows: rows)
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -386,9 +369,8 @@ final class ChatSyncTests: XCTestCase {
         )
       case syncPath + "/event-snapshot": return syncMissingSnapshot()
       case syncPath + "/event-rows":
-        return syncSequence(request) == 0
-          ? syncPage([syncRow(1, text: "Earlier answer"), syncRow(2)], cursor: 2)
-          : syncPage([], cursor: 2)
+        return try chatEventRowsResponse(
+          request, threadID: syncThreadID, rows: [syncRow(1, text: "Earlier answer"), syncRow(2)])
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -427,8 +409,8 @@ final class ChatSyncTests: XCTestCase {
         )
       case "/snapshot": return ChatHTTPResponse(body: syncRow(1, text: "Snapshot answer") + "\n")
       case syncPath + "/event-rows":
-        return syncSequence(request) == 1
-          ? syncPage([syncRow(2)], cursor: 2) : syncPage([], cursor: 2)
+        return try chatEventRowsResponse(
+          request, threadID: syncThreadID, rows: [syncRow(2)], snapshot: (1, syncEventID(1)))
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -502,20 +484,16 @@ private func syncRow(_ sequence: Int, text: String? = nil, runID: String = syncR
     """
 }
 
-private func syncPage(_ rows: [String], cursor: Int) -> ChatHTTPResponse {
-  let identity = cursor == 0 ? "null" : "\"\(syncEventID(cursor))\""
-  return ChatHTTPResponse(
-    body: """
-      {"rows":[\(rows.joined(separator: ","))],"cursor":{"lastEventId":\(identity),"lastSeqId":\(cursor)},"hasMore":false}
-      """)
-}
-
 private func syncSequence(_ request: URLRequest) -> Int? {
   guard let url = request.url,
     let value = URLComponents(url: url, resolvingAgainstBaseURL: false)?
       .queryItems?.first(where: { $0.name == "sinceSeqId" })?.value
   else { return nil }
   return Int(value)
+}
+
+private func syncSecondAnswer(_ text: String) -> [String] {
+  [syncRow(3, text: text, runID: syncSecondRunID), syncRow(4, runID: syncSecondRunID)]
 }
 
 private func syncScope(_ fixture: ChatHTTPFixture) -> ChatCacheScope {

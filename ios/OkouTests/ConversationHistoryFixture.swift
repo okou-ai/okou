@@ -145,9 +145,7 @@ final class ConversationHistoryFixture: Sendable {
       if let threadSnapshot { return try await threadSnapshot(request) }
       return Self.threadSnapshotResponse()
     case "/api/chat-threads/events":
-      let since =
-        URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?
-        .first { $0.name == "sinceSeqId" }?.value.flatMap(Int.init) ?? 0
+      let since = try listEventsCursor(request, path: "/api/chat-threads/events")
       let event = """
         {"id":"60000000-0000-4000-8000-000000000090","seqId":1,"kind":"created","chatThreadId":"\(Self.threadID)","title":"History","createdAt":"2026-10-20T00:00:00Z"}
         """

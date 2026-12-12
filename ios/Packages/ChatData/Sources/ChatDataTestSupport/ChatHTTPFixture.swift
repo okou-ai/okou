@@ -141,7 +141,8 @@ private final class ChatFixtureURLProtocol: URLProtocol, @unchecked Sendable {
       forwarded.setValue(nil, forHTTPHeaderField: Self.ownerHeader)
       let result: ChatHTTPResponse
       do {
-        result = try await route.handler(forwarded)
+        let validated = try validatedFixtureAPIRequest(forwarded)
+        result = try await route.handler(validated)
       } catch let error as URLError where error.code == .unsupportedURL {
         route.report(description + " [owned handler rejected request for fixture \(owner)]")
         throw error
@@ -231,7 +232,7 @@ public func chatRequestBody(_ request: URLRequest) -> Data {
 
 /// The follow-up API accepts a single UUID in an authenticated POST to the owning thread.
 public func followupRequestEventID(_ request: URLRequest, threadID: String) throws -> String {
-  guard request.httpMethod == "POST", request.url?.path == "/api/chat-threads/\(threadID)/followup",
+  guard matchesChatRequest(request, method: "POST", path: "/api/chat-threads/\(threadID)/followup"),
     request.value(forHTTPHeaderField: "Authorization") == "Bearer local-test-session",
     let body = try? JSONDecoder().decode([String: String].self, from: chatRequestBody(request)),
     body.count == 1, let id = body["userEventId"]

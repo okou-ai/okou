@@ -132,9 +132,7 @@ final class ChatModelCommandTests: XCTestCase {
           )
         case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/event-rows"
         where request.httpMethod == "GET":
-          return ChatHTTPResponse(
-            body:
-              "{\"rows\":[],\"cursor\":{\"lastEventId\":null,\"lastSeqId\":0},\"hasMore\":false}")
+          return try chatEventRowsResponse(request, threadID: ModelHTTPFixtures.threadID, rows: [])
         case "/api/chat-threads/\(ModelHTTPFixtures.threadID)" where request.httpMethod == "GET":
           return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
         default:
@@ -335,8 +333,7 @@ final class ChatModelCommandTests: XCTestCase {
             "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}")
       case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/event-rows"
       where request.httpMethod == "GET":
-        return ChatHTTPResponse(
-          body: "{\"rows\":[],\"cursor\":{\"lastEventId\":null,\"lastSeqId\":0},\"hasMore\":false}")
+        return try chatEventRowsResponse(request, threadID: ModelHTTPFixtures.threadID, rows: [])
       case "/api/chat-threads/\(ModelHTTPFixtures.threadID)" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
       case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/metadata"

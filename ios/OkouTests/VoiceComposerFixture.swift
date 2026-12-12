@@ -135,14 +135,14 @@ final class VoiceComposerFixture: Sendable {
           "enabled": enabled ? ["composerVoiceMessages"] : []
         ])
       case ("POST", "/api/uploads/prepare/private", nil):
-        let uploadURL = try XCTUnwrap(request.url).deletingLastPathComponent()
-          .appendingPathComponent("voice-object")
+        let uploadURL = try XCTUnwrap(
+          URL(string: "/voice-object", relativeTo: request.url)?.absoluteURL)
         return try ChatHTTPResponse(json: [
           "id": MessageJSON.string(VoiceComposerFixture.voiceClipID),
           "filename": .string("Voice recording.wav"), "uploadHeaders": .object([:]),
           "contentType": .string("audio/wav"), "uploadUrl": .string(uploadURL.absoluteString)
         ])
-      case ("PUT", "/api/uploads/prepare/voice-object", nil):
+      case ("PUT", "/voice-object", nil):
         XCTAssertEqual(Data(chatRequestBody(request).prefix(4)), Data("RIFF".utf8))
         return ChatHTTPResponse(body: "")
       case ("POST", "/api/uploads/complete", nil):

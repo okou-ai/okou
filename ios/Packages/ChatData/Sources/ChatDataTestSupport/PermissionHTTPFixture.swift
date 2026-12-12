@@ -1,6 +1,24 @@
 import Foundation
 import Synchronization
 
+/// Permission callbacks send a text prompt to the reviewed conversation with an idempotent event ID.
+func permissionContinuation(_ request: URLRequest, threadID: String) throws
+  -> (eventID: String, message: [String: Any])
+{
+  guard matchesChatRequest(request, method: "POST", path: "/api/chat/events"),
+    let body = try? JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [String: Any],
+    body["threadId"] as? String == threadID,
+    let id = body["clientEventId"] as? String, isAPIUUID(id),
+    let sortID = body["chatThreadSortEventId"] as? String, isAPIUUID(sortID),
+    let prompt = body["prompt"] as? String, !prompt.isEmpty,
+    body["hasTextContent"] as? Bool == true,
+    let message = body["userMessage"] as? [String: Any], message["version"] as? Int == 1,
+    let parts = message["parts"] as? [[String: String]],
+    parts == [["type": "text", "text": prompt]]
+  else { throw URLError(.unsupportedURL) }
+  return (id.lowercased(), message)
+}
+
 /// External API fixture shared by data-boundary and native transcript tests.
 public final class PermissionHTTPFixture: Sendable {
   public static let threadID = "61000000-0000-4000-8000-000000000002"
@@ -72,14 +90,36 @@ public final class PermissionHTTPFixture: Sendable {
         ? try Self.permissionGrant(request, permission: state.withLock { $0.permission }) : nil
       let summary =
         path == threadPath + "/activity-summary" ? try Self.activitySummaryResponse(request) : nil
+      let continuation =
+        path == "/api/chat/events"
+        ? try permissionContinuation(request, threadID: Self.threadID) : nil
+      let followup =
+        path == threadPath + "/followup"
+        ? try unavailableFollowupResponse(request, threadID: Self.threadID) : nil
+      let history: ChatHTTPResponse?
+      if path == threadPath + "/event-rows" {
+        let initial = Self.row(
+          id: Self.messageID, sequence: 1, type: "output.message", payload: ["content": message])
+        history = try chatEventRowsResponse(
+          request, threadID: Self.threadID, rows: [initial] + state.withLock { $0.events })
+      } else {
+        history = nil
+      }
+      guard
+        permissionRead || grant != nil || summary != nil || followup != nil || continuation != nil
+          || history != nil
+          || [threadPath, threadPath + "/event-snapshot", threadPath + "/metadata"].contains(
+            where: {
+              matchesChatRequest(request, method: "GET", path: $0)
+            })
+      else { throw URLError(.unsupportedURL) }
       await beforeRequest(request)
       try Task.checkCancellation()
       return try state.withLock { value in
         value.requests.append(request)
         if let summary { return summary }
-        if path == threadPath + "/followup" {
-          return try unavailableFollowupResponse(request, threadID: Self.threadID)
-        }
+        if let followup { return followup }
+        if let history { return history }
         if request.httpMethod == "GET", path == threadPath + "/metadata" {
           return ChatHTTPResponse(
             body: """
@@ -107,36 +147,15 @@ public final class PermissionHTTPFixture: Sendable {
               "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}"
           )
         }
-        if request.httpMethod == "GET", path == threadPath + "/event-rows" {
-          let initial = Self.row(
-            id: Self.messageID, sequence: 1, type: "output.message", payload: ["content": message])
-          let all = [initial] + value.events
-          let since =
-            URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?
-            .first { $0.name == "sinceSeqId" }?.value.flatMap(Int.init) ?? 0
-          let latest =
-            value.events.last.flatMap { row -> String? in
-              let data = Data(row.utf8)
-              return (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["id"]
-                as? String
-            } ?? Self.messageID
-          return ChatHTTPResponse(
-            body:
-              "{\"rows\":[\(all.dropFirst(since).joined(separator: ","))],\"cursor\":{\"lastEventId\":\"\(latest)\",\"lastSeqId\":\(all.count)},\"hasMore\":false}"
-          )
-        }
         if request.httpMethod == "GET", path == threadPath {
           return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
         }
-        if request.httpMethod == "POST", path == "/api/chat/events" {
-          let body =
-            try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any]
-          let eventID = (body?["clientEventId"] as? String ?? UUID().uuidString).lowercased()
-          if !value.events.contains(where: { $0.contains(eventID) }) {
+        if let continuation {
+          if !value.events.contains(where: { $0.contains(continuation.eventID) }) {
             value.events.append(
               Self.row(
-                id: eventID, sequence: value.events.count + 2,
-                type: "input.prompt", payload: ["userMessage": body?["userMessage"] ?? [:]]))
+                id: continuation.eventID, sequence: value.events.count + 2, type: "input.prompt",
+                payload: ["userMessage": continuation.message]))
           }
           if value.loseResumeResponseOnce {
             value.loseResumeResponseOnce = false

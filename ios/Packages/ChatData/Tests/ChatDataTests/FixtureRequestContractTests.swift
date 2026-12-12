@@ -1,0 +1,204 @@
+import ChatDataTestSupport
+import Foundation
+import Synchronization
+import XCTest
+
+@MainActor
+final class FixtureRequestContractTests: XCTestCase {
+  /// Exercise the URLProtocol entry, including reporting, without letting a rejected request reach the handler.
+  private func reject(
+    _ fixture: ChatHTTPFixture, method: String = "GET", _ target: String, body: Data? = nil,
+    file: StaticString = #filePath, line: UInt = #line
+  ) async throws {
+    let url = try XCTUnwrap(URL(string: target, relativeTo: fixture.baseURL)?.absoluteURL)
+    var request = URLRequest(url: url)
+    request.httpMethod = method
+    request.httpBody = body
+    do {
+      _ = try await fixture.session.data(for: request)
+      XCTFail("Unexpected response to \(method) \(target)", file: file, line: line)
+    } catch let error as URLError {
+      XCTAssertEqual(error.code, .unsupportedURL, file: file, line: line)
+    }
+  }
+
+  func testRegisteredOperationsRejectWrongMethodsFieldsAndListCursorsBeforeDispatch() async throws {
+    let observed = Mutex<[String]>([])
+    let reported = Mutex(0)
+    let fixture = ChatHTTPFixture(
+      onUnhandledRequest: { _ in reported.withLock { $0 += 1 } },
+      handler: { request in
+        let url = try XCTUnwrap(request.url)
+        observed.withLock { $0.append(url.path) }
+        return ChatHTTPResponse(body: "ok")
+      })
+    let invalid = [
+      ("GET", "/api/unknown-operation"), ("PATCH", "/api/chat-threads/snapshot"),
+      ("GET", "/api/projects/events?sinceSeqId=-1"),
+      ("GET", "/api/projects/events?sinceSeqId=invalid"),
+      ("GET", "/api/chat-threads/events?sinceSeqId=0"),
+      ("GET", "/api/chat-threads/events?sinceSeqId=invalid"),
+      ("GET", "/api/chat-threads/events?sinceSeqId=1&sinceSeqId=1"),
+      ("GET", "/api/chat-threads/events?unrelated=1"),
+      ("GET", "/api/web/file-url"),
+      ("GET", "/api/connector-permissions?kind=custom&connectorSlug=gmail")
+    ]
+    for (method, path) in invalid { try await reject(fixture, method: method, path) }
+    try await reject(
+      fixture, method: "POST", "/api/workflows/recent/use",
+      body: Data(#"{"workflowId":"wrong key"}"#.utf8))
+    XCTAssertEqual(reported.withLock { $0 }, invalid.count + 1)
+    XCTAssertTrue(observed.withLock { $0.isEmpty })
+
+    for path in [
+      "/api/projects/events?sinceSeqId=0", "/api/chat-threads/events",
+      "/api/chat-threads/events?sinceSeqId=2"
+    ] {
+      let url = try XCTUnwrap(URL(string: path, relativeTo: fixture.baseURL)?.absoluteURL)
+      let (data, _) = try await fixture.session.data(from: url)
+      XCTAssertEqual(data, Data("ok".utf8))
+    }
+    XCTAssertEqual(observed.withLock { $0.count }, 3)
+  }
+
+  func testHistoryUsesSeededRowIdentityRequestedLimitAndLastDeliveredCursor() throws {
+    let first = "50000000-0000-4000-8000-000000000011"
+    let second = "50000000-0000-4000-8000-000000000022"
+    let rows = [
+      #"{"id":"\#(first)","seqId":3,"chatThreadId":"owned"}"#,
+      #"{"id":"\#(second)","seqId":7,"chatThreadId":"owned"}"#
+    ]
+    struct Page: Decodable {
+      struct Row: Decodable { let id: String }
+      struct Cursor: Decodable {
+        let lastSeqId: Int
+        let lastEventId: String?
+      }
+      let rows: [Row]
+      let cursor: Cursor
+      let hasMore: Bool
+    }
+    func page(_ query: String) throws -> Page {
+      let url = try XCTUnwrap(
+        URL(string: "https://history.invalid/api/chat-threads/owned/event-rows?" + query))
+      let response = try chatEventRowsResponse(URLRequest(url: url), threadID: "owned", rows: rows)
+      return try JSONDecoder().decode(Page.self, from: Data(response.body.utf8))
+    }
+    let start = try page("sinceSeqId=0&limit=1")
+    XCTAssertEqual(start.rows.map(\.id), [first])
+    XCTAssertEqual(start.cursor.lastSeqId, 3)
+    XCTAssertEqual(start.cursor.lastEventId, first)
+    XCTAssertTrue(start.hasMore)
+    let end = try page("sinceSeqId=3&sinceEventId=\(first)&limit=1")
+    XCTAssertEqual(end.rows.map(\.id), [second])
+    XCTAssertEqual(end.cursor.lastEventId, second)
+    XCTAssertFalse(end.hasMore)
+    let caughtUp = try page("sinceSeqId=7&sinceEventId=\(second)")
+    XCTAssertTrue(caughtUp.rows.isEmpty)
+    XCTAssertEqual(caughtUp.cursor.lastSeqId, 7)
+    XCTAssertEqual(caughtUp.cursor.lastEventId, second)
+    for invalid in [
+      "sinceSeqId=3", "sinceSeqId=3&sinceEventId=\(second)", "sinceSeqId=4&sinceEventId=\(first)",
+      "sinceSeqId=0&sinceEventId=\(first)", "sinceSeqId=0&limit=0", "sinceSeqId=0&limit=51"
+    ] {
+      XCTAssertThrowsError(try page(invalid), invalid) {
+        XCTAssertEqual(($0 as? URLError)?.code, .unsupportedURL)
+      }
+    }
+  }
+
+  func testPermissionContinuationsValidateTheOwnedPromptBeforeObserversAndWrites() async throws {
+    let seen = Mutex(0)
+    let reported = Mutex(0)
+    let before: @Sendable (URLRequest) async -> Void = { _ in seen.withLock { $0 += 1 } }
+    let report: @Sendable (String) -> Void = { _ in reported.withLock { $0 += 1 } }
+    let single = PermissionHTTPFixture(onUnhandledRequest: report, beforeRequest: before)
+    let batch = PermissionBatchHTTPFixture(onUnhandledRequest: report, beforeRequest: before)
+    let event = "63000000-0000-4000-8000-000000000011"
+    let prompt = "Continue"
+    let valid: [String: Any] = [
+      "threadId": PermissionHTTPFixture.threadID, "clientEventId": event,
+      "chatThreadSortEventId": event,
+      "prompt": prompt, "hasTextContent": true,
+      "userMessage": ["version": 1, "parts": [["type": "text", "text": prompt]]]
+    ]
+    let probes: [(String, Any?)] = [
+      ("threadId", "63000000-0000-4000-8000-000000000099"), ("clientEventId", nil),
+      ("clientEventId", "malformed"), ("chatThreadSortEventId", nil), ("hasTextContent", false),
+      ("prompt", ""), ("userMessage", nil),
+      ("userMessage", ["version": 1, "parts": [["type": "text", "text": "Wrong"]]])
+    ]
+    for http in [single.http, batch.http] {
+      for (key, value) in probes {
+        var body = valid
+        body[key] = value
+        try await reject(
+          http, method: "POST", "/api/chat/events",
+          body: JSONSerialization.data(withJSONObject: body))
+      }
+    }
+    XCTAssertEqual(reported.withLock { $0 }, probes.count * 2)
+    XCTAssertEqual(seen.withLock { $0 }, 0)
+    XCTAssertTrue(single.state.withLock { $0.requests.isEmpty && $0.events.isEmpty })
+    XCTAssertTrue(batch.state.withLock { $0.requests.isEmpty && $0.events.isEmpty })
+    for http in [single.http, batch.http] {
+      var request = URLRequest(url: http.baseURL.appending(path: "api/chat/events"))
+      request.httpMethod = "POST"
+      request.httpBody = try JSONSerialization.data(withJSONObject: valid)
+      let (data, _) = try await http.session.data(for: request)
+      XCTAssertEqual(
+        try JSONDecoder().decode([String: String].self, from: data),
+        ["threadId": PermissionHTTPFixture.threadID])
+    }
+    XCTAssertEqual(seen.withLock { $0 }, 2)
+    XCTAssertEqual(single.state.withLock { $0.events.count }, 1)
+    XCTAssertEqual(batch.state.withLock { $0.events.count }, 1)
+  }
+
+  func testOnlyReviewedBuiltinPatchGrantsCanAdvanceTheBatch() async throws {
+    let seen = Mutex(0)
+    let rejected = Mutex(0)
+    let fixture = PermissionBatchHTTPFixture(
+      onUnhandledRequest: { _ in rejected.withLock { $0 += 1 } },
+      beforeRequest: { _ in seen.withLock { $0 += 1 } })
+    let path = "/api/connector-permissions"
+    let grant = ["permission": "mail.send", "action": "allow", "expiresIn": "1h"]
+    let valid: [String: Any] = [
+      "mode": "patch", "target": ["kind": "builtin", "connectorSlug": "gmail"], "grants": [grant]
+    ]
+    let probes: [(String, Any)] = [
+      ("mode", "replace"), ("mode", "bogus"),
+      ("target", ["kind": "custom", "connectorSlug": "gmail"]),
+      ("target", ["kind": "builtin", "connectorSlug": "other"]), ("grants", [grant, grant]),
+      ("grants", [grant.merging(["permission": "files.read"]) { _, new in new }]),
+      ("grants", [grant.merging(["expiresIn": "soon"]) { _, new in new }]),
+      ("grants", [grant.merging(["action": "deny"]) { _, new in new }])
+    ]
+    for (key, value) in probes {
+      var body = valid
+      body[key] = value
+      try await reject(
+        fixture.http, method: "PUT", path, body: JSONSerialization.data(withJSONObject: body))
+    }
+    try await reject(fixture.http, path + "?kind=builtin&connectorSlug=other")
+    try await reject(fixture.http, path + "?kind=custom&connectorSlug=gmail")
+    XCTAssertEqual(rejected.withLock { $0 }, probes.count + 2)
+    XCTAssertEqual(seen.withLock { $0 }, 0)
+    XCTAssertTrue(fixture.state.withLock { $0.grants.isEmpty && $0.requests.isEmpty })
+    var write = URLRequest(url: fixture.http.baseURL.appending(path: "api/connector-permissions"))
+    write.httpMethod = "PUT"
+    write.httpBody = try JSONSerialization.data(withJSONObject: valid)
+    _ = try await fixture.http.session.data(for: write)
+    let read = try XCTUnwrap(
+      URL(string: path + "?kind=builtin&connectorSlug=gmail", relativeTo: fixture.http.baseURL)?
+        .absoluteURL)
+    let (data, _) = try await fixture.http.session.data(from: read)
+    struct Receipt: Decodable {
+      struct Grant: Decodable { let permission: String }
+      let grants: [Grant]
+    }
+    XCTAssertEqual(
+      try JSONDecoder().decode(Receipt.self, from: data).grants.map(\.permission), ["mail.send"])
+    XCTAssertEqual(seen.withLock { $0 }, 2)
+  }
+}

@@ -458,16 +458,8 @@ private final class ActivityScenario: Sendable {
           body:
             "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}")
       case path + "/event-rows":
-        let after =
-          URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first {
-            $0.name == "sinceSeqId"
-          }?.value.flatMap(Int.init) ?? 0
-        return state.rows.withLock { values in
-          ChatHTTPResponse(
-            body: """
-              {"rows":[\(values.dropFirst(after).joined(separator: ","))],"cursor":{"lastEventId":"\(Self.id(values.count))","lastSeqId":\(values.count)},"hasMore":false}
-              """)
-        }
+        return try chatEventRowsResponse(
+          request, threadID: Self.thread, rows: state.rows.withLock { $0 })
       case path where request.httpMethod == "GET":
         return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
       default: throw URLError(.unsupportedURL)

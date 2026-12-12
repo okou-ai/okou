@@ -84,13 +84,7 @@ final class StructuredMessageTests: XCTestCase {
           status: 404,
           body: #"{"error":{"code":"CHAT_EVENT_SNAPSHOT_NOT_FOUND","message":"No snapshot"}}"#)
       case "/api/chat-threads/\(thread)/event-rows":
-        let after =
-          URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
-          .queryItems?.first { $0.name == "sinceSeqId" }?.value.flatMap(Int.init) ?? 0
-        return ChatHTTPResponse(
-          body: """
-            {"rows":[\(rows.dropFirst(after).joined(separator: ","))],"cursor":{"lastEventId":"50000000-0000-4000-8000-000000000008","lastSeqId":8},"hasMore":false}
-            """)
+        return try chatEventRowsResponse(request, threadID: thread, rows: rows)
       default: throw URLError(.unsupportedURL)
       }
     }
