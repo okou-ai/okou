@@ -84,6 +84,7 @@ type UserMessageNonContentPart = Extract<
 >;
 
 export interface ChatRunSourceAnnotation {
+  readonly eventId?: string;
   readonly runId: string;
   readonly threadId: string;
   readonly titleSnapshot: string;
@@ -109,6 +110,7 @@ export function chatRunSourceAnnotation(
     if (isChatRunReference(part)) {
       return {
         runId: part.runId,
+        ...(part.type === "chat_fork" ? { eventId: part.eventId } : {}),
         threadId: part.threadId,
         titleSnapshot: part.titleSnapshot,
       };
@@ -225,7 +227,7 @@ export function userMessageReferences(
 export function hasChatRunSourceAnnotation(
   document: UserMessageDocument,
 ): boolean {
-  return chatRunSourceAnnotation(document) !== null;
+  return document.parts.some(isChatRunReference);
 }
 
 /** Keep the single provenance slot authoritative for server-attributed sends. */
@@ -261,12 +263,13 @@ export function withChatRunSourceAnnotation(
   document: UserMessageDocument,
   source: ChatRunSourceAnnotation,
 ): UserMessageDocument {
-  return withServerSourceAnnotation(document, {
-    type: "chat_thread",
-    runId: source.runId,
-    threadId: source.threadId,
-    titleSnapshot: source.titleSnapshot,
-  });
+  const { eventId, ...run } = source;
+  return withServerSourceAnnotation(
+    document,
+    eventId
+      ? { type: "chat_fork", eventId, ...run }
+      : { type: "chat_thread", ...run },
+  );
 }
 
 /** Replace any prior run-model annotation with the model persisted for the run. */

@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.20.6](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.5...runner-lifecycle-v0.20.6) (2026-12-11)
+
+## [0.20.5](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.4...runner-lifecycle-v0.20.5) (2026-12-11)
+
+
+### Bug Fixes
+
+* **runner:** wait for local home image reclamation ([#55719](https://github.com/okou-ai/okou/issues/55719)) ([4290e18](https://github.com/okou-ai/okou/commit/4290e18cab467c5ac18962a31e436ecde67260da))
+
 ## [0.20.4](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.3...runner-lifecycle-v0.20.4) (2026-12-11)
 
 ## [0.20.3](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.2...runner-lifecycle-v0.20.3) (2026-12-11)

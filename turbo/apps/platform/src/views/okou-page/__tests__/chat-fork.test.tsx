@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { changeChatIndicators } from "../../../mocks/mock-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import {
@@ -42,6 +43,51 @@ async function startFork() {
   await selectPassage(passage);
   return { sent, original };
 }
+
+test("Fork from here sends the chosen reply and preserves the source draft", async () => {
+  const sent = context.mocks.deferred<CapturedChatSend>();
+  createChatCapabilityHelpers(context).installCapabilityChat({
+    threadTitle: "Launch planning",
+    events: completedConversation(
+      "**Launch risks**\n\n[Review deck](https://app.okou.ai/artifacts/cafe002611.pdf)",
+      "Later response",
+    ),
+    onSend: sent.resolve,
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    featureSwitches: { [FeatureSwitchKey.ChatThreadFork]: true },
+  });
+  const original = await findComposerEditor();
+  await fill(original, "Keep this draft");
+  click(await findFastControl("button", "Fork from here"));
+  const dialog = await screen.findByRole("dialog");
+  const source = await findFastControl(
+    "link",
+    "Forked from Launch planning",
+    dialog,
+  );
+  expect(source).toHaveAttribute(
+    "href",
+    `${RUN_PATH}#event-capability-first-assistant`,
+  );
+  expect(source).toHaveAttribute("target", "_blank");
+  expect(dialog).not.toHaveTextContent(/Launch risks|Review deck|cafe002611/);
+  await fill(
+    await within(dialog).findByRole("textbox", { name: "Message" }),
+    "Explore alternatives",
+  );
+  click(await findFastControl("button", "Send", dialog));
+  const body = await sent.promise;
+  expect(body).toMatchObject({
+    sourceRunId: FIRST_CAPABILITY_RUN_ID,
+    sourceEventId: "capability-first-assistant",
+    prompt: "Explore alternatives",
+  });
+  expect(body.threadId ?? body.clientThreadId).not.toBe(RUN_THREAD_ID);
+  expect(original).toHaveTextContent("Keep this draft");
+});
 
 test("chat-fork-004 F opens a new draft with the highlighted source passage", async () => {
   await startFork();

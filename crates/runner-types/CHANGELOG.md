@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.4](https://github.com/okou-ai/okou/compare/runner-types-v0.24.3...runner-types-v0.24.4) (2026-12-11)
+
+
+### Refactoring
+
+* remove expired deployment compatibility ([#55750](https://github.com/okou-ai/okou/issues/55750)) ([9bc5a02](https://github.com/okou-ai/okou/commit/9bc5a023a8d1300f6a3692607a26f031af4d54d9))
+
 ## [0.24.3](https://github.com/okou-ai/okou/compare/runner-types-v0.24.2...runner-types-v0.24.3) (2026-12-11)
 
 ## [0.24.2](https://github.com/okou-ai/okou/compare/runner-types-v0.24.1...runner-types-v0.24.2) (2026-12-11)

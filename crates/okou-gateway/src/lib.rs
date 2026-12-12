@@ -4,6 +4,7 @@ pub mod config;
 pub mod directories;
 #[cfg(target_os = "macos")]
 pub mod exception_ports;
+pub mod node;
 pub mod pipe_host;
 pub(crate) mod remote_exec;
 pub mod runtime;

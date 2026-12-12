@@ -1,4 +1,7 @@
-import type { ChatRunReference } from "@okouai/api-contracts/contracts/chat-run-reference";
+import {
+  chatRunReferenceHash,
+  type ChatRunReference,
+} from "@okouai/api-contracts/contracts/chat-run-reference";
 import type { ReactNode } from "react";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -44,7 +47,7 @@ import { useTitleReveal } from "./use-title-reveal.ts";
 
 function useChatOrigin(thread: ChatPanelSignals): ChatRunReference | null {
   const origin = useGet(thread.relations.origin$);
-  return origin?.kind === "source" && origin.part.type === "chat_thread"
+  return origin?.kind === "source" && origin.part.type !== "source"
     ? origin.part
     : null;
 }
@@ -53,7 +56,7 @@ function useChatOrigin(thread: ChatPanelSignals): ChatRunReference | null {
 export function ChatOrigin({ thread }: { readonly thread: ChatPanelSignals }) {
   const { t } = useTranslation();
   const origin = useGet(thread.relations.origin$);
-  if (origin?.kind !== "source" || origin.part.type === "chat_thread") {
+  if (origin?.kind !== "source" || origin.part.type !== "source") {
     return null;
   }
   const part = origin.part;
@@ -454,7 +457,7 @@ function UnlistedOriginRow({ part }: { readonly part: ChatRunReference }) {
         pathname={ROUTES.chat}
         options={{
           pathParams: { threadId: part.threadId },
-          hash: `run-${part.runId}`,
+          hash: chatRunReferenceHash(part),
         }}
         className={RESOURCE_ROW_CLASS}
       >

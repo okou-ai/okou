@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.265.16](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.15...runner-rs-v0.265.16) (2026-12-12)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.265.15](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.14...runner-rs-v0.265.15) (2026-12-12)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.265.14](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.13...runner-rs-v0.265.14) (2026-12-12)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.265.13](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.12...runner-rs-v0.265.13) (2026-12-12)
+
+
+### Bug Fixes
+
+* **runner:** upgrade Codex CLI to 0.177.3 ([#55758](https://github.com/okou-ai/okou/issues/55758)) ([de157b4](https://github.com/okou-ai/okou/commit/de157b4d908a7fcf92c6c80edb3c52a61d04d5b2))
+
+## [0.265.12](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.11...runner-rs-v0.265.12) (2026-12-11)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.265.11](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.10...runner-rs-v0.265.11) (2026-12-11)
+
+## [0.265.10](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.9...runner-rs-v0.265.10) (2026-12-11)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.265.9](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.8...runner-rs-v0.265.9) (2026-12-11)
 
 ### Release Dependencies

@@ -28,7 +28,7 @@ export function resolveRunnerControlTarget(assignment: {
 }
 
 interface RunnerControlRequest {
-  readonly path: `runs/${string}/${"activity" | "wss-ticket"}`;
+  readonly path: "memory-warm" | `runs/${string}/${"activity" | "wss-ticket"}`;
   readonly method: "GET" | "POST";
   readonly secret: string;
   readonly timeoutMs: number;

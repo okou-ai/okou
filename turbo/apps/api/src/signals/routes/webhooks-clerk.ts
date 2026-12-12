@@ -26,6 +26,7 @@ import {
   cleanupClerkDeletedOrg$,
   cleanupClerkDeletedUser$,
 } from "../services/webhooks-clerk-cleanup.service";
+import { revokeUserCliCredentials$ } from "../services/cli-auth.service";
 import { handleUsagePackInvitationAccepted$ } from "../services/usage-pack-invitation-purchase.service";
 import {
   deliverWelcomeChatThread$,
@@ -476,6 +477,31 @@ const handleDeletedUserWebhook$ = command(
   },
 );
 
+const handleBannedUserWebhook$ = command(
+  async ({ set }, userId: string, signal: AbortSignal): Promise<Response> => {
+    // Revoke CLI credentials before acknowledging so Clerk redelivers the
+    // event when revocation fails; the remaining cleanup runs afterwards.
+    const revoked = await settle(
+      set(revokeUserCliCredentials$, userId, signal),
+      signal,
+    );
+    if (!revoked.ok) {
+      L.error("user.banned CLI credential revocation failed", {
+        userId,
+        error: revoked.error,
+      });
+      return jsonError("User credentials could not be revoked", 503);
+    }
+
+    waitUntil(
+      tapError(set(cleanupClerkBannedUser$, userId, signal), (error) => {
+        L.error("user.banned cleanup failed", { userId, error });
+      }),
+    );
+    return new Response("OK", { status: 200 });
+  },
+);
+
 const acceptInvitationReward$ = command(
   async (
     { set },
@@ -576,13 +602,7 @@ const postClerkWebhook$ = command(
         L.error("user.banned event missing user ID", { data });
         return new Response("OK", { status: 200 });
       }
-
-      waitUntil(
-        tapError(set(cleanupClerkBannedUser$, userId, signal), (error) => {
-          L.error("user.banned cleanup failed", { userId, error });
-        }),
-      );
-      return new Response("OK", { status: 200 });
+      return await set(handleBannedUserWebhook$, userId, signal);
     }
 
     if (event.type === "organizationMembership.deleted") {

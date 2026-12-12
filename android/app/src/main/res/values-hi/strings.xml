@@ -142,6 +142,7 @@
     <string name="conversation_action_unavailable_title">कार्रवाई उपलब्ध नहीं है</string>
     <string name="conversation_action_unavailable_description">यह कार्रवाई इस चैट से संबंधित नहीं है या अब मान्य नहीं है।</string>
     <string name="chat_remote_access">रिमोट डिवाइस का ऐक्सेस</string>
+    <string name="chat_remote_shell_unavailable">यह Shell लिंक अब मान्य नहीं है। Okou से रिमोट डिवाइस का ऐक्सेस माँगने के लिए कहें।</string>
     <string name="chat_remote_allow">1 घंटे के लिए अनुमति दें</string>
     <string name="chat_remote_checking">अनुरोध की जाँच हो रही है…</string>
     <string name="chat_remote_check_failed">इस अनुरोध की जाँच नहीं हो सकी।</string>

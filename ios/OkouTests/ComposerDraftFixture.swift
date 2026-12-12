@@ -31,6 +31,20 @@ final class DraftServer: Sendable {
     try! FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     http = ChatHTTPFixture { request in
       let path = request.url!.path
+      let draftPaths = [
+        "/api/chat-drafts/composer", "/api/chat-threads/\(draftThreadID)/composer-draft"
+      ]
+      let draft: ComposerDraft?
+      if request.httpMethod == "PATCH", draftPaths.contains(path) {
+        draft = try JSONDecoder().decode(ComposerDraft.self, from: chatRequestBody(request))
+      } else {
+        guard
+          (request.httpMethod == "GET" && draftPaths.contains(path))
+            || (path == "/api/web/file-url" && request.httpMethod == "GET")
+            || (path == "/api/uploads/prepare" && request.httpMethod == "POST")
+        else { throw URLError(.unsupportedURL) }
+        draft = nil
+      }
       let failure = state.value.withLock { value in
         value.paths.append(request.httpMethod! + " " + path)
         return value.networkError
@@ -53,17 +67,12 @@ final class DraftServer: Sendable {
           status: 503, body: #"{"error":{"message":"Upload unavailable for the interrupted file"}}"#
         )
       }
-      let draftPaths = [
-        "/api/chat-drafts/composer", "/api/chat-threads/\(draftThreadID)/composer-draft"
-      ]
-      guard draftPaths.contains(path) else { throw URLError(.unsupportedURL) }
-      if request.httpMethod == "PATCH" {
+      if let draft {
         let index = state.value.withLock { value in
           value.writes += 1
           return value.writes
         }
         await onWrite(index)
-        let draft = try JSONDecoder().decode(ComposerDraft.self, from: chatRequestBody(request))
         state.value.withLock { $0.remote = draft }
         return ChatHTTPResponse(status: 204, body: "")
       }

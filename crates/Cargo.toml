@@ -105,6 +105,7 @@ guest-control-proto = { path = "guest-control-proto" }
 aes = { version = "0.9", default-features = false }
 aho-corasick = { version = "1", default-features = false }
 async-trait = { version = "0.1", default-features = false }
+aws-lc-rs = { version = "1", default-features = false }
 aws-sdk-s3 = { version = "1", default-features = false }
 aws-smithy-mocks = { version = "0.3", default-features = false }
 base64 = { version = "0.23", default-features = false }
@@ -120,6 +121,7 @@ futures-util = { version = "0.3", default-features = false }
 getrandom = { version = "0.4", default-features = false }
 hex = { version = "0.4", default-features = false }
 hmac = { version = "0.13.0", default-features = false }
+httparse = { version = "1", default-features = false }
 http-body = { version = "1", default-features = false }
 httpmock = { version = "0.9", default-features = false }
 hyper = { version = "1", default-features = false }
@@ -193,6 +195,7 @@ url = { version = "2", default-features = false }
 uuid = { version = "1", default-features = false }
 webpki-roots = { version = "1", default-features = false }
 which = { version = "8", default-features = false }
+yamux = { version = "=0.14.1", default-features = false }
 zeroize = { version = "1", default-features = false }
 zstd = { version = "0.14", default-features = false }
 

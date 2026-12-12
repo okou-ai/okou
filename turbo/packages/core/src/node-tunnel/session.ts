@@ -1,0 +1,309 @@
+import { Channel, PROTOCOL_VERSION } from "./frames";
+import { MAX_STREAMS, type TunnelLink } from "./links";
+
+export type NodeTunnelService = "svc:meta" | "svc:fs" | "svc:exec" | "tcp";
+
+export interface NodeTunnelClientInfo {
+  readonly kind: "web" | "cli";
+  readonly version: string;
+}
+
+export interface NodeTunnelWelcome {
+  readonly version: number;
+  readonly nodeId: string;
+  readonly kind: "desktop" | "gateway";
+  readonly nodeVersion: string;
+  readonly services: string[];
+  readonly limits: {
+    readonly maxStreams: number;
+  };
+  readonly sessionId: string;
+  readonly ticketExp: number;
+}
+
+/** A protocol error with a code from docs/node-tunnel-protocol.md. */
+export class NodeTunnelError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "NodeTunnelError";
+  }
+}
+
+export interface NodeTunnelStream {
+  readonly readable: ReadableStream<Uint8Array>;
+  readonly writable: WritableStream<Uint8Array>;
+  reset(code: string, message: string): void;
+}
+
+/** Labels the node writes to the Desktop activity log for a stream. */
+export interface NodeActivityLabels {
+  readonly reason?: string;
+  readonly threadId?: string;
+  readonly threadTitle?: string;
+}
+
+/** The labels that are set, keyed by their wire names. */
+export function definedLabels(
+  labels: NodeActivityLabels,
+): Partial<Record<keyof NodeActivityLabels, string>> {
+  return Object.fromEntries(
+    Object.entries({
+      reason: labels.reason,
+      threadId: labels.threadId,
+      threadTitle: labels.threadTitle,
+    }).filter(([, value]) => {
+      return value !== undefined;
+    }),
+  );
+}
+
+export interface NodeTunnelSession {
+  readonly welcome: NodeTunnelWelcome;
+  readonly closed: Promise<string>;
+  openStream(
+    target: string,
+    options?: NodeActivityLabels & { readonly signal?: AbortSignal },
+  ): Promise<NodeTunnelStream>;
+  reauth(ticket: string): Promise<void>;
+  close(reason?: string): void;
+}
+
+const HANDSHAKE_TIMEOUT_MS = 10_000;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function parseWelcome(
+  value: Record<string, unknown>,
+): NodeTunnelWelcome | null {
+  const limits = value.limits;
+  if (
+    value.version !== PROTOCOL_VERSION ||
+    typeof value.nodeId !== "string" ||
+    (value.kind !== "desktop" && value.kind !== "gateway") ||
+    typeof value.nodeVersion !== "string" ||
+    !Array.isArray(value.services) ||
+    !isRecord(limits) ||
+    typeof limits.maxStreams !== "number" ||
+    typeof value.sessionId !== "string" ||
+    typeof value.ticketExp !== "number"
+  ) {
+    return null;
+  }
+  return {
+    version: value.version,
+    nodeId: value.nodeId,
+    kind: value.kind,
+    nodeVersion: value.nodeVersion,
+    services: value.services.filter((service): service is string => {
+      return typeof service === "string";
+    }),
+    limits: {
+      maxStreams: Number(limits.maxStreams),
+    },
+    sessionId: value.sessionId,
+    ticketExp: value.ticketExp,
+  };
+}
+
+function controlError(value: Record<string, unknown>): NodeTunnelError {
+  return new NodeTunnelError(
+    typeof value.code === "string" ? value.code : "protocol_error",
+    typeof value.message === "string"
+      ? value.message
+      : "Node rejected the request",
+  );
+}
+
+interface PendingControl {
+  readonly resolve: (value: Record<string, unknown>) => void;
+  readonly reject: (error: Error) => void;
+}
+
+class TunnelSessionImpl implements NodeTunnelSession {
+  welcome!: NodeTunnelWelcome;
+
+  private readonly pendingControls: PendingControl[] = [];
+  private draining = false;
+  private closeReason: string | null = null;
+  private control!: Channel;
+
+  constructor(private readonly link: TunnelLink) {
+    void link.closed.then(
+      (reason) => {
+        this.close(reason);
+      },
+      () => {
+        this.close("Tunnel link failed");
+      },
+    );
+  }
+
+  get closed(): Promise<string> {
+    return this.link.closed;
+  }
+
+  private async receiveControl(): Promise<void> {
+    while (this.closeReason === null) {
+      const message = await this.control.readHeader();
+      if (message.type === "goaway") this.draining = true;
+      else this.pendingControls.shift()?.resolve(message);
+    }
+  }
+
+  private request(value: unknown): Promise<Record<string, unknown>> {
+    if (this.closeReason !== null)
+      throw new NodeTunnelError("internal", this.closeReason);
+    const reply = this.nextControl(HANDSHAKE_TIMEOUT_MS);
+    void this.control.sendHeader(value).catch(() => {
+      this.close("Control write failed");
+    });
+    return reply;
+  }
+
+  async handshake(
+    ticket: string,
+    client: NodeTunnelClientInfo,
+    expectedNodeId: string,
+  ): Promise<void> {
+    this.control = new Channel(await this.link.mux.createStream());
+    void this.receiveControl().catch(() => {
+      this.close("Control stream closed");
+    });
+    const message = await this.request({
+      type: "hello",
+      versions: [PROTOCOL_VERSION, PROTOCOL_VERSION],
+      ticket,
+      client,
+    });
+    if (message.type === "error") throw controlError(message);
+    const welcome = message.type === "welcome" ? parseWelcome(message) : null;
+    if (!welcome) {
+      throw new NodeTunnelError("protocol_error", "Expected welcome from node");
+    }
+    if (welcome.nodeId !== expectedNodeId) {
+      throw new NodeTunnelError(
+        "node_mismatch",
+        "The node answering this tunnel is not the expected device",
+      );
+    }
+    this.welcome = welcome;
+  }
+
+  async openStream(
+    target: string,
+    options: NodeActivityLabels & { readonly signal?: AbortSignal } = {},
+  ): Promise<NodeTunnelStream> {
+    options.signal?.throwIfAborted();
+
+    if (this.draining)
+      throw new NodeTunnelError("going_away", "Tunnel session is draining");
+    if (this.closeReason !== null)
+      throw new NodeTunnelError("internal", this.closeReason);
+    const limit = Math.min(MAX_STREAMS, this.welcome.limits.maxStreams);
+    if (this.link.mux.streams.length > limit)
+      throw new NodeTunnelError(
+        "too_many_streams",
+        `At most ${limit} streams can be open`,
+      );
+    const channel = new Channel(await this.link.mux.createStream());
+    const abort = () => {
+      channel.stream.abort(new NodeTunnelError("cancelled", "Request aborted"));
+    };
+    const signal = options.signal;
+    signal?.addEventListener("abort", abort, { once: true });
+    const cleanup = () => {
+      signal?.removeEventListener("abort", abort);
+    };
+    channel.stream.addEventListener("close", cleanup, { once: true });
+    try {
+      signal?.throwIfAborted();
+      await channel.sendHeader({ target, ...definedLabels(options) });
+      const reply = await channel.readHeader();
+      if (reply.type === "error") throw controlError(reply);
+      if (reply.type !== "opened")
+        throw new NodeTunnelError("protocol_error", "Expected opened");
+      return channel.body();
+    } catch (error) {
+      cleanup();
+      channel.stream.abort(new Error("Open failed"));
+      throw error;
+    }
+  }
+
+  async reauth(ticket: string): Promise<void> {
+    const message = await this.request({ type: "reauth", ticket });
+    if (message.type === "error") throw controlError(message);
+    if (message.type !== "reauthOk" || typeof message.ticketExp !== "number") {
+      throw new NodeTunnelError(
+        "protocol_error",
+        "Expected reauthOk from node",
+      );
+    }
+    this.welcome = { ...this.welcome, ticketExp: message.ticketExp };
+  }
+
+  close(reason = "closed by client"): void {
+    if (this.closeReason !== null) return;
+    this.closeReason = reason;
+    for (const pending of this.pendingControls.splice(0))
+      pending.reject(new NodeTunnelError("internal", reason));
+    this.link.close(reason);
+  }
+
+  private nextControl(timeoutMs: number): Promise<Record<string, unknown>> {
+    return new Promise<Record<string, unknown>>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const index = this.pendingControls.indexOf(entry);
+        if (index !== -1) this.pendingControls.splice(index, 1);
+        reject(new NodeTunnelError("timeout", "Node did not answer in time"));
+        this.close("Control timed out");
+      }, timeoutMs);
+      const entry: PendingControl = {
+        resolve: (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        reject: (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      };
+      this.pendingControls.push(entry);
+    });
+  }
+}
+
+export async function startTunnelSession(
+  link: TunnelLink,
+  options: {
+    readonly ticket: string;
+    readonly client: NodeTunnelClientInfo;
+    readonly expectedNodeId: string;
+    readonly signal: AbortSignal;
+  },
+): Promise<NodeTunnelSession> {
+  const session = new TunnelSessionImpl(link);
+  const onAbort = () => {
+    session.close("aborted");
+  };
+  options.signal.addEventListener("abort", onAbort, { once: true });
+  try {
+    options.signal.throwIfAborted();
+    await session.handshake(
+      options.ticket,
+      options.client,
+      options.expectedNodeId,
+    );
+    return session;
+  } catch (error) {
+    session.close("handshake failed");
+    throw error;
+  } finally {
+    options.signal.removeEventListener("abort", onAbort);
+  }
+}

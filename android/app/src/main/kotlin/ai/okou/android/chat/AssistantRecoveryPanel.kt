@@ -25,11 +25,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -58,8 +61,18 @@ fun AssistantRecoveryPanel(
     onOpenCredits: (() -> Unit)? = null,
     onNewChat: (() -> Unit)? = null,
     onChangeModel: (() -> Unit)? = null,
-    savingModel: Boolean = false,
+    listState: State<ChatListUiState>? = null,
 ) {
+    val savingModel by
+        remember(listState, target.threadId) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                target.threadId?.let { id ->
+                    listState?.value?.conversationModelEdits?.get(id)?.pending?.any {
+                        it.isModelSwitch
+                    }
+                } == true
+            }
+        }
     val outputError =
         if (failure.status == "output.error") {
             failure.blocks
@@ -413,11 +426,16 @@ internal fun AssistantFailureCard(reason: String?, content: @Composable () -> Un
 }
 
 @Composable
-internal fun ConversationUnavailableActionCard(modifier: Modifier = Modifier) {
+internal fun ConversationUnavailableActionCard(
+    modifier: Modifier = Modifier,
+    retiredShell: Boolean = false,
+) {
     FailureFeedbackCard(
         title = R.string.conversation_action_unavailable_title,
         modifier = modifier,
-        description = R.string.conversation_action_unavailable_description,
+        description =
+            if (retiredShell) R.string.chat_remote_shell_unavailable
+            else R.string.conversation_action_unavailable_description,
         testTag = "conversation_unavailable_action_card",
     )
 }

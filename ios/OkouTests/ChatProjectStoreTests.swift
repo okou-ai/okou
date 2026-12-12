@@ -126,7 +126,7 @@ final class ChatProjectStoreTests: XCTestCase {
         if phase.withLock({ $0 }) == 1 {
           return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Try again"}}"#)
         }
-        return projectTail(request, name: phase.withLock { $0 } == 0 ? "Launch" : "Release")
+        return try projectTail(request, name: phase.withLock { $0 } == 0 ? "Launch" : "Release")
       }
       guard request.url?.path == "/api/projects/snapshot" else { throw URLError(.unsupportedURL) }
       if phase.withLock({ $0 }) == 1 {
@@ -184,7 +184,7 @@ final class ChatProjectStoreTests: XCTestCase {
           await gate.wait()
           returned.fulfill()
         }
-        return projectTail(request, name: response.0)
+        return try projectTail(request, name: response.0)
       }
       if request.httpMethod == "PATCH", request.url?.path == "/api/projects/\(projectID)" {
         let body = try JSONDecoder().decode(RenameBody.self, from: chatRequestBody(request))
@@ -379,7 +379,7 @@ final class ChatProjectStoreTests: XCTestCase {
     let gate = ProjectResponseGate()
     let fixture = ChatHTTPFixture { request in
       if request.httpMethod == "GET", request.url?.path == "/api/projects/events" {
-        return projectTail(request, name: name.withLock { $0 })
+        return try projectTail(request, name: name.withLock { $0 })
       }
       if request.httpMethod == "PATCH", request.url?.path == "/api/projects/\(projectID)" {
         let body = try JSONDecoder().decode(RenameBody.self, from: chatRequestBody(request))
@@ -489,10 +489,9 @@ private final class ProjectResponseGate: Sendable {
   func wait() async { for await _ in stream { return } }
 }
 
-private func projectTail(_ request: URLRequest, name: String) -> ChatHTTPResponse {
-  let since = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?
-    .queryItems?.first { $0.name == "sinceSeqId" }?.value
-  guard name != "Launch", since == "0" else {
+private func projectTail(_ request: URLRequest, name: String) throws -> ChatHTTPResponse {
+  let since = try listEventsCursor(request, path: "/api/projects/events")
+  guard name != "Launch", since == 0 else {
     return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
   }
   return ChatHTTPResponse(

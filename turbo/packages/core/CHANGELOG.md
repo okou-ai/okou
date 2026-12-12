@@ -1,5 +1,59 @@
 # Changelog
 
+## [8.946.0](https://github.com/okou-ai/okou/compare/core-v8.945.1...core-v8.946.0) (2026-12-12)
+
+
+### Features
+
+* **core:** enable the node tunnel by default for everyone ([#55814](https://github.com/okou-ai/okou/issues/55814)) ([781a047](https://github.com/okou-ai/okou/commit/781a0471477a5a542dd73752fd28fb3a0baf6b3e))
+
+## [8.945.1](https://github.com/okou-ai/okou/compare/core-v8.945.0...core-v8.945.1) (2026-12-12)
+
+
+### Refactoring
+
+* replace custom node tunnel multiplexing with yamux ([#55770](https://github.com/okou-ai/okou/issues/55770)) ([78c028b](https://github.com/okou-ai/okou/commit/78c028b6c9bc53244f9900f352a2b8b4d511d2e4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.21.1
+
+## [8.945.0](https://github.com/okou-ai/okou/compare/core-v8.944.3...core-v8.945.0) (2026-12-12)
+
+
+### Features
+
+* add node tunnel for desktop and gateway access (node tunnel release 1) ([#55727](https://github.com/okou-ai/okou/issues/55727)) ([176b760](https://github.com/okou-ai/okou/commit/176b760605f1e22f5032b51202e9f06937d89716))
+* fork a chat from a specific assistant reply ([#55765](https://github.com/okou-ai/okou/issues/55765)) ([058922e](https://github.com/okou-ai/okou/commit/058922e6d1cea0f2dbe942f53281f77b6f3c5fac))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.21.0
+
+## [8.944.3](https://github.com/okou-ai/okou/compare/core-v8.944.2...core-v8.944.3) (2026-12-11)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.6
+
+## [8.944.2](https://github.com/okou-ai/okou/compare/core-v8.944.1...core-v8.944.2) (2026-12-11)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.5
+
 ## [8.944.1](https://github.com/okou-ai/okou/compare/core-v8.944.0...core-v8.944.1) (2026-12-11)
 
 

@@ -34,7 +34,7 @@ final class MessageAttachmentTests: XCTestCase {
 
   func testPreviewRetryKeepsFileForReopeningUntilWorkspaceCloses() async throws {
     let denied = Mutex(true)
-    let server = try ChatFileHTTPServer { _ in
+    let server = try ChatFileHTTPServer(paths: ["/file"]) { _ in
       .init(headers: ["Cache-Control": "no-store"], body: Data("local-file".utf8))
     }
     addTeardownBlock { await server.stop() }
@@ -83,7 +83,7 @@ final class MessageAttachmentTests: XCTestCase {
   }
 
   func testImageStackPagesUseOccurrenceOrderAndIgnoreSwipesFromRetiredPages() async throws {
-    let server = try ChatFileHTTPServer { request in
+    let server = try ChatFileHTTPServer(paths: ["/one", "/annotated"]) { request in
       .init(body: Data((request.url?.lastPathComponent ?? "").utf8))
     }
     addTeardownBlock { await server.stop() }
@@ -142,7 +142,9 @@ final class MessageAttachmentTests: XCTestCase {
     let (stream, continuation) = AsyncStream<Void>.makeStream()
     defer { continuation.finish() }
     let first = Mutex(true)
-    let server = try ChatFileHTTPServer { _ in .init(body: Data("new-scope-file".utf8)) }
+    let server = try ChatFileHTTPServer(paths: ["/file"]) { _ in
+      .init(body: Data("new-scope-file".utf8))
+    }
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
     let fixture = ChatHTTPFixture { request in
@@ -185,7 +187,9 @@ final class MessageAttachmentTests: XCTestCase {
   }
 
   func testPreviousDetailCannotCancelReplacementAttachmentPreview() async throws {
-    let server = try ChatFileHTTPServer { _ in .init(body: Data("current detail".utf8)) }
+    let server = try ChatFileHTTPServer(paths: ["/file"]) { _ in
+      .init(body: Data("current detail".utf8))
+    }
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
     let fixture = ConversationHistoryFixture(
@@ -210,7 +214,7 @@ final class MessageAttachmentTests: XCTestCase {
 
   func testFailedPreviewReadIsSharedUntilExplicitRetryRecoversIt() async throws {
     let offline = Mutex(true)
-    let server = try ChatFileHTTPServer { _ in
+    let server = try ChatFileHTTPServer(paths: ["/file"]) { _ in
       .init(headers: ["Cache-Control": "no-store"], body: Data("recovered".utf8))
     }
     addTeardownBlock { await server.stop() }

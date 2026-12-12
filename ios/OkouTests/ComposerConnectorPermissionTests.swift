@@ -365,24 +365,42 @@ final class PermissionEditorFixture: Sendable {
   init(before: @escaping @Sendable (URLRequest) async -> Void = { _ in }) {
     let state = ServerState()
     self.state = state
+    let metadata = try! JSONDecoder().decode(
+      [String: ChatPermissionMetadata].self, from: Data(Self.metadata.utf8))["permissions"]!
     http = ChatHTTPFixture { request in
+      let path = request.url!.path
+      let write: Write?
+      if matchesChatRequest(request, method: "PUT", path: "/api/connector-permissions") {
+        guard let body = try? JSONDecoder().decode(Write.self, from: chatRequestBody(request)),
+          body.target.kind == "builtin", body.target.connectorSlug == metadata.connectorSlug,
+          Set(body.grants.map(\.permission)).count == body.grants.count,
+          body.grants.allSatisfy({ metadata.contains($0.permission) })
+        else { throw URLError(.unsupportedURL) }
+        write = body
+      } else {
+        let permissionRead = matchesChatRequest(
+          request, method: "GET", path: "/api/connector-permissions",
+          query: ["kind": "builtin", "connectorSlug": metadata.connectorSlug])
+        let reads = [
+          "/api/connector-catalog/discovery", "/api/connector-catalog/gmail/permissions",
+          "/api/connector-account-access", "/api/remotes/overview"
+        ]
+        guard
+          permissionRead
+            || reads.contains(where: { matchesChatRequest(request, method: "GET", path: $0) })
+        else { throw URLError(.unsupportedURL) }
+        write = nil
+      }
       await before(request)
-      var request = request
-      request.httpBody = chatRequestBody(request)
+      try Task.checkCancellation()
       return try state.withLock { value in
         value.requests.append(request)
-        let path = request.url!.path
-        if request.httpMethod == "PUT" {
-          guard path == "/api/connector-permissions"
-          else {
-            throw URLError(.unsupportedURL)
-          }
+        if let body = write {
           if value.writeStatus != 200 {
             return ChatHTTPResponse(
               status: value.writeStatus,
               body: #"{"error":{"message":"Permission change rejected"}}"#)
           }
-          let body = try JSONDecoder().decode(Write.self, from: chatRequestBody(request))
           if body.mode == "replace" {
             value.grants = [:]
             value.expirations = [:]

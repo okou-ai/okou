@@ -14,7 +14,7 @@ final class NativeAuthFlowTests: XCTestCase {
     let authentication = try await fixture.authentication()
     let clerk = try XCTUnwrap(authentication.clerk)
     try await clerk.auth.signOut()
-    let server = NativeAuthIdentityFixture()
+    let server = NativeAuthIdentityFixture(provider: fixture)
     fixture.identityOverride.withLock { $0 = { try server.response($0) } }
     var completions = 0
     let flow = NativeAuthFlow(clerk: clerk) { completions += 1 }
@@ -46,7 +46,7 @@ final class NativeAuthFlowTests: XCTestCase {
     let authentication = try await fixture.authentication()
     let clerk = try XCTUnwrap(authentication.clerk)
     try await clerk.auth.signOut()
-    let server = NativeAuthIdentityFixture(supportsPassword: true)
+    let server = NativeAuthIdentityFixture(provider: fixture, supportsPassword: true)
     fixture.identityOverride.withLock { $0 = { try server.response($0) } }
     let flow = NativeAuthFlow(clerk: clerk) {}
     addTeardownBlock { @MainActor in flow.cancel() }
@@ -74,7 +74,7 @@ final class NativeAuthFlowTests: XCTestCase {
     let authentication = try await fixture.authentication()
     let clerk = try XCTUnwrap(authentication.clerk)
     try await clerk.auth.signOut()
-    let server = NativeAuthIdentityFixture(requiresMFA: true)
+    let server = NativeAuthIdentityFixture(provider: fixture, requiresMFA: true)
     fixture.identityOverride.withLock { $0 = { try server.response($0) } }
     var completed = false
     let flow = NativeAuthFlow(clerk: clerk) { completed = true }
@@ -98,7 +98,7 @@ final class NativeAuthFlowTests: XCTestCase {
     let authentication = try await fixture.authentication()
     let clerk = try XCTUnwrap(authentication.clerk)
     try await clerk.auth.signOut()
-    let server = NativeAuthIdentityFixture()
+    let server = NativeAuthIdentityFixture(provider: fixture)
     fixture.identityOverride.withLock { $0 = { try server.response($0) } }
     var completed = false
     let flow = NativeAuthFlow(clerk: clerk) { completed = true }
@@ -138,7 +138,18 @@ private final class NativeAuthIdentityFixture: Sendable {
   private let requiresMFA: Bool
   private let supportsPassword: Bool
 
-  init(requiresMFA: Bool = false, supportsPassword: Bool = false) {
+  private let didSignIn: @Sendable (String, String) -> Void
+
+  init(
+    provider: AuthenticationHTTPFixture, requiresMFA: Bool = false, supportsPassword: Bool = false
+  ) {
+    didSignIn = { [weak provider] session, user in
+      provider?.state.withLock {
+        $0.sessionID = session
+        $0.userID = user
+        $0.signedOut = false
+      }
+    }
     self.requiresMFA = requiresMFA
     self.supportsPassword = supportsPassword
   }
@@ -146,7 +157,26 @@ private final class NativeAuthIdentityFixture: Sendable {
   func response(_ request: URLRequest) throws -> ChatHTTPResponse? {
     let path = request.url!.path
     guard path.contains("/sign_ins") || path.contains("/sign_ups") else { return nil }
-    let parameters = try parameters(request)
+    let parameters = try AuthenticationFixtureRequest.form(request)
+    switch (request.httpMethod, path) {
+    case ("POST", "/v1/client/sign_ins"):
+      guard parameters["identifier"]?.isEmpty == false else { throw URLError(.unsupportedURL) }
+    case ("POST", "/v1/client/sign_ins/sia_native_auth/prepare_first_factor"):
+      guard parameters["strategy"] == "email_code" else { throw URLError(.unsupportedURL) }
+    case ("POST", "/v1/client/sign_ins/sia_native_auth/attempt_first_factor"):
+      let field = parameters["strategy"] == "password" ? "password" : "code"
+      guard let strategy = parameters["strategy"], ["password", "email_code"].contains(strategy),
+        parameters[field]?.isEmpty == false
+      else { throw URLError(.unsupportedURL) }
+    case ("POST", "/v1/client/sign_ups"):
+      guard parameters["email_address"]?.isEmpty == false else { throw URLError(.unsupportedURL) }
+    case ("PATCH", "/v1/client/sign_ups/sua_native_auth"):
+      guard parameters["first_name"]?.isEmpty == false, parameters["password"]?.isEmpty == false
+      else { throw URLError(.unsupportedURL) }
+    case ("POST", "/v1/client/sign_ups/sua_native_auth/prepare_verification"):
+      guard parameters["strategy"] == "email_code" else { throw URLError(.unsupportedURL) }
+    default: throw URLError(.unsupportedURL)
+    }
     requests.withLock { $0.append(parameters) }
     if path == "/v1/client/sign_ins", parameters["identifier"]?.hasPrefix("new-member") == true {
       return ChatHTTPResponse(
@@ -193,6 +223,7 @@ private final class NativeAuthIdentityFixture: Sendable {
         var session = Session.mock
         session.id = "sess_native_auth"
         session.user?.id = "user_native_auth"
+        didSignIn(session.id, "user_native_auth")
         session.status = .active
         session.tasks = []
         client.sessions = [session]
@@ -203,20 +234,6 @@ private final class NativeAuthIdentityFixture: Sendable {
     }
     client.signIn = signIn
     return try json(Envelope(response: signIn, client: client))
-  }
-
-  private func parameters(_ request: URLRequest) throws -> [String: String] {
-    let body = chatRequestBody(request)
-    if let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
-      return json.mapValues { value in
-        if let boolean = value as? Bool { return boolean ? "true" : "false" }
-        return String(describing: value)
-      }
-    }
-    return Dictionary(
-      uniqueKeysWithValues: (URLComponents(
-        string: "?" + (try XCTUnwrap(String(data: body, encoding: .utf8))))?
-        .queryItems ?? []).map { ($0.name, $0.value ?? "") })
   }
 
   private func json(_ value: some Encodable) throws -> ChatHTTPResponse {

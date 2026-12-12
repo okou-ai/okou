@@ -1349,6 +1349,11 @@ export const clientContractImportManifest = [
     ],
   },
   {
+    module: "node-tunnel",
+    contracts: ["nodeTunnelContract"],
+    bindings: [],
+  },
+  {
     module: "notifications",
     contracts: ["notificationsContract"],
     bindings: [],

@@ -14,6 +14,105 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1266.0](https://github.com/okou-ai/okou/compare/app-v0.1265.1...app-v0.1266.0) (2026-12-12)
+
+
+### Features
+
+* **core:** enable the node tunnel by default for everyone ([#55814](https://github.com/okou-ai/okou/issues/55814)) ([781a047](https://github.com/okou-ai/okou/commit/781a0471477a5a542dd73752fd28fb3a0baf6b3e))
+
+
+### Bug Fixes
+
+* **app:** keep chat updates live after back navigation ([#55811](https://github.com/okou-ai/okou/issues/55811)) ([b82f14a](https://github.com/okou-ai/okou/commit/b82f14a1f056ded8b89112444d35d6598c70d12e))
+* **app:** use tabular digits for chat run durations ([#55798](https://github.com/okou-ai/okou/issues/55798)) ([3876784](https://github.com/okou-ai/okou/commit/3876784d0462bd866c8e90ebcf85cff6001f5896))
+* **app:** use the split icon for fork from here ([#55807](https://github.com/okou-ai/okou/issues/55807)) ([4329442](https://github.com/okou-ai/okou/commit/4329442efdb1f7258428227230df761beb6cbfef))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.946.0
+    * @okouai/ui bumped to 1.28.23
+
+## [0.1265.1](https://github.com/okou-ai/okou/compare/app-v0.1265.0...app-v0.1265.1) (2026-12-12)
+
+
+### Refactoring
+
+* replace custom node tunnel multiplexing with yamux ([#55770](https://github.com/okou-ai/okou/issues/55770)) ([78c028b](https://github.com/okou-ai/okou/commit/78c028b6c9bc53244f9900f352a2b8b4d511d2e4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.21.1
+    * @okouai/core bumped to 8.945.1
+    * @okouai/ui bumped to 1.28.22
+
+## [0.1265.0](https://github.com/okou-ai/okou/compare/app-v0.1264.4...app-v0.1265.0) (2026-12-12)
+
+
+### Features
+
+* add node tunnel for desktop and gateway access (node tunnel release 1) ([#55727](https://github.com/okou-ai/okou/issues/55727)) ([176b760](https://github.com/okou-ai/okou/commit/176b760605f1e22f5032b51202e9f06937d89716))
+* fork a chat from a specific assistant reply ([#55765](https://github.com/okou-ai/okou/issues/55765)) ([058922e](https://github.com/okou-ai/okou/commit/058922e6d1cea0f2dbe942f53281f77b6f3c5fac))
+
+
+### Bug Fixes
+
+* **app:** remove the mermaid source disclosure from chat threads ([#55762](https://github.com/okou-ai/okou/issues/55762)) ([d58e6a8](https://github.com/okou-ai/okou/commit/d58e6a885d0cdce1eb9414310c6a9b7e2ea2a12c))
+
+
+### Performance Improvements
+
+* **app:** load drive picker data only when the add menu opens ([#55761](https://github.com/okou-ai/okou/issues/55761)) ([4565b61](https://github.com/okou-ai/okou/commit/4565b6106da5d1673dc55a4259e76787b6de0354))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.21.0
+    * @okouai/core bumped to 8.945.0
+    * @okouai/ui bumped to 1.28.21
+
+## [0.1264.4](https://github.com/okou-ai/okou/compare/app-v0.1264.3...app-v0.1264.4) (2026-12-12)
+
+
+### Bug Fixes
+
+* **app:** show each provider's default account in subscription usage ([#55755](https://github.com/okou-ai/okou/issues/55755)) ([ea6006b](https://github.com/okou-ai/okou/commit/ea6006be9ec9bb73e19f32ea0ef382871131dacb))
+
+## [0.1264.3](https://github.com/okou-ai/okou/compare/app-v0.1264.2...app-v0.1264.3) (2026-12-11)
+
+
+### Refactoring
+
+* remove expired deployment compatibility ([#55750](https://github.com/okou-ai/okou/issues/55750)) ([9bc5a02](https://github.com/okou-ai/okou/commit/9bc5a023a8d1300f6a3692607a26f031af4d54d9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.6
+    * @okouai/core bumped to 8.944.3
+    * @okouai/ui bumped to 1.28.20
+
+## [0.1264.2](https://github.com/okou-ai/okou/compare/app-v0.1264.1...app-v0.1264.2) (2026-12-11)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.5
+    * @okouai/core bumped to 8.944.2
+    * @okouai/ui bumped to 1.28.19
+
 ## [0.1264.1](https://github.com/okou-ai/okou/compare/app-v0.1264.0...app-v0.1264.1) (2026-12-11)
 
 

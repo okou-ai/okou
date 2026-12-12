@@ -2183,6 +2183,8 @@
     "fork": {
       "action": "Fork",
       "description": "Start a new chat with this selection",
+      "from": "Forked from {{title}}",
+      "fromHere": "Fork from here",
       "sent": "New chat created"
     },
     "forward": {
@@ -3945,35 +3947,6 @@
       "connected": "{{connector}} connected"
     }
   },
-  "desktopShellAuthorization": {
-    "accessEnded": "{{computer}} · Access has ended",
-    "actionFailed": "Could not update authorization.",
-    "allow": "Allow for 1 hour",
-    "allowedTitle": "Shell access allowed",
-    "approved": "Allowed",
-    "blocked": {
-      "computerChanged": "Select {{computer}} again before approving."
-    },
-    "checkFailed": "Couldn’t check access. Try again later.",
-    "denied": "Request denied",
-    "deniedTitle": "Shell access denied",
-    "deny": "Deny",
-    "description": "The agent needs permission to use Shell on your computer.",
-    "duration": "Access lasts for 1 hour after approval",
-    "expired": "Authorization expired",
-    "expiredTitle": "Shell access expired",
-    "loading": "Loading authorization…",
-    "pendingSummary": "{{computer}} · 1 hour",
-    "reasonTitle": "Reason for access",
-    "requestExpired": "Request expired",
-    "revoke": "Revoke",
-    "revoked": "Shell access revoked",
-    "scope": "One-hour access for this chat",
-    "summary": "{{computer}} · This chat",
-    "title": "Shell access",
-    "unavailable": "Authorization unavailable",
-    "unavailableTitle": "Shell access unavailable"
-  },
   "documentTemplates": {
     "agreementNote": "A starting point for your agreement. Review the terms for your project and jurisdiction before signing.",
     "categories": {
@@ -4107,7 +4080,10 @@
       "vnc": "Allows viewing and controlling this desktop until access is disabled. SSH hosts require separate approval."
     },
     "failed": "Could not complete the action. Retry to check access and continue.",
+    "loading": "Loading authorization…",
+    "reasonTitle": "Reason for access",
     "retry": "Retry",
+    "revoke": "Revoke",
     "scope": "This host · This chat only",
     "status": {
       "approved": "{{protocol}} access allowed",

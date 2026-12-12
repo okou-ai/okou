@@ -1038,6 +1038,13 @@ describe("Runner runtime operations", () => {
         bdd.acceptStorageWrites();
         runs.acceptStorageDownloads();
 
+        await accept(
+          featureSwitchesApi.update({
+            headers: sessionHeadersFor(actor),
+            body: { switches: { [FeatureSwitchKey.OkouDebug]: true } },
+          }),
+          [200],
+        );
         const capturedRunContextSnapshots: Record<string, unknown>[] = [];
         context.mocks.axiom.ingest.mockImplementation(
           (dataset: unknown, events: unknown) => {

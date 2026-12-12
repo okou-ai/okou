@@ -2770,7 +2770,7 @@ function useComposerAddMenuGroups(
 
 function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
   const groups = useComposerAddMenuGroups(signals);
-  const preparePicker = useSet(signals.googleDrivePicker.prepare$);
+  const openPicker = useSet(signals.googleDrivePicker.open$);
   const pageSignal = useGet(pageSignal$);
   return (
     <>
@@ -2778,8 +2778,9 @@ function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
         signals={signals.addMenu}
         groups={groups}
         onOpen={() => {
-          // Preload Google SDKs so the item click can open authorization.
-          detach(preparePicker(pageSignal), Reason.DomCallback);
+          // Load Drive accounts and Google SDKs once the menu can show them,
+          // so the item click can still open authorization.
+          detach(openPicker(pageSignal), Reason.DomCallback);
         }}
       />
       {/* Menu.Item owns keyboard activation through showPicker(). Keep its

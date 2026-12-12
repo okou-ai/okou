@@ -206,7 +206,8 @@ final class ConversationProjectionTests: XCTestCase {
         try row(2, text: "First answer"),
         try row(3, type: "run.completed")
       ],
-      send: { _ in
+      send: { request in
+        try requireChatEventTarget(request, threadID: ConversationHistoryFixture.threadID)
         sendStarted.fulfill()
         await gate.wait()
         return ChatHTTPResponse(
@@ -304,8 +305,9 @@ final class ConversationProjectionTests: XCTestCase {
   func testQueuedOnlyConversationCanBeStoppedAndRevokesQueuedInput() async throws {
     let fixture = ConversationHistoryFixture(
       rows: [try row(1, type: "input.prompt", text: "Queued question", runID: nil)],
-      send: { _ in
-        ChatHTTPResponse(body: #"{"threadId":"\#(ConversationHistoryFixture.threadID)"}"#)
+      send: { request in
+        try requireChatEventTarget(request, threadID: ConversationHistoryFixture.threadID)
+        return ChatHTTPResponse(body: #"{"threadId":"\#(ConversationHistoryFixture.threadID)"}"#)
       })
     let conversation = fixture.conversation()
     defer { conversation.close() }

@@ -712,7 +712,8 @@ public enum RemoteActivityReader {
     switch record.status {
     case "running":
       return .running
-    case "failed":
+    // A tunnel command the client cancelled; its process group was killed.
+    case "failed", "cancelled":
       return .failed
     case "succeeded":
       return .succeeded

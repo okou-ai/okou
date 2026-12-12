@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.7.1](https://github.com/okou-ai/okou/compare/okou-gateway-v1.7.0...okou-gateway-v1.7.1) (2026-12-12)
+
+
+### Refactoring
+
+* replace custom node tunnel multiplexing with yamux ([#55770](https://github.com/okou-ai/okou/issues/55770)) ([78c028b](https://github.com/okou-ai/okou/commit/78c028b6c9bc53244f9900f352a2b8b4d511d2e4))
+
+## [1.7.0](https://github.com/okou-ai/okou/compare/okou-gateway-v1.6.1...okou-gateway-v1.7.0) (2026-12-12)
+
+
+### Features
+
+* add node tunnel for desktop and gateway access (node tunnel release 1) ([#55727](https://github.com/okou-ai/okou/issues/55727)) ([176b760](https://github.com/okou-ai/okou/commit/176b760605f1e22f5032b51202e9f06937d89716))
+
 ## [1.6.1](https://github.com/okou-ai/okou/compare/okou-gateway-v1.6.0...okou-gateway-v1.6.1) (2026-12-11)
 
 

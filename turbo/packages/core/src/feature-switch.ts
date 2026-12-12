@@ -87,6 +87,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.NodeTunnel]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Reach your computers through the node tunnel for folder browsing, file search, and remote commands.",
+    enabled: true,
+  },
   [FeatureSwitchKey.MarkdownTableReader]: {
     maintainer: "ethan@okou.ai",
     description:
@@ -164,7 +170,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.ChatThreadFork]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Start a new chat with a reference to a conversation from its menu.",
+      "Start a new chat from a conversation menu or a specific reply.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

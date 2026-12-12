@@ -21,7 +21,10 @@ import { notFound } from "../../lib/error";
 import { nowDate } from "../../lib/time";
 import { chatThreadOrganizationPredicate } from "../services/chat-thread-organization.service";
 import { updateOwnedChatThreadWithEvent$ } from "../services/chat-thread-owned-update.service";
-import { resolveDirectoryPipeAccess$ } from "../services/computer-use.service";
+import {
+  DIRECTORIES_PIPE_CAPABILITY,
+  resolveDirectoryPipeAccess$,
+} from "../services/computer-use.service";
 import {
   createPipeGrant,
   pipeRelayUrl,
@@ -252,6 +255,7 @@ const createDirectoryPipeInner$ = command(
         orgId: auth.orgId,
         userId: auth.userId,
         targetHostId: body.data.connectionId,
+        requiredCapability: DIRECTORIES_PIPE_CAPABILITY,
       },
       signal,
     );
@@ -351,6 +355,7 @@ const wakeDirectoryPipeInner$ = command(
         orgId: auth.orgId,
         userId: auth.userId,
         targetHostId: body.data.connectionId,
+        requiredCapability: DIRECTORIES_PIPE_CAPABILITY,
       },
       signal,
     );

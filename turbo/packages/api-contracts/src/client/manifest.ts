@@ -581,6 +581,10 @@ export const clientDescriptorManifest = [
     contracts: ["morningBriefPreferenceContract"],
   },
   {
+    module: "node-tunnel",
+    contracts: ["nodeTunnelContract"],
+  },
+  {
     module: "notifications",
     contracts: ["notificationsContract"],
   },

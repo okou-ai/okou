@@ -219,35 +219,24 @@ final class ThreadActionsFixture: Sendable {
     case "/api/chat-threads/\(Self.createdThread)/event-snapshot":
       return missingSnapshot
     case "/api/chat-threads/\(Self.createdThread)/event-rows":
-      return ChatHTTPResponse(
-        body: #"{"rows":[],"cursor":{"lastEventId":null,"lastSeqId":0},"hasMore":false}"#)
+      return try chatEventRowsResponse(request, threadID: Self.createdThread, rows: [])
     case "/api/chat-threads/\(Self.createdThread)":
       return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
     case "/api/chat-threads/\(Self.thread)/event-rows":
       if state.value.withLock({ $0.parentStatus == 404 }) { return missingThread }
-      let since =
-        Int(
-          URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first {
-            $0.name == "sinceSeqId"
-          }?.value ?? "0") ?? 0
-      let rows =
-        since == 0
-        ? [
-          Self.message(
-            1, type: "input.prompt",
-            payload:
-              "{\"userMessage\":{\"version\":1,\"parts\":[{\"type\":\"text\",\"text\":\"Help me make room for focused work this week.\"}]}}"
-          ),
-          Self.message(
-            2, type: "output.message",
-            payload:
-              "{\"content\":\"Start with the two things that matter most.\\n\\n- Reserve a quiet morning for the main project.\\n- Keep a short list of follow-ups for tomorrow.\\n\\nYou can keep this conversation close by or mute it while you focus.\"}"
-          )
-        ].joined(separator: ",") : ""
-      return ChatHTTPResponse(
-        body:
-          "{\"rows\":[\(rows)],\"cursor\":{\"lastEventId\":\"\(Self.messageID(2))\",\"lastSeqId\":2},\"hasMore\":false}"
-      )
+      let rows = [
+        Self.message(
+          1, type: "input.prompt",
+          payload:
+            #"{"userMessage":{"version":1,"parts":[{"type":"text","text":"Help me make room for focused work this week."}]}}"#
+        ),
+        Self.message(
+          2, type: "output.message",
+          payload:
+            #"{"content":"Start with the two things that matter most.\n\n- Reserve a quiet morning for the main project.\n- Keep a short list of follow-ups for tomorrow.\n\nYou can keep this conversation close by or mute it while you focus."}"#
+        )
+      ]
+      return try chatEventRowsResponse(request, threadID: Self.thread, rows: rows)
     case "/api/chat-threads/\(Self.thread)/composer-draft":
       return composerDraftResponse(request, state: state)
     case "/api/chat-threads/\(Self.thread)":
@@ -270,11 +259,7 @@ final class ThreadActionsFixture: Sendable {
         return ChatHTTPResponse(
           status: status, body: #"{"error":{"message":"List refresh unavailable"}}"#)
       }
-      let since =
-        Int(
-          URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first {
-            $0.name == "sinceSeqId"
-          }?.value ?? "0") ?? 0
+      let since = try listEventsCursor(request, path: "/api/chat-threads/events")
       return ChatHTTPResponse(
         body:
           "{\"events\":[\(state.value.withLock { $0.events.dropFirst(since).joined(separator: ",") })],\"hasMore\":false}"

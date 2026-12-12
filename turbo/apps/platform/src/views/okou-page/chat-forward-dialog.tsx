@@ -1,5 +1,5 @@
 import type { ChatThreadFeedbackSignals } from "../../signals/chat-page/chat-thread-feedback.ts";
-import { Loader2 } from "lucide-react";
+import { ArrowUpRight, GitFork, Loader2 } from "lucide-react";
 import { useGet, useLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -12,6 +12,8 @@ import {
 } from "@okouai/ui";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import type { ChatForwardTarget } from "../../signals/chat-page/chat-forward.ts";
+import { ROUTES } from "../../signals/route-paths.ts";
+import { Link } from "../router/link.tsx";
 import { ChatComposer } from "./composer.tsx";
 
 function ForwardTargetContent({
@@ -48,6 +50,8 @@ export function ChatForwardDialog({
 }) {
   const { t } = useTranslation();
 
+  const selection = useGet(feedback.forwardSelection$);
+  const fork = selection && "forkEventId" in selection ? selection : null;
   const target = useGet(feedback.forwardTarget$);
   const prepared = useLoadable(feedback.forwardComposer$);
   return (
@@ -75,10 +79,36 @@ export function ChatForwardDialog({
               )}
             </DialogTitle>
           </div>
-          <DialogDescription className={target ? "sr-only" : undefined}>
-            {t(($) => {
-              return $.chat.fork.description;
-            })}
+          <DialogDescription
+            className={target && !fork ? "sr-only" : undefined}
+          >
+            {fork ? (
+              <Link
+                pathname={ROUTES.chat}
+                options={{
+                  pathParams: { threadId: fork.threadId },
+                  hash: `event-${fork.forkEventId}`,
+                }}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex max-w-full items-center gap-1.5 hover:text-foreground"
+              >
+                <GitFork size={16} className="shrink-0" />
+                <span className="truncate">
+                  {t(
+                    ($) => {
+                      return $.chat.fork.from;
+                    },
+                    { title: fork.titleSnapshot },
+                  )}
+                </span>
+                <ArrowUpRight size={14} className="shrink-0" />
+              </Link>
+            ) : (
+              t(($) => {
+                return $.chat.fork.description;
+              })
+            )}
           </DialogDescription>
         </DialogHeader>
         {prepared.state === "hasData" && prepared.data ? (

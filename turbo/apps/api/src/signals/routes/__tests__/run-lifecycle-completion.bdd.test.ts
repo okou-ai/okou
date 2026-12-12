@@ -1183,6 +1183,24 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         prompt: "Long task to cancel",
         model: CLAUDE_MODEL,
       });
+      const cliSessionId = `init-session-${launched.runId}`;
+      await accept(
+        webhooksAgentEventsApi.send({
+          headers: sandboxHeaders(launched.execution.sandboxToken),
+          body: {
+            runId: launched.runId,
+            events: [
+              {
+                type: "system",
+                subtype: "init",
+                session_id: cliSessionId,
+                sequenceNumber: 0,
+              },
+            ],
+          },
+        }),
+        [200],
+      );
 
       expect(
         (await setup.readRunOutcome(launched.threadId, launched.runId)).status,
@@ -1215,18 +1233,13 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       );
       expect(repeatCancel.status).toBe(200);
       expect(repeatCancel.body.status).toBe("cancelled");
-      expect(ingest.context(launched.runId)).toContainEqual(
-        expect.objectContaining({
-          recordType: "run-dispatch",
-          promptPreview: "Long task to cancel",
-        }),
-      );
       await expect(ingest.completions(launched.runId)).resolves.toMatchObject([
         {
           status: "cancelled",
           orgId: setup.actor.orgId,
           chatThreadId: launched.threadId,
           failureReason: null,
+          sessionId: cliSessionId,
           framework: "claude-code",
           triggerSource: "web",
           selectedModel: CLAUDE_MODEL,
@@ -1237,6 +1250,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           startedAt: expect.any(String),
         },
       ]);
+      expect(ingest.context(launched.runId)).toStrictEqual([]);
     },
   );
 
@@ -1306,24 +1320,10 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       const objects = installInMemoryStorageObjects();
       const ingest = captureRunContextIngest();
 
-      const promptPreviewExpected = `Write memory and report telemetry ${"a".repeat(205)}🧪`;
       const launched = await setup.launchChatRun({
-        prompt: `${promptPreviewExpected}-truncated-tail`,
+        prompt: "Write memory and report telemetry",
         model: CLAUDE_MODEL,
       });
-      expect(ingest.context(launched.runId)).toContainEqual(
-        expect.objectContaining({
-          recordType: "run-dispatch",
-          orgId: setup.actor.orgId,
-          chatThreadId: launched.threadId,
-          triggerSource: "web",
-          framework: "claude-code",
-          modelProvider: "claude-code-oauth-token",
-          selectedModel: CLAUDE_MODEL,
-          promptPreview: promptPreviewExpected,
-          debugRun: false,
-        }),
-      );
       const memory = launched.execution.startupInputs.memory;
       if (!memory) {
         throw new Error("Expected dispatched chat Run to carry a Memory mount");
@@ -1575,6 +1575,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           startedAt: expect.any(String),
         },
       ]);
+      expect(ingest.context(launched.runId)).toStrictEqual([]);
       const runAfterLateFailure = await setup.readRunOutcome(
         launched.threadId,
         launched.runId,
@@ -1594,13 +1595,21 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         },
         { [FeatureSwitchKey.OkouDebug]: true },
       );
+      const promptPreviewExpected = `Write memory and report telemetry ${"a".repeat(205)}🧪`;
       const debugLaunched = await setup.launchChatRun({
-        prompt: "Record debugRun in dispatch snapshot",
+        prompt: `${promptPreviewExpected}-truncated-tail`,
         model: CLAUDE_MODEL,
       });
       expect(ingest.context(debugLaunched.runId)).toContainEqual(
         expect.objectContaining({
           recordType: "run-dispatch",
+          orgId: setup.actor.orgId,
+          chatThreadId: debugLaunched.threadId,
+          triggerSource: "web",
+          framework: "claude-code",
+          modelProvider: "claude-code-oauth-token",
+          selectedModel: CLAUDE_MODEL,
+          promptPreview: promptPreviewExpected,
           debugRun: true,
         }),
       );

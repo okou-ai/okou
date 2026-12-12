@@ -1,6 +1,6 @@
 {
   "name": "api",
-  "version": "3.24.3",
+  "version": "3.25.2",
   "private": true,
   "type": "module",
   "scripts": {

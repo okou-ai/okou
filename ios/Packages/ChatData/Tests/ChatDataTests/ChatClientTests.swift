@@ -35,7 +35,11 @@ final class ChatClientTests: XCTestCase {
           status: 402, json: ["error": ["code": code, "message": message]])
       }
       do {
-        _ = try await fixture.client.data(path, method: "POST")
+        let body =
+          path == "/api/chat/events"
+          ? #"{"threadId":"\#(fixtureThread)","interruptsRunId":"\#(fixtureRun)"}"#
+          : #"{"segments":["Hello"]}"#
+        _ = try await fixture.client.data(path, method: "POST", body: Data(body.utf8))
         XCTFail("Expected the request to be rejected")
       } catch let error as APIClientError {
         XCTAssertEqual(error.serverCode, code)
@@ -88,10 +92,13 @@ final class ChatClientTests: XCTestCase {
             {"chatThreads":[\(threadJSON(id: fixtureThread, date: "2026-09-17T10:00:00.123456")),\(threadJSON(id: deletedThread, date: "2026-09-17T10:00:00"))],"latestEventId":"\(eventIdentity(10))","latestSeqId":10}
             """)
       case "/api/chat-threads/events":
-        return ChatHTTPResponse(
-          body: """
-            {"events":[\(threadEventJSON(seq: 11, kind: "renamed", thread: fixtureThread, title: "Latest title")),\(threadEventJSON(seq: 12, kind: "deleted", thread: deletedThread)),\(threadEventJSON(seq: 13, kind: "created", thread: newThread))],"hasMore":false}
-            """)
+        return try listEventsResponse(
+          request, path: "/api/chat-threads/events",
+          events: [
+            threadEventJSON(seq: 11, kind: "renamed", thread: fixtureThread, title: "Latest title"),
+            threadEventJSON(seq: 12, kind: "deleted", thread: deletedThread),
+            threadEventJSON(seq: 13, kind: "created", thread: newThread)
+          ])
       case "/api/indicators":
         return ChatHTTPResponse(
           body: "{\"unreadAt\":{},\"threads\":{\"\(fixtureThread)\":\"unread\"}}")
@@ -180,10 +187,9 @@ final class ChatClientTests: XCTestCase {
         return ChatHTTPResponse(
           body: "{\"chatThreads\":[\(archivedThread)],\"latestSeqId\":10}")
       case "/api/chat-threads/events":
-        return ChatHTTPResponse(
-          body:
-            "{\"events\":[\(threadEventJSON(seq: 11, kind: "unarchived", thread: fixtureThread))],\"hasMore\":false}"
-        )
+        return try listEventsResponse(
+          request, path: "/api/chat-threads/events",
+          events: [threadEventJSON(seq: 11, kind: "unarchived", thread: fixtureThread)])
       case "/api/indicators":
         return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
       default: throw URLError(.unsupportedURL)
@@ -197,53 +203,49 @@ final class ChatClientTests: XCTestCase {
     let directory = try temporaryChatCacheDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let requests = Mutex<[String]>([])
-    let fixture = ChatHTTPFixture { request in
-      let path = request.url?.path ?? ""
-      if path == "/api/chat-threads/snapshot" { try requireListSnapshotRead(request) }
-      let since = chatQueryValue("sinceSeqId", in: request)
-      requests.withLock { $0.append("\(path)?\(since ?? "")") }
-      switch path {
-      case "/api/chat-threads/snapshot":
-        return ChatHTTPResponse(
-          body: """
-            {"url":"https://\(request.url!.host!)/list-snapshot","latestEventId":"\(eventIdentity(10))","latestSeqId":10}
-            """)
-      case "/list-snapshot":
-        return ChatHTTPResponse(body: "{\"chatThreads\":[\(threadJSON(id: fixtureThread))]}")
-      case "/api/chat-threads/events":
-        if since == "10" {
-          return ChatHTTPResponse(
-            body:
-              "{\"events\":[\(threadEventJSON(seq: 11, kind: "renamed", thread: fixtureThread, title: "Synced title"))],\"hasMore\":false}"
-          )
-        }
-        guard since == "11" else { throw URLError(.badServerResponse) }
-        return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
-      case "/api/indicators":
-        return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
-      case "/api/chat-threads/\(fixtureThread)/event-snapshot":
-        return ChatHTTPResponse(
-          body: """
-            {"url":"https://\(request.url!.host!)/history-snapshot","lastEventId":"\(eventIdentity(1))","lastSeqId":1}
-            """)
-      case "/history-snapshot":
-        return ChatHTTPResponse(
-          body: eventJSON(seq: 1, type: "input.prompt", payload: userPayload("Hello")) + "\n")
-      case "/api/chat-threads/\(fixtureThread)/event-rows":
-        if since == "1" {
+    let fixture = ChatHTTPFixture(
+      onHandledRequest: { request in
+        let since = chatQueryValue("sinceSeqId", in: request)
+        requests.withLock { $0.append("\(request.url!.path)?\(since ?? "")") }
+      },
+      handler: { request in
+        let path = request.url?.path ?? ""
+        if path == "/api/chat-threads/snapshot" { try requireListSnapshotRead(request) }
+        switch path {
+        case "/api/chat-threads/snapshot":
           return ChatHTTPResponse(
             body: """
-              {"rows":[\(eventJSON(seq: 2, type: "output.message", payload: "{\"content\":\"Answer\"}")),\(eventJSON(seq: 3, type: "run.completed"))],"cursor":{"lastEventId":"\(eventIdentity(3))","lastSeqId":3},"hasMore":false}
+              {"url":"https://\(request.url!.host!)/list-snapshot","latestEventId":"\(eventIdentity(10))","latestSeqId":10}
               """)
+        case "/list-snapshot" where request.httpMethod == "GET" && request.url?.query == nil:
+          return ChatHTTPResponse(body: "{\"chatThreads\":[\(threadJSON(id: fixtureThread))]}")
+        case "/api/chat-threads/events":
+          return try listEventsResponse(
+            request, path: "/api/chat-threads/events",
+            events: [
+              threadEventJSON(
+                seq: 11, kind: "renamed", thread: fixtureThread, title: "Synced title")
+            ])
+        case "/api/indicators":
+          return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
+        case "/api/chat-threads/\(fixtureThread)/event-snapshot":
+          return ChatHTTPResponse(
+            body: """
+              {"url":"https://\(request.url!.host!)/history-snapshot","lastEventId":"\(eventIdentity(1))","lastSeqId":1}
+              """)
+        case "/history-snapshot" where request.httpMethod == "GET" && request.url?.query == nil:
+          return ChatHTTPResponse(
+            body: eventJSON(seq: 1, type: "input.prompt", payload: userPayload("Hello")) + "\n")
+        case "/api/chat-threads/\(fixtureThread)/event-rows":
+          return try chatEventRowsResponse(
+            request, threadID: fixtureThread,
+            rows: [
+              eventJSON(seq: 2, type: "output.message", payload: #"{"content":"Answer"}"#),
+              eventJSON(seq: 3, type: "run.completed")
+            ], snapshot: (1, eventIdentity(1)))
+        default: throw URLError(.unsupportedURL)
         }
-        guard since == "3" else { throw URLError(.badServerResponse) }
-        return ChatHTTPResponse(
-          body:
-            "{\"rows\":[],\"cursor\":{\"lastEventId\":\"\(eventIdentity(3))\",\"lastSeqId\":3},\"hasMore\":false}"
-        )
-      default: throw URLError(.unsupportedURL)
-      }
-    }
+      })
     let scope = ChatCacheScope(
       apiBaseURL: fixture.baseURL, userID: "warm-cache-user", workspaceID: "warm-cache-workspace")
     let first = ChatSync(
@@ -300,16 +302,14 @@ final class ChatClientTests: XCTestCase {
             """)
       case "/api/chat-threads/events":
         let events =
-          current && chatQueryValue("sinceSeqId", in: request) == nil
+          current
           ? (1...101).map {
             $0 == 101
               ? threadEventJSON(seq: $0, kind: "deleted", thread: deletedThread)
               : threadEventJSON(
                 seq: $0, kind: "renamed", thread: fixtureThread, title: "Event \($0)")
-          }
-          : []
-        return ChatHTTPResponse(
-          body: "{\"events\":[\(events.joined(separator: ","))],\"hasMore\":false}")
+          } : []
+        return try listEventsResponse(request, path: "/api/chat-threads/events", events: events)
       case "/api/indicators":
         return ChatHTTPResponse(body: "{\"threads\":{},\"unreadAt\":{}}")
       default: throw URLError(.unsupportedURL)
@@ -369,63 +369,66 @@ final class ChatCursorRecoveryTests: XCTestCase {
     defer { try? FileManager.default.removeItem(at: directory) }
     let generation = Mutex(1)
     let requests = Mutex<[String]>([])
-    let fixture = ChatHTTPFixture { request in
-      let path = request.url?.path ?? ""
-      if path == "/api/chat-threads/snapshot" { try requireListSnapshotRead(request) }
-      let since = chatQueryValue("sinceSeqId", in: request)
-      let current = generation.withLock { $0 }
-      requests.withLock { $0.append("\(path)?\(since ?? "")") }
-      switch path {
-      case "/api/chat-threads/snapshot":
-        let sequence = current == 1 ? 10 : 20
-        return ChatHTTPResponse(
-          body: """
-            {"url":"https://\(request.url!.host!)/list-snapshot","latestEventId":"\(eventIdentity(sequence))","latestSeqId":\(sequence)}
-            """)
-      case "/list-snapshot":
-        let title = current == 1 ? "Old title" : "Rebased title"
-        let thread = threadJSON(id: fixtureThread)
-          .replacingOccurrences(of: "Original title", with: title)
-        return ChatHTTPResponse(body: "{\"chatThreads\":[\(thread)]}")
-      case "/api/chat-threads/events":
-        if current == 2 && since == "10" {
-          return ChatHTTPResponse(status: 410, body: "{\"error\":{\"message\":\"Expired\"}}")
+    let fixture = ChatHTTPFixture(
+      onHandledRequest: { request in
+        let since = chatQueryValue("sinceSeqId", in: request)
+        requests.withLock { $0.append("\(request.url!.path)?\(since ?? "")") }
+      },
+      handler: { request in
+        let path = request.url?.path ?? ""
+        if path == "/api/chat-threads/snapshot" { try requireListSnapshotRead(request) }
+        let since = chatQueryValue("sinceSeqId", in: request)
+        let current = generation.withLock { $0 }
+        if path == "/api/chat-threads/\(fixtureThread)/event-rows" {
+          _ = try requireChatEventRowsRequest(request, threadID: fixtureThread) {
+            [1, 3, 4].contains($0) ? eventIdentity($0) : nil
+          }
         }
-        if current == 2 && since == "20" {
-          return ChatHTTPResponse(
-            body:
-              "{\"events\":[\(threadEventJSON(seq: 21, kind: "renamed", thread: fixtureThread, title: "Current title"))],\"hasMore\":false}"
-          )
-        }
-        return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
-      case "/api/indicators":
-        return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
-      case "/api/chat-threads/\(fixtureThread)/event-snapshot":
-        let sequence = current == 1 ? 1 : 3
-        return ChatHTTPResponse(
-          body: """
-            {"url":"https://\(request.url!.host!)/history-snapshot","lastEventId":"\(eventIdentity(sequence))","lastSeqId":\(sequence)}
-            """)
-      case "/history-snapshot":
-        return Self.historySnapshot(generation: current)
-      case "/api/chat-threads/\(fixtureThread)/event-rows":
-        if current == 2 && since == "1" {
-          return ChatHTTPResponse(status: 410, body: "{\"error\":{\"message\":\"Expired\"}}")
-        }
-        if current == 2 && since == "3" {
+        switch path {
+        case "/api/chat-threads/snapshot":
+          let sequence = current == 1 ? 10 : 20
           return ChatHTTPResponse(
             body: """
-              {"rows":[\(eventJSON(seq: 4, type: "run.completed"))],"cursor":{"lastEventId":"\(eventIdentity(4))","lastSeqId":4},"hasMore":false}
+              {"url":"https://\(request.url!.host!)/list-snapshot","latestEventId":"\(eventIdentity(sequence))","latestSeqId":\(sequence)}
               """)
+        case "/list-snapshot" where request.httpMethod == "GET" && request.url?.query == nil:
+          let title = current == 1 ? "Old title" : "Rebased title"
+          let thread = threadJSON(id: fixtureThread)
+            .replacingOccurrences(of: "Original title", with: title)
+          return ChatHTTPResponse(body: "{\"chatThreads\":[\(thread)]}")
+        case "/api/chat-threads/events":
+          if current == 2 && since == "10" {
+            return ChatHTTPResponse(status: 410, body: "{\"error\":{\"message\":\"Expired\"}}")
+          }
+          if current == 2 && since == "20" {
+            return ChatHTTPResponse(
+              body:
+                "{\"events\":[\(threadEventJSON(seq: 21, kind: "renamed", thread: fixtureThread, title: "Current title"))],\"hasMore\":false}"
+            )
+          }
+          return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
+        case "/api/indicators":
+          return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
+        case "/api/chat-threads/\(fixtureThread)/event-snapshot":
+          let sequence = current == 1 ? 1 : 3
+          return ChatHTTPResponse(
+            body: """
+              {"url":"https://\(request.url!.host!)/history-snapshot","lastEventId":"\(eventIdentity(sequence))","lastSeqId":\(sequence)}
+              """)
+        case "/history-snapshot" where request.httpMethod == "GET" && request.url?.query == nil:
+          return Self.historySnapshot(generation: current)
+        case "/api/chat-threads/\(fixtureThread)/event-rows":
+          if current == 2 && since == "1" {
+            return ChatHTTPResponse(status: 410, body: #"{"error":{"message":"Expired"}}"#)
+          }
+          let sequence = current == 1 ? 1 : 3
+          let rows = current == 1 ? [] : [eventJSON(seq: 4, type: "run.completed")]
+          return try chatEventRowsResponse(
+            request, threadID: fixtureThread, rows: rows,
+            snapshot: (sequence, eventIdentity(sequence)))
+        default: throw URLError(.unsupportedURL)
         }
-        let cursor = current == 1 ? 1 : 4
-        return ChatHTTPResponse(
-          body:
-            "{\"rows\":[],\"cursor\":{\"lastEventId\":\"\(eventIdentity(cursor))\",\"lastSeqId\":\(cursor)},\"hasMore\":false}"
-        )
-      default: throw URLError(.unsupportedURL)
-      }
-    }
+      })
     let scope = ChatCacheScope(
       apiBaseURL: fixture.baseURL, userID: "rebase-user", workspaceID: "rebase-workspace")
     let first = ChatSync(
@@ -466,52 +469,56 @@ final class ChatCursorRecoveryTests: XCTestCase {
     defer { try? FileManager.default.removeItem(at: directory) }
     let requests = Mutex<[String]>([])
     let snapshotReads = Mutex(0)
-    let fixture = ChatHTTPFixture { request in
-      let path = request.url?.path ?? ""
-      if path == "/api/chat-threads/snapshot" { try requireListSnapshotRead(request) }
-      let since = chatQueryValue("sinceSeqId", in: request)
-      requests.withLock { $0.append("\(path)?\(since ?? "")") }
-      switch path {
-      case "/api/chat-threads/snapshot":
-        let count = snapshotReads.withLock {
-          $0 += 1
-          return $0
-        }
-        guard count <= 2 else { throw URLError(.badServerResponse) }
-        let sequence = count == 1 ? 10 : 20
-        return ChatHTTPResponse(
-          body: """
-            {"url":"https://\(request.url!.host!)/list-snapshot-\(count)","latestEventId":"\(eventIdentity(sequence))","latestSeqId":\(sequence)}
-            """)
-      case "/list-snapshot-1":
-        return ChatHTTPResponse(body: "{\"chatThreads\":[\(threadJSON(id: fixtureThread))]}")
-      case "/list-snapshot-2":
-        let thread = threadJSON(id: fixtureThread)
-          .replacingOccurrences(of: "Original title", with: "Rebased title")
-        return ChatHTTPResponse(body: "{\"chatThreads\":[\(thread)]}")
-      case "/api/chat-threads/events":
-        switch since {
-        case "10":
+    let fixture = ChatHTTPFixture(
+      onHandledRequest: { request in
+        let since = chatQueryValue("sinceSeqId", in: request)
+        requests.withLock { $0.append("\(request.url!.path)?\(since ?? "")") }
+      },
+      handler: { request in
+        let path = request.url?.path ?? ""
+        if path == "/api/chat-threads/snapshot" { try requireListSnapshotRead(request) }
+        let since = chatQueryValue("sinceSeqId", in: request)
+        switch path {
+        case "/api/chat-threads/snapshot":
+          let count = snapshotReads.withLock {
+            $0 += 1
+            return $0
+          }
+          guard count <= 2 else { throw URLError(.badServerResponse) }
+          let sequence = count == 1 ? 10 : 20
           return ChatHTTPResponse(
-            body:
-              "{\"events\":[\(threadEventJSON(seq: 11, kind: "renamed", thread: fixtureThread, title: "Abandoned title"))],\"hasMore\":true}"
-          )
-        case "11":
-          return ChatHTTPResponse(status: 410, body: "{\"error\":{\"message\":\"Expired\"}}")
-        case "20":
-          return ChatHTTPResponse(
-            body:
-              "{\"events\":[\(threadEventJSON(seq: 21, kind: "renamed", thread: fixtureThread, title: "Final title"))],\"hasMore\":false}"
-          )
-        case "21":
-          return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
-        default: throw URLError(.badServerResponse)
+            body: """
+              {"url":"https://\(request.url!.host!)/list-snapshot-\(count)","latestEventId":"\(eventIdentity(sequence))","latestSeqId":\(sequence)}
+              """)
+        case "/list-snapshot-1" where request.httpMethod == "GET" && request.url?.query == nil:
+          return ChatHTTPResponse(body: "{\"chatThreads\":[\(threadJSON(id: fixtureThread))]}")
+        case "/list-snapshot-2" where request.httpMethod == "GET" && request.url?.query == nil:
+          let thread = threadJSON(id: fixtureThread)
+            .replacingOccurrences(of: "Original title", with: "Rebased title")
+          return ChatHTTPResponse(body: "{\"chatThreads\":[\(thread)]}")
+        case "/api/chat-threads/events":
+          switch since {
+          case "10":
+            return ChatHTTPResponse(
+              body:
+                "{\"events\":[\(threadEventJSON(seq: 11, kind: "renamed", thread: fixtureThread, title: "Abandoned title"))],\"hasMore\":true}"
+            )
+          case "11":
+            return ChatHTTPResponse(status: 410, body: "{\"error\":{\"message\":\"Expired\"}}")
+          case "20":
+            return ChatHTTPResponse(
+              body:
+                "{\"events\":[\(threadEventJSON(seq: 21, kind: "renamed", thread: fixtureThread, title: "Final title"))],\"hasMore\":false}"
+            )
+          case "21":
+            return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
+          default: throw URLError(.badServerResponse)
+          }
+        case "/api/indicators":
+          return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
+        default: throw URLError(.unsupportedURL)
         }
-      case "/api/indicators":
-        return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
-      default: throw URLError(.unsupportedURL)
-      }
-    }
+      })
     let scope = ChatCacheScope(
       apiBaseURL: fixture.baseURL, userID: "paged-rebase-user",
       workspaceID: "paged-rebase-workspace")
@@ -557,7 +564,7 @@ final class ChatCursorRecoveryTests: XCTestCase {
           body: """
             {"url":"https://\(request.url!.host!)/snapshot","expiresInSeconds":60,"lastEventId":"\(eventIdentity(sequence))","lastSeqId":\(sequence)}
             """)
-      case "/snapshot":
+      case "/snapshot" where request.httpMethod == "GET" && request.url?.query == nil:
         let count = state.withLock {
           $0.snapshotAuthorization = request.value(forHTTPHeaderField: "Authorization")
           return $0.snapshotCount
@@ -575,6 +582,15 @@ final class ChatCursorRecoveryTests: XCTestCase {
           ]
         return ChatHTTPResponse(body: rows.joined(separator: "\n") + "\n")
       case "/api/chat-threads/\(fixtureThread)/event-rows":
+        let expected = state.withLock { $0.snapshotCount == 1 ? 2 : 4 }
+        guard
+          try requireChatEventRowsRequest(
+            request, threadID: fixtureThread,
+            eventIDAt: {
+              $0 == expected ? eventIdentity(expected) : nil
+            }
+          ).after == expected
+        else { throw URLError(.unsupportedURL) }
         let count = state.withLock {
           $0.tailCount += 1
           return $0.tailCount

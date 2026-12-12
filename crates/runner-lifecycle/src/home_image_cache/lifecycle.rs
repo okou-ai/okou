@@ -5,6 +5,8 @@ use std::time::Duration;
 
 use nix::fcntl::Flock;
 use tokio::fs;
+use tokio::sync::watch;
+use tokio::time::{Instant, timeout_at};
 use tracing::{info, warn};
 
 use crate::duration::duration_ms;
@@ -38,10 +40,11 @@ use super::types::{
 };
 use super::{
     CACHE_FORMAT_VERSION, HOME_DRIVE_LAYOUT, HomeCacheInventory, HomeCacheLockRegistration,
-    HomeImageCache, HomeImageCacheInner,
+    HomeImageCache, HomeImageCacheInner, ReclamationWaitState,
 };
 use guest_contracts::home_cache_history::HomeCacheHistoryProofBinding;
 use runner_host::home_observation::{HomeObservation, HomeObservationKind, HomeObservationOutcome};
+use runner_host::lock::TryLock;
 
 mod handoff;
 mod publication;
@@ -49,6 +52,9 @@ mod publication;
 mod tests;
 
 const HOME_IMAGE_PREPARE_LOCK_TIMEOUT: Duration = Duration::from_millis(50);
+// Production post-admission idle reclamation P99 was 498 ms (issue #55706).
+const HOME_IMAGE_RECLAMATION_LOCK_TIMEOUT: Duration = Duration::from_millis(500);
+const MAX_RECLAMATION_WAIT_ATTEMPTS: usize = 4;
 // Bound queued publication IO admission while retaining entry and resource
 // custody. This is an initial retention policy, not a deadline for started
 // transfer or durable I/O.
@@ -171,8 +177,8 @@ struct HomeEntryLock(Arc<HomeEntryLockCustody>);
 
 struct HomeEntryLockCustody {
     inner: Arc<HomeImageCacheInner>,
-    cache_key: String,
-    identity: Arc<()>,
+    // The allocation identifies this acquisition even if the same key is reacquired.
+    cache_key: Arc<str>,
     lock: Option<Flock<std::fs::File>>,
     unused_selection: std::sync::atomic::AtomicBool,
     timing: HomeEntryLockTiming,
@@ -195,7 +201,7 @@ impl HomeEntryLock {
         acquiring_run_id: RunId,
     ) -> Self {
         let timing = HomeEntryLockTiming::new(cache, acquiring_run_id);
-        let identity = Arc::new(());
+        let identity: Arc<str> = Arc::from(cache_key);
         let mut owners = cache
             .inner
             .entry_lock_owners
@@ -210,13 +216,14 @@ impl HomeEntryLock {
             registration.insert(HomeCacheLockRegistration {
                 identity: Arc::clone(&identity),
                 owner,
+                reclaiming_count: 0,
+                reclamation_wait: None,
             });
         }
         drop(owners);
         Self(Arc::new(HomeEntryLockCustody {
             inner: Arc::clone(&cache.inner),
-            cache_key: cache_key.to_owned(),
-            identity,
+            cache_key: identity,
             lock: Some(lock),
             unused_selection: std::sync::atomic::AtomicBool::new(false),
             timing,
@@ -229,16 +236,33 @@ impl HomeEntryLock {
             .entry_lock_owners
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let registered = owners.get_mut(&self.cache_key);
+        let registered = owners.get_mut(self.cache_key.as_ref());
         assert!(
             registered
                 .as_ref()
-                .is_some_and(|registered| Arc::ptr_eq(&registered.identity, &self.identity)),
+                .is_some_and(|registered| Arc::ptr_eq(&registered.identity, &self.cache_key)),
             "home entry lock ownership transition requires the original registration"
         );
         if let Some(registered) = registered {
+            debug_assert!(owner != HomeCacheLockOwner::Active || registered.reclaiming_count == 0);
             registered.owner = owner;
         }
+    }
+
+    fn begin_reclamation(&self) -> Option<HomeReclamationGuard> {
+        let mut owners = self
+            .inner
+            .entry_lock_owners
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let registered = owners.get_mut(self.cache_key.as_ref())?;
+        debug_assert!(Arc::ptr_eq(&registered.identity, &self.cache_key));
+        debug_assert_eq!(registered.owner, HomeCacheLockOwner::Finalizing);
+        registered.reclaiming_count += 1;
+        Some(HomeReclamationGuard {
+            inner: Arc::clone(&self.inner),
+            identity: Arc::clone(&self.cache_key),
+        })
     }
 }
 
@@ -250,14 +274,23 @@ impl Drop for HomeEntryLockCustody {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let owns_registration = owners
-            .get(&self.cache_key)
-            .is_some_and(|registered| Arc::ptr_eq(&registered.identity, &self.identity));
+            .get(self.cache_key.as_ref())
+            .is_some_and(|registered| Arc::ptr_eq(&registered.identity, &self.cache_key));
         debug_assert!(owns_registration);
-        if owns_registration {
-            owners.remove(&self.cache_key);
-        }
-        drop(owners);
+        let waiter = if owns_registration {
+            owners
+                .remove(self.cache_key.as_ref())
+                .and_then(|registered| registered.reclamation_wait)
+        } else {
+            None
+        };
+        // An observer of the registry must not see this owner gone before
+        // the kernel lock is released and a successor can try to acquire it.
         drop(self.lock.take());
+        drop(owners);
+        if let Some(waiter) = waiter {
+            waiter.send_replace(ReclamationWaitState::Released);
+        }
         if self
             .unused_selection
             .load(std::sync::atomic::Ordering::Relaxed)
@@ -265,6 +298,67 @@ impl Drop for HomeEntryLockCustody {
             self.inner.record_selection_release(&self.cache_key);
         }
         self.timing.released(&self.cache_key);
+    }
+}
+
+/// Marks active terminal work without extending the lifetime of its entry lock.
+pub(crate) struct HomeReclamationGuard {
+    inner: Arc<HomeImageCacheInner>,
+    identity: Arc<str>,
+}
+
+impl Drop for HomeReclamationGuard {
+    fn drop(&mut self) {
+        let mut owners = self
+            .inner
+            .entry_lock_owners
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(registered) = owners.get_mut(self.identity.as_ref()) else {
+            return;
+        };
+        if !Arc::ptr_eq(&registered.identity, &self.identity) {
+            return;
+        }
+        registered.reclaiming_count -= 1;
+        if registered.reclaiming_count == 0 {
+            let waiter = registered.reclamation_wait.take();
+            drop(owners);
+            if let Some(waiter) = waiter {
+                waiter.send_replace(ReclamationWaitState::Stopped);
+            }
+        }
+    }
+}
+
+struct HomeCacheLockObservation {
+    identity: Arc<str>,
+    owner: HomeCacheLockOwner,
+}
+
+enum LocalReclamation {
+    Waiting {
+        owner: HomeCacheLockOwner,
+        completion: watch::Receiver<ReclamationWaitState>,
+    },
+    OwnerChanged,
+    Busy(HomeCacheLockOwner),
+}
+
+enum PrepareLockOutcome {
+    Acquired(Flock<std::fs::File>),
+    Busy {
+        owner: HomeCacheLockOwner,
+        waited: Option<Duration>,
+    },
+}
+
+impl PrepareLockOutcome {
+    fn busy(owner: HomeCacheLockOwner, wait_started: Option<Instant>) -> Self {
+        Self::Busy {
+            owner,
+            waited: wait_started.map(|start| start.elapsed()),
+        }
     }
 }
 
@@ -412,19 +506,22 @@ impl HomeImageCache {
         self.observe_home(observation);
     }
 
-    fn local_entry_lock_observation(&self, cache_key: &str) -> Option<HomeCacheLockRegistration> {
+    fn local_entry_lock_observation(&self, cache_key: &str) -> Option<HomeCacheLockObservation> {
         self.inner
             .entry_lock_owners
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(cache_key)
-            .cloned()
+            .map(|registered| HomeCacheLockObservation {
+                identity: Arc::clone(&registered.identity),
+                owner: registered.owner,
+            })
     }
 
     fn stable_local_entry_lock_owner(
         &self,
         cache_key: &str,
-        before: Option<&HomeCacheLockRegistration>,
+        before: Option<&HomeCacheLockObservation>,
     ) -> HomeCacheLockOwner {
         let after = self.local_entry_lock_observation(cache_key);
         match (before, after) {
@@ -435,33 +532,155 @@ impl HomeImageCache {
         }
     }
 
+    fn local_reclamation_after_busy(
+        &self,
+        cache_key: &str,
+        before: Option<&HomeCacheLockObservation>,
+        allow_wait: bool,
+    ) -> LocalReclamation {
+        let mut owners = self
+            .inner
+            .entry_lock_owners
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match owners.get_mut(cache_key) {
+            Some(registered) if allow_wait && registered.reclaiming_count > 0 => {
+                LocalReclamation::Waiting {
+                    owner: registered.owner,
+                    completion: registered
+                        .reclamation_wait
+                        .get_or_insert_with(|| watch::channel(ReclamationWaitState::Reclaiming).0)
+                        .subscribe(),
+                }
+            }
+            Some(registered)
+                if before
+                    .is_some_and(|before| Arc::ptr_eq(&before.identity, &registered.identity)) =>
+            {
+                LocalReclamation::Busy(registered.owner)
+            }
+            Some(_) => LocalReclamation::OwnerChanged,
+            None if before.is_some() => LocalReclamation::OwnerChanged,
+            _ => LocalReclamation::Busy(HomeCacheLockOwner::Unknown),
+        }
+    }
+
     async fn acquire_prepare_lock(
         &self,
-        lock_path: PathBuf,
+        cache_key: &str,
         lock_policy: HomeImagePreparePolicy,
-    ) -> LifecycleResult<runner_host::lock::TryLock> {
+    ) -> LifecycleResult<PrepareLockOutcome> {
+        let before = self.local_entry_lock_observation(cache_key);
+        if let TryLock::Acquired(lock) =
+            runner_host::lock::try_acquire_or_busy(self.entry_lock_path(cache_key)).await?
+        {
+            return Ok(PrepareLockOutcome::Acquired(lock));
+        }
         if matches!(
             lock_policy,
             HomeImagePreparePolicy::TryCacheWithoutLockWait | HomeImagePreparePolicy::SkipCache
         ) {
-            return Ok(runner_host::lock::try_acquire_or_busy(lock_path).await?);
+            return Ok(PrepareLockOutcome::busy(
+                self.stable_local_entry_lock_owner(cache_key, before.as_ref()),
+                None,
+            ));
         }
 
         #[cfg(any(test, feature = "test-support"))]
-        if let Some(gate) = &self.prepare_lock_test_gate {
-            match runner_host::lock::try_acquire_or_busy(lock_path.clone()).await? {
-                runner_host::lock::TryLock::Acquired(lock) => {
-                    return Ok(runner_host::lock::TryLock::Acquired(lock));
+        if lock_policy == HomeImagePreparePolicy::TryCacheWithLockWait
+            && let Some(gate) = &self.prepare_lock_test_gate
+        {
+            gate.enter_and_wait().await;
+            return self.poll_prepare_lock(cache_key, before.as_ref()).await;
+        }
+        self.acquire_prepare_lock_after_busy(cache_key, lock_policy, before)
+            .await
+    }
+
+    async fn acquire_prepare_lock_after_busy(
+        &self,
+        cache_key: &str,
+        lock_policy: HomeImagePreparePolicy,
+        mut before: Option<HomeCacheLockObservation>,
+    ) -> LifecycleResult<PrepareLockOutcome> {
+        let mut wait_started = None;
+        let mut retry_after_owner_change = true;
+        for _ in 0..MAX_RECLAMATION_WAIT_ATTEMPTS {
+            let allow_wait = wait_started.is_none_or(|started| {
+                Instant::now() < started + HOME_IMAGE_RECLAMATION_LOCK_TIMEOUT
+            });
+            match self.local_reclamation_after_busy(cache_key, before.as_ref(), allow_wait) {
+                LocalReclamation::Waiting {
+                    owner,
+                    mut completion,
+                } => {
+                    retry_after_owner_change = true;
+                    let started = *wait_started.get_or_insert_with(Instant::now);
+                    let state = timeout_at(
+                        started + HOME_IMAGE_RECLAMATION_LOCK_TIMEOUT,
+                        completion.wait_for(|state| *state != ReclamationWaitState::Reclaiming),
+                    )
+                    .await;
+                    match state {
+                        Ok(Ok(state)) if *state == ReclamationWaitState::Stopped => {
+                            return Ok(PrepareLockOutcome::busy(owner, wait_started));
+                        }
+                        Err(_) => return Ok(PrepareLockOutcome::busy(owner, wait_started)),
+                        // A release or sender closure merits another real flock attempt.
+                        Ok(_) => {}
+                    }
                 }
-                runner_host::lock::TryLock::Busy => gate.enter_and_wait().await,
+                // Recheck a changed registration without attributing the original
+                // busy flock to an owner that may have acquired after that probe.
+                LocalReclamation::OwnerChanged if std::mem::take(&mut retry_after_owner_change) => {
+                }
+                observation => {
+                    if wait_started.is_none()
+                        && lock_policy == HomeImagePreparePolicy::TryCacheWithLockWait
+                    {
+                        return self.poll_prepare_lock(cache_key, before.as_ref()).await;
+                    }
+                    let owner = match observation {
+                        LocalReclamation::Busy(owner) => owner,
+                        _ => HomeCacheLockOwner::Unknown,
+                    };
+                    return Ok(PrepareLockOutcome::busy(owner, wait_started));
+                }
+            }
+
+            before = self.local_entry_lock_observation(cache_key);
+            // Complete the single non-blocking flock probe instead of dropping
+            // its blocking task handle on a boundary timeout.
+            if let TryLock::Acquired(lock) =
+                runner_host::lock::try_acquire_or_busy(self.entry_lock_path(cache_key)).await?
+            {
+                return Ok(PrepareLockOutcome::Acquired(lock));
             }
         }
+        Ok(PrepareLockOutcome::busy(
+            self.stable_local_entry_lock_owner(cache_key, before.as_ref()),
+            wait_started,
+        ))
+    }
 
-        Ok(runner_host::lock::acquire_with_contention_timeout(
-            lock_path,
+    async fn poll_prepare_lock(
+        &self,
+        cache_key: &str,
+        before: Option<&HomeCacheLockObservation>,
+    ) -> LifecycleResult<PrepareLockOutcome> {
+        let started = Instant::now();
+        let result = runner_host::lock::acquire_with_contention_timeout(
+            self.entry_lock_path(cache_key),
             HOME_IMAGE_PREPARE_LOCK_TIMEOUT,
         )
-        .await?)
+        .await?;
+        Ok(match result {
+            TryLock::Acquired(lock) => PrepareLockOutcome::Acquired(lock),
+            TryLock::Busy => PrepareLockOutcome::busy(
+                self.stable_local_entry_lock_owner(cache_key, before),
+                Some(started),
+            ),
+        })
     }
 
     pub fn expected_promotion_identity(
@@ -663,30 +882,25 @@ impl HomeImageCache {
         // Same-filesystem consumption moves existing blocks; allocation safety
         // belongs at the provider's fresh/copy boundary. Maintenance owns GC.
         let cache_key = common.cache_key(self, reuse_key);
-        let lock_path = self.entry_lock_path(&cache_key);
-        let owner_before = self.local_entry_lock_observation(&cache_key);
-        let lock = match self.acquire_prepare_lock(lock_path, prepare_policy).await {
-            Ok(runner_host::lock::TryLock::Acquired(lock)) => lock,
-            Ok(runner_host::lock::TryLock::Busy) => {
-                let owner = self.stable_local_entry_lock_owner(&cache_key, owner_before.as_ref());
-                match prepare_policy {
-                    HomeImagePreparePolicy::TryCacheWithLockWait => info!(
+        let lock = match self.acquire_prepare_lock(&cache_key, prepare_policy).await {
+            Ok(PrepareLockOutcome::Acquired(lock)) => lock,
+            Ok(PrepareLockOutcome::Busy { owner, waited }) => {
+                if let Some(waited) = waited {
+                    info!(
                         run_id = %common.run_id,
                         cache_key,
                         owner = owner.as_str(),
-                        wait_ms = duration_ms(HOME_IMAGE_PREPARE_LOCK_TIMEOUT),
+                        wait_ms = duration_ms(waited),
                         "home image cache lock remained busy; using fresh home image"
-                    ),
-                    HomeImagePreparePolicy::TryCacheWithoutLockWait
-                    | HomeImagePreparePolicy::SkipCache => {
-                        info!(
-                            run_id = %common.run_id,
-                            cache_key,
-                            owner = owner.as_str(),
-                            wait_ms = 0,
-                            "home image cache lock busy without retry; using fresh home image"
-                        )
-                    }
+                    );
+                } else {
+                    info!(
+                        run_id = %common.run_id,
+                        cache_key,
+                        owner = owner.as_str(),
+                        wait_ms = 0,
+                        "home image cache lock busy without retry; using fresh home image"
+                    );
                 }
                 return home_drive(
                     HomeCacheCheckoutResult::LockBusy,
@@ -1379,7 +1593,7 @@ impl HomeImageLease {
         completed_at: String,
         storage_fingerprints: &StorageFingerprints,
     ) -> LifecycleResult<bool> {
-        let Some(promotion) = self.into_promotion_context(HomeImagePromotionRequest {
+        let Some(context) = self.into_promotion_context(HomeImagePromotionRequest {
             run_id,
             sandbox_id: sandbox::SandboxId::new_v4(),
             restored_session_identity: None,
@@ -1389,6 +1603,8 @@ impl HomeImageLease {
         }) else {
             return Ok(false);
         };
+        let _reclamation = context.begin_reclamation();
+        let promotion = context;
         let outcome = promotion.promote().await?;
         Ok(matches!(outcome, HomeImagePromotionOutcome::Promoted))
     }
@@ -1494,6 +1710,12 @@ impl HomeImageLease {
 }
 
 impl HomeImagePromotionContext {
+    pub(crate) fn begin_reclamation(&self) -> Option<HomeReclamationGuard> {
+        self.entry_lock
+            .as_ref()
+            .and_then(HomeEntryLock::begin_reclamation)
+    }
+
     /// Required cleanup preserves CPU custody on failure while allowing queued
     /// owners to report no progress if every slot needs explicit recovery.
     pub async fn acquire_required_idle_home_reclamation_permit(
@@ -1635,7 +1857,9 @@ impl HomeImagePromotionContext {
     }
 
     pub async fn abandon_unpublished(self, reason: &str) -> LifecycleResult<bool> {
-        let progress = self.publication.clone().lock_owned().await;
+        let _reclamation = self.begin_reclamation();
+        let promotion = self;
+        let progress = promotion.publication.clone().lock_owned().await;
         if progress.started() {
             return Ok(false);
         }
@@ -1649,7 +1873,7 @@ impl HomeImagePromotionContext {
             reuse_key,
             consumed_cache_hit,
             ..
-        } = self;
+        } = promotion;
         let Some(_entry_lock) = entry_lock else {
             info!(
                 run_id = %run_id,
@@ -1673,7 +1897,9 @@ impl HomeImagePromotionContext {
     }
 
     pub async fn invalidate_current(self, reason: &str) -> LifecycleResult<bool> {
-        let progress = self.publication.clone().lock_owned().await;
+        let _reclamation = self.begin_reclamation();
+        let promotion = self;
+        let progress = promotion.publication.clone().lock_owned().await;
         if progress.started() {
             return Ok(false);
         }
@@ -1684,7 +1910,7 @@ impl HomeImagePromotionContext {
             run_id,
             consumed_cache_hit,
             ..
-        } = self;
+        } = promotion;
         let _late_entry_lock_guard = match entry_lock.as_ref() {
             Some(_) => None,
             None => match runner_host::lock::try_acquire(cache.entry_lock_path(&cache_key)).await {

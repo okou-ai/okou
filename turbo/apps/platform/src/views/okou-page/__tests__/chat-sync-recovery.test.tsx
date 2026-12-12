@@ -181,3 +181,18 @@ test("chat-sync-recovery-006 a new notification after credential reconnect updat
   });
   expect(location.pathname).toBe("/");
 });
+test("chat-sync-recovery-007 new replies still arrive when a member cancels navigation", async () => {
+  const page = await conversation();
+  window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+
+  page.replies.push({
+    role: "assistant",
+    content: "Reply after staying on the page",
+    seqId: 2,
+    createdAt: "2026-08-01T09:01:00Z",
+  });
+  createChatEvent(page.threadId);
+  await expect(
+    screen.findByText("Reply after staying on the page"),
+  ).resolves.toBeInTheDocument();
+});

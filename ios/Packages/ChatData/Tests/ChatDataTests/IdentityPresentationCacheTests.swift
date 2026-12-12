@@ -37,7 +37,9 @@ final class IdentityPresentationCacheTests: XCTestCase {
   func testImageBytesSurviveRestartAndKeepFullURLAndEntityIdentity() async throws {
     let directory = temporaryDirectory()
     let http = ChatHTTPFixture { request in
-      ChatHTTPResponse(body: request.url!.query ?? "image")
+      guard matchesChatRequest(request, method: "GET", path: "/avatar", query: ["v": "1"])
+      else { throw URLError(.unsupportedURL) }
+      return ChatHTTPResponse(body: "v=1")
     }
     let original = IdentityPresentationCache(
       environment: "one", userID: "user", directory: directory, session: http.session)

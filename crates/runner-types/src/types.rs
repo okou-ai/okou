@@ -79,9 +79,7 @@ pub struct SubscriptionUsageIdentity {
 #[serde(rename_all = "camelCase")]
 pub struct ExecutionContext {
     pub run_id: RunId,
-    /// Rollout fallback (surface: new Runner -> old API): optional while older
-    /// API builds predating `subscriptionUsageIdentity` remain serving or
-    /// retained for rollback (also `None` for local/benchmark fixtures).
+    /// Always sent by the API; `None` only for local and benchmark contexts.
     #[serde(default)]
     pub subscription_usage_identity: Option<SubscriptionUsageIdentity>,
     #[serde(default)]

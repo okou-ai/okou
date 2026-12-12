@@ -244,7 +244,9 @@ final class GeneratedResultTests: XCTestCase {
     let (stream, continuation) = AsyncStream<Void>.makeStream()
     defer { continuation.finish() }
     let first = Mutex(true)
-    let server = try ChatFileHTTPServer { _ in .init(body: Data("New detail scope".utf8)) }
+    let server = try ChatFileHTTPServer(paths: ["/content", "/file"]) { _ in
+      .init(body: Data("New detail scope".utf8))
+    }
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
     let fixture = ChatHTTPFixture { request in
@@ -433,7 +435,7 @@ private final class GeneratedResultFixture: Sendable {
   ) async throws -> GeneratedResultFixture {
     let files = try makeFiles(text: text)
     let state = GeneratedResultState()
-    let server = try ChatFileHTTPServer { request in
+    let server = try ChatFileHTTPServer(paths: []) { request in
       state.storageRequests.withLock { $0.append(request) }
       if let status = state.storageStatus.withLock({ $0 }) { return .init(status: status) }
       guard let file = files.first(where: { request.url?.lastPathComponent == $0.reference }) else {
@@ -479,15 +481,15 @@ private final class GeneratedResultFixture: Sendable {
       rows: [row],
       artifactResources: { request in
         if request.url?.path == "/api/artifacts/by-url" {
-          if state.catalogUnavailable.withLock({ $0 }) {
-            return ChatHTTPResponse(status: 503, body: "{\"error\":{\"message\":\"Unavailable\"}}")
-          }
           guard
             let link = request.url.flatMap({
               URLComponents(url: $0, resolvingAgainstBaseURL: false)
             })?.queryItems?.first(where: { $0.name == "url" })?.value,
             let file = files.first(where: { link == "/artifacts/" + $0.reference })
           else { throw URLError(.unsupportedURL) }
+          if state.catalogUnavailable.withLock({ $0 }) {
+            return ChatHTTPResponse(status: 503, body: "{\"error\":{\"message\":\"Unavailable\"}}")
+          }
           let kind =
             file.artifactKind
             ?? ChatArtifact(
@@ -516,6 +518,7 @@ private final class GeneratedResultFixture: Sendable {
         let contentURL = origin.appendingPathComponent(file.reference).appending(queryItems: [
           URLQueryItem(name: "signature", value: String(resolution))
         ])
+        server.registerDownload(contentURL)
         var body: [String: String] = [
           "url": contentURL.absoluteString,
           "downloadUrl": contentURL.absoluteString,
@@ -526,8 +529,7 @@ private final class GeneratedResultFixture: Sendable {
         {
           body["previewImageUrl"] = "/artifacts/poster0001.png"
         }
-        return try ChatHTTPResponse(
-          json: body)
+        return try ChatHTTPResponse(json: body)
       })
     return GeneratedResultFixture(
       history: history, state: state, message: message, files: files)

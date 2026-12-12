@@ -123,87 +123,16 @@ export async function downloadGoogleDriveAttachment(
     : new File([blob], name, { type: type || blob.type });
 }
 
-/** Resolves false when the browser cannot load the script. */
-async function loadScript(src: string, signal: AbortSignal): Promise<boolean> {
-  signal.throwIfAborted();
-  const loaded = createDeferredPromise<boolean>({ rejection: "owner" }, signal);
-  const script = document.createElement("script");
-  const cleanup = () => {
-    script.remove();
-    signal.removeEventListener("abort", cleanup);
-  };
-  signal.addEventListener("abort", cleanup, { once: true });
-  script.src = src;
-  script.async = true;
-  script.addEventListener(
-    "load",
-    () => {
-      cleanup();
-      loaded.resolve(true);
-    },
-    { once: true, signal },
-  );
-  script.addEventListener(
-    "error",
-    () => {
-      cleanup();
-      loaded.resolve(false);
-    },
-    { once: true, signal },
-  );
-  document.head.append(script);
-  return await loaded.promise;
-}
-
 /**
- * Resolves false when this browser cannot load Google's Picker SDK, so only a
- * selection waiting for it reports the failure.
+ * The Google SDKs `index.html` starts on the first read of each promise. They
+ * are classic scripts served only from Google's origins.
  */
-export async function loadGoogleDrivePicker(
-  signal: AbortSignal,
-): Promise<boolean> {
-  if (
-    typeof gapi === "undefined" &&
-    !(await loadScript("https://apis.google.com/js/api.js", signal))
-  ) {
-    return false;
+export function readGoogleSdkBootstrap() {
+  const sdk = window.__okouGoogleSdk;
+  if (!sdk) {
+    throw new Error("Google SDK bootstrap is unavailable");
   }
-  signal.throwIfAborted();
-  if (typeof google !== "undefined" && google.picker) {
-    return true;
-  }
-  const loaded = createDeferredPromise<boolean>({ rejection: "owner" }, signal);
-  const settle = (available: boolean) => {
-    if (!loaded.settled()) {
-      loaded.resolve(available);
-    }
-  };
-  gapi.load("picker", {
-    callback: () => {
-      settle(true);
-    },
-    onerror: () => {
-      settle(false);
-    },
-    timeout: 10_000,
-    ontimeout: () => {
-      settle(false);
-    },
-  });
-  return await loaded.promise;
-}
-
-export function hasGoogleDriveIdentity(): boolean {
-  return typeof google !== "undefined" && Boolean(google.accounts?.oauth2);
-}
-
-export async function loadGoogleDriveIdentity(
-  signal: AbortSignal,
-): Promise<boolean> {
-  return (
-    hasGoogleDriveIdentity() ||
-    (await loadScript("https://accounts.google.com/gsi/client", signal))
-  );
+  return sdk;
 }
 
 export interface GoogleDriveAuthorization {

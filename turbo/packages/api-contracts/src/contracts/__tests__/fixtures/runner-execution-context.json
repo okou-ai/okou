@@ -1,4 +1,8 @@
 {
+  "subscriptionUsageIdentity": {
+    "userId": "fixture-user-id",
+    "orgId": "fixture-org-id"
+  },
   "runId": "00000000-0000-4000-8000-000000020985",
   "reuseKey": "thread:00000000-0000-4000-8000-000000020986",
   "prompt": "Inspect the fixture repository",

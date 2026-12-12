@@ -9,22 +9,25 @@ import ai.okou.android.chat.ChatRowActionFailure
 import ai.okou.android.chat.ChatRowUndo
 import ai.okou.android.chat.ChatUndoPhase
 import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.ConversationRunControls
+import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.DeleteProjectDialog
 import ai.okou.android.chat.ProjectDeleteFeedback
-import ai.okou.android.chat.ProvisionalChat
 import ai.okou.android.chat.RenameListItemSheet
 import ai.okou.android.chat.RenameStatus
 import ai.okou.android.chat.RunControlIntent
 import ai.okou.android.chat.RunControlKind
+import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.WorkspaceRenameTarget
 import ai.okou.android.chat.canDeleteProject
 import ai.okou.android.chat.canRenameProject
 import ai.okou.android.chat.hasUsableList
 import ai.okou.android.chat.label
+import ai.okou.android.chat.liveRunsIncluding
 import ai.okou.android.chat.needsProjectsToConfirmEmptyInbox
 import ai.okou.android.chat.recoversInBackground
 import ai.okou.android.chat.rowActions
+import ai.okou.android.chat.runIdsFor
+import ai.okou.android.chat.visibleQueueIds
 import ai.okou.android.connectors.ChatConnectorOptions
 import ai.okou.android.connectors.connectorPolicyFailureError
 import ai.okou.android.connectors.rememberShownPolicyFailures
@@ -58,11 +61,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.retain.retain
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -178,15 +184,63 @@ internal class ControlFailureSnackbar(override val message: String, val kind: Ru
     override val duration = SnackbarDuration.Indefinite
 }
 
-private fun ConversationRunControls.failureMessage(intent: RunControlIntent): Int? =
-    when (intent.kind) {
-        RunControlKind.Interrupt ->
-            R.string.controls_stop_failed.takeIf { intent.targetId == currentRunId }
-        RunControlKind.Revoke ->
-            R.string.conversation_skip_failed.takeIf {
-                presentation.queue.any { entry -> entry.message.id == intent.targetId }
+@Composable
+private fun conversationControlErrors(
+    controls: RunControlsModel?,
+    history: ConversationHistoryModel,
+    threadId: String?,
+): List<Pair<FeedbackReceipt<RunControlIntent>, Int?>> {
+    if (controls == null || threadId == null) return emptyList()
+    val state = controls.uiState.collectAsStateWithLifecycle()
+    val failures by
+        remember(state, threadId) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                state.value.actionFailures.filter { it.value.threadId == threadId }
             }
-    }
+        }
+    if (failures.isEmpty()) return emptyList()
+    val read = history.uiState.collectAsStateWithLifecycle()
+    val outputRuns =
+        if (failures.any { it.value.kind == RunControlKind.Interrupt }) {
+            val output = history.output.state.collectAsStateWithLifecycle()
+            remember(output, threadId) {
+                derivedStateOf(structuralEqualityPolicy()) { output.value.runIdsFor(threadId) }
+            }
+        } else null
+    val errors by
+        remember(state, read, outputRuns, failures, threadId) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                val controlsState = state.value
+                val historyState = read.value
+                val current =
+                    outputRuns?.value?.let { streamed ->
+                        historyState
+                            .takeIf { it.thread?.id == threadId }
+                            ?.transcript
+                            ?.liveRunsIncluding(streamed)
+                            ?.lastOrNull()
+                            ?.takeUnless { it in controlsState.settledRuns[threadId].orEmpty() }
+                    }
+                val queue =
+                    if (failures.any { it.value.kind == RunControlKind.Revoke })
+                        controlsState.visibleQueueIds(historyState, threadId)
+                    else emptySet()
+                failures.map { receipt ->
+                    val intent = receipt.value
+                    receipt to
+                        when (intent.kind) {
+                            RunControlKind.Interrupt ->
+                                R.string.controls_stop_failed.takeIf { intent.targetId == current }
+                            RunControlKind.Revoke ->
+                                R.string.conversation_skip_failed.takeIf {
+                                    intent.targetId in queue
+                                }
+                        }
+                }
+            }
+        }
+    return errors
+}
 
 @Composable
 internal fun WorkspaceChatFeedback(
@@ -199,7 +253,6 @@ internal fun WorkspaceChatFeedback(
     dismissListNavigationError: (FeedbackReceipt<String>) -> Unit,
     onFocusedListUndo: (String) -> Unit,
     onFocusedConversationUndo: () -> Unit,
-    provisionalChats: List<ProvisionalChat>,
     visibleConversationId: String?,
     firstSendFeedbackTarget: String?,
     firstSendFailure: FeedbackReceipt<Int>?,
@@ -208,7 +261,7 @@ internal fun WorkspaceChatFeedback(
     connectorFeedbackInSheet: Boolean,
     navigationError: ConversationNavigationError?,
     dismissNavigationError: (ConversationNavigationError) -> Unit,
-    runControls: ConversationRunControls?,
+    runControls: RunControlsModel?,
     copyFeedback: List<FeedbackReceipt<CopyFeedbackNotice>>,
     dismissCopyFeedback: (FeedbackReceipt<CopyFeedbackNotice>) -> Unit,
     visibleWorkflowId: String?,
@@ -264,17 +317,12 @@ internal fun WorkspaceChatFeedback(
             (it.renameThreadId == null || it.renameThreadId != openRenameId)
     }
     val conversationError = conversationFailures.firstOrNull()
-    val controlErrors =
-        if (runControls != null && visibleConversationId == runControls.threadId) {
-            runControls.state.actionFailures
-                .filter { it.value.threadId == visibleConversationId }
-                .map { it to runControls.failureMessage(it.value) }
-        } else emptyList()
+    val controlErrors = conversationControlErrors(runControls, chats.history, visibleConversationId)
     val obsoleteControls = controlErrors.filter { it.second == null }
-    LaunchedEffect(runControls?.model, obsoleteControls) {
+    LaunchedEffect(runControls, obsoleteControls) {
         if (runControls != null)
             obsoleteControls.forEach { (receipt, _) ->
-                runControls.model.consumeActionFailure(receipt)
+                runControls.consumeActionFailure(receipt)
             }
     }
     val controlError = controlErrors.firstNotNullOfOrNull { (receipt, message) ->
@@ -346,7 +394,7 @@ internal fun WorkspaceChatFeedback(
                 controlError?.let { (receipt, messageId) ->
                     PaneFeedbackError(receipt.order) {
                         val message = stringResource(messageId)
-                        val model = checkNotNull(runControls).model
+                        val model = checkNotNull(runControls)
                         LaunchedEffect(model, conversationSnackbar, receipt, message) {
                             conversationSnackbar.showFeedbackFailure(
                                 ControlFailureSnackbar(message, receipt.value.kind),
@@ -422,7 +470,7 @@ internal fun WorkspaceChatFeedback(
     val refreshError =
         if (showChatList) {
             val hasUsableContent =
-                list.hasUsableList && !list.needsProjectsToConfirmEmptyInbox(provisionalChats)
+                list.hasUsableList && !list.needsProjectsToConfirmEmptyInbox(list.acceptedNewChats)
             listOfNotNull(
                     list.listRefreshFailureOrder
                         ?.takeIf { hasUsableContent }

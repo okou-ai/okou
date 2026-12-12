@@ -74,6 +74,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ComposerPlaceholder,
     FeatureSwitchKey.StrictModelProviderFirewall,
     FeatureSwitchKey.RemoteDevices,
+    FeatureSwitchKey.NodeTunnel,
     FeatureSwitchKey.ChatFollowupV2,
   ])("enables %s for everyone and honors Lab overrides", (key) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("released");

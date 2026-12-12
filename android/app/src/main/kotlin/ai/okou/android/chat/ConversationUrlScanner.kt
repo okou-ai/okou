@@ -38,7 +38,8 @@ internal sealed interface ConversationActionBlock {
 
     val originalUrl: String
 
-    data class Unavailable(override val originalUrl: String) : ConversationActionBlock
+    data class Unavailable(override val originalUrl: String, val retiredShell: Boolean = false) :
+        ConversationActionBlock
 
     data class Connector(
         override val originalUrl: String,
@@ -88,7 +89,6 @@ internal sealed interface ConversationActionBlock {
 
 internal enum class RemoteAuthorizationKind(val pathPrefix: String) {
     ComputerUse("/computer-use/authorize/"),
-    DesktopShell("/computer-use/shell/authorize/"),
     Ssh("/ssh/authorize/"),
     Vnc("/vnc/authorize/"),
 }
@@ -462,6 +462,9 @@ internal fun HttpUrl.withFormQuerySpaces(): HttpUrl {
     return newBuilder().encodedQuery(rawQuery.replace("+", "%20")).build()
 }
 
+internal fun isRetiredShellAuthorizationUrl(url: HttpUrl): Boolean =
+    url.encodedPath.startsWith("/computer-use/shell/authorize/")
+
 internal fun isRemoteDeviceApprovalUrl(url: HttpUrl): Boolean {
     val path = url.encodedPath
     return remoteDeviceApprovalPath.matches(path) &&
@@ -594,6 +597,9 @@ internal fun classifyConversationActionUrl(
     }
     val url =
         TrustedPlatformUrls.parseTrustedPlatformUrl(value, webOrigin, apiOrigin) ?: return null
+    if (isRetiredShellAuthorizationUrl(url)) {
+        return ConversationActionBlock.Unavailable(value, retiredShell = true)
+    }
     val searchUrl = url.withFormQuerySpaces()
     val path = url.encodedPath
     if (path.startsWith("/browsers/")) {

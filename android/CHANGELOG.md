@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.131.1](https://github.com/okou-ai/okou/compare/android-v0.131.0...android-v0.131.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **android:** keep workflow suggestions stable during refresh ([#55748](https://github.com/okou-ai/okou/issues/55748)) ([67395f5](https://github.com/okou-ai/okou/commit/67395f58c8fd46c9bd702c4e542e36e66e266369)) [#55747](https://github.com/okou-ai/okou/issues/55747)
+* **android:** retire the shell authorization handoff in conversation history ([#55795](https://github.com/okou-ai/okou/issues/55795)) ([deee4a9](https://github.com/okou-ai/okou/commit/deee4a92bc557060802da4fdcb416f04be15c672))
+
+## [0.131.0](https://github.com/okou-ai/okou/compare/android-v0.130.3...android-v0.131.0) (2026-12-12)
+
+
+### Features
+
+* fork a chat from a specific assistant reply ([#55765](https://github.com/okou-ai/okou/issues/55765)) ([058922e](https://github.com/okou-ai/okou/commit/058922e6d1cea0f2dbe942f53281f77b6f3c5fac))
+
+## [0.130.3](https://github.com/okou-ai/okou/compare/android-v0.130.2...android-v0.130.3) (2026-12-11)
+
+
+### Refactoring
+
+* remove expired deployment compatibility ([#55750](https://github.com/okou-ai/okou/issues/55750)) ([9bc5a02](https://github.com/okou-ai/okou/commit/9bc5a023a8d1300f6a3692607a26f031af4d54d9))
+
 ## [0.130.2](https://github.com/okou-ai/okou/compare/android-v0.130.1...android-v0.130.2) (2026-12-11)
 
 

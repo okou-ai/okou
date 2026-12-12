@@ -1,0 +1,1151 @@
+#![cfg(test)]
+//! Node tunnel behavior over the loopback WebSocket link.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use futures_util::{SinkExt, StreamExt};
+use okou_gateway::directories::DirectoryBrowser;
+use okou_gateway::node::context::{NodeContext, NodeContextOptions, NodeKind, Workspace};
+use okou_gateway::node::frame::{self, Control, read_json, write_json};
+use okou_gateway::node::ticket::{TicketKeys, now_unix};
+use okou_gateway::node::{exec_codec, server};
+use serde_json::{Value, json};
+use std::future::poll_fn;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{mpsc, oneshot};
+use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_util::compat::{Compat, FuturesAsyncReadCompatExt, TokioAsyncReadCompatExt};
+
+const NODE_ID: &str = "6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d";
+/// RFC 8032 test vector 1; the same key signs `fixtures/node-tunnel/tickets.json`.
+const SEED_HEX: &str = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+const LOCAL_TOKEN: &str = "legacy-local-token";
+
+fn hex(input: &str) -> Vec<u8> {
+    (0..input.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&input[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+fn key_pair() -> Ed25519KeyPair {
+    Ed25519KeyPair::from_seed_unchecked(&hex(SEED_HEX)).unwrap()
+}
+
+fn sign_ticket(aud: &str, scope: &[&str], exp: u64) -> String {
+    sign_payload(json!({
+        "iss": "okou-api", "aud": aud, "sub": "org_1:user_1", "scope": scope,
+        "iat": now_unix(), "exp": exp, "jti": uuid::Uuid::new_v4().to_string(),
+    }))
+}
+
+/// A ticket the API issues without Remote Device approval (or a forged `link`).
+fn link_ticket(scope: &[&str], link: &str) -> String {
+    sign_payload(json!({
+        "iss": "okou-api", "aud": NODE_ID, "sub": "org_1:user_1", "scope": scope,
+        "iat": now_unix(), "exp": now_unix() + 300,
+        "jti": uuid::Uuid::new_v4().to_string(), "link": link,
+    }))
+}
+
+fn sign_payload(payload: Value) -> String {
+    let header = json!({ "alg": "EdDSA", "typ": "okou-node-ticket", "kid": "test" });
+    let input = format!(
+        "{}.{}",
+        URL_SAFE_NO_PAD.encode(serde_json::to_vec(&header).unwrap()),
+        URL_SAFE_NO_PAD.encode(serde_json::to_vec(&payload).unwrap())
+    );
+    let signature = key_pair().sign(input.as_bytes());
+    format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature.as_ref()))
+}
+
+fn ticket(scope: &[&str]) -> String {
+    sign_ticket(NODE_ID, scope, now_unix() + 300)
+}
+
+struct Node {
+    port: u16,
+    ctx: Arc<NodeContext>,
+}
+
+fn static_keys() -> Arc<TicketKeys> {
+    let mut keys = HashMap::new();
+    keys.insert(
+        "test".to_string(),
+        key_pair().public_key().as_ref().to_vec(),
+    );
+    TicketKeys::from_static(keys)
+}
+
+async fn start_node() -> Node {
+    start_node_with(static_keys()).await
+}
+
+async fn start_node_with(keys: Arc<TicketKeys>) -> Node {
+    let home = std::env::temp_dir();
+    let ctx = NodeContext::new(NodeContextOptions {
+        kind: NodeKind::Desktop,
+        desktop_version: Some("9.9.9".to_string()),
+        keys,
+        directories: Arc::new(DirectoryBrowser::new(home)),
+        node_id: Some(NODE_ID.to_string()),
+    });
+    ctx.update_state(|state| {
+        state.local_token = Some(LOCAL_TOKEN.to_string());
+        state.workspaces = vec![Workspace {
+            id: "ws_1".to_string(),
+            path: env!("CARGO_MANIFEST_DIR").to_string(),
+        }];
+    });
+    let listener = server::bind(0).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(server::serve(listener, ctx.clone()));
+    Node { port, ctx }
+}
+
+type Channel = Compat<yamux::Stream>;
+
+struct Client {
+    requests: mpsc::Sender<oneshot::Sender<Channel>>,
+    control: Channel,
+    active: Option<Channel>,
+}
+
+impl Client {
+    async fn connect(port: u16) -> Self {
+        let (ws, _) = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{port}/v2/tunnel"))
+            .await
+            .unwrap();
+        Self::paired(ws).await
+    }
+
+    async fn paired<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin + 'static>(
+        mut ws: WebSocketStream<S>,
+    ) -> Self {
+        let (io, mut socket) = tokio::io::duplex(65536);
+        tokio::spawn(async move {
+            let mut buffer = vec![0; 65536];
+            loop {
+                tokio::select! {
+                    message = ws.next() => match message {
+                        Some(Ok(Message::Binary(data))) => {
+                            if socket.write_all(&data).await.is_err() {
+                                break;
+                            }
+                        }
+                        Some(Ok(Message::Text(_) | Message::Ping(_) | Message::Pong(_))) => {}
+                        _ => break,
+                    },
+                    result = socket.read(&mut buffer) => match result {
+                        Ok(0) | Err(_) => break,
+                        Ok(count) => {
+                            let data = Message::Binary(buffer[..count].to_vec().into());
+                            if ws.send(data).await.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            let _ = socket.shutdown().await;
+            let _ = tokio::io::copy(&mut socket, &mut tokio::io::sink()).await;
+        });
+        let mut mux =
+            yamux::Connection::new(io.compat(), yamux::Config::default(), yamux::Mode::Client);
+        let control = poll_fn(|cx| mux.poll_new_outbound(cx))
+            .await
+            .unwrap()
+            .compat();
+        let (requests, mut incoming) = mpsc::channel::<oneshot::Sender<Channel>>(1);
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = poll_fn(|cx| mux.poll_next_inbound(cx)) => break,
+                    request = incoming.recv() => {
+                        let Some(reply) = request else { break };
+                        let Ok(stream) = poll_fn(|cx| mux.poll_new_outbound(cx)).await else {
+                            break;
+                        };
+                        let _ = reply.send(stream.compat());
+                    }
+                }
+            }
+        });
+        Self {
+            requests,
+            control,
+            active: None,
+        }
+    }
+
+    async fn hello(&mut self, ticket: &str, kind: &str) -> Control {
+        self.exchange(Control::Hello {
+            versions: [2, 2],
+            ticket: ticket.into(),
+            client: frame::ClientInfo {
+                kind: kind.into(),
+                version: "test".into(),
+            },
+        })
+        .await
+    }
+    async fn exchange(&mut self, request: Control) -> Control {
+        write_json(&mut self.control, &request).await.unwrap();
+        read_json(&mut self.control).await.unwrap()
+    }
+    async fn closed(&mut self) -> bool {
+        tokio::time::timeout(Duration::from_secs(5), self.control.read_u8())
+            .await
+            .unwrap()
+            .is_err()
+    }
+    async fn open(&mut self, target: &str) -> Control {
+        self.open_with(json!({"target":target})).await
+    }
+    async fn open_with(&mut self, request: Value) -> Control {
+        let (sender, receiver) = oneshot::channel();
+        self.requests.send(sender).await.unwrap();
+        let mut stream = receiver.await.unwrap();
+        write_json(&mut stream, &request).await.unwrap();
+        let reply = read_json(&mut stream).await.unwrap();
+        if reply == Control::Opened {
+            self.active = Some(stream);
+        }
+        reply
+    }
+    fn stream(&mut self) -> &mut Channel {
+        self.active.as_mut().unwrap()
+    }
+    async fn read(&mut self) -> Vec<u8> {
+        let mut bytes = vec![0; 65536];
+        let count = tokio::time::timeout(Duration::from_secs(5), self.stream().read(&mut bytes))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_ne!(count, 0);
+        bytes.truncate(count);
+        bytes
+    }
+    async fn http(&mut self, target: &str, request: String) -> String {
+        assert_eq!(self.open(target).await, Control::Opened);
+        self.stream().write_all(request.as_bytes()).await.unwrap();
+        self.stream().shutdown().await.unwrap();
+        let mut response = String::new();
+        self.stream().read_to_string(&mut response).await.unwrap();
+        response
+    }
+}
+
+fn rejection_code(reply: &Control) -> &str {
+    let Control::Error { code, .. } = reply else {
+        panic!("Expected refusal, got {reply:?}")
+    };
+    code
+}
+
+#[tokio::test]
+async fn handshake_rejects_expired_wrong_audience_and_tampered_tickets() {
+    let node = start_node().await;
+    let cases = [
+        (
+            sign_ticket(NODE_ID, &["svc:meta"], now_unix() - 1),
+            "ticket_expired",
+        ),
+        (
+            sign_ticket(
+                "00000000-0000-4000-8000-000000000000",
+                &["svc:meta"],
+                now_unix() + 300,
+            ),
+            "wrong_audience",
+        ),
+        ("not-a-ticket".to_string(), "ticket_invalid"),
+    ];
+    for (ticket, expected) in cases {
+        let mut client = Client::connect(node.port).await;
+        match client.hello(&ticket, "web").await {
+            Control::Error { code, .. } => assert_eq!(code, expected),
+            other => panic!("expected error, got {other:?}"),
+        }
+        assert!(client.closed().await, "link closes after a handshake error");
+    }
+}
+
+#[tokio::test]
+async fn ticket_keys_come_from_the_api_and_tickets_fail_closed_without_them() {
+    let api = httpmock::MockServer::start_async().await;
+    let public_key = URL_SAFE_NO_PAD.encode(key_pair().public_key().as_ref());
+    api.mock_async(|when, then| {
+        when.method(httpmock::Method::GET)
+            .path("/api/node-tunnel/keys");
+        then.status(200)
+            .json_body(json!({ "keys": [{ "kid": "test", "publicKey": public_key }] }));
+    })
+    .await;
+    let node = start_node_with(TicketKeys::from_api(&api.base_url())).await;
+    let mut client = Client::connect(node.port).await;
+    let welcome = client.hello(&ticket(&["svc:meta"]), "web").await;
+    assert!(matches!(welcome, Control::Welcome { .. }), "{welcome:?}");
+
+    // An API from before the keys route answers 404: no ticket verifies.
+    let old_api = httpmock::MockServer::start_async().await;
+    let node = start_node_with(TicketKeys::from_api(&old_api.base_url())).await;
+    let mut client = Client::connect(node.port).await;
+    match client.hello(&ticket(&["svc:meta"]), "web").await {
+        Control::Error { code, .. } => assert_eq!(code, "ticket_invalid"),
+        other => panic!("expected error, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn the_tunnel_upgrade_refuses_origins_outside_the_allowlist() {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let node = start_node().await;
+    let url = format!("ws://127.0.0.1:{}/v2/tunnel", node.port);
+    let connect = |origin: &'static str| {
+        let mut request = url.as_str().into_client_request().unwrap();
+        request
+            .headers_mut()
+            .insert("Origin", origin.parse().unwrap());
+        tokio_tungstenite::connect_async(request)
+    };
+
+    // A page from another site cannot open a tunnel to the local node.
+    match connect("https://app.okou.ai.example.com").await.map(|_| ()) {
+        Err(tokio_tungstenite::tungstenite::Error::Http(response)) => {
+            assert_eq!(response.status().as_u16(), 403);
+        }
+        other => panic!("expected a 403 handshake response, got {other:?}"),
+    }
+    // The App's own origin upgrades and can start a session.
+    let (ws, _) = connect("https://app.okou.ai").await.unwrap();
+    let mut client = Client::paired(ws).await;
+    let welcome = client.hello(&ticket(&["svc:meta"]), "web").await;
+    assert!(matches!(welcome, Control::Welcome { .. }), "{welcome:?}");
+}
+
+#[tokio::test]
+async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
+    let node = start_node().await;
+    let meta_ticket = ticket(&["svc:meta", "svc:fs"]);
+    let mut client = Client::connect(node.port).await;
+    match client.hello(&meta_ticket, "web").await {
+        Control::Welcome {
+            node_id,
+            services,
+            version,
+            kind,
+            ..
+        } => {
+            assert_eq!(node_id, NODE_ID);
+            assert_eq!(version, 2);
+            assert_eq!(kind, "desktop");
+            assert_eq!(services, vec!["svc:meta", "svc:fs"]);
+        }
+        other => panic!("expected welcome, got {other:?}"),
+    }
+    let response = client
+        .http(
+            "svc:meta",
+            format!(
+                "GET /v1/meta HTTP/1.1\r\nHost: node\r\nAuthorization: Bearer {meta_ticket}\r\n\r\n"
+            ),
+        )
+        .await;
+    assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
+    let body: Value = serde_json::from_str(response.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+    assert_eq!(body["nodeId"], NODE_ID);
+    assert_eq!(body["workspaces"][0]["id"], "ws_1");
+
+    let search = client
+        .http(
+            "svc:fs",
+            format!(
+                "GET /v1/fs/search?workspace={}&q=cargo.toml HTTP/1.1\r\nAuthorization: Bearer {meta_ticket}\r\n\r\n",
+                env!("CARGO_MANIFEST_DIR")
+            ),
+        )
+        .await;
+    let body: Value = serde_json::from_str(search.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+    assert_eq!(body["items"][0]["path"], "Cargo.toml", "{search}");
+
+    assert_eq!(
+        rejection_code(&client.open("svc:exec").await),
+        "policy_denied"
+    );
+    assert_eq!(
+        rejection_code(&client.open("tcp://127.0.0.1:1").await),
+        "policy_denied"
+    );
+    assert_eq!(rejection_code(&client.open("svc:unknown").await), "refused");
+}
+
+#[tokio::test]
+async fn browser_clients_cannot_open_tcp_targets() {
+    let node = start_node().await;
+    let mut client = Client::connect(node.port).await;
+    client.hello(&ticket(&["tcp", "svc:exec"]), "web").await;
+    assert_eq!(
+        rejection_code(&client.open("tcp://127.0.0.1:22").await),
+        "policy_denied"
+    );
+    assert_eq!(
+        rejection_code(&client.open("svc:exec").await),
+        "policy_denied"
+    );
+}
+
+async fn start_exec(client: &mut Client, exec_ticket: &str, body: Value) -> Vec<u8> {
+    start_exec_with_headers(client, exec_ticket, body, "").await
+}
+
+/// `headers` are extra request header lines, each ending in CRLF.
+async fn start_exec_with_headers(
+    client: &mut Client,
+    exec_ticket: &str,
+    body: Value,
+    headers: &str,
+) -> Vec<u8> {
+    assert_eq!(client.open("svc:exec").await, Control::Opened);
+    let body = body.to_string();
+    let request = format!(
+        "POST /v1/exec HTTP/1.1\r\nAuthorization: Bearer {exec_ticket}\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nContent-Type: application/json\r\n{headers}Content-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    client.stream().write_all(request.as_bytes()).await.unwrap();
+    let mut bytes = Vec::new();
+    loop {
+        bytes.extend_from_slice(&client.read().await);
+        if let Some(end) = bytes.windows(4).position(|w| w == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&bytes[..end]).to_string();
+            assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+            return bytes[end + 4..].to_vec();
+        }
+    }
+}
+
+async fn read_exec_messages(client: &mut Client, mut pending: Vec<u8>) -> Vec<(u8, Vec<u8>)> {
+    let mut decoder = exec_codec::Decoder::default();
+    decoder.push(&pending);
+    pending.clear();
+    let mut messages = Vec::new();
+    loop {
+        while let Some(message) = decoder.next_message().unwrap() {
+            let done = message.0 == exec_codec::EXIT;
+            messages.push(message);
+            if done {
+                return messages;
+            }
+        }
+        decoder.push(&client.read().await);
+    }
+}
+
+#[tokio::test]
+async fn exec_streams_stdio_and_reports_exit() {
+    let node = start_node().await;
+    let exec_ticket = ticket(&["svc:exec"]);
+    let mut client = Client::connect(node.port).await;
+    client.hello(&exec_ticket, "cli").await;
+    let rest = start_exec(
+        &mut client,
+        &exec_ticket,
+        json!({ "script": "read line; echo \"got $line\"; echo err >&2; exit 3" }),
+    )
+    .await;
+    let stdin = exec_codec::encode(exec_codec::STDIN, b"hello\n");
+    let eof = exec_codec::encode(exec_codec::STDIN_EOF, b"");
+    client
+        .stream()
+        .write_all(&[stdin, eof].concat())
+        .await
+        .unwrap();
+    let messages = read_exec_messages(&mut client, rest).await;
+    let stdout: Vec<u8> = messages
+        .iter()
+        .filter(|(t, _)| *t == exec_codec::STDOUT)
+        .flat_map(|(_, p)| p.clone())
+        .collect();
+    assert_eq!(String::from_utf8(stdout).unwrap(), "got hello\n");
+    assert!(
+        messages
+            .iter()
+            .any(|(t, p)| *t == exec_codec::STDERR && p == b"err\n")
+    );
+    let (_, exit) = messages.last().unwrap();
+    let exit: exec_codec::ExitPayload = serde_json::from_slice(exit).unwrap();
+    assert_eq!(exit.code, Some(3));
+}
+
+/// True while `pid` runs; a killed process that lingers as a zombie until its
+/// new parent reaps it counts as gone.
+fn process_alive(pid: i32) -> bool {
+    // SAFETY: signal 0 only probes whether the process exists.
+    if unsafe { libc::kill(pid, 0) } != 0 {
+        return false;
+    }
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |stat| {
+        !stat
+            .rsplit(')')
+            .next()
+            .is_some_and(|rest| rest.trim_start().starts_with('Z'))
+    })
+}
+
+/// Reads exec messages until `done` accepts one, returning them all.
+async fn read_exec_until(
+    client: &mut Client,
+    decoder: &mut exec_codec::Decoder,
+    pending: &mut Vec<u8>,
+    done: impl Fn(&(u8, Vec<u8>)) -> bool,
+) -> Vec<(u8, Vec<u8>)> {
+    let mut messages = Vec::new();
+    loop {
+        decoder.push(pending);
+        pending.clear();
+        while let Some(message) = decoder.next_message().unwrap() {
+            let finished = done(&message);
+            messages.push(message);
+            if finished {
+                return messages;
+            }
+        }
+        *pending = client.read().await;
+    }
+}
+
+/// The pids a `sleep 30 & echo $$ $!; wait` command prints.
+async fn shell_and_sleep_pids(
+    client: &mut Client,
+    decoder: &mut exec_codec::Decoder,
+    pending: &mut Vec<u8>,
+) -> Vec<i32> {
+    let messages =
+        read_exec_until(client, decoder, pending, |(t, _)| *t == exec_codec::STDOUT).await;
+    let (_, stdout) = messages.last().unwrap();
+    String::from_utf8(stdout.clone())
+        .unwrap()
+        .split_whitespace()
+        .map(|pid| pid.parse().unwrap())
+        .collect()
+}
+
+/// Waits until none of `pids` runs and returns the survivors.
+async fn wait_for_exit(pids: &[i32]) -> Vec<i32> {
+    let mut survivors = pids.to_vec();
+    for _ in 0..50 {
+        survivors.retain(|pid| process_alive(*pid));
+        if survivors.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    survivors
+}
+
+#[tokio::test]
+async fn resetting_an_argv_exec_stream_ends_its_process_group_and_records_the_cancel() {
+    let node = start_node().await;
+    let exec_ticket = ticket(&["svc:exec"]);
+    let mut client = Client::connect(node.port).await;
+    client.hello(&exec_ticket, "cli").await;
+    // The shell and its background child share the exec's process group.
+    let mut pending = start_exec(
+        &mut client,
+        &exec_ticket,
+        json!({ "argv": ["/bin/sh", "-c", "sleep 30 & echo $$ $!; wait"] }),
+    )
+    .await;
+    let mut decoder = exec_codec::Decoder::default();
+    let pids = shell_and_sleep_pids(&mut client, &mut decoder, &mut pending).await;
+    assert_eq!(pids.len(), 2);
+    assert!(pids.iter().all(|pid| process_alive(*pid)));
+    client.active.take();
+    let survivors = wait_for_exit(&pids).await;
+    assert!(
+        survivors.is_empty(),
+        "exec processes {survivors:?} survived stream reset"
+    );
+
+    let shell_pid = pids[0];
+    let cancelled = activity_records(1, |record| {
+        record["pid"] == shell_pid && record["status"] == "cancelled"
+    })
+    .await;
+    assert_eq!(
+        cancelled.len(),
+        1,
+        "no cancelled activity record for exec {shell_pid}"
+    );
+}
+
+#[tokio::test]
+async fn a_script_keeps_running_after_its_stream_resets_like_a_legacy_remote_exec() {
+    let node = start_node().await;
+    let exec_ticket = ticket(&["svc:exec"]);
+    let mut client = Client::connect(node.port).await;
+    client.hello(&exec_ticket, "cli").await;
+    let mut pending = start_exec(
+        &mut client,
+        &exec_ticket,
+        json!({ "script": "sleep 30 & echo $$ $!; wait" }),
+    )
+    .await;
+    let mut decoder = exec_codec::Decoder::default();
+    let messages = read_exec_until(&mut client, &mut decoder, &mut pending, |(t, _)| {
+        *t == exec_codec::STARTED
+    })
+    .await;
+    let started: exec_codec::StartedPayload =
+        serde_json::from_slice(&messages.last().unwrap().1).unwrap();
+    let pids = shell_and_sleep_pids(&mut client, &mut decoder, &mut pending).await;
+    assert_eq!(pids[0], i32::try_from(started.pid).unwrap());
+
+    client.active.take();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(
+        pids.iter().all(|pid| process_alive(*pid)),
+        "a reset stream must not stop the command"
+    );
+
+    // Stopping it by hand still yields the final record, from the node's
+    // supervisor rather than the closed stream.
+    // SAFETY: SIGKILL to the script's own session group.
+    unsafe {
+        libc::killpg(pids[0], libc::SIGKILL);
+    }
+    let survivors = wait_for_exit(&pids).await;
+    assert!(survivors.is_empty(), "{survivors:?} survived SIGKILL");
+    let records = activity_records(1, |record| {
+        record["pid"] == pids[0] && record["finishedAt"].is_string()
+    })
+    .await;
+    assert_eq!(records.len(), 1, "no final record for script {}", pids[0]);
+    assert_eq!(records[0]["status"], "failed");
+    assert_eq!(records[0]["signal"], "KILL");
+}
+
+#[tokio::test]
+async fn a_signal_message_stops_the_whole_script_and_reports_the_signal() {
+    let node = start_node().await;
+    let exec_ticket = ticket(&["svc:exec"]);
+    let mut client = Client::connect(node.port).await;
+    client.hello(&exec_ticket, "cli").await;
+    let mut pending = start_exec(
+        &mut client,
+        &exec_ticket,
+        json!({ "script": "sleep 30 & echo $$ $!; wait" }),
+    )
+    .await;
+    let mut decoder = exec_codec::Decoder::default();
+    let pids = shell_and_sleep_pids(&mut client, &mut decoder, &mut pending).await;
+    client
+        .stream()
+        .write_all(&exec_codec::encode(exec_codec::SIGNAL, b"KILL"))
+        .await
+        .unwrap();
+    let messages = read_exec_until(&mut client, &mut decoder, &mut pending, |(t, _)| {
+        *t == exec_codec::EXIT
+    })
+    .await;
+    let exit: exec_codec::ExitPayload =
+        serde_json::from_slice(&messages.last().unwrap().1).unwrap();
+    assert_eq!(exit.code, None);
+    assert_eq!(exit.signal.as_deref(), Some("KILL"));
+    let survivors = wait_for_exit(&pids).await;
+    assert!(survivors.is_empty(), "{survivors:?} survived SIGNAL KILL");
+}
+
+#[tokio::test]
+async fn script_output_past_max_transfer_bytes_stays_in_its_file() {
+    let node = start_node().await;
+    let exec_ticket = ticket(&["svc:exec"]);
+    let mut client = Client::connect(node.port).await;
+    client.hello(&exec_ticket, "cli").await;
+    let pending = start_exec(
+        &mut client,
+        &exec_ticket,
+        json!({
+            "script": "head -c 100000 /dev/zero | tr '\\0' x; printf done >&2",
+            "maxTransferBytes": 1000,
+        }),
+    )
+    .await;
+    let messages = read_exec_messages(&mut client, pending).await;
+    assert_eq!(messages[0].0, exec_codec::STARTED);
+    let stdout: usize = messages
+        .iter()
+        .filter(|(t, _)| *t == exec_codec::STDOUT)
+        .map(|(_, p)| p.len())
+        .sum();
+    assert_eq!(stdout, 1000);
+    let truncated: Vec<exec_codec::TruncatedPayload> = messages
+        .iter()
+        .filter(|(t, _)| *t == exec_codec::TRUNCATED)
+        .map(|(_, p)| serde_json::from_slice(p).unwrap())
+        .collect();
+    assert_eq!(truncated.len(), 1, "{truncated:?}");
+    assert_eq!(truncated[0].stream, "stdout");
+    assert_eq!(truncated[0].bytes_sent, 1000);
+    let kept = std::fs::read(&truncated[0].path).unwrap();
+    assert_eq!(kept.len(), 100_000);
+    let exit: exec_codec::ExitPayload =
+        serde_json::from_slice(&messages.last().unwrap().1).unwrap();
+    assert_eq!(exit.code, Some(0));
+    assert_eq!(exit.stdout_bytes, Some(100_000));
+    assert_eq!(exit.stderr_bytes, Some(4));
+    let parent = std::path::Path::new(&truncated[0].path).parent().unwrap();
+    std::fs::remove_dir_all(parent).unwrap();
+}
+
+/// Waits until the Desktop activity log has `count` records matching `filter`.
+async fn activity_records(count: usize, filter: impl Fn(&Value) -> bool) -> Vec<Value> {
+    let log = okou_gateway::config::home_dir()
+        .unwrap()
+        .join(".okou/pipe/activity.jsonl");
+    let mut records = Vec::new();
+    for _ in 0..50 {
+        records = std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .filter(|record| filter(record))
+            .collect();
+        if records.len() >= count {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    records
+}
+
+#[tokio::test]
+async fn activity_records_link_exec_and_forwards_to_their_thread_like_the_legacy_log() {
+    let node = start_node().await;
+    let thread_id = uuid::Uuid::new_v4().to_string();
+    let cli_ticket = ticket(&["svc:exec", "tcp"]);
+    let mut client = Client::connect(node.port).await;
+    client.hello(&cli_ticket, "cli").await;
+
+    // Exec: thread labels from headers, the working directory, and the start
+    // of each output stream (stderr exceeds the preview).
+    let cwd = std::env::temp_dir().canonicalize().unwrap();
+    let pending = start_exec_with_headers(
+        &mut client,
+        &cli_ticket,
+        json!({
+            "script": "printf hello; head -c 70000 /dev/zero | tr '\\0' x >&2",
+            "cwd": cwd,
+        }),
+        &format!("X-Okou-Thread-Id: {thread_id}\r\nX-Okou-Thread-Title: 检查日志\r\n"),
+    )
+    .await;
+    read_exec_messages(&mut client, pending).await;
+    let exec = activity_records(2, |record| {
+        record["kind"] == "exec" && record["threadId"] == thread_id.as_str()
+    })
+    .await;
+    assert_eq!(exec.len(), 2, "{exec:?}");
+    assert_eq!(exec[0]["status"], "running");
+    let done = &exec[1];
+    assert_eq!(done["status"], "succeeded");
+    assert_eq!(done["threadTitle"], "检查日志");
+    assert_eq!(done["cwd"], cwd.display().to_string());
+    assert_eq!(done["stdout"], "hello");
+    assert_eq!(done["stdoutTruncated"], false);
+    assert_eq!(done["stderr"].as_str().unwrap().len(), 64 * 1024);
+    assert_eq!(done["stderrTruncated"], true);
+
+    // Forward: one record per port for the whole session, not per stream.
+    let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let target_port = target.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        loop {
+            let _ = target.accept().await;
+        }
+    });
+    for _ in 0..2 {
+        let open = json!({
+            "target": format!("tcp://127.0.0.1:{target_port}"),
+            "reason": "dev server",
+            "threadId": thread_id,
+            "threadTitle": "检查日志",
+        });
+        assert_eq!(client.open_with(open).await, Control::Opened);
+    }
+    drop(client);
+    let forwards = activity_records(2, |record| {
+        record["kind"] == "pipe" && record["threadId"] == thread_id.as_str()
+    })
+    .await;
+    assert_eq!(forwards.len(), 2, "{forwards:?}");
+    for (record, status) in forwards.iter().zip(["running", "succeeded"]) {
+        assert_eq!(record["status"], status);
+        assert_eq!(record["port"], target_port);
+        assert_eq!(record["host"], "localhost");
+        assert_eq!(record["reason"], "dev server");
+        assert_eq!(record["threadTitle"], "检查日志");
+    }
+}
+
+#[tokio::test]
+async fn rsync_transfers_record_the_remote_path_in_the_field_desktop_logs_reads() {
+    let node = start_node().await;
+    let exec_ticket = ticket(&["svc:exec"]);
+    // A stand-in `rsync` on the request's PATH keeps the real exec path
+    // without depending on an installed rsync.
+    let bin = tempfile::tempdir().unwrap();
+    let stand_in = ["/usr/bin/true", "/bin/true"]
+        .into_iter()
+        .find(|path| std::path::Path::new(path).exists())
+        .unwrap();
+    std::os::unix::fs::symlink(stand_in, bin.path().join("rsync")).unwrap();
+    let empty = tempfile::tempdir().unwrap();
+
+    // (direction flag, PATH for the request, record kind, final status)
+    let cases = [
+        (Some("--sender"), bin.path(), "download", "succeeded"),
+        (None, bin.path(), "upload", "succeeded"),
+        (Some("--sender"), empty.path(), "download", "failed"),
+    ];
+    for (sender, path_dir, kind, status) in cases {
+        let target = format!("/srv/{}/coverage.out", uuid::Uuid::new_v4());
+        let mut argv = vec!["rsync", "--server"];
+        argv.extend(sender);
+        argv.extend(["-logDtpre.iLsfxC", ".", target.as_str()]);
+        let mut client = Client::connect(node.port).await;
+        client.hello(&exec_ticket, "cli").await;
+        start_exec(
+            &mut client,
+            &exec_ticket,
+            json!({ "argv": argv, "env": { "PATH": path_dir } }),
+        )
+        .await;
+
+        // A download reads the remote path (`source`); an upload writes it
+        // (`destination`). Desktop Logs shows each from its own field.
+        let (field, other) = match kind {
+            "download" => ("source", "destination"),
+            _ => ("destination", "source"),
+        };
+        let finished = activity_records(1, |record| {
+            record[field] == target.as_str() && record["status"] == status
+        })
+        .await;
+        assert_eq!(finished.len(), 1, "no {status} {kind} record for {target}");
+        assert_eq!(finished[0]["kind"], kind);
+        assert!(finished[0][other].is_null(), "{:?}", finished[0]);
+    }
+}
+
+#[tokio::test]
+async fn tcp_half_close_keeps_the_reply_direction_open() {
+    let node = start_node().await;
+    let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = target.local_addr().unwrap().port();
+    let mut client = Client::connect(node.port).await;
+    client.hello(&ticket(&["tcp"]), "cli").await;
+    assert_eq!(
+        client.open(&format!("tcp://127.0.0.1:{port}")).await,
+        Control::Opened
+    );
+    let (mut socket, _) = target.accept().await.unwrap();
+    client.stream().write_all(b"request").await.unwrap();
+    client.stream().shutdown().await.unwrap();
+    let mut request = Vec::new();
+    tokio::time::timeout(Duration::from_secs(5), socket.read_to_end(&mut request))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(request, b"request");
+    socket.write_all(b"response").await.unwrap();
+    socket.shutdown().await.unwrap();
+    let mut response = Vec::new();
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        client.stream().read_to_end(&mut response),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(response, b"response");
+}
+
+#[tokio::test]
+async fn goaway_rejects_new_streams_and_closes_after_open_streams_end() {
+    let node = start_node().await;
+    let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let target_port = target.local_addr().unwrap().port();
+    let held = tokio::spawn(async move { target.accept().await.unwrap() });
+    let mut client = Client::connect(node.port).await;
+    client.hello(&ticket(&["tcp"]), "cli").await;
+    let tcp_target = format!("tcp://127.0.0.1:{target_port}");
+    assert_eq!(client.open(&tcp_target).await, Control::Opened);
+    let _socket = held.await.unwrap();
+
+    node.ctx.send_goaway("upgrade");
+    assert_eq!(
+        read_json::<Control>(&mut client.control).await.unwrap(),
+        Control::Goaway {
+            reason: "upgrade".into()
+        }
+    );
+    assert_eq!(
+        rejection_code(&client.open(&tcp_target).await),
+        "going_away"
+    );
+
+    client.active.take();
+    assert!(
+        client.closed().await,
+        "session closes once open streams end"
+    );
+}
+
+/// Accepts one host connection on a fake relay and returns its server-side socket.
+async fn accept_relay(listener: &TcpListener) -> WebSocketStream<TcpStream> {
+    let (socket, _) = listener.accept().await.unwrap();
+    tokio_tungstenite::accept_async(socket).await.unwrap()
+}
+
+#[tokio::test]
+async fn relay_sessions_report_whether_revocation_or_shutdown_cut_them() {
+    for (revoke, expected) in [(true, "access_revoked"), (false, "shutdown")] {
+        let node = start_node().await;
+        let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let relay_port = relay.local_addr().unwrap().port();
+        let url = format!("ws://127.0.0.1:{relay_port}/v1/pipes/test?role=host");
+        let ctx = node.ctx.clone();
+        let tunnel = tokio::spawn(async move {
+            let cancel = ctx.session_token();
+            okou_gateway::node::link_relay::run_relay_tunnel(&url, ctx, cancel).await
+        });
+        let mut ws = accept_relay(&relay).await;
+        ws.send(Message::Text(
+            json!({ "type": "paired" }).to_string().into(),
+        ))
+        .await
+        .unwrap();
+        let mut client = Client::paired(ws).await;
+        assert!(matches!(
+            client.hello(&ticket(&["svc:meta"]), "cli").await,
+            Control::Welcome { .. }
+        ));
+
+        if revoke {
+            node.ctx.revoke_all();
+        } else {
+            node.ctx.shutdown_token().cancel();
+        }
+        assert!(client.closed().await);
+        assert_eq!(tunnel.await.unwrap(), expected);
+    }
+}
+
+#[tokio::test]
+async fn loopback_only_tickets_open_loopback_sessions_and_nothing_else() {
+    let node = start_node().await;
+    let mut client = Client::connect(node.port).await;
+    let welcome = client
+        .hello(&link_ticket(&["svc:fs"], "loopback"), "web")
+        .await;
+    assert!(matches!(welcome, Control::Welcome { .. }), "{welcome:?}");
+
+    let mut client = Client::connect(node.port).await;
+    let unknown = client.hello(&link_ticket(&["svc:fs"], "lan"), "web").await;
+    assert!(
+        matches!(&unknown, Control::Error { code, .. } if code == "ticket_invalid"),
+        "{unknown:?}"
+    );
+
+    // Over the relay, the same ticket fails the handshake and a session opened
+    // with an approved ticket cannot re-authenticate to it.
+    let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let relay_port = relay.local_addr().unwrap().port();
+    for (hello_ticket, reauth_ticket) in [
+        (link_ticket(&["svc:fs"], "loopback"), None),
+        (
+            ticket(&["svc:fs"]),
+            Some(link_ticket(&["svc:fs"], "loopback")),
+        ),
+    ] {
+        let url = format!("ws://127.0.0.1:{relay_port}/v1/pipes/test?role=host");
+        let ctx = node.ctx.clone();
+        tokio::spawn(async move {
+            let cancel = ctx.session_token();
+            okou_gateway::node::link_relay::run_relay_tunnel(&url, ctx, cancel).await
+        });
+        let mut ws = accept_relay(&relay).await;
+        ws.send(Message::Text(
+            json!({ "type": "paired" }).to_string().into(),
+        ))
+        .await
+        .unwrap();
+        let mut relay_client = Client::paired(ws).await;
+        let reply = relay_client.hello(&hello_ticket, "web").await;
+        let Some(reauth_ticket) = reauth_ticket else {
+            assert!(
+                matches!(&reply, Control::Error { code, .. } if code == "ticket_invalid"),
+                "{reply:?}"
+            );
+            continue;
+        };
+        assert!(matches!(reply, Control::Welcome { .. }), "{reply:?}");
+        let reauth = Control::Reauth {
+            ticket: reauth_ticket,
+        };
+        let reply = relay_client.exchange(reauth).await;
+        assert!(
+            matches!(&reply, Control::Error { code, .. } if code == "ticket_invalid"),
+            "{reply:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn reauth_extends_the_ticket_for_the_same_subject() {
+    let node = start_node().await;
+    let mut client = Client::connect(node.port).await;
+    client.hello(&ticket(&["svc:meta"]), "web").await;
+    let exp = now_unix() + 600;
+    let reauth = Control::Reauth {
+        ticket: sign_ticket(NODE_ID, &["svc:meta"], exp),
+    };
+    let reply = client.exchange(reauth).await;
+    assert_eq!(reply, Control::ReauthOk { ticket_exp: exp });
+}
+
+async fn direct_http(port: u16, request: &str) -> String {
+    let mut socket = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    socket.write_all(request.as_bytes()).await.unwrap();
+    let mut response = String::new();
+    socket.read_to_string(&mut response).await.unwrap();
+    response
+}
+
+#[tokio::test]
+async fn legacy_endpoints_keep_origin_and_local_token_rules() {
+    let node = start_node().await;
+    let ok = direct_http(
+        node.port,
+        &format!("GET /ping HTTP/1.1\r\nOrigin: https://app.okou.ai\r\nAuthorization: Bearer {LOCAL_TOKEN}\r\n\r\n"),
+    )
+    .await;
+    assert!(ok.starts_with("HTTP/1.1 200 OK"), "{ok}");
+    assert!(ok.contains("Access-Control-Allow-Origin: https://app.okou.ai"));
+    assert!(ok.contains(&format!("\"hostId\":\"{NODE_ID}\"")));
+    assert!(ok.contains("\"appVersion\":\"9.9.9\""));
+
+    let no_origin = direct_http(
+        node.port,
+        &format!("GET /ping HTTP/1.1\r\nAuthorization: Bearer {LOCAL_TOKEN}\r\n\r\n"),
+    )
+    .await;
+    assert!(no_origin.starts_with("HTTP/1.1 403"), "{no_origin}");
+    let bad_token = direct_http(
+        node.port,
+        "GET /ping HTTP/1.1\r\nOrigin: https://app.okou.ai\r\nAuthorization: Bearer nope\r\n\r\n",
+    )
+    .await;
+    assert!(bad_token.starts_with("HTTP/1.1 401"), "{bad_token}");
+    let preflight = direct_http(
+        node.port,
+        "OPTIONS /files/search HTTP/1.1\r\nOrigin: http://localhost:3000\r\n\r\n",
+    )
+    .await;
+    assert!(preflight.starts_with("HTTP/1.1 204"), "{preflight}");
+    assert!(preflight.contains("Access-Control-Allow-Private-Network: true"));
+
+    let search = direct_http(
+        node.port,
+        &format!("GET /files/search?workspaceId=ws_1&q=cargo.toml HTTP/1.1\r\nOrigin: https://app.okou.ai\r\nAuthorization: Bearer {LOCAL_TOKEN}\r\n\r\n"),
+    )
+    .await;
+    assert!(search.contains("\"path\":\"Cargo.toml\""), "{search}");
+}
+
+#[tokio::test]
+async fn direct_service_requests_need_a_ticket() {
+    let node = start_node().await;
+    let missing = direct_http(node.port, "GET /v1/meta HTTP/1.1\r\n\r\n").await;
+    assert!(missing.starts_with("HTTP/1.1 401"), "{missing}");
+    let meta_ticket = ticket(&["svc:fs"]);
+    let wrong_scope = direct_http(
+        node.port,
+        &format!("GET /v1/meta HTTP/1.1\r\nAuthorization: Bearer {meta_ticket}\r\n\r\n"),
+    )
+    .await;
+    assert!(wrong_scope.starts_with("HTTP/1.1 403"), "{wrong_scope}");
+}
+
+#[tokio::test]
+async fn fs_write_then_ranged_read_round_trips() {
+    let node = start_node().await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("note.txt");
+    let fs_ticket = ticket(&["svc:fs"]);
+    let write = direct_http(
+        node.port,
+        &format!(
+            "PUT /v1/fs/write?path={} HTTP/1.1\r\nAuthorization: Bearer {fs_ticket}\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n",
+            path.display()
+        ),
+    )
+    .await;
+    assert!(write.starts_with("HTTP/1.1 204"), "{write}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "hello world");
+    let read = direct_http(
+        node.port,
+        &format!(
+            "GET /v1/fs/read?path={} HTTP/1.1\r\nAuthorization: Bearer {fs_ticket}\r\nRange: bytes=6-\r\n\r\n",
+            path.display()
+        ),
+    )
+    .await;
+    assert!(read.starts_with("HTTP/1.1 206"), "{read}");
+    assert!(read.ends_with("\r\n\r\nworld"), "{read}");
+}
+
+#[tokio::test]
+async fn expired_session_tickets_reject_new_streams_until_reauth() {
+    let node = start_node().await;
+    let mut client = Client::connect(node.port).await;
+    client
+        .hello(&sign_ticket(NODE_ID, &["svc:meta"], now_unix() + 1), "web")
+        .await;
+    tokio::time::sleep(Duration::from_millis(2100)).await;
+    assert_eq!(
+        rejection_code(&client.open("svc:meta").await),
+        "unauthorized"
+    );
+    let reauth = Control::Reauth {
+        ticket: ticket(&["svc:meta"]),
+    };
+    let reply = client.exchange(reauth).await;
+    assert!(matches!(reply, Control::ReauthOk { .. }), "{reply:?}");
+    assert_eq!(client.open("svc:meta").await, Control::Opened);
+}
+
+#[tokio::test]
+async fn access_revocation_closes_every_session() {
+    let node = start_node().await;
+    let mut first = Client::connect(node.port).await;
+    let mut second = Client::connect(node.port).await;
+    first.hello(&ticket(&["svc:meta"]), "web").await;
+    second.hello(&ticket(&["svc:meta"]), "cli").await;
+    node.ctx.revoke_all();
+    assert!(first.closed().await);
+    assert!(second.closed().await);
+    let mut after = Client::connect(node.port).await;
+    assert!(matches!(
+        after.hello(&ticket(&["svc:meta"]), "web").await,
+        Control::Welcome { .. }
+    ));
+}

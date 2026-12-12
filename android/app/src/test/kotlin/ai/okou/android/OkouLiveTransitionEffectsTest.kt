@@ -593,6 +593,14 @@ internal class OkouLiveTransitionEffectsTest {
                 archived = false,
                 renamedAt = null,
             )
+        val list =
+            mutableStateOf(
+                ChatListUiState(
+                    confirmedAt = 1L,
+                    threads = listOf(chat),
+                    threadsByRecency = listOf(chat),
+                ),
+            )
         var routeVisible by mutableStateOf(false)
         var resumedCount = 0
         var active = false
@@ -603,12 +611,7 @@ internal class OkouLiveTransitionEffectsTest {
                     ConversationRoute(
                         model = history,
                         threadId = CHAT_PERSONAL,
-                        list =
-                            ChatListUiState(
-                                confirmedAt = 1L,
-                                threads = listOf(chat),
-                                threadsByRecency = listOf(chat),
-                            ),
+                        listState = list,
                         visible = routeVisible,
                         recovery = {
                             LifecycleResumeEffect(Unit) {

@@ -9,10 +9,10 @@ import Testing
   let requests = Mutex<[String]>([])
   let fixture = ChatHTTPFixture { request in
     let path = try #require(request.url?.path)
-    requests.withLock { $0.append("\(request.httpMethod ?? "") \(path)") }
     guard request.httpMethod == "GET", path == "/api/remote-devices/directory" else {
       throw URLError(.unsupportedURL)
     }
+    requests.withLock { $0.append("\(request.httpMethod ?? "") \(path)") }
     return ChatHTTPResponse(
       body: """
         {"devices":[{"id":"\(UUID())","displayName":"Build Mac","accessAllowed":true,
@@ -36,11 +36,13 @@ import Testing
   let path = "/api/remote-devices/\(device.uuidString.lowercased())"
   let fixture = ChatHTTPFixture { request in
     guard request.url?.path == path else { throw URLError(.unsupportedURL) }
+    guard ["PATCH", "DELETE"].contains(request.httpMethod ?? "") else {
+      throw URLError(.unsupportedURL)
+    }
     requests.withLock {
       $0.append((request: "\(request.httpMethod ?? "") \(path)", body: chatRequestBody(request)))
     }
     if request.httpMethod == "DELETE" { return ChatHTTPResponse(status: 204, body: "") }
-    guard request.httpMethod == "PATCH" else { throw URLError(.unsupportedURL) }
     return ChatHTTPResponse(
       body: """
         {"id":"\(device)","displayName":"Build Mac","accessAllowed":false,"accessExpiresAt":null}

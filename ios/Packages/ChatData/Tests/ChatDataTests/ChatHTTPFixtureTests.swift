@@ -93,7 +93,8 @@ final class ChatHTTPFixtureTests: XCTestCase {
         URL(string: "https://fixture.example.invalid/api/chat-threads/owned/usage")))
     request.httpMethod = "POST"
     let ids = (0..<100).map { String(format: "run-%03d", $0) }
-    let owned = Set(ids)
+    // Keep both boundary probes inside the allowed set so ownership cannot reject them first.
+    let owned = Set(ids + ["run-100", ""])
     request.httpBody = try JSONEncoder().encode(["chatEventIds": ids])
     XCTAssertEqual(try runUsageRequestIDs(request, threadID: "owned", allowedIDs: owned), ids)
     let invalid: [[String: [String]]] = [
@@ -112,13 +113,15 @@ final class ChatHTTPFixtureTests: XCTestCase {
   func testReturnedClientKeepsItsExternalFixtureAliveForRequests() async throws {
     func makeClient() -> APIClient {
       ChatHTTPFixture { request in
-        XCTAssertEqual(request.url?.path, "/api/fixture-lifetime")
-        return ChatHTTPResponse(body: #"{"value":"Owned by the returned client"}"#)
+        guard matchesChatRequest(request, method: "GET", path: "/api/indicators") else {
+          throw URLError(.unsupportedURL)
+        }
+        return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
       }.client
     }
     let client = makeClient()
-    let result: [String: String] = try await client.request("/api/fixture-lifetime")
-    XCTAssertEqual(result, ["value": "Owned by the returned client"])
+    let result: [String: [String: String]] = try await client.request("/api/indicators")
+    XCTAssertEqual(result, ["threads": [:], "unreadAt": [:]])
   }
 
   func testUnknownOriginIsRejectedByTheFixtureWithoutDNSFallback() async throws {
@@ -158,7 +161,7 @@ final class ChatHTTPFixtureTests: XCTestCase {
         return ChatHTTPResponse(body: "{}")
       })
     let session = try XCTUnwrap(retiring).session
-    let url = try XCTUnwrap(retiring).baseURL.appending(path: "api/retiring")
+    let url = try XCTUnwrap(retiring).baseURL.appending(path: "retiring")
     let request = Task { try await session.data(from: url) }
     defer { request.cancel() }
     await fulfillment(of: [started], timeout: 3)
@@ -190,6 +193,39 @@ final class ChatHTTPFixtureTests: XCTestCase {
     let (data, response) = try await fixture.session.data(from: origin)
     XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
     XCTAssertEqual(data, body)
+  }
+
+  func testFileServerAcceptsOnlyOwnedPathsAndIssuedSignaturesBeforeServingBytes() async throws {
+    let reads = Mutex(0)
+    let server = try ChatFileHTTPServer(paths: ["/icon"]) { _ in
+      reads.withLock { $0 += 1 }
+      return .init(body: Data("owned".utf8))
+    }
+    addTeardownBlock { await server.stop() }
+    let origin = try await server.start()
+    let fixture = ChatHTTPFixture { _ in throw URLError(.unsupportedURL) }
+    let session = fixture.session
+    let signed = origin.appending(path: "file").appending(queryItems: [
+      .init(name: "signature", value: "issued")
+    ])
+    server.registerDownload(signed)
+    for (method, path, status) in [
+      ("GET", "/missing", 404), ("POST", "/icon", 405), ("GET", "/icon?extra=1", 404),
+      ("GET", "/file", 404), ("GET", "/file?signature=other", 404)
+    ] {
+      let url = try XCTUnwrap(URL(string: path, relativeTo: origin)?.absoluteURL)
+      var request = URLRequest(url: url)
+      request.httpMethod = method
+      let (_, response) = try await session.data(for: request)
+      XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, status)
+    }
+    XCTAssertEqual(reads.withLock { $0 }, 0)
+    for url in [origin.appending(path: "icon"), signed] {
+      let (data, response) = try await session.data(from: url)
+      XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+      XCTAssertEqual(data, Data("owned".utf8))
+    }
+    XCTAssertEqual(reads.withLock { $0 }, 2)
   }
 
   func testStoppingTheFileServerWaitsForItsCancelledHandlerToFinish() async throws {
@@ -250,7 +286,7 @@ final class ChatHTTPFixtureTests: XCTestCase {
             onUnhandledRequest: { message in reports.withLock { $0.append(message) } },
             handler: { _ in ChatHTTPResponse(body: "Retiring fixture") })
           let session = try XCTUnwrap(retiring).session
-          let url = try XCTUnwrap(retiring).baseURL.appending(path: "api/retiring-started")
+          let url = try XCTUnwrap(retiring).baseURL.appending(path: "retiring-started")
           do {
             let data: Data = try await withCheckedThrowingContinuation { continuation in
               let request = session.dataTask(with: url) { data, _, error in

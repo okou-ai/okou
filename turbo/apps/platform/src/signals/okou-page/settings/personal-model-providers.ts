@@ -75,9 +75,15 @@ export const setPersonalAccountDisconnectDialog$ = command(
 
 export const personalConfiguredProviders$ = computed(async (get) => {
   const { subscriptions } = await get(thirdPartySubscriptions$);
+  // Consumers read one provider at a time, so ranking every active account
+  // first keeps each provider's default account ahead of its other accounts.
+  // Comparing activity only within a provider is not a consistent ordering:
+  // the result would depend on the response order across providers.
   return [...subscriptions].sort((a, b) => {
-    if (a.type === b.type && a.isActive !== b.isActive) {
-      return a.isActive ? -1 : 1;
+    const aActive = a.isActive === true;
+    const bActive = b.isActive === true;
+    if (aActive !== bActive) {
+      return aActive ? -1 : 1;
     }
     return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
   });

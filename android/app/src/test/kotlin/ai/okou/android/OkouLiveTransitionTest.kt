@@ -1121,6 +1121,14 @@ internal class OkouLiveTransitionTest {
                 archived = false,
                 renamedAt = null,
             )
+        val list =
+            mutableStateOf(
+                ChatListUiState(
+                    confirmedAt = 1L,
+                    threads = listOf(chat),
+                    threadsByRecency = listOf(chat),
+                ),
+            )
         val findTarget = ConversationFindTarget(replyId, null)
         val readVisit = mutableStateOf<ai.okou.android.chat.ConversationReadSession?>(null)
         try {
@@ -1135,12 +1143,7 @@ internal class OkouLiveTransitionTest {
                         ConversationRoute(
                             model = history,
                             threadId = CHAT_PERSONAL,
-                            list =
-                                ChatListUiState(
-                                    confirmedAt = 1L,
-                                    threads = listOf(chat),
-                                    threadsByRecency = listOf(chat),
-                                ),
+                            listState = list,
                             visible = LocalDestinationInteractive.current,
                             readVisit = readVisit,
                             findTarget = findTarget,

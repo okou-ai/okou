@@ -8,6 +8,37 @@ import XCTest
 
 @MainActor
 final class FailureRecoveryTests: XCTestCase {
+  func testFailureHistoryHonorsThePageSizeAndContinuesAtTheDeliveredEvent() async throws {
+    struct Page: Decodable {
+      struct Row: Decodable { let id: String }
+      struct Cursor: Decodable {
+        let lastSeqId: Int
+        let lastEventId: String
+      }
+      let rows: [Row]
+      let cursor: Cursor
+      let hasMore: Bool
+    }
+    let fixture = FailureRecoveryFixture()
+    func read(_ query: String) async throws -> Page {
+      let path = "/api/chat-threads/\(ModelHTTPFixtures.threadID)/event-rows?" + query
+      let url = try XCTUnwrap(URL(string: path, relativeTo: fixture.http.baseURL)?.absoluteURL)
+      let (data, _) = try await fixture.http.session.data(from: url)
+      return try JSONDecoder().decode(Page.self, from: data)
+    }
+    let first = try await read("sinceSeqId=0&limit=1")
+    XCTAssertEqual(first.rows.map(\.id), [FailureRecoveryFixture.id(1)])
+    XCTAssertEqual(first.cursor.lastSeqId, 1)
+    XCTAssertEqual(first.cursor.lastEventId, FailureRecoveryFixture.id(1))
+    XCTAssertTrue(first.hasMore)
+    let tail = try await read("sinceSeqId=1&sinceEventId=\(first.cursor.lastEventId)&limit=2")
+    XCTAssertEqual(
+      tail.rows.map(\.id), [FailureRecoveryFixture.id(2), FailureRecoveryFixture.failureID])
+    XCTAssertEqual(tail.cursor.lastSeqId, 3)
+    XCTAssertEqual(tail.cursor.lastEventId, FailureRecoveryFixture.failureID)
+    XCTAssertFalse(tail.hasMore)
+  }
+
   func testNewFailureAcceptsOneRetryBeforeTheAcceptedSendFinishesHistoryRefresh() async throws {
     var visible = false
     let fixture = FailureRecoveryFixture()
@@ -273,7 +304,6 @@ final class FailureRecoveryTests: XCTestCase {
     let fixture = FailureRecoveryFixture()
     fixture.state.value.withLock {
       $0.rows.removeLast()
-      $0.lastID = FailureRecoveryFixture.id(2)
     }
     let (conversation, models) = await fixture.conversation()
     defer {
@@ -291,7 +321,6 @@ final class FailureRecoveryTests: XCTestCase {
     XCTAssertEqual(fixture.state.value.withLock { $0.stopWrites }, 1)
     fixture.state.value.withLock {
       $0.rows.append(FailureRecoveryFixture.row(3, type: "run.cancelled", payload: "null"))
-      $0.lastID = FailureRecoveryFixture.id(3)
     }
     await conversation.refresh()
     XCTAssertNil(conversation.stopIssue)
@@ -592,7 +621,6 @@ final class FailureRecoveryAccountTests: XCTestCase {
           payload:
             #"{"userMessage":{"version":1,"parts":[{"type":"text","text":"New input from another client"}]}}"#
         ))
-      $0.lastID = FailureRecoveryFixture.id(4)
     }
     await conversation.refresh()
     XCTAssertFalse(conversation.failureState(failure).isCurrent)
@@ -727,7 +755,6 @@ final class FailureRecoveryAccountTests: XCTestCase {
         FailureRecoveryFixture.row(
           5, type: "run.failed", payload: #"{"error":"Usage limit"}"#, failureReason: "usage_limit")
       )
-      $0.lastID = FailureRecoveryFixture.id(5)
     }
     await conversation.refresh()
     await fulfillment(of: [newStarted], timeout: 3)

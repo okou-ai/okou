@@ -85,7 +85,6 @@ public actor HostRuntime {
   private let enableWorkspaceIndexing: Bool
   private let enableRemoteAccessSync: Bool
   private let skillScanner = WorkspaceSkillScanner()
-  private let loopbackServer: LocalLoopbackServer
   private let installationId: String
   private let hostName: String
   private let version: String
@@ -160,7 +159,6 @@ public actor HostRuntime {
     notifications: any CommandNotifications,
     enableWorkspaceIndexing: Bool = false,
     enableRemoteAccessSync: Bool = false,
-    helpersDirectory: URL? = nil,
     tokenProvider: @escaping @Sendable (Bool) async throws -> String,
     onChange: @escaping @MainActor @Sendable (RuntimeState) -> Void
   ) {
@@ -169,13 +167,6 @@ public actor HostRuntime {
     self.notifications = notifications
     self.enableWorkspaceIndexing = enableWorkspaceIndexing
     self.enableRemoteAccessSync = enableRemoteAccessSync
-    self.loopbackServer = LocalLoopbackServer(
-      directories: executor.directories,
-      fileIndex: WorkspaceFileIndex(
-        ripgrepExecutable: helpersDirectory?.appendingPathComponent("rg").path
-      ),
-      appVersion: version
-    )
     self.installationId = installationId
     self.hostName = hostName
     self.version = version
@@ -184,6 +175,7 @@ public actor HostRuntime {
   }
   public func updatePermissions(_ value: JSONValue) async {
     permissions = value
+    await executor.node.updatePermissions(value)
     await refreshAdvertisement()
   }
   public func refreshAdvertisement() async {
@@ -201,7 +193,10 @@ public actor HostRuntime {
       "supportedCapabilities": .strings(await executor.supportedCapabilities()),
       "permissions": permissions,
     ]
-    if let local = await loopbackServer.currentEndpoint() {
+    // `localToken` — N2: remove. It authenticates the legacy loopback endpoints
+    // (`/ping`, `/directories`, `/files/search`); same clients and gates as
+    // `CommandExecutor.handlePipeWake`. `localPort` stays: tunnel clients dial it.
+    if let local = await executor.node.currentEndpoint() {
       fields["localPort"] = .number(Double(local.port))
       fields["localToken"] = .string(local.token)
     }
@@ -239,9 +234,11 @@ public actor HostRuntime {
     state.lastError = nil
     state.updateRequired = false
     state.minimumSupportedVersion = nil
-    if enableWorkspaceIndexing {
-      _ = await loopbackServer.start()
+    await executor.node.setEndpointObserver { [weak self] in
+      await self?.refreshAdvertisement()
     }
+    await executor.node.updatePermissions(permissions)
+    await executor.node.start()
     await publish()
     var attempt = 0
     while running && current == generation {
@@ -310,7 +307,7 @@ public actor HostRuntime {
       throw DesktopFailure("invalid_response", "Host registration response is missing its identity")
     }
     self.connection = connection
-    await loopbackServer.setHostId(connection.hostId)
+    await executor.node.setHostId(connection.hostId)
     lastAdvertisedState = advertised
     let notifications = registration.commandNotifications
     state.hostId = connection.hostId
@@ -352,7 +349,10 @@ public actor HostRuntime {
   private func stopRuntime() async {
     acceptingCommands = false
     state.status = "stopping"
-    await executor.terminateActivePipes()
+    // Stop the node first: GOAWAY refuses new streams, and the sessions it
+    // drains close as `shutdown` rather than `access_revoked`, so clients see
+    // a stopping host instead of a revoked device.
+    await executor.node.stop()
     await publish()
     await stopNotifications()
     if connection == nil {
@@ -378,7 +378,6 @@ public actor HostRuntime {
     skillWatcher?.stop()
     skillWatcher = nil
     watchedSkillPaths = []
-    await loopbackServer.stop()
     lastAdvertisedState = nil
     pendingStateRefresh = false
     heartbeatDiagnostics.finish(outcome: .stopped)
@@ -709,7 +708,7 @@ public actor HostRuntime {
         for item in targetList.workspaces {
           mapping[item.id] = item.path
         }
-        await loopbackServer.updateWorkspaces(mapping)
+        await executor.node.updateWorkspaces(mapping)
 
         let scanner = skillScanner
         let personalScan = await Task.detached(priority: .utility) {

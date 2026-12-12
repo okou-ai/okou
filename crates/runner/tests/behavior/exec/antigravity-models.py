@@ -23,12 +23,21 @@ class InferenceHandler(BaseHTTPRequestHandler):
             .get("thinkingConfig", {})
             .get("thinkingLevel")
         )
+        instruction_parts = body.get("systemInstruction", {}).get("parts", [])
         finish_reason = "STOP"
-        if (path, effort) == (
-            "/v1beta/models/gemini-3.1-flash-lite-preview:streamGenerateContent",
-            None,
+        # agy 1.5.29 switched independent ACP titles from preview to stable Flash-Lite.
+        if (
+            path in (
+                "/v1beta/models/gemini-3.1-flash-lite-preview:streamGenerateContent",
+                "/v1beta/models/gemini-3.1-flash-lite:streamGenerateContent",
+            )
+            and effort is None
+            and not body.get("tools")
+            and any(
+                part.get("text", "").startswith("You are a conversation title generator.")
+                for part in instruction_parts
+            )
         ):
-            # ACP can generate a title independently of the prompt.
             parts = [{"text": "Fixture conversation"}]
         else:
             self.server.requests.append((path, effort))
@@ -44,8 +53,7 @@ class InferenceHandler(BaseHTTPRequestHandler):
                 finish_reason = failure
             elif self.server.tool_script is not None or self.server.subagent_tool_script is not None:
                 sys_instruction = "\n".join(
-                    part.get("text", "")
-                    for part in body.get("systemInstruction", {}).get("parts", [])
+                    part.get("text", "") for part in instruction_parts
                 )
                 if not body.get("tools"):
                     # The real CLI can request a secondary safety assessment.

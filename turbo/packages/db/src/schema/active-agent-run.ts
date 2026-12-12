@@ -43,7 +43,6 @@ export const activeAgentRuns = pgTable(
     nextAttemptAt: timestamp("next_attempt_at"),
     claimId: uuid("claim_id"),
     claimExpiresAt: timestamp("claim_expires_at"),
-    debugRun: boolean("debug_run"),
     /** Monotonic per-run built-in generation admissions started while active. */
     builtInStartedCount: integer("built_in_started_count").notNull().default(0),
     /** Immutable launch timestamp for ordering active indicators. */
@@ -57,9 +56,6 @@ export const activeAgentRuns = pgTable(
       "runner_cancellation_mode",
     ).$type<RunnerCancellationMode>(),
     cancellationRecoveryCompleted: boolean("cancellation_recovery_completed"),
-    framework: varchar("framework", { length: 64 }),
-    frameworkSessionId: varchar("framework_session_id", { length: 255 }),
-    prompt: text("prompt"),
     storageMounts: jsonb("storage_mounts").$type<AgentRunStorageMounts>(),
     launchSnapshot: jsonb("launch_snapshot").$type<AgentRunLaunchSnapshot>(),
     sandboxId: varchar("sandbox_id", { length: 255 }),
@@ -77,11 +73,6 @@ export const activeAgentRuns = pgTable(
     firstAssistantEventAcknowledgedAt: timestamp(
       "first_assistant_event_acknowledged_at",
     ),
-    lastEventSequence: integer("last_event_sequence"),
-    // Newest framework `result` event text, kept only while the Run is
-    // active. Completion reads it from the locked row before deleting it.
-    latestResultSequence: integer("latest_result_sequence"),
-    latestResultText: text("latest_result_text"),
     modelProvider: varchar("model_provider", { length: 100 }),
     modelProviderId: uuid("model_provider_id"),
     modelProviderCredentialScope: varchar("model_provider_credential_scope", {

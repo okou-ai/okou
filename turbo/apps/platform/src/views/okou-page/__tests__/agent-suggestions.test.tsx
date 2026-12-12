@@ -1553,7 +1553,9 @@ test("agent-suggestions-015 a member with only built-in Auto can send the first 
         modelSettings: {},
         selectedImageModel: null,
       },
-      models: [{ id: "auto", name: "Okou", provider: "built-in" }],
+      models: [
+        { id: "auto", name: "Okou", shortName: "Okou", provider: "built-in" },
+      ],
     });
   });
   await openDeck();

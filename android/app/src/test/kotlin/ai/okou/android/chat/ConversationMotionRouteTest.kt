@@ -20,6 +20,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.assertIsDisplayed
@@ -292,7 +293,7 @@ class ConversationMotionRouteTest {
                 ConversationRoute(
                     model,
                     CHAT_PERSONAL,
-                    ChatListUiState(),
+                    remember { mutableStateOf(ChatListUiState()) },
                     controls = heldControls.value ?: controls,
                 )
             }

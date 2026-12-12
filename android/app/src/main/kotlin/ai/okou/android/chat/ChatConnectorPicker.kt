@@ -113,7 +113,9 @@ import androidx.lifecycle.repeatOnLifecycle
 internal fun ChatConnectorOptionsButton(
     options: ChatConnectorOptions?,
     composer: ChatComposerModel,
-    composerState: ComposerState,
+    hasDraft: Boolean,
+    newChatModel: DraftModelSelection?,
+    canEditDraftModel: Boolean,
     target: ComposerTarget,
     editorFocused: Boolean,
     editorFocus: FocusRequester,
@@ -210,7 +212,7 @@ internal fun ChatConnectorOptionsButton(
 
     val modelState = defaultModel?.state?.collectAsStateWithLifecycle()?.value
     val catalog = modelState?.options
-    val override = composerState.journal?.newChatModel.takeIf { conversationModel == null }
+    val override = newChatModel.takeIf { conversationModel == null }
     val confirmed = conversationModel?.confirmed
     val edits = conversationModel?.edits
     val shown = remember(confirmed, edits) { confirmed?.withModelEdits(edits) }
@@ -225,16 +227,12 @@ internal fun ChatConnectorOptionsButton(
             modelState != null &&
                 (catalog == null || selectedId != null || catalog.choices.any { it.canSelect })
     val modelChoices =
-        if (confirmed != null || modelState?.record != null && composerState.journal != null)
-            catalog?.choices
-        else null
+        if (confirmed != null || modelState?.record != null && hasDraft) catalog?.choices else null
     val modelEnabled =
-        showModel &&
-            modelChoices != null &&
-            (conversationModel != null || composerState.canEditDraftModel(target))
+        showModel && modelChoices != null && (conversationModel != null || canEditDraftModel)
 
-    val canPickAttachments = pickAttachment != null && composerState.journal != null
-    val canBrowseWorkflows = selectWorkflow != null && composerState.journal != null
+    val canPickAttachments = pickAttachment != null && hasDraft
+    val canBrowseWorkflows = selectWorkflow != null && hasDraft
     val showConnectors = workspacePreparing || options != null
 
     LaunchedWhenInteractive(openModelFromRecovery, editAvailable, conversationModel != null) {

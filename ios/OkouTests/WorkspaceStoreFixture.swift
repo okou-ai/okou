@@ -41,7 +41,9 @@ func workspaceStoreFixture(
     switch path {
     case "/api/chat-threads/snapshot":
       try requireListSnapshotRead(request)
-    case "/api/chat-threads/events", "/api/indicators", "/api/chat-thread-drafts",
+    case "/api/chat-threads/events":
+      _ = try listEventsCursor(request, path: path)
+    case "/api/indicators", "/api/chat-thread-drafts",
       "/api/chat-threads/\(storeThreadID)/event-snapshot",
       "/api/chat-threads/\(storeThreadID)/connector-selections",
       "/api/chat-threads/\(storeThreadID)/metadata":
@@ -60,10 +62,10 @@ func workspaceStoreFixture(
 
 func historyEvent(
   sequence: Int, type: String, payload: String = "null", id: String? = nil,
-  runID: String? = storeRunID, revokesEventID: String? = nil
+  runID: String? = storeRunID, revokesEventID: String? = nil, threadID: String = storeThreadID
 ) -> String {
   """
-  {"id":"\(id ?? storeEventID(sequence))","chatThreadId":"\(storeThreadID)","runId":\(runID.map { "\"\($0)\"" } ?? "null"),"revokesEventId":\(revokesEventID.map { "\"\($0)\"" } ?? "null"),"contextType":null,"contextId":null,"runEventSequenceNumber":null,"runEventId":null,"seqId":\(sequence),"createdAt":"\(storeDate)","eventType":"\(type)","payload":\(payload)}
+  {"id":"\(id ?? storeEventID(sequence))","chatThreadId":"\(threadID)","runId":\(runID.map { "\"\($0)\"" } ?? "null"),"revokesEventId":\(revokesEventID.map { "\"\($0)\"" } ?? "null"),"contextType":null,"contextId":null,"runEventSequenceNumber":null,"runEventId":null,"seqId":\(sequence),"createdAt":"\(storeDate)","eventType":"\(type)","payload":\(payload)}
   """
 }
 

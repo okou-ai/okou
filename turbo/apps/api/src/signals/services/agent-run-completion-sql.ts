@@ -4,6 +4,7 @@ import {
   runStatusSchema,
 } from "@okouai/api-contracts/contracts/runs";
 import { webhookCompleteContract } from "@okouai/api-contracts/contracts/webhooks";
+import { MEMORY_ARTIFACT_NAME } from "@okouai/core/storage-names";
 import { upsertLastThreadRunMetaSql } from "@okouai/db/operations/last-thread-run-meta";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
@@ -17,7 +18,10 @@ import {
   uuid,
   type infer as zInfer,
 } from "zod";
-import { zodDriverValueDecoder } from "../../lib/db-structured-result";
+import {
+  pgBooleanDecoder,
+  zodDriverValueDecoder,
+} from "../../lib/db-structured-result";
 import {
   copyWorkflowTaskFact,
   workflowRewardCompletedEventInsert,
@@ -35,8 +39,7 @@ interface CompletionPublicationInput {
 }
 
 /** The active row is the only completion authority. Its Run has no committed
- * result yet, so every accepted output is a first publication. The latest
- * framework result is read here because the same statement deletes the row. */
+ * result yet, so every accepted output is a first publication. */
 const completionRunColumns = Object.freeze({
   id: sql`${activeAgentRuns.runId}`.mapWith(activeAgentRuns.runId).as("id"),
   orgId: activeAgentRuns.orgId,
@@ -47,20 +50,18 @@ const completionRunColumns = Object.freeze({
   triggerSource: activeAgentRuns.triggerSource,
   launchSnapshot: activeAgentRuns.launchSnapshot,
   storageMounts: activeAgentRuns.storageMounts,
-  frameworkSessionId: activeAgentRuns.frameworkSessionId,
   modelProvider: activeAgentRuns.modelProvider,
   modelProviderId: activeAgentRuns.modelProviderId,
   modelProviderCredentialScope: activeAgentRuns.modelProviderCredentialScope,
   selectedModel: activeAgentRuns.selectedModel,
   modelRuntimeProvider: activeAgentRuns.modelRuntimeProvider,
   modelRuntimeModel: activeAgentRuns.modelRuntimeModel,
+  runnerGroup: activeAgentRuns.runnerGroup,
   runnerHostname: activeAgentRuns.runnerHostname,
   runnerId: activeAgentRuns.runnerId,
   runnerHeartbeatGeneration: activeAgentRuns.runnerHeartbeatGeneration,
   sandboxStartupPath: activeAgentRuns.sandboxStartupPath,
   startedAt: activeAgentRuns.startedAt,
-  latestResultSequence: activeAgentRuns.latestResultSequence,
-  latestResultText: activeAgentRuns.latestResultText,
 });
 
 function returned(columns: Readonly<Record<string, PgColumn>>) {
@@ -125,9 +126,9 @@ function outputIdentity(input: CompletionPublicationInput) {
 
 function outputDecision(input: CompletionPublicationInput) {
   const identity = outputIdentity(input);
-  const matchesPiSession = sql`(${identity.sessionId}::text = COALESCE(r.framework_session_id,
+  const matchesPiSession = sql`(${identity.sessionId}::text =
     CASE WHEN r.trigger_source = 'proactive'
-      THEN r.id::text ELSE COALESCE(r.chat_thread_id,r.id)::text END))`;
+      THEN r.id::text ELSE COALESCE(r.chat_thread_id,r.id)::text END)`;
   return sql`SELECT r.*,
     (jsonb_build_object('storageOutputs',r.output_storage)
       || CASE WHEN r.launch_snapshot->>'framework' = ${identity.type}
@@ -146,8 +147,6 @@ function outputDecision(input: CompletionPublicationInput) {
           OR r.launch_snapshot->>'framework' IS DISTINCT FROM ${identity.type}::text
           OR r.launch_snapshot->>'framework' = 'pi' AND ${matchesPiSession} IS NOT TRUE) THEN 'native'
       WHEN COALESCE(r.launch_snapshot->>'framework' = 'pi',false) <> ${identity.type === "pi"} THEN 'type'
-      WHEN r.launch_snapshot->'schemaVersion' = '5'::jsonb AND r.framework_session_id IS NOT NULL
-        AND r.framework_session_id <> ${identity.sessionId}::text THEN 'native'
       WHEN r.missing_version THEN 'invalid-version'
       ELSE 'ready' END AS decision
     FROM completion_output_facts AS r`;
@@ -240,6 +239,9 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
       .limit(1),
   );
   const output = input.body.completion;
+  const memoryOutput = output?.storageOutputs?.find((item) => {
+    return item.name === MEMORY_ARTIFACT_NAME;
+  });
   const terminalStatus =
     input.body.exitCode === 0 && output !== undefined ? "completed" : "failed";
   const cleanup = terminalCleanup();
@@ -274,6 +276,13 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
     ],
     from: locked,
     fields: {
+      runnerGroup: locked.runnerGroup,
+      // An unchanged writeback returns its mount version. Only use this
+      // comparison to skip work, never as proof of publication.
+      memoryChanged: (memoryOutput
+        ? sql`(${locked.storageMounts} @> ${JSON.stringify([{ name: memoryOutput.name, version: memoryOutput.version }])}::jsonb) IS FALSE`
+        : sql`false`
+      ).mapWith(pgBooleanDecoder),
       workflowCompletionEventId:
         sql`(SELECT id FROM completion_workflow_source)`.mapWith(
           zodDriverValueDecoder(uuid().nullable()),
@@ -300,8 +309,6 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
         sandboxStartupPath: locked.sandboxStartupPath,
         startedAt: locked.startedAt,
       },
-      latestResultSequence: locked.latestResultSequence,
-      latestResultText: locked.latestResultText,
       decision: sql`(SELECT decision FROM completion_decision)`.mapWith(
         zodDriverValueDecoder(
           zEnum([

@@ -140,21 +140,12 @@ test("a blocked Google SDK reports a toast when Drive is selected", async () => 
   const sdk = installGoogleSdk(context, { loaded: false });
   configurePicker();
   await setupPage({ context, path: "/" });
-  const menu = await openAddMenu();
+  await clickUploadFromDrive();
+  await chooseGoogleAccount();
   const script = await sdk.script();
-  const item = await findFastControl(
-    "menuitem",
-    "Upload from Google Drive",
-    menu,
-  );
   await act(() => {
     sdk.failApi(script);
   });
-  await waitFor(() => {
-    expect(item).not.toHaveAttribute("aria-disabled", "true");
-  });
-  click(item);
-  await chooseGoogleAccount();
   await expect(
     screen.findByText(/^Couldn't open Google Drive/),
   ).resolves.toBeInTheDocument();
@@ -387,6 +378,119 @@ async function openSplitDriveRow(user: ReturnType<typeof userEvent.setup>) {
   });
   return { add, menu, upload };
 }
+
+test("a composer loads Drive accounts and Google SDKs only once Add opens", async () => {
+  const sdk = installGoogleSdk(context, { loaded: false });
+  configurePicker();
+  let accountsRequested = false;
+  mockDriveAccounts(() => {
+    accountsRequested = true;
+    return [personalDrive];
+  });
+  await setupPage({ context, path: "/" });
+  await findComposerEditor();
+  expect(sdk.scriptRequests).toStrictEqual([]);
+  expect(accountsRequested).toBeFalsy();
+
+  const menu = await openAddMenu();
+  await expect(
+    findFastControl("menuitem", "Switch account", menu),
+  ).resolves.toBeInTheDocument();
+  expect([...sdk.scriptRequests].sort()).toStrictEqual([
+    "https://accounts.google.com/gsi/client",
+    "https://apis.google.com/js/api.js",
+  ]);
+});
+
+function mockDriveRefresh(
+  nextAccounts: MemberConnectorOverviewEntry["accounts"],
+) {
+  const refreshed = context.mocks.deferred<void>();
+  let refreshing = false;
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverviewTarget,
+    async ({ respond }) => {
+      if (refreshing) {
+        await refreshed.promise;
+      }
+      return respond(200, [
+        {
+          target: { kind: "builtin", connectorSlug: "google-drive" },
+          label: "Google Drive",
+          icon: null,
+          hasPermissions: false,
+          accounts: refreshing ? nextAccounts : [personalDrive],
+        },
+      ]);
+    },
+  );
+  return {
+    start() {
+      refreshing = true;
+    },
+    finish() {
+      refreshed.resolve();
+    },
+  };
+}
+
+async function closeInitialDriveMenu() {
+  const user = userEvent.setup();
+  await openSplitDriveRow(user);
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(screen.queryByRole("menu", { name: "Add" })).toBeNull();
+  });
+}
+
+test("reopening Add keeps the last Drive account list while it refreshes", async () => {
+  installGoogleSdk(context);
+  configurePicker();
+  const refresh = mockDriveRefresh([personalDrive, workDrive]);
+  await setupPage({ context, path: "/" });
+  await closeInitialDriveMenu();
+  refresh.start();
+  const menu = await openAddMenu();
+  click(await findFastControl("menuitem", "Switch account", menu));
+  await expect(
+    findDriveAccount(personalDrive.externalEmail),
+  ).resolves.toHaveAttribute("aria-checked", "true");
+  expect(screen.queryByText(workDrive.externalEmail)).not.toBeInTheDocument();
+
+  await act(() => {
+    refresh.finish();
+  });
+  await expect(
+    findDriveAccount(workDrive.externalEmail),
+  ).resolves.toBeInTheDocument();
+});
+
+test("a refresh cannot switch a clicked Drive action to a different account", async () => {
+  installGoogleSdk(context);
+  configurePicker();
+  const refresh = mockDriveRefresh([workDrive]);
+  context.mocks.api(googleDrivePickerContract.getSession, ({ respond }) => {
+    return respond(200, {
+      kind: "ready",
+      connectionId: workDrive.connectionId,
+      accessToken: "work-token",
+      expiresAt: "2027-01-01T00:00:00.000Z",
+    });
+  });
+  await setupPage({ context, path: "/" });
+  await closeInitialDriveMenu();
+  refresh.start();
+  await clickUploadFromDrive();
+  await act(() => {
+    refresh.finish();
+  });
+  await expect(
+    screen.findByText(/^Couldn't open Google Drive/),
+  ).resolves.toBeInTheDocument();
+  expect(
+    screen.queryByRole("dialog", { name: "Google file picker" }),
+  ).toBeNull();
+});
 
 test("keyboard focus moves the highlight onto a remembered Drive row's action", async () => {
   const sdk = rememberOnlySavedDriveAccount();

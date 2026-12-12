@@ -2,6 +2,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use chrono::{SecondsFormat, Utc};
 use serde::Serialize;
@@ -11,6 +12,31 @@ use crate::config::{ensure_private_dir, home_dir};
 const MAX_ACTIVITY_LOG_BYTES: u64 = 1024 * 1024;
 const COMPACT_RETAIN_LINES: usize = 200;
 pub(crate) const MAX_INLINE_PREVIEW_BYTES: usize = 64 * 1024;
+
+/// Caller-supplied labels that link an activity record to its chat thread.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct ActivityLabels {
+    pub reason: Option<String>,
+    pub thread_id: Option<String>,
+    pub thread_title: Option<String>,
+}
+
+impl ActivityLabels {
+    /// Trims each label and drops empty ones.
+    pub fn new(reason: Option<&str>, thread_id: Option<&str>, thread_title: Option<&str>) -> Self {
+        let clean = |value: Option<&str>| {
+            value
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(ToOwned::to_owned)
+        };
+        Self {
+            reason: clean(reason),
+            thread_id: clean(thread_id),
+            thread_title: clean(thread_title),
+        }
+    }
+}
 
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -79,7 +105,13 @@ pub(crate) fn append_activity_record(record: &PipeActivityRecord) {
     }
 }
 
+/// Serializes appends with compaction in this process. Compaction rewrites the
+/// file and renames it into place, which would drop a record appended by
+/// another task in between.
+static LOG_WRITE: Mutex<()> = Mutex::new(());
+
 pub(crate) fn append_activity_record_to(path: &Path, record: &PipeActivityRecord) {
+    let _write = LOG_WRITE.lock().unwrap_or_else(PoisonError::into_inner);
     let Some(parent) = path.parent() else {
         return;
     };

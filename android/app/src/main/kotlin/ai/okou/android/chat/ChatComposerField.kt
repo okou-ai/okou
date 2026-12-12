@@ -58,12 +58,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -177,15 +181,22 @@ internal fun ChatComposerField(
     openConnectorPermissions: ((String) -> Unit)? = null,
     restoreConnectorPermissionFocus: (() -> Unit)? = null,
 ) {
-    val state by model.uiState.collectAsStateWithLifecycle()
+    val inputState = model.uiState.collectAsStateWithLifecycle()
+    val state by
+        rememberComposerTargetSlice(
+            inputState,
+            target,
+            chooseDestination = sendProjects != null,
+            showNewChatModel = conversationModel == null,
+        )
     val focus = LocalFocusManager.current
-    val entry = state.entry(target)
-    val mentions = state.mentions(target)
-    val attachments = state.attachments(target)
-    val draftKey = state.draftKey(target)
+    val entry = state.entry
+    val mentions = state.mentions
+    val attachments = state.attachments
+    val draftKey = state.draftKey
     val input =
         rememberJournalEditor(
-            state.journal?.let { entry.text } ?: state.openingText(target),
+            state.openingText,
             editorKey,
         )
     val window = currentWindowSizeDp()
@@ -235,14 +246,14 @@ internal fun ChatComposerField(
             destinationReturn = null
         }
     }
-    val workspaceSendPending = sendProjects != null && state.firstInputPending
+    val workspaceSendPending = state.workspaceSendPending
     val canChooseDestination =
         sendProjects != null &&
             !workspaceSendPending &&
             entry.pending?.firstInput == null &&
             entry.createdThreadId == null
-    LaunchedEffect(state.journal != null, canChooseDestination) {
-        if (state.journal != null && !canChooseDestination) {
+    LaunchedEffect(state.hasDraft, canChooseDestination) {
+        if (state.hasDraft && !canChooseDestination) {
             destinationPanel = null
             destinationReturn = null
         }
@@ -269,14 +280,11 @@ internal fun ChatComposerField(
                             else -> null
                         },
                         onSelect = openDestination,
-                        selectionEnabled = !workspaceSendPending && state.journal != null,
+                        selectionEnabled = !workspaceSendPending && state.hasDraft,
                     )
                 }
     if (
-        canChooseDestination &&
-            state.journal != null &&
-            dismissOverlaysToken == 0 &&
-            !dismissChatOptions
+        canChooseDestination && state.hasDraft && dismissOverlaysToken == 0 && !dismissChatOptions
     ) {
         when (val panel = destinationPanel) {
             ComposerDestinationPanel.Picker ->
@@ -355,7 +363,7 @@ internal fun ChatComposerField(
     val attachmentOptionsFocus = remember(editorKey) { FocusRequester() }
     val latestInput by rememberUpdatedState(input)
     var inputBeforeOptions by remember(target.key) { mutableStateOf<TextFieldValue?>(null) }
-    val hasDraft = state.journal != null
+    val hasDraft = state.hasDraft
     var uploadedAttachmentReturn by rememberUploadedAttachmentReturn(target.key)
     val openUploaded = openUploadedAttachment?.let { open ->
         { attachment: ChatAttachmentReference ->
@@ -385,7 +393,9 @@ internal fun ChatComposerField(
     val workflowCatalog = model.workflowCatalog
     val showAttachmentCount = compactAttachments && attachments.isNotEmpty()
     val workflowState =
-        workflowCatalog?.state?.collectAsStateWithLifecycle()?.value ?: ComposerWorkflowState()
+        key(workflowCatalog) {
+            workflowCatalog?.state?.collectAsStateWithLifecycle()?.value ?: ComposerWorkflowState()
+        }
     val canSuggest = editingEnabled && inputFocused && !dismissChatOptions
     val mentionToken =
         if (canSuggest && model.mentionSource != null) input.value.activeMentionToken(mentions)
@@ -401,13 +411,18 @@ internal fun ChatComposerField(
     val workflowOwner = remember(target.key) { Any() }
     var composerBounds by remember(target.key) { mutableStateOf(Rect.Zero) }
     val workflowQuery = workflowToken?.query.orEmpty()
+    val workflowPresentation =
+        if (workflowToken == null || input.value.sameDraftPosition(dismissedSuggestionInput)) null
+        else
+            remember(workflowCatalog, target.key, workflowToken) {
+                WorkflowSuggestionPresentation()
+            }
+    val displayedWorkflowState = workflowPresentation?.display(workflowState) ?: workflowState
     val workflowCandidates =
-        remember(workflowState.snapshot, workflowQuery, workflowToken != null) {
+        remember(displayedWorkflowState.snapshot, workflowQuery, workflowToken != null) {
             if (workflowToken == null) WorkflowCandidates()
-            else workflowState.snapshot?.candidates(workflowQuery) ?: WorkflowCandidates()
+            else displayedWorkflowState.snapshot?.candidates(workflowQuery) ?: WorkflowCandidates()
         }
-    val workflowPosition = rememberLazyListState()
-    var highlightedWorkflow by remember(target.key, workflowToken) { mutableStateOf<String?>(null) }
     val workflowHeight =
         workflowPanelHeight(
             workflowAnchor,
@@ -428,6 +443,16 @@ internal fun ChatComposerField(
     val mentionHeight =
         if (mentionToken != null) mentionPanelHeight(workflowAnchor, appBarHeight) else null
     val workflowOpen = suggestionsAvailable && workflowToken != null && workflowHeight != null
+    if (workflowPresentation != null)
+        SideEffect { workflowPresentation.commit(displayedWorkflowState, visible = workflowOpen) }
+    val workflowPosition = rememberLazyListState()
+    var highlightedWorkflow by
+        remember(workflowOpen, workflowPresentation, workflowState.accessGeneration) {
+            mutableStateOf<String?>(null)
+        }
+    LaunchedEffect(workflowOpen, workflowPresentation, workflowState.accessGeneration) {
+        if (workflowOpen) workflowPosition.requestScrollToItem(0)
+    }
     val mentionOpen = suggestionsAvailable && mentionToken != null && mentionHeight != null
     val suggestionOpen = workflowOpen || mentionOpen
     val compactToken = workflowToken.takeIf {
@@ -539,9 +564,6 @@ internal fun ChatComposerField(
     LaunchedEffect(target.key, workflowStart, workflowCatalog) {
         if (workflowStart != null) workflowCatalog?.refresh()
     }
-    LaunchedEffect(workflowOpen, workflowQuery) {
-        if (workflowOpen) workflowPosition.requestScrollToItem(0)
-    }
     LaunchedEffect(mentionOpen, mentionQuery) {
         mentionPosition?.requestScrollToItem(0)
     }
@@ -583,7 +605,7 @@ internal fun ChatComposerField(
             latestInput.replace(reset)
         }
     }
-    val sendEnabled = sendAvailable && state.canSend(target)
+    val sendEnabled = sendAvailable && state.canSend
     fun canRequestSend(current: ComposerState): Boolean = sendAvailable && current.canSend(target)
 
     fun send(skip: AttachmentSkip?): Boolean {
@@ -600,7 +622,16 @@ internal fun ChatComposerField(
         attachmentConfirmation = null
         if (request.restoreKeyboard) restoreKeyboard = true else restoreSendFocus = true
     }
-    val currentSkip = attachmentConfirmation?.let { state.attachmentSkip(target) }
+    val currentSkip =
+        if (attachmentConfirmation != null) {
+            val skip by
+                remember(inputState, target) {
+                    derivedStateOf(structuralEqualityPolicy()) {
+                        inputState.value.attachmentSkip(target)
+                    }
+                }
+            skip
+        } else null
     LaunchedEffect(attachmentConfirmation, currentSkip, sendEnabled) {
         val request = attachmentConfirmation ?: return@LaunchedEffect
         if (!sendEnabled || request.skip != currentSkip) dismissAttachmentConfirmation()
@@ -743,10 +774,21 @@ internal fun ChatComposerField(
                     .padding(vertical = cardVerticalPadding),
             ) {
                 val attachmentContent: @Composable (Dp) -> Unit = { horizontalPadding ->
+                    val progress by
+                        remember(inputState, attachments) {
+                            derivedStateOf(structuralEqualityPolicy()) {
+                                val uploads = inputState.value.attachmentProgress
+                                buildMap {
+                                    attachments.forEach { file ->
+                                        uploads[file.key]?.let { put(file.key, it) }
+                                    }
+                                }
+                            }
+                        }
                     ChatDraftAttachments(
                         model,
                         attachments,
-                        state.attachmentProgress,
+                        progress,
                         reselect = {
                             if (editingEnabled)
                                 attachmentPicker?.pick(
@@ -796,7 +838,9 @@ internal fun ChatComposerField(
                     ChatConnectorOptionsButton(
                         connectorOptions,
                         model,
-                        state,
+                        hasDraft,
+                        state.newChatModel,
+                        state.canEditDraftModel,
                         target,
                         inputFocused,
                         editorFocus,
@@ -1026,7 +1070,7 @@ internal fun ChatComposerField(
                     ComposerWorkflowPopup(
                         workflowAnchor,
                         workflowHeight,
-                        workflowState,
+                        displayedWorkflowState,
                         workflowCandidates,
                         workflowPosition,
                         highlightedWorkflow,
@@ -1146,6 +1190,46 @@ internal fun ChatComposerField(
         }
     }
 }
+
+internal data class ComposerTargetSlice(
+    val entry: ComposerEntry,
+    val mentions: List<ComposerInlineMention>,
+    val attachments: List<DraftChatAttachment>,
+    val draftKey: String,
+    val hasDraft: Boolean,
+    val openingText: String?,
+    val workspaceSendPending: Boolean,
+    val canSend: Boolean,
+    val newChatModel: DraftModelSelection?,
+    val canEditDraftModel: Boolean,
+)
+
+@Composable
+internal fun rememberComposerTargetSlice(
+    input: State<ComposerState>,
+    target: ComposerTarget,
+    chooseDestination: Boolean,
+    showNewChatModel: Boolean,
+): State<ComposerTargetSlice> =
+    remember(input, target, chooseDestination, showNewChatModel) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            val state = input.value
+            val entry = state.entry(target)
+            val hasDraft = state.journal != null
+            ComposerTargetSlice(
+                entry,
+                state.mentions(target),
+                state.attachments(target),
+                state.draftKey(target),
+                hasDraft,
+                if (hasDraft) entry.text else state.openingText(target),
+                chooseDestination && state.firstInputPending,
+                state.canSend(target),
+                state.journal?.newChatModel.takeIf { showNewChatModel },
+                showNewChatModel && state.canEditDraftModel(target),
+            )
+        }
+    }
 
 private fun nextCandidate(index: Int, size: Int, key: Key): Int =
     if (key == Key.DirectionDown) (index + 1) % size else if (index <= 0) size - 1 else index - 1

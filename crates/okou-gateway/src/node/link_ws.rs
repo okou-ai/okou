@@ -1,0 +1,147 @@
+use std::io;
+use std::sync::Arc;
+
+use futures_util::{SinkExt, StreamExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
+use tokio_tungstenite::tungstenite::protocol::Role;
+
+use crate::node::context::NodeContext;
+use crate::node::http::{self, Request};
+use crate::node::legacy::is_allowed_origin;
+use crate::node::session::{self, LinkKind};
+use crate::pipe_host::{HEARTBEAT_INTERVAL, RELAY_SILENCE_TIMEOUT};
+
+const BUFFER_SIZE: usize = 64 * 1024;
+
+pub async fn accept<S>(mut io: S, request: Request, ctx: Arc<NodeContext>) -> io::Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    if let Some(origin) = request.header("origin")
+        && !is_allowed_origin(origin)
+    {
+        return http::write_error(&mut io, 403, "policy_denied", "Origin is not allowed").await;
+    }
+    let Some(key) = request
+        .header("sec-websocket-key")
+        .filter(|_| request.method == "GET" && request.has_upgrade("websocket"))
+    else {
+        return http::write_error(&mut io, 400, "bad_request", "WebSocket upgrade required").await;
+    };
+    http::write_head(
+        &mut io,
+        101,
+        &[
+            ("Upgrade", "websocket".to_string()),
+            ("Connection", "Upgrade".to_string()),
+            ("Sec-WebSocket-Accept", derive_accept_key(key.as_bytes())),
+        ],
+    )
+    .await?;
+    let ws = WebSocketStream::from_raw_socket(io, Role::Server, None).await;
+    let reason = run_ws_link(ws, ctx.clone(), ctx.session_token(), LinkKind::Loopback).await;
+    tracing::info!(%reason, "Loopback tunnel session closed");
+    Ok(())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+enum RelayControl {
+    Paired,
+    Closed { reason: String },
+}
+
+pub(super) fn relay_control(text: &str) -> Result<(), String> {
+    match serde_json::from_str(text) {
+        Ok(RelayControl::Paired) => Ok(()),
+        Ok(RelayControl::Closed { reason }) => Err(reason),
+        Err(_) => Err("Invalid relay message".into()),
+    }
+}
+
+pub(super) async fn run_ws_link<S>(
+    ws: WebSocketStream<S>,
+    ctx: Arc<NodeContext>,
+    cancel: tokio_util::sync::CancellationToken,
+    kind: LinkKind,
+) -> String
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let (mut sink, mut messages) = ws.split();
+    let (transport, socket) = tokio::io::duplex(BUFFER_SIZE);
+    let (mut output, mut input) = tokio::io::split(socket);
+    let receive = async {
+        loop {
+            let next = if kind == LinkKind::Relay {
+                match tokio::time::timeout(RELAY_SILENCE_TIMEOUT, messages.next()).await {
+                    Ok(next) => next,
+                    Err(_) => return Some("relay timed out".to_string()),
+                }
+            } else {
+                messages.next().await
+            };
+            match next {
+                Some(Ok(Message::Binary(bytes))) => {
+                    if input.write_all(&bytes).await.is_err() {
+                        return None;
+                    }
+                }
+                Some(Ok(Message::Text(text))) if text == "pong" => {}
+                Some(Ok(Message::Text(text))) => {
+                    return Some(
+                        relay_control(&text)
+                            .err()
+                            .unwrap_or_else(|| "Unexpected relay pairing".into()),
+                    );
+                }
+                Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
+                _ => return Some("link closed".into()),
+            }
+        }
+    };
+    let reason = {
+        let transmit = async {
+            let mut buffer = vec![0; BUFFER_SIZE];
+            let mut heartbeat = tokio::time::interval(HEARTBEAT_INTERVAL);
+            loop {
+                let message = tokio::select! {
+                    result = output.read(&mut buffer) => match result {
+                        Ok(0) => return Ok(()),
+                        Ok(count) => Message::Binary(buffer.get(..count).unwrap_or_default().to_vec().into()),
+                        Err(_) => return Err("link closed"),
+                    },
+                    _ = heartbeat.tick(), if kind == LinkKind::Relay => Message::Text("ping".into()),
+                };
+                sink.send(message).await.map_err(|_| "link closed")?;
+            }
+        };
+        let serve = async { Ok::<_, &str>(session::run(transport, ctx.clone(), kind).await) };
+        tokio::select! {
+            () = cancel.cancelled() => ctx.cancel_reason().to_string(),
+            Some(reason) = receive => reason,
+            result = async { tokio::try_join!(serve, transmit) } => match result {
+                Ok((reason, ())) => reason,
+                Err(reason) => reason.into(),
+            }
+        }
+    };
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(1), async {
+        if kind == LinkKind::Relay {
+            let close = serde_json::json!({"type":"close","reason":reason});
+            let _ = sink.send(Message::Text(close.to_string().into())).await;
+        }
+        if sink.close().await.is_ok() && kind == LinkKind::Loopback {
+            while let Some(Ok(message)) = messages.next().await {
+                if message.is_close() {
+                    break;
+                }
+            }
+        }
+    })
+    .await;
+    reason
+}

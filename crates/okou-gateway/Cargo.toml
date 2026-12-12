@@ -1,6 +1,6 @@
 [package]
 name = "okou-gateway"
-version = "1.6.1"
+version = "1.7.1"
 edition.workspace = true
 
 [[bin]]
@@ -9,27 +9,31 @@ path = "src/main.rs"
 
 [dependencies]
 ably-subscriber = { workspace = true }
+aws-lc-rs = { workspace = true, features = ["aws-lc-sys"] }
+base64 = { workspace = true, features = ["alloc"] }
 bytes = { workspace = true, features = ["std"] }
 chrono = { workspace = true, features = ["clock", "std", "serde"] }
 clap = { workspace = true, features = ["derive", "std", "help", "usage", "error-context"] }
 futures-util = { workspace = true, features = ["async-await", "std"] }
+httparse = { workspace = true, features = ["std"] }
 libc = { workspace = true, features = ["std"] }
 reqwest = { workspace = true, features = ["json", "rustls"] }
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json = { workspace = true, features = ["std"] }
+tempfile = { workspace = true }
 thiserror = { workspace = true, features = ["std"] }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "net", "io-util", "signal", "fs", "process"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "net", "io-util", "io-std", "signal", "fs", "process"] }
 tokio-tungstenite = { workspace = true, features = ["connect", "rustls-tls-native-roots"] }
-tokio-util = { workspace = true, features = ["rt"] }
+tokio-util = { workspace = true, features = ["rt", "compat"] }
 tracing = { workspace = true, features = ["std"] }
 tracing-subscriber = { workspace = true, features = ["ansi", "fmt", "smallvec", "std", "tracing-log"] }
 url = { workspace = true, features = ["std"] }
 uuid = { workspace = true, features = ["v4", "serde", "std"] }
+yamux = { workspace = true }
 
 [dev-dependencies]
 httpmock = { workspace = true }
 sha2 = { workspace = true }
-tempfile = { workspace = true }
 
 [lints]
 workspace = true

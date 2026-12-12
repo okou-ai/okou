@@ -178,6 +178,7 @@ readonly ANTIGRAVITY_MEMBER_PROFILES_INDEPENDENT_API_PATH=.github/rollback-floor
 readonly REMOTE_SHELL_COMMAND_TABLES_INDEPENDENT_API_PATH=.github/rollback-floors/remote-shell-command-tables-independent-api
 readonly ACTIVE_AGENT_RUNS_ONLY_API_PATH=.github/rollback-floors/active-agent-runs-only-api
 readonly RUN_HISTORY_TABLES_DROPPED_API_PATH=.github/rollback-floors/run-history-tables-dropped-api
+readonly ACTIVE_RUN_RETIRED_COLUMNS_DROPPED_API_PATH=.github/rollback-floors/active-run-retired-columns-dropped-api
 readonly INVITATION_ATTEMPT_STORAGE_INDEPENDENT_API_PATH=.github/rollback-floors/invitation-attempt-storage-independent-api
 readonly RUN_BUILT_IN_ADMISSIONS_INDEPENDENT_API_PATH=.github/rollback-floors/run-built-in-admissions-independent-api
 readonly CHAT_EVENT_V9_RELEASE_2_API_PATH=.github/rollback-floors/chat-event-v9-release-2-api
@@ -1758,6 +1759,25 @@ if ! git merge-base --is-ancestor "$run_history_tables_dropped_floor" origin/mai
 fi
 if ! git merge-base --is-ancestor "$run_history_tables_dropped_floor" "$TARGET_COMMIT"; then
   fail "Rollback target predates the agent_runs and chat_output_materializations drop: ${run_history_tables_dropped_floor}."
+fi
+
+# Migration 1748 drops seven retired active_agent_runs columns: debug_run,
+# framework, framework_session_id, prompt, last_event_sequence,
+# latest_result_sequence and latest_result_text. APIs before #55743 still write
+# debug_run and prompt on launch, the native session identity on capture and
+# the latest result on output, and read them during completion, so they fail
+# against the contracted table. The floor is #55743's merge commit.
+if ! active_run_retired_columns_dropped_floor=$(git show "origin/main:${ACTIVE_RUN_RETIRED_COLUMNS_DROPPED_API_PATH}"); then
+  fail "Cannot read the active-run-retired-columns-dropped rollback floor from main."
+fi
+if [[ ! "$active_run_retired_columns_dropped_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid active-run-retired-columns-dropped rollback floor."
+fi
+if ! git merge-base --is-ancestor "$active_run_retired_columns_dropped_floor" origin/main; then
+  fail "Active-run-retired-columns-dropped rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$active_run_retired_columns_dropped_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the retired active_agent_runs column drop: ${active_run_retired_columns_dropped_floor}."
 fi
 
 # #54587 only relaxed persisted/SQL completion reads while keeping mountPath

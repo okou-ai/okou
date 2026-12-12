@@ -213,7 +213,6 @@ import { compareCreatedAt } from "./compare-created-at.ts";
 import { createComputerUseAuthorizationCardSignalsRegistry } from "./computer-use-authorization-block.ts";
 import { createBrowserAuthorizationCardSignalsRegistry } from "./browser-authorization-block.ts";
 import { createHostAuthorizationCardSignalsRegistry } from "./host-authorization-block.ts";
-import { createDesktopShellAuthorizationCardSignalsRegistry } from "./desktop-shell-authorization-block.ts";
 import { createConnectorAccountActionCardSignalsRegistry } from "./connector-account-action-block.ts";
 import { createRemoteDeviceApprovalRegistry } from "./remote-device-approval-block.ts";
 import { createConnectorCardSignalsRegistry } from "./connector-action-block.ts";
@@ -970,6 +969,7 @@ const registerUserMessageRenderPart$ = command(
       case "workspace_skill": {
         return { type: "workspace_skill", part };
       }
+      case "chat_fork":
       case "chat_thread": {
         if (isChatRunReference(part)) {
           return { type: "source", kind: "chat", part };
@@ -1387,9 +1387,6 @@ interface EventTreeRegistries {
   readonly sshAuthorizationCardSignals: ReturnType<
     typeof createHostAuthorizationCardSignalsRegistry
   >;
-  readonly desktopShellAuthorizationCardSignals: ReturnType<
-    typeof createDesktopShellAuthorizationCardSignalsRegistry
-  >;
   readonly planUpgradeCardSignals: ReturnType<
     typeof createPlanUpgradeCardSignalsRegistry
   >;
@@ -1434,8 +1431,7 @@ function createPermissionCardRefRegistrar(cards: EventTreeRegistries) {
 type HostAuthorizationDescriptorBlock = Extract<
   CardDescriptorBlock,
   {
-    type:
-      "ssh-authorization" | "vnc-authorization" | "desktop-shell-authorization";
+    type: "ssh-authorization" | "vnc-authorization";
   }
 >;
 
@@ -1460,15 +1456,6 @@ function createHostAuthorizationCardRefRegistrar(cards: EventTreeRegistries) {
             kind: descriptor.type,
             signals: set(
               cards.sshAuthorizationCardSignals.register$,
-              descriptor.descriptor,
-            ),
-          };
-        }
-        case "desktop-shell-authorization": {
-          return {
-            kind: descriptor.type,
-            signals: set(
-              cards.desktopShellAuthorizationCardSignals.register$,
               descriptor.descriptor,
             ),
           };
@@ -1622,8 +1609,7 @@ function createCardRefRegistrar(
           };
         }
         case "ssh-authorization":
-        case "vnc-authorization":
-        case "desktop-shell-authorization": {
+        case "vnc-authorization": {
           return set(registerHostAuthorizationCardRef$, descriptor);
         }
         case "plan-upgrade": {
@@ -1919,7 +1905,6 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       set(registries.connectorAccountActionCardSignals.subscribe$, signal);
       set(registries.remoteDeviceApprovalSignals.subscribe$, signal);
       set(registries.bankingCardSignals.subscribe$, signal);
-      set(registries.desktopShellAuthorizationCardSignals.subscribe$, signal);
       set(registries.sshAuthorizationCardSignals.subscribe$, signal);
       set(registries.vncAuthorizationCardSignals.subscribe$, signal);
       set(registries.computerUseAuthorizationCardSignals.subscribe$, signal);
@@ -2068,8 +2053,6 @@ function createPagedEventResources({
     createHostAuthorizationCardSignalsRegistry("vnc", threadId);
   const sshAuthorizationCardSignals =
     createHostAuthorizationCardSignalsRegistry("ssh", threadId);
-  const desktopShellAuthorizationCardSignals =
-    createDesktopShellAuthorizationCardSignalsRegistry(threadId);
   const planUpgradeCardSignals = createPlanUpgradeCardSignalsRegistry();
   const mermaidDiagrams = createMermaidDiagramRegistry(openDiagramLightbox$);
   const imageLoads = createImageLoadRegistry();
@@ -2090,7 +2073,6 @@ function createPagedEventResources({
       elicitationActionCardSignals,
       computerUseAuthorizationCardSignals,
       browserAuthorizationCardSignals,
-      desktopShellAuthorizationCardSignals,
       sshAuthorizationCardSignals,
       vncAuthorizationCardSignals,
       planUpgradeCardSignals,
@@ -3900,7 +3882,9 @@ const createChatForwardComposerSignals: ChatForwardComposerFactory = (
     ({ set }, signal: AbortSignal): ChatForwardComposerState => {
       signal.throwIfAborted();
       set(composer.setup$, signal);
-      set(composer.feedback.add$, forward);
+      if ("quote" in forward) {
+        set(composer.feedback.add$, forward);
+      }
       return { target, composer };
     },
   );

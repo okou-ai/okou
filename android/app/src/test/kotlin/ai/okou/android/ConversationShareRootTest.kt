@@ -81,10 +81,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         }
         val sharing = ConversationShareApiFixture(app.fixture)
         openConversation()
-        compose.onNodeWithContentDescription("Share reply").performClick()
-        awaitText("Create link")
-        compose.onNodeWithText("Create link").performClick()
-        awaitText("Link created")
+        createReplyLink()
         val url = conversationShareUrl(checkNotNull(sharing.creates.single().id)).toString()
         val clipboard = compose.runOnIdle {
             checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java)).apply {
@@ -304,9 +301,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             ConversationShareApiFixture(app.fixture)
             compose.activityRule.scenario.recreate()
             openConversation()
-            compose.onNodeWithContentDescription("Share reply").performClick()
-            panelAction("Create link").performClick()
-            awaitText("Link created")
+            createReplyLink()
 
             val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
             val back =
@@ -381,9 +376,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     fun phoneManageAccessBackStaysInSheetAndSheetDismissClosesToChat() {
         ConversationShareApiFixture(app.fixture)
         openConversation()
-        compose.onNodeWithContentDescription("Share reply").performClick()
-        panelAction("Create link").performClick()
-        awaitText("Link created")
+        createReplyLink()
 
         val sheetDialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
         compose.onNodeWithText("Manage access").performScrollTo().performClick()
@@ -560,6 +553,14 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("Keep this draft")
         compose.onNodeWithContentDescription("Chat actions").assertIsDisplayed()
         assertTrue(sharing.edits.isEmpty())
+    }
+
+    private fun createReplyLink() {
+        compose.onNodeWithContentDescription("Share reply").performClick()
+        // The reply preview prepares its selection off the main thread.
+        awaitText("Create link")
+        panelAction("Create link").performClick()
+        awaitText("Link created")
     }
 
     private fun previewMessage(text: String) =

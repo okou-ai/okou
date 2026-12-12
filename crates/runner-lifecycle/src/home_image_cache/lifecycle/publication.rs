@@ -121,18 +121,23 @@ impl HomeImagePromotionContext {
             history_proof: self.history_proof.clone(),
         };
         let cache = self.cache.clone();
+        // The accepted task can outlive its caller. Mark it before spawning
+        // so cancellation cannot create a gap in the reclamation state.
+        let reclamation = entry.begin_reclamation();
         self.cache
             .inner
             .checkout_io
             .spawn(async move {
+                let _reclamation = reclamation;
                 let _entry = entry;
+                let mut accepted = progress;
                 let timing = HomePhaseTimer::new(
                     &cache,
                     request.run_id,
                     &request.cache_key,
                     HomePhase::Publication,
                 );
-                let result = cache.promote_locked(request.input(), &mut progress).await;
+                let result = cache.promote_locked(request.input(), &mut accepted).await;
                 timing.finish(match &result {
                     Ok(HomeImagePromotionOutcome::Promoted) => HomeObservationOutcome::Completed,
                     Ok(HomeImagePromotionOutcome::PreservedExisting) => {

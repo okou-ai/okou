@@ -4,6 +4,8 @@ import { billingStatusContract, type BillingStatusResponse } from "./billing";
 import { validateResponse } from "./trpc-contract";
 
 const billingStatus: BillingStatusResponse = {
+  orgId: "org_billing",
+  planKey: "pro",
   tier: "pro",
   status: "active",
   canBuyConcurrency: true,

@@ -51,8 +51,9 @@ public final class ConnectorAccessHTTPFixture: Sendable {
       var request = request
       request.httpBody = chatRequestBody(request)
       return try state.withLock { value in
+        let response = try Self.respond(request, state: &value)
         value.requests.append(request)
-        return try Self.respond(request, state: &value)
+        return response
       }
     }
   }
@@ -173,6 +174,15 @@ public final class ConnectorAccessHTTPFixture: Sendable {
       }
       let body = try JSONDecoder().decode(Body.self, from: chatRequestBody(request))
       guard body.target == target(state) else { return error(403, "Wrong connector") }
+      guard ["patch", "replace"].contains(body.mode),
+        Set(body.grants.map(\.permission)).count == body.grants.count,
+        body.grants.allSatisfy({ edit in
+          !edit.permission.isEmpty
+            && ((edit.action == "deny" && edit.expiresIn == nil)
+              || (edit.action == "allow"
+                && ["1h", "24h", "7d", "always"].contains(edit.expiresIn ?? "")))
+        })
+      else { throw URLError(.unsupportedURL) }
       if body.mode == "replace" { state.grants = [] }
       for edit in body.grants {
         state.grants.removeAll { $0.permission == edit.permission }

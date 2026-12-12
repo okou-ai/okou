@@ -40,6 +40,8 @@ internal data class ComposerWorkflowSnapshot(
 internal data class ComposerWorkflowState(
     val snapshot: ComposerWorkflowSnapshot? = null,
     val failed: Boolean = false,
+    // A stopped collector can miss the denial and see only a subsequent successful read.
+    val accessGeneration: Long = 0,
 )
 
 /** The attached workspace owns these reads and recent uses independently of chat delivery. */
@@ -122,9 +124,13 @@ internal class ComposerWorkflowCatalog(
                             }
                         cacheUpdates.withLock {
                             if (!authorized()) return@withLock
-                            val recent = mutable.value.snapshot?.recent.orEmpty()
+                            val current = mutable.value
+                            val recent = current.snapshot?.recent.orEmpty()
                             mutable.value =
-                                ComposerWorkflowState(ComposerWorkflowSnapshot(workflows, recent))
+                                current.copy(
+                                    snapshot = ComposerWorkflowSnapshot(workflows, recent),
+                                    failed = false,
+                                )
                             save(ComposerWorkflowSnapshot(workflows, confirmedRecent))
                         }
                         null
@@ -133,7 +139,11 @@ internal class ComposerWorkflowCatalog(
                 cacheUpdates.withLock {
                     if (!authorized()) return@withLock
                     if (failure is ApiFailure.Http && failure.status in setOf(403, 404)) {
-                        mutable.value = ComposerWorkflowState(failed = true)
+                        mutable.value =
+                            ComposerWorkflowState(
+                                failed = true,
+                                accessGeneration = mutable.value.accessGeneration + 1,
+                            )
                         confirmedRecent = emptyList()
                         withContext(cacheIo) { AtomicFile(file).delete() }
                     } else {

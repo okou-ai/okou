@@ -192,6 +192,7 @@ async fn oauth_device_flow_enrolls_per_host_credential_and_revokes_on_logout() {
             accessibility: false,
             screen_recording: false,
         },
+        local_port: None,
     };
     let enrolled = unauth_client
         .enroll_host(&issued.access_token, &enroll_body)
@@ -422,15 +423,6 @@ async fn ably_pipe_wake_serves_directories_deduplicates_and_revokes_active_pipes
         "mode": "directories",
         "relayUrl": format!("ws://127.0.0.1:{relay_port}"),
     });
-    let blocked_remote_wake = json!({
-        "pipeId": "r".repeat(43),
-        "sub": "org_1:user_1",
-        "port": 1,
-        "exp": future_exp,
-        "hostSig": host_sig,
-        "mode": "remote",
-        "relayUrl": format!("ws://127.0.0.1:{relay_port}"),
-    });
 
     let ws_task = tokio::spawn(async move {
         let (tcp, _) = ws_listener.accept().await.unwrap();
@@ -478,16 +470,11 @@ async fn ably_pipe_wake_serves_directories_deduplicates_and_revokes_active_pipes
                         .await
                         .unwrap();
 
-                    // Send blocked remote wake (--no-shell), valid directories wake, and duplicate directories wake.
+                    // Send a directories wake and a duplicate of it.
                     let wakes = ProtocolMessage {
                         action: action::MESSAGE,
                         channel: Some(channel_for_ws.clone()),
                         messages: Some(vec![
-                            AblyMessage {
-                                name: Some(PIPE_WAKE_EVENT.to_string()),
-                                data: Some(blocked_remote_wake.clone()),
-                                ..Default::default()
-                            },
                             AblyMessage {
                                 name: Some(PIPE_WAKE_EVENT.to_string()),
                                 data: Some(wake_payload.clone()),
@@ -531,6 +518,8 @@ async fn ably_pipe_wake_serves_directories_deduplicates_and_revokes_active_pipes
     let api_server = MockServer::start_async().await;
     let advertised_caps = Arc::new(Mutex::new(Vec::<String>::new()));
     let advertised_caps_clone = advertised_caps.clone();
+    let advertised_port = Arc::new(Mutex::new(None::<u64>));
+    let advertised_port_clone = advertised_port.clone();
     let stop_called = Arc::new(Mutex::new(false));
     let host_id_reg = host_id.clone();
     let channel_reg = channel_name.clone();
@@ -539,6 +528,8 @@ async fn ably_pipe_wake_serves_directories_deduplicates_and_revokes_active_pipes
             when.method(POST).path("/api/computer-use/hosts/register");
             then.respond_with(move |req: &HttpMockRequest| {
                 let req_json: Value = serde_json::from_slice(req.body().as_ref()).unwrap();
+                *advertised_port_clone.lock().unwrap() =
+                    req_json.get("localPort").and_then(Value::as_u64);
                 if let Some(caps) = req_json
                     .get("supportedCapabilities")
                     .and_then(Value::as_array)
@@ -621,11 +612,10 @@ async fn ably_pipe_wake_serves_directories_deduplicates_and_revokes_active_pipes
                 installation_id: Uuid::new_v4().to_string(),
                 host_name: "Direct Pipe Box".to_string(),
                 home_dir: temp_home.path().to_path_buf(),
-                allowed_dir: None,
                 pipe_pids_dir: Some(temp_home.path().join("pipes")),
-                enable_shell: false,
                 ably_host: Some(format!("127.0.0.1:{ws_port}")),
                 ably_rest_host: Some(format!("127.0.0.1:{}", ably_rest.port())),
+                node_port: 0,
             },
             shutdown,
         ),
@@ -650,5 +640,255 @@ async fn ably_pipe_wake_serves_directories_deduplicates_and_revokes_active_pipes
     assert!(*stop_called.lock().unwrap());
 
     let caps = advertised_caps.lock().unwrap();
-    assert_eq!(caps.as_slice(), ["directories.pipe"]);
+    assert_eq!(
+        caps.as_slice(),
+        ["directories.pipe", "pipe.direct", "node.tunnel.v2"]
+    );
+    assert!(
+        advertised_port.lock().unwrap().is_some_and(|port| port > 0),
+        "registration reports the bound node port"
+    );
+}
+
+#[tokio::test]
+async fn ably_tunnel_wake_sessions_close_as_revoked_or_shutdown() {
+    async fn send_channel_message(
+        ws: &mut tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>,
+        channel: &str,
+        message: AblyMessage,
+    ) {
+        let protocol = ProtocolMessage {
+            action: action::MESSAGE,
+            channel: Some(channel.to_string()),
+            messages: Some(vec![message]),
+            ..Default::default()
+        };
+        ws.send(WsMessage::Binary(encode_msg(&protocol).unwrap().into()))
+            .await
+            .unwrap();
+    }
+
+    let temp_home = tempfile::tempdir().unwrap();
+    let host_id = Uuid::new_v4().to_string();
+    let channel_name = format!("computer-use-host:user_1:org_1:{host_id}:1");
+    let future_exp = (Utc::now().timestamp() + 600) as u64;
+    let shutdown = CancellationToken::new();
+
+    // Relay: one host connection per tunnel wake. Each pairs, waits for the
+    // node's first frame, and reports the reason in the host's close message.
+    let relay_listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let relay_port = relay_listener.local_addr().unwrap().port();
+    let (up_tx, mut up_rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let (closed_tx, mut closed_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let relay_task = tokio::spawn(async move {
+        for _ in 0..2 {
+            let (tcp, _) = relay_listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+            ws.send(WsMessage::Text(r#"{"type":"paired"}"#.into()))
+                .await
+                .unwrap();
+            let mut up = false;
+            let mut reason = String::new();
+            while let Some(Ok(msg)) = ws.next().await {
+                match msg {
+                    WsMessage::Binary(_) if !up => {
+                        up = true;
+                        let _ = up_tx.send(());
+                    }
+                    WsMessage::Text(text) if text.as_str() == "ping" => {
+                        ws.send(WsMessage::Text("pong".into())).await.unwrap();
+                    }
+                    WsMessage::Text(text) => {
+                        if let Ok(value) = serde_json::from_str::<Value>(text.as_str())
+                            && value["type"] == "close"
+                        {
+                            reason = value["reason"].as_str().unwrap_or_default().to_string();
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let _ = closed_tx.send(reason);
+        }
+    });
+
+    let ably_rest = MockServer::start_async().await;
+    ably_rest
+        .mock_async(|when, then| {
+            when.method(POST).path("/keys/test.key/requestToken");
+            then.status(200).json_body(json!({
+                "token": "ably-access-token",
+                "expires": (Utc::now().timestamp_millis() + 3_600_000),
+                "issued": Utc::now().timestamp_millis(),
+                "capability": "{}",
+                "clientId": "user_1"
+            }));
+        })
+        .await;
+
+    let ws_listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let ws_port = ws_listener.local_addr().unwrap().port();
+    let channel_for_ws = channel_name.clone();
+    let tunnel_wake = move |pipe: &str| AblyMessage {
+        name: Some(PIPE_WAKE_EVENT.to_string()),
+        data: Some(json!({
+            "pipeId": pipe.repeat(43),
+            "sub": "org_1:user_1",
+            "port": 1,
+            "exp": future_exp,
+            "hostSig": "s".repeat(43),
+            "mode": "tunnel",
+            "relayUrl": format!("ws://127.0.0.1:{relay_port}"),
+        })),
+        ..Default::default()
+    };
+    let stop_gateway = shutdown.clone();
+    let ws_task = tokio::spawn(async move {
+        let (tcp, _) = ws_listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+        let connected = ProtocolMessage {
+            action: action::CONNECTED,
+            connection_id: Some("conn-tunnel".to_string()),
+            connection_key: Some("conn-tunnel!key".to_string()),
+            connection_details: Some(ConnectionDetails {
+                client_id: Some("user_1".to_string()),
+                max_idle_interval: Some(15_000),
+                connection_state_ttl: Some(120_000),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        ws.send(WsMessage::Binary(encode_msg(&connected).unwrap().into()))
+            .await
+            .unwrap();
+
+        let mut revoked_reason = None;
+        while let Some(Ok(frame)) = ws.next().await {
+            let WsMessage::Binary(bytes) = frame else {
+                continue;
+            };
+            let msg = decode_msg(&bytes).unwrap();
+            if msg.action == action::ATTACH {
+                let attached = ProtocolMessage {
+                    action: action::ATTACHED,
+                    channel: Some(channel_for_ws.clone()),
+                    channel_serial: Some("ser-tunnel".to_string()),
+                    flags: Some(flags::HAS_PRESENCE),
+                    ..Default::default()
+                };
+                ws.send(WsMessage::Binary(encode_msg(&attached).unwrap().into()))
+                    .await
+                    .unwrap();
+            } else if msg.action == action::PRESENCE {
+                let ack = ProtocolMessage {
+                    action: action::ACK,
+                    msg_serial: msg.msg_serial,
+                    ..Default::default()
+                };
+                ws.send(WsMessage::Binary(encode_msg(&ack).unwrap().into()))
+                    .await
+                    .unwrap();
+                if revoked_reason.is_some() {
+                    continue;
+                }
+                // Revoke access under the first tunnel, then stop the
+                // Gateway under a second one.
+                send_channel_message(&mut ws, &channel_for_ws, tunnel_wake("a")).await;
+                up_rx.recv().await.unwrap();
+                let revoked = AblyMessage {
+                    name: Some(ACCESS_REVOKED_EVENT.to_string()),
+                    data: None,
+                    ..Default::default()
+                };
+                send_channel_message(&mut ws, &channel_for_ws, revoked).await;
+                revoked_reason = closed_rx.recv().await;
+                send_channel_message(&mut ws, &channel_for_ws, tunnel_wake("b")).await;
+                up_rx.recv().await.unwrap();
+                stop_gateway.cancel();
+            } else if msg.action == action::CLOSE {
+                break;
+            }
+        }
+        (revoked_reason, closed_rx)
+    });
+
+    let api_server = MockServer::start_async().await;
+    let host_id_reg = host_id.clone();
+    api_server
+        .mock_async(move |when, then| {
+            when.method(POST).path("/api/computer-use/hosts/register");
+            then.status(200).json_body(json!({
+                "hostId": host_id_reg,
+                "connectionGeneration": 1,
+                "livenessMode": "presence",
+                "presenceOnly": true,
+                "commandNotifications": {
+                    "channelName": channel_name,
+                    "eventName": "commandsChanged"
+                }
+            }));
+        })
+        .await;
+    let rt_path = format!("/api/computer-use/hosts/{host_id}/realtime-token");
+    api_server
+        .mock_async(move |when, then| {
+            when.method(POST).path(rt_path.as_str());
+            then.status(200).json_body(json!({
+                "keyName": "test.key",
+                "timestamp": Utc::now().timestamp_millis(),
+                "nonce": "nonce-tunnel",
+                "mac": "mac-tunnel",
+                "capability": "{}",
+                "ttl": 3600000,
+                "clientId": "user_1"
+            }));
+        })
+        .await;
+    let conn_evt_path = format!("/api/computer-use/hosts/{host_id}/connection-events");
+    api_server
+        .mock_async(move |when, then| {
+            when.method(POST).path(conn_evt_path.as_str());
+            then.status(204);
+        })
+        .await;
+    let stop_path = format!("/api/computer-use/hosts/{host_id}/stop");
+    api_server
+        .mock_async(move |when, then| {
+            when.method(POST).path(stop_path.as_str());
+            then.status(200)
+                .json_body(json!({ "ok": true, "hostId": "stopped" }));
+        })
+        .await;
+
+    let run_res = tokio::time::timeout(
+        Duration::from_secs(15),
+        run_gateway(
+            GatewayRuntimeOptions {
+                api_url: api_server.base_url(),
+                token_manager: Arc::new(
+                    TokenManager::static_token("okou_gw_test".to_string()).unwrap(),
+                ),
+                installation_id: Uuid::new_v4().to_string(),
+                host_name: "Tunnel Box".to_string(),
+                home_dir: temp_home.path().to_path_buf(),
+                pipe_pids_dir: Some(temp_home.path().join("pipes")),
+                ably_host: Some(format!("127.0.0.1:{ws_port}")),
+                ably_rest_host: Some(format!("127.0.0.1:{}", ably_rest.port())),
+                node_port: 0,
+            },
+            shutdown,
+        ),
+    )
+    .await
+    .expect("gateway should stop once the second tunnel is up");
+    assert!(run_res.is_ok(), "unexpected error: {run_res:?}");
+
+    let (revoked_reason, mut closed_rx) = ws_task.await.unwrap();
+    assert_eq!(revoked_reason.as_deref(), Some("access_revoked"));
+    let stopped_reason = tokio::time::timeout(Duration::from_secs(5), closed_rx.recv())
+        .await
+        .expect("the second tunnel should close when the Gateway stops");
+    assert_eq!(stopped_reason.as_deref(), Some("shutdown"));
+    let _ = relay_task.await;
 }

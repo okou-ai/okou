@@ -19,8 +19,7 @@ export function nativeThreadBindingSql(args: {
   // gates publication and holds the existing active row until the statement
   // ends. A concurrent slot DELETE either waits for publication or wins first,
   // leaving no owner row and therefore no Thread update. A snapshot-only EXISTS
-  // would still admit a publisher that waited while its slot was deleted. The
-  // owner row must still carry the captured native identity being published.
+  // would still admit a publisher that waited while its slot was deleted.
   const ownership = dialect.buildUpdateQuery({
     table: activeAgentRuns,
     set: { runId: sql`${activeAgentRuns.runId}` },
@@ -30,8 +29,6 @@ export function nativeThreadBindingSql(args: {
       eq(activeAgentRuns.chatThreadId, run.chatThreadId),
       eq(activeAgentRuns.userId, owner.userId),
       eq(activeAgentRuns.orgId, owner.orgId),
-      eq(activeAgentRuns.framework, framework),
-      eq(activeAgentRuns.frameworkSessionId, sessionId),
     ),
     returning: [{ path: ["runId"], field: activeAgentRuns.runId }],
   });

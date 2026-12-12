@@ -180,7 +180,7 @@ final class ChatArtifactTests: XCTestCase {
     async throws
   {
     let storageRequests = Mutex<[URLRequest]>([])
-    let server = try ChatFileHTTPServer { request in
+    let server = try ChatFileHTTPServer(paths: ["/content", "/expired", "/fresh"]) { request in
       storageRequests.withLock { $0.append(request) }
       return request.url?.path == "/expired"
         ? .init(status: 403)
@@ -286,7 +286,7 @@ final class ChatArtifactTests: XCTestCase {
   func testImageCardAndBothPreviewPathsShareOriginalBytesAfterAuthorization() async throws {
     let bytes = Data("complete-image-bytes".utf8)
     let transfers = Mutex(0)
-    let server = try ChatFileHTTPServer { _ in
+    let server = try ChatFileHTTPServer(paths: ["/image", "/download"]) { _ in
       transfers.withLock { $0 += 1 }
       return .init(body: bytes)
     }
@@ -333,7 +333,7 @@ final class ChatArtifactTests: XCTestCase {
 
   func testHostedSiteDownloadsUseTheCurrentPublishedContent() async throws {
     let content = Mutex("Version one")
-    let server = try ChatFileHTTPServer { _ in
+    let server = try ChatFileHTTPServer(paths: ["/"]) { _ in
       .init(body: Data(content.withLock { $0 }.utf8))
     }
     addTeardownBlock { await server.stop() }

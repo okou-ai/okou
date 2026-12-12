@@ -4,3 +4,10 @@ a936c6f1955e83125051dfdb5d307c585e3d84ba:.github/scripts/tests/cleanup-metal-tes
 116207b77f5c0757d60bd4e91800099021e4c712:crates/runner/mitm-addon/tests/test_response_handler_logging.py:generic-api-key:143
 # Never-issued attachment UUID fixture in the earlier PR commit, not a credential.
 54c573bafae2b84f17662f1e3fed8c3c2ab94bb7:android/app/src/test/kotlin/ai/okou/android/chat/ChatComposerModelTest.kt:generic-api-key:1502
+# Never-issued Ed25519 node-ticket fixtures signed with the public RFC 8032 test-vector key in the original PR commit, not credentials.
+2d9c2d5f767a341bd3604b36db0473fa02136d4c:fixtures/node-tunnel/tickets.json:jwt:13
+2d9c2d5f767a341bd3604b36db0473fa02136d4c:fixtures/node-tunnel/tickets.json:jwt:23
+2d9c2d5f767a341bd3604b36db0473fa02136d4c:fixtures/node-tunnel/tickets.json:jwt:32
+2d9c2d5f767a341bd3604b36db0473fa02136d4c:fixtures/node-tunnel/tickets.json:jwt:40
+2d9c2d5f767a341bd3604b36db0473fa02136d4c:fixtures/node-tunnel/tickets.json:jwt:48
+2d9c2d5f767a341bd3604b36db0473fa02136d4c:fixtures/node-tunnel/tickets.json:jwt:56

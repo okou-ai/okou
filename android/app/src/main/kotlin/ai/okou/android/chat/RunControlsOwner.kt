@@ -296,8 +296,6 @@ internal class RunControlsOwner {
         }
     }
 
-    fun hasPending(threadId: String) = mutable.value.pending.any { it.threadId == threadId }
-
     /** Read-only reconciliation; foreground/navigation/reconnect never call sendControl. */
     fun check(connection: Connection, threadId: String, unknownOnly: Boolean = false) {
         if (!current(connection) || threadId in reads) return
