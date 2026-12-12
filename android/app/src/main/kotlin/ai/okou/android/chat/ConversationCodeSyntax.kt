@@ -7,65 +7,145 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 
-private enum class CodeGrammar(val keywords: Set<String>, val comment: String?) {
-    Json(setOf("true", "false", "null"), null),
+private enum class CodeGrammar(words: String = "", val comment: String? = null) {
+    Json("true false null"),
     Kotlin(
-        ("as break class continue do else false for fun if in interface is null object package " +
-                "return super this throw true try typealias val var when while by catch finally " +
-                "import override private public internal protected suspend data sealed companion")
-            .split(' ')
-            .toSet(),
+        "as break class continue do else false for fun if in interface is null object package " +
+            "return super this throw true try typealias val var when while by catch finally " +
+            "import override private public internal protected suspend data sealed companion",
         "//",
     ),
     JavaScript(
-        ("async await break case catch class const continue default delete do else export extends " +
-                "false finally for from function if import in instanceof let new null of return " +
-                "super switch this throw true try typeof undefined var void while yield interface " +
-                "type enum implements readonly as satisfies")
-            .split(' ')
-            .toSet(),
+        "async await break case catch class const continue default delete do else export extends " +
+            "false finally for from function if import in instanceof let new null of return " +
+            "super switch this throw true try typeof undefined var void while yield interface " +
+            "type enum implements readonly as satisfies",
         "//",
     ),
     Python(
-        ("and as assert async await break class continue def del elif else except False finally " +
-                "for from global if import in is lambda None nonlocal not or pass raise return " +
-                "True try while with yield")
-            .split(' ')
-            .toSet(),
+        "and as assert async await break class continue def del elif else except False finally " +
+            "for from global if import in is lambda None nonlocal not or pass raise return " +
+            "True try while with yield",
         "#",
     ),
+    Jsx(comment = "//"),
+    Java(
+        "abstract assert boolean break byte case catch char class const continue default do " +
+            "double else enum extends false final finally float for if implements import " +
+            "instanceof int interface long native new null package private protected public record " +
+            "return short static strictfp super switch synchronized this throw throws transient " +
+            "true try var void volatile while yield",
+        "//",
+    ),
+    Rust(
+        "as async await break const continue crate dyn else enum extern false fn for if impl " +
+            "in let loop match mod move mut pub ref return self Self static struct super trait " +
+            "true type unsafe use where while",
+        "//",
+    ),
+    Go(
+        "break case chan const continue default defer else fallthrough false for func go goto " +
+            "if import interface map nil package range return select struct switch true type var",
+        "//",
+    ),
+    Sql(
+        "add all alter and as asc avg begin between by case check column commit count create " +
+            "cross database default delete desc distinct drop else end exists false foreign from " +
+            "full group having if in index inner insert into is join key left like limit max min " +
+            "not null offset on or order outer over partition primary references returning right " +
+            "rollback select set sum table then true union unique update values view when where " +
+            "with",
+        "--",
+    ),
+    Swift(
+        "actor as async await break case catch class continue default defer do else enum " +
+            "extension false fileprivate final for func guard if import in init internal is let " +
+            "nil open override private protocol public repeat return self static struct switch " +
+            "throw throws true try var where while",
+        "//",
+    ),
+    C(
+        "auto bool break case char class const constexpr continue default delete do double " +
+            "else enum explicit extern false float for friend if inline int long namespace new " +
+            "nullptr operator private protected public register return short signed sizeof static " +
+            "struct switch template this throw true try typedef typename union unsigned using " +
+            "virtual void volatile while",
+        "//",
+    ),
+    Shell(
+        "alias break case cd continue do done echo elif else esac eval exec exit export fi for " +
+            "function if in local printf read return set shift source then unset until while",
+        "#",
+    ),
+    Yaml(
+        "true false null yes no on off",
+        "#",
+    ),
+    Toml(
+        "true false",
+        "#",
+    ),
+    Markup,
+    Css,
+    Markdown,
+    Diff;
+
+    val keywords = words.split(' ').toSet()
+    val blockComments
+        get() = comment == "//" || this == Css || this == Sql
+
+    val backticks
+        get() = this == JavaScript || this == Jsx || this == Go || this == Shell || this == Sql
+
+    val tripleQuotes
+        get() = this == Python || this == Kotlin || this == Swift || this == Toml
+
+    val keyed
+        get() = this == Yaml || this == Toml || this == Css
 }
 
-internal fun codeLanguageName(info: String): String =
+private fun codeLanguage(info: String) =
     when (info.lowercase()) {
         "js",
-        "javascript" -> "JavaScript"
+        "javascript" -> "JavaScript" to CodeGrammar.JavaScript
         "ts",
-        "typescript" -> "TypeScript"
+        "typescript" -> "TypeScript" to CodeGrammar.JavaScript
+        "jsx" -> "JSX" to CodeGrammar.Jsx
+        "tsx" -> "TSX" to CodeGrammar.Jsx
         "kt",
         "kts",
-        "kotlin" -> "Kotlin"
+        "kotlin" -> "Kotlin" to CodeGrammar.Kotlin
         "py",
-        "python" -> "Python"
-        "json" -> "JSON"
-        "html" -> "HTML"
-        "css" -> "CSS"
-        "sql" -> "SQL"
-        "sh",
-        "shell" -> "Shell"
-        "bash" -> "Bash"
-        "java" -> "Java"
+        "python" -> "Python" to CodeGrammar.Python
+        "json" -> "JSON" to CodeGrammar.Json
+        "java" -> "Java" to CodeGrammar.Java
         "rs",
-        "rust" -> "Rust"
+        "rust" -> "Rust" to CodeGrammar.Rust
         "go",
-        "golang" -> "Go"
+        "golang" -> "Go" to CodeGrammar.Go
+        "sql" -> "SQL" to CodeGrammar.Sql
+        "html" -> "HTML" to CodeGrammar.Markup
+        "xml" -> "XML" to CodeGrammar.Markup
+        "css" -> "CSS" to CodeGrammar.Css
+        "sh",
+        "shell" -> "Shell" to CodeGrammar.Shell
+        "bash" -> "Bash" to CodeGrammar.Shell
+        "yaml",
+        "yml" -> "YAML" to CodeGrammar.Yaml
+        "toml" -> "TOML" to CodeGrammar.Toml
         "md",
-        "markdown" -> "Markdown"
-        "yml",
-        "yaml" -> "YAML"
-        "mermaid" -> "Mermaid"
-        else -> info
+        "markdown" -> "Markdown" to CodeGrammar.Markdown
+        "swift" -> "Swift" to CodeGrammar.Swift
+        "c" -> "C" to CodeGrammar.C
+        "cpp",
+        "c++" -> "C++" to CodeGrammar.C
+        "diff",
+        "patch" -> "Diff" to CodeGrammar.Diff
+        else -> null
     }
+
+internal fun codeLanguageName(info: String): String =
+    codeLanguage(info)?.first ?: if (info.equals("mermaid", ignoreCase = true)) "Mermaid" else info
 
 internal fun codeHighlight(
     text: String,
@@ -73,83 +153,203 @@ internal fun codeHighlight(
     colors: ColorScheme,
     background: Color,
 ): AnnotatedString {
-    val grammar =
-        when (language?.lowercase()) {
-            "json" -> CodeGrammar.Json
-            "kt",
-            "kts",
-            "kotlin" -> CodeGrammar.Kotlin
-            "js",
-            "javascript",
-            "ts",
-            "typescript" -> CodeGrammar.JavaScript
-            "py",
-            "python" -> CodeGrammar.Python
-            else -> return AnnotatedString(text)
-        }
+    val grammar = language?.let(::codeLanguage)?.second ?: return AnnotatedString(text)
+    val palette = SyntaxPalette(colors, background)
+    return when (grammar) {
+        CodeGrammar.Diff -> palette.diff(text)
+        CodeGrammar.Markdown -> palette.markdown(text)
+        else -> palette.source(text, grammar)
+    }
+}
+
+private class SyntaxPalette(colors: ColorScheme, background: Color) {
     val keyword = SpanStyle(color = codeInk(colors.primary, background, colors.onSurface))
     val string = SpanStyle(color = codeInk(colors.tertiary, background, colors.onSurface))
     val number = SpanStyle(color = codeInk(colors.secondary, background, colors.onSurface))
     val comment = SpanStyle(color = codeInk(colors.onSurfaceVariant, background, colors.onSurface))
+}
+
+private fun SyntaxPalette.diff(text: String) = buildAnnotatedString {
+    append(text)
+    var start = 0
+    while (start < text.length) {
+        val end = text.lineEnd(start)
+        val style =
+            when (text[start]) {
+                '+' -> string
+                '-' -> keyword
+                '@' -> number
+                ' ',
+                '\n' -> null
+                else -> comment
+            }
+        if (style != null) addStyle(style, start, end)
+        start = end + 1
+    }
+}
+
+private fun SyntaxPalette.markdown(text: String) = buildAnnotatedString {
+    append(text)
+    var index = 0
+    while (index < text.length) {
+        val start = index
+        val char = text[index]
+        val lineStart = start == 0 || text[start - 1] == '\n'
+        val style =
+            when {
+                lineStart && (char == '#' || char == '>' || text.startsWith("```", start)) -> {
+                    index = text.lineEnd(start)
+                    if (char == '>') comment else keyword
+                }
+                char == '`' -> {
+                    index = text.quotedCodeEnd(start, char, false, multiline = false)
+                    string
+                }
+                else -> {
+                    index++
+                    if (char in "*_[]~" || (lineStart && char in "-+")) number else null
+                }
+            }
+        if (style != null) addStyle(style, start, index)
+    }
+}
+
+private fun SyntaxPalette.source(text: String, grammar: CodeGrammar): AnnotatedString {
+    val lineComment = grammar.comment
+    val markup = grammar == CodeGrammar.Markup || grammar == CodeGrammar.Jsx
+    val keywords =
+        if (grammar == CodeGrammar.Jsx) CodeGrammar.JavaScript.keywords else grammar.keywords
     return buildAnnotatedString {
         append(text)
         var index = 0
+        var inTag = false
         while (index < text.length) {
             val start = index
             val char = text[index]
-            when {
-                grammar.comment?.let { text.startsWith(it, index) } == true -> {
-                    index = text.indexOf('\n', index).takeIf { it >= 0 } ?: text.length
-                    addStyle(comment, start, index)
+            val next = text.getOrNull(index + 1)
+            val style =
+                when {
+                    markup && text.startsWith("<!--", start) -> {
+                        index = text.afterDelimiter("-->", start + 4)
+                        comment
+                    }
+                    markup && char == '<' && next != null && (next.isLetter() || next in "/!?") -> {
+                        inTag = true
+                        index += 2
+                        while (index < text.length && text[index].isMarkupName()) index++
+                        keyword
+                    }
+                    markup && char == '>' -> {
+                        index++
+                        inTag = false
+                        null
+                    }
+                    grammar == CodeGrammar.Markup && !inTag -> {
+                        index++
+                        null
+                    }
+                    lineComment != null && text.startsWith(lineComment, index) -> {
+                        index = text.lineEnd(start)
+                        comment
+                    }
+                    grammar.blockComments && text.startsWith("/*", index) -> {
+                        index = text.afterDelimiter("*/", index + 2)
+                        comment
+                    }
+                    grammar == CodeGrammar.Toml &&
+                        char == '[' &&
+                        (start == 0 || text[start - 1] == '\n') -> {
+                        index = text.lineEnd(start)
+                        keyword
+                    }
+                    grammar == CodeGrammar.Rust &&
+                        char == '\'' &&
+                        next?.isLetter() == true &&
+                        text.getOrNull(start + 2) != '\'' -> {
+                        index++
+                        null
+                    }
+                    char == '"' || char == '\'' || char == '`' && grammar.backticks -> {
+                        val triple =
+                            grammar.tripleQuotes &&
+                                next == char &&
+                                text.getOrNull(index + 2) == char
+                        index = text.quotedCodeEnd(index, char, triple)
+                        string
+                    }
+                    char.isDigit() || (grammar == CodeGrammar.Css && char == '#') -> {
+                        index++
+                        while (
+                            index < text.length &&
+                                (text[index].isLetterOrDigit() ||
+                                    text[index] == '_' ||
+                                    text[index] == '.')
+                        ) index++
+                        number
+                    }
+                    char.isLetter() ||
+                        char == '_' ||
+                        char == '$' ||
+                        (grammar == CodeGrammar.C && char == '#') -> {
+                        index++
+                        while (
+                            index < text.length &&
+                                (text[index].isLetterOrDigit() ||
+                                    text[index] == '_' ||
+                                    text[index] == '$' ||
+                                    grammar.keyed && text[index] == '-')
+                        ) index++
+                        val word = text.substring(start, index)
+                        val separator =
+                            if (grammar.keyed || inTag) text.afterSpaces(index) else null
+                        when {
+                            (if (grammar == CodeGrammar.Sql) word.lowercase() else word) in
+                                keywords || char == '#' -> keyword
+                            grammar == CodeGrammar.Shell && char == '$' -> number
+                            separator == '=' && (inTag || grammar == CodeGrammar.Toml) -> number
+                            separator == ':' &&
+                                (grammar == CodeGrammar.Yaml || grammar == CodeGrammar.Css) ->
+                                keyword
+                            grammar == CodeGrammar.Css && separator == '{' -> string
+                            else -> null
+                        }
+                    }
+                    else -> {
+                        index++
+                        null
+                    }
                 }
-                grammar.comment == "//" && text.startsWith("/*", index) -> {
-                    val end = text.indexOf("*/", index + 2)
-                    index = if (end >= 0) end + 2 else text.length
-                    addStyle(comment, start, index)
-                }
-                char == '"' ||
-                    char == '\'' ||
-                    char.code == 96 && grammar == CodeGrammar.JavaScript -> {
-                    val triple =
-                        (grammar == CodeGrammar.Python || grammar == CodeGrammar.Kotlin) &&
-                            text.getOrNull(index + 1) == char &&
-                            text.getOrNull(index + 2) == char
-                    index = text.quotedCodeEnd(index, char, triple)
-                    addStyle(string, start, index)
-                }
-                char.isDigit() -> {
-                    index++
-                    while (
-                        index < text.length &&
-                            (text[index].isLetterOrDigit() ||
-                                text[index] == '_' ||
-                                text[index] == '.')
-                    ) index++
-                    addStyle(number, start, index)
-                }
-                char.isLetter() || char == '_' || char == '$' -> {
-                    index++
-                    while (
-                        index < text.length &&
-                            (text[index].isLetterOrDigit() ||
-                                text[index] == '_' ||
-                                text[index] == '$')
-                    ) index++
-                    if (text.substring(start, index) in grammar.keywords)
-                        addStyle(keyword, start, index)
-                }
-                else -> index++
-            }
+            if (style != null) addStyle(style, start, index)
         }
     }
 }
 
-private fun String.quotedCodeEnd(start: Int, quote: Char, triple: Boolean): Int {
+private fun String.lineEnd(start: Int) = indexOf('\n', start).takeIf { it >= 0 } ?: length
+
+private fun String.afterDelimiter(delimiter: String, start: Int): Int {
+    val end = indexOf(delimiter, start)
+    return if (end < 0) length else end + delimiter.length
+}
+
+private fun Char.isMarkupName() = isLetterOrDigit() || this in "-:._"
+
+private fun String.afterSpaces(start: Int): Char? {
+    var index = start
+    while (index < length && (this[index] == ' ' || this[index] == '\t')) index++
+    return getOrNull(index)
+}
+
+private fun String.quotedCodeEnd(
+    start: Int,
+    quote: Char,
+    triple: Boolean,
+    multiline: Boolean = triple || quote == '`',
+): Int {
     val delimiter = if (triple) quote.toString().repeat(3) else quote.toString()
     var index = start + delimiter.length
     while (index < length) {
         if (startsWith(delimiter, index)) return index + delimiter.length
-        if (!triple && quote.code != 96 && this[index] == '\n') return index
+        if (!multiline && this[index] == '\n') return index
         index += if (this[index] == '\\' && index + 1 < length) 2 else 1
     }
     return length
