@@ -20,12 +20,14 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -131,6 +133,38 @@ class ComposerWorkflowPresentationTest {
     }
 
     @Test
+    fun resumingAfterDenialAndRecoveryUsesOnlyTheNewlyAuthorizedRows() {
+        Picker(listOf(alpha)).use { picker ->
+            picker.mount()
+            picker.awaitIdle()
+            compose.onNodeWithText("/deploy-alpha").assertIsDisplayed()
+            val response = CompletableDeferred<ComposerWorkflows>()
+            compose.runOnIdle {
+                picker.read = { response.await() }
+                picker.catalog.refresh()
+            }
+            val scenario = compose.activityRule.scenario
+            scenario.moveToState(Lifecycle.State.CREATED)
+            response.completeExceptionally(ApiFailure.Http(403, null, null, null))
+            picker.awaitCatalogIdle()
+            assertNull(picker.catalog.state.value.snapshot)
+
+            // A pending send can repopulate the catalog before UI collection resumes.
+            compose.runOnUiThread {
+                picker.read = { listOf(beta) }
+                picker.catalog.accepted("/deploy-beta")
+            }
+            picker.awaitCatalogIdle()
+            assertEquals(listOf(beta), picker.catalog.state.value.snapshot?.workflows)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            compose.waitUntilExactlyOneExists(hasText("/deploy-beta"), 5_000)
+            compose.onNodeWithText("/deploy-alpha").assertDoesNotExist()
+            compose.onNodeWithText("/deploy-beta").performClick()
+            assertEquals(beta, picker.selected)
+        }
+    }
+
+    @Test
     fun denialClearsTheRetainedPresentationAndReplacementOwnerUsesItsOwnData() {
         Picker(listOf(alpha)).use { picker ->
             picker.mount()
@@ -216,11 +250,15 @@ class ComposerWorkflowPresentationTest {
 
         fun awaitIdle() {
             compose.waitForIdle()
+            awaitCatalogIdle()
+            compose.waitForIdle()
+        }
+
+        fun awaitCatalogIdle() {
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
                 job.children.none { it.isActive }
             }
-            compose.waitForIdle()
         }
 
         override fun close() = scope.cancel()

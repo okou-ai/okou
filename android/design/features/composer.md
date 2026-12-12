@@ -669,7 +669,10 @@ position throughout.
   groups, order, positions and selection targets. Type and delete back to
   the previous query, then close and reopen; each uses the latest cache.
   Repeat in the full-screen picker, including composition-range changes,
-  unknown initial data, confirmed-empty data and access denial.
+  unknown initial data, confirmed-empty data and access denial. While the
+  Activity is stopped, deny a catalog read and then return a different
+  authorized directory. On resume, verify that only the new rows can be
+  selected, even if the query did not change.
   Type a slash while a Snackbar suppresses candidates, update the cache,
   then dismiss the Snackbar without editing. Verify that the first visible
   candidates use the latest directory and recent-use data.
