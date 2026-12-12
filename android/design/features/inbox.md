@@ -105,12 +105,14 @@ text and state contrast on resting, selected and pressed colors.
 
 ### Running pulse
 
-Use a `Primary` center dot and 1dp outline on a 2.4s common clock, offset
-adjacent rows by 200ms and repeat the phase every 12 rows. The center goes
-from about 6 to 8dp and back, with opacity 34–52%. Intensify over 1248ms,
-then fall for 1152ms, using `p²(3−2p)` for both. Fade the ring in from
-1080ms to 1248ms to 34% alpha. Then expand its outer diameter from about
-9dp to 17dp while fading to zero. Use `(0, 0, 0.58, 1)` for the ring fade
+Use a solid `Primary` center dot and a 1dp `Primary` ring. Leave at least
+1dp of the row visible between them so the center maintains at least 3:1
+contrast throughout the pulse. Use a shared 2.4s clock, offset adjacent
+rows by 200ms and repeat the phase every 12 rows. Grow the dot from about
+6 to 8dp over 1248ms, then shrink it over 1152ms, using `p²(3−2p)` for
+both. Fade the ring in from 1080ms to 1248ms to 34% alpha. Then expand
+its outer diameter from 12dp to about 17dp while fading to zero.
+Use `(0, 0, 0.58, 1)` for the ring fade
 and expansion. Play while the app is in foreground and the mark in view.
 Scrolling and refresh keep the clock and row geometry. Reduced motion uses
 a solid 6dp dot and 12dp static ring at 75% opacity with the same 1dp stroke.
@@ -538,6 +540,10 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   remains reachable from More when Update takes the first slot.
 - Start a Run in a chat with an unread result. Verify the running chat
   leaves Unread and can reappear when the next eligible result arrives.
+- Check the running dot on ordinary and selected rows in every light and
+  dark palette, including hover and press feedback. Measure at least 3:1
+  against the adjacent row at the smallest size, peak and during the ring
+  fade. With reduced motion, verify the dot and ring stay still and apart.
 - Use Mark all read with an eligible unread chat in a collapsed Project.
   Verify a single workspace submission, an updated list after refresh,
   and one failure message if the workspace write fails.
