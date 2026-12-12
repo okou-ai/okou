@@ -250,8 +250,12 @@ internal constructor(
             }
         }
 
-    internal fun observeSwitches() {
-        if (++switchObservers == 1) refreshSwitches()
+    internal fun observeSwitches(reviewing: Boolean = false) {
+        if (++switchObservers == 1) {
+            refreshSwitches()
+        } else if (reviewing) {
+            retrySwitches()
+        }
     }
 
     internal fun stopObservingSwitches() {

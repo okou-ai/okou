@@ -1228,6 +1228,35 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
 class MailReviewBounceTest : MailReviewPanelFixture() {
     @Test
+    fun openingSentEmailRecoversFromFailedBounceSwitchReadOnMountedCard() {
+        val sent = mailDraft().copy(status = MailDraftStatus.SENT, bounces = listOf(mailBounce))
+        val fixture = Fixture(batchEnabled = false, draft = sent)
+        val release = CompletableDeferred<Unit>()
+        try {
+            fixture.switchFailure = ApiFailure.IncompatibleResponse()
+            content(fixture, standalone = true)
+            val card = hasTestTag("mail-review-card")
+            compose.waitUntil(5_000) { fixture.model.switches.value.failed }
+            compose.runOnIdle {
+                fixture.switchFailure = null
+                fixture.switchGate = release
+            }
+            compose.onNode(card and hasText("Sent")).performClick()
+            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
+            val reason = "recipient@example.com · Mailbox full"
+            compose.onNodeWithText(reason).assertDoesNotExist()
+            compose.runOnIdle { release.complete(Unit) }
+            compose.waitUntilAtLeastOneExists(hasText(reason), 5_000)
+            compose.onNodeWithText(reason).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.onNode(card and hasText("Bounced")).assertIsDisplayed()
+        } finally {
+            release.complete(Unit)
+            compose.runOnIdle { fixture.close() }
+        }
+    }
+
+    @Test
     fun mountedSentCardAndDetailShowBounceAndKeepGmailLink() {
         val sent = mailDraft().copy(status = MailDraftStatus.SENT, gmailThreadId = "review-thread")
         val fixture = Fixture(batchEnabled = false, draft = sent)

@@ -1115,6 +1115,9 @@ the batch panel. Wrap as needed. Count each affected email once, including
 it in the sent total. Omit zero bounce counts. When opened from a bounced
 batch row, show `Bounced` while the email details load.
 Keep sent email details read-only and offer the provider link when available.
+If the first bounce status check fails, keep sent email review available.
+Check again when review opens, even if the card is still visible. Show
+failures only once bounce display is confirmed enabled.
 
 In single and batch member review, list the reported addresses and their
 localized reasons below the recipient fields. Use wrapping `bodyMedium`
@@ -1237,6 +1240,10 @@ matching realtime change, following the [shared read rules](../shared/state-and-
 - A sent Gmail or Outlook email receives a delivery failure while its card and
   detail panel are open. The status changes from `Sent` to `Bounced` after the
   realtime update. The provider link remains available where supported.
+- Fail the first bounce status check on a standalone sent card. Restore the
+  connection and open the card without leaving the conversation. Once the
+  check succeeds, verify the failed address and reason in review and
+  `Bounced` on the card.
 - With a one-email batch visible, its only sent member bounces. The card
   switches from sent progress to `Bounced`.
 - With two sent emails and one queued, two addresses on the same email

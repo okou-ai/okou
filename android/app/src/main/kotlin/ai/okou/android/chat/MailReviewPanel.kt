@@ -77,18 +77,17 @@ private val MailPanelRowShape = RoundedCornerShape(12.dp)
 private const val MailBatchPageSize = 20
 
 @Composable
-internal fun ObserveMailSwitches(model: MailDraftModel) {
-    LifecycleResumeEffect(model) {
-        model.observeSwitches()
+internal fun ObserveMailSwitches(model: MailDraftModel, reviewing: Boolean = false) {
+    LifecycleResumeEffect(model, reviewing) {
+        model.observeSwitches(reviewing)
         onPauseOrDispose { model.stopObservingSwitches() }
     }
 }
 
 @Composable
 internal fun MailBatchCapabilityPanel(model: MailDraftModel, id: String, dismiss: () -> Unit) {
-    ObserveMailSwitches(model)
+    ObserveMailSwitches(model, reviewing = true)
     val capability by model.switches.collectAsStateWithLifecycle()
-    LaunchedEffect(model, id) { model.retrySwitches() }
     SettingsSheet(
         title = stringResource(R.string.mail_review_batch),
         onDismiss = dismiss,
@@ -411,7 +410,9 @@ internal fun MailReviewPanel(
     val entries = observeMailDrafts(model, ids, reviewing = true)
     val entry = id?.let { if (it in ids) entries[it] else Entry(unavailable = true) }
     val draft = entry?.draft
-    if (batchLink != null || !draft?.bounces.isNullOrEmpty()) ObserveMailSwitches(model)
+    if (batchLink != null || !draft?.bounces.isNullOrEmpty()) {
+        ObserveMailSwitches(model, reviewing = true)
+    }
     val switches by model.switches.collectAsStateWithLifecycle()
     val effectiveStatus = member.effectiveStatus(draft)
     val draftStatusAllowsWrite = effectiveStatus == MailDraftStatus.DRAFT
