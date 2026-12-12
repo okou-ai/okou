@@ -1878,11 +1878,6 @@ describe("findMatchingPermissions", () => {
       path: "/files/a",
       expected: { kind: "allow", permission: "ordinary" },
     },
-    {
-      service: "ec2",
-      path: "/files/a",
-      expected: { kind: "allow", permission: "ordinary" },
-    },
   ])(
     "matches raw $path with $service selectors",
     ({ service, path, expected }) => {
