@@ -13,12 +13,18 @@ import XCTest
 final class MessageArtifactResourceTests: XCTestCase {
   func testGalleryKeepsAnExtensionlessImageWhenMemoryPressureInterruptsLookup() async throws {
     let entered = expectation(description: "Reading the next image's metadata")
+    let firstLookup = Mutex(true)
     let gate = HTTPResponseGate()
     let fixture = try await ArtifactReadFixture.make(
       owner: self,
       beforeDetail: { link in
         guard link == "/artifacts/image00002" else { return }
-        entered.fulfill()
+        // Navigating after eviction can legitimately fetch the detail again.
+        let isFirst = firstLookup.withLock { first in
+          defer { first = false }
+          return first
+        }
+        if isFirst { entered.fulfill() }
         await gate.wait()
       })
     defer { gate.open() }
