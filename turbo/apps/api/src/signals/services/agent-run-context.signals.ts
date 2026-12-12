@@ -47,7 +47,7 @@ import {
 import { variables } from "@okouai/db/schema/variable";
 import { and, eq, isNull, isNotNull, or, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
-import { db$ } from "../external/db";
+import { availableIdleDbConnections, db$ } from "../external/db";
 
 import {
   bootstrapConnectorCatalogEntriesColumn,
@@ -441,6 +441,8 @@ function createRequestInputSources(
   scope: ConnectorMember,
   requestInputs: RunContextRequestInputs | undefined,
   sharedMember: AgentRunContextSignals | undefined,
+  foldedExecutionPackageSources$:
+    AgentRunContextSignals["executionPackageSources$"] | undefined,
 ) {
   if (sharedMember) {
     return {
@@ -452,17 +454,26 @@ function createRequestInputSources(
     return Promise.resolve(requestInputs?.inputId);
   });
   const requestTemplateSources$ = createRunTemplateSources(
-    computed(() => {
-      return Promise.resolve(
-        requestInputs
-          ? {
-              userId: scope.userId,
-              orgId: scope.orgId,
-              presentationIds: requestInputs.presentationIds,
-              userTemplateIds: requestInputs.userTemplateIds,
-            }
-          : null,
-      );
+    computed(async (get) => {
+      if (!requestInputs) {
+        return null;
+      }
+      const { presentationIds, userTemplateIds } = requestInputs;
+      // At pickup both queries can start in the same turn. Let the shared
+      // environment release its client first when there is only one.
+      if (
+        (presentationIds.length || userTemplateIds.length) &&
+        foldedExecutionPackageSources$ &&
+        availableIdleDbConnections() < 2
+      ) {
+        await get(foldedExecutionPackageSources$);
+      }
+      return {
+        userId: scope.userId,
+        orgId: scope.orgId,
+        presentationIds,
+        userTemplateIds,
+      };
     }),
   );
   return {
@@ -488,11 +499,6 @@ function createIdentityContext(
     memberModels$,
     modelSources,
   } = createOrgContext(scope, supplied, requestInputs);
-  const requestSources = createRequestInputSources(
-    scope,
-    requestInputs,
-    sharedMember,
-  );
   const memberMetadata$ =
     sharedMember?.memberMetadata$ ?? memberContext.metadata$;
   const credits$ =
@@ -534,7 +540,12 @@ function createIdentityContext(
     memberModels$,
     ...modelSources,
     memberMetadata$,
-    ...requestSources,
+    ...createRequestInputSources(
+      scope,
+      requestInputs,
+      sharedMember,
+      foldedExecutionPackageSources$,
+    ),
     executionPackageSources$:
       sharedMember?.executionPackageSources$ ??
       foldedExecutionPackageSources$ ??
