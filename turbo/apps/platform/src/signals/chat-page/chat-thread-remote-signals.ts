@@ -1,7 +1,4 @@
-import {
-  chatThreadDraftSchema,
-  type SuggestionPreset,
-} from "@okouai/api-contracts/validators/chat-threads";
+import { chatThreadDraftSchema } from "@okouai/api-contracts/validators/chat-threads";
 import { command, computed, type Command } from "ccstate";
 import { chatArtifactCatalogChangedEvent } from "@okouai/api-contracts/validators/artifact-catalog";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
@@ -10,10 +7,12 @@ import {
   chatThreadDraftContract,
   chatThreadModelSelectionContract,
 } from "@okouai/api-contracts/client/chat-threads";
-import type {
-  PersistedAttachment,
-  UserMessageInputDocument,
-} from "@okouai/api-contracts/contracts/chat-threads";
+import { composerDraftContract } from "@okouai/api-contracts/client/composer-draft";
+import type { ChatThreadDraft } from "@okouai/api-contracts/contracts/chat-threads";
+import type { DraftSignals } from "../okou-page/chat-draft.ts";
+import { buildDraftPersistencePayload } from "../okou-page/draft-persistence.ts";
+import { debounceCommand, resetSignal } from "../utils.ts";
+import { collectSuccessfulAttachmentInfos } from "./resolve-draft-attachments.ts";
 import type { ModelSettingsPatch } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { accept } from "../../lib/accept.ts";
 import { nowDate } from "../../lib/time.ts";
@@ -58,13 +57,6 @@ interface ChatThreadRealtimeHandlers {
     Promise<boolean> | boolean,
     [AbortSignal]
   >;
-}
-
-interface PatchDraftArgs {
-  readonly suggestionPreset?: SuggestionPreset;
-  readonly threadId: string;
-  readonly userMessage: UserMessageInputDocument | null;
-  readonly attachments: PersistedAttachment[] | null;
 }
 
 interface PatchModelSelectionArgs {
@@ -115,38 +107,6 @@ type ChatRealtimeSubscription =
       readonly topic: string;
       readonly loopCommand$: Command<Promise<boolean> | boolean, [AbortSignal]>;
     };
-
-export const patchChatThreadDraft$ = command(
-  async (
-    { get, set },
-    { threadId, userMessage, attachments, suggestionPreset }: PatchDraftArgs,
-    signal: AbortSignal,
-  ) => {
-    const client = get(apiClient$)(chatThreadByIdContract);
-    const body = {
-      suggestionPreset,
-      draftUserMessage: userMessage,
-      draftAttachments: attachments,
-    };
-    await accept(
-      client.patch({
-        params: { id: threadId },
-        body,
-        fetchOptions: { signal },
-      }),
-      [200, 204],
-      signal,
-    );
-    signal.throwIfAborted();
-    // Most saves only change the text of a draft that is already listed.
-    // Refetch the sidebar draft ids only when this save adds or removes one.
-    const listed = await get(sidebarDraftThreadIds$);
-    signal.throwIfAborted();
-    if (listed.has(threadId) !== (userMessage !== null)) {
-      set(reloadSidebarDraftThreads$);
-    }
-  },
-);
 
 export const patchChatThreadModelSelection$ = command(
   async (
@@ -287,4 +247,100 @@ export function createRemoteChatThreadDraft(threadId: string) {
     );
     return chatThreadDraftSchema.parse(result.body);
   });
+}
+
+/** Each workspace or thread draft owns its own debounce and cancellation state. */
+export function createDraftSync(draft: DraftSignals, threadId: string | null) {
+  const reset$ = resetSignal();
+  const creating$ =
+    threadId === null ? null : optimisticChatThreadCreateUnsettled(threadId);
+  const write$ = command(
+    async ({ get, set }, action: "save" | "clear", signal: AbortSignal) => {
+      if (creating$ && get(creating$)) {
+        return;
+      }
+
+      let body: ChatThreadDraft;
+      if (action === "clear") {
+        body = { draftUserMessage: null, draftAttachments: null };
+      } else {
+        signal.throwIfAborted();
+        const files = get(draft.attachments$);
+        const uploads = files.map((file) => {
+          return get(file.fileInfo$);
+        });
+        const infos = await Promise.allSettled(uploads);
+        signal.throwIfAborted();
+        // A failed lookup must not overwrite the saved draft with a subset.
+        for (const info of infos) {
+          if (info.status === "rejected") {
+            throw info.reason;
+          }
+        }
+        const attachments = collectSuccessfulAttachmentInfos(files, infos).map(
+          ({ attachment, info }) => {
+            const annotations = get(attachment.annotations$);
+            const annotatedFileId = get(attachment.annotatedFileId$);
+            return {
+              ...info,
+              filename: attachment.filename,
+              ...(annotatedFileId ? { annotatedFileId } : {}),
+              ...(annotations ? { annotations } : {}),
+            };
+          },
+        );
+        const payload = buildDraftPersistencePayload({
+          input: get(draft.input$),
+          editorDocument: set(draft.readEditorDocument$),
+          restoredUserMessage: set(draft.peekRestoredUserMessage$),
+          generationTemplate: get(draft.generationTemplate$),
+          attachments,
+          voiceClipIds: get(draft.voiceClipIds$),
+        });
+        body = {
+          draftUserMessage: payload.userMessage,
+          draftAttachments: payload.attachments,
+        };
+      }
+
+      const fetchOptions = { signal };
+      if (threadId === null) {
+        const client = get(apiClient$)(composerDraftContract);
+        await accept(client.patch({ body, fetchOptions }), [204], signal);
+        return;
+      }
+      const direction =
+        body.draftUserMessage && get(draft.suggestionDirection$);
+      if (direction?.direction_type === "preset") {
+        body.suggestionPreset = direction;
+      }
+      const client = get(apiClient$)(chatThreadByIdContract);
+      const params = { id: threadId };
+      await accept(
+        client.patch({ params, body, fetchOptions }),
+        [200, 204],
+        signal,
+      );
+      signal.throwIfAborted();
+      // Editing an already listed draft does not change the sidebar indicator.
+      const listed = await get(sidebarDraftThreadIds$);
+      signal.throwIfAborted();
+      if (listed.has(threadId) !== (body.draftUserMessage !== null)) {
+        set(reloadSidebarDraftThreads$);
+      }
+    },
+  );
+  const debouncedWrite$ = debounceCommand(write$, 500);
+  return {
+    queueDraftSync$: command(({ set }, signal: AbortSignal) => {
+      return set(debouncedWrite$, "save", set(reset$, signal));
+    }),
+    cancelDraftSync$: command(({ set }) => {
+      set(reset$);
+    }),
+    flushDraftClear$: command(({ set }, signal: AbortSignal) => {
+      set(reset$);
+      return set(write$, "clear", signal);
+    }),
+  };
 }
