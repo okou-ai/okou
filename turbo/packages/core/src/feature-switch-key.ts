@@ -11,6 +11,7 @@ export enum FeatureSwitchKey {
   ComposerImageModelPicker = "composerImageModelPicker",
   ComposerTrayCategories = "composerTrayCategories",
   PhoneUse = "_phoneUse",
+  ChatConnectionsSidebar = "chatConnectionsSidebar",
   RemoteDevices = "remoteDevices",
   AuditEvents = "auditEvents",
   PrivateNetworkSettings = "privateNetworkSettings",

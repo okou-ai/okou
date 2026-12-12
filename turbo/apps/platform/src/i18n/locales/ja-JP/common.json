@@ -2077,6 +2077,7 @@
         "tabDiscover": "見つける"
       },
       "find": "コネクタを検索...",
+      "findConnections": "コネクタまたはデバイスを検索",
       "title": "コネクター"
     },
     "documentTitle": "チャット",

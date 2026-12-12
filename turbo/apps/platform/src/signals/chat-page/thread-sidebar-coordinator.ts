@@ -284,6 +284,22 @@ export const openThreadArtifacts$ = command(
   },
 );
 
+// The legacy remote access controls still live in the composer when the
+// device directory is disabled.
+export const chatConnectionsSidebarEnabled$ = computed(async (get) => {
+  const features = await get(featureSwitches$);
+  return (
+    features[FeatureSwitchKey.ChatConnectionsSidebar] &&
+    features[FeatureSwitchKey.RemoteDevices]
+  );
+});
+
+export const openThreadConnections$ = command(
+  ({ get, set }, thread: ChatPanelSignals) => {
+    set(openOnThread$, thread, { type: "connections" }, get(pageSignal$));
+  },
+);
+
 export const openThreadAutomations$ = command(
   ({ get, set }, thread: ChatPanelSignals) => {
     set(openOnThread$, thread, { type: "automations" }, get(pageSignal$));

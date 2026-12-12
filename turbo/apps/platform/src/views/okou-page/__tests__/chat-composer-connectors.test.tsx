@@ -1,3 +1,6 @@
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -354,5 +357,135 @@ test("Opening the connector directory keeps search focused as accounts arrive an
   expect(freshFilter).toHaveValue("");
   await waitFor(() => {
     return expect(menu).toContainElement(document.activeElement as HTMLElement);
+  });
+});
+
+async function openConnectionsSidebar() {
+  installAccounts(true);
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, {
+      enabled: [
+        FeatureSwitchKey.ChatConnectionsSidebar,
+        FeatureSwitchKey.RemoteDevices,
+      ],
+    });
+  });
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        ...["Home", "Lab"].map((displayName) => {
+          return {
+            id: crypto.randomUUID(),
+            displayName,
+            accessAllowed: false,
+            accessExpiresAt: null,
+            connections: [],
+          };
+        }),
+        {
+          id: "b1000000-0000-4000-8000-000000000001",
+          displayName: "Office Mac",
+          accessAllowed: true,
+          accessExpiresAt: null,
+          connections: [
+            {
+              id: "b2000000-0000-4000-8000-000000000001",
+              kind: "vnc",
+              displayName: "Office display",
+              lastSeenAt: null,
+              sshDependencyIds: [],
+            },
+            {
+              id: "b3000000-0000-4000-8000-000000000001",
+              kind: "ssh",
+              displayName: "Shell",
+              lastSeenAt: null,
+              sshDependencyIds: [],
+            },
+          ],
+        },
+      ],
+    });
+  });
+  await setupPage({
+    context,
+    path: `/chats/${SCOUT_THREAD_ID}`,
+    host: "app.okou.ai",
+  });
+  const editor = await findComposer();
+  await fill(editor, "Keep this draft");
+  click(await findFastControl("button", "More actions"));
+  const menu = await screen.findByRole("menu");
+  click(await within(menu).findByText("Connectors"));
+  const panel = await screen.findByRole("complementary", {
+    name: "Connections",
+  });
+  expect(queryFastControl("button", "Connectors")).toBeNull();
+  return { editor, panel };
+}
+
+test("Find a VNC connection in a chat and inspect the scope of device access without losing the draft", async () => {
+  context.mocks.browser.matchMedia((query) => {
+    return query.startsWith("(min-width:");
+  });
+  const { editor, panel } = await openConnectionsSidebar();
+  const sidebar = within(panel);
+  click(await findFastControl("button", "Show more", panel));
+  await expect(
+    findFastControl("button", /Office Mac/, panel),
+  ).resolves.toBeInTheDocument();
+  await fill(sidebar.getByRole("searchbox"), "vnc");
+  expect(queryFastControl("button", /Home/, panel)).toBeNull();
+  click(await findFastControl("button", /Office Mac/, panel));
+  await expect(
+    findFastControl("link", /Office display/, panel),
+  ).resolves.toHaveAttribute(
+    "href",
+    expect.stringContaining("remoteResource=vnc%3Ab2000000"),
+  );
+  expect(
+    sidebar.getByText(
+      "Applies immediately to every connection on this device.",
+    ),
+  ).toBeInTheDocument();
+  await expect(
+    findFastControl("link", /Shell/, panel),
+  ).resolves.toBeInTheDocument();
+  click(await findFastControl("button", "Close connections", panel));
+  await waitFor(() => {
+    expect(panel).not.toBeInTheDocument();
+  });
+  expect(editor).toHaveTextContent("Keep this draft");
+});
+
+test("Inspect account access inline and open the connector-wide permissions dialog from the sidebar", async () => {
+  context.mocks.browser.matchMedia(false);
+  const { panel } = await openConnectionsSidebar();
+  const sidebar = within(panel);
+  await fill(sidebar.getByRole("searchbox"), "permissions");
+  expect(queryFastControl("button", /Office Mac/, panel)).toBeNull();
+  click(await findFastControl("button", /GitHub/, panel));
+  await expect(
+    findFastControl("button", "Work access, Allow, Always", panel),
+  ).resolves.toBeInTheDocument();
+  const permissionButton = await findFastControl(
+    "button",
+    "Permissions",
+    panel,
+  );
+  await userEvent.click(permissionButton);
+  const dialog = await screen.findByRole("dialog", {
+    name: "GitHub permissions",
+  });
+  expect(dialog).toHaveTextContent(
+    "These rules apply to this connector across your chats and accounts.",
+  );
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  expect(sidebar.getByRole("searchbox")).toHaveValue("permissions");
+  await waitFor(() => {
+    expect(permissionButton).toHaveFocus();
   });
 });

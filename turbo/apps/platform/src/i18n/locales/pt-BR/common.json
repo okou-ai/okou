@@ -2120,6 +2120,7 @@
         "tabDiscover": "Descobrir"
       },
       "find": "Buscar conectores...",
+      "findConnections": "Buscar conectores ou dispositivos",
       "title": "Conectores"
     },
     "documentTitle": "Conversa",

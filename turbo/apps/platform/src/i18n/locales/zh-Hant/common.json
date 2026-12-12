@@ -2077,6 +2077,7 @@
         "tabDiscover": "發現"
       },
       "find": "查詢連接器…",
+      "findConnections": "搜尋連接器或裝置",
       "title": "連接器"
     },
     "documentTitle": "聊天",

@@ -1,3 +1,5 @@
+import { ConnectionsPanel } from "./connections-panel.tsx";
+import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import { AgentContextPanel } from "./agent-context.tsx";
 import { RemoteDesktop } from "./remote-desktop.tsx";
 import type { UIEvent as ReactUIEvent } from "react";
@@ -567,6 +569,21 @@ function ThreadBrowserSessionPanel({
   );
 }
 
+function ThreadConnections({ thread }: { readonly thread: ChatPanelSignals }) {
+  const { t } = useTranslation();
+  const close = useSet(thread.sidebar.close$);
+  const session = useGet(authenticatedSessionKey$);
+  const title = t(($) => {
+    return $.remoteDevices.connections;
+  });
+  return (
+    <aside aria-label={title} className="flex h-full min-h-0 flex-col bg-card">
+      <ThreadSidebarHeader title={title} onClose={close} />
+      <ConnectionsPanel key={session} thread={thread} />
+    </aside>
+  );
+}
+
 export function ThreadSidebarSlot({
   thread,
   target,
@@ -595,6 +612,9 @@ export function ThreadSidebarSlot({
           source={target.source}
         />
       );
+    }
+    case "connections": {
+      return <ThreadConnections key={thread.threadId} thread={thread} />;
     }
     case "automations": {
       // Rendered by ChatThreadSidebarPane: the automations body lives in
