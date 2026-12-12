@@ -459,6 +459,10 @@ cancelling system UI restores item, zoom, scroll and focus.
   and 200% font scale. Check all three descriptions and the source workspace
   name, initial selected-row focus, URL wrapping, and stable action and
   status placement during a permission change.
+- Open a workspace file at 320dp width and 200% font scale with the Viewer
+  role. Before any gesture, check that the sheet has expanded, the selected
+  workspace row is in view and Save is visible. Scroll to Editor and check
+  that Save remains visible and becomes enabled when the role changes.
 - With an invited editor, restrict a workspace-editable file. Verify Invited
   people and the owner and invitee copy explanation. Return to workspace and
   choose Viewer explicitly. Check the member role and the distinct invitation.

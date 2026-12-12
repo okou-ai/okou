@@ -39,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,6 +76,9 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.view.WindowCompat
+
+// Dialogs and full-screen panels have no sheet expansion to wait for.
+internal val LocalSettingsSheetExpanded = compositionLocalOf { true }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -155,6 +159,14 @@ internal fun SettingsModal(
         val allowDismiss by rememberUpdatedState(dismissible)
         val confirm by rememberUpdatedState(confirmDismiss)
         var escapePressed by remember { mutableStateOf(false) }
+        val sheetState =
+            rememberBottomSheetState(
+                initialValue = SheetValue.Hidden,
+                enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+                confirmValueChange = {
+                    it != SheetValue.Hidden || allowDismiss && confirm?.invoke() != false
+                },
+            )
         ModalBottomSheet(
             onDismissRequest = onDismiss,
             // Keep the content viewport stable as the sheet moves below the status bar.
@@ -180,14 +192,7 @@ internal fun SettingsModal(
                             else -> false
                         }
                     },
-            sheetState =
-                rememberBottomSheetState(
-                    initialValue = SheetValue.Hidden,
-                    enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-                    confirmValueChange = {
-                        it != SheetValue.Hidden || allowDismiss && confirm?.invoke() != false
-                    },
-                ),
+            sheetState = sheetState,
             sheetGesturesEnabled = dismissible,
             dragHandle = {
                 if (snackbar == null) BottomSheetDefaults.DragHandle()
@@ -212,7 +217,12 @@ internal fun SettingsModal(
                     confirmDismiss,
                 )
             }
-            content(false)
+            CompositionLocalProvider(
+                LocalSettingsSheetExpanded provides
+                    (sheetState.currentValue == SheetValue.Expanded),
+            ) {
+                content(false)
+            }
         }
     }
 }

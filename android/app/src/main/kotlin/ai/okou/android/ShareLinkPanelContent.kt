@@ -52,6 +52,8 @@ internal fun <T : Enum<T>> ShareLinkScopeChoices(
         rememberSettingsChoiceFocus(),
         initialKey = selected?.name,
         isAvailable = { key -> choices.any { it.value.name == key } },
+        // An opening sheet can consume bringIntoView's scroll before the body sees it.
+        selectionPending = !LocalSettingsSheetExpanded.current,
         revealOnOpen = true,
     ) { position ->
         content {
