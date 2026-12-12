@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.toPixelMap
@@ -166,11 +167,15 @@ class RemoteDeviceActionLayoutTest {
             }
         val request =
             RemoteDeviceRequest(threadId, deviceId, actionId, "Check the desktop", "Continue task")
+        val receipts = mutableStateOf<Map<String, FollowupDelivery>>(emptyMap())
         compose.setContent {
             val model = viewModel {
                 RemoteDeviceActionModel(service, composer, emptyFlow(), {}, {})
             }
-            CompositionLocalProvider(LocalRemoteDeviceActions provides model) {
+            CompositionLocalProvider(
+                LocalRemoteDeviceActions provides model,
+                LocalConversationInputReceipts provides receipts.value,
+            ) {
                 OkouTheme(dark = false) { RemoteDeviceApprovalCard(request) }
             }
         }
@@ -178,6 +183,12 @@ class RemoteDeviceActionLayoutTest {
         compose.onNodeWithText("Allow for 1 hour").assertDoesNotExist()
         compose.onNodeWithText("Continue").performClick()
         compose.onNodeWithText("Follow-up sent").assertIsDisplayed()
+        compose.runOnIdle { receipts.value = mapOf(deviceId to FollowupDelivery.Rejected) }
+        compose.onNodeWithText("Follow-up sent").assertIsDisplayed()
+        compose.runOnIdle { receipts.value = mapOf(actionId to FollowupDelivery.Rejected) }
+        compose.onNodeWithText("Follow-up rejected").assertIsDisplayed()
+        compose.onNodeWithText("Follow-up sent").assertDoesNotExist()
+        compose.onNodeWithText("Continue").assertDoesNotExist()
         assertEquals(actionId, sent.single().clientEventId)
     }
 

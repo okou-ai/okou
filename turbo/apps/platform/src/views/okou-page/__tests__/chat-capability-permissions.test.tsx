@@ -25,11 +25,18 @@ import { permissionMetadata } from "./chat-capability-connector-test-helpers.ts"
 import {
   completedConversation,
   createChatCapabilityHelpers,
+  FIRST_CAPABILITY_RUN_ID,
+  SECOND_CAPABILITY_RUN_ID,
   readyChat,
   RUN_PATH,
   RUN_THREAD_ID,
 } from "./chat-capability-test-helpers.ts";
 
+import {
+  completedEvent,
+  promptEvent,
+  publishRunUpdate,
+} from "./chat-run-test-fixtures.ts";
 import { mockAuthorizationCallbackThread } from "./authorization-callback-test-helpers.ts";
 const context = testContext();
 const { installCapabilityChat } = createChatCapabilityHelpers(context);
@@ -201,20 +208,128 @@ async function confirm(card: HTMLElement): Promise<void> {
   click(button);
 }
 
+const REPORT_FOLLOWUP = "Reports access is ready. Continue the summary.";
+const REPORT_EVENT_ID = "210f3701-d4c4-3a96-8d0c-8aa5a444f4ef";
+
+function reportCallbackLink() {
+  return permissionLink({
+    connectorSlug: REPORTS,
+    permission: "reports.read",
+    callbackPrompt: REPORT_FOLLOWUP,
+  });
+}
+
+async function openReportCards(
+  events: ReturnType<typeof completedConversation>,
+) {
+  mockConnectorPermissions(REPORTS, "Reports Service", ["reports.read"]);
+  const sends: string[] = [];
+  installCapabilityChat({
+    events,
+    onSend(send) {
+      sends.push(send.prompt);
+    },
+  });
+  mockAuthorizationCallbackThread(context, RUN_THREAD_ID);
+  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  return sends;
+}
+
+test("A queued follow-up can be rejected after reopening two identical granted requests", async () => {
+  mockNow(new Date(NOW), context.signal);
+  const server = mockGrantServer([
+    {
+      connectorSlug: REPORTS,
+      permission: "reports.read",
+      action: "allow",
+      expiresAt: null,
+    },
+  ]);
+  const link = reportCallbackLink();
+  const eventId = REPORT_EVENT_ID;
+  const events = completedConversation(link, link);
+  events.push(
+    completedEvent({
+      id: "first-completed",
+      runId: FIRST_CAPABILITY_RUN_ID,
+      seqId: 5,
+    }),
+    completedEvent({
+      id: "second-completed",
+      runId: SECOND_CAPABILITY_RUN_ID,
+      seqId: 6,
+    }),
+    promptEvent({ id: eventId, text: REPORT_FOLLOWUP, seqId: 7 }),
+  );
+  const sends = await openReportCards(events);
+  await readyChat();
+  await waitFor(() => {
+    expect(screen.getAllByText("Already allowed")).toHaveLength(2);
+  });
+  const cards = screen.getAllByTestId("permission-action-card");
+  events.push({
+    id: crypto.randomUUID(),
+    eventType: "input.rejected",
+    revokesEventId: eventId,
+    content: REPORT_FOLLOWUP,
+    error: "Not accepted",
+    runId: undefined,
+    seqId: 8,
+    createdAt: NOW,
+  });
+  publishRunUpdate(RUN_THREAD_ID);
+  await within(cards[0]!).findByText("Follow-up rejected");
+  expect(within(cards[1]!).getByText("Already allowed")).toBeInTheDocument();
+  expect(sends).toHaveLength(0);
+  expect(server.writes).toStrictEqual({});
+});
+
+test("A receipt arriving during a grant settles the request before the follow-up POST", async () => {
+  mockNow(new Date(NOW), context.signal);
+  const server = mockGrantServer();
+  const hold = context.mocks.deferred<void>();
+  server.holds.set("reports.read", hold.promise);
+  const link = reportCallbackLink();
+  const events = completedConversation(link);
+  events.push(
+    completedEvent({
+      id: "first-completed",
+      runId: FIRST_CAPABILITY_RUN_ID,
+      seqId: 3,
+    }),
+  );
+  const sends = await openReportCards(events);
+  const card = await findCard("Allow reports.read");
+  await confirm(card);
+  await waitFor(() => {
+    expect(server.writes["reports.read"]).toBeDefined();
+  });
+  events.push({
+    id: crypto.randomUUID(),
+    eventType: "control.revoke",
+    revokesEventId: REPORT_EVENT_ID,
+    content: null,
+    runId: undefined,
+    seqId: 4,
+    createdAt: NOW,
+  });
+  publishRunUpdate(RUN_THREAD_ID);
+  await within(card).findByText("Follow-up revoked");
+  hold.resolve();
+  await waitFor(() => {
+    expect(card).toHaveAttribute("aria-busy", "false");
+  });
+  expect(within(card).getByText("Follow-up revoked")).toBeInTheDocument();
+  expect(sends).toHaveLength(0);
+});
+
 test.each(["rejected", "queued", "wrong-thread"] as const)(
   "A %s follow-up receipt prevents both permission writes and duplicate messages",
   async (status) => {
     const server = mockGrantServer();
-    const followUp = "Reports access is ready. Continue the summary.";
     mockConnectorPermissions(REPORTS, "Reports Service", ["reports.read"]);
-    await openPermissionChat([
-      permissionLink({
-        connectorSlug: REPORTS,
-        permission: "reports.read",
-        callbackPrompt: followUp,
-      }),
-    ]);
-    const eventId = "210f3701-d4c4-3a96-8d0c-8aa5a444f4ef";
+    await openPermissionChat([reportCallbackLink()]);
+    const eventId = REPORT_EVENT_ID;
     let posts = 0;
     context.mocks.api(chatEventsContract.send, ({ respond }) => {
       posts += 1;

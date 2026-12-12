@@ -583,7 +583,6 @@ function CatalogConnectorActionCard({
 }: {
   signals: CatalogConnectorSignals;
 }) {
-  const receipt = useCardReceipt(signals);
   const pageSignal = useGet(pageSignal$);
   const catalogItemLoadable = useLastLoadable(signals.catalogItem$);
   const catalogItem = useLastResolved(signals.catalogItem$);
@@ -591,6 +590,7 @@ function CatalogConnectorActionCard({
   const completeLoadable = useLoadable(signals.complete$);
   const complete =
     completeLoadable.state === "hasData" && completeLoadable.data;
+  const receipt = useCardReceipt(signals, complete);
   const [activateLoadable, activate] = useLoadableSet(signals.activate$);
   const loading =
     completeLoadable.state === "loading" ||
@@ -1344,7 +1344,10 @@ function PermissionActionCardContent({
   onClick: () => void;
 }) {
   const { t } = useTranslation();
-  const receipt = useCardReceipt(signals);
+  const receipt = useCardReceipt(
+    signals,
+    status.kind === "saved" || status.kind === "already-applied",
+  );
   const expiryText = permissionActionExpiryText(expiresAt, expirationAvailable);
   const connectorTitle = t(
     ($) => {

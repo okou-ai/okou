@@ -1143,6 +1143,10 @@ A later event with identical text starts a separate request.
 Check the original input receipt before sending and after an uncertain write.
 Show `Follow-up sent` for queued or accepted inputs. Show `Follow-up rejected`
 or `Follow-up revoked` for those recorded outcomes. Neither can be resubmitted.
+If the chat later records a rejection or revocation of a queued input,
+replace the sent label on that request, including in its open review sheet.
+Match the persisted replacement to the original input in the same chat.
+Keep the confirmed access state and ignore optimistic messages.
 A definitive refusal of the send itself also shows `Follow-up rejected`.
 Keep the confirmed grant and stop automatic sends. If a workspace credential
 expired, check the receipt with an authorized read and resend at most once
@@ -1791,6 +1795,9 @@ again. Keep the original follow-up text when retrying the same input.
   link. Verify one input per request. After a refusal, hide, refresh and reopen
   the card. Verify no automatic send or repeated grant. Check rejected and
   revoked outcomes in light and dark themes and at 320dp with 200% text.
+  While the card is visible, replace a queued input with a rejection or
+  revocation. Verify its label changes, the other request stays independent
+  and neither the grant nor the follow-up is sent again.
 - Expire the workspace credential during a follow-up. If the action is still
   allowed and the receipt confirms it is missing, verify it sends once after
   renewal with the same input identity. If the receipt records delivery or the

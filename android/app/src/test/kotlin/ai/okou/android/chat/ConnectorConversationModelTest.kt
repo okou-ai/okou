@@ -15,6 +15,7 @@ import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.chat.ConnectorConversationModel.Phase
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorService
+import ai.okou.android.historyEventWire
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -888,26 +889,51 @@ class ConnectorConversationModelTest {
                     assertEquals(listOf(requestId), sentInputs)
 
                     val input =
-                        HistoryMessage(
-                            requestId,
-                            null,
-                            HistoryRole.User,
-                            emptyList(),
-                            sourceSeqId = 1,
+                        HistoryEvent.decode(
+                            historyEventWire(
+                                id = requestId,
+                                seq = 1,
+                                thread = threadId,
+                                type = "input.prompt",
+                                run = null,
+                                payload =
+                                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Calendar"}]}}""",
+                            ),
                         )
-                    history.value =
-                        ConversationUiState(
-                            thread = chat,
-                            transcript =
-                                HistoryTranscript(
-                                    listOf(input),
-                                    HistoryExecution.Idle,
-                                    0,
-                                    persistedIds = setOf(requestId),
-                                ),
-                        )
-                    runCurrent()
+                    fun publish(vararg events: HistoryEvent) {
+                        val last = events.last()
+                        history.value =
+                            ConversationUiState(
+                                thread = chat,
+                                transcript =
+                                    projectHistory(
+                                        HistoryCheckpoint(
+                                            threadId,
+                                            events.toList(),
+                                            HistoryCursor(last.id, last.seqId),
+                                        ),
+                                    ),
+                            )
+                        runCurrent()
+                    }
+                    publish(input)
                     assertEquals(Phase.Sent, model.state.value.entries.getValue(requestId).phase)
+                    val revoked =
+                        HistoryEvent.decode(
+                            historyEventWire(
+                                seq = 2,
+                                thread = threadId,
+                                type = "control.revoke",
+                                run = null,
+                                payload = "null",
+                                revoke = requestId,
+                            ),
+                        )
+                    publish(input, revoked)
+                    assertEquals(
+                        Phase.FollowupRevoked,
+                        model.state.value.entries.getValue(requestId).phase,
+                    )
                     advanceTimeBy(30_000)
                     runCurrent()
                     assertEquals(listOf(requestId), sentInputs)

@@ -316,6 +316,9 @@ export const applyPermissionAndResumeChat$ = command(
     }
     const grant = await set(applyUserPermissionGrant$, params, signal);
     signal.throwIfAborted();
+    if (callback.receipt && get(callback.receipt.status$)) {
+      return grant;
+    }
     if (callback.callbackPrompt && callback.threadId) {
       await set(
         runChatActionCallback$,

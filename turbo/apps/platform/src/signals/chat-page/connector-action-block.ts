@@ -46,6 +46,7 @@ import { readConnectorAccountPage } from "../okou-page/settings/connector-accoun
 import {
   chatActionCallbackFromUrl,
   recordedCardCallback$,
+  type CardInputReceipts,
   withCardReceipt,
   runChatActionCallback$,
   type ChatActionCallback,
@@ -1002,7 +1003,9 @@ function createConnectorSignals(
   }
 }
 
-export function createConnectorCardSignalsRegistry(): ConnectorCardSignalsRegistry {
+export function createConnectorCardSignalsRegistry(
+  receipts$: CardInputReceipts,
+): ConnectorCardSignalsRegistry {
   const subscribeCustom$ = command(() => {
     return undefined;
   });
@@ -1011,7 +1014,7 @@ export function createConnectorCardSignalsRegistry(): ConnectorCardSignalsRegist
       return descriptor.callbackIds?.clientEventId ?? descriptor.originalUrl;
     },
     (descriptor) => {
-      return createConnectorSignals(withCardReceipt(descriptor));
+      return createConnectorSignals(withCardReceipt(descriptor, receipts$));
     },
     (signals) => {
       return "subscribe$" in signals ? signals.subscribe$ : subscribeCustom$;

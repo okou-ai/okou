@@ -5,6 +5,7 @@ import {
 } from "../permission-allow/permission-action-target.ts";
 import {
   recordedCardCallback$,
+  type CardInputReceipts,
   withCardReceipt,
   runChatActionCallback$,
 } from "./action-callback.ts";
@@ -235,6 +236,9 @@ function createBatchSaveCommand(
               signal,
             )),
           );
+          if (descriptor.receipt && get(descriptor.receipt.status$)) {
+            return true;
+          }
         }
         acknowledged = mergeBatchAcknowledgements(groups, grants, saved);
       }
@@ -283,7 +287,9 @@ export type PermissionBatchSignals = ReturnType<
   typeof createPermissionBatchSignals
 >;
 
-export function createPermissionBatchCardSignalsRegistry() {
+export function createPermissionBatchCardSignalsRegistry(
+  receipts$: CardInputReceipts,
+) {
   return createCardSignalsRegistry(
     (descriptor: PermissionBatchActionDescriptor) => {
       return (
@@ -292,7 +298,9 @@ export function createPermissionBatchCardSignalsRegistry() {
       );
     },
     (descriptor) => {
-      return createPermissionBatchSignals(withCardReceipt(descriptor));
+      return createPermissionBatchSignals(
+        withCardReceipt(descriptor, receipts$),
+      );
     },
   );
 }

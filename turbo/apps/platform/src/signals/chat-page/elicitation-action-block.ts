@@ -16,7 +16,10 @@ import { command, computed, state, type Command, type Computed } from "ccstate";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
-import { runChatActionCallback$ } from "./action-callback.ts";
+import {
+  type CardInputReceipts,
+  runChatActionCallback$,
+} from "./action-callback.ts";
 import {
   chatActionIdMatches,
   type ChatActionContext,
@@ -207,12 +210,12 @@ function createElicitationDraftSignals(payload: McpElicitationPayload) {
 
 export function createElicitationActionSignals(
   descriptor: ElicitationActionDescriptor,
-  answeredEventIds$?: Computed<ReadonlySet<string>>,
+  receipts$?: CardInputReceipts,
 ): ElicitationActionSignals {
   const { threadId, requestId, payload } = descriptor;
   const schema = payload.requestedSchema;
   const answeredInTranscript$ = computed((get): boolean => {
-    return answeredEventIds$ ? get(answeredEventIds$).has(requestId) : false;
+    return receipts$ ? get(receipts$).has(requestId) : false;
   });
   const draftSignals = createElicitationDraftSignals(payload);
   const showValidationState$ = state(false);
@@ -336,12 +339,12 @@ export function createElicitationActionSignals(
 }
 
 export function createElicitationActionCardSignalsRegistry(
-  answeredEventIds$?: Computed<ReadonlySet<string>>,
+  receipts$?: CardInputReceipts,
 ): ElicitationActionCardSignalsRegistry {
   return createCardSignalsRegistry(
     elicitationActionResourceKey,
     (descriptor) => {
-      return createElicitationActionSignals(descriptor, answeredEventIds$);
+      return createElicitationActionSignals(descriptor, receipts$);
     },
   );
 }

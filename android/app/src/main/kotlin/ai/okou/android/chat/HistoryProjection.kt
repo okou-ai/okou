@@ -160,8 +160,11 @@ internal constructor(
     internal val readBoundary: HistoryReadBoundary? = null,
     /** The latest completed user input, which keys the thread's recommended follow-up. */
     internal val followupKey: String? = null,
-    internal val answeredInputIds: Set<String> = emptySet(),
+    internal val inputReceipts: Map<String, FollowupDelivery> = emptyMap(),
 ) {
+    internal val answeredInputIds: Set<String>
+        get() = inputReceipts.keys
+
     internal fun searchMessage(sequence: Long): HistoryMessage? = messages.firstOrNull {
         it.sourceSeqId == sequence && it.visibleInConversation() && it.id !in pendingInputIds
     }
@@ -216,19 +219,24 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
         checkpoint.rows.filter { it.type == "input.automation" }.mapTo(hashSetOf()) { it.id }
     // Capture the optimistic row's identity and timing before filtering replaced inputs.
     val promptOrigins = mutableMapOf<String, HistoryEvent>()
-    val answeredInputIds = mutableSetOf<String>()
+    val inputReceipts = mutableMapOf<String, FollowupDelivery>()
     for (row in checkpoint.rows) {
         if (row.type == "input.prompt" || row.type == "input.rejected") {
             promptOrigins[row.id] = row.revokesId?.let(promptOrigins::get) ?: row
         }
-        if (row.type == "input.prompt") answeredInputIds.add(row.id.lowercase(Locale.ROOT))
-        if (
-            row.type == "input.prompt" ||
-                row.type == "input.rejected" ||
-                row.type == "control.revoke"
-        ) {
-            row.revokesId?.let { answeredInputIds.add(it.lowercase(Locale.ROOT)) }
+        if (row.type == "input.prompt") {
+            inputReceipts[row.id.lowercase(Locale.ROOT)] = FollowupDelivery.Sent
         }
+        // Even when the original input is outside the page, its replacement
+        // identifies the exact request that settled.
+        val original = row.revokesId?.lowercase(Locale.ROOT) ?: continue
+        inputReceipts[original] =
+            when (row.type) {
+                "input.prompt" -> FollowupDelivery.Sent
+                "input.rejected" -> FollowupDelivery.Rejected
+                "control.revoke" -> FollowupDelivery.Revoked
+                else -> continue
+            }
     }
     val rows = controls.rows
     val terminals = rows.filter { it.terminal }.mapNotNullTo(hashSetOf()) { it.runId }
@@ -413,7 +421,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
         chatResourceReferences(checkpoint.rows),
         historyReadBoundary(checkpoint.rows),
         latestCompletedInputId(visible.filter { it.id !in queued }, rows),
-        answeredInputIds,
+        inputReceipts,
     )
 }
 

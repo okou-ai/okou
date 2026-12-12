@@ -70,6 +70,21 @@ internal data class BrowserActionEditor(
     val problem: BrowserEditorProblem? = null,
 )
 
+private data class Callback(val clientEventId: String, val sortEventId: String)
+
+private fun BrowserUserActionResponse.callback(): Callback? =
+    when (state) {
+        ActionState.SUCCEEDED ->
+            callbackIds.success.let {
+                Callback(it.clientEventId, it.chatThreadSortEventId)
+            }
+        ActionState.CANCELLED ->
+            callbackIds.cancellation.let {
+                Callback(it.clientEventId, it.chatThreadSortEventId)
+            }
+        else -> null
+    }
+
 internal data class BrowserActionEntry(
     val request: BrowserUserActionRequest,
     val action: BrowserUserActionResponse? = null,
@@ -79,6 +94,9 @@ internal data class BrowserActionEntry(
     val pendingWrite: BrowserActionWrite? = null,
     val followup: BrowserFollowup = BrowserFollowup.Ready,
 ) {
+    val followupEventId: String?
+        get() = action?.callback()?.clientEventId
+
     val pending: Boolean
         get() = action?.state == ActionState.PENDING
 
@@ -600,28 +618,13 @@ internal constructor(
         if (action.state == kind.settled) deliver(request, action)
     }
 
-    private data class Callback(val clientEventId: String, val sortEventId: String)
-
-    private fun callback(action: BrowserUserActionResponse): Callback? =
-        when (action.state) {
-            ActionState.SUCCEEDED ->
-                action.callbackIds.success.let {
-                    Callback(it.clientEventId, it.chatThreadSortEventId)
-                }
-            ActionState.CANCELLED ->
-                action.callbackIds.cancellation.let {
-                    Callback(it.clientEventId, it.chatThreadSortEventId)
-                }
-            else -> null
-        }
-
     private suspend fun checkFollowup(
         request: BrowserUserActionRequest,
         action: BrowserUserActionResponse,
         explicit: Boolean,
         notify: Boolean = true,
     ) {
-        val callback = callback(action) ?: return
+        val callback = action.callback() ?: return
         try {
             val receipt = continuation.receipt(request.threadId, callback.clientEventId)
             when {
@@ -641,7 +644,7 @@ internal constructor(
         request: BrowserUserActionRequest,
         action: BrowserUserActionResponse,
     ) {
-        val callback = callback(action) ?: return
+        val callback = action.callback() ?: return
         if (current(request)?.followup != BrowserFollowup.Ready) return
         update(request) {
             it.copy(operation = BrowserActionOperation.FollowingUp, problem = null)
@@ -688,7 +691,7 @@ internal constructor(
             currentCoroutineContext().ensureActive()
             publishAction(request, checked)
             checked.state == action.state &&
-                callback(checked) == original &&
+                checked.callback() == original &&
                 checked.callbackDelivered != true
         } catch (error: ApiFailure) {
             currentCoroutineContext().ensureActive()

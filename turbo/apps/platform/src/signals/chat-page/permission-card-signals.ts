@@ -1,4 +1,4 @@
-import { withCardReceipt } from "./action-callback.ts";
+import { type CardInputReceipts, withCardReceipt } from "./action-callback.ts";
 import type { Computed } from "ccstate";
 import { permissionActionTarget } from "../permission-allow/permission-action-target.ts";
 import type {
@@ -39,7 +39,7 @@ function createPermissionSignals(
   descriptor: PermissionActionDescriptor,
 ): PermissionSignals {
   return {
-    ...withCardReceipt(descriptor),
+    ...descriptor,
     href: permissionActionResourceKey(descriptor),
     target$: permissionActionTarget(descriptor.owner, descriptor.threadId),
     grants$: permissionGrantsForConnectors([descriptor.connectorSlug]),
@@ -49,11 +49,18 @@ function createPermissionSignals(
   };
 }
 
-export function createPermissionCardSignalsRegistry(): PermissionCardSignalsRegistry {
-  return createCardSignalsRegistry((descriptor: PermissionActionDescriptor) => {
-    return (
-      descriptor.callbackIds?.clientEventId ??
-      permissionActionResourceKey(descriptor)
-    );
-  }, createPermissionSignals);
+export function createPermissionCardSignalsRegistry(
+  receipts$: CardInputReceipts,
+): PermissionCardSignalsRegistry {
+  return createCardSignalsRegistry(
+    (descriptor: PermissionActionDescriptor) => {
+      return (
+        descriptor.callbackIds?.clientEventId ??
+        permissionActionResourceKey(descriptor)
+      );
+    },
+    (descriptor) => {
+      return createPermissionSignals(withCardReceipt(descriptor, receipts$));
+    },
+  );
 }

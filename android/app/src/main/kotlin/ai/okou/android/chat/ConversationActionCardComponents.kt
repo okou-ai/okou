@@ -26,6 +26,18 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 internal val LocalConversationCardModelsPending = compositionLocalOf { false }
+internal val LocalConversationInputReceipts =
+    compositionLocalOf<Map<String, FollowupDelivery>> { emptyMap() }
+
+/** A send acknowledgement can precede the final disposition of the queued input. */
+@Composable
+@StringRes
+internal fun sentFollowupStatus(eventId: String?): Int =
+    when (LocalConversationInputReceipts.current[eventId]) {
+        FollowupDelivery.Rejected -> R.string.chat_followup_rejected
+        FollowupDelivery.Revoked -> R.string.chat_followup_revoked
+        else -> R.string.chat_remote_followup_sent
+    }
 
 @Composable
 internal fun ConversationActionWithoutModel(modifier: Modifier) {

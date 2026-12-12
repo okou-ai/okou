@@ -1,7 +1,7 @@
 import { chatInputStatusContract } from "@okouai/api-contracts/client/chat-input-status";
 import { apiClient$ } from "../api-client.ts";
 import { searchParams$ } from "../route.ts";
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type Computed } from "ccstate";
 import { chatThreadMetadataContract } from "@okouai/api-contracts/client/chat-threads";
 import { accept } from "../../lib/accept.ts";
 import { textToMessageDocument } from "../okou-page/user-message-document-codec.ts";
@@ -54,14 +54,28 @@ export const routeChatActionCallback$ = computed((get) => {
   } satisfies ChatActionCallback;
 });
 
-type CardReceipt = "sent" | "rejected" | "revoked";
+export type CardReceipt = "sent" | "rejected" | "revoked";
+export type CardInputReceipts = Computed<ReadonlyMap<string, CardReceipt>>;
 
 export const noCardReceipt$ = computed((): CardReceipt | null => {
   return null;
 });
 
-function createCardReceipt(threadId: string, eventId: string) {
-  const status$ = state<CardReceipt | null>(null);
+export function createCardReceipt(
+  threadId: string,
+  eventId: string,
+  receipts$?: CardInputReceipts,
+) {
+  const observed$ = state<CardReceipt | null>(null);
+  const status$ = computed((get) => {
+    const observed = get(observed$);
+    // A queued input can later be rejected or revoked. Either source may
+    // already know its replacement while the other still sees the queue.
+    if (observed === "rejected" || observed === "revoked") {
+      return observed;
+    }
+    return (receipts$ && get(receipts$).get(eventId)) ?? observed;
+  });
   const check$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal.throwIfAborted();
     if (get(status$)) {
@@ -83,10 +97,10 @@ function createCardReceipt(threadId: string, eventId: string) {
       throw new Error("Mismatched follow-up receipt");
     }
     if (body.status === "unavailable") {
-      return false;
+      return get(status$) !== null;
     }
     set(
-      status$,
+      observed$,
       body.status === "rejected" || body.status === "revoked"
         ? body.status
         : "sent",
@@ -94,9 +108,7 @@ function createCardReceipt(threadId: string, eventId: string) {
     return true;
   });
   return {
-    status$: computed((get) => {
-      return get(status$);
-    }),
+    status$,
     check$,
   };
 }
@@ -104,6 +116,7 @@ function createCardReceipt(threadId: string, eventId: string) {
 /** Allocate once in the thread registry. Standalone links have no source event. */
 export function withCardReceipt<T extends ChatActionCallback>(
   descriptor: T,
+  receipts$: CardInputReceipts,
 ): T {
   if (!descriptor.threadId || !descriptor.callbackIds) {
     return descriptor;
@@ -113,6 +126,7 @@ export function withCardReceipt<T extends ChatActionCallback>(
     receipt: createCardReceipt(
       descriptor.threadId,
       descriptor.callbackIds.clientEventId,
+      receipts$,
     ),
   };
 }

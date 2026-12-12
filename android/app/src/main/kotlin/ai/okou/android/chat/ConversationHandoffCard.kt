@@ -63,7 +63,7 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
             status == HandoffStatus.Approved -> R.string.handoff_wallet_approved
             status == HandoffStatus.Continued && request is ConversationHandoff.Spend ->
                 R.string.handoff_wallet_spend_continued
-            status == HandoffStatus.Continued -> R.string.chat_remote_followup_sent
+            status == HandoffStatus.Continued -> sentFollowupStatus(entry.consentId)
             status == HandoffStatus.FollowupRejected -> R.string.chat_followup_rejected
             status == HandoffStatus.FollowupRevoked -> R.string.chat_followup_revoked
             status == HandoffStatus.Expired -> R.string.handoff_wallet_expired
@@ -93,8 +93,8 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
                 stringResource(notice),
                 error =
                     notice == R.string.handoff_wallet_failed ||
-                        status == HandoffStatus.FollowupRejected ||
-                        status == HandoffStatus.FollowupRevoked,
+                        notice == R.string.chat_followup_rejected ||
+                        notice == R.string.chat_followup_revoked,
                 announced = true,
             )
         }

@@ -25,12 +25,14 @@ import { permissionMetadata } from "./chat-capability-connector-test-helpers.ts"
 import {
   completedConversation,
   createChatCapabilityHelpers,
+  FIRST_CAPABILITY_RUN_ID,
   readyChat,
   RUN_PATH,
   RUN_THREAD_ID,
   type CapturedChatSend,
 } from "./chat-capability-test-helpers.ts";
 
+import { completedEvent, publishRunUpdate } from "./chat-run-test-fixtures.ts";
 import { mockAuthorizationCallbackThread } from "./authorization-callback-test-helpers.ts";
 
 const context = testContext();
@@ -100,6 +102,7 @@ function mockServiceMetadata(
 function mockSavedGrants(
   initial: readonly ConnectorPermissionFixture[] = [],
   loaded?: Promise<void>,
+  save?: Promise<void>,
 ): GrantWrites {
   let grants = [...initial];
   const writes: GrantWrites = {};
@@ -110,33 +113,39 @@ function mockSavedGrants(
       return respond(200, connectorPermissionsResponse(query, grants));
     },
   );
-  context.mocks.api(connectorPermissionsContract.apply, ({ body, respond }) => {
-    if (body.target.kind !== "builtin") {
-      throw new Error("Expected a built-in connector target");
-    }
-    const { connectorSlug } = body.target;
-    writes[connectorSlug] = body.grants;
-    grants = [
-      ...grants.filter((grant) => {
-        return !(
-          grant.connectorSlug === connectorSlug &&
-          body.grants.some((written) => {
-            return written.permission === grant.permission;
-          })
-        );
-      }),
-      ...body.grants.map((written) => {
-        return {
-          connectorSlug,
-          permission: written.permission,
-          action: written.action,
-          expiresAt:
-            written.expiresIn === "always" ? null : "2026-11-21T08:00:00.000Z",
-        };
-      }),
-    ];
-    return respond(200, connectorPermissionsResponse(body.target, grants));
-  });
+  context.mocks.api(
+    connectorPermissionsContract.apply,
+    async ({ body, respond }) => {
+      if (body.target.kind !== "builtin") {
+        throw new Error("Expected a built-in connector target");
+      }
+      const { connectorSlug } = body.target;
+      writes[connectorSlug] = body.grants;
+      await save;
+      grants = [
+        ...grants.filter((grant) => {
+          return !(
+            grant.connectorSlug === connectorSlug &&
+            body.grants.some((written) => {
+              return written.permission === grant.permission;
+            })
+          );
+        }),
+        ...body.grants.map((written) => {
+          return {
+            connectorSlug,
+            permission: written.permission,
+            action: written.action,
+            expiresAt:
+              written.expiresIn === "always"
+                ? null
+                : "2026-11-21T08:00:00.000Z",
+          };
+        }),
+      ];
+      return respond(200, connectorPermissionsResponse(body.target, grants));
+    },
+  );
   return writes;
 }
 
@@ -197,22 +206,23 @@ async function serviceGroup(
   return group;
 }
 
-async function allow(review: HTMLElement, name: string): Promise<void> {
+async function clickAllow(review: HTMLElement, name: string): Promise<void> {
   const button = await waitFor(() => {
     const found = buttonNamed(name, review);
     expect(found).toBeEnabled();
     return found as HTMLElement;
   });
   click(button);
+}
+
+async function allow(review: HTMLElement, name: string): Promise<void> {
+  await clickAllow(review, name);
   await waitFor(() => {
     expect(review).not.toBeInTheDocument();
   });
 }
 
-async function openCallbackBatch() {
-  mockNow(new Date(NOW), context.signal);
-  const writes = mockSavedGrants();
-  mockServiceMetadata();
+function callbackBatchLink() {
   const link = new URL(
     batchLink([
       { connectorSlug: CALENDAR, permission: "events:read" },
@@ -221,9 +231,47 @@ async function openCallbackBatch() {
   );
   link.searchParams.set("threadId", RUN_THREAD_ID);
   link.searchParams.set("callbackPrompt", "Continue the summary");
+  return link.href;
+}
+
+const BATCH_EVENT_ID = "a031a765-7f60-3fc1-a0d5-83eec0c5bd2b";
+
+function revokedBatchInput() {
+  return {
+    id: crypto.randomUUID(),
+    eventType: "control.revoke" as const,
+    revokesEventId: BATCH_EVENT_ID,
+    content: null,
+    runId: undefined,
+    seqId: 5,
+    createdAt: NOW,
+  };
+}
+
+async function openCallbackBatch({
+  initial = [],
+  history = [],
+  save,
+}: {
+  initial?: readonly ConnectorPermissionFixture[];
+  history?: ReturnType<typeof completedConversation>;
+  save?: Promise<void>;
+} = {}) {
+  mockNow(new Date(NOW), context.signal);
+  const writes = mockSavedGrants(initial, undefined, save);
+  mockServiceMetadata();
   const sends: CapturedChatSend[] = [];
+  const events = completedConversation(callbackBatchLink());
+  events.push(
+    completedEvent({
+      id: "first-completed",
+      runId: FIRST_CAPABILITY_RUN_ID,
+      seqId: 3,
+    }),
+    ...history,
+  );
   installCapabilityChat({
-    events: completedConversation(link.href),
+    events,
     onSend(send) {
       sends.push(send);
     },
@@ -231,8 +279,56 @@ async function openCallbackBatch() {
   mockAuthorizationCallbackThread(context, RUN_THREAD_ID);
   await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
   const card = await screen.findByTestId("permission-batch-action-card");
-  return { card, sends, writes };
+  return { card, sends, writes, events };
 }
+
+test("Reopening a fully granted batch shows a revoked follow-up from the conversation", async () => {
+  const { card, sends, writes } = await openCallbackBatch({
+    initial: [
+      {
+        connectorSlug: CALENDAR,
+        permission: "events:read",
+        action: "allow",
+        expiresAt: null,
+      },
+      {
+        connectorSlug: REPORTS,
+        permission: "reports:read",
+        action: "allow",
+        expiresAt: null,
+      },
+    ],
+    history: [revokedBatchInput()],
+  });
+  const details = await openReview(card, "View permission details");
+  await within(details).findByText("Permissions allowed");
+  expect(within(details).getByText("Follow-up revoked")).toBeInTheDocument();
+  expect(within(card).getByText("Follow-up revoked")).toBeInTheDocument();
+  expect(sends).toHaveLength(0);
+  expect(writes).toStrictEqual({});
+});
+
+test("A receipt during batch approval stops the remaining grants and follow-up", async () => {
+  const hold = context.mocks.deferred<void>();
+  const { card, sends, writes, events } = await openCallbackBatch({
+    save: hold.promise,
+  });
+  const review = await openReview(card);
+  await clickAllow(review, "Allow all 2 permissions");
+  await waitFor(() => {
+    expect(Object.keys(writes)).toStrictEqual([CALENDAR]);
+  });
+  events.push(revokedBatchInput());
+  publishRunUpdate(RUN_THREAD_ID);
+  await within(review).findByText("Follow-up revoked");
+  hold.resolve();
+  await waitFor(() => {
+    expect(review).not.toBeInTheDocument();
+  });
+  expect(within(card).getByText("Follow-up revoked")).toBeInTheDocument();
+  expect(Object.keys(writes)).toStrictEqual([CALENDAR]);
+  expect(sends).toHaveLength(0);
+});
 
 test("A revoked follow-up leaves the same batch card available for details without granting again", async () => {
   const { card, sends, writes } = await openCallbackBatch();

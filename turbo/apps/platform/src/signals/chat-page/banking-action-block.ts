@@ -16,6 +16,7 @@ import {
   recordedCardCallback$,
   runChatActionCallback$,
   type ChatActionCallback,
+  type CardInputReceipts,
   withCardReceipt,
 } from "./action-callback.ts";
 import type {
@@ -327,11 +328,13 @@ export function createBankingSignals(
   };
 }
 
-export function createBankingCardSignalsRegistry(): BankingCardSignalsRegistry {
+export function createBankingCardSignalsRegistry(
+  receipts$: CardInputReceipts,
+): BankingCardSignalsRegistry {
   return createCardSignalsRegistry(
     bankingActionResourceKey,
     (descriptor) => {
-      return createBankingSignals(withCardReceipt(descriptor));
+      return createBankingSignals(withCardReceipt(descriptor, receipts$));
     },
     (signals) => {
       return signals.subscribe$;

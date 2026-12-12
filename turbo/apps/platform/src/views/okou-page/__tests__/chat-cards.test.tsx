@@ -784,17 +784,25 @@ test("A standalone workspace bank review names the requested purpose and its rea
   ).not.toBeInTheDocument();
 });
 
-function mockMemberApprovalReceipt(requestId: string, submitted = false) {
+function mockMemberApprovalReceipt(
+  requestId: string,
+  status: "queued" | "revoked" | "unavailable" = "unavailable",
+) {
   context.mocks.api(chatInputStatusContract.get, ({ params, respond }) => {
     expect(params.threadId).toBe(RUN_THREAD_ID);
     expect(params.eventId).toBe(requestId);
     return respond(200, {
       threadId: params.threadId,
       eventId: params.eventId,
-      status: submitted ? "queued" : "unavailable",
-      input: submitted
-        ? { eventId: requestId, seqId: 3, createdAt: new Date(0).toISOString() }
-        : null,
+      status,
+      input:
+        status !== "unavailable"
+          ? {
+              eventId: requestId,
+              seqId: 3,
+              createdAt: new Date(0).toISOString(),
+            }
+          : null,
       replacement: null,
       runId: null,
       terminal: null,
@@ -924,15 +932,21 @@ test.each([
 test.each([
   {
     scenario: "access was revoked after review",
-    submitted: false,
+    status: "unavailable" as const,
     button: "Continue",
     result: "Allow for 1h",
   },
   {
     scenario: "this request already sent a continuation",
-    submitted: true,
+    status: "queued" as const,
     button: "Allow for 1h",
     result: "Continuation sent",
+  },
+  {
+    scenario: "the recorded follow-up was revoked",
+    status: "revoked" as const,
+    button: "Allow for 1h",
+    result: "Follow-up revoked",
   },
 ])("Member approval does not grant when $scenario", async (scenario) => {
   const account = workAccount();
@@ -942,8 +956,8 @@ test.each([
     "Continue the account-specific task",
     { kind: "builtin", connectorSlug: "github", requestId },
   );
-  let allowed = !scenario.submitted;
-  mockMemberApprovalReceipt(requestId, scenario.submitted);
+  let allowed = scenario.status === "unavailable";
+  mockMemberApprovalReceipt(requestId, scenario.status);
   mockAuthorizationCallbackThread(context, RUN_THREAD_ID);
   context.mocks.api(connectorAccountsContract.connection, ({ respond }) => {
     return respond(200, account);

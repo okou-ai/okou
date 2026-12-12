@@ -208,9 +208,9 @@ internal constructor(
                 history.collect {
                     for (id in visible.keys) {
                         val entry = mutable.value.entries[id] ?: continue
-                        if (entry.request.action !is MemberApproval) continue
-                        val recorded = memberReceipt(id, entry.request)
-                        if (entry.phase == Phase.Continuing && recorded != null) {
+                        val recorded = historyReceipt(id, entry.request) ?: continue
+                        if (entry.phase == recorded) continue
+                        if (entry.phase == Phase.Continuing) {
                             followups[id]?.cancel()
                             put(id, entry.copy(phase = recorded))
                         } else {
@@ -252,10 +252,8 @@ internal constructor(
     internal fun activate(id: String, request: ConnectorConversationRequest) {
         if (!visible.enter(id)) return
         recent.remove(id)
-        if (request.action is MemberApproval) {
-            val entry = mutable.value.entries[id]
-            if (entry?.request == request) put(id, entry)
-        }
+        val entry = mutable.value.entries[id]
+        if (entry?.request == request && historyReceipt(id, request) != null) put(id, entry)
         prepare(id, request)
     }
 
@@ -376,7 +374,7 @@ internal constructor(
 
     private suspend fun followupPhase(id: String, request: ConnectorConversationRequest): Phase? {
         if (request.prompt == null) return null
-        return memberReceipt(id, request) ?: continuation.receipt(request.threadId, id)?.phase()
+        return historyReceipt(id, request) ?: continuation.receipt(request.threadId, id)?.phase()
     }
 
     private fun FollowupDelivery.phase() =
@@ -388,19 +386,11 @@ internal constructor(
             FollowupDelivery.PrerequisiteLost -> null
         }
 
-    private fun memberReceipt(id: String, request: ConnectorConversationRequest): Phase? {
-        if (request.action !is MemberApproval || request.prompt == null) return null
+    private fun historyReceipt(id: String, request: ConnectorConversationRequest): Phase? {
+        if (request.prompt == null) return null
         val state = history?.value ?: return null
         if (state.thread?.id != request.threadId) return null
-        val current = state.transcript ?: return null
-        if (id !in current.persistedIds) return null
-        val message =
-            current.messages.firstOrNull { message ->
-                message.role == HistoryRole.User &&
-                    message.sourceSeqId != null &&
-                    (message.id == id || message.inputOriginId == id)
-            } ?: return null
-        return if (message.rejected) Phase.FollowupRejected else Phase.Sent
+        return state.transcript?.inputReceipts?.get(id)?.phase()
     }
 
     private suspend fun loadPermissions(items: List<Permission>): List<PermissionRow>? =
@@ -574,7 +564,7 @@ internal constructor(
                     return@launch
                 }
                 val review = readPolicyReview(pending)
-                memberReceipt(id, entry.request)?.let {
+                historyReceipt(id, entry.request)?.let {
                     put(id, (review ?: pending).copy(phase = it))
                     return@launch
                 }
@@ -722,13 +712,13 @@ internal constructor(
             put(id, entry.copy(phase = Phase.Applied, selectedDuration = null))
             return
         }
+        historyReceipt(id, entry.request)?.let {
+            put(id, entry.copy(phase = it))
+            return
+        }
         val action = entry.request.action
         val input =
             if (action is MemberApproval) {
-                memberReceipt(id, entry.request)?.let {
-                    put(id, entry.copy(phase = it))
-                    return
-                }
                 val kind = if (action.custom) "custom" else "builtin"
                 val target = "$kind:${action.connector}"
                 "Before using the approved connector account, run okou connector account switch $target --connection-id ${action.connectionId}. Then continue: $prompt"
@@ -784,12 +774,11 @@ internal constructor(
                     else current
                 Phase.FollowupRejected,
                 Phase.FollowupRevoked,
-                Phase.Sent,
                 Phase.CheckingPolicy,
                 Phase.Applying,
                 Phase.Continuing -> current
                 else ->
-                    memberReceipt(id, entry.request)?.let { current.copy(phase = it) } ?: current
+                    historyReceipt(id, entry.request)?.let { current.copy(phase = it) } ?: current
             }
         mutable.update {
             if (it.entries[id] == settled) it else it.copy(entries = it.entries + (id to settled))

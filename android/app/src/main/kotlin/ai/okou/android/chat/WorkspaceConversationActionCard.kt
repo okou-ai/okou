@@ -71,7 +71,7 @@ private fun BrowserAuthorizationCard(
             Phase.Sending -> R.string.chat_remote_sending_followup
             Phase.FollowupUnconfirmed -> R.string.chat_remote_followup_unconfirmed
             Phase.Authorized -> R.string.conversation_browser_allowed
-            Phase.Sent -> R.string.chat_remote_followup_sent
+            Phase.Sent -> sentFollowupStatus(entry.browserId)
             Phase.FollowupRejected -> R.string.chat_followup_rejected
             Phase.FollowupRevoked -> R.string.chat_followup_revoked
             Phase.Canceled -> R.string.chat_remote_cancelled
@@ -91,8 +91,8 @@ private fun BrowserAuthorizationCard(
                 stringResource(it),
                 error =
                     entry.phase == Phase.RetryApply ||
-                        entry.phase == Phase.FollowupRejected ||
-                        entry.phase == Phase.FollowupRevoked,
+                        it == R.string.chat_followup_rejected ||
+                        it == R.string.chat_followup_revoked,
                 announced = true,
             )
         }
