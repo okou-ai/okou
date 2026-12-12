@@ -639,6 +639,7 @@ internal constructor(
             review.copy(phase = Phase.Applying, selectedDuration = duration.takeIf { allow })
         put(id, applying)
         for ((index, group) in pending.groupBy { it.slug }.entries.withIndex()) {
+            if (historyReceipt(id, applying.request) != null) break
             val (slug, items) = group
             val permissions = items.map { it.name }
             val rules =

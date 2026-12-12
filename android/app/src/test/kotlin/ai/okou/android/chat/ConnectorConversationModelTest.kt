@@ -801,6 +801,92 @@ class ConnectorConversationModelTest {
             }
         }
 
+    private fun calendarChat(threadId: String) =
+        ConfirmedChat(
+            threadId,
+            title = "Calendar",
+            sortAt = CHAT_DATE,
+            createdAt = CHAT_DATE,
+            updatedAt = CHAT_DATE,
+            pinnedAt = null,
+            archived = false,
+            renamedAt = null,
+        )
+
+    private fun revokedInput(threadId: String, requestId: String) =
+        HistoryEvent.decode(
+            historyEventWire(
+                seq = 2,
+                thread = threadId,
+                type = "control.revoke",
+                run = null,
+                payload = "null",
+                revoke = requestId,
+            ),
+        )
+
+    private fun withHistory(chat: ConfirmedChat, vararg events: HistoryEvent): ConversationUiState {
+        val last = events.last()
+        return ConversationUiState(
+            thread = chat,
+            transcript =
+                projectHistory(
+                    HistoryCheckpoint(
+                        chat.id,
+                        events.toList(),
+                        HistoryCursor(last.id, last.seqId),
+                    ),
+                ),
+        )
+    }
+
+    @Test
+    fun receiptDuringBatchApplyStopsRemainingPermissionWritesAndFollowup() =
+        runTest(timeout = 5.seconds) {
+            ConnectorApiFixture().use { fixture ->
+                fixture.authorizeGmail()
+                val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
+                val id = "30000000-0000-4000-8000-000000000005"
+                val chat = calendarChat(threadId)
+                val history = MutableStateFlow(ConversationUiState(thread = chat))
+                val revoked = withHistory(chat, revokedInput(threadId, id))
+                fixture.firewallWriteStatusForSlug = { slug ->
+                    if (slug == CONNECTOR_CALENDAR) history.value = revoked
+                    null
+                }
+                val request =
+                    ConnectorConversationRequest(
+                        threadId,
+                        "Check meetings and mail",
+                        ConnectorConversationAction.Permissions(
+                            listOf(
+                                Permission(CONNECTOR_CALENDAR, "读取日历与日程"),
+                                Permission("gmail", "读取邮件"),
+                            ),
+                            allow = true,
+                            duration = PermissionDuration.Hour,
+                            batch = true,
+                        ),
+                    )
+                val composer =
+                    object : ChatComposerService by TestChatComposerService() {
+                        override suspend fun observeInput(threadId: String, eventId: String) =
+                            InputObservation(threadId, eventId, null)
+                    }
+                withModel(fixture.service, composer, Clock.System, history = history) { model ->
+                    model.activate(id, request)
+                    val ready = model.state.first { it.entries[id]?.phase == Phase.Ready }
+                    val review = ready.entries.getValue(id)
+                    assertEquals(2, review.permissionsNeedingChange.size)
+                    model.confirmPolicy(id, review, PermissionDuration.Hour)
+                    val settled =
+                        model.state.first { it.entries[id]?.phase == Phase.FollowupRevoked }
+                    assertEquals(true, settled.entries.getValue(id).permissions.first().allowed)
+                    assertEquals(1, fixture.firewallWrites.size)
+                }
+            }
+        }
+
     @Test
     fun historyReceiptSettlesMemberFollowupDuringBackoff() =
         runTest(timeout = 5.seconds) {
@@ -819,17 +905,7 @@ class ConnectorConversationModelTest {
                             requestId,
                         ),
                     )
-                val chat =
-                    ConfirmedChat(
-                        threadId,
-                        title = "Calendar",
-                        sortAt = CHAT_DATE,
-                        createdAt = CHAT_DATE,
-                        updatedAt = CHAT_DATE,
-                        pinnedAt = null,
-                        archived = false,
-                        renamedAt = null,
-                    )
+                val chat = calendarChat(threadId)
                 val history = MutableStateFlow(ConversationUiState(thread = chat))
                 val checkedAfterSend = CompletableDeferred<Unit>()
                 val sentInputs = mutableListOf<String?>()
@@ -900,36 +976,11 @@ class ConnectorConversationModelTest {
                                     """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Calendar"}]}}""",
                             ),
                         )
-                    fun publish(vararg events: HistoryEvent) {
-                        val last = events.last()
-                        history.value =
-                            ConversationUiState(
-                                thread = chat,
-                                transcript =
-                                    projectHistory(
-                                        HistoryCheckpoint(
-                                            threadId,
-                                            events.toList(),
-                                            HistoryCursor(last.id, last.seqId),
-                                        ),
-                                    ),
-                            )
-                        runCurrent()
-                    }
-                    publish(input)
+                    history.value = withHistory(chat, input)
+                    runCurrent()
                     assertEquals(Phase.Sent, model.state.value.entries.getValue(requestId).phase)
-                    val revoked =
-                        HistoryEvent.decode(
-                            historyEventWire(
-                                seq = 2,
-                                thread = threadId,
-                                type = "control.revoke",
-                                run = null,
-                                payload = "null",
-                                revoke = requestId,
-                            ),
-                        )
-                    publish(input, revoked)
+                    history.value = withHistory(chat, input, revokedInput(threadId, requestId))
+                    runCurrent()
                     assertEquals(
                         Phase.FollowupRevoked,
                         model.state.value.entries.getValue(requestId).phase,
@@ -987,6 +1038,7 @@ class ConnectorConversationModelTest {
         clock: Clock,
         recoveredEntries: Map<String, ConnectorConversationModel.Entry> = emptyMap(),
         invalidations: Flow<ChatChanges> = emptyFlow(),
+        history: MutableStateFlow<ConversationUiState>? = null,
         verify: suspend (ConnectorConversationModel) -> Unit,
     ) {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
@@ -1003,6 +1055,7 @@ class ConnectorConversationModelTest {
                     { throw it },
                     recoveredEntries = recoveredEntries,
                     invalidations = invalidations,
+                    history = history,
                     clock = clock,
                 )
             store.put("conversation", model)

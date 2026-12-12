@@ -1147,6 +1147,8 @@ If the chat later records a rejection or revocation of a queued input,
 replace the sent label on that request, including in its open review sheet.
 Match the persisted replacement to the original input in the same chat.
 Keep the confirmed access state and ignore optimistic messages.
+If the receipt arrives while a permission batch is being applied, keep the
+acknowledged changes and skip any remaining writes for that request.
 A definitive refusal of the send itself also shows `Follow-up rejected`.
 Keep the confirmed grant and stop automatic sends. If a workspace credential
 expired, check the receipt with an authorized read and resend at most once
