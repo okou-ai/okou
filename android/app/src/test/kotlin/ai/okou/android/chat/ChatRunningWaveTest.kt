@@ -108,7 +108,7 @@ class ChatRunningWaveTest {
         content: Color,
         context: String,
     ) {
-        // At 4 px/dp the dot radius moves from 8 to 16 px. Allow for antialiasing at both edges.
+        // At 4 px/dp the dot radius moves from 10 to 12 px.
         assertTrue(
             "$context missing gap",
             (40..50).any { pixels[it, 32] == background && pixels[it + 1, 32] == background },
@@ -120,45 +120,43 @@ class ChatRunningWaveTest {
             val row = layer.compositeOver(background).luminance()
             val ratio = (maxOf(dot, row) + 0.05f) / (minOf(dot, row) + 0.05f)
             assertTrue("$context layer=$alpha contrast=$ratio", ratio >= 3f)
+            val ringContrast =
+                (52..61).maxOf {
+                    val ring = layer.compositeOver(pixels[it, 32]).luminance()
+                    (maxOf(ring, row) + 0.05f) / (minOf(ring, row) + 0.05f)
+                }
+            assertTrue("$context layer=$alpha ring contrast=$ringContrast", ringContrast >= 3f)
         }
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun ringGrowsWithTheDotThenExpandsAsTheDotShrinks() {
-        fun frameAt(ms: Long, dotDiameterDp: Int): PixelMap {
-            val pixels = render(ms * 1_000_000L)
-            val edge = 32 + dotDiameterDp * 4 / 2
-            assertEquals("inside dot at $ms ms", 1f, pixels[edge - 2, 32].alpha, 0f)
-            assertEquals("outside dot at $ms ms", 0f, pixels[edge + 1, 32].alpha, 0f)
-            return pixels
-        }
+    fun ringRemainsVisibleWhileTheCenterAndRingBreathe() {
+        val start = render(0L)
+        val rising = render(624_000_000L)
+        val peak = render(1_248_000_000L)
+        val falling = render(1_824_000_000L)
+        val end = render(2_400_000_000L)
 
-        val start = frameAt(0, dotDiameterDp = 4)
-        val rising = frameAt(624, dotDiameterDp = 6)
-        val peak = frameAt(1248, dotDiameterDp = 8)
-        val falling = frameAt(1824, dotDiameterDp = 6)
-
-        // Sample both sides of the 2 dp stroke before and at the unread dot's diameter.
-        assertEquals(0f, start[48, 32].alpha, 0f)
-        assertEquals(0.4f, rising[49, 32].alpha, 1f / 255f)
-        assertEquals(0.4f, rising[54, 32].alpha, 1f / 255f)
-        assertTrue(render(1_080_000_000L)[55, 32].alpha > 0.7f)
-        assertEquals(0.8f, peak[53, 32].alpha, 1f / 255f)
-        assertEquals(0.8f, peak[58, 32].alpha, 1f / 255f)
-        assertEquals(0f, peak[61, 32].alpha, 0f)
-        assertEquals(0f, falling[53, 32].alpha, 0f)
-        assertEquals(0.4f, falling[61, 32].alpha, 1f / 255f)
+        assertEquals(1f, start[40, 32].alpha, 0f)
+        assertEquals(0f, start[43, 32].alpha, 0f)
+        assertEquals(0.8f, start[54, 32].alpha, 1f / 255f)
+        assertEquals(0.9f, rising[56, 32].alpha, 1f / 255f)
+        assertEquals(1f, peak[42, 32].alpha, 0f)
+        assertEquals(0f, peak[45, 32].alpha, 0f)
+        assertEquals(1f, peak[58, 32].alpha, 0f)
+        assertEquals(0.9f, falling[56, 32].alpha, 1f / 255f)
+        assertEquals(start[54, 32], end[54, 32])
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun reducedMotionUsesASixDpCenterAndTwelveDpRing() {
+    fun reducedMotionKeepsTheCenterAndRingStill() {
         val pixels = render(STATIC_RUNNING_FRAME)
-        assertEquals(0f, pixels[7, 32].alpha, 0f)
-        assertEquals(0.75f, pixels[10, 32].alpha, 1f / 255f)
-        assertEquals(0f, pixels[19, 32].alpha, 0f)
-        assertEquals(1f, pixels[21, 32].alpha, 0f)
+        assertEquals(0f, pixels[3, 32].alpha, 0f)
+        assertEquals(1f, pixels[6, 32].alpha, 0f)
+        assertEquals(0f, pixels[17, 32].alpha, 0f)
+        assertEquals(1f, pixels[23, 32].alpha, 0f)
     }
 
     private fun render(

@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.rememberReducedMotion
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
@@ -29,7 +28,6 @@ internal const val STATIC_RUNNING_FRAME = -1L
 private const val WAVE_ROWS = 12
 private const val ROW_DELAY_NANOS = 200_000_000L
 private const val CYCLE_NANOS = WAVE_ROWS * ROW_DELAY_NANOS
-private val rippleEasing = CubicBezierEasing(0f, 0f, 0.58f, 1f)
 
 @Composable
 internal fun rememberRunningWaveFrame(
@@ -75,32 +73,22 @@ internal fun ChatRunningWave(frame: LongState, row: Int) {
 
 internal fun DrawScope.drawRunningWave(colors: ColorScheme, frameNanos: Long, row: Int) {
     val color = colors.secondary
-    if (frameNanos == STATIC_RUNNING_FRAME) {
-        val stroke = Stroke(1.dp.toPx())
-        drawCircle(color, radius = 3.dp.toPx())
-        drawCircle(
-            color,
-            radius = 6.dp.toPx() - stroke.width / 2f,
-            alpha = 0.75f,
-            style = stroke,
-        )
-        return
-    }
-    val phase = runningWavePhase(frameNanos, row)
-    val peak = 0.52f
-    val centerProgress = if (phase < peak) phase / peak else (1f - phase) / (1f - peak)
-    // Smoothstep avoids the cubic Bézier solver's failures near the segment endpoints.
-    val centerAmount = centerProgress * centerProgress * (3f - 2f * centerProgress)
-    val centerRadius = lerp(2.dp, 4.dp, centerAmount)
-    drawCircle(color, radius = centerRadius.toPx())
-    val ringWidth = 2.dp
-    val outerRadius =
-        if (phase < peak) centerRadius + 1.dp + ringWidth
-        else lerp(7.dp, 8.dp, rippleEasing.transform((phase - peak) / (1f - peak)))
+    val reducedMotion = frameNanos == STATIC_RUNNING_FRAME
+    val amount =
+        if (reducedMotion) 0.5f
+        else {
+            val phase = runningWavePhase(frameNanos, row)
+            val peak = 0.52f
+            val progress = if (phase < peak) phase / peak else (1f - phase) / (1f - peak)
+            progress * progress * (3f - 2f * progress)
+        }
+    drawCircle(color, radius = lerp(2.5.dp, 3.dp, amount).toPx())
+    val ringWidth = 1.5.dp
+    val outerRadius = lerp(6.5.dp, 7.5.dp, amount)
     drawCircle(
         color,
         radius = (outerRadius - ringWidth / 2f).toPx(),
-        alpha = 0.8f * centerAmount,
+        alpha = if (reducedMotion) 1f else 0.8f + 0.2f * amount,
         style = Stroke(ringWidth.toPx()),
     )
 }
