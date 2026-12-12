@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Stage a verified executable, run its consumer once, and own failure cleanup.
 
-Linux, Python 3.11+, SSH and remote Bash/coreutils. The consumer inherits stdin
-and removes the final file on success. Exit with the original command status,
-124 on deadline, or 128 + signal on cancellation.
+Linux with procfs, Python 3.11+, SSH and remote Bash/coreutils. The consumer
+inherits stdin and removes the final file on success. Exit with the original
+command status, 124 on deadline, or 128 + signal on cancellation.
 """
 
 import argparse
 import contextlib
+import ctypes
 import hashlib
 import os
 import re
@@ -27,6 +28,7 @@ REQUEST_SECONDS = 120
 # Leave the SSH guard time to retire its own client before escalating.
 GUARD_GRACE = 2
 STOP_SECONDS = GUARD_GRACE + 1
+CHILDREN = Path("/proc/thread-self/children")
 
 # Each request has a private writer. Even a disconnected writer can only
 # replace a chunk or executable with the same verified bytes.
@@ -61,10 +63,42 @@ mv -fT -- "$candidate" "$destination"
 """
 
 
+def stop_command(leader, fd):
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(leader, signal.SIGTERM)
+        if fd is not None:
+            select.select([fd], [], [], STOP_SECONDS)
+        os.killpg(leader, signal.SIGKILL)
+
+    # The durable driver can exit before its SSH guard, or start another
+    # guarded request in EXIT. GNU timeout creates a separate process group.
+    # Pin the session ID until Popen reaps the leader. Only retire adopted
+    # children of this session, never detached masters or another command.
+    os.waitid(os.P_PID, leader, os.WEXITED | os.WNOWAIT)
+    while True:
+        children = map(int, CHILDREN.read_text().split())
+        adopted = [
+            pid for pid in children if pid != leader and os.getsid(pid) == leader
+        ]
+        if not adopted:
+            return
+        for pid in adopted:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+            # Its children, if any, now belong to us too.
+            os.waitpid(pid, 0)
+
+
 class Owner:
-    """One active process group. A cancellation stays readable through handoff."""
+    """One active session. A cancellation stays readable through handoff."""
 
     def __init__(self, remote):
+        # Establish cancellation support before publishing anything remotely.
+        CHILDREN.stat()
+        # PR_SET_CHILD_SUBREAPER makes orphaned descendants waitable here.
+        libc = ctypes.CDLL(None, use_errno=True)
+        if libc.prctl(36, 1, 0, 0, 0) != 0:
+            raise OSError(ctypes.get_errno(), "set native test child subreaper")
         self.remote = remote
         self.host = remote.split("@")[1]
         self.deadline = time.monotonic() + STAGE_SECONDS
@@ -102,13 +136,7 @@ class Owner:
                 return 124
             finally:
                 if child.returncode is None:
-                    # Keep the leader unreaped until the group has been retired.
-                    # Popen's context manager waits before any retry or release.
-                    with contextlib.suppress(ProcessLookupError):
-                        os.killpg(child.pid, signal.SIGTERM)
-                        if fd is not None:
-                            select.select([fd], [], [], STOP_SECONDS)
-                        os.killpg(child.pid, signal.SIGKILL)
+                    stop_command(child.pid, fd)
                 if fd is not None:
                     os.close(fd)
 

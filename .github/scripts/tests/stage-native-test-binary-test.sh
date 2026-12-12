@@ -94,6 +94,7 @@ if [ "$1" = -n ]; then
   if [[ "$*" == "rm -f -- "* ]]; then
     echo cleanup >> "$CASE_DIR/releases"
     if [ "$SCENARIO" = cleanup-failed ]; then exit 255; fi
+    if [[ "$SCENARIO" == durable-* ]]; then exit 0; fi
     exec sh -c "$*"
   fi
   sh -c "$*"
@@ -115,6 +116,27 @@ if [ "$1" = -n ]; then
   exit 0
 fi
 [ "$1" = metal@host.vm3.ai ]
+if [[ "$SCENARIO" == durable-* ]]; then
+  # Hold the durable worker upload after native staging. Its driver can
+  # exit while this guard is still stopping, or block on a new EXIT request.
+  case "$2" in
+    *native-test-stage*) cat >/dev/null ;;
+    *"/worker.sh"*)
+      trap '' TERM
+      await_cancellation transfer
+      ;;
+    "rm -rf -- "*)
+      record_process cleanup "$$"
+      record_process cleanup-supervisor "$PPID"
+      if [ "$SCENARIO" = durable-cleanup-blocked ]; then
+        exec 3<> "$CASE_DIR/hold"
+        read -r _ <&3
+      fi
+      ;;
+    *) exit 1 ;;
+  esac
+  exit 0
+fi
 if [ "$SCENARIO" = mkdir-cancelled ]; then
   trap '' TERM
   await_cancellation setup
@@ -405,6 +427,11 @@ check_cancellation() {
   if [ "$scenario" = cancelled ]; then
     # Signal the workflow entry PID, including the shell-to-owner handoff.
     command=("${rootfs_step[@]}")
+  elif [[ "$scenario" == durable-* ]]; then
+    command=(env METAL_USER=metal HOST=host.vm3.ai JOB_REF=fixture
+      GITHUB_RUN_ID="0$$" GITHUB_RUN_ATTEMPT=1 DEFAULT_ROOTFS_HASH="$(printf '%064d' 0)"
+      OKOU_CLOUDFLARE_SSH_OPERATION_TIMEOUT_SECONDS=10
+      crates/sandbox-firecracker/tests/native/runner-behavior-host-cpu-fairness.sh)
   fi
   mkdir -p "$case_dir/state" "$case_dir/tmp"
   mkfifo "$case_dir/hold" "$case_dir/ready"
@@ -436,6 +463,12 @@ check_cancellation() {
   test ! -e "$case_dir/launched"
   test ! -e "$rootfs_destination"
   case "$scenario" in
+    durable-*)
+      assert_exited "$case_dir" transfer
+      assert_exited "$case_dir" cleanup
+      assert_exited "$case_dir" cleanup-supervisor
+      test "$(wc -l < "$case_dir/releases")" -eq 1
+      ;;
     cleanup-cancelled)
       assert_exited "$case_dir" cleanup
       test "$(wc -l < "$case_dir/releases")" -eq 1
@@ -476,4 +509,6 @@ check_cancellation mkdir-cancelled guard-bin "$large"
 check_cancellation publish-cancelled bin "$large"
 check_cancellation cleanup-cancelled bin "$large"
 check_cancellation guarded-cancelled guard-bin "$large"
+check_cancellation durable-cancelled guard-bin "$test_root/test binary"
+check_cancellation durable-cleanup-blocked guard-bin "$test_root/test binary"
 echo 'stage-native-test-binary: verified publication, isolated writers and cancellation passed'

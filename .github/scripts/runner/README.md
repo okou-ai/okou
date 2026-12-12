@@ -67,7 +67,8 @@ when changing callers, copied tools, hashed inputs, selectors or command contrac
 `run-native-test.py <local-executable> <user@host> </tmp/path> <command> [args...]`
 owns the local lifetime of the rootfs process, host CPU fairness and Guest RPC
 tests. Use `exec python3` to give it the step PID. It requires Linux pidfds,
-Python 3.11+, SSH and remote Bash/coreutils. The destination must be unique
+child subreaper support, `/proc/thread-self/children`, Python 3.11+, SSH
+and remote Bash/coreutils. The destination must be unique
 to this run, attempt and target. The consumer gets the original stdin and
 runs once after publication. Its remote EXIT trap removes the executable.
 If staging or the consumer fails, the owner also requests removal, covering
@@ -86,7 +87,10 @@ publishes by atomic rename. Final assembly also verifies the original digest.
 Staging requests removal of the private directory before execution.
 
 INT, TERM and HUP stop new work and return 128 plus the first signal number.
-The owner stops and waits for the active process group before retry or cleanup.
+The owner stops the active process group before retry or cleanup. As a Linux
+child subreaper it also waits for orphaned processes in that command's session,
+including separate SSH timeout groups left by the durable CPU test driver.
+Detached SSH masters in other sessions remain available.
 Native commands give the SSH guard two seconds to terminate its own children
 and the owner escalates after three. A removal gets five seconds, shortened
 to two when already cancelled, plus termination time. A failed removal warns
