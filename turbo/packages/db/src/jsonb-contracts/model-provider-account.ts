@@ -15,6 +15,8 @@ export interface ModelProviderSubscriptionUsageCache {
   };
   // Credits can arrive without a usable quota snapshot.
   readonly creditsCachedAtMs?: number;
+  // The optional expiry lookup can predate a forced quota refresh.
+  readonly resetCreditExpiryTrustedUntilMs?: number;
   readonly antigravityQuotaRetryAfterMs?: number;
   readonly accountEmail?: string | null;
   readonly workspaceName?: string | null;

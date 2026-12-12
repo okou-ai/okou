@@ -259,7 +259,7 @@ function readerForEntry(cache: Map<string, Entry>, key: string, entry: Entry) {
       entry.trustedUntil > now() &&
       entry.expiresAt &&
       entry.expiresAt.getTime() > now()
-      ? entry.expiresAt
+      ? { expiresAt: entry.expiresAt, trustedUntil: entry.trustedUntil }
       : null;
   };
   return async (args: Credentials, signal: AbortSignal) => {

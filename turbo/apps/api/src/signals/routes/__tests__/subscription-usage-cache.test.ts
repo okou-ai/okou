@@ -727,6 +727,96 @@ describe("DB-backed subscription usage cache", () => {
     expect(calls).toBe(4);
   });
 
+  it.each(["reset", "TTL"] as const)(
+    "drops quota and credit details crossing their %s while another account is loading",
+    async (boundary) => {
+      const start = Date.UTC(2030, 0, 1);
+      mockNow(start);
+      const actor = createBddApi(context).user();
+      const first = randomUUID();
+      const second = randomUUID();
+      const id = await connectCodexAccount(actor, first);
+      const otherId = await connectCodexAccount(actor, second);
+      const deadline = start + (boundary === "reset" ? 1000 : CACHE_TTL_MS);
+      const reset =
+        boundary === "reset" ? new Date(deadline).toISOString() : null;
+      const expiry = reset ?? new Date(start + 3_600_000).toISOString();
+      const requests: string[] = [];
+      server.use(
+        http.get(
+          "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
+          () => {
+            return HttpResponse.json({
+              credits: [{ status: "available", expires_at: expiry }],
+            });
+          },
+        ),
+        http.get(
+          "https://chatgpt.com/backend-api/wham/usage",
+          ({ request }) => {
+            const account = request.headers.get("chatgpt-account-id") ?? "";
+            requests.push(account);
+            if (account === second) {
+              mockNow(deadline);
+            }
+            return HttpResponse.json({
+              rate_limit_reset_credits: { available_count: 1 },
+              rate_limit: {
+                primary_window: {
+                  used_percent: requests.length === 1 ? 100 : 20,
+                  limit_window_seconds: 18_000,
+                  reset_after_seconds: boundary === "reset" ? 1 : null,
+                },
+              },
+            });
+          },
+        ),
+      );
+      const detail = await accept(
+        app()(personalSubscriptionsContract).get({ headers, params: { id } }),
+        [200],
+      );
+      expect(detail.body).toMatchObject({
+        subscriptionNextResetAt: reset,
+        subscriptionResetCreditsNextExpiresAt: expiry,
+        subscriptionUsage: { fiveHour: { remainingPercent: 0 } },
+      });
+      mockNow(deadline - 1000);
+      const list = await accept(
+        app()(thirdPartySubscriptionsMainContract).list({ headers }),
+        [200],
+      );
+      const cached = list.body.subscriptions.find((item) => {
+        return item.id === id;
+      });
+      expect(cached).toMatchObject({
+        subscriptionUsage: null,
+        subscriptionUsageCachedAt: null,
+        subscriptionNextResetAt: null,
+        subscriptionResetPeriod: null,
+        subscriptionResetCreditsNextExpiresAt: null,
+      });
+      expect(cached?.subscriptionResetCredits).toBe(
+        boundary === "reset" ? 1 : undefined,
+      );
+      expect(
+        list.body.subscriptions.find((item) => {
+          return item.id === otherId;
+        })?.subscriptionUsage?.fiveHour?.remainingPercent,
+      ).toBe(80);
+      const next = await accept(
+        app()(personalModelProvidersMainContract).list({ headers }),
+        [200],
+      );
+      expect(
+        next.body.modelProviders.find((item) => {
+          return item.id === id;
+        })?.subscriptionUsage?.fiveHour?.remainingPercent,
+      ).toBe(80);
+      expect(requests).toStrictEqual([first, second, first]);
+    },
+  );
+
   it("drops the last elapsed reset from both the quota and the fallback fields during an outage", async () => {
     const start = Date.UTC(2030, 0, 1);
     mockNow(start);
@@ -924,6 +1014,67 @@ describe("DB-backed subscription usage cache", () => {
       subscriptionUsageCachedAt: new Date(start + CACHE_TTL_MS).toISOString(),
     });
     expect(calls).toBe(5);
+  });
+
+  it("does not renew the lifetime of cached credit details on a forced quota refresh", async () => {
+    const start = Date.UTC(2030, 0, 3);
+    mockNow(start);
+    await connectCodexAccount(createBddApi(context).user(), randomUUID());
+    const expiry = new Date(start + 3_600_000).toISOString();
+    let lookups = 0;
+    let reads = 0;
+    server.use(
+      http.get(
+        "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
+        () => {
+          lookups += 1;
+          if (lookups > 1) {
+            return new HttpResponse(null, { status: 503 });
+          }
+          return HttpResponse.json({
+            credits: [{ status: "available", expires_at: expiry }],
+          });
+        },
+      ),
+      http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+        reads += 1;
+        return HttpResponse.json({
+          rate_limit: {
+            primary_window: {
+              used_percent: reads,
+              limit_window_seconds: 18_000,
+            },
+          },
+          rate_limit_reset_credits: { available_count: 2 },
+        });
+      }),
+    );
+    await expect(firstSubscription()).resolves.toMatchObject({
+      subscriptionResetCreditsNextExpiresAt: expiry,
+    });
+    mockNow(start + CACHE_TTL_MS - 1000);
+    await expect(firstSubscription(true)).resolves.toMatchObject({
+      subscriptionResetCreditsNextExpiresAt: expiry,
+      subscriptionUsage: { fiveHour: { usedPercent: 2 } },
+    });
+    expect(lookups).toBe(1);
+    mockNow(start + CACHE_TTL_MS);
+    const cached = await firstProvider();
+    const forced = await firstSubscription(true);
+    const countOnly = {
+      subscriptionResetCredits: 2,
+      subscriptionResetCreditsNextExpiresAt: null,
+    };
+    expect(cached).toMatchObject({
+      ...countOnly,
+      subscriptionUsage: { fiveHour: { usedPercent: 2 } },
+    });
+    expect(forced).toMatchObject({
+      ...countOnly,
+      subscriptionUsage: { fiveHour: { usedPercent: 3 } },
+    });
+    expect(lookups).toBe(2);
+    expect(reads).toBe(3);
   });
 
   it("keeps verified credits across an outage before the first quota reading, without caching a miss", async () => {

@@ -15,6 +15,8 @@ import {
   applyCachedSubscriptionUsage,
   subscriptionReadResult,
   subscriptionResetFields,
+  subscriptionResponse,
+  type SubscriptionResult,
 } from "./subscription-usage-cache";
 import {
   invalidateCodexResetCreditExpiry,
@@ -75,6 +77,7 @@ interface SubscriptionMetadata {
   readonly subscriptionUsage?: SubscriptionUsageMetadata | null;
   readonly subscriptionResetCredits?: number | null;
   readonly subscriptionResetCreditsNextExpiresAt?: Date | null;
+  readonly resetCreditExpiryTrustedUntilMs?: number;
 }
 
 type SerializedSubscriptionUsage = NonNullable<
@@ -132,13 +135,6 @@ function withSubscriptionMetadata(
       ? (metadata.subscriptionResetPeriod ?? null)
       : provider.subscriptionResetPeriod,
     subscriptionNextResetAt: nextResetAt ?? provider.subscriptionNextResetAt,
-    subscriptionUsage: serializeSubscriptionUsage(metadata.subscriptionUsage),
-    subscriptionResetCredits:
-      metadata.subscriptionResetCredits ?? provider.subscriptionResetCredits,
-    // No column backs this field, so there is no stored value to fall back to:
-    // an absent expiry is reported as such rather than deferred to the row.
-    subscriptionResetCreditsNextExpiresAt:
-      metadata.subscriptionResetCreditsNextExpiresAt?.toISOString() ?? null,
   };
 }
 
@@ -158,6 +154,7 @@ export function buildUsageCacheSnapshot(
     subscriptionResetCredits: metadata.subscriptionResetCredits ?? null,
     subscriptionResetCreditsNextExpiresAt:
       metadata.subscriptionResetCreditsNextExpiresAt?.toISOString() ?? null,
+    resetCreditExpiryTrustedUntilMs: metadata.resetCreditExpiryTrustedUntilMs,
   };
 }
 
@@ -246,7 +243,6 @@ function codexRefreshedProviderResult(
       ...withSubscriptionMetadata(provider, metadata),
       needsReconnect: false,
       lastRefreshErrorCode: null,
-      subscriptionCredits: metadata.subscriptionCredits,
     },
     cacheSnapshot: buildUsageCacheSnapshot(
       metadata,
@@ -557,13 +553,9 @@ function cachedResponse(
   cached: StoredSubscriptionUsageCache | undefined,
   nowMs: number,
   forceRefresh?: boolean,
-) {
+): SubscriptionResult | null {
   if (provider.needsReconnect || !provider.modelProviderId) {
-    return {
-      ...provider,
-      ...subscriptionResetFields(provider, nowMs),
-      subscriptionUsageCachedAt: null,
-    };
+    return { provider, hasUsage: false };
   }
   if (!cached || forceRefresh) {
     return null;
@@ -574,8 +566,7 @@ function cachedResponse(
     provider.type === "antigravity" &&
     (cached.snapshot.antigravityQuotaRetryAfterMs ?? 0) > nowMs
   ) {
-    return subscriptionReadResult({ provider, previous: cached, nowMs })
-      .response;
+    return subscriptionReadResult({ provider, previous: cached, nowMs });
   }
   return hit;
 }
@@ -660,7 +651,7 @@ const publishedSubscriptions$ = command(
     signal: AbortSignal,
   ) => {
     const db = get(db$);
-    const published = new Map<string, ModelProviderResponse>();
+    const published = new Map<string, SubscriptionResult>();
     let missing = args.missing;
     for (const [index, wait] of OBSERVATION_DELAYS_MS.entries()) {
       if (!missing.length) {
@@ -705,8 +696,7 @@ const publishedSubscriptions$ = command(
         published.set(
           row.id,
           cachedResponse(provider, cached, nowMs, pending || !observed) ??
-            subscriptionReadResult({ provider, previous: cached, nowMs })
-              .response,
+            subscriptionReadResult({ provider, previous: cached, nowMs }),
         );
       }
       missing = waiting;
@@ -751,7 +741,7 @@ const publishSubscription$ = command(
     const { list, entry, pendingRead } = args;
     const previous = list.usageCacheByAccountId.get(entry.provider.id);
     const nowMs = now();
-    const { response, cachedAt, snapshot, hasUsage } = subscriptionReadResult({
+    const result = subscriptionReadResult({
       provider: entry.provider,
       previous,
       observed: entry.cacheSnapshot,
@@ -770,10 +760,10 @@ const publishSubscription$ = command(
       .update(modelProviderAccounts)
       .set({
         subscriptionUsageCache: {
-          ...snapshot,
-          lastRead: { id: pendingRead.id, hasUsage },
+          ...result.snapshot,
+          lastRead: { id: pendingRead.id, hasUsage: result.hasUsage },
         },
-        subscriptionUsageCachedAt: cachedAt,
+        subscriptionUsageCachedAt: result.cachedAt,
         planType: boundedText(
           entry.cacheSnapshot?.planType,
           PLAN_TYPE_MAX_LENGTH,
@@ -793,7 +783,7 @@ const publishSubscription$ = command(
       )
       .returning({ id: modelProviderAccounts.id });
     signal.throwIfAborted();
-    return updated ? response : null;
+    return updated ? result : null;
   },
 );
 
@@ -837,7 +827,7 @@ export const refreshPersonalModelProviderSubscriptionUsage$ = command(
     signal: AbortSignal,
   ): Promise<ModelProviderListResponse> => {
     const refreshStartedAtMs = now();
-    const responses = new Map<string, ModelProviderResponse>();
+    const responses = new Map<string, SubscriptionResult>();
     const candidates: ModelProviderResponse[] = [];
     for (const provider of args.result.modelProviders) {
       const cached = args.usageCacheByAccountId.get(provider.id);
@@ -855,7 +845,11 @@ export const refreshPersonalModelProviderSubscriptionUsage$ = command(
     }
 
     if (responses.size === args.result.modelProviders.length) {
-      return { modelProviders: [...responses.values()] };
+      return {
+        modelProviders: Array.from(responses.values(), (hit) => {
+          return subscriptionResponse(hit, refreshStartedAtMs);
+        }),
+      };
     }
     const pendingRead: PendingRead = {
       id: randomUUID(),
@@ -915,7 +909,7 @@ export const refreshPersonalModelProviderSubscriptionUsage$ = command(
         signal,
       );
       if (response) {
-        responses.set(response.id, response);
+        responses.set(response.provider.id, response);
       }
     }
 
@@ -927,11 +921,12 @@ export const refreshPersonalModelProviderSubscriptionUsage$ = command(
       { list: args, missing },
       signal,
     );
+    const nowMs = now();
     return {
       modelProviders: args.result.modelProviders.flatMap((provider) => {
         const response =
           responses.get(provider.id) ?? published.get(provider.id);
-        return response ? [response] : [];
+        return response ? [subscriptionResponse(response, nowMs)] : [];
       }),
     };
   },

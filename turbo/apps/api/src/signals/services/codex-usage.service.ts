@@ -102,6 +102,7 @@ interface CodexUsageMetadata {
   readonly subscriptionCredits: SubscriptionCreditsMetadata | null;
   readonly subscriptionResetCredits: number | null;
   readonly subscriptionResetCreditsNextExpiresAt: Date | null;
+  readonly resetCreditExpiryTrustedUntilMs?: number;
 }
 
 export type CodexRateLimitResetCreditOutcome =
@@ -395,6 +396,7 @@ export async function fetchCodexUsageMetadata(
 
   signal.throwIfAborted();
   const resetWindow = chooseSubscriptionResetWindow(parsed.data.rate_limit);
+  const expiry = resetCreditExpiry();
   return {
     accountEmail: extractCodexAccountEmailFromIdToken(args.idToken),
     planType: nonEmptyString(parsed.data.plan_type),
@@ -405,7 +407,8 @@ export async function fetchCodexUsageMetadata(
     subscriptionCredits: subscriptionCreditsFromUsage(parsed.data.credits),
     subscriptionResetCredits:
       parsed.data.rate_limit_reset_credits?.available_count ?? null,
-    subscriptionResetCreditsNextExpiresAt: resetCreditExpiry(),
+    subscriptionResetCreditsNextExpiresAt: expiry?.expiresAt ?? null,
+    resetCreditExpiryTrustedUntilMs: expiry?.trustedUntil,
   };
 }
 

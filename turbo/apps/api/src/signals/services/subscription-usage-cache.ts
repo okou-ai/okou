@@ -11,6 +11,8 @@ import type { StoredSubscriptionUsageCache } from "./model-provider-account.serv
 const SUBSCRIPTION_USAGE_CACHE_TTL_MS = 5 * 60 * 1000;
 
 const storedSubscriptionUsageCacheSchema = object({
+  creditsCachedAtMs: number().optional(),
+  resetCreditExpiryTrustedUntilMs: number().optional(),
   accountEmail: string().nullable().optional(),
   workspaceName: string().nullable().optional(),
   planType: string().nullable().optional(),
@@ -44,12 +46,14 @@ function fresh(cachedAtMs: number | undefined, nowMs: number) {
 }
 
 function creditExpiry(
-  snapshot: ModelProviderSubscriptionUsageCache,
+  snapshot: ModelProviderSubscriptionUsageCache | undefined,
   nowMs: number,
 ) {
-  const expiry = snapshot.subscriptionResetCreditsNextExpiresAt;
-  return snapshot.subscriptionResetCredits !== 0 &&
-    expiry &&
+  const expiry = snapshot?.subscriptionResetCreditsNextExpiresAt;
+  const deadline = snapshot?.resetCreditExpiryTrustedUntilMs;
+  return expiry &&
+    snapshot.subscriptionResetCredits !== 0 &&
+    (deadline === undefined || deadline > nowMs) &&
     Date.parse(expiry) > nowMs
     ? expiry
     : null;
@@ -69,11 +73,18 @@ export function subscriptionResetFields(
     : { subscriptionResetPeriod: null, subscriptionNextResetAt: null };
 }
 
+export interface SubscriptionResult {
+  readonly provider: ModelProviderResponse;
+  readonly snapshot?: ModelProviderSubscriptionUsageCache;
+  readonly cachedAt?: Date | null;
+  readonly hasUsage: boolean;
+}
+
 export function applyCachedSubscriptionUsage(
   provider: ModelProviderResponse,
   cached: StoredSubscriptionUsageCache,
   nowMs: number,
-): ModelProviderResponse | null {
+): SubscriptionResult | null {
   if (!fresh(cached.cachedAt?.getTime(), nowMs)) {
     return null;
   }
@@ -91,22 +102,15 @@ export function applyCachedSubscriptionUsage(
     return null;
   }
   return {
-    ...provider,
-    accountEmail: data.accountEmail ?? provider.accountEmail,
-    workspaceName: data.workspaceName ?? provider.workspaceName,
-    planType: provider.planType ?? data.planType,
-    ...subscriptionResetFields(
-      data.subscriptionNextResetAt ? data : provider,
-      nowMs,
-    ),
-    subscriptionUsage: usage,
-    subscriptionUsageCachedAt: cached.cachedAt.toISOString(),
-    ...(data.subscriptionCredits !== undefined
-      ? { subscriptionCredits: data.subscriptionCredits }
-      : {}),
-    subscriptionResetCredits:
-      data.subscriptionResetCredits ?? provider.subscriptionResetCredits,
-    subscriptionResetCreditsNextExpiresAt: creditExpiry(data, nowMs),
+    provider: {
+      ...provider,
+      accountEmail: data.accountEmail ?? provider.accountEmail,
+      workspaceName: data.workspaceName ?? provider.workspaceName,
+      planType: provider.planType ?? data.planType,
+    },
+    snapshot: data,
+    cachedAt: cached.cachedAt,
+    hasUsage: true,
   };
 }
 
@@ -175,15 +179,11 @@ function mergeCredits(
   );
   const subscriptionResetCredits =
     observed?.subscriptionResetCredits ?? prior?.subscriptionResetCredits;
-  const subscriptionResetCreditsNextExpiresAt = creditExpiry(
-    {
-      subscriptionResetCredits,
-      subscriptionResetCreditsNextExpiresAt:
-        observed?.subscriptionResetCreditsNextExpiresAt ??
-        prior?.subscriptionResetCreditsNextExpiresAt,
-    },
-    nowMs,
-  );
+  const detail = observed?.subscriptionResetCreditsNextExpiresAt
+    ? observed
+    : prior;
+  const subscriptionResetCreditsNextExpiresAt =
+    subscriptionResetCredits === 0 ? null : creditExpiry(detail, nowMs);
   return {
     // Replace all credit fields together so a new count cannot revive an
     // expired balance from a previous snapshot (or vice versa).
@@ -191,6 +191,9 @@ function mergeCredits(
       subscriptionCredits,
       subscriptionResetCredits,
       subscriptionResetCreditsNextExpiresAt,
+      resetCreditExpiryTrustedUntilMs: subscriptionResetCreditsNextExpiresAt
+        ? detail?.resetCreditExpiryTrustedUntilMs
+        : undefined,
     },
     reused: Boolean(
       (subscriptionCredits &&
@@ -219,7 +222,7 @@ export function subscriptionReadResult(args: SubscriptionRead) {
     storedSubscriptionUsageCacheSchema.safeParse(previous.snapshot).data;
   const previousMs = previous?.cachedAt?.getTime();
   const withinTtl = fresh(previousMs, nowMs);
-  const creditMs = previous?.snapshot.creditsCachedAtMs ?? previousMs;
+  const creditMs = prior?.creditsCachedAtMs ?? previousMs;
   const credits = mergeCredits(
     observed,
     fresh(creditMs, nowMs) ? prior : undefined,
@@ -239,25 +242,17 @@ export function subscriptionReadResult(args: SubscriptionRead) {
         ? new Date(creditMs)
         : args.observedAt;
   }
-  const response: ModelProviderResponse = {
-    ...provider,
-    ...subscriptionResetFields(provider, nowMs),
-    ...credits.fields,
-    subscriptionUsage,
-    subscriptionUsageCachedAt:
-      subscriptionUsage && cachedAt ? cachedAt.toISOString() : null,
-  };
-
   const snapshot = hasUsage
     ? { ...observed, ...credits.fields, subscriptionUsage }
-    : retainUsageSnapshot(args, credits);
-  return { response, cachedAt, snapshot, hasUsage };
+    : retainUsageSnapshot(args, prior, credits);
+  return { provider, cachedAt, snapshot, hasUsage };
 }
 
 // A partial response can establish a new tier or a zero credit count
 // without replacing the last good quota or moving its timestamp.
 function retainUsageSnapshot(
   { previous, observed, observedAt, retryAfterMs }: SubscriptionRead,
+  prior: ModelProviderSubscriptionUsageCache | undefined,
   credits: ReturnType<typeof mergeCredits>,
 ): ModelProviderSubscriptionUsageCache {
   const verifiedCredits =
@@ -265,15 +260,56 @@ function retainUsageSnapshot(
     typeof observed?.subscriptionResetCredits === "number" ||
     observed?.subscriptionResetCreditsNextExpiresAt;
   return {
-    ...previous?.snapshot,
-    pendingRead: undefined,
+    ...prior,
     creditsCachedAtMs:
       verifiedCredits && !credits.reused
         ? observedAt?.getTime()
-        : previous?.snapshot.creditsCachedAtMs,
+        : prior?.creditsCachedAtMs,
     antigravityQuotaRetryAfterMs:
       retryAfterMs ?? previous?.snapshot.antigravityQuotaRetryAfterMs,
     ...(observed?.planType ? { planType: observed.planType } : {}),
     ...(observed ? credits.fields : {}),
+  };
+}
+
+// One account can cross its reset or TTL while another is loading. Project
+// the whole list at the same instant, without retrying any provider reads.
+export function subscriptionResponse(
+  { provider, cachedAt, snapshot, hasUsage }: SubscriptionResult,
+  nowMs: number,
+): ModelProviderResponse {
+  if (!snapshot) {
+    return {
+      ...provider,
+      ...subscriptionResetFields(provider, nowMs),
+      subscriptionUsageCachedAt: null,
+    };
+  }
+  const withinTtl = fresh(cachedAt?.getTime(), nowMs);
+  const usage = snapshot.subscriptionUsage;
+  const { subscriptionUsage } = mergeUsage(
+    hasUsage && withinTtl ? usage : null,
+    usage,
+    withinTtl,
+    nowMs,
+  );
+  const credits = fresh(
+    snapshot.creditsCachedAtMs ?? cachedAt?.getTime(),
+    nowMs,
+  )
+    ? snapshot
+    : undefined;
+  return {
+    ...provider,
+    ...subscriptionResetFields(
+      hasUsage && snapshot.subscriptionNextResetAt ? snapshot : provider,
+      nowMs,
+    ),
+    subscriptionUsage,
+    subscriptionUsageCachedAt:
+      subscriptionUsage && cachedAt ? cachedAt.toISOString() : null,
+    subscriptionCredits: credits?.subscriptionCredits,
+    subscriptionResetCredits: credits?.subscriptionResetCredits,
+    subscriptionResetCreditsNextExpiresAt: creditExpiry(credits, nowMs),
   };
 }
