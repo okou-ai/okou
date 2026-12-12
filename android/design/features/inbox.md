@@ -103,6 +103,13 @@ Keep chat rows at the same measured height for a given font even when the
 draft icon is added or removed. Restore focus by surviving item, and check
 text and state contrast on resting, selected and pressed colors.
 
+In an expanded empty Inbox Project, show `New chat in this Project` as
+one full-width child ListItem. Align its 18dp supporting-color `edit_square` icon and
+single-line regular label with a draft chat, using the same inset, 8dp
+gap and measured height. Ellipsize the label and keep its full accessible
+name. Wait for a confirmed chat list and count provisional children as
+content.
+
 ### Running pulse
 
 Use `Secondary` for the opaque center dot and the surrounding ring. Keep
@@ -118,7 +125,8 @@ center matches the size of the unread dot.
   this outward expansion. All other changes use `p²(3−2p)` within each phase.
 
 Use a shared 2.4s clock, offset adjacent rows by 200ms and repeat the
-phase every 12 rows. Play while the app is in foreground and the mark
+phase every 12 rows. Count the empty Project action as a row so replacing
+a chat keeps the following pulses in phase. Play while the app is in foreground and the mark
 in view. Scrolling and refresh keep the clock and row geometry. Reduced
 motion uses a solid 6dp dot and a static 12dp ring with a 1dp stroke
 at 75% opacity.
@@ -170,16 +178,24 @@ displacement, on an enabled side. Change to the accent pair and scale the
 icon to 112% over 150ms standard easing. Threshold entry can use
 `GestureThresholdActivate` haptics. Dragging back out of the ready state
 restores the earlier appearance. Commit only on release while the finger
-still meets those conditions and the held side matches the release. A short
-or cancelled gesture returns in 200ms standard easing. When a chat archive
-or restore swipe is accepted, apply the existing optimistic write immediately.
+still meets those conditions and the held side matches the release. For a
+short or cancelled gesture or a declined action, return the row over 200ms
+with standard easing. When a chat archive or restore swipe is accepted,
+apply the existing optimistic write immediately.
 If the chat leaves the current filter, continue from its visible drag offset
 in the swipe direction over 150ms accelerating exit and close its measured
-list slot over 200ms standard easing. Keep the pinned separator at full
-height during the exit when another pinned chat remains above the ordinary
-chats. When the pinned section leaves, close the separator with it. If the
-row stays in the current filter, return it from the drag offset over 200ms
-standard easing. Recover from an early reversal of the archive state from
+list slot over 200ms standard easing, with these group rules:
+
+- When the final Inbox child leaves an expanded Project, reveal its new
+  chat action in place. Keep one child row of space throughout the handoff
+  and enable the action only once the exit finishes.
+- Keep the separator at full height while both pinned and ordinary chats
+  remain. Close it with the last chat on either side.
+- When restoring the last match removes a Project from Archived, close
+  its header with its children.
+
+If the row stays in the current filter, return it from the drag offset over
+200ms standard easing. Recover from an early reversal of the archive state from
 the current offset and slot size.
 At zero animation scale update directly. Keep system-edge gestures, list
 anchoring, and confirmed Undo. Menu actions and background list updates do
@@ -601,7 +617,15 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   chat directly above the separator. With another pin remaining, verify the
   separator stays visible and the first ordinary chat moves upward without a
   downward correction. Repeat with a single pin and verify the separator
-  closes with that pin.
+  closes with that pin. Archive the last ordinary chat under a pin and
+  check that the separator closes smoothly too.
+- Swipe the last child in an expanded Inbox Project. Verify the following
+  row stays still as the action replaces the chat. Check a narrow pane at
+  large font size, consecutive swipes, early rollback, a provisional child,
+  and the destination after tapping the action.
+- In Archived, restore the last match in an active Project. Check that the
+  following row moves continuously into the header's position. In an
+  archived Project the child and header both stay in place.
 - Create, rename, reorder, archive and restore a Project with an empty
   or expanded child group and hidden neighbors. Confirming Project deletion
   closes the dialog immediately, removes the Project group with no inline
