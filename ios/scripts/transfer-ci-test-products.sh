@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Transfer the complete Xcode test products between the two existing native runners.
+# Transfer the Xcode test specification and linked products between native runners.
 set -euo pipefail
 
 root="${RUNNER_TEMP:?}/okou-ios-ci"
@@ -22,9 +22,19 @@ case "${1:-}" in
     identity > "$transfer/product-identity"
     cp "${IOS_PRODUCT_TOOLCHAIN:?}" "$transfer/product-toolchain.json"
     cp "$root/Package.resolved.before" "$transfer/"
-    # Preserve all products, links, permissions, and symbols in one compressed stream.
-    tar -cf - -C "$root" DerivedData/Build/Products |
-      zstd -q --single-thread -5 --long=28 -o "$transfer/products.tar.zst"
+    # Only the producer links the app. Exclude exact top-level compiler
+    # outputs so tar never filters matching names inside a signed bundle.
+    (
+      cd "$root"
+      products=DerivedData/Build/Products
+      debug="$products/Debug-iphonesimulator"
+      shopt -s nullglob dotglob
+      args=(-cf -)
+      for input in "$debug"/*.o "$debug"/*.swiftmodule; do
+        args+=("--exclude=$input")
+      done
+      tar "${args[@]}" "$products"
+    ) | zstd -q --single-thread -5 --long=26 -o "$transfer/products.tar.zst"
     du -h "$transfer/products.tar.zst"
     ;;
   unpack)
@@ -33,7 +43,7 @@ case "${1:-}" in
     cmp "$transfer/product-identity" <(identity)
     cmp "$transfer/product-toolchain.json" "${IOS_PRODUCT_TOOLCHAIN:?}"
     cmp "$transfer/Package.resolved.before" "$lock"
-    zstd -qdc --long=28 "$transfer/products.tar.zst" | tar -xf - -C "$root"
+    zstd -qdc --long=26 "$transfer/products.tar.zst" | tar -xf - -C "$root"
     cp "$transfer/Package.resolved.before" "$root/"
     ;;
   *)
