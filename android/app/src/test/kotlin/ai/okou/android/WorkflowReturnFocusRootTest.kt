@@ -8,12 +8,14 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -336,20 +338,30 @@ internal class WorkflowReturnFocusRootTest : WorkflowRootTestFixture() {
 
         compose.onNodeWithContentDescription("Chat actions").performClick()
         compose.onNodeWithText("Chat resources").performClick()
-        waitFor(sharedTitle)
+        // The catalog loads independently and inserts its empty notice above the tap target.
+        waitFor("No artifacts yet")
+        val workflowRow =
+            hasText(sharedTitle) and
+                hasAnyAncestor(hasTestTag("chat_resources_list")) and
+                hasClickAction() and
+                isEnabled()
+        compose.waitUntilExactlyOneExists(workflowRow, 10_000)
+        val row = compose.onNode(workflowRow).assertIsDisplayed()
 
+        val title = compose.onNodeWithText("Workflows")
         compose.mainClock.autoAdvance = false
         val enteringLeft: Dp
-        val settledLeft: Dp
         try {
-            compose.onNodeWithText(sharedTitle).performClick()
-            compose.mainClock.advanceTimeBy(140)
-            enteringLeft = compose.onNodeWithText("Workflows").getUnclippedBoundsInRoot().left
-            compose.mainClock.advanceTimeBy(250)
-            settledLeft = compose.onNodeWithText("Workflows").getUnclippedBoundsInRoot().left
+            row.performClick()
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 140) {
+                compose.onAllNodesWithText("Workflows").fetchSemanticsNodes().size == 1
+            }
+            compose.mainClock.advanceTimeBy(125)
+            enteringLeft = title.getUnclippedBoundsInRoot().left
         } finally {
             compose.mainClock.autoAdvance = true
         }
+        val settledLeft = title.getUnclippedBoundsInRoot().left
         assertTrue(
             "Expected workflow opened from Resources inside a workflow chat to push from the right of $settledLeft, saw $enteringLeft",
             enteringLeft > settledLeft,
