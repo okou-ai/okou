@@ -3,7 +3,18 @@ import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { creditExpiresRecord } from "@okouai/db/schema/credit-expires-record";
 import { orgConcurrencySubscriptions } from "@okouai/db/schema/org-concurrency-subscription";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
-import { and, asc, desc, eq, gt, lte, sql, sum } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  isNotNull,
+  lte,
+  or,
+  sql,
+  sum,
+} from "drizzle-orm";
 
 import { pgIntegerDecoder } from "../../lib/db-structured-result";
 import { nowDate } from "../../lib/time";
@@ -15,7 +26,8 @@ import {
   type ActiveConcurrencySubscription,
 } from "./org-concurrency-entitlements.service";
 import {
-  orgPlanCapabilitiesFromRow,
+  ORG_PLAN_CAPABILITY_SELECTION,
+  resolveOrgPlan,
   type OrgPlanCapabilities,
 } from "./org-plan-entitlement-read.service";
 import { canRestorePlanSubscription } from "./billing-restore.service";
@@ -531,34 +543,44 @@ export function orgBillingStatus(
     const db = get(db$);
     const currentTime = nowDate();
     const [
-      org,
+      [workspace],
       unsettledExpiredRow,
       activeRecords,
       concurrencySubscriptions,
-      capabilities,
     ] = await Promise.all([
+      // Read both sides of bootstrap in one snapshot, including plan-only workspaces.
       db
         .select({
-          tier: orgMetadata.tier,
-          credits: orgMetadata.credits,
-          onboardingPaymentPending: orgMetadata.onboardingPaymentPending,
-          subscriptionStatus: orgMetadata.subscriptionStatus,
-          currentPeriodEnd: orgMetadata.currentPeriodEnd,
-          cancelAtPeriodEnd: orgMetadata.cancelAtPeriodEnd,
-          pendingSubscriptionScheduleId:
-            orgMetadata.pendingSubscriptionScheduleId,
-          pendingSubscriptionTargetTier:
-            orgMetadata.pendingSubscriptionTargetTier,
-          pendingSubscriptionChangeAt: orgMetadata.pendingSubscriptionChangeAt,
-          stripeSubscriptionId: orgMetadata.stripeSubscriptionId,
-          autoRechargeEnabled: orgMetadata.autoRechargeEnabled,
-          autoRechargeThreshold: orgMetadata.autoRechargeThreshold,
-          autoRechargeAmount: orgMetadata.autoRechargeAmount,
-          autoRechargeFailureCount: orgMetadata.autoRechargeFailureCount,
+          plan: ORG_PLAN_CAPABILITY_SELECTION,
+          org: {
+            tier: orgMetadata.tier,
+            credits: orgMetadata.credits,
+            onboardingPaymentPending: orgMetadata.onboardingPaymentPending,
+            subscriptionStatus: orgMetadata.subscriptionStatus,
+            currentPeriodEnd: orgMetadata.currentPeriodEnd,
+            cancelAtPeriodEnd: orgMetadata.cancelAtPeriodEnd,
+            pendingSubscriptionScheduleId:
+              orgMetadata.pendingSubscriptionScheduleId,
+            pendingSubscriptionTargetTier:
+              orgMetadata.pendingSubscriptionTargetTier,
+            pendingSubscriptionChangeAt:
+              orgMetadata.pendingSubscriptionChangeAt,
+            stripeSubscriptionId: orgMetadata.stripeSubscriptionId,
+            autoRechargeEnabled: orgMetadata.autoRechargeEnabled,
+            autoRechargeThreshold: orgMetadata.autoRechargeThreshold,
+            autoRechargeAmount: orgMetadata.autoRechargeAmount,
+            autoRechargeFailureCount: orgMetadata.autoRechargeFailureCount,
+          },
         })
-        .from(orgMetadata)
-        .where(eq(orgMetadata.orgId, orgId))
-        .limit(1),
+        .from(sql`(SELECT 1) AS workspace`)
+        .leftJoin(orgMetadata, eq(orgMetadata.orgId, orgId))
+        .leftJoin(orgPlanEntitlements, eq(orgPlanEntitlements.orgId, orgId))
+        .where(
+          or(
+            isNotNull(orgMetadata.orgId),
+            isNotNull(orgPlanEntitlements.orgId),
+          ),
+        ),
       db
         .select({
           total:
@@ -603,47 +625,12 @@ export function orgBillingStatus(
           );
         return concurrencySubscriptionsFromRows(rows);
       })(),
-      (async () => {
-        const [capabilityRow] = await db
-          .select({
-            planKey: orgPlanEntitlements.planKey,
-            status: orgPlanEntitlements.status,
-            baseConcurrencyLimit: orgPlanEntitlements.baseConcurrencyLimit,
-            canBuyConcurrency: orgPlanEntitlements.canBuyConcurrency,
-            canBuyCredits: orgPlanEntitlements.canBuyCredits,
-            showUsagePack: orgPlanEntitlements.showUsagePack,
-            autoRechargeAllowed: orgPlanEntitlements.autoRechargeAllowed,
-            restrictedBuiltInModels:
-              orgPlanEntitlements.restrictedBuiltInModels,
-            workflowWebhookAutomationAllowed:
-              orgPlanEntitlements.workflowWebhookTriggerAllowed,
-            audioLifetimeLimit: orgPlanEntitlements.audioLifetimeLimit,
-            audioDailyRateLimit: orgPlanEntitlements.audioDailyRateLimit,
-            audioDailyDurationSeconds:
-              orgPlanEntitlements.audioDailyDurationSeconds,
-          })
-          .from(orgPlanEntitlements)
-          .where(eq(orgPlanEntitlements.orgId, orgId))
-          .limit(1);
-        if (!capabilityRow) {
-          const [existingOrg] = await db
-            .select({ orgId: orgMetadata.orgId })
-            .from(orgMetadata)
-            .where(eq(orgMetadata.orgId, orgId))
-            .limit(1);
-          if (!existingOrg) {
-            return null;
-          }
-          throw new Error(`Missing org plan entitlement for ${orgId}`);
-        }
-
-        return orgPlanCapabilitiesFromRow(capabilityRow, orgId);
-      })(),
     ]);
 
+    const capabilities = resolveOrgPlan(workspace, orgId);
     return billingStatusResponse({
       orgId,
-      org: org[0],
+      org: workspace?.org ?? undefined,
       ...billingCapabilityResponseFields(capabilities),
       unsettledExpired: unsettledExpiredRow[0]?.total ?? 0,
       activeRecords,
