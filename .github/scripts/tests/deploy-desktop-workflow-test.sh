@@ -211,6 +211,27 @@ raise "canonical artifacts must remain merge-group only" unless deploy.fetch("if
 raise "canonical artifacts must follow version detection" unless deploy.fetch("needs") == "detect-desktop-version"
 raise "artifact construction must not require production approval" if deploy.key?("environment")
 steps = deploy.fetch("steps")
+# Run the release step with native tools stubbed at the process boundary.
+# The gateway must finish before packaging, and every failure must block R2.
+build = steps.find { |step| step["name"] == "Test and build canonical Desktop app" }
+tools = <<~'SH'
+  check() { echo "call:$1"; [[ "$FAIL" != "$1" ]]; }
+  swift() { check swift; }
+  rustup() { check rustup; }
+  cargo() { check cargo; }
+  python3() { check "$1"; }
+SH
+tests = %w[swift desktop/scripts/debug_symbols_test.py]
+build_chain = %w[rustup cargo desktop/scripts/build.py]
+["none", *tests, *build_chain].each do |failure|
+  output, errors, status = Open3.capture3({"FAIL" => failure}, "bash", "-c", tools + build.fetch("run"))
+  raise "incorrect release gate for #{failure}: #{output}#{errors}" unless status.success? == (failure == "none")
+  calls = output.scan(/^call:(.+)$/).flatten
+  expected = build_chain.take_while { |tool| tool != failure }
+  expected << failure if build_chain.include?(failure)
+  raise "missing Desktop tests: #{output}" unless (calls & tests).sort == tests.sort
+  raise "incorrect build order for #{failure}: #{output}" unless calls - tests == expected
+end
 resolve = steps.find { |step| step["id"] == "artifact" }.fetch("run")
 raise "artifact must use checked-out SHA" unless resolve.include?("resolve-build-commit-sha.sh") && resolve.include?("okou-desktop/$sha")
 upload = steps.find { |step| step["name"] == "Upload canonical Desktop artifact" }.fetch("run")
