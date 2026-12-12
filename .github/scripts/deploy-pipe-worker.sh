@@ -32,7 +32,7 @@ if [[ "$pipe_environment" == preview ]]; then
   # Check the PR state inside the same concurrency group as closed-PR cleanup.
   preview_name="$(node "$repo_root/.github/scripts/api-worker-preview.cjs" pipe-name)"
   unset GH_TOKEN
-  pipe_environment=test
+  pipe_environment="test"
 fi
 
 umask 077
