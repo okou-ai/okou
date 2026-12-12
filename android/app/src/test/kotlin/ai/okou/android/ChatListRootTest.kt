@@ -37,6 +37,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -2879,9 +2880,9 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         val query = "approval"
         val text = "Launch approval"
         val body =
-            "| Phase | Build | Tests | Assets | Owner |\n" +
-                "| --- | --- | --- | --- | --- |\n" +
-                "| Release | Ready | Passed | Ready | $text |"
+            "| Phase | Build | Tests | Assets | Docs | Region | Owner |\n" +
+                "| --- | --- | --- | --- | --- | --- | --- |\n" +
+                "| Release | Ready | Passed | Ready | Sent | EU | $text |"
         val start = body.indexOf(query)
         app.fixture.historyReply = body
         app.fixture.searchMessages = { request ->
@@ -2910,7 +2911,12 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         val cell = compose.onNode(focused).assertIsDisplayed().assertTextEquals(text)
         val bounds = cell.getUnclippedBoundsInRoot()
         val conversation = compose.onNodeWithTag("conversation").getUnclippedBoundsInRoot()
-        assertEquals(112.dp, bounds.right - bounds.left)
+        val horizontal = SemanticsProperties.HorizontalScrollAxisRange
+        val grid =
+            compose.onNode(SemanticsMatcher.keyIsDefined(horizontal) and hasAnyDescendant(focused))
+        assertTrue(grid.fetchSemanticsNode().config[horizontal].value() > 0f)
+        assertTrue(bounds.right - bounds.left in 64.dp..240.dp)
+        assertTrue(bounds.left >= conversation.left + 24.dp)
         assertTrue(bounds.right <= conversation.right - 24.dp)
     }
 
