@@ -301,6 +301,30 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    fun indentedCodeOpensTheWholeBlockAndReturnsToTheCard() {
+        val source = (1..13).joinToString("\n") { "entry $it" }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            startChat(settled(source.prependIndent("    ")))
+            awaitText("Showing 12 / 13 lines")
+            compose.onNodeWithText("Code").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Copy code").performClick()
+            assertClipboard(source)
+            val open = compose.onNodeWithText("View full code")
+            open.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            open.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+            awaitText("Full code")
+            awaitText("entry 13", partial = true)
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitUntilExactlyOneExists(hasText("View full code") and isFocused(), 8_000)
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+
+    @Test
     fun closingTheMermaidViewerRestoresItsReplyFocus() {
         startChat(settled("```mermaid\n${conversationMermaidExamples.getValue("state")}\n```"))
         val diagram = hasTestTag("conversation_mermaid_preview")

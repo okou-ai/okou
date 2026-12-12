@@ -12,6 +12,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -667,9 +668,9 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
         val fixture = InlineImageFixture(app.fixture)
         fixture.install(
             latest =
-                "| Evidence | Note | Source |\n| --- | --- | --- |\n" +
+                "| Evidence | Note | Source | Owner |\n| --- | --- | --- | --- |\n" +
                     "| [![${fixture.readyAlt}](/artifacts/${fixture.readyReference})]" +
-                    "(https://example.com/report) | Passed | Staging |",
+                    "(https://example.com/report) | Passed | Staging | Mei |",
             earlier = false,
         )
         openConversation()
@@ -678,6 +679,10 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
                 hasClickAction() and
                 SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription)
         compose.waitUntil(8_000) { compose.onAllNodes(loaded).fetchSemanticsNodes().isNotEmpty() }
+        val horizontal = SemanticsProperties.HorizontalScrollAxisRange
+        val grid =
+            compose.onNode(SemanticsMatcher.keyIsDefined(horizontal) and hasAnyDescendant(loaded))
+        assertTrue(grid.fetchSemanticsNode().config[horizontal].maxValue() > 0f)
         val frame = compose.onNode(loaded).assertIsDisplayed().getUnclippedBoundsInRoot()
         assertEquals(144.dp, frame.width)
         assertEquals(130.dp, frame.height)

@@ -59,6 +59,10 @@
     <string name="conversation_code_copy">코드 복사</string>
     <string name="conversation_code_copied">코드가 복사됨</string>
     <string name="conversation_code_copy_failed">코드를 복사할 수 없음</string>
+    <string name="conversation_table">표</string>
+    <string name="conversation_table_copy">표 복사</string>
+    <string name="conversation_table_copied">표가 복사됨</string>
+    <string name="conversation_table_copy_failed">표를 복사할 수 없음</string>
     <string name="conversation_mermaid_show_source">소스 보기</string>
     <string name="conversation_mermaid_hide_source">소스 숨기기</string>
     <string name="conversation_mermaid_unavailable">이 다이어그램을 표시할 수 없습니다</string>

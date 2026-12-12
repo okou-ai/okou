@@ -28,8 +28,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 private const val CacheBytes = 16 * 1024 * 1024
-private const val MaxBitmapSide = 2560.0
-private const val MaxBitmapPixels = 2_000_000.0
+
+private enum class RasterSize(val scale: Double, val side: Double, val pixels: Double) {
+    Preview(3.0, 2560.0, 2_000_000.0),
+    Viewer(6.0, 4096.0, 4_000_000.0),
+}
+
 private val diagramDensity = Density(1f)
 
 internal data class MermaidRenderRequest(
@@ -67,21 +71,28 @@ internal class ConversationMermaidRenderer(context: Context) {
         cached(request)?.let {
             return@withLock it
         }
-        val bitmap =
-            withContext(Dispatchers.Default) {
-                try {
-                    draw(request)
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: RuntimeException) {
-                    // Malformed diagram input always leaves its source available.
-                    null
-                }
-            }
+        val bitmap = rasterize(request, RasterSize.Preview)
         MermaidRenderResult(bitmap).also { cache.put(request, it) }
     }
 
-    private suspend fun draw(request: MermaidRenderRequest): Bitmap? {
+    // The open viewer owns the larger raster. Never evict chat previews to cache it.
+    suspend fun renderViewer(request: MermaidRenderRequest): Bitmap? = rendering.withLock {
+        rasterize(request, RasterSize.Viewer)
+    }
+
+    private suspend fun rasterize(request: MermaidRenderRequest, size: RasterSize): Bitmap? =
+        withContext(Dispatchers.Default) {
+            try {
+                draw(request, size)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: RuntimeException) {
+                // A malformed scene leaves the source or existing preview available.
+                null
+            }
+        }
+
+    private suspend fun draw(request: MermaidRenderRequest, size: RasterSize): Bitmap? {
         val parsed = parseConversationMermaid(request.source) ?: return null
         val diagram = if (parsed is FlowchartDiagram) parsed.withDecisionColors(request) else parsed
         currentCoroutineContext().ensureActive()
@@ -90,7 +101,7 @@ internal class ConversationMermaidRenderer(context: Context) {
         if (!scene.withinRenderBudget()) return null
         val (width, height) = scene
         val pixels = width * height
-        val scale = minOf(3.0, MaxBitmapSide / maxOf(width, height), sqrt(MaxBitmapPixels / pixels))
+        val scale = minOf(size.scale, size.side / maxOf(width, height), sqrt(size.pixels / pixels))
         val image =
             ImageBitmap(
                 (width * scale).toInt().coerceAtLeast(1),
