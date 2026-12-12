@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.26.0](https://github.com/okou-ai/okou/compare/api-v3.25.2...api-v3.26.0) (2026-12-12)
+
+
+### Features
+
+* unify node tunnels and publish sandbox services ([#55809](https://github.com/okou-ai/okou/issues/55809)) ([816fe57](https://github.com/okou-ai/okou/commit/816fe57a55e84dbe1c191de8484815197c4270d9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.22.0
+    * @okouai/core bumped to 8.947.0
+    * @okouai/db bumped to 3.11.0
+    * @okouai/pi-agent-runtime bumped to 1.54.38
+
 ## [3.25.2](https://github.com/okou-ai/okou/compare/api-v3.25.1...api-v3.25.2) (2026-12-12)
 
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.131.2](https://github.com/okou-ai/okou/compare/android-v0.131.1...android-v0.131.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **android:** clarify artifact sharing audiences and access roles ([#55789](https://github.com/okou-ai/okou/issues/55789)) ([853e7c4](https://github.com/okou-ai/okou/commit/853e7c46f58cc9940d1faedf799e4d88cd697701))
+
+
+### Performance Improvements
+
+* **android:** isolate root, conversation, and composer recompositions ([#55749](https://github.com/okou-ai/okou/issues/55749)) ([1cfa971](https://github.com/okou-ai/okou/commit/1cfa97124fcccadee63237709a1238940bd760ac))
+
 ## [0.131.1](https://github.com/okou-ai/okou/compare/android-v0.131.0...android-v0.131.1) (2026-12-12)
 
 

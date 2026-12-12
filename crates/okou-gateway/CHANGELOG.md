@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.0](https://github.com/okou-ai/okou/compare/okou-gateway-v1.7.1...okou-gateway-v1.8.0) (2026-12-12)
+
+
+### Features
+
+* unify node tunnels and publish sandbox services ([#55809](https://github.com/okou-ai/okou/issues/55809)) ([816fe57](https://github.com/okou-ai/okou/commit/816fe57a55e84dbe1c191de8484815197c4270d9))
+
 ## [1.7.1](https://github.com/okou-ai/okou/compare/okou-gateway-v1.7.0...okou-gateway-v1.7.1) (2026-12-12)
 
 
