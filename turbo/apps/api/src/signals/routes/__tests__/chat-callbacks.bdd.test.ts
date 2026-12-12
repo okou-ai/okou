@@ -224,6 +224,30 @@ describe("CHAT-02: failed chat callbacks", () => {
     },
   );
 
+  it("chat-callbacks.bdd-082 keeps Auto credential failures out of personal subscription recovery", async () => {
+    const reads = await failedRunReads(
+      { model: "auto" },
+      {
+        error: '401: {"message":"User not found.","code":401}',
+        failureReason: "invalid_credentials",
+      },
+    );
+    expect(reads.execution.piModelConfig).toMatchObject({
+      provider: "openrouter",
+      catalogModel: "auto",
+    });
+    expect(reads.failed).toMatchObject([
+      {
+        failureReason: "unknown",
+        content: "Oops, something went wrong. Please try again later.",
+      },
+    ]);
+    expect(reads.outcome).toMatchObject({
+      status: "failed",
+      failureReason: "unknown",
+    });
+  });
+
   it(
     "chat-callbacks.bdd-059 keeps credential recovery state for revoked personal credentials",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

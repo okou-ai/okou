@@ -48,6 +48,7 @@ import type { WechatDeliveryTarget } from "./wechat-chat-callback-payload";
 import { chatEventCommandResultSchema } from "./chat-event-append.service";
 import { parseRawRows } from "../../lib/db-raw-rows";
 
+import { isBuiltInModelProviderType } from "@okouai/api-contracts/contracts/model-providers";
 import { publicProviderBalanceFailureReason } from "@okouai/api-contracts/contracts/run-balance-errors";
 import {
   normalizeRunFailureReason,
@@ -1227,6 +1228,22 @@ const prepareCompletedTerminalChatCallbackWork$ = command(
   },
 );
 
+function publicChatFailureReason(
+  run: ChatRunInfo,
+): RunFailureReasonToken | null {
+  if (run.failureReason === "provider_insufficient_credits") {
+    return publicProviderBalanceFailureReason(run.modelProvider) ?? null;
+  }
+  // Clients use invalid_credentials to offer personal subscription recovery.
+  if (
+    run.failureReason === "invalid_credentials" &&
+    isBuiltInModelProviderType(run.modelProvider)
+  ) {
+    return "unknown";
+  }
+  return run.failureReason;
+}
+
 const prepareFailedTerminalChatCallbackWork$ = command(
   async (
     { set },
@@ -1244,11 +1261,7 @@ const prepareFailedTerminalChatCallbackWork$ = command(
         ...args,
         lifecycleEvent:
           args.run.status === "cancelled" ? "cancelled" : "failed",
-        failureReason:
-          args.run.failureReason === "provider_insufficient_credits"
-            ? (publicProviderBalanceFailureReason(args.run.modelProvider) ??
-              null)
-            : args.run.failureReason,
+        failureReason: publicChatFailureReason(args.run),
       },
       signal,
     );
