@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ComposeUiTestConfig
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -126,7 +127,7 @@ class ConversationUsageMotionTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h780dp-420dpi")
-    fun emptyUsageKeepsOtherActionsInPlaceAtLargeFontScale() {
+    fun usageKeepsOtherActionsInPlaceAtLargeFontScale() {
         val result = mutableStateOf<RunUsageResult?>(null)
         val reply =
             HistoryMessage(
@@ -165,6 +166,11 @@ class ConversationUsageMotionTest {
         val pending = bounds()
         compose.runOnIdle { result.value = RunUsageResult(0, null) }
         compose.onNodeWithContentDescription("Credit usage").assertDoesNotExist()
+        assertEquals(pending, bounds())
+
+        val usage = SettledRunUsage(CanonicalInteger1, 148, "settled", emptyList())
+        compose.runOnIdle { result.value = RunUsageResult(1, usage) }
+        compose.onNodeWithContentDescription("Credit usage").assertIsDisplayed()
         assertEquals(pending, bounds())
     }
 }
