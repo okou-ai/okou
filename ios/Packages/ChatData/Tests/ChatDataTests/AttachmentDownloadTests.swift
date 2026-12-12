@@ -13,7 +13,7 @@ final class AttachmentDownloadTests: XCTestCase {
   func testDownloadRefreshesExpiredSignatureAndKeepsCredentialsOnAPIWithScopedTemporaryFile()
     async throws
   {
-    let server = try ChatFileHTTPServer { request in
+    let server = try ChatFileHTTPServer(paths: ["/expired", "/current"]) { request in
       XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
       XCTAssertNil(request.value(forHTTPHeaderField: "X-Client-Type"))
       XCTAssertNil(request.value(forHTTPHeaderField: "X-Client-Distribution"))
@@ -55,7 +55,7 @@ final class AttachmentDownloadTests: XCTestCase {
 
   func testAccessFailureDoesNotDownloadAndExplicitRetryReauthorizes() async throws {
     let denied = Mutex(true)
-    let server = try ChatFileHTTPServer { _ in .init(body: Data("file".utf8)) }
+    let server = try ChatFileHTTPServer(paths: ["/file"]) { _ in .init(body: Data("file".utf8)) }
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
     let fixture = ChatHTTPFixture { request in
@@ -80,7 +80,7 @@ final class AttachmentDownloadTests: XCTestCase {
   }
 
   func testStorageFailureIsNotAnAPISessionOrPermissionFailure() async throws {
-    let server = try ChatFileHTTPServer { _ in .init(status: 401) }
+    let server = try ChatFileHTTPServer(paths: ["/file"]) { _ in .init(status: 401) }
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
     let fixture = ChatHTTPFixture { request in
@@ -103,7 +103,7 @@ final class AttachmentDownloadTests: XCTestCase {
   }
 
   func testThumbnailUsesPosterAndRejectsInsecureStorageAddresses() async throws {
-    let server = try ChatFileHTTPServer { request in
+    let server = try ChatFileHTTPServer(paths: ["/poster"]) { request in
       XCTAssertEqual(request.url?.path, "/poster")
       return .init(body: Data("poster".utf8))
     }
@@ -132,7 +132,7 @@ final class AttachmentDownloadTests: XCTestCase {
   }
 
   func testThumbnailTransferIsBoundedAndCancellationDoesNotReturnAFile() async throws {
-    let server = try ChatFileHTTPServer { _ in
+    let server = try ChatFileHTTPServer(paths: ["/image"]) { _ in
       .init(headers: ["Content-Length": "22000000"], body: Data(repeating: 42, count: 22_000_000))
     }
     addTeardownBlock { await server.stop() }

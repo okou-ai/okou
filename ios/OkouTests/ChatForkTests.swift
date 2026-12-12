@@ -201,6 +201,7 @@ private final class ForkFixture: Sendable {
         """
       ],
       send: { request in
+        try requireChatEventTarget(request, threadID: writes.value.withLock { $0.threadID })
         let count = writes.value.withLock { state in
           state.messages.append(chatRequestBody(request))
           return state.messages.count

@@ -195,6 +195,39 @@ final class ChatHTTPFixtureTests: XCTestCase {
     XCTAssertEqual(data, body)
   }
 
+  func testFileServerAcceptsOnlyOwnedPathsAndIssuedSignaturesBeforeServingBytes() async throws {
+    let reads = Mutex(0)
+    let server = try ChatFileHTTPServer(paths: ["/icon"]) { _ in
+      reads.withLock { $0 += 1 }
+      return .init(body: Data("owned".utf8))
+    }
+    addTeardownBlock { await server.stop() }
+    let origin = try await server.start()
+    let fixture = ChatHTTPFixture { _ in throw URLError(.unsupportedURL) }
+    let session = fixture.session
+    let signed = origin.appending(path: "file").appending(queryItems: [
+      .init(name: "signature", value: "issued")
+    ])
+    server.registerDownload(signed)
+    for (method, path, status) in [
+      ("GET", "/missing", 404), ("POST", "/icon", 405), ("GET", "/icon?extra=1", 404),
+      ("GET", "/file", 404), ("GET", "/file?signature=other", 404)
+    ] {
+      let url = try XCTUnwrap(URL(string: path, relativeTo: origin)?.absoluteURL)
+      var request = URLRequest(url: url)
+      request.httpMethod = method
+      let (_, response) = try await session.data(for: request)
+      XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, status)
+    }
+    XCTAssertEqual(reads.withLock { $0 }, 0)
+    for url in [origin.appending(path: "icon"), signed] {
+      let (data, response) = try await session.data(from: url)
+      XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+      XCTAssertEqual(data, Data("owned".utf8))
+    }
+    XCTAssertEqual(reads.withLock { $0 }, 2)
+  }
+
   func testStoppingTheFileServerWaitsForItsCancelledHandlerToFinish() async throws {
     let gate = FileServerResponseGate()
     let started = expectation(description: "The owned file handler started")

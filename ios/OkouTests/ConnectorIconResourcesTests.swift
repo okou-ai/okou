@@ -14,7 +14,7 @@ final class ConnectorIconResourcesTests: XCTestCase {
     let entered = expectation(description: "Icon download started")
     let gate = AsyncStream<Void>.makeStream()
     defer { gate.continuation.finish() }
-    let server = try ChatFileHTTPServer { _ in
+    let server = try ChatFileHTTPServer(paths: ["/shared.png"]) { _ in
       let first = downloads.withLock {
         $0 += 1
         return $0 == 1
@@ -49,7 +49,7 @@ final class ConnectorIconResourcesTests: XCTestCase {
     let bytes = png(side: 8)
     let unavailable = Mutex(true)
     let downloads = Mutex(0)
-    let server = try ChatFileHTTPServer { _ in
+    let server = try ChatFileHTTPServer(paths: ["/retry.png"]) { _ in
       downloads.withLock { $0 += 1 }
       if unavailable.withLock({ $0 }) { return .init(status: 503) }
       return .init(
@@ -80,7 +80,7 @@ final class ConnectorIconResourcesTests: XCTestCase {
     let entered = expectation(description: "Pending icon download started")
     let gate = AsyncStream<Void>.makeStream()
     defer { gate.continuation.finish() }
-    let server = try ChatFileHTTPServer { _ in
+    let server = try ChatFileHTTPServer(paths: ["/pending.png"]) { _ in
       entered.fulfill()
       for await _ in gate.stream { break }
       return .init(
@@ -109,7 +109,7 @@ final class ConnectorIconResourcesTests: XCTestCase {
   func testDiskCacheSuppliesAnIconToANewOwnerWithoutDownloadingItAgain() async throws {
     let bytes = png(side: 8)
     let downloads = Mutex(0)
-    let server = try ChatFileHTTPServer { _ in
+    let server = try ChatFileHTTPServer(paths: ["/persisted.png"]) { _ in
       let first = downloads.withLock {
         $0 += 1
         return $0 == 1
@@ -138,7 +138,7 @@ final class ConnectorIconResourcesTests: XCTestCase {
     let entered = expectation(description: "Old icon download started")
     let gate = AsyncStream<Void>.makeStream()
     defer { gate.continuation.finish() }
-    let server = try ChatFileHTTPServer { request in
+    let server = try ChatFileHTTPServer(paths: ["/old.png", "/new.png"]) { request in
       if request.url?.lastPathComponent == "old.png" {
         entered.fulfill()
         for await _ in gate.stream { break }

@@ -130,7 +130,9 @@ final class StructuredMessageTests: XCTestCase {
   }
 
   func testAnnotatedImageDownloadsTheConfirmedDerivativeThroughItsFileAuthority() async throws {
-    let server = try ChatFileHTTPServer { _ in .init(body: Data("rendered image".utf8)) }
+    let server = try ChatFileHTTPServer(paths: ["/image"]) { _ in
+      .init(body: Data("rendered image".utf8))
+    }
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
     let fixture = ChatHTTPFixture { request in

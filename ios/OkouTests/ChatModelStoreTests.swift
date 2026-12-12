@@ -310,6 +310,7 @@ final class ChatModelCommandTests: XCTestCase {
       let path = request.url!.path
       switch path {
       case "/api/chat/events" where request.httpMethod == "POST":
+        try requireChatEventTarget(request, threadID: ModelHTTPFixtures.threadID)
         let count = sends.withLock {
           $0.append(chatRequestBody(request))
           return $0.count

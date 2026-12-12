@@ -51,72 +51,81 @@ final class ConversationHistoryFixture: Sendable {
     let requests = requests
     let path = "/api/chat-threads/\(Self.threadID)"
     let methods = Self.expectedMethods(for: path)
-    http = ChatHTTPFixture { request in
-      let requestPath = request.url?.path ?? ""
-      if let method = methods[requestPath], request.httpMethod != method {
-        throw URLError(.unsupportedURL)
-      }
-      let artifactPath =
-        requestPath.hasPrefix("/api/artifact-references/") || requestPath == "/api/artifacts/by-url"
-      let artifactRequest = artifactResources != nil && artifactPath
-      if artifactRequest, request.httpMethod != "GET" { throw URLError(.unsupportedURL) }
-      let page =
-        requestPath.hasSuffix("/event-rows")
-        ? try requireChatEventRowsRequest(request, threadID: Self.threadID) { sequence in
-          try rows.values.withLock { try Self.rowID(at: sequence, in: $0) }
-        } : nil
-      let fileResponse =
-        requestPath == "/api/web/file-url"
-        ? try file.map { try fixtureFileURLResponse(request, id: $0.id, url: $0.url) } : nil
-      let usageIDs =
-        requestPath == path + "/usage"
-        ? try runUsageRequestIDs(request, threadID: Self.threadID, allowedIDs: usage?.runIDs) : nil
-      try beforeRequest?()
-      requests.values.withLock {
-        $0.append("\(request.httpMethod ?? "GET") \(request.url?.path ?? "")")
-      }
-      if let usageIDs {
-        if let usage { return try await usage.respond(usageIDs) }
-        return ChatHTTPResponse(body: #"{"runs":[]}"#)
-      }
-      if let page {
-        try await beforeEventRows?(request)
-        return try Self.eventRowsResponse(rows: rows, page: page, status: eventRowsStatus())
-      }
-      if let artifactResources, artifactRequest {
-        return try await artifactResources(request)
-      }
-      if let response = try await Self.navigationResponse(
-        request, path: path, threadSnapshot: threadSnapshot,
-        indicators: indicators, additional: additional)
-      {
-        return response
-      }
-      switch request.url?.path {
-      case "/api/web/file-url":
-        if let fileResponse { return fileResponse }
-        return try await Self.fallbackResponse(
-          request, path: path, followup: followup, additional: additional)
-      case path + "/event-snapshot":
-        if let snapshot { return try await snapshot(request) }
-        return ChatHTTPResponse(
-          status: 404,
-          body:
-            "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}")
-      case path:
-        return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
-      case path + "/mark-read":
-        return ChatHTTPResponse(body: "{\"lastReadAt\":\"2026-10-20T00:00:00Z\"}")
-      case "/api/chat/events":
-        requests.sentMessages.withLock { $0.append(chatRequestBody(request)) }
-        if let send { return try await send(request) }
-        return ChatHTTPResponse(
-          status: 503, body: "{\"error\":{\"message\":\"Delivery unavailable\"}}")
-      default:
-        return try await Self.fallbackResponse(
-          request, path: path, followup: followup, additional: additional)
-      }
-    }
+    http = ChatHTTPFixture(
+      onHandledRequest: { request in
+        requests.values.withLock {
+          $0.append("\(request.httpMethod ?? "GET") \(request.url!.path)")
+        }
+        if request.url?.path == "/api/chat/events" {
+          requests.sentMessages.withLock { $0.append(chatRequestBody(request)) }
+        }
+      },
+      handler: { request in
+        let requestPath = request.url?.path ?? ""
+        if let method = methods[requestPath], request.httpMethod != method {
+          throw URLError(.unsupportedURL)
+        }
+        let artifactPath =
+          requestPath.hasPrefix("/api/artifact-references/")
+          || requestPath == "/api/artifacts/by-url"
+        let artifactRequest = artifactResources != nil && artifactPath
+        if artifactRequest, request.httpMethod != "GET" { throw URLError(.unsupportedURL) }
+        let page =
+          requestPath.hasSuffix("/event-rows")
+          ? try requireChatEventRowsRequest(request, threadID: Self.threadID) { sequence in
+            try rows.values.withLock { try Self.rowID(at: sequence, in: $0) }
+          } : nil
+        let fileResponse =
+          requestPath == "/api/web/file-url"
+          ? try file.map { try fixtureFileURLResponse(request, id: $0.id, url: $0.url) } : nil
+        let usageIDs =
+          requestPath == path + "/usage"
+          ? try runUsageRequestIDs(request, threadID: Self.threadID, allowedIDs: usage?.runIDs)
+          : nil
+        try beforeRequest?()
+        if let usageIDs {
+          if let usage { return try await usage.respond(usageIDs) }
+          return ChatHTTPResponse(body: #"{"runs":[]}"#)
+        }
+        if let page {
+          try await beforeEventRows?(request)
+          return try Self.eventRowsResponse(rows: rows, page: page, status: eventRowsStatus())
+        }
+        if let artifactResources, artifactRequest {
+          return try await artifactResources(request)
+        }
+        if let response = try await Self.navigationResponse(
+          request, path: path, threadSnapshot: threadSnapshot,
+          indicators: indicators, additional: additional)
+        {
+          return response
+        }
+        switch request.url?.path {
+        case "/api/web/file-url":
+          if let fileResponse { return fileResponse }
+          return try await Self.fallbackResponse(
+            request, path: path, followup: followup, additional: additional)
+        case path + "/event-snapshot":
+          if let snapshot { return try await snapshot(request) }
+          return ChatHTTPResponse(
+            status: 404,
+            body:
+              "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}"
+          )
+        case path:
+          return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
+        case path + "/mark-read":
+          return ChatHTTPResponse(body: "{\"lastReadAt\":\"2026-10-20T00:00:00Z\"}")
+        case "/api/chat/events":
+          if let send { return try await send(request) }
+          try requireChatEventTarget(request, threadID: Self.threadID)
+          return ChatHTTPResponse(
+            status: 503, body: "{\"error\":{\"message\":\"Delivery unavailable\"}}")
+        default:
+          return try await Self.fallbackResponse(
+            request, path: path, followup: followup, additional: additional)
+        }
+      })
   }
 
   /// A completed turn's follow-up has no suggestion unless the test supplies one.

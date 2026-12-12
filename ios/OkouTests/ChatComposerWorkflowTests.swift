@@ -207,7 +207,9 @@ final class ChatComposerWorkflowTests: XCTestCase {
     let table = try XCTUnwrap(workflowTable(in: host.view))
     table.layoutIfNeeded()
     let savedRow = try XCTUnwrap(
-      table.visibleCells.first { $0.accessibilityIdentifier == "workflow-morning" })
+      table.visibleCells.first {
+        $0.accessibilityIdentifier == "workflow-" + ComposerFixtureWorkflowID.morning
+      })
     input.setMarkedText("rel", selectedRange: NSRange(location: 3, length: 0))
     XCTAssertNotNil(input.markedTextRange)
     XCTAssertTrue(savedRow.accessibilityActivate())
@@ -499,7 +501,7 @@ final class ComposerWorkflowResourceTests: XCTestCase {
     // The replacement request can resolve independently.
     resources.reload(source: source)
     let fresh = try await resources.store.get(resources.matches).value
-    XCTAssertEqual(fresh.values.first?.id, "rel")
+    XCTAssertEqual(fresh.values.first?.id, ComposerFixtureWorkflowID.quick)
     resources.reload(source: source)
     let dismissed = try resources.store.get(resources.matches)
     addTeardownBlock { @MainActor in

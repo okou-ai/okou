@@ -146,6 +146,12 @@ private final class ChatFixtureURLProtocol: URLProtocol, @unchecked Sendable {
       do {
         let validated = try validatedFixtureAPIRequest(forwarded)
         result = try await route.handler(validated)
+        do {
+          try validateFixtureHistoryResponse(result, to: validated)
+        } catch {
+          route.report(description + " [history response violates the requested page]")
+          throw error
+        }
         route.onHandled?(validated)
       } catch let error as URLError where error.code == .unsupportedURL {
         route.report(description + " [owned handler rejected request for fixture \(owner)]")
@@ -243,6 +249,15 @@ public func followupRequestEventID(_ request: URLRequest, threadID: String) thro
   else { throw URLError(.unsupportedURL) }
   guard isAPIUUID(id) else { throw URLError(.unsupportedURL) }
   return id
+}
+
+/// A chat event fixture may only acknowledge writes to the conversation it serves.
+public func requireChatEventTarget(_ request: URLRequest, threadID: String) throws {
+  struct Target: Decodable { let threadId: String }
+  guard matchesChatRequest(request, method: "POST", path: "/api/chat/events"),
+    let target = try? JSONDecoder().decode(Target.self, from: chatRequestBody(request)),
+    target.threadId == threadID
+  else { throw URLError(.unsupportedURL) }
 }
 
 /// The API accepts RFC UUIDs, including the nil and max UUIDs.

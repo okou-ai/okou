@@ -123,6 +123,54 @@ final class FixtureRequestContractTests: XCTestCase {
     XCTAssertFalse(exhausted.hasMore)
   }
 
+  func testHandwrittenHistoryRequiresBoundedRowsAndTheirExactCursor() async throws {
+    let thread = "50000000-0000-4000-8000-000000000001"
+    let first = "50000000-0000-4000-8000-000000000011"
+    let second = "50000000-0000-4000-8000-000000000022"
+    func row(_ sequence: Int, _ id: String, threadID: String) -> String {
+      #"{"seqId":\#(sequence),"id":"\#(id)","chatThreadId":"\#(threadID)"}"#
+    }
+    let firstRow = row(1, first, threadID: thread)
+    let secondRow = row(2, second, threadID: thread)
+    func page(
+      _ rows: [String], _ sequence: Int, _ id: String?, more: Bool = false
+    ) throws -> String {
+      let encodedID = try JSONEncoder().encodeString(id)
+      return
+        #"{"rows":[\#(rows.joined(separator: ","))],"cursor":{"lastSeqId":\#(sequence),"lastEventId":\#(encodedID)},"hasMore":\#(more)}"#
+    }
+    let published = Mutex(0)
+    let reports = Mutex(0)
+    let valid = try page([firstRow], 1, first)
+    let reply = Mutex(valid)
+    let fixture = ChatHTTPFixture(
+      onUnhandledRequest: { _ in reports.withLock { $0 += 1 } },
+      onHandledRequest: { _ in published.withLock { $0 += 1 } },
+      handler: { _ in ChatHTTPResponse(body: reply.withLock { $0 }) })
+    let path = "/api/chat-threads/\(thread)/event-rows?sinceSeqId=0&limit=1"
+    let url = try XCTUnwrap(URL(string: path, relativeTo: fixture.baseURL)?.absoluteURL)
+    let invalid = try [
+      page([firstRow, secondRow], 2, second), page([firstRow], 2, second),
+      page([firstRow], 1, second),
+      page([row(1, first, threadID: second)], 1, first), page([], 0, nil, more: true)
+    ]
+    for body in invalid {
+      reply.withLock { $0 = body }
+      do {
+        _ = try await fixture.session.data(from: url)
+        XCTFail("An invalid history response reached the client")
+      } catch let error as URLError {
+        XCTAssertEqual(error.code, .badServerResponse)
+      }
+    }
+    XCTAssertEqual(reports.withLock { $0 }, invalid.count)
+    XCTAssertEqual(published.withLock { $0 }, 0)
+    reply.withLock { $0 = valid }
+    let (data, _) = try await fixture.session.data(from: url)
+    XCTAssertEqual(data, Data(valid.utf8))
+    XCTAssertEqual(published.withLock { $0 }, 1)
+  }
+
   func testHistoryUsesSeededRowIdentityRequestedLimitAndLastDeliveredCursor() throws {
     let first = "50000000-0000-4000-8000-000000000011"
     let second = "50000000-0000-4000-8000-000000000022"
@@ -167,6 +215,34 @@ final class FixtureRequestContractTests: XCTestCase {
         XCTAssertEqual(($0 as? URLError)?.code, .unsupportedURL)
       }
     }
+  }
+
+  func testChatWritesRejectAnOtherwiseValidSiblingBeforeRecording() async throws {
+    let owner = "63000000-0000-4000-8000-000000000001"
+    let sibling = "63000000-0000-4000-8000-000000000002"
+    let run = "63000000-0000-4000-8000-000000000003"
+    let receipts = Mutex(0)
+    let rejected = Mutex(0)
+    let fixture = ChatHTTPFixture(
+      onUnhandledRequest: { _ in rejected.withLock { $0 += 1 } },
+      onHandledRequest: { _ in receipts.withLock { $0 += 1 } },
+      handler: { request in
+        try requireChatEventTarget(request, threadID: owner)
+        return try ChatHTTPResponse(json: ["threadId": owner])
+      })
+    let path = "/api/chat/events"
+    func body(for thread: String) throws -> Data {
+      try JSONEncoder().encode(["threadId": thread, "interruptsRunId": run])
+    }
+    try await reject(fixture, method: "POST", path, body: body(for: sibling))
+    XCTAssertEqual(rejected.withLock { $0 }, 1)
+    XCTAssertEqual(receipts.withLock { $0 }, 0)
+    var valid = URLRequest(url: fixture.baseURL.appending(path: "api/chat/events"))
+    valid.httpMethod = "POST"
+    valid.httpBody = try body(for: owner)
+    let (data, _) = try await fixture.session.data(for: valid)
+    XCTAssertEqual(try JSONDecoder().decode([String: String].self, from: data), ["threadId": owner])
+    XCTAssertEqual(receipts.withLock { $0 }, 1)
   }
 
   func testPermissionContinuationsValidateTheOwnedPromptBeforeObserversAndWrites() async throws {
