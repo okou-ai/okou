@@ -280,7 +280,7 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
       // An unchanged writeback returns its mount version. Only use this
       // comparison to skip work, never as proof of publication.
       memoryChanged: (memoryOutput
-        ? sql`NOT (${locked.storageMounts} @> ${JSON.stringify([{ name: memoryOutput.name, version: memoryOutput.version }])}::jsonb)`
+        ? sql`(${locked.storageMounts} @> ${JSON.stringify([{ name: memoryOutput.name, version: memoryOutput.version }])}::jsonb) IS FALSE`
         : sql`false`
       ).mapWith(pgBooleanDecoder),
       workflowCompletionEventId:

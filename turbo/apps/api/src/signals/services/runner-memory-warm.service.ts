@@ -70,6 +70,8 @@ export const readCommittedMemoryArchive$ = command(
               .from(activeAgentRuns)
               .where(eq(activeAgentRuns.runId, owner.runId)),
           ),
+          // A recreated empty revision can have a nonzero gzip header.
+          gt(memoryVersions.fileCount, 0),
           gt(memoryVersions.archiveSize, 0),
           ne(memoryVersionLineage.parentVersionId, memoryVersions.id),
         ),

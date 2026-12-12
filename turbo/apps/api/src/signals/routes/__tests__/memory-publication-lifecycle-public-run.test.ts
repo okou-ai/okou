@@ -15,7 +15,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createDeferredPromise } from "../../utils";
-import { env, optionalEnv } from "../../../lib/env";
+import { env } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { webhooksAgentStorageRoutes } from "../webhooks-agent-storage";
 import { webhooksRunMemoryArchiveRoutes } from "../webhooks-run-memory-archive";
@@ -38,11 +38,11 @@ type Execution = Awaited<ReturnType<Account["startExecution"]>>;
 
 async function account() {
   const owner = createPublicRunnerMemory(context);
-  await owner.run(async () => {
-    await owner.initializeNative();
+  return await owner.run(async () => {
+    const group = await owner.initializeNative();
     owner.installObjects();
+    return { ...owner, group };
   });
-  return owner;
 }
 
 function prepareCommit(
@@ -76,14 +76,6 @@ async function archiveContents(url: string) {
   return Buffer.from(await response.arrayBuffer());
 }
 
-function publishingGroup() {
-  const group = optionalEnv("RUNNER_DEFAULT_GROUP");
-  if (!group) {
-    throw new Error("Expected the publishing Runner group");
-  }
-  return group;
-}
-
 test(
   "memory-publication-authorization-001 reads the current committed Memory on the host and warms peers once at completion",
   { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -97,7 +89,7 @@ test(
     await owner.run(async () => {
       const prepared = await owner.prepare(run, [{ path: filename, content }]);
       await accept(storage.storageCommit(prepareCommit(run, prepared)), [200]);
-      const group = publishingGroup();
+      const { group } = owner;
       const [peer] = await Promise.all([
         owner.api.registerDirectRunner(group, {
           hostname: "peer-a.example.com",
@@ -245,7 +237,7 @@ test(
     const owner = await account();
     await owner.run(async () => {
       const unchanged = await owner.startExecution("Read the release notes");
-      await owner.api.registerDirectRunner(publishingGroup(), {
+      await owner.api.registerDirectRunner(owner.group, {
         hostname: "peer.example.com",
       });
       const requests: string[] = [];
