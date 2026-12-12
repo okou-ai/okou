@@ -693,15 +693,26 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    @Config(application = DraftModelRootApplication::class)
+    @Config(application = HeldModelDefaultApplication::class)
     fun switchingToAutoHidesModelEntryWhenNamedModelsAreUnavailable() {
-        val app = compose.activity.application as DraftModelRootApplication
+        val app = compose.activity.application as HeldModelDefaultApplication
         cleanupApplication = app
+        app.contextGate.countDown()
         app.modelFixture.planRestricted = true
-        compose.onNodeWithText("New chat").performClick()
-        compose.onNodeWithTag("chat-options-button").performClick()
         val model = hasTestTag("chat-options-model") and isEnabled()
-        compose.waitUntil(8_000) { compose.onAllNodes(model).fetchSemanticsNodes().isNotEmpty() }
+        try {
+            awaitConversation { app.defaultRequested.count == 0L }
+            app.modelFixture.beforeCatalogReturn = null
+            compose.onNodeWithText("New chat").performClick()
+            compose.onNodeWithTag("chat-options-button").performClick()
+            // Only Okou is selectable, but we don't yet know whether it is selected.
+            compose.waitUntilExactlyOneExists(model, 8_000)
+            compose.onNode(model).assertIsDisplayed()
+            compose.onNodeWithTag("chat-model-selector").assertDoesNotExist()
+        } finally {
+            app.releaseDefault.countDown()
+        }
+        compose.waitUntilExactlyOneExists(model and hasText("GPT 5.6 Sol"), 8_000)
         compose.onNode(model).assertTextContains("GPT 5.6 Sol").performClick()
         compose.onNodeWithText("GPT 5.6 Sol").assertIsNotEnabled().assertIsSelected()
         compose.onNodeWithText("Okou").performClick().assertIsSelected()

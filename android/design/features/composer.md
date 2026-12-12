@@ -285,8 +285,14 @@ draft model overrides at creation.
 While the draft is restoring or its inherited model is unknown, hide the
 app bar selection and reserve the supporting line in Chat Options without
 showing a guessed name. If choices arrive first, allow selection with no
-radio button checked. A choice made here, including an explicit `Okou`,
+radio button checked, even when only `Okou` is available. Hide that entry
+only after `Okou` is confirmed or explicitly selected. A draft choice
 takes precedence when the member default arrives.
+
+If the model list fails to load and no list is available, keep the Model
+row disabled and politely announce `Couldn’t load` in its supporting line.
+Keep any known name before the status, separated by a middle dot. The app
+bar keeps only the name. Clear the status when the list loads again.
 
 The [app bar](conversation.md#transcript-and-app-bar) and Chat Options share
 the same selection. It describes the current chat setting, including pending

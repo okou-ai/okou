@@ -26,16 +26,22 @@ internal class ChatModelPickerState(
     private val catalog = defaults.options
     val selectedId = catalog?.resolve(selection.model) ?: selection.model
     val choice = catalog?.choices?.firstOrNull { it.id == selectedId }
-    val visible = catalog == null || selectedId != null || catalog.choices.any { it.canSelect }
-    val choices =
-        catalog?.choices?.takeIf { thread != null || defaults.record != null && draftReady }
-    val enabled = visible && choices != null && (thread != null || draftEditable)
 
-    // A cold preference store starts with an empty record. Don't announce Okou as a guess.
+    // A confirmed "auto" and an unread preference both resolve to a null picker ID.
     val selectionKnown =
         thread != null ||
             draft != null ||
-            draftReady && (selectedId != null || defaults.record?.lastRefreshMillis != null)
+            draftReady &&
+                (defaults.record?.confirmed?.selectedModel != null ||
+                    defaults.record?.lastRefreshMillis != null)
+    val visible =
+        !selectionKnown ||
+            selectedId != null ||
+            catalog == null ||
+            catalog.choices.any { it.canSelect }
+    val choices =
+        catalog?.choices?.takeIf { thread != null || defaults.record != null && draftReady }
+    val enabled = visible && choices != null && (thread != null || draftEditable)
 
     @Composable
     fun label(): String =

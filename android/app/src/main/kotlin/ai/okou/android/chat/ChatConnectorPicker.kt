@@ -199,7 +199,7 @@ internal fun ChatConnectorOptionsButton(
     }
 
     val modelState = modelPicker?.defaults
-    val catalog = modelState?.options
+    val catalogUnavailable = modelState?.catalogUnavailable == true && modelState.options == null
     val conversationModel = modelPicker?.conversation
     val selectedId = modelPicker?.selectedId
     val choice = modelPicker?.choice
@@ -573,7 +573,7 @@ internal fun ChatConnectorOptionsButton(
                 },
                 focusedModel = rememberSettingsChoiceFocus(),
                 backFocus = modelBackFocus,
-                catalogUnavailable = catalog == null && modelState?.catalogUnavailable == true,
+                catalogUnavailable = catalogUnavailable,
                 catalogReadStartedAt = modelState?.catalogReadStartedAt,
             )
         } else if (!showingConnectors) {
@@ -637,24 +637,25 @@ internal fun ChatConnectorOptionsButton(
                 }
                 if (showModel || showConnectors) ChatOptionsHeading(R.string.chat_options_settings)
                 if (showModel) {
-                    val value =
-                        when {
-                            modelPicker?.selectionKnown == true -> modelPicker.label()
-                            catalog == null && modelState?.catalogUnavailable == true ->
-                                stringResource(R.string.chat_list_first_load_failed)
-                            // Reserve the supporting line while the draft or default is unknown.
-                            else -> ""
-                        }
+                    val label = modelPicker?.takeIf { it.selectionKnown }?.label()
+                    val status =
+                        if (catalogUnavailable) stringResource(R.string.chat_list_first_load_failed)
+                        else null
                     ConnectorOptionRow(
                         stringResource(R.string.chat_options_model),
                         onClick = {
                             presentation = presentation.copy(page = ComposerOptionsPage.Model)
                         },
                         modifier =
-                            Modifier.focusRequester(modelFocus).testTag("chat-options-model"),
+                            Modifier.focusRequester(modelFocus)
+                                .testTag("chat-options-model")
+                                .semantics {
+                                    if (catalogUnavailable) liveRegion = LiveRegionMode.Polite
+                                },
                         enabled = modelEnabled,
                         icon = R.drawable.ic_memory,
-                        supportingText = value,
+                        // An empty string reserves the supporting line while reads are pending.
+                        supportingText = listOfNotNull(label, status).joinToString(" · "),
                     )
                 }
                 if (showConnectors)

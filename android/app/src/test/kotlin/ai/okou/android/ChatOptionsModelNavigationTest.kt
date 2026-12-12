@@ -1,16 +1,22 @@
 package ai.okou.android
 
+import ai.okou.android.api.generated.DefaultModelPreference
 import ai.okou.android.auth.SessionModel
+import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.settings.DefaultModelRecord
 import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
@@ -54,6 +60,26 @@ class HeldModelDefaultApplication : DraftModelRootApplication() {
     }
 }
 
+class CachedAutoModelApplication : DraftModelRootApplication() {
+    @Volatile var failModels = true
+
+    override fun onCreate() {
+        super.onCreate()
+        // A settings write can confirm Auto before the first periodic preference read.
+        defaultModelStore.save(
+            WorkspaceIdentity(BuildConfig.API_ORIGIN, "user-a", "session-a", "org-a"),
+            DefaultModelRecord(confirmed = DefaultModelPreference("auto", null, emptyMap())),
+        )
+        val previous = fixture.chats.commandResponse
+        fixture.chats.commandResponse = { request ->
+            if (failModels && request.requestUrl?.encodedPath == "/api/v2/models")
+                jsonResponse("""{"code":"BAD_REQUEST","message":"Unavailable"}""")
+                    .setResponseCode(400)
+            else previous(request)
+        }
+    }
+}
+
 @RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
@@ -61,6 +87,36 @@ class HeldModelDefaultApplication : DraftModelRootApplication() {
     application = DraftModelRootApplication::class,
 )
 internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
+    @Test
+    @Config(application = CachedAutoModelApplication::class)
+    fun failedCatalogAnnouncesTheErrorBesideCachedAutoAndRecoversOnReopen() {
+        val app = compose.activity.application as CachedAutoModelApplication
+        cleanupApplication = app
+        app.contextGate.countDown()
+        compose.onNodeWithText("New chat").performClick()
+        val trigger = hasTestTag("chat-model-selector") and hasContentDescription("Model, Okou")
+        compose.waitUntilExactlyOneExists(trigger, 8_000)
+        compose.onNode(trigger).assertIsNotEnabled()
+
+        val row = hasTestTag("chat-options-model")
+        val failure = row and hasText("Okou · Couldn’t load")
+        val polite =
+            SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+        compose.onNodeWithTag("chat-options-button").performClick()
+        compose.waitUntilExactlyOneExists(failure and polite, 8_000)
+        compose.onNode(failure).assertIsNotEnabled().assertIsDisplayed()
+        compose
+            .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
+            .performSemanticsAction(SemanticsActions.Dismiss)
+        compose.waitUntilDoesNotExist(row, 8_000)
+
+        app.failModels = false
+        compose.onNodeWithTag("chat-options-button").performClick()
+        compose.waitUntilExactlyOneExists(row and isEnabled(), 8_000)
+        compose.onNode(row).assertTextContains("Okou")
+        compose.onNode(trigger).assertIsEnabled()
+    }
+
     @Test
     @Config(application = HeldModelDefaultApplication::class)
     fun unknownDefaultIsNotAutoAndAnExplicitAutoChoiceSurvivesTheLateDefault() {
