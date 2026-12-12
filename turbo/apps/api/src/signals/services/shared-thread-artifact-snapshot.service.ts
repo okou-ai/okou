@@ -481,19 +481,10 @@ function replaceSnapshotReferences(
   content: SnapshotText,
   replacements: ReadonlyMap<string, string>,
 ): string {
-  function replaceLinks(text: string, afterLabel = false, beforeLabel = false) {
-    return text.replace(REFERENCE_PATTERN, (match, offset: number) => {
+  function replaceLinks(text: string) {
+    return text.replace(REFERENCE_PATTERN, (match) => {
       const value = match.replace(/[.,;!]+$/u, "");
-      const url = replacements.get(value) ?? value;
-      const result = url + match.slice(value.length);
-      // Public readers linkify the final plain text. Without a boundary they
-      // can miss the scheme after a label or swallow the next label as a path.
-      const left = afterLabel && offset === 0;
-      const right = beforeLabel && offset + match.length === text.length;
-      if ((left || right) && /^https?:\/\//u.test(url)) {
-        return `${left ? " " : ""}${result}${right ? " " : ""}`;
-      }
-      return result;
+      return `${replacements.get(value) ?? value}${match.slice(value.length)}`;
     });
   }
   if (typeof content === "string") {
@@ -501,9 +492,19 @@ function replaceSnapshotReferences(
   }
   return content
     .map(({ text, workspaceLabel }, index) => {
-      return (
-        replaceLinks(text, index > 0, workspaceLabel !== "") + workspaceLabel
+      const rendered = replaceLinks(text);
+      // Readers linkify the final plain text. A closing parenthesis ends an
+      // artifact reference but can still join the next label to the URL.
+      const separated = rendered.replace(
+        /https?:\/\/\S+/giu,
+        (token, offset: number) => {
+          const left = index > 0 && offset === 0;
+          const right =
+            workspaceLabel !== "" && offset + token.length === rendered.length;
+          return `${left ? " " : ""}${token}${right ? " " : ""}`;
+        },
       );
+      return separated + workspaceLabel;
     })
     .join("");
 }

@@ -844,9 +844,11 @@ describe("shared-thread-artifacts", () => {
         scope: "workspace",
       } as const;
       const msg = await sendVisibleMessage(member, "Review", undefined, [
-        { type: "text", text: "https://example.org" },
+        { type: "text", text: "https://example.org/wiki/Plan_(draft)" },
         skill,
         { type: "text", text: path },
+        skill,
+        { type: "text", text: "HTTPS://example.org/summary" },
         {
           type: "feedback",
           quote: "Review",
@@ -857,8 +859,8 @@ describe("shared-thread-artifacts", () => {
               path: `Reports${path} `,
               entryKind: "file",
             },
-            { type: "text", text: "/artifacts/" },
-            { type: "text", text: referenceFromUrl(file.url) },
+            { type: "text", text: "[brief](/artifacts/" },
+            { type: "text", text: `${referenceFromUrl(file.url)})` },
             skill,
           ],
         },
@@ -868,7 +870,7 @@ describe("shared-thread-artifacts", () => {
       const link = messages[0]?.content.split(/\s+/u)[2];
       expect(link).toMatch(ARTIFACT_LINK_PATTERN);
       expect(messages[0]?.content).toBe(
-        `https://example.org /${skill.name} ${link}\n\nThe user quoted this part of your reply:\n\n> Review\n\n@Reports${path} ${link} /${skill.name}`,
+        `https://example.org/wiki/Plan_(draft) /${skill.name} ${link} /${skill.name} HTTPS://example.org/summary\n\nThe user quoted this part of your reply:\n\n> Review\n\n@Reports${path} [brief](${link}) /${skill.name}`,
       );
       expect(copyCommandsFromS3()).toHaveLength(1);
       const resolved = await accept(
