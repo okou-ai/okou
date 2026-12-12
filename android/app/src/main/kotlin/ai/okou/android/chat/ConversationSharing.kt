@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.definitivelyRejectedWrite
-import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.api.generated.ConversationShareCreated
 import ai.okou.android.api.generated.ConversationShareVisibility
 import ai.okou.android.api.generated.ConversationShareVisibilityAudience
@@ -25,7 +24,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 interface ConversationShareService {
     suspend fun createConversationShare(
@@ -146,11 +144,11 @@ internal fun List<ConversationMessage>.sharedAttachmentNames(): Map<String, Stri
 
 internal fun HistoryMessage.hasIncompleteSharePreview(): Boolean = blocks.needsPreviewWarning()
 
-// Match the API's ARTIFACT_REFERENCE_PATTERN, including ECMAScript whitespace on the JVM.
-private val snapshotLink = Regex("""(?:https?://|/artifacts/|/api/)[^\s\p{Z}\uFEFF<>"'`)\]]+""")
+// Older publishers scanned workspace labels as part of the surrounding text.
+private val workspaceLink = Regex("""(?:https?://|/artifacts/|/api/)[^\s\p{Z}\uFEFF<>"'`)\]]+""")
 
 private fun List<HistoryBlock>.needsPreviewWarning(): Boolean {
-    var hasLabel = false
+    var hasWorkspaceLabel = false
     for (block in this) {
         when (block.kind) {
             HistoryBlockKind.Unsupported -> return true
@@ -158,45 +156,40 @@ private fun List<HistoryBlock>.needsPreviewWarning(): Boolean {
             HistoryBlockKind.Feedback ->
                 if (block.feedback?.note?.needsPreviewWarning() == true) return true
             HistoryBlockKind.Reference -> {
-                if (block.inlineReference == null || block.title == null) return true
-                hasLabel = true
+                val title = block.title ?: return true
+                when (block.inlineReference) {
+                    null -> return true
+                    HistoryInlineReference.Title -> if (title.hasSnapshotLink()) return true
+                    HistoryInlineReference.Workspace -> hasWorkspaceLabel = true
+                }
             }
             else -> Unit
         }
     }
-    if (!hasLabel) return false
+    if (!hasWorkspaceLabel) return false
 
-    // The snapshot scans joined text after removing files. A rewrite can consume a
-    // label anywhere in the link, including the query or fragment of an uploaded file.
+    // An inline workspace label can overlap a link even across a removed attachment.
+    // Bracketed titles were checked independently and separate their neighbors.
     val text = StringBuilder()
     val labels = BitSet()
     for (block in this) {
         when (block.kind) {
             HistoryBlockKind.Text -> text.append(block.text)
             HistoryBlockKind.Reference -> {
-                // Public titles have a space before the title and a closing bracket
-                // after it. Both terminate URLs. Workspace labels stay inline.
-                val bracketed = block.inlineReference == HistoryInlineReference.Title
-                if (bracketed) text.append(' ')
-                val start = text.length
-                text.append(block.title)
-                labels.set(start, text.length)
-                if (bracketed) text.append(']')
+                if (block.inlineReference == HistoryInlineReference.Title) {
+                    text.append(' ')
+                } else {
+                    val start = text.length
+                    text.append(block.title)
+                    labels.set(start, text.length)
+                }
             }
             HistoryBlockKind.Attachment -> Unit
             else -> text.append('\n')
         }
     }
-    return snapshotLink.findAll(text).any { match ->
-        if (match.range.none { labels[it] }) return@any false
-        // The API accepts hostless artifact paths but resolves uploads and storage
-        // URLs by normalized pathname and hostname, never by query contents.
-        val link = match.value.trimEnd('.', ',', ';', '!')
-        if (link.startsWith('/')) return@any link.startsWith("/artifacts/")
-        val url = link.toHttpUrlOrNull() ?: return@any false
-        url.encodedPath.startsWith("/artifacts/") ||
-            url.encodedPath == ApiHeaders.CHAT_UPLOADED_FILE_PATH ||
-            url.host.endsWith(".r2.cloudflarestorage.com")
+    return workspaceLink.findAll(text).any { match ->
+        match.range.any { labels[it] } && match.value.isSnapshotLink()
     }
 }
 

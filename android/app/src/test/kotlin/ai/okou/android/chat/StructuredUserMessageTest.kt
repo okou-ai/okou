@@ -367,6 +367,38 @@ class StructuredUserMessageTest {
     }
 
     @Test
+    fun shareChecksWholeUrlsAndAdjacentLinksInPublicTitles() {
+        val upload = "HTTPS://api.okou.ai/api/web/file-url?file_id=$artifactId"
+        val path = "/artifacts/ab12cd34ef.pdf"
+        val external = "https://example.org/docs(v2)$path"
+        for ((title, warning) in
+            listOf(
+                upload to true,
+                "HTTPS://example.org/browse?next=/artifacts/info#" to false,
+                external to false,
+                "hTtP://example.org$path" to false,
+                "hTtPs://app.okou.ai$path" to true,
+                "https://example.org/files[1](v2)-draft$path" to false,
+                "https://example.org/O'Reilly$path" to false,
+                "[docs](https://example.org/files(v2(draft))$path)" to false,
+                "[docs](https://example.org/v2\\)$path)" to false,
+                "$external[report]($path)" to true,
+                "$external[View file]($upload)" to true,
+                "['https://example.org/?q=','$path']" to true,
+            )) {
+            val project =
+                """{"type":"project","projectId":"$projectId","nameSnapshot":${JsonPrimitive(title)}}"""
+            val prompt = message(eventParts(project))
+            assertEquals(title, prompt.blocks.userSummaryText())
+            assertEquals(title, warning, prompt.hasIncompleteSharePreview())
+            val note =
+                message(eventParts("""{"type":"feedback","quote":"Quote","note":[$project]}"""))
+            assertEquals("Quote\n$title", note.blocks.userSummaryText())
+            assertEquals(title, warning, note.hasIncompleteSharePreview())
+        }
+    }
+
+    @Test
     fun shareReusesTheFirstSelectedFilenameForEachPhysicalAttachment() {
         val original =
             """{"type":"file","fileId":"original","filenameSnapshot":".photo","contentType":"image/jpeg","annotatedFileId":"marked"}"""
