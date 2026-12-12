@@ -5,7 +5,7 @@
   "turbo/packages/core": "8.944.3",
   "turbo/apps/cli": "11.9.6",
   "turbo/apps/api": "3.24.7",
-  "turbo/apps/platform": "0.1264.3",
+  "turbo/apps/platform": "0.1264.4",
   "turbo/apps/app-worker": "1.15.90",
   "turbo/apps/host-worker": "1.12.20",
   "turbo/apps/pipe-worker": "1.0.0",

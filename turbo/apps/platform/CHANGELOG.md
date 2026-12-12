@@ -14,6 +14,13 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1264.4](https://github.com/okou-ai/okou/compare/app-v0.1264.3...app-v0.1264.4) (2026-12-12)
+
+
+### Bug Fixes
+
+* **app:** show each provider's default account in subscription usage ([#55755](https://github.com/okou-ai/okou/issues/55755)) ([ea6006b](https://github.com/okou-ai/okou/commit/ea6006be9ec9bb73e19f32ea0ef382871131dacb))
+
 ## [0.1264.3](https://github.com/okou-ai/okou/compare/app-v0.1264.2...app-v0.1264.3) (2026-12-11)
 
 
