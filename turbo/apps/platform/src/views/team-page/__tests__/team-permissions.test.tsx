@@ -228,3 +228,45 @@ test.each([
     ]);
   },
 );
+
+test("restoring Cloudflare rules and editing them replaces old grants with only the new exceptions", async () => {
+  mockNow(new Date(policyTime), context.signal);
+  const metadata = permissionMetadataFixture(
+    "cloudflare",
+    "Cloudflare",
+    ["zones.read", "zones.edit"],
+    { permissionDefault: "allow", unknownPolicy: "deny" },
+  );
+  const applied = mockConnectorPermissionRules(context, metadata, [
+    { permission: "zones.edit", action: "deny", expiresAt: null },
+    { permission: "__unknown__", action: "allow", expiresAt: null },
+  ]);
+  const dialog = await openConnectorPermissions(context, "Cloudflare");
+  click(dialogAction(dialog, "Restore"));
+  const edit = permissionRow(dialog, "zones.edit");
+  expect(policyButton(edit, "Allow")).toHaveAttribute("aria-pressed", "true");
+  expect(policyButton(otherEndpoints(dialog), "Deny")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  click(policyButton(edit, "Deny"));
+  await chooseAllowDuration(
+    permissionRow(dialog, "zones.read"),
+    "zones.read",
+    "Allow for 1h",
+  );
+  click(dialogAction(dialog, "Apply"));
+  await waitFor(() => {
+    return expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  expect(applied).toStrictEqual([
+    {
+      target: { kind: "builtin", connectorSlug: "cloudflare" },
+      mode: "replace",
+      grants: [
+        { permission: "zones.edit", action: "deny" },
+        { permission: "zones.read", action: "allow", expiresIn: "1h" },
+      ],
+    },
+  ]);
+});
