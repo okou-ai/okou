@@ -36,6 +36,7 @@ import org.robolectric.shadows.ShadowDialog
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     @Test
+    @Config(qualifiers = "en-rUS-w412dp-h780dp-420dpi")
     fun aColdUsageReadReservesItsSlotAndUsesTheSettledBreakdown() {
         val usage = ConversationUsageApiFixture(app.fixture)
         val release = CountDownLatch(1)
@@ -48,7 +49,9 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
                 compose.onNodeWithText("Personal chat").performClick()
                 awaitText(USAGE_REPLY)
                 waitUntilMainIdle(8_000) { usage.reads.isNotEmpty() }
-                compose.waitUntilExactlyOneExists(hasTestTag("conversation_usage_loading"), 8_000)
+                compose.mainClock.advanceTimeBy(300)
+                compose.onNodeWithContentDescription("Credit usage").assertDoesNotExist()
+                compose.onNodeWithContentDescription("Share reply").assertIsDisplayed()
                 actions.getUnclippedBoundsInRoot()
             } finally {
                 release.countDown()

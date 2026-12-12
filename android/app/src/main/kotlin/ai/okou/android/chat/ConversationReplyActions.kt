@@ -1,22 +1,26 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.openWebLink
-import ai.okou.android.rememberPreparationSkeleton
+import ai.okou.android.rememberReducedMotion
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -30,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,10 +45,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -51,6 +58,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
@@ -133,6 +141,20 @@ internal fun ConversationReplyActions(
     val copy = reply?.takeIf { it.hasCopyableReplyText() }
     val credits = usageResult?.usage?.totalCredits
     val waiting = usageRunId != null && usageResult == null
+    // An empty result can hide the whole toolbar until a refresh supplies the first total.
+    val usageModifier =
+        key(usageRunId) {
+            if (usageRunId == null || rememberReducedMotion()) Modifier
+            else {
+                val opacity by
+                    animateFloatAsState(
+                        if (credits == null) 0f else 1f,
+                        tween(OkouMotion.Short3, easing = OkouMotion.Enter),
+                        label = "reply-credit-usage",
+                    )
+                Modifier.graphicsLayer { alpha = opacity }
+            }
+        }
     if (
         debugRun == null &&
             copy == null &&
@@ -242,6 +264,8 @@ internal fun ConversationReplyActions(
                     if (onFork() && restore) returnFocus = ReplyPanel.Fork
                 }
             }
+            val usageTextStyle =
+                MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
             if (credits != null) {
                 val label = stringResource(R.string.conversation_credit_usage)
                 val total = formatRunCredits(credits)
@@ -255,7 +279,8 @@ internal fun ConversationReplyActions(
                         onUsage()
                     },
                     modifier =
-                        Modifier.heightIn(min = ButtonDefaults.ExtraSmallContainerHeight)
+                        usageModifier
+                            .heightIn(min = ButtonDefaults.ExtraSmallContainerHeight)
                             .widthIn(min = UsageSlotWidth)
                             .focusRequester(usageFocus)
                             .onFocusChanged {
@@ -285,32 +310,21 @@ internal fun ConversationReplyActions(
                             null,
                             Modifier.size(ButtonDefaults.ExtraSmallIconSize),
                         )
-                        Text(
-                            total,
-                            style =
-                                MaterialTheme.typography.bodySmall.copy(
-                                    fontFeatureSettings = "tnum",
-                                ),
-                        )
+                        Text(total, style = usageTextStyle)
                     }
                 }
-            } else if (waiting) {
-                Box(
-                    Modifier.size(
-                            width = UsageSlotWidth,
-                            height = ButtonDefaults.ExtraSmallContainerHeight,
-                        )
-                        .padding(start = ReplyActionStartInset, end = UsageEndPadding),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    if (rememberPreparationSkeleton(true, usageRunId)) {
-                        ChatSkeletonBlock(
-                            Modifier.fillMaxWidth()
-                                .height(ButtonDefaults.ExtraSmallIconSize)
-                                .testTag("conversation_usage_loading"),
-                        )
-                    }
-                }
+            } else if (usageRunId != null) {
+                // Compose scales line height relative to the font size at large font scales.
+                // Measure a digit and round the padding separately, as the button does.
+                val measurer = rememberTextMeasurer(cacheSize = 1)
+                val digit = measurer.measure("0", usageTextStyle, maxLines = 1)
+                val lineHeight = with(LocalDensity.current) { digit.size.height.toDp() }
+                Spacer(
+                    Modifier.width(if (waiting) UsageSlotWidth else 0.dp)
+                        .heightIn(min = ButtonDefaults.ExtraSmallContainerHeight)
+                        .padding(vertical = UsageVerticalPadding)
+                        .height(maxOf(ButtonDefaults.ExtraSmallIconSize, lineHeight)),
+                )
             }
         }
     }
