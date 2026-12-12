@@ -265,10 +265,11 @@ for headings, quotes, borders, and fallback text inside the highlighted bubble.
 
 ## Reading and live history
 
-Store the last message ID and viewport offset by local account,
-workspace and chat. Reopen a whole chat at that position, otherwise at
-latest if absent, unavailable or on another device. Clear a saved old
-position when reaching the end. A direct message link, notification or
+Keep the last message ID and viewport offset for up to 200 recently used
+chats per local account and workspace. Reopen a whole chat at that position,
+otherwise at latest if absent, evicted, unavailable or on another device.
+Clear a saved position on reaching the end, confirmed deletion or loss of
+access. A direct message link, notification or
 result takes priority and loads its target. Center a fitting target and
 show a tall target at its start. On target failure explain the reason
 and show the latest accessible result.
@@ -1979,6 +1980,9 @@ are reached through Find.
 - Exercise cached open, history paging and direct hits in collapsed
   turns. Check read attribution at the visible boundary, including
   newer reply and manual unread races.
+- With 200 saved positions, revisit an older chat and save a position in
+  another chat. Verify the revisited position survives and the least recently
+  used one opens at latest. A rejected delete keeps its position.
 - Collapse an earlier reply containing an image artifact link in a table.
   Verify its card remains available. Show the same artifact in the latest
   reply's table and verify a duplicate earlier card does not appear.

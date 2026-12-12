@@ -16,6 +16,8 @@ import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.auth.scopeHash
+import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
 import androidx.test.core.app.ApplicationProvider
@@ -50,7 +52,7 @@ import org.robolectric.annotation.Config
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 internal abstract class ConversationHistoryTestFixture {
     @get:Rule val temporary = TemporaryFolder()
-    private val stores = mutableListOf<ChatCacheStore>()
+    protected val stores = mutableListOf<ChatCacheStore>()
     protected val identity =
         WorkspaceIdentity("https://api.okou.ai/", "user", "session", "workspace", "member")
 
@@ -310,6 +312,39 @@ internal class ConversationFollowupCacheTest : ConversationHistoryTestFixture() 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
+    @Test
+    fun readingPositionsEvictLeastRecentlyUsedThreadsAndPruneOnlyLegacyFiles() = runTest {
+        val directory = temporary.newFolder()
+        val store = cache(directory)
+        val lease = store.open(identity) { true }
+        val key = identity.workspaceStorageKey()
+        val file = directory.resolve("reading-$key.json")
+        val anchor = ConversationAnchor(HISTORY_LAST_EVENT, -27f)
+        val initial = (1..200).associate { "thread-$it" to anchor }
+        file.writeText(Json.encodeToString(initial))
+        val legacy = directory.resolve("${scopeHash(listOf(key, CHAT_PERSONAL))}-reading.json")
+        legacy.writeText(Json.encodeToString(anchor))
+        val unrelated = directory.resolve("another-reading.json").apply { writeText("keep") }
+        assertEquals(anchor, lease.loadReadingAnchor("thread-1"))
+        lease.saveReadingAnchor(CHAT_PERSONAL, anchor)
+        store.removeLegacyReadingAnchors()
+        assertFalse(legacy.exists())
+        assertTrue(unrelated.exists())
+        assertEquals(
+            200,
+            Json.decodeFromString<Map<String, ConversationAnchor>>(file.readText()).size,
+        )
+        store.close()
+        val current = store.open(identity) { true }
+        assertEquals(anchor, current.loadReadingAnchor("thread-1"))
+        assertNull(current.loadReadingAnchor("thread-2"))
+        assertEquals(anchor, current.loadReadingAnchor(CHAT_PERSONAL))
+        current.deleteHistory(CHAT_PERSONAL)
+        val reopened = store.open(identity) { true }
+        assertNull(reopened.loadReadingAnchor(CHAT_PERSONAL))
+        assertEquals(anchor, reopened.loadReadingAnchor("thread-1"))
+    }
+
     @Test
     fun readingAnchorSurvivesReopenAndStaysScopedToAccountWorkspaceAndThread() = runTest {
         val directory = temporary.newFolder()
@@ -638,11 +673,10 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
     }
 
     @Test
-    fun historyReadbackReusesCommittedRowsAndLoadsARebuiltPrefix() = runTest {
+    fun exactReceiptsReuseCommittedRowsAndRequireReloadAfterARebuiltPrefix() = runTest {
         val lease = cache().open(identity) { true }
         val incoming = checkpoint().copy(replaced = true)
-        val initialWrite = checkNotNull(lease.saveHistory(incoming, 100))
-        val matching = checkNotNull(lease.loadHistory(CHAT_PERSONAL, initialWrite))
+        val matching = checkNotNull(lease.saveHistory(incoming, 100))
         assertSame(incoming.rows, matching.checkpoint.rows)
         assertFalse(matching.checkpoint.replaced)
         assertEquals(100L, matching.confirmedAt)
@@ -654,12 +688,12 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
                 cursor = HistoryCursor(addition.id, addition.seqId),
             )
         val append = checkNotNull(lease.saveHistory(newer, 200, matching))
-        assertSame(newer.rows, lease.loadHistory(CHAT_PERSONAL, append)?.checkpoint?.rows)
+        assertSame(newer.rows, append.checkpoint.rows)
 
         val archived = row(id = "archived-event", seq = 36)
         val rebuilt = newer.copy(rows = listOf(archived) + newer.rows, replaced = true)
         lease.saveWarmedHistory(rebuilt, 200, newer.cursor) { null }
-        val adopted = checkNotNull(lease.loadHistory(CHAT_PERSONAL, append))
+        val adopted = checkNotNull(lease.loadHistory(CHAT_PERSONAL))
         assertEquals(rebuilt.copy(replaced = false), adopted.checkpoint)
         assertEquals(200L, adopted.confirmedAt)
 
@@ -942,9 +976,13 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             assertNull(model.uiState.value.transcript)
             model.uiState.first { it.phase == HistoryPhase.Ready }
 
+            val anchor = ConversationAnchor(HISTORY_LAST_EVENT, 28f)
+            model.rememberReadingAnchor(CHAT_PERSONAL, anchor)
+            assertEquals(anchor, model.restoreReadingAnchor(CHAT_PERSONAL))
             service.threadStatus = 403
             model.refresh()
             assertNull(model.uiState.first { it.phase == HistoryPhase.Missing }.transcript)
+            assertNull(model.restoreReadingAnchor(CHAT_PERSONAL))
             model.open(thread("fifth"))
             model.open(thread())
             assertEquals(HistoryPhase.Missing, model.uiState.value.phase)

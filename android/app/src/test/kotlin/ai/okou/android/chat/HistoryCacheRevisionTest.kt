@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.historyEventWire
 import android.database.SQLException
 import androidx.room.Room
@@ -13,30 +12,148 @@ import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.test.core.app.ApplicationProvider
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
-import org.junit.After
+import kotlinx.coroutines.withContext
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
-class HistoryCacheRevisionTest {
-    @get:Rule val temporary = TemporaryFolder()
-    private val stores = mutableListOf<ChatCacheStore>()
-    private val identity =
-        WorkspaceIdentity("https://api.okou.ai/", "user", "session", "workspace", "member")
+internal class HistoryCacheRevisionTest : ConversationHistoryTestFixture() {
+    @Test
+    fun exactNetworkCommitPublishesWithoutAnotherScopeRead() = runTest {
+        val driver = HistoryDriver()
+        val lease = cache(driver).open(identity) { true }
+        val model = ConversationHistoryModel(Service(), lease, backgroundScope, { true }, {}, {})
+        try {
+            model.open(thread())
+            val published = model.uiState.first { it.phase == HistoryPhase.Ready }
+            assertEquals(checkpoint().cursor, published.confirmation?.cursor)
+            // One scope check inside the write. The cold open has no database yet.
+            assertEquals(1, driver.scopeQueries.get())
+            assertEquals(ReadWork(0, 0), driver.reads())
+        } finally {
+            model.close()
+            lease.close()
+        }
+    }
 
-    @After fun close() = runBlocking { stores.forEach { it.close() } }
+    @Test
+    fun readingAnOlderSnapshotDuringReplacementCannotCertifyTheOldPrefix() = runTest {
+        val driver = HistoryDriver()
+        val lease = cache(driver).open(identity) { true }
+        val original = history(CHAT_PERSONAL, 2..2)
+        lease.saveHistory(original, 1234)
+        val entered = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        driver.beforePayload = {
+            entered.complete(Unit)
+            check(release.await(5, TimeUnit.SECONDS))
+        }
+        val reader = async { checkNotNull(lease.loadHistory(CHAT_PERSONAL)) }
+        val replacement = history(CHAT_PERSONAL, 1..2)
+        try {
+            entered.await()
+            lease.saveHistory(replacement.copy(replaced = true), 2345)
+        } finally {
+            release.countDown()
+        }
+        val stale = reader.await()
+        assertEquals(original, stale.checkpoint)
+        assertNull(lease.saveHistory(original, 3456, stale))
+        assertEquals(replacement, lease.loadHistory(CHAT_PERSONAL)?.checkpoint)
+    }
+
+    @Test
+    fun lateReadFailureCannotMakeARepairedHistoryAcceptAnOlderCursor() = runTest {
+        val driver = HistoryDriver()
+        val lease = cache(driver).open(identity) { true }
+        val original = history(CHAT_PERSONAL, 2..2)
+        lease.saveHistory(original, 1234)
+        val entered = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        driver.beforePayload = {
+            entered.complete(Unit)
+            check(release.await(5, TimeUnit.SECONDS))
+            throw IOException("Unreadable old snapshot")
+        }
+        val reader = async { runCatching { lease.loadHistory(CHAT_PERSONAL) } }
+        val replacement = history(CHAT_PERSONAL, 1..3)
+        try {
+            entered.await()
+            lease.saveHistory(replacement.copy(replaced = true), 2345)
+        } finally {
+            release.countDown()
+        }
+        assertTrue(reader.await().exceptionOrNull() is IOException)
+        driver.beforePayload = {}
+        assertNull(lease.saveHistory(original, 3456))
+        assertEquals(replacement, lease.loadHistory(CHAT_PERSONAL)?.checkpoint)
+    }
+
+    @Test
+    fun corruptReadersDrainAndRecoverTheSameDatabaseOnce() = runTest {
+        val driver = HistoryDriver()
+        val lease = cache(driver).open(identity) { true }
+        val data = history(CHAT_PERSONAL, 1..2)
+        lease.saveHistory(data, 1234)
+        val bothReading = CountDownLatch(2)
+        driver.beforePayload = {
+            bothReading.countDown()
+            check(bothReading.await(5, TimeUnit.SECONDS))
+            throw SQLException("Error code: 11, message: corrupt database")
+        }
+        val epoch = lease.databaseEpoch
+        val readers = List(2) { async { lease.loadHistory(CHAT_PERSONAL) } }
+        readers.forEach { assertNull(it.await()) }
+        assertEquals(epoch + 1, lease.databaseEpoch)
+        driver.beforePayload = {}
+        lease.saveHistory(data, 2345)
+        assertEquals(data, lease.loadHistory(CHAT_PERSONAL)?.checkpoint)
+    }
+
+    @Test
+    fun closeDrainsAnAdmittedReaderBeforeReopening() = runTest {
+        val driver = HistoryDriver()
+        val store = cache(driver)
+        val lease = store.open(identity) { true }
+        val data = history(CHAT_PERSONAL, 1..2)
+        lease.saveHistory(data, 1234)
+        val entered = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        driver.beforePayload = {
+            entered.complete(Unit)
+            check(release.await(5, TimeUnit.SECONDS))
+        }
+        val reader = async { runCatching { lease.loadHistory(CHAT_PERSONAL) } }
+        entered.await()
+        withContext(Dispatchers.IO) {
+            val closing = async(start = CoroutineStart.UNDISPATCHED) { store.close() }
+            try {
+                assertTrue(lease.retired)
+                assertFalse(closing.isCompleted)
+            } finally {
+                release.countDown()
+            }
+            closing.await()
+        }
+        assertTrue(reader.await().exceptionOrNull() is CancellationException)
+        assertEquals(data, store.open(identity) { true }.loadHistory(CHAT_PERSONAL)?.checkpoint)
+    }
 
     @Test
     fun anotherChatsReplacementPreservesReuseBeforeSaveAndAfterCommit() = runTest {
@@ -77,10 +194,11 @@ class HistoryCacheRevisionTest {
                 }
 
                 driver.resetCounts()
-                val selectedRead = checkNotNull(lease.loadHistory(CHAT_PERSONAL, selectedReceipt))
+                val selectedRead = checkNotNull(lease.saveHistory(selected, 3456, selectedReceipt))
                 val selectedReads = driver.reads()
                 driver.resetCounts()
-                val repairedRead = checkNotNull(lease.loadHistory(CHAT_IN_PROJECT, oldReceipt))
+                assertNull(lease.saveHistory(original, 3456, oldReceipt))
+                val repairedRead = checkNotNull(lease.loadHistory(CHAT_IN_PROJECT))
 
                 assertEquals(selected.rows, selectedRead.checkpoint.rows)
                 assertEquals(repaired.rows, repairedRead.checkpoint.rows)
@@ -106,7 +224,8 @@ class HistoryCacheRevisionTest {
                 lease.saveHistory(recreated, 2345)
 
                 driver.resetCounts()
-                val readback = checkNotNull(lease.loadHistory(CHAT_PERSONAL, oldReceipt))
+                assertNull(lease.saveHistory(original, 3456, oldReceipt))
+                val readback = checkNotNull(lease.loadHistory(CHAT_PERSONAL))
 
                 assertEquals(original.cursor, recreated.cursor)
                 assertEquals(recreated.rows, readback.checkpoint.rows)
@@ -129,10 +248,10 @@ class HistoryCacheRevisionTest {
                 assertTrue(failure.isFailure)
                 assertNull(driver.insertFailure.get())
 
-                driver.resetCounts()
-                val reused = checkNotNull(lease.loadHistory(CHAT_PERSONAL, receipt))
-                val reuseReads = driver.reads()
                 val stored = checkNotNull(lease.loadHistory(CHAT_PERSONAL))
+                driver.resetCounts()
+                val reused = checkNotNull(lease.saveHistory(original, 1234, receipt))
+                val reuseReads = driver.reads()
 
                 assertEquals(original.rows, reused.checkpoint.rows)
                 assertEquals(original.rows, stored.checkpoint.rows)
@@ -154,7 +273,8 @@ class HistoryCacheRevisionTest {
                 driver.insertFailure.set(SQLException("Error code: 779, message: malformed index"))
 
                 assertNotNull(lease.saveHistory(rebuilt, 2345))
-                val readback = checkNotNull(lease.loadHistory(CHAT_PERSONAL, receipt))
+                assertNull(lease.saveHistory(original, 2345, receipt))
+                val readback = checkNotNull(lease.loadHistory(CHAT_PERSONAL))
 
                 assertEquals(original.cursor, readback.checkpoint.cursor)
                 assertEquals(rebuilt.rows, readback.checkpoint.rows)
@@ -163,7 +283,7 @@ class HistoryCacheRevisionTest {
     }
 
     @Test
-    fun aNewLeaseReloadsRowsInsteadOfReusingThePreviousLeasesReceipt() = runTest {
+    fun aNewLeaseRequiresDiskRowsForThePreviousLeasesReceipt() = runTest {
         val driver = HistoryDriver()
         val store = cache(driver)
         val original = history(CHAT_PERSONAL, 1..2)
@@ -173,7 +293,8 @@ class HistoryCacheRevisionTest {
             .open(identity) { true }
             .use { lease ->
                 driver.resetCounts()
-                val readback = checkNotNull(lease.loadHistory(CHAT_PERSONAL, receipt))
+                assertNull(lease.saveHistory(original, 2345, receipt))
+                val readback = checkNotNull(lease.loadHistory(CHAT_PERSONAL))
 
                 assertEquals(original.rows, readback.checkpoint.rows)
                 assertEquals(ReadWork(1, 2), driver.reads())
@@ -195,14 +316,13 @@ class HistoryCacheRevisionTest {
 
                 val appended = history(CHAT_PERSONAL, 1..257)
                 driver.resetCounts()
-                val committed = lease.saveHistory(appended, 3456, baseline)
-                val readback = checkNotNull(lease.loadHistory(CHAT_PERSONAL, committed))
+                val readback = checkNotNull(lease.saveHistory(appended, 3456, baseline))
                 val beforeSave = driver.reads()
 
                 val nextCommit = lease.saveHistory(appended, 4567, readback)
                 mutate(lease)
                 driver.resetCounts()
-                val nextReadback = checkNotNull(lease.loadHistory(CHAT_PERSONAL, nextCommit))
+                val nextReadback = checkNotNull(lease.saveHistory(appended, 4567, nextCommit))
                 val afterCommit = driver.reads()
                 val measurement =
                     "$mutation, 257 rows: before save=$beforeSave; after commit=$afterCommit"
@@ -248,6 +368,8 @@ class HistoryCacheRevisionTest {
         private val native = BundledSQLiteDriver()
         private val queries = AtomicInteger()
         private val rows = AtomicInteger()
+        val scopeQueries = AtomicInteger()
+        @Volatile var beforePayload: () -> Unit = {}
         val failRead = AtomicBoolean()
         val insertFailure = AtomicReference<Exception?>()
 
@@ -272,7 +394,12 @@ class HistoryCacheRevisionTest {
                         override fun step(): Boolean {
                             if (firstStep) {
                                 firstStep = false
+                                if (
+                                    sql.startsWith("SELECT") && sql.contains("FROM history_scopes ")
+                                )
+                                    scopeQueries.incrementAndGet()
                                 if (payloadPage) {
+                                    beforePayload()
                                     queries.incrementAndGet()
                                     if (failRead.compareAndSet(true, false)) {
                                         throw IOException("history read failure fixture")

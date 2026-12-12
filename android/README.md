@@ -206,14 +206,18 @@ canonical cursor and cached display alone never marks the conversation read.
 Room stores thread authorization, event format, paired cursor and confirmation
 time in `history_scopes`, and lossless raw event JSON, identity and sequence in
 `history_events`. Version 2 caches upgrade in place. Rebuildable v1 databases
-are recreated. Snapshot replacement and tail appends commit atomically,
-and disk readback precedes publication when storage succeeds. A failed write keeps
+are recreated. Snapshot replacement and tail appends commit atomically.
+A save that confirms the full history prefix returns the checkpoint directly.
+If Room may hold a different prefix or a newer cursor, the reader reloads it
+before publication. A failed write keeps
 the confirmed network result available and retries it on refresh. Thread-local
 403/404 clears that history without retiring the workspace.
 
-History cache reads page by sequence within one transaction. Writes serialize
-and insert records in batches within one transaction. These batches limit
-transient memory while preserving the complete history checkpoint.
+History cache reads page by sequence within one transaction. Write-ahead logging
+lets readers see committed data during a background write. Writes serialize
+and insert records in batches within one transaction. A replacement workspace
+waits for the previous writer to finish rollback or cleanup. Database recovery
+and close drain active operations before replacing or closing the database.
 
 The reader streams gzip NDJSON snapshots and follows canonical paired-cursor raw
 rows, including valid zero cold start, missing snapshot fallback, gap-tolerant
@@ -253,9 +257,11 @@ timestamp withdraws the earlier projection as soon as its history arrives.
 A success applies the server's receipt for the requested terminal's sequence
 prefix and refreshes independent indicators.
 
-An older reading position is stored as a message identifier and viewport offset
-for the local account, workspace and conversation. Returning to the latest
-content clears that anchor.
+Each workspace keeps up to 200 recently used reading positions in one private
+file. Each position stores a message identifier and viewport offset. Returning
+to the latest content, a confirmed deletion or loss of access clears that
+position. Startup removes older per-thread position files, so the first visit
+after upgrading can start at the default position.
 
 ## Prerequisites and Setup
 
@@ -801,8 +807,11 @@ The native text composer reads and saves the same server draft as Web. Existing
 conversations use their thread ID; My Okou and Project new-chat editors share the
 workspace composer draft. Project selection only changes the new conversation context.
 Draft GET does not delay the initial screen. Hydration and synchronization leave
-the editor layout in place. Edits persist locally before PATCH, with Web's 500ms
-debounce and immediate explicit clears. Requests are serialized
+the editor layout in place. The local journal coalesces ordinary typing for
+250 ms. Structural changes, journal loads, Activity pause or stop and store
+shutdown expedite pending writes. A hard process exit can lose edits still
+awaiting persistence. Server synchronization verifies the saved draft before
+PATCH and keeps Web's 500 ms debounce and immediate explicit clears. Requests are serialized
 per target, and delayed hydration/save completions cannot replace newer local
 input. Independent clients retain Web's existing unconditional last-writer
 behavior; no server compare-and-swap or revision protocol is added.

@@ -2264,12 +2264,20 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
                         throw ApiFailure.Http(status, null, null, null)
                     }
                 }
-            withCatchUpModel(source) { model ->
+            val cache = cache(temporary.newFolder(), StandardTestDispatcher(testScheduler))
+            val position = ConversationAnchor("event", 24f)
+            cache.open(identity) { true }.use { it.saveReadingAnchor(CHAT_PERSONAL, position) }
+            withCatchUpModel(source, chatCache = cache) { model ->
                 model.refresh()
                 advanceUntilIdle()
+                assertEquals(position, model.history.restoreReadingAnchor(CHAT_PERSONAL))
                 model.performRowAction(CHAT_PERSONAL, ChatRowAction.Delete)
                 advanceUntilIdle()
                 val state = model.uiState.value
+                assertEquals(
+                    if (status == 400) position else null,
+                    model.history.restoreReadingAnchor(CHAT_PERSONAL),
+                )
                 assertTrue(state.pendingRowActions.isEmpty())
                 assertNull(state.rowUndo)
                 if (status == 400) {
@@ -2283,6 +2291,14 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
                     assertTrue(model.uiState.value.threads.isEmpty())
                 }
             }
+            cache
+                .open(identity) { true }
+                .use {
+                    assertEquals(
+                        if (status == 400) position else null,
+                        it.loadReadingAnchor(CHAT_PERSONAL),
+                    )
+                }
         }
     }
 

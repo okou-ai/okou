@@ -1209,6 +1209,13 @@ class ChatListModel(
                             feedbackInSearch,
                         )
                     val failure = confirmation.failure
+                    if (
+                        action == ChatRowAction.Delete &&
+                            failure == null &&
+                            (confirmation.ownWriteConfirmed ||
+                                rollback == ChatRowMutationOwner.Rollback.CheckMissingDelete)
+                    )
+                        history.forgetReadingAnchor(threadId)
                     if (undoRequest == null) {
                         if (failure != null) {
                             if (mayPublishFailure()) {

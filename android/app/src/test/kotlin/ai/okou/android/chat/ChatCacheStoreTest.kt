@@ -33,13 +33,16 @@ import androidx.sqlite.execSQL
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.*
@@ -582,6 +585,40 @@ class ChatCacheStoreTest {
     }
 
     @Test
+    fun foregroundReadsSeeTheCommittedSnapshotWhileHistoryWarmingHoldsTheWriter() = runTest {
+        val store = cache(temporary.newFolder())
+        val lease = store.open(identity) { true }
+        val list = checkpoint()
+        lease.save(list, 1234)
+        val first = HistoryEvent.decode(historyEventWire(id = "first", seq = 1))
+        val initial = HistoryCheckpoint(CHAT_PERSONAL, listOf(first), HistoryCursor("first", 1))
+        lease.saveHistory(initial, 1234)
+        val next = HistoryEvent.decode(historyEventWire(id = "next", seq = 2))
+        val entered = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val writer = async {
+            lease.saveWarmedHistory(
+                HistoryCheckpoint(CHAT_PERSONAL, listOf(first, next), HistoryCursor("next", 2)),
+                2345,
+                initial.cursor,
+            ) {
+                entered.complete(Unit)
+                check(release.await(5, TimeUnit.SECONDS))
+                null
+            }
+        }
+        try {
+            entered.await()
+            assertEquals(initial, lease.loadHistory(CHAT_PERSONAL)?.checkpoint)
+            assertEquals(list, lease.load()?.checkpoint)
+        } finally {
+            release.countDown()
+        }
+        writer.await()
+        assertEquals(listOf(first, next), lease.loadHistory(CHAT_PERSONAL)?.checkpoint?.rows)
+    }
+
+    @Test
     fun retirementDuringAWriteRollsBackWithoutDeletingThePreviousConfirmedCache() = runTest {
         val root = temporary.newFolder()
         val entered = CompletableDeferred<Unit>()
@@ -603,7 +640,7 @@ class ChatCacheStoreTest {
                                             holdInsert.compareAndSet(true, false)
                                     ) {
                                         entered.complete(Unit)
-                                        release.await()
+                                        check(release.await(5, TimeUnit.SECONDS))
                                     }
                                     return statement.step()
                                 }
@@ -650,9 +687,14 @@ class ChatCacheStoreTest {
             store
                 .open(identity.copy(sessionId = "replacement")) { true }
                 .use { replacement ->
-                    release.countDown()
-                    assertTrue(writer.await().exceptionOrNull() is CancellationException)
-                    assertEquals(original, checkNotNull(replacement.load()).checkpoint)
+                    withContext(Dispatchers.IO) {
+                        val reading =
+                            async(start = CoroutineStart.UNDISPATCHED) { replacement.load() }
+                        assertFalse(reading.isCompleted)
+                        release.countDown()
+                        assertTrue(writer.await().exceptionOrNull() is CancellationException)
+                        assertEquals(original, checkNotNull(reading.await()).checkpoint)
+                    }
                 }
         } finally {
             release.countDown()

@@ -265,13 +265,14 @@ internal class ChatComposerOwner(
     private fun replace(
         journal: ComposerJournal,
         receiptMessages: Map<String, ComposerMessagePreview> = mutable.value.receiptMessages,
+        debounce: Boolean = false,
     ) {
         val ticket = ++revision
         val value =
             if (journal.format < 2 && journal.entries.values.any { it.recovery != null })
                 journal.copy(format = 2)
             else journal
-        val pending = store.persist(identity, value.withoutProcessPending())
+        val pending = store.persist(identity, value.withoutProcessPending(), debounce)
         mutable.value =
             mutable.value.copy(
                 journal = value,
@@ -807,7 +808,7 @@ internal class ChatComposerOwner(
             mutable.value = mutable.value.copy(journal = updated)
             return
         }
-        replace(updated)
+        replace(updated, debounce = true)
         val draft = serverTarget(key) ?: return
         if (connection.canUseRemote()) draftSynchronizer.synchronize(connection, draft)
         else if (draft.threadId != null) {

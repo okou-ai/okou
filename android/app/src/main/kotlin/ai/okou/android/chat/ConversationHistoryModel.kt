@@ -144,8 +144,19 @@ class ConversationHistoryModel(
     }
 
     internal fun rememberReadingAnchor(threadId: String, anchor: ConversationAnchor?) {
-        if (!current(generation) || mutable.value.thread?.id != threadId) return
+        if (
+            !current(generation) ||
+                mutable.value.thread?.id != threadId ||
+                mutable.value.phase == HistoryPhase.Missing
+        )
+            return
         if (reading.containsKey(threadId) && reading[threadId] == anchor) return
+        updateReadingAnchor(threadId, anchor)
+    }
+
+    internal fun forgetReadingAnchor(threadId: String) = updateReadingAnchor(threadId, null)
+
+    private fun updateReadingAnchor(threadId: String, anchor: ConversationAnchor?) {
         reading.remove(threadId)
         reading[threadId] = anchor
         if (reading.size > 4) reading.remove(reading.keys.first())
@@ -153,7 +164,8 @@ class ConversationHistoryModel(
         readingWrite = scope.launch {
             // Preserve the order of the UI actions across the IO dispatcher.
             previousWrite?.join()
-            cache.saveReadingAnchor(threadId, anchor)
+            if (anchor == null) cache.deleteReadingAnchor(threadId)
+            else cache.saveReadingAnchor(threadId, anchor)
         }
     }
 
@@ -431,7 +443,7 @@ class ConversationHistoryModel(
                 dirty[thread.id] = next
                 try {
                     val committed = cache.saveHistory(next.checkpoint, next.confirmedAt, saved)
-                    val disk = cache.loadHistory(thread.id, committed)
+                    val disk = committed ?: cache.loadHistory(thread.id)
                     requireCurrent(ticket)
                     if (disk != null) {
                         next = disk
@@ -612,6 +624,7 @@ class ConversationHistoryModel(
         confirmed = null
         recent.remove(threadId)
         dirty.remove(threadId)
+        forgetReadingAnchor(threadId)
         val eviction =
             accessEvictions[threadId]?.takeUnless { it.isCompleted }
                 ?: scope
@@ -649,6 +662,7 @@ class ConversationHistoryModel(
 
     internal fun forgetWarmedHistory(threadId: String) {
         if (retired || !authorized() || mutable.value.thread?.id == threadId) return
+        forgetReadingAnchor(threadId)
         followups.remove(threadId)
         runUsage?.forget(threadId)
         recent.remove(threadId)
