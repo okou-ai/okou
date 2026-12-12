@@ -12,7 +12,7 @@ import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { chatThreadArchiveRoutes } from "../chat-threads-archive";
+import { chatThreadArchiveAndMuteRoutes } from "../chat-threads-archive-and-mute";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { chatThreadModelSelectionRoutes } from "../chat-threads-model-selection";
 import { userPreferencesRoutes } from "../user-preferences";
@@ -105,9 +105,10 @@ test(
   async () => {
     const title = "✅ Launch plan";
     const thread = await runWithThreadAccess(title);
-    const client = setupApp({ context, routes: chatThreadArchiveRoutes })(
-      chatThreadArchiveContract,
-    );
+    const client = setupApp({
+      context,
+      routes: chatThreadArchiveAndMuteRoutes,
+    })(chatThreadArchiveContract);
     const archiveId = randomUUID();
     const restoreId = randomUUID();
     const params = { id: thread.id };

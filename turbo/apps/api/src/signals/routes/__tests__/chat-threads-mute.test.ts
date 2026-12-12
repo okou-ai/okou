@@ -87,6 +87,7 @@ test("chat-threads-mute-001 keeps the title and archive state through idempotent
 
   const muteEventId = randomUUID();
   await accept(mute(owner, threadId, muteEventId), [204]);
+  await accept(mute(owner, threadId, muteEventId), [204]);
   await accept(mute(owner, threadId), [204]);
   await expect(metadata(owner, threadId)).resolves.toMatchObject({
     title: "Keep this title",
@@ -95,6 +96,7 @@ test("chat-threads-mute-001 keeps the title and archive state through idempotent
   });
 
   const unmuteEventId = randomUUID();
+  await accept(unmute(owner, threadId, unmuteEventId), [204]);
   await accept(unmute(owner, threadId, unmuteEventId), [204]);
   await expect(metadata(owner, threadId)).resolves.toMatchObject({
     title: "Keep this title",
@@ -106,22 +108,14 @@ test("chat-threads-mute-001 keeps the title and archive state through idempotent
     app(owner)(chatThreadsContract).events({ headers, query: {} }),
     [200],
   );
-  expect(feed.body.events).toContainEqual(
-    expect.objectContaining({
-      id: muteEventId,
-      kind: "sort_touched",
-      chatThreadId: threadId,
-      muted: true,
-    }),
-  );
-  expect(feed.body.events).toContainEqual(
-    expect.objectContaining({
-      id: unmuteEventId,
-      kind: "sort_touched",
-      chatThreadId: threadId,
-      muted: false,
-    }),
-  );
+  const changes = feed.body.events.filter((event) => {
+    return event.chatThreadId === threadId && event.kind === "sort_touched";
+  });
+  expect(changes).toStrictEqual([
+    expect.objectContaining({ id: muteEventId, muted: true }),
+    expect.objectContaining({ id: expect.any(String), muted: true }),
+    expect.objectContaining({ id: unmuteEventId, muted: false }),
+  ]);
 });
 
 test("chat-threads-mute-003 hides the mute endpoints from other users and workspaces", async () => {

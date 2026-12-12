@@ -11,7 +11,7 @@ import { TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../
 import { mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { chatThreadMuteRoutes } from "../chat-threads-mute";
+import { chatThreadArchiveAndMuteRoutes } from "../chat-threads-archive-and-mute";
 import { feedRoutes } from "../feed";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { workflowAutomationsRoutes } from "../workflow-automations";
@@ -41,7 +41,7 @@ const appFor = setupApp({
     ...workflowsRoutes,
     ...workflowAutomationsRoutes,
     ...feedRoutes,
-    ...chatThreadMuteRoutes,
+    ...chatThreadArchiveAndMuteRoutes,
     ...webhooksAgentCompleteRoutes,
   ],
 });
