@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.definitivelyRejectedWrite
+import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.api.generated.ConversationShareCreated
 import ai.okou.android.api.generated.ConversationShareVisibility
 import ai.okou.android.api.generated.ConversationShareVisibilityAudience
@@ -154,7 +155,7 @@ private fun HistoryBlock.needsPreviewWarning(): Boolean =
             !inlineReference ||
                 title == null ||
                 "/artifacts/" in title ||
-                "/api/web/file-url" in title ||
+                ApiHeaders.CHAT_UPLOADED_FILE_PATH in title ||
                 ".r2.cloudflarestorage.com/" in title
         else -> false
     }
