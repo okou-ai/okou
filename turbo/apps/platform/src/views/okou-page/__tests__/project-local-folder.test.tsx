@@ -121,11 +121,6 @@ function homeFolderFs({
   };
 }
 
-/** Turns on the `nodeTunnel` switch, which is off for ordinary accounts. */
-function enableNodeTunnel(): void {
-  setMockFeatureSwitches({ [FeatureSwitchKey.NodeTunnel]: true });
-}
-
 /**
  * The Desktop loopback server of a computer from before the node tunnel,
  * serving the folders of `HOME_FOLDERS`.
@@ -216,7 +211,6 @@ test("creates a local-folder Project from the sidebar dialog and omits the stand
 });
 
 test("reports an offline computer from the node tunnel instead of falling back to the directory pipe", async () => {
-  enableNodeTunnel();
   installDesktopDevice();
   context.mocks.api(nodeTunnelContract.createTicket, ({ respond }) => {
     return respond(409, {
@@ -236,7 +230,6 @@ test("reports an offline computer from the node tunnel instead of falling back t
 });
 
 test("lists a computer's folders through the node tunnel and opens a subfolder", async () => {
-  enableNodeTunnel();
   installDesktopDevice();
   mockLoopbackNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
   const dialog = await openComputerFolders();
@@ -254,7 +247,6 @@ test("lists a computer's folders through the node tunnel and opens a subfolder",
 });
 
 test("shows the node's permission error for a folder it cannot read", async () => {
-  enableNodeTunnel();
   installDesktopDevice();
   mockLoopbackNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
   const dialog = await openComputerFolders();
@@ -267,7 +259,6 @@ test("shows the node's permission error for a folder it cannot read", async () =
 });
 
 test("keeps browsing folders after the node tunnel connection drops", async () => {
-  enableNodeTunnel();
   installDesktopDevice();
   const node = mockLoopbackNode(context, {
     nodeId: CONNECTION_ID,
@@ -285,7 +276,6 @@ test("keeps browsing folders after the node tunnel connection drops", async () =
 });
 
 test("keeps browsing folders when the dropped node tunnel session was due for a new ticket", async () => {
-  enableNodeTunnel();
   installDesktopDevice();
   const node = mockLoopbackNode(context, {
     nodeId: CONNECTION_ID,
@@ -310,7 +300,6 @@ test("renews the ticket of a live node tunnel session before it expires", async 
   mockNow(() => {
     return clock;
   }, context.signal);
-  enableNodeTunnel();
   installDesktopDevice();
   const node = mockLoopbackNode(context, {
     nodeId: CONNECTION_ID,
@@ -353,7 +342,6 @@ function installRelayNode(answersWake: (wake: number) => boolean): void {
 }
 
 test("wakes a computer again through the relay when it misses the first wake", async () => {
-  enableNodeTunnel();
   installDesktopDevice();
   installRelayNode((wake) => {
     return wake > 1;
@@ -367,7 +355,6 @@ test("wakes a computer again through the relay when it misses the first wake", a
 });
 
 test("reports a timeout when a computer answers none of the relay wakes", async () => {
-  enableNodeTunnel();
   installDesktopDevice();
   installRelayNode(() => {
     return false;
@@ -380,7 +367,6 @@ test("reports a timeout when a computer answers none of the relay wakes", async 
 });
 
 test("reports a timeout when the node does not answer a folder request in time", async () => {
-  enableNodeTunnel();
   installDesktopDevice();
   let elapsed = 0;
   mockMonotonicNow(() => {
@@ -408,7 +394,6 @@ test("reports a timeout when the node does not answer a folder request in time",
 });
 
 test("suggests the local folder's files for an @ mention through the node tunnel", async () => {
-  enableNodeTunnel();
   installDesktopDevice();
   mockLoopbackNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
   const localProject = {
@@ -443,7 +428,6 @@ test("suggests the local folder's files for an @ mention through the node tunnel
 
 // N2: remove with the 404 fallback in `apiFailure` (node-tunnel-transport.ts).
 test("lists folders through the Desktop loopback server when the API predates the node tunnel routes", async () => {
-  enableNodeTunnel();
   installDesktopDevice();
   // Page tests validate responses against the contract, so this 404 carries
   // the contract's error shape rather than the API's unknown-route body.
@@ -462,7 +446,8 @@ test("lists folders through the Desktop loopback server when the API predates th
 });
 
 // Remove with the `nodeTunnel` feature switch.
-test("lists folders through the Desktop loopback server while the node tunnel switch is off", async () => {
+test("lists folders through the Desktop loopback server when the user opts out of the node tunnel", async () => {
+  setMockFeatureSwitches({ [FeatureSwitchKey.NodeTunnel]: false });
   installDesktopDevice();
   // An account without the switch does not depend on the tunnel routes.
   context.mocks.api(nodeTunnelContract.createTicket, ({ respond }) => {
@@ -483,7 +468,6 @@ test("lists folders through the Desktop loopback server while the node tunnel sw
 
 // N2: remove with the `unsupported` outcome in node-tunnel-transport.ts.
 test("keeps using the Desktop loopback server after the API reports a computer without the node tunnel", async () => {
-  enableNodeTunnel();
   installDesktopDevice();
   let reported = false;
   context.mocks.api(nodeTunnelContract.createTicket, ({ respond }) => {
