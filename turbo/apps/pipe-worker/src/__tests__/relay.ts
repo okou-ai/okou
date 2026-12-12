@@ -124,6 +124,7 @@ export async function setupRelay(
   const runtime = new Miniflare(
     convertV4MiniflareOptions({
       name: "pipe-relay-test",
+      host: "127.0.0.1",
       ...workerSource(options.advanceTo),
       compatibilityDate: "2026-09-03",
       telemetry: { enabled: false },
@@ -146,9 +147,10 @@ export async function setupRelay(
   });
   const origin = await runtime.ready;
   async function connect(url: URL) {
-    const socket = new WebSocket(
-      `ws://${origin.host}${url.pathname}${url.search}`,
-    );
+    const endpoint = new URL(origin.href);
+    endpoint.pathname = url.pathname;
+    endpoint.search = url.search;
+    const socket = new WebSocket(endpoint.href);
     sockets.add(socket);
     const peer = observe(socket);
     await new Promise<void>((resolve, reject) => {
