@@ -470,7 +470,7 @@ private fun EffortControl(
     }
 }
 
-internal val ModelEffort.title: Int
+private val ModelEffort.title: Int
     get() =
         when (this) {
             ModelEffort.LOW -> R.string.settings_model_effort_low

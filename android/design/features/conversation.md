@@ -13,17 +13,17 @@ conversation before the divider and management actions.
 The [Queue layout](composer.md#queue-and-stop) defines when Queue appears beside More.
 
 In New Chat (including the wide welcome pane) and existing chats, show the
-[composer selection](composer.md#per-chat-settings) under the title. Show the
-model name, supported effort and, when active, a 14dp Fast bolt or the
-Ultrafast label. Separate text values with a middle dot. End the selector
-with a 16dp down chevron when available. Keep Project name after the selector,
-separated by a middle dot. Give both names space to ellipsize independently.
+[composer selection](composer.md#per-chat-settings) under the title. Show
+only the model name. Omit provider logos, reasoning effort and speed.
+End the selector with a 16dp down chevron when available. Keep the Project
+name after the selector, separated by a middle dot. Give both names space
+to ellipsize independently.
 When the model is unknown or the only selectable model is the selected
 `Okou`, keep the Project subtitle alone if present. Keep a known selection
 visible but disabled while the catalog is unavailable.
 
 Use the title area as one model button with a minimum 48dp target. Preserve
-the title heading and announce the full selection, including Fast. Check the
+the title heading and announce the full model name. Check the
 default layout with and without a Project, then verify access at 320dp with
 200% text and with Queue and More present. Exclude selection mode and For You.
 

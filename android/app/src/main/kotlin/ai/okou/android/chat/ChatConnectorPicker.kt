@@ -499,8 +499,8 @@ internal fun ChatConnectorOptionsButton(
             ModelPickerContent(
                 choices = modelChoices,
                 selectedId = selectedId,
-                effort = modelPicker.effort,
-                fast = modelPicker.fast,
+                effort = choice?.let { selection.effortFor(it) },
+                fast = selection.fast && choice?.fastMultiplier != null,
                 select = { id ->
                     val selectedChoice = modelChoices?.firstOrNull { it.id == id && it.canSelect }
                     if (id == null || selectedChoice != null) {

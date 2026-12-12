@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
-import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.settings.DefaultModelState
 import androidx.compose.runtime.Composable
@@ -31,11 +30,6 @@ internal class ChatModelPickerState(
     val choices =
         catalog?.choices?.takeIf { thread != null || defaults.record != null && draftReady }
     val enabled = visible && choices != null && (thread != null || draftEditable)
-    val effort =
-        choice?.takeIf { it.canSelect }?.let { selection.effortFor(it) ?: it.efforts.firstOrNull() }
-    val fast = selection.fast && choice?.fastMultiplier != null
-    val ultrafast =
-        tier == ChatArchiveChatThreadsItemServiceTier.ULTRAFAST && choice?.supportsUltrafast == true
 
     // A cold preference store starts with an empty record. Don't announce Okou as a guess.
     val showInBar =

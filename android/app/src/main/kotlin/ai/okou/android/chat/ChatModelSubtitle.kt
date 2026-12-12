@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
-import ai.okou.android.settings.title
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
@@ -47,16 +46,7 @@ internal fun ChatModelSubtitle(model: ChatModelPickerState?, project: String?) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (model != null) {
             val label = model.label()
-            val effort = model.effort?.let { stringResource(it.title) }
-            val speed =
-                when {
-                    model.ultrafast -> stringResource(R.string.conversation_speed_ultrafast)
-                    model.fast -> stringResource(R.string.settings_model_fast)
-                    else -> null
-                }
-            val description =
-                listOfNotNull(stringResource(R.string.chat_options_model), label, effort, speed)
-                    .joinToString(", ")
+            val description = "${stringResource(R.string.chat_options_model)}, $label"
             Row(
                 Modifier.weight(2f, fill = false).clearAndSetSemantics {
                     contentDescription = description
@@ -64,21 +54,13 @@ internal fun ChatModelSubtitle(model: ChatModelPickerState?, project: String?) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    listOfNotNull(label, effort, speed.takeUnless { model.fast })
-                        .joinToString(" · "),
+                    label,
                     modifier = Modifier.weight(1f, fill = false),
                     style = style,
                     color = color,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (model.fast)
-                    Icon(
-                        painterResource(R.drawable.ic_bolt),
-                        null,
-                        Modifier.size(14.dp),
-                        tint = color,
-                    )
                 if (model.enabled)
                     Icon(
                         painterResource(R.drawable.ic_expand_more),

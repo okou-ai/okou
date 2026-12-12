@@ -48,7 +48,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         compose.onNodeWithText("New chat").performClick()
         val trigger = hasTestTag("chat-model-selector") and isEnabled()
         compose.waitUntilExactlyOneExists(
-            trigger and hasContentDescription("Model, GPT 5.6 Sol, Medium"),
+            trigger and hasContentDescription("Model, GPT 5.6 Sol"),
             8_000,
         )
         val editor = compose.onNodeWithTag("message_input")
@@ -63,7 +63,13 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         compose.waitUntilDoesNotExist(hasTestTag("model-picker"), 8_000)
         compose.onNodeWithTag("chat-options-model").assertDoesNotExist()
         compose
-            .onNode(trigger and hasContentDescription("Model, Claude Sonnet 5, High"))
+            .onNode(trigger and hasContentDescription("Model, Claude Sonnet 5"))
+            .assertIsDisplayed()
+        compose
+            .onNode(
+                hasText("Claude Sonnet 5") and hasAnyAncestor(hasTestTag("chat-model-selector")),
+                useUnmergedTree = true,
+            )
             .assertIsDisplayed()
         editor.assertTextContains("Model draft").assertIsFocused()
         assertEquals(
