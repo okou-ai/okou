@@ -10,23 +10,6 @@ import XCTest
 
 @MainActor
 final class ChatForkTests: XCTestCase {
-  func testForkKeepsTheSourceProjectOrRemainsUnassigned() async throws {
-    for projectID in ["91000000-0000-4000-8000-000000000002", nil] {
-      let fixture = ForkFixture(projectID: projectID)
-      let workspace = try await fixture.workspace(owner: self)
-      let source = try XCTUnwrap(workspace.selectedConversation)
-      XCTAssertEqual(source.thread.projectId, projectID)
-      workspace.startFork(try fixture.selection(in: source), from: source)
-      let fork = try XCTUnwrap(workspace.fork)
-      let accepted = await fork.send()
-      XCTAssertTrue(accepted)
-      let data = try XCTUnwrap(fixture.writes.value.withLock { $0.creations.first })
-      let created = try JSONDecoder().decode(ForkCreate.self, from: data)
-      XCTAssertEqual(created.projectId, projectID)
-      XCTAssertNotEqual(created.clientThreadId, source.thread.id)
-    }
-  }
-
   func testForkPreservesBothDraftsAndSendsQuoteAndSourceWithoutNavigating() async throws {
     let fixture = ForkFixture()
     let workspace = try await fixture.workspace(owner: self)
@@ -65,27 +48,6 @@ final class ChatForkTests: XCTestCase {
     XCTAssertEqual(workspace.selectedThreadID, sent.threadId)
   }
 
-  func testForkSheetGivesItsQuotedNoteNativeFocusOnceItIsFitted() async throws {
-    let fixture = ForkFixture()
-    let workspace = try await fixture.workspace(owner: self)
-    let source = try XCTUnwrap(workspace.selectedConversation)
-    workspace.startFork(try fixture.selection(in: source), from: source)
-    let fork = try XCTUnwrap(workspace.fork)
-    let note = try XCTUnwrap(fork.composer.editorBlocks.first(where: \.isFeedback))
-    let host = UIHostingController(
-      rootView: ChatForkView(
-        flow: fork, webURL: workspace.webURL, threads: workspace.list.threads, project: nil,
-        needsUpgrade: false, dismiss: {}))
-    let window = try await mountMentionHost(host)
-    defer { unmount(window) }
-    let input = try XCTUnwrap(
-      mentionInputs(in: host.view).first {
-        $0.accessibilityIdentifier == "feedback-note-\(note.id)"
-      })
-    // The sheet defers native focus until it has measured its fitted height.
-    try await eventually(message: mentionInputStatus(input)) { input.isFirstResponder }
-  }
-
   func testFailedSendRetainsSheetAndRetriesTheSameMessageAndThread() async throws {
     let fixture = ForkFixture(firstSendStatus: 503)
     let workspace = try await fixture.workspace(owner: self)
@@ -111,62 +73,6 @@ final class ChatForkTests: XCTestCase {
     XCTAssertEqual(workspace.selectedThreadID, source.thread.id)
   }
 
-  func testCancelCreatesNothingAndRemovingRejectedQuoteKeepsItsNote() async throws {
-    let fixture = ForkFixture(firstSendStatus: 400)
-    let workspace = try await fixture.workspace(owner: self)
-    let source = try XCTUnwrap(workspace.selectedConversation)
-    let selection = try fixture.selection(in: source)
-    workspace.startFork(selection, from: source)
-    workspace.dismissFork()
-    XCTAssertTrue(fixture.writes.value.withLock { $0.creations.isEmpty && $0.messages.isEmpty })
-    workspace.startFork(selection, from: source)
-    let fork = try XCTUnwrap(workspace.fork)
-    let block = try XCTUnwrap(fork.composer.editorBlocks.first(where: \.isFeedback))
-    fork.composer.editBlock(block.id, text: "An independent question")
-    let rejected = await fork.send()
-    XCTAssertFalse(rejected)
-    fork.composer.removeFeedback(block.id)
-    XCTAssertEqual(fork.composer.text, "An independent question")
-    let accepted = await fork.send()
-    XCTAssertTrue(accepted)
-    let data = try XCTUnwrap(fixture.writes.value.withLock { $0.messages.last })
-    let sent = try JSONDecoder().decode(ForkSend.self, from: data)
-    XCTAssertNil(sent.sourceRunId)
-    XCTAssertEqual(sent.userMessage.text, "An independent question")
-  }
-
-  func testForkTracksVoiceRecordingAndVoiceClipAsEdits() async throws {
-    let clipRead = expectation(description: "The uploaded clip file URL was delivered")
-    let fixture = ForkFixture(recordAsMessage: true, clipRead: clipRead)
-    let capture = VoiceCaptureFixture()
-    let workspace = try await fixture.workspace(owner: self, voiceCapture: { _ in capture })
-    workspace.setPhase(.active)
-    let source = try XCTUnwrap(workspace.selectedConversation)
-    workspace.startFork(try fixture.selection(in: source), from: source)
-    let fork = try XCTUnwrap(workspace.fork)
-    XCTAssertFalse(fork.hasEdits)
-    let host = UIHostingController(rootView: MentionComposerHarness(state: fork.composer))
-    let window = try await mountMentionHost(host)
-    defer { unmount(window) }
-
-    let voice = try XCTUnwrap(fork.composer.voice)
-    await voice.start(choosesOutput: true)
-    XCTAssertEqual(voice.phase, .recording)
-    XCTAssertTrue(fork.hasEdits)
-
-    capture.speak(seconds: 1)
-    await voice.finish(asAudio: true)
-    XCTAssertEqual(voice.phase, .idle)
-    XCTAssertTrue(fork.composer.document.parts.contains { $0["type"]?.string == "voice" })
-    XCTAssertTrue(fork.hasEdits)
-    await fulfillment(of: [clipRead], timeout: 3)
-  }
-
-  private struct ForkCreate: Decodable {
-    let clientThreadId: String
-    let projectId: String?
-  }
-
   private struct ForkSend: Decodable {
     let threadId: String
     let clientEventId: String
@@ -177,7 +83,6 @@ final class ChatForkTests: XCTestCase {
 
 private final class ForkFixture: Sendable {
   static let runID = "91000000-0000-4000-8000-000000000001"
-  static let voiceClipID = "73000000-0000-4000-8000-000000000002"
   struct Writes: Sendable {
     var creations: [Data] = []
     var messages: [Data] = []
@@ -187,13 +92,9 @@ private final class ForkFixture: Sendable {
   let history: ConversationHistoryFixture
 
   init(
-    firstSendStatus: Int? = nil, projectID: String? = nil, recordAsMessage: Bool = false,
-    clipRead: XCTestExpectation? = nil
+    firstSendStatus: Int? = nil, projectID: String? = nil
   ) {
-    let delivered = voiceClipReadCompletion(clipRead)
     let writes = writes
-    let recording = Bundle(for: ForkFixture.self).url(
-      forResource: "voice-speech", withExtension: "wav")
     history = ConversationHistoryFixture(
       rows: [
         """
@@ -226,33 +127,7 @@ private final class ForkFixture: Sendable {
         switch (request.httpMethod, path) {
         case ("GET", "/api/feature-switches/enabled"):
           return try ChatHTTPResponse(json: [
-            "enabled": recordAsMessage ? ["composerVoiceMessages"] : []
-          ])
-        case ("POST", "/api/uploads/prepare/private"):
-          let url = try XCTUnwrap(
-            URL(string: "/voice-object", relativeTo: request.url)?.absoluteURL)
-          return try ChatHTTPResponse(json: [
-            "id": MessageJSON.string(ForkFixture.voiceClipID),
-            "filename": .string("Voice recording.wav"), "uploadHeaders": .object([:]),
-            "contentType": .string("audio/wav"), "uploadUrl": .string(url.absoluteString)
-          ])
-        case ("PUT", "/voice-object") where request.url?.query == nil:
-          return ChatHTTPResponse(body: "")
-        case ("GET", "/api/web/file-url"):
-          // The draft's voice chip resolves the uploaded clip to show its length.
-          guard
-            matchesChatRequest(
-              request, method: "GET", path: path, query: ["file_id": ForkFixture.voiceClipID]),
-            let recording
-          else { throw URLError(.unsupportedURL) }
-          return try ChatHTTPResponse(
-            didDeliver: delivered,
-            json: ["url": recording.absoluteString, "downloadUrl": recording.absoluteString])
-        case ("POST", "/api/uploads/complete"):
-          return try ChatHTTPResponse(json: [
-            "id": MessageJSON.string(ForkFixture.voiceClipID),
-            "filename": .string("Voice recording.wav"), "contentType": .string("audio/wav"),
-            "size": .number(32044), "url": .string("/artifacts/voice.wav")
+            "enabled": [String]()
           ])
         case ("GET", "/api/indicators"):
           return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)

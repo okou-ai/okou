@@ -320,6 +320,12 @@ final class AttachmentFlowFixture: Sendable {
     let userMessage: ChatDraftDocument
   }
 
+  func sentMessages() throws -> [Message] {
+    try state.value.withLock { $0.messages }.map {
+      try JSONDecoder().decode(Message.self, from: $0)
+    }
+  }
+
   struct Message: Codable {
     let clientEventId: String
     let hasTextContent: Bool

@@ -1,9 +1,25 @@
 import ChatData
 import ChatDataTestSupport
+import ChatDomain
 import Foundation
 import XCTest
 
+@testable import Okou
+
 extension ChatHTTPFixture {
+  @MainActor
+  func approvalConversation(threadID: String) -> ConversationStore {
+    let api = client
+    let sync = ChatSync(client: api)
+    let thread = ChatThread(
+      id: threadID, title: "Approval", createdAt: .now, updatedAt: .now, sortAt: .now)
+    return ConversationStore(
+      thread: thread, sync: sync, commands: ChatCommands(client: api, sync: sync),
+      graph: makeTestWorkspaceGraph(), webURL: baseURL,
+      messageMarkdown: MessageMarkdownCache(baseURL: baseURL),
+      isVisible: { true }, didMarkRead: { _ in }, didSend: {}, didFail: { _ in }, didSettle: {})
+  }
+
   convenience init(
     clientVersion: String = "1.2.3", file: StaticString = #filePath,
     line: UInt = #line, onHandledRequest: (@Sendable (URLRequest) -> Void)? = nil,

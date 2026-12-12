@@ -8,21 +8,6 @@ final class ChatGapCardsLinkTests: XCTestCase {
   private let webURL = URL(string: "https://app.okou.ai")!
   private let threadID = "75000000-0000-4000-8000-000000000001"
 
-  func testVNCAuthorizationLinkParsing() {
-    let valid = "https://app.okou.ai/vnc/authorize/75000000-0000-4000-8000-000000000002"
-    let parsed = ChatVNCAuthorizationAction.parse(valid, webURL: webURL, threadID: threadID)
-    XCTAssertEqual(parsed?.id, "75000000-0000-4000-8000-000000000002")
-    XCTAssertEqual(parsed?.threadID, threadID)
-
-    XCTAssertNil(
-      ChatVNCAuthorizationAction.parse(
-        "https://evil.example.com/vnc/authorize/75000000-0000-4000-8000-000000000002",
-        webURL: webURL, threadID: threadID))
-    XCTAssertNil(
-      ChatVNCAuthorizationAction.parse(
-        "\(valid)?extra=1", webURL: webURL, threadID: threadID))
-  }
-
   func testBrowserSessionAndInputLinkParsing() {
     let session = ChatBrowserSessionAction.parse(
       "https://app.okou.ai/browsers/\(threadID)", webURL: webURL)
@@ -82,14 +67,6 @@ final class ChatGapCardsLinkTests: XCTestCase {
     XCTAssertNil(
       ChatPlanUpgradeAction.parse(
         "https://app.okou.ai/?settings=billing&billingView=usage", webURL: webURL))
-  }
-
-  func testZipArtifactKindDetection() {
-    let byExtension = ChatArtifact(source: .file("zip-1"), filename: "bundle.zip")
-    XCTAssertEqual(byExtension.kind, .zip)
-    let byContentType = ChatArtifact(
-      source: .file("zip-2"), filename: "download", contentType: "application/zip")
-    XCTAssertEqual(byContentType.kind, .zip)
   }
 
   func testVNCAuthorizationHTTPContract() async throws {

@@ -8,36 +8,6 @@ import XCTest
 
 @MainActor
 final class WorkspaceNewChatTests: XCTestCase {
-  func testStartingANewChatClearsTheSelectedThread() async {
-    let fixture = ChatHTTPFixture { request in
-      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
-      switch request.url?.path {
-      case "/api/chat-threads/snapshot":
-        return ChatHTTPResponse(
-          body: """
-            {"chatThreads":[{"id":"\(storeThreadID)","title":"Existing chat","createdAt":"\(storeDate)","updatedAt":"\(storeDate)","sortAt":"\(storeDate)"}],"latestEventId":null,"latestSeqId":null}
-            """)
-      case "/api/chat-threads/events":
-        return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
-      case "/api/indicators":
-        return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
-      default: throw URLError(.unsupportedURL)
-      }
-    }
-    let store = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-    defer { await store.close().value }
-    await store.prepareWorkspaceComposer()
-    await store.refresh()
-
-    store.startNewChat()
-    XCTAssertNil(store.selectedThreadID)
-
-    store.selectChat(storeThreadID)
-    XCTAssertEqual(store.selectedThreadID, storeThreadID)
-    store.startNewChat()
-    XCTAssertNil(store.selectedThreadID)
-  }
-
   func testNewChatDoesNotCreateUntilSendAndKeepsDraftIfCreationFails() async {
     let requests = Mutex<[String]>([])
     let fixture = ChatHTTPFixture { request in

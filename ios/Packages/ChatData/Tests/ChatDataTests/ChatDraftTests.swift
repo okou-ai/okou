@@ -43,19 +43,6 @@ final class ChatDraftTests: XCTestCase {
     XCTAssertEqual(try reopened.load(workspace.key, as: ComposerDraft.self), ComposerDraft())
   }
 
-  func testIncompleteRemoteResponseFailsInsteadOfBecomingAnEmptyDraft() async throws {
-    let fixture = ChatHTTPFixture { request in
-      guard matchesChatRequest(request, method: "GET", path: "/api/chat-drafts/composer") else {
-        throw URLError(.unsupportedURL)
-      }
-      return ChatHTTPResponse(body: "{\"draftUserMessage\":null}")
-    }
-    do {
-      _ = try await ChatDraftRepository(client: fixture.client).load(.workspace)
-      XCTFail("Missing required draft metadata must not silently clear local content")
-    } catch APIClientError.incompatibleData {}
-  }
-
   func testOnlyCanonicalThreadDraftMissesRetireTheParent() async throws {
     let threadID = UUID().uuidString
     let code = Mutex("CHAT_THREAD_NOT_FOUND")

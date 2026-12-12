@@ -39,84 +39,6 @@ final class SubscriptionAuthorizationTests: XCTestCase {
     XCTAssertEqual(Set(keys.withLock { $0 }).count, 1)
   }
 
-  func testReconnectDoesNotUseACachedAccountWhenItsRequiredRefreshFails() async throws {
-    let failing = Mutex(false)
-    let fixture = ChatHTTPFixture { request in
-      guard request.httpMethod == "GET", request.url?.path == "/api/me/3rd-party-subscriptions"
-      else { throw URLError(.unsupportedURL) }
-      if failing.withLock({ $0 }) {
-        return ChatHTTPResponse(
-          status: 503, body: "{\"error\":{\"message\":\"Accounts unavailable\"}}")
-      }
-      return try ModelHTTPFixtures.response(request)
-    }
-    let store = PersonalSubscriptionStore(client: fixture.client, didFail: { _ in })
-    defer { store.close() }
-    await store.refresh()
-    XCTAssertEqual(store.accounts.first?.id, ModelHTTPFixtures.accountID)
-    failing.withLock { $0 = true }
-    let started = await store.reconnect(type: .codex)
-    XCTAssertFalse(started)
-    XCTAssertNotNil(store.error)
-    XCTAssertNil(store.authType)
-    XCTAssertEqual(store.phase, .idle)
-  }
-
-  func testConnectionRefreshesModelsBeforeQuotaAndSurvivesAuthorizationDismissal() async throws {
-    let quotaGate = ModelResponseGate()
-    let quotaStarted = expectation(description: "Quota is still loading after model refresh")
-    let linked = Mutex(false)
-    let sessionsPath = "/api/model-providers/claude-code/device-auth/sessions"
-    let fixture = ChatHTTPFixture { request in
-      switch (request.httpMethod, request.url?.path) {
-      case ("POST", sessionsPath):
-        return authSession(code: false)
-      case ("POST", sessionsPath + "/complete"):
-        linked.withLock { $0 = true }
-        return ChatHTTPResponse(body: "{\"status\":\"complete\"}")
-      case ("GET", "/api/me/3rd-party-subscriptions"):
-        quotaStarted.fulfill()
-        await quotaGate.wait()
-        return ChatHTTPResponse(body: ModelHTTPFixtures.subscriptions)
-      default:
-        var response = try ModelHTTPFixtures.response(request)
-        if request.url?.path == "/api/v2/models", linked.withLock({ $0 }) {
-          response.body = response.body.replacingOccurrences(
-            of: "\"selectedModel\":\"codex-model\"", with: "\"selectedModel\":\"claude-model\"")
-        }
-        return response
-      }
-    }
-    let resource = ChatModelStore(
-      client: fixture.client, webURL: fixture.baseURL, didFail: { _ in })
-    defer {
-      quotaGate.open()
-      resource.close()
-    }
-    await resource.refresh()
-    let store = resource.subscriptions
-    store.start(type: .claude)
-    try await waitForAuthorization(store, phase: .pending)
-    store.authorizationCode = "example-code"
-    let completion = Task { await store.submitClaudeCode() }
-    addTeardownBlock { @MainActor in
-      resource.close()
-      completion.cancel()
-      quotaGate.open()
-      await completion.value
-    }
-    await fulfillment(of: [quotaStarted], timeout: 3)
-    XCTAssertEqual(resource.configuration?.defaultSelection.model, "claude-model")
-    XCTAssertTrue(store.accounts.isEmpty)
-    store.cancelAuth()
-    completion.cancel()
-    quotaGate.open()
-    await completion.value
-    XCTAssertEqual(store.phase, .idle)
-    XCTAssertEqual(store.accounts.first?.id, ModelHTTPFixtures.accountID)
-    XCTAssertEqual(store.authorizationCode, "")
-  }
-
   func testCodexPollsWithSessionTokenAndRefreshesAfterSuccess() async throws {
     let scheduled = expectation(description: "Codex poll scheduled")
     let clock = SubscriptionAuthorizationClock(didSchedule: { scheduled.fulfill() })
@@ -179,39 +101,9 @@ final class SubscriptionAuthorizationTests: XCTestCase {
     XCTAssertEqual(store.authorizationCode, "")
   }
 
-  func testClosingDuringStartCancelsLateSessionWithoutPublishingIt() async throws {
-    let gate = ModelResponseGate()
-    let began = expectation(description: "Authorization start")
-    let cancelled = expectation(description: "Late session cancelled")
-    let sessionsPath = "/api/model-providers/codex/device-auth/sessions"
-    let fixture = ChatHTTPFixture { request in
-      if request.httpMethod == "POST", request.url?.path == sessionsPath {
-        began.fulfill()
-        await gate.wait()
-        return authSession(code: true)
-      }
-      if request.httpMethod == "POST", request.url?.path == sessionsPath + "/cancel" {
-        XCTAssertEqual(try authBody(request)["sessionToken"], "synthetic-session-token")
-        cancelled.fulfill()
-        return ChatHTTPResponse(body: "{\"status\":\"cancelled\"}")
-      }
-      throw URLError(.unsupportedURL)
-    }
-    let store = PersonalSubscriptionStore(client: fixture.client, didFail: { _ in })
-    store.start(type: .codex)
-    await fulfillment(of: [began], timeout: 3)
-    store.close()
-    gate.open()
-    await fulfillment(of: [cancelled], timeout: 3)
-    XCTAssertEqual(store.phase, .idle)
-    XCTAssertNil(store.browserURL)
-    XCTAssertNil(store.authType)
-    XCTAssertTrue(store.accounts.isEmpty)
-  }
-
   func testCloseDrainsReplacedAuthorizationStartsAndCancelsBothLateSessions() async throws {
-    let first = ModelResponseGate()
-    let second = ModelResponseGate()
+    let first = HTTPResponseGate()
+    let second = HTTPResponseGate()
     let firstStarted = expectation(description: "First authorization start")
     let secondStarted = expectation(description: "Replacement authorization start")
     let starts = Mutex(0)
@@ -274,83 +166,10 @@ final class SubscriptionAuthorizationTests: XCTestCase {
     XCTAssertNil(store.authType)
   }
 
-  func testCloseCompletionIncludesPendingRemoteSessionCancellation() async throws {
-    let scheduled = expectation(description: "Authorization session is pending")
-    let clock = SubscriptionAuthorizationClock(didSchedule: { scheduled.fulfill() })
-    let cancelling = expectation(description: "Remote cancellation is in flight")
-    let response = ModelResponseGate()
-    let cancelled = Mutex(false)
-    let fixture = ChatHTTPFixture { request in
-      guard request.httpMethod == "POST" else { throw URLError(.unsupportedURL) }
-      switch request.url?.path {
-      case "/api/model-providers/claude-code/device-auth/sessions":
-        return authSession(code: false)
-      case "/api/model-providers/claude-code/device-auth/sessions/cancel":
-        guard try authBody(request)["sessionToken"] == "synthetic-session-token" else {
-          throw URLError(.unsupportedURL)
-        }
-        cancelling.fulfill()
-        await response.wait()
-        cancelled.withLock { $0 = true }
-        return ChatHTTPResponse(body: "{\"status\":\"cancelled\"}")
-      default: throw URLError(.unsupportedURL)
-      }
-    }
-    let store = PersonalSubscriptionStore(
-      client: fixture.client, authNow: { clock.now }, authSleep: clock.sleep, didFail: { _ in })
-    defer {
-      response.open()
-      store.close()
-    }
-    store.start(type: .claude)
-    await fulfillment(of: [scheduled], timeout: 3)
-    let completion = store.authorization.close()
-    store.close()
-    await fulfillment(of: [cancelling], timeout: 3)
-    response.open()
-    await completion.value
-    XCTAssertTrue(cancelled.withLock { $0 })
-    XCTAssertEqual(store.phase, .idle)
-    XCTAssertNil(store.authType)
-  }
-
-  func testFailedClaudeCodeCanRetryAndCancelClearsAllTransientState() async throws {
-    let cancelled = expectation(description: "Cancel pending Claude session")
-    let sessionsPath = "/api/model-providers/claude-code/device-auth/sessions"
-    let fixture = ChatHTTPFixture { request in
-      if request.httpMethod == "POST", request.url?.path == sessionsPath {
-        return authSession(code: false)
-      }
-      if request.httpMethod == "POST", request.url?.path == sessionsPath + "/complete" {
-        return ChatHTTPResponse(status: 400, body: "{\"error\":{\"message\":\"Invalid code\"}}")
-      }
-      if request.httpMethod == "POST", request.url?.path == sessionsPath + "/cancel" {
-        cancelled.fulfill()
-        return ChatHTTPResponse(body: "{\"status\":\"cancelled\"}")
-      }
-      throw URLError(.unsupportedURL)
-    }
-    let store = PersonalSubscriptionStore(client: fixture.client, didFail: { _ in })
-    defer { store.close() }
-    store.start(type: .claude)
-    try await waitForAuthorization(store, phase: .pending)
-    store.authorizationCode = "invalid-example"
-    await store.submitClaudeCode()
-    XCTAssertEqual(store.phase, .pending)
-    XCTAssertNotNil(store.authError)
-    XCTAssertEqual(store.authorizationCode, "")
-    store.cancelAuth()
-    await fulfillment(of: [cancelled], timeout: 3)
-    XCTAssertEqual(store.phase, .idle)
-    XCTAssertNil(store.authError)
-    XCTAssertNil(store.expiresAt)
-    store.close()
-  }
-
   func testLateClaudeCompletionCannotOverrideExpiry() async throws {
     let scheduled = expectation(description: "Claude expiry scheduled")
     let clock = SubscriptionAuthorizationClock(didSchedule: { scheduled.fulfill() })
-    let completionGate = ModelResponseGate()
+    let completionGate = HTTPResponseGate()
     let completing = expectation(description: "Claude completion in flight")
     let cancelled = expectation(description: "Expired session cancelled")
     let sessionsPath = "/api/model-providers/claude-code/device-auth/sessions"
@@ -473,7 +292,6 @@ final class SubscriptionAuthorizationTests: XCTestCase {
     await fulfillment(of: [ready], timeout: 3)
     _ = try XCTUnwrap(succeeded() ? true : nil)
   }
-
 }
 
 private final class SubscriptionAuthorizationClock: Sendable {

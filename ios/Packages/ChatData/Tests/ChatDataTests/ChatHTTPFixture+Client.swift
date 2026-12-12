@@ -37,3 +37,10 @@ extension PermissionHTTPFixture {
       onUnhandledRequest: { XCTFail($0, file: file, line: line) }, beforeRequest: beforeRequest)
   }
 }
+
+extension ChatHTTPFixture {
+  var commands: ChatCommands {
+    let api = client
+    return ChatCommands(client: api, sync: ChatSync(client: api))
+  }
+}

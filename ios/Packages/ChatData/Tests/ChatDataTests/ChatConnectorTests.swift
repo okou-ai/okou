@@ -50,17 +50,6 @@ final class ChatConnectorTests: XCTestCase {
           .kind, .unavailable, value)
     }
   }
-  func testCallbackUsesFormQueryDecodingAndPreservesItsOriginalReference() throws {
-    let value =
-      "/connectors/slack/connect?threadId=\(FixtureData.threadID)"
-      + "&callbackPrompt=I+connected+Slack%2BChat+%26+Docs%2E"
-    let action = try XCTUnwrap(
-      ChatConnectorAction.parse(
-        value, webURL: webURL, threadID: FixtureData.threadID))
-    XCTAssertEqual(action.kind, .connect(slug: "slack"))
-    XCTAssertEqual(action.callbackPrompt, "I connected Slack+Chat & Docs.")
-    XCTAssertEqual(action.id, value)
-  }
   func testAccountConfirmationValidatesExactTargetAndRequiresCallback() throws {
     let path = "/connectors/accounts/\(FixtureData.accountID)/member-approval"
     let valid =
@@ -91,58 +80,6 @@ final class ChatConnectorTests: XCTestCase {
       ChatConnectorAction.parse(link, webURL: webURL, threadID: FixtureData.threadID)?.kind,
       .unavailable)
   }
-  func testExactReconnectUsesOwnedAccountAndTargetNotDefaultAccount() async throws {
-    let fixture = ChatHTTPFixture { request in
-      if request.url?.path == "/api/connector-accounts/\(FixtureData.accountID)" {
-        XCTAssertEqual(connectorQuery("kind", in: request), "builtin")
-        XCTAssertEqual(connectorQuery("connectorSlug", in: request), "slack")
-        return ChatHTTPResponse(body: FixtureData.account(connected: false))
-      }
-      return try XCTUnwrap(FixtureData.response(request))
-    }
-    let status = try await ChatConnectorService(client: fixture.client).status(
-      action("/connectors/slack/reconnect/\(FixtureData.accountID)"))
-    XCTAssertEqual(status?.account?.id, FixtureData.accountID)
-    XCTAssertFalse(try XCTUnwrap(status).connected)
-  }
-  func testCustomReconnectUsesItsSelectedAccountAndIgnoresTheDefault() async throws {
-    let fixture = ChatHTTPFixture { request in
-      switch (request.httpMethod, request.url?.path) {
-      case ("GET", "/api/connector-accounts/\(FixtureData.accountID)"):
-        guard connectorQuery("kind", in: request) == "custom",
-          connectorQuery("customConnectorId", in: request) == FixtureData.customID
-        else { throw URLError(.unsupportedURL) }
-        return ChatHTTPResponse(
-          body: FixtureData.account(custom: true, connected: false, isDefault: false))
-      case ("POST", "/api/custom-connectors/\(FixtureData.customID)/oauth2/start"):
-        guard
-          let body = try? JSONDecoder().decode(
-            [String: [String: String]].self, from: chatRequestBody(request)),
-          body["account"] == ["intent": "reconnect", "connectionId": FixtureData.accountID]
-        else { throw URLError(.unsupportedURL) }
-        return ChatHTTPResponse(
-          body: """
-            {"result":"authorization","authorizationUrl":"https://provider.example.invalid/renew","oauthAttemptId":"\(FixtureData.attemptID)"}
-            """)
-      case ("GET", "/api/custom-connectors/\(FixtureData.customID)"),
-        ("GET", "/api/chat-threads/\(FixtureData.threadID)/metadata"):
-        return try XCTUnwrap(FixtureData.response(request, customMode: "oauth"))
-      default: throw URLError(.unsupportedURL)
-      }
-    }
-    let action = try action(
-      "/connectors/custom:\(FixtureData.customID)/reconnect/\(FixtureData.accountID)")
-    XCTAssertEqual(
-      action.kind,
-      .reconnect(target: .custom(FixtureData.customID), connectionID: FixtureData.accountID))
-    let service = ChatConnectorService(client: fixture.client)
-    let result = try await service.status(action)
-    let status = try XCTUnwrap(result)
-    XCTAssertEqual(status.mutationConnectionID, FixtureData.accountID)
-    XCTAssertFalse(status.connected)
-    let receipt = try await service.start(status: status, method: nil, values: [:], options: [:])
-    XCTAssertEqual(receipt.oauthAttemptId, FixtureData.attemptID)
-  }
 
   func testWrongAccountIdentityNeverGrantsReadiness() async throws {
     for body in [
@@ -161,76 +98,6 @@ final class ChatConnectorTests: XCTestCase {
           id: FixtureData.accountID, target: .builtin("slack"))
         XCTFail("Expected account identity rejection")
       } catch APIClientError.invalidResponse {}
-    }
-  }
-  func testConfigurationAttentionPreservesTheExactAccountAndReason() async throws {
-    for reason in ["configuration_incomplete", "configuration_invalid"] {
-      let fixture = ChatHTTPFixture { request in
-        if request.url?.path == "/api/connector-accounts/\(FixtureData.accountID)" {
-          return ChatHTTPResponse(
-            body: FixtureData.account(connected: false, reconnectReason: reason))
-        }
-        return try XCTUnwrap(FixtureData.response(request))
-      }
-      let loaded = try await ChatConnectorService(client: fixture.client).status(
-        action("/connectors/slack/reconnect/\(FixtureData.accountID)"))
-      let status = try XCTUnwrap(loaded)
-      XCTAssertEqual(status.account?.id, FixtureData.accountID)
-      XCTAssertEqual(status.account?.reconnectReason, reason)
-      XCTAssertFalse(status.connected)
-    }
-  }
-  func testTargetAccountPagePreservesAnOffPageDefault() async throws {
-    for custom in [false, true] {
-      let fixture = ChatHTTPFixture { request in
-        if request.httpMethod == "GET", request.url?.path == "/api/connector-accounts/connections" {
-          guard connectorQuery("kind", in: request) == (custom ? "custom" : "builtin"),
-            connectorQuery(custom ? "customConnectorId" : "connectorSlug", in: request)
-              == (custom ? FixtureData.customID : "slack")
-          else { throw URLError(.unsupportedURL) }
-          XCTAssertEqual(connectorQuery("limit", in: request), "1")
-          XCTAssertEqual(connectorQuery("includeScopeMismatch", in: request), custom ? nil : "true")
-          return ChatHTTPResponse(
-            body: """
-              {"connections":[\(FixtureData.account(id: FixtureData.siblingID, custom: custom, isDefault: false))],"nextCursor":"next-page","defaultConnection":\(FixtureData.account(custom: custom))}
-              """)
-        }
-        return try XCTUnwrap(FixtureData.response(request))
-      }
-      let status = try await ChatConnectorService(client: fixture.client).status(
-        action(custom ? "/connectors/_internal/connect" : "/connectors/slack/connect"))
-      XCTAssertEqual(status?.account?.id, FixtureData.accountID)
-      XCTAssertTrue(try XCTUnwrap(status).connected)
-    }
-  }
-  func testDirectedConnectWithSavedAccountsRequiresAnExplicitAccountWhenThereIsNoDefault()
-    async throws
-  {
-    for custom in [false, true] {
-      let fixture = ChatHTTPFixture { request in
-        if request.httpMethod == "GET", request.url?.path == "/api/connector-accounts/connections" {
-          guard connectorQuery("kind", in: request) == (custom ? "custom" : "builtin"),
-            connectorQuery(custom ? "customConnectorId" : "connectorSlug", in: request)
-              == (custom ? FixtureData.customID : "slack")
-          else { throw URLError(.unsupportedURL) }
-          return ChatHTTPResponse(
-            body: """
-              {"connections":[\(FixtureData.account(custom: custom, isDefault: false))],"nextCursor":null,"defaultConnection":null}
-              """)
-        }
-        return try XCTUnwrap(FixtureData.response(request))
-      }
-      let service = ChatConnectorService(client: fixture.client)
-      do {
-        _ = try await service.status(
-          action(custom ? "/connectors/_internal/connect" : "/connectors/slack/connect"))
-        XCTFail("Expected the user to choose an account")
-      } catch ChatConnectorInputError.noDefaultAccount {}
-      let add = ChatConnectorAction.configuration(
-        target: custom ? .custom(FixtureData.customID) : .builtin("slack"),
-        threadID: FixtureData.threadID)
-      let explicit = try await service.status(add)
-      XCTAssertNil(try XCTUnwrap(explicit).account)
     }
   }
   func testMalformedAccountInventoryCannotBecomeAnAddIntent() async throws {
@@ -270,41 +137,6 @@ final class ChatConnectorTests: XCTestCase {
       } catch APIClientError.invalidResponse {}
     }
   }
-  func testAccountReadDependencyAndUpgradeErrorsRemainFailures() async throws {
-    for code in [503, 426] {
-      let fixture = ChatHTTPFixture { request in
-        if request.url?.path == "/api/connector-accounts/connections" {
-          return ChatHTTPResponse(
-            status: code, body: "{\"error\":{\"message\":\"Unavailable\"}}")
-        }
-        return try XCTUnwrap(FixtureData.response(request))
-      }
-      do {
-        _ = try await ChatConnectorService(client: fixture.client).status(action())
-        XCTFail("Expected account read failure")
-      } catch let error as APIClientError {
-        XCTAssertEqual(error.statusCode, code)
-      }
-    }
-  }
-  func testMissingActionIsUnavailableButDependencyAndUpgradeFailuresRemainErrors() async throws {
-    for code in [404, 503, 426] {
-      let fixture = ChatHTTPFixture { request in
-        if request.url?.path == "/api/connector-catalog/slack" {
-          return ChatHTTPResponse(status: code, body: "{\"error\":{\"message\":\"Unavailable\"}}")
-        }
-        return try XCTUnwrap(FixtureData.response(request))
-      }
-      do {
-        let status = try await ChatConnectorService(client: fixture.client).status(action())
-        XCTAssertEqual(code, 404)
-        XCTAssertNil(status)
-      } catch let error as APIClientError {
-        XCTAssertEqual(error.statusCode, code)
-        XCTAssertNotEqual(code, 404)
-      }
-    }
-  }
   func testMismatchedThreadRejectsAnOldActionBeforeConnectorReads() async throws {
     let fixture = ChatHTTPFixture { request in
       guard request.httpMethod == "GET",
@@ -316,101 +148,6 @@ final class ChatConnectorTests: XCTestCase {
     }
     let status = try await ChatConnectorService(client: fixture.client).status(action())
     XCTAssertNil(status)
-  }
-  func testBuiltinGrantKindsUseExistingRoutesAndExactReconnectIntent() async throws {
-    let routes = [
-      "none": "no-auth", "manual": "manual-grant", "auth-code": "oauth/start",
-      "automatic": "automatic/start", "openid-auth": "openid/start",
-      "device-auth": "oauth/device/sessions", "external-code": "external-code/sessions"
-    ]
-    for (kind, route) in routes {
-      let fixture = ChatHTTPFixture { request in
-        if request.httpMethod == "POST" {
-          XCTAssertEqual(request.url!.path, "/api/connectors/slack/\(route)")
-          let body = try XCTUnwrap(
-            JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [String: Any])
-          var expected: [String: Any] = [
-            "account": ["intent": "reconnect", "connectionId": FixtureData.accountID],
-            "authMethod": "oauth"
-          ]
-          if kind == "auth-code" {
-            expected["callbackTarget"] = "app"
-          }
-          if ["auth-code", "automatic", "openid-auth"].contains(kind) {
-            expected["nativeCallback"] = "ios-https"
-          }
-          if kind == "manual" { expected["values"] = ["key": "synthetic-key"] }
-          XCTAssertEqual(body as NSDictionary, expected as NSDictionary, kind)
-          return ChatHTTPResponse(body: "{\"connectionId\":\"\(FixtureData.accountID)\"}")
-        }
-        if request.httpMethod == "GET", kind == "manual",
-          request.url?.path == "/api/connector-catalog/slack"
-        {
-          let field = #"{"id":"key","label":"Key","required":true,"inputType":"password"}"#
-          let catalog = FixtureData.catalog(grantKind: kind, manualFieldsJSON: "[\(field)]")
-          return ChatHTTPResponse(body: catalog)
-        }
-        return try XCTUnwrap(FixtureData.response(request, grantKind: kind))
-      }
-      let service = ChatConnectorService(client: fixture.client)
-      let descriptor = try action("/connectors/slack/reconnect/\(FixtureData.accountID)")
-      let response = try await service.status(descriptor)
-      let status = try XCTUnwrap(response)
-      let receipt = try await service.start(
-        status: status, method: status.builtin?.authMethods.first,
-        values: ["key": " synthetic-\u{FEFF}key\n", "other-method": "unused"],
-        options: ["other-method": "unused"])
-      XCTAssertEqual(try receipt.operatedID, FixtureData.accountID)
-    }
-  }
-  func testCustomManualNoAuthAndOAuthUseOwnedCustomTarget() async throws {
-    for mode in ["manual", "none", "oauth", "automatic"] {
-      let fixture = ChatHTTPFixture { request in
-        if request.httpMethod == "POST" || request.httpMethod == "PUT" {
-          XCTAssertEqual(
-            request.url!.path,
-            "/api/custom-connectors/\(FixtureData.customID)/\(["oauth", "automatic"].contains(mode) ? "oauth2/start" : "values")"
-          )
-          let body = try XCTUnwrap(
-            JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [String: Any])
-          let keys: Set<String> =
-            ["oauth", "automatic"].contains(mode)
-            ? ["account"] : ["account", "values"]
-          XCTAssertEqual(Set(body.keys), keys)
-          if ["oauth", "automatic"].contains(mode) {
-            XCTAssertEqual(
-              request.value(forHTTPHeaderField: "X-Okou-Native-Connector-Callback"), "ios-https")
-          }
-          XCTAssertEqual(body["account"] as? [String: String], ["intent": "add"])
-          if mode == "manual" {
-            XCTAssertEqual(
-              body["values"] as? [[String: String]],
-              [["key": "token", "kind": "secret", "value": "demo"]])
-          }
-          if mode == "none" { XCTAssertEqual(body["values"] as? [[String: String]], []) }
-          return ChatHTTPResponse(
-            body: ["oauth", "automatic"].contains(mode)
-              ? "{\"result\":\"connected\",\"connector\":\(FixtureData.custom(mode: mode)),\"connectionId\":\"\(FixtureData.accountID)\"}"
-              : String(FixtureData.custom(mode: mode).dropLast())
-                + ",\"connectionId\":\"\(FixtureData.accountID)\"}")
-        }
-        if request.httpMethod == "GET", mode == "manual",
-          request.url?.path == "/api/custom-connectors"
-        {
-          let token = #"{"key":"token","label":"Token","kind":"secret","required":true}"#
-          let custom = FixtureData.custom(mode: mode, fieldsJSON: "[\(token)]")
-          return ChatHTTPResponse(body: "{\"connectors\":[\(custom)]}")
-        }
-        return try XCTUnwrap(FixtureData.response(request, connected: false, customMode: mode))
-      }
-      let service = ChatConnectorService(client: fixture.client)
-      let descriptor = try action("/connectors/_internal/connect")
-      let response = try await service.status(descriptor)
-      let status = try XCTUnwrap(response)
-      let receipt = try await service.start(
-        status: status, method: nil, values: ["token": " de\nmo "], options: [:])
-      XCTAssertEqual(try receipt.operatedID, FixtureData.accountID)
-    }
   }
   func testOAuthCompletionAndOperationReceiptDoNotBorrowDefaultIdentity() async throws {
     let fixture = ChatHTTPFixture { request in

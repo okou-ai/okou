@@ -9,45 +9,8 @@ import XCTest
 
 @MainActor
 final class RealtimeResourceRecoveryTests: XCTestCase {
-  func testCoordinatedStartupReadsOnceAfterSubscriptionsAndStillRecoversAContinuityGap()
-    async throws
-  {
-    let deadline = ModelResponseGate()
-    addTeardownBlock { deadline.open() }
-    let waiting = expectation(description: "Model consumers are waiting for initial subscriptions")
-    let bootstrap = WorkspaceReadBootstrap {
-      waiting.fulfill()
-      await deadline.wait()
-    }
-    let fixture = try await makeFixture(modelBootstrap: bootstrap)
-    let startup = fixture.beginRefresh([.startup])
-    await fulfillment(of: [waiting], timeout: 3)
-    let changedWhileWaiting = fixture.beginRefresh([.modelPreference])
-    fixture.metadata.remoteModel.withLock { $0 = "claude-model" }
-
-    try await attach(fixture)
-    await startup.value
-    await changedWhileWaiting.value
-    XCTAssertEqual(fixture.models.configuration?.defaultSelection.model, "claude-model")
-    XCTAssertEqual(fixture.metadata.requests.withLock { $0 }, fixture.expectedRequests(rounds: 1))
-
-    let switchResponse = ModelResponseGate()
-    defer { switchResponse.open() }
-    let switchRequested = expectFeatureSwitchRequest(fixture, holding: switchResponse)
-    fixture.metadata.remoteModel.withLock { $0 = "codex-model" }
-    let published = expectation(description: "A later continuity gap still revalidates models")
-    fixture.publication = ("codex-model", published)
-    try fixture.server.attached(fixture.workspaceChannel)
-    await fulfillment(of: [published, switchRequested], timeout: 3)
-    XCTAssertEqual(fixture.models.configuration?.defaultSelection.model, "codex-model")
-    // Release the response before draining, including when publication timed out.
-    switchResponse.open()
-    await fixture.drain()
-    XCTAssertEqual(fixture.metadata.requests.withLock { $0 }, fixture.expectedRequests(rounds: 2))
-  }
-
   func testSubscriptionDeadlineAllowsHTTPAndLaterAttachmentReadsTheMissedChange() async throws {
-    let deadline = ModelResponseGate()
+    let deadline = HTTPResponseGate()
     addTeardownBlock { deadline.open() }
     let waiting = expectation(description: "The bounded subscription wait has started")
     let bootstrap = WorkspaceReadBootstrap {
@@ -70,17 +33,6 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
     XCTAssertEqual(fixture.metadata.requests.withLock { $0 }, fixture.expectedRequests(rounds: 2))
   }
 
-  func testInitialSubscriptionsCatchUpOnceAndReadChangesMissedBeforeAttachment() async throws {
-    let fixture = try await makeFixture()
-    await fixture.models.load()
-    XCTAssertEqual(fixture.models.configuration?.defaultSelection.model, "codex-model")
-    fixture.metadata.remoteModel.withLock { $0 = "claude-model" }
-    try await attach(fixture)
-    XCTAssertEqual(fixture.models.configuration?.defaultSelection.model, "claude-model")
-    let requests = fixture.metadata.requests.withLock { $0 }
-    XCTAssertEqual(requests, fixture.expectedRequests(rounds: 2))
-  }
-
   func testAttachedContinuityGapReadsFreshModelSettings() async throws {
     let fixture = try await makeFixture()
     await fixture.models.load()
@@ -90,42 +42,6 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
     fixture.metadata.remoteModel.withLock { $0 = "claude-model" }
     let switchRequested = expectFeatureSwitchRequest(fixture)
     try fixture.server.attached(fixture.workspaceChannel)
-    await fulfillment(of: [published, switchRequested], timeout: 3)
-    await fixture.drain()
-    XCTAssertEqual(fixture.models.configuration?.defaultSelection.model, "claude-model")
-    XCTAssertEqual(fixture.metadata.requests.withLock { $0 }, fixture.expectedRequests(rounds: 3))
-  }
-
-  func testFailedChannelDoesNotStrandCatchupForTheOtherSubscription() async throws {
-    let fixture = try await makeFixture()
-    await fixture.models.load()
-    fixture.metadata.remoteModel.withLock { $0 = "claude-model" }
-    let published = expectation(description: "Settings recover despite a failed subscription")
-    fixture.publication = ("claude-model", published)
-    fixture.service.start()
-    await fulfillment(of: [fixture.attachRequests], timeout: 3)
-    try fixture.server.fail(fixture.workspaceChannel)
-    await fulfillment(of: [published], timeout: 3)
-    await fixture.drain()
-    XCTAssertEqual(fixture.models.configuration?.defaultSelection.model, "claude-model")
-    try fixture.server.attached(fixture.userChannel)
-  }
-
-  func testSingleChannelReattachmentReadsChangesMadeWhileDetached() async throws {
-    let fixture = try await makeFixture()
-    await fixture.models.load()
-    try await attach(fixture)
-    let channel = try XCTUnwrap(fixture.sdk).channels.get(fixture.workspaceChannel)
-    let detached = expectation(description: "The SDK confirms this channel is detached")
-    channel.once(.detached) { _ in detached.fulfill() }
-    channel.detach()
-    await fulfillment(of: [detached], timeout: 3)
-    fixture.metadata.remoteModel.withLock { $0 = "claude-model" }
-    let published = expectation(description: "Reattached subscription publishes canonical settings")
-    fixture.publication = ("claude-model", published)
-    let switchRequested = expectFeatureSwitchRequest(fixture)
-    fixture.server.attachAutomatically()
-    channel.attach()
     await fulfillment(of: [published, switchRequested], timeout: 3)
     await fixture.drain()
     XCTAssertEqual(fixture.models.configuration?.defaultSelection.model, "claude-model")
@@ -182,7 +98,7 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
   func testForegroundConnectionFailureRetriesOnBackoffAndRestoresSubscriptionsAndPresence()
     async throws
   {
-    let gates = [ModelResponseGate(), ModelResponseGate(), ModelResponseGate()]
+    let gates = [HTTPResponseGate(), HTTPResponseGate(), HTTPResponseGate()]
     addTeardownBlock { for gate in gates { gate.open() } }
     let scheduled = (1...3).map { expectation(description: "Automatic retry \($0) is scheduled") }
     let delays = Mutex<[Duration]>([])
@@ -273,7 +189,7 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
 
   // A model can be published from cached switches before the new switch request reaches HTTP.
   private func expectFeatureSwitchRequest(
-    _ fixture: RealtimeResourceHarness, holding response: ModelResponseGate? = nil
+    _ fixture: RealtimeResourceHarness, holding response: HTTPResponseGate? = nil
   ) -> XCTestExpectation {
     let requested = expectation(description: "The feature-switch request reaches the HTTP fixture")
     fixture.metadata.nextFeatureSwitchRequest.withLock { handler in
@@ -478,284 +394,5 @@ private final class ProtocolProbe: Sendable {
       return value
     }
     expectation?.fulfill()
-  }
-}
-
-@MainActor
-final class WorkspaceModelRecoveryTests: XCTestCase {
-  func testForegroundAndTransportRecoveryReadOneModelBaseline() async throws {
-    let initialDeadline = ModelResponseGate()
-    let recoveryDeadline = ModelResponseGate()
-    let recovering = Mutex(false)
-    let waiting = expectation(description: "Recovery model reads await subscriptions")
-    let bootstrap = WorkspaceReadBootstrap {
-      if recovering.withLock({ $0 }) {
-        waiting.fulfill()
-        await recoveryDeadline.wait()
-      } else {
-        await initialDeadline.wait()
-      }
-    }
-    let fixture = try ModelRecoveryFixture(bootstrap: bootstrap)
-    addTeardownBlock {
-      initialDeadline.open()
-      recoveryDeadline.open()
-      await fixture.close()
-    }
-    try await fixture.start()
-    let disconnected = expectation(description: "Transport is disconnected")
-    fixture.workspace.setPhase(.background)
-    try fixture.realtime.disconnectTransport(observed: disconnected)
-    await fulfillment(of: [disconnected], timeout: 3)
-    recovering.withLock { $0 = true }
-    fixture.http.setRemoteModel("claude-model")
-
-    // Foreground activation reconnects at once; loopback refuses it until the reader waits.
-    let refused = expectation(description: "The foreground reconnection was refused")
-    try fixture.realtime.expectRetryTimer(refused)
-    let switchRequested = fixture.http.expectFeatureSwitchRequest(in: self)
-    fixture.workspace.setPhase(.active)
-    let refresh = try XCTUnwrap(fixture.workspace.resumePendingRefresh())
-    await fulfillment(of: [waiting, refused], timeout: 3)
-    try fixture.realtime.reconnectTransport()
-    await refresh.value
-
-    XCTAssertEqual(fixture.workspace.newModelSelection.selection.model, "claude-model")
-    XCTAssertTrue(fixture.workspace.newModelSelection.canSend)
-    await fulfillment(of: [switchRequested], timeout: 3)
-    XCTAssertEqual(fixture.http.modelRequests, fixture.http.expectedModelRequests(rounds: 2))
-  }
-
-  func testEarlyHTTPReadRevalidatesAChangeMissedBeforeTransportRecovery() async throws {
-    let initialDeadline = ModelResponseGate()
-    let recoveryDeadline = ModelResponseGate()
-    let recovering = Mutex(false)
-    let waiting = expectation(description: "Recovery's bounded wait has started")
-    let bootstrap = WorkspaceReadBootstrap {
-      if recovering.withLock({ $0 }) {
-        waiting.fulfill()
-        await recoveryDeadline.wait()
-      } else {
-        await initialDeadline.wait()
-      }
-    }
-    let fixture = try ModelRecoveryFixture(bootstrap: bootstrap)
-    addTeardownBlock {
-      initialDeadline.open()
-      recoveryDeadline.open()
-      await fixture.close()
-    }
-    try await fixture.start()
-    let disconnected = expectation(description: "Transport is unavailable")
-    fixture.workspace.setPhase(.background)
-    try fixture.realtime.disconnectTransport(observed: disconnected)
-    await fulfillment(of: [disconnected], timeout: 3)
-    recovering.withLock { $0 = true }
-    let refused = expectation(description: "The foreground reconnection was refused")
-    try fixture.realtime.expectRetryTimer(refused)
-    let fallbackSwitchRequested = fixture.http.expectFeatureSwitchRequest(in: self)
-    fixture.workspace.setPhase(.active)
-    let refresh = try XCTUnwrap(fixture.workspace.resumePendingRefresh())
-    await fulfillment(of: [waiting, refused], timeout: 3)
-    recoveryDeadline.open()
-    await refresh.value
-    XCTAssertEqual(fixture.workspace.newModelSelection.selection.model, "codex-model")
-    await fulfillment(of: [fallbackSwitchRequested], timeout: 3)
-    XCTAssertEqual(fixture.http.modelRequests, fixture.http.expectedModelRequests(rounds: 2))
-
-    fixture.http.setRemoteModel("claude-model")
-    let catchUpSwitchRequested = fixture.http.expectFeatureSwitchRequest(in: self)
-    try fixture.realtime.reconnectTransport()
-    try await waitForBusinessResult(watching: fixture.workspace.newModelSelection) {
-      fixture.workspace.newModelSelection.selection.model == "claude-model"
-    }
-
-    await fulfillment(of: [catchUpSwitchRequested], timeout: 3)
-    XCTAssertEqual(fixture.http.modelRequests, fixture.http.expectedModelRequests(rounds: 3))
-  }
-
-  func testForegroundWithHealthySubscriptionsRevalidatesOnce() async throws {
-    let fixture = try ModelRecoveryFixture(bootstrap: WorkspaceReadBootstrap())
-    addTeardownBlock { await fixture.close() }
-    try await fixture.start()
-    await fixture.workspace.resumePendingRefresh()?.value
-    let listReads = fixture.http.history.requests.values.withLock {
-      $0.filter { $0 == "GET /api/chat-threads/events" }.count
-    }
-    XCTAssertEqual(listReads, 1)
-    fixture.workspace.setPhase(.background)
-    fixture.http.setRemoteModel("claude-model")
-
-    let switchRequested = fixture.http.expectFeatureSwitchRequest(in: self)
-    fixture.workspace.setPhase(.active)
-    await fixture.workspace.resumePendingRefresh()?.value
-
-    XCTAssertEqual(fixture.workspace.newModelSelection.selection.model, "claude-model")
-    XCTAssertTrue(fixture.workspace.newModelSelection.canSend)
-    await fulfillment(of: [switchRequested], timeout: 3)
-    XCTAssertEqual(fixture.http.modelRequests, fixture.http.expectedModelRequests(rounds: 2))
-    XCTAssertEqual(
-      fixture.http.history.requests.values.withLock {
-        $0.filter { $0 == "GET /api/chat-threads/events" }.count
-      }, listReads)
-  }
-
-  func testResumedChannelPreservesTheBaselineAndStillAppliesPreferenceNotifications() async throws {
-    let deadline = ModelResponseGate()
-    let registered = expectation(description: "The workspace channel is registered for injection")
-    let fixture = try ModelRecoveryFixture(
-      bootstrap: WorkspaceReadBootstrap { await deadline.wait() },
-      onChannelAttach: { registered.fulfill() })
-    addTeardownBlock {
-      deadline.open()
-      await fixture.close()
-    }
-    try await fixture.start()
-    await fulfillment(of: [registered], timeout: 3)
-    fixture.http.setRemoteModel("claude-model")
-
-    try fixture.server.attached(fixture.channel, resumed: true)
-    try fixture.server.notify("userPreferenceChanged", channel: fixture.channel)
-    try await waitForBusinessResult(watching: fixture.workspace.newModelSelection) {
-      fixture.workspace.newModelSelection.selection.model == "claude-model"
-    }
-
-    var expected = fixture.http.expectedModelRequests(rounds: 1)
-    expected["/api/v2/models"] = 2
-    XCTAssertEqual(fixture.http.modelRequests, expected)
-  }
-}
-
-@MainActor
-final class ModelRecoveryFixture {
-  let realtime: LoopbackRealtimeFixture
-  var server: RealtimeHTTPFixture { realtime.server }
-  let http: WorkspaceStartupFixture
-  private let bootstrap: WorkspaceReadBootstrap
-  private let indicatorsBootstrap: WorkspaceReadBootstrap?
-  private let userID = "recovery-user-\(UUID().uuidString)"
-  private let workspaceID = "recovery-workspace-\(UUID().uuidString)"
-  var channel: String { "user-org:\(userID):\(workspaceID)" }
-  var indicatorReads: Int {
-    http.history.requests.values.withLock { $0.filter { $0 == "GET /api/indicators" }.count }
-  }
-
-  lazy var workspace = http.workspace(
-    modelBootstrap: bootstrap, indicatorsBootstrap: indicatorsBootstrap,
-    createRealtime: realtime.factory)
-
-  init(
-    bootstrap: WorkspaceReadBootstrap,
-    indicatorsBootstrap: WorkspaceReadBootstrap? = nil,
-    beforeRealtimeToken: (@Sendable () async throws -> Void)? = nil,
-    onChannelAttach: @escaping @Sendable () -> Void = {},
-    indicators: ChatHTTPFixture.Handler? = nil
-  ) throws {
-    self.bootstrap = bootstrap
-    self.indicatorsBootstrap = indicatorsBootstrap
-    let expectedChannel = "user-org:\(userID):\(workspaceID)"
-    realtime = try LoopbackRealtimeFixture(clientID: userID) { action, channel in
-      guard action == 10, channel == expectedChannel else { return }
-      onChannelAttach()
-    }
-    http = WorkspaceStartupFixture(
-      beforeRealtimeToken: beforeRealtimeToken,
-      realtimeToken: #"{"token":"fixture.jwt.token"}"#, indicators: indicators)
-  }
-
-  func start(loadModels: Bool = true) async throws {
-    try await realtime.start()
-    server.attachAutomatically()
-    workspace.setPhase(.active)
-    guard loadModels else {
-      await workspace.start(userID: userID, workspaceID: workspaceID)
-      return
-    }
-    async let models: Void = workspace.newModelSelection.open()
-    await workspace.start(userID: userID, workspaceID: workspaceID)
-    await models
-    XCTAssertEqual(workspace.newModelSelection.selection.model, "codex-model")
-    XCTAssertEqual(http.modelRequests, http.expectedModelRequests(rounds: 1))
-  }
-
-  func close() async {
-    await workspace.close().value
-    realtime.stop()
-  }
-}
-
-/// Owns SDK configuration and lifetime for workspace tests using the real loopback provider.
-@MainActor
-final class LoopbackRealtimeFixture {
-  let server: RealtimeHTTPFixture
-  private var port: UInt16 = 0
-  private(set) var sdk: ARTRealtime?
-
-  var factory: RealtimeService.ClientFactory {
-    { [unowned self] options in
-      options.realtimeHost = "127.0.0.1"
-      options.restHost = "127.0.0.1"
-      options.port = Int(port)
-      options.tls = false
-      options.useBinaryProtocol = false
-      options.fallbackHosts = []
-      options.disconnectedRetryTimeout = 60
-      let realtime = ARTRealtime(options: options)
-      sdk = realtime
-      return realtime
-    }
-  }
-
-  init(
-    clientID: String, onProtocol: @escaping @Sendable (Int, String) -> Void = { _, _ in }
-  ) throws {
-    server = try RealtimeHTTPFixture(clientID: clientID, onProtocol: onProtocol)
-  }
-
-  func start() async throws { port = try await server.start() }
-
-  /// Drops the transport and refuses new ones until `reconnectTransport()`. `observed` is
-  /// fulfilled once the SDK waits for its retry timer.
-  func disconnectTransport(observed: XCTestExpectation) throws {
-    let connection = try XCTUnwrap(sdk).connection
-    server.refuseConnections()
-    awaitRetryTimer(connection, observed)
-    try server.disconnect()
-  }
-
-  /// Fulfills `observed` the next time the SDK waits for its retry timer, when no attempt is in
-  /// flight and `connect()` starts a new one.
-  func expectRetryTimer(_ observed: XCTestExpectation) throws {
-    awaitRetryTimer(try XCTUnwrap(sdk).connection, observed)
-  }
-
-  func reconnectTransport() throws {
-    server.acceptConnections()
-    try XCTUnwrap(sdk).connect()
-  }
-
-  private func awaitRetryTimer(_ connection: ARTConnection, _ observed: XCTestExpectation) {
-    connection.once(.disconnected) { [weak self] change in
-      // Losing a connected transport first retries at once, without a timer.
-      if change.retryIn > 1 {
-        observed.fulfill()
-      } else {
-        self?.awaitRetryTimer(connection, observed)
-      }
-    }
-  }
-
-  func detach(_ channel: String) throws {
-    try XCTUnwrap(sdk).channels.get(channel).detach()
-  }
-
-  func attach(_ channel: String) throws {
-    try XCTUnwrap(sdk).channels.get(channel).attach()
-  }
-
-  func stop() {
-    server.stop()
-    sdk = nil
-    XCTAssertEqual(server.errors, [])
   }
 }

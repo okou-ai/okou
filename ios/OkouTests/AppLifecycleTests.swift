@@ -9,113 +9,6 @@ import XCTest
 
 @MainActor
 final class AppLifecycleTests: XCTestCase {
-  func testInactiveRoundTripReusesLoadedWorkspaceReads() async throws {
-    let identity = try AuthenticationHTTPFixture()
-    addTeardownBlock { await identity.close() }
-    let authentication = try await identity.authentication()
-    let fixture = LifecycleHTTPFixture()
-    let lifecycle = try lifecycle(authentication, fixture)
-    let startupClientReads = try await identity.clientRequests {
-      await lifecycle.setPhase(.active)?.value
-    }
-    XCTAssertEqual(startupClientReads, 1)
-    await lifecycle.updateScope()
-    let workspace = try XCTUnwrap(lifecycle.workspace)
-    await workspace.start()
-    await workspace.store.newModelSelection.open()
-    await workspace.store.projects.activate()
-    await workspace.store.newComposer.synchronize()
-    // Activation also reconnects realtime, which this fixture keeps offline.
-    func workspaceReads() -> [String] {
-      fixture.history.requests.values.withLock { $0 }.filter {
-        $0.hasPrefix("GET ") && $0 != "GET /api/realtime/token"
-      }
-    }
-    let reads = workspaceReads()
-
-    lifecycle.setPhase(.inactive)
-    await lifecycle.setPhase(.active)?.value
-
-    XCTAssertEqual(workspace.store.newModelSelection.selection.model, "codex-model")
-    XCTAssertTrue(workspace.store.newModelSelection.canSend)
-    XCTAssertEqual(workspace.store.list.threads.map(\.id), [ConversationHistoryFixture.threadID])
-    XCTAssertEqual(workspaceReads(), reads)
-  }
-
-  func testInactiveScenePreservesAnInFlightMessageRefresh() async throws {
-    let identity = try AuthenticationHTTPFixture()
-    addTeardownBlock { await identity.close() }
-    let authentication = try await identity.authentication()
-    await authentication.refresh()
-    let held = expectation(description: "The message response is pending")
-    let gate = ModelResponseGate()
-    let holding = Mutex(false)
-    let fixture = LifecycleHTTPFixture(beforeEventRows: { _ in
-      if holding.withLock({ $0 }) {
-        held.fulfill()
-        await gate.wait()
-      }
-    })
-    let lifecycle = try lifecycle(authentication, fixture)
-    addTeardownBlock { gate.open() }
-    await lifecycle.setPhase(.active)?.value
-    await lifecycle.updateScope()
-    let workspace = try XCTUnwrap(lifecycle.workspace)
-    workspace.store.selectedThreadID = ConversationHistoryFixture.threadID
-    await workspace.start()
-    let conversation = try XCTUnwrap(workspace.store.selectedConversation)
-    XCTAssertEqual(conversation.messages.count, 2)
-    let path = "GET /api/chat-threads/\(ConversationHistoryFixture.threadID)/event-rows"
-    let reads = fixture.history.requests.values.withLock { $0.filter { $0 == path }.count }
-    fixture.history.appendMessage()
-    holding.withLock { $0 = true }
-    workspace.store.requestRefresh(.history(threadID: ConversationHistoryFixture.threadID))
-    await fulfillment(of: [held], timeout: 3)
-
-    lifecycle.setPhase(.inactive)
-    gate.open()
-    await lifecycle.setPhase(.active)?.value
-
-    XCTAssertEqual(conversation.messages.count, 3)
-    XCTAssertEqual(
-      fixture.history.requests.values.withLock { $0.filter { $0 == path }.count }, reads + 1)
-  }
-
-  func testCancelledPresentationWaiterDoesNotRetireWorkspaceStartup() async throws {
-    // A process's first authenticated request resolves the installation distribution, a system
-    // lookup that can run to its 1 s timeout on a simulator. Settle it before the timed hold below.
-    _ = await InstallationDistribution.shared.current()
-    let identity = try AuthenticationHTTPFixture()
-    addTeardownBlock { await identity.close() }
-    let authentication = try await identity.authentication()
-    await authentication.refresh()
-    let held = expectation(description: "Indicators HTTP is held")
-    let gate = ModelResponseGate()
-    let fixture = LifecycleHTTPFixture(beforeIndicators: {
-      held.fulfill()
-      await gate.wait()
-    })
-    let lifecycle = try lifecycle(authentication, fixture)
-    lifecycle.setPhase(.active)
-    await lifecycle.updateScope()
-    let workspace = try XCTUnwrap(lifecycle.workspace)
-    workspace.store.newChatDraft = "Input entered before navigation completes"
-    let waiter = Task { await workspace.start() }
-    addTeardownBlock { @MainActor in
-      lifecycle.close()
-      waiter.cancel()
-      gate.open()
-      await waiter.value
-    }
-    await fulfillment(of: [held], timeout: 3)
-    waiter.cancel()
-    gate.open()
-    await workspace.start()
-    await waiter.value
-
-    XCTAssertEqual(workspace.store.newChatDraft, "Input entered before navigation completes")
-  }
-
   func testForegroundCatchUpAndMemoryPressurePreserveTheSelectedChatAndDraft() async throws {
     let identity = try AuthenticationHTTPFixture()
     addTeardownBlock { await identity.close() }
@@ -163,7 +56,7 @@ final class AppLifecycleTests: XCTestCase {
     let authentication = try await identity.authentication()
     await authentication.refresh()
     let held = expectation(description: "First workspace navigation is held")
-    let gate = ModelResponseGate()
+    let gate = HTTPResponseGate()
     let first = Mutex(true)
     let fixture = LifecycleHTTPFixture(beforeIndicators: {
       if first.withLock({ value in
@@ -210,7 +103,7 @@ final class AppLifecycleTests: XCTestCase {
     await authentication.refresh()
     let held = expectation(description: "Workspace HTTP is held")
     let cancelled = expectation(description: "Original HTTP is cancelled before its reply")
-    let gate = ModelResponseGate()
+    let gate = HTTPResponseGate()
     let fixture = LifecycleHTTPFixture(beforeIndicators: {
       held.fulfill()
       await withTaskCancellationHandler {

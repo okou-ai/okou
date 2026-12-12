@@ -29,7 +29,6 @@ final class ConversationSendTransitionTests: XCTestCase {
   }
 
   private struct CapturedSend: Decodable { let userMessage: ChatDraftDocument }
-
 }
 
 @MainActor

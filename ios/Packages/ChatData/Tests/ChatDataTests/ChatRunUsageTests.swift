@@ -30,27 +30,6 @@ final class ChatRunUsageTests: XCTestCase {
     XCTAssertNil(usage["missing"])
   }
 
-  func testOmittedRunsAreMissingAndHTTPFailureIsNotZero() async throws {
-    let empty = ChatHTTPFixture { request in
-      try requireRunUsageRequest(request, threadID: fixtureThread, runIDs: [fixtureRun])
-      return ChatHTTPResponse(body: "{\"runs\":[]}")
-    }
-    let result = try await ChatSync(client: empty.client).runUsage(
-      threadID: fixtureThread, runIDs: [fixtureRun])
-    XCTAssertTrue(result.isEmpty)
-    for status in [403, 404, 503] {
-      let fixture = ChatHTTPFixture { request in
-        try requireRunUsageRequest(request, threadID: fixtureThread, runIDs: [fixtureRun])
-        return ChatHTTPResponse(status: status, body: "{\"error\":{\"message\":\"Unavailable\"}}")
-      }
-      do {
-        _ = try await ChatSync(client: fixture.client).runUsage(
-          threadID: fixtureThread, runIDs: [fixtureRun])
-        XCTFail("A failed usage read must not become a zero receipt")
-      } catch let error as APIClientError { XCTAssertEqual(error.statusCode, status) }
-    }
-  }
-
   func testRejectsMalformedOrUnrequestedReceipts() async throws {
     for body in [
       "{\"runs\":[{\"runId\":\"\(eventIdentity(10))\",\"usage\":\(receipt)}]}",

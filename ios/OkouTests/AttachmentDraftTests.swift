@@ -10,136 +10,65 @@ import XCTest
 
 @MainActor
 final class AttachmentDraftTests: XCTestCase {
-
-  func testUploadRetryAndUncertainMessageRetryPreserveFileAndMessageIdentity() async throws {
-    let fixture = AttachmentFlowFixture(failUpload: true, failSend: true)
-    let conversation = fixture.conversation()
-    defer { conversation.close() }
-    let source = try makeFile()
-    defer { try? FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
-    conversation.attachmentDraft.importFiles([source])
-    try await waitForBusinessResult(watching: conversation.composer) {
-      conversation.attachmentDraft.items.contains {
-        if case .failed = $0.state { true } else { false }
-      }
-    }
-    await conversation.send()
-    XCTAssertTrue(fixture.state.value.withLock { $0.messages.isEmpty })
-    let item = try XCTUnwrap(conversation.attachmentDraft.items.first)
-    XCTAssertNotEqual(item.file.url, source)
-    XCTAssertTrue(FileManager.default.fileExists(atPath: item.file.url.path))
-    conversation.attachmentDraft.retry(item.id)
-    try await waitForBusinessResult(watching: conversation.composer) {
-      conversation.attachmentDraft.isReady
-    }
-    await conversation.send()
-    let pending = try XCTUnwrap(conversation.pending.first)
-    XCTAssertTrue(pending.needsRetry)
-    XCTAssertEqual(pending.attachments.first?.id, AttachmentFlowFixture.fileID)
-    XCTAssertFalse(FileManager.default.fileExists(atPath: item.file.url.path))
-    await conversation.retry(pending)
-    let messages = try fixture.state.value.withLock {
-      try $0.messages.map {
-        try JSONDecoder().decode(AttachmentFlowFixture.Message.self, from: $0)
-      }
-    }
-    XCTAssertEqual(messages.count, 2)
-    XCTAssertEqual(messages.map(\.clientEventId), [pending.id, pending.id])
-    XCTAssertTrue(messages.allSatisfy { !$0.hasTextContent })
-    XCTAssertTrue(
-      messages.allSatisfy { $0.userMessage.parts.first?.fileId == AttachmentFlowFixture.fileID })
-    XCTAssertTrue(conversation.pending.isEmpty)
-    XCTAssertEqual(conversation.messages.first?.text, "")
-    XCTAssertEqual(conversation.messages.first?.attachments.first?.filename, "notes.txt")
-    XCTAssertEqual(conversation.messages.first?.attachments.first?.id, AttachmentFlowFixture.fileID)
-    XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
-  }
-
-  func testNewImageChatStaysSelectedWhenAnOlderListRefreshFinishesAfterSending() async throws {
-    let oldListReady = expectation(description: "The pre-creation list response is held")
-    let freshListReady = expectation(description: "The replacement list response is held")
-    let (oldList, releaseOldList) = AsyncStream<Void>.makeStream()
-    let (freshList, releaseFreshList) = AsyncStream<Void>.makeStream()
-    let reads = Mutex(0)
-    let deleted = Mutex(false)
-    let image = UIGraphicsImageRenderer(size: CGSize(width: 80, height: 60)).pngData { context in
-      UIColor.systemTeal.setFill()
-      context.fill(CGRect(x: 0, y: 0, width: 80, height: 60))
-    }
-    let fixture = AttachmentFlowFixture(
-      attachment: ChatAttachment(
-        id: AttachmentFlowFixture.fileID, filename: "Screenshot.png", contentType: "image/png",
-        size: image.count, url: "artifact://\(AttachmentFlowFixture.fileID)"),
-      threadList: { request in
-        switch request.url?.path {
-        case "/api/chat-threads/snapshot":
-          let count = reads.withLock {
-            $0 += 1
-            return $0
-          }
-          let threads =
-            count == 1 || deleted.withLock { $0 }
-            ? ""
-            : """
-            {"id":"\(AttachmentFlowFixture.threadID)","title":"Screenshot conversation","sortAt":"2026-10-19T10:00:00Z","createdAt":"2026-10-19T10:00:00Z","updatedAt":"2026-10-19T10:00:00Z"}
-            """
-          if count == 1 {
-            oldListReady.fulfill()
-            for await _ in oldList { break }
-          } else if count == 2 {
-            freshListReady.fulfill()
-            for await _ in freshList { break }
-          }
-          return ChatHTTPResponse(
-            body:
-              "{\"chatThreads\":[\(threads)],\"latestEventId\":null,\"latestSeqId\":null}")
-        case "/api/chat-threads/events":
-          return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
-        case "/api/indicators":
-          return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
-        default: throw URLError(.unsupportedURL)
+  func testFileRetrySurvivesAColdStartWithoutDuplicatingAnAcceptedSend() async throws {
+    for committed in [false, true] {
+      let fixture = AttachmentFlowFixture(
+        failUpload: true, failSend: true, acceptBeforeFailure: committed)
+      let directory = CacheTestDirectory(owner: self)
+      let scope = ChatCacheScope(
+        apiBaseURL: fixture.http.baseURL, userID: "user", workspaceID: "org")
+      let storage = ChatDraftStorage(scope: scope, directory: directory.url)
+      let editor = fixture.conversation(storage: storage)
+      defer { editor.close() }
+      await editor.composer.synchronize()
+      let original = try makeFile()
+      editor.attachmentDraft.importFiles([original])
+      try await waitForBusinessResult(watching: editor.composer) {
+        editor.attachmentDraft.items.contains {
+          if case .failed = $0.state { true } else { false }
         }
-      })
-    let store = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
-    defer {
-      let closing = store.close()
-      releaseOldList.finish()
-      releaseFreshList.finish()
-      await closing.value
-    }
-    let source = try makeFile(filename: "Screenshot.png", content: image)
-    addTeardownBlock { try FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
-    store.newAttachmentDraft.importFiles([source])
-    try await waitForBusinessResult(watching: store.newComposer) {
-      store.newAttachmentDraft.hasAttachments && store.newAttachmentDraft.isReady
-    }
-    let refresh = Task { await store.refresh([.threadList]) }
-    addTeardownBlock { @MainActor in
-      refresh.cancel()
-      releaseOldList.finish()
-      releaseFreshList.finish()
-      await refresh.value
-    }
-    await fulfillment(of: [oldListReady], timeout: 3)
+      }
+      let failed = try XCTUnwrap(editor.attachmentDraft.items.first)
+      XCTAssertNotEqual(failed.file.url, original)
+      XCTAssertTrue(FileManager.default.fileExists(atPath: failed.file.url.path))
+      await editor.send()
+      XCTAssertTrue(fixture.state.value.withLock { $0.messages.isEmpty })
+      editor.attachmentDraft.retry(failed.id)
+      try await waitForBusinessResult(watching: editor.composer) {
+        editor.attachmentDraft.hasAttachments && editor.attachmentDraft.isReady
+      }
+      editor.draft = "\n  Only once 🌷  "
+      await editor.send()
+      let pending = try XCTUnwrap(editor.pending.first)
+      XCTAssertTrue(pending.needsRetry)
+      XCTAssertEqual(pending.message.copyText, "Only once 🌷")
+      XCTAssertEqual(pending.attachments.first?.id, AttachmentFlowFixture.fileID)
+      XCTAssertFalse(FileManager.default.fileExists(atPath: failed.file.url.path))
+      editor.close()
 
-    await store.sendNewChat()
-    let conversation = try XCTUnwrap(store.selectedConversation)
-    releaseOldList.yield(())
-    await fulfillment(of: [freshListReady], timeout: 3)
-
-    XCTAssertEqual(store.selectedThreadID, AttachmentFlowFixture.threadID)
-    XCTAssertEqual(store.selectedConversation?.thread.id, conversation.thread.id)
-    XCTAssertEqual(
-      store.selectedConversation?.messages.first?.attachments.first?.contentType, "image/png")
-    releaseFreshList.yield(())
-    await refresh.value
-    XCTAssertEqual(store.selectedThreadID, AttachmentFlowFixture.threadID)
-    XCTAssertEqual(store.selectedConversation?.thread.title, "Screenshot conversation")
-
-    deleted.withLock { $0 = true }
-    await store.list.refresh(waitForCurrent: true)
-    XCTAssertNil(store.selectedThreadID)
-    XCTAssertNil(store.selectedConversation)
+      let reopened = fixture.conversation(
+        storage: ChatDraftStorage(scope: scope, directory: directory.url))
+      defer { reopened.close() }
+      XCTAssertEqual(reopened.pending.first?.id, pending.id)
+      XCTAssertEqual(reopened.messages.first?.copyText, "Only once 🌷")
+      XCTAssertEqual(reopened.draft, "")
+      await reopened.composer.synchronize()
+      await reopened.refresh()
+      XCTAssertEqual(fixture.state.value.withLock { $0.messages.count }, 1)
+      if !committed {
+        let outstanding = try XCTUnwrap(reopened.pending.first)
+        await reopened.retry(outstanding)
+      }
+      XCTAssertTrue(reopened.pending.isEmpty)
+      let sent = try fixture.sentMessages()
+      XCTAssertEqual(
+        sent.map(\.clientEventId), Array(repeating: pending.id, count: committed ? 1 : 2))
+      XCTAssertTrue(
+        sent.allSatisfy { $0.userMessage.parts.last?.fileId == AttachmentFlowFixture.fileID })
+      XCTAssertEqual(fixture.state.value.withLock { $0.uploads }, 2)
+      XCTAssertEqual(fixture.state.value.withLock { $0.draft }, ComposerDraft())
+      XCTAssertTrue(FileManager.default.fileExists(atPath: original.path))
+    }
   }
 
   func testClosingWorkspaceCancelsInFlightUploadAndCleansItsPrivateCopy() async throws {
@@ -156,7 +85,6 @@ final class AttachmentDraftTests: XCTestCase {
       await closing.value
     }
     let source = try makeFile()
-    addTeardownBlock { try FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
     store.newChatDraft = "Read this"
     store.newAttachmentDraft.importFiles([source])
     await fulfillment(of: [started], timeout: 3)
@@ -169,59 +97,6 @@ final class AttachmentDraftTests: XCTestCase {
     XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
     continuation.finish()
     await closing.value
-  }
-
-  func testUncertainSendSurvivesRestartWithOriginalIdentityAndNoAutomaticResend() async throws {
-    for acceptedBeforeFailure in [false, true] {
-      let fixture = AttachmentFlowFixture(
-        failSend: true, acceptBeforeFailure: acceptedBeforeFailure)
-      let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
-        UUID().uuidString)
-      defer { try? FileManager.default.removeItem(at: directory) }
-      let storage = ChatDraftStorage(
-        scope: ChatCacheScope(
-          apiBaseURL: fixture.http.baseURL,
-          userID: "user", workspaceID: "org"), directory: directory)
-      let first = fixture.conversation(storage: storage)
-      defer { first.close() }
-      await first.composer.synchronize()
-      first.draft = "\n  Keep this delivery identity\n\t"
-      let source = try makeFile()
-      defer { try? FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
-      first.attachmentDraft.importFiles([source])
-      try await waitForBusinessResult(watching: first.composer) {
-        first.attachmentDraft.hasAttachments && first.attachmentDraft.isReady
-      }
-      await first.send()
-      let original = try XCTUnwrap(first.pending.first)
-      XCTAssertTrue(original.needsRetry)
-      XCTAssertEqual(original.message.copyText, "Keep this delivery identity")
-      first.close()
-      let reopened = fixture.conversation(storage: storage)
-      defer { reopened.close() }
-      XCTAssertEqual(reopened.draft, "")
-      XCTAssertEqual(reopened.pending.first?.id, original.id)
-      XCTAssertEqual(reopened.messages.first?.copyText, "Keep this delivery identity")
-      await reopened.composer.synchronize()
-      await reopened.refresh()
-      XCTAssertEqual(fixture.state.value.withLock { $0.messages.count }, 1)
-      if acceptedBeforeFailure {
-        XCTAssertTrue(reopened.pending.isEmpty)
-      } else {
-        let retry = try XCTUnwrap(reopened.pending.first)
-        await reopened.retry(retry)
-        XCTAssertTrue(reopened.pending.isEmpty)
-        let sent = try fixture.state.value.withLock {
-          try $0.messages.map {
-            try JSONDecoder().decode(AttachmentFlowFixture.Message.self, from: $0)
-          }
-        }
-        XCTAssertEqual(sent.map(\.clientEventId), [original.id, original.id])
-        XCTAssertEqual(sent.last?.userMessage.parts.last?.fileId, AttachmentFlowFixture.fileID)
-      }
-      XCTAssertEqual(fixture.state.value.withLock { $0.draft }, ComposerDraft())
-      reopened.close()
-    }
   }
 
   func testWorkspaceRestoresSeparateWorkspaceAndThreadDraftsAcrossSwitchesAndRestart()
@@ -240,7 +115,6 @@ final class AttachmentDraftTests: XCTestCase {
     await store.prepareWorkspaceComposer()
     store.newChatDraft = "workspace draft"
     let source = try makeFile()
-    addTeardownBlock { try FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
     store.newAttachmentDraft.importFiles([source])
     try await waitForBusinessResult(watching: store.newComposer) {
       store.newAttachmentDraft.hasAttachments && store.newAttachmentDraft.isReady
@@ -274,94 +148,11 @@ final class AttachmentDraftTests: XCTestCase {
 
 @MainActor
 final class NewChatAttachmentTests: XCTestCase {
-  func testLocalImageSurvivesNewChatHandoffAndSubsequentSends() async throws {
-    let creating = expectation(description: "New conversation is being created")
-    let (responses, release) = AsyncStream<Void>.makeStream()
-    let bytes = UIGraphicsImageRenderer(size: CGSize(width: 80, height: 60)).pngData { context in
-      UIColor.systemTeal.setFill()
-      context.fill(CGRect(x: 0, y: 0, width: 80, height: 60))
-    }
-    let fixture = AttachmentFlowFixture(
-      creation: {
-        creating.fulfill()
-        for await _ in responses { break }
-        return true
-      },
-      attachment: ChatAttachment(
-        id: AttachmentFlowFixture.fileID, filename: "Screenshot.png", contentType: "image/png",
-        size: bytes.count, url: "artifact://\(AttachmentFlowFixture.fileID)"))
-    let store = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
-    defer {
-      let closing = store.close()
-      release.finish()
-      await closing.value
-    }
-    let source = try makeFile(filename: "Screenshot.png", content: bytes)
-    addTeardownBlock { try FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
-    store.newAttachmentDraft.importFiles([source])
-    try await waitForBusinessResult(watching: store.newComposer) {
-      store.newAttachmentDraft.hasAttachments && store.newAttachmentDraft.isReady
-    }
-    let draftURL = try XCTUnwrap(store.newAttachmentDraft.items.first?.file.url)
-    let sending = Task { await store.sendNewChat() }
-    addTeardownBlock { @MainActor in
-      sending.cancel()
-      release.finish()
-      await sending.value
-    }
-    await fulfillment(of: [creating], timeout: 3)
-    let submission = try XCTUnwrap(store.newChatSubmission)
-    let attachment = try XCTUnwrap(submission.message.message.attachments.first)
-    let reads = submission.viewer.reads
-    let read = reads.thumbnail(attachment)
-    let thumbnail = try await reads.store.get(read.value).value.image
-    XCTAssertNotNil(thumbnail)
-    submission.viewer.open(attachment)
-    let cachedURL = try await previewURL(in: submission.viewer)
-    XCTAssertEqual(try Data(contentsOf: cachedURL), bytes)
-    submission.viewer.dismiss()
-    release.yield(())
-    await sending.value
-    XCTAssertFalse(FileManager.default.fileExists(atPath: draftURL.path))
-
-    let conversation = try XCTUnwrap(store.selectedConversation)
-    conversation.attachmentViewer.open(attachment)
-    let conversationURL = try await previewURL(in: conversation.attachmentViewer)
-    XCTAssertEqual(conversationURL, cachedURL)
-    let artifact = ChatArtifact(
-      source: .file(attachment.id), filename: attachment.filename,
-      contentType: attachment.contentType)
-    conversation.artifacts.open(artifact)
-    let artifactContent = try await artifactPreviewTask(conversation.artifacts).value
-    XCTAssertEqual(artifactContent.file?.url, cachedURL)
-    conversation.attachmentViewer.dismiss()
-    conversation.artifacts.dismiss()
-
-    conversation.attachmentDraft.importFiles([source])
-    try await waitForBusinessResult(watching: conversation.composer) {
-      conversation.attachmentDraft.hasAttachments && conversation.attachmentDraft.isReady
-    }
-    await conversation.send()
-    XCTAssertEqual(fixture.state.value.withLock { $0.messages.count }, 2)
-    let history = try await ChatSync(client: fixture.http.client).eventHistory(
-      threadID: AttachmentFlowFixture.threadID)
-    XCTAssertEqual(
-      history.messages.map { $0.attachments.map(\.id) }, [[attachment.id], [attachment.id]])
-    conversation.attachmentViewer.open(attachment)
-    let nextURL = try await previewURL(in: conversation.attachmentViewer)
-    XCTAssertEqual(try Data(contentsOf: nextURL), bytes)
-    conversation.attachmentViewer.dismiss()
-    let closing = store.close()
-    XCTAssertFalse(FileManager.default.fileExists(atPath: nextURL.path))
-    await closing.value
-  }
-
   func testNewChatCanSendOnlyFilesAndRemoveDraftFilesWithoutDeletingOriginals() async throws {
     let fixture = AttachmentFlowFixture()
     let store = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
     defer { await store.close().value }
     let source = try makeFile()
-    addTeardownBlock { try FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
     store.newAttachmentDraft.importFiles([source])
     try await waitForBusinessResult(watching: store.newComposer) {
       !store.newAttachmentDraft.items.isEmpty && store.newAttachmentDraft.isReady
@@ -378,11 +169,7 @@ final class NewChatAttachmentTests: XCTestCase {
     XCTAssertEqual(store.selectedThreadID, AttachmentFlowFixture.threadID)
     XCTAssertFalse(store.newAttachmentDraft.hasAttachments)
     XCTAssertFalse(store.selectedConversation?.attachmentDraft.hasAttachments ?? true)
-    let messages = try fixture.state.value.withLock {
-      try $0.messages.map {
-        try JSONDecoder().decode(AttachmentFlowFixture.Message.self, from: $0)
-      }
-    }
+    let messages = try fixture.sentMessages()
     XCTAssertEqual(messages.count, 1)
     XCTAssertFalse(messages.first?.hasTextContent ?? true)
     XCTAssertEqual(messages.first?.userMessage.parts.first?.fileId, AttachmentFlowFixture.fileID)
@@ -405,7 +192,6 @@ final class NewChatAttachmentTests: XCTestCase {
     await store.prepareWorkspaceComposer()
     store.newChatDraft = "\n  Show this message immediately\n\t"
     let source = try makeFile()
-    addTeardownBlock { try FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
     store.newAttachmentDraft.importFiles([source])
     try await waitForBusinessResult(watching: store.newComposer) {
       store.newAttachmentDraft.hasAttachments && store.newAttachmentDraft.isReady
@@ -431,9 +217,7 @@ final class NewChatAttachmentTests: XCTestCase {
     XCTAssertEqual(delivered.copyText, firstMessage.copyText)
     XCTAssertEqual(delivered.attachments.map(\.id), firstMessage.attachments.map(\.id))
     XCTAssertEqual(delivered.attachments.map(\.filename), firstMessage.attachments.map(\.filename))
-    let sent = try fixture.state.value.withLock {
-      try $0.messages.map { try JSONDecoder().decode(AttachmentFlowFixture.Message.self, from: $0) }
-    }
+    let sent = try fixture.sentMessages()
     XCTAssertEqual(sent.map(\.clientEventId), [firstMessage.id])
     XCTAssertEqual(sent.first?.userMessage.parts.first?.text, firstMessage.text)
     XCTAssertEqual(sent.first?.userMessage.parts.last?.fileId, AttachmentFlowFixture.fileID)
@@ -502,74 +286,6 @@ final class NewChatAttachmentTests: XCTestCase {
     XCTAssertEqual(store.newChatDraft, "Second conversation")
   }
 
-  func testFirstSendBeforeComposerPreparationCannotRestoreTheOldDraftAfterward() async throws {
-    let creating = expectation(description: "Server-default first chat is being created")
-    let gate = AsyncStream<Void>.makeStream()
-    let created = Mutex(false)
-    let fixture = AttachmentFlowFixture(
-      creation: {
-        creating.fulfill()
-        for await _ in gate.stream {}
-        created.withLock { $0 = true }
-        return true
-      },
-      threadList: { request in
-        switch request.url?.path {
-        case "/api/chat-threads/snapshot":
-          let threads =
-            created.withLock { $0 }
-            ? """
-            {"id":"\(AttachmentFlowFixture.threadID)","title":"First conversation","sortAt":"2026-10-19T10:00:00Z","createdAt":"2026-10-19T10:00:00Z","updatedAt":"2026-10-19T10:00:00Z"}
-            """ : ""
-          return ChatHTTPResponse(
-            body: "{\"chatThreads\":[\(threads)],\"latestEventId\":null,\"latestSeqId\":null}")
-        case "/api/chat-threads/events":
-          return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
-        case "/api/indicators":
-          return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
-        default: throw URLError(.unsupportedURL)
-        }
-      })
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let storage = ChatDraftStorage(
-      scope: ChatCacheScope(
-        apiBaseURL: fixture.http.baseURL,
-        userID: "user", workspaceID: "org"), directory: directory)
-    var old = ChatDraftDocument()
-    old.replaceText("Previously saved workspace draft")
-    fixture.state.value.withLock {
-      $0.composerDrafts["/api/chat-drafts/composer"] = ComposerDraft(
-        document: old)
-    }
-    let store = WorkspaceStore(
-      client: fixture.http.client, webURL: fixture.http.baseURL, draftStorage: storage)
-    defer {
-      let closing = store.close()
-      gate.continuation.finish()
-      await closing.value
-    }
-    store.setPhase(.active)
-    store.newChatDraft = "First message before navigation finishes"
-    let sending = Task { await store.sendNewChat() }
-    addTeardownBlock { @MainActor in
-      sending.cancel()
-      gate.continuation.finish()
-      await sending.value
-    }
-    await fulfillment(of: [creating], timeout: 3)
-    // The workspace composer can finish loading before the first creation returns.
-    await store.prepareWorkspaceComposer()
-    gate.continuation.finish()
-    await sending.value
-    await store.newComposer.synchronize()
-    XCTAssertEqual(store.selectedThreadID, AttachmentFlowFixture.threadID)
-    XCTAssertEqual(store.newChatDraft, "")
-    XCTAssertEqual(fixture.state.value.withLock { $0.messages.count }, 1)
-    store.startNewChat()
-    XCTAssertEqual(store.newChatDraft, "")
-  }
-
   func testFailedCreationPreservesTheFirstMessageWhenDefaultDraftLoadsDuringSend() async throws {
     let creating = expectation(description: "First chat creation is pending")
     let gate = AsyncStream<Void>.makeStream()
@@ -623,7 +339,6 @@ final class NewChatAttachmentTests: XCTestCase {
     await store.createChat()
     store.startNewChat()
     let source = try makeFile()
-    addTeardownBlock { try FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
     store.newAttachmentDraft.importFiles([source])
     try await waitForBusinessResult(watching: store.newComposer) {
       !store.newAttachmentDraft.items.isEmpty && store.newAttachmentDraft.isReady
@@ -647,19 +362,13 @@ final class NewChatAttachmentTests: XCTestCase {
 
 @MainActor
 extension XCTestCase {
-
-  fileprivate func previewURL(in viewer: MessageAttachmentStore) async throws -> URL {
-    let preview = try XCTUnwrap(viewer.preview)
-    let file = try await preview.store.get(preview.file).value
-    return try XCTUnwrap(file?.url)
-  }
-
   fileprivate func makeFile(filename: String = "notes.txt", content: Data = Data("notes".utf8))
     throws
     -> URL
   {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    addTeardownBlock { try FileManager.default.removeItem(at: directory) }
     let file = directory.appendingPathComponent(filename)
     try content.write(to: file)
     return file

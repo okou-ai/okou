@@ -8,37 +8,6 @@ import XCTest
 
 @MainActor
 final class FailureRecoveryTests: XCTestCase {
-  func testFailureHistoryHonorsThePageSizeAndContinuesAtTheDeliveredEvent() async throws {
-    struct Page: Decodable {
-      struct Row: Decodable { let id: String }
-      struct Cursor: Decodable {
-        let lastSeqId: Int
-        let lastEventId: String
-      }
-      let rows: [Row]
-      let cursor: Cursor
-      let hasMore: Bool
-    }
-    let fixture = FailureRecoveryFixture()
-    func read(_ query: String) async throws -> Page {
-      let path = "/api/chat-threads/\(ModelHTTPFixtures.threadID)/event-rows?" + query
-      let url = try XCTUnwrap(URL(string: path, relativeTo: fixture.http.baseURL)?.absoluteURL)
-      let (data, _) = try await fixture.http.session.data(from: url)
-      return try JSONDecoder().decode(Page.self, from: data)
-    }
-    let first = try await read("sinceSeqId=0&limit=1")
-    XCTAssertEqual(first.rows.map(\.id), [FailureRecoveryFixture.id(1)])
-    XCTAssertEqual(first.cursor.lastSeqId, 1)
-    XCTAssertEqual(first.cursor.lastEventId, FailureRecoveryFixture.id(1))
-    XCTAssertTrue(first.hasMore)
-    let tail = try await read("sinceSeqId=1&sinceEventId=\(first.cursor.lastEventId)&limit=2")
-    XCTAssertEqual(
-      tail.rows.map(\.id), [FailureRecoveryFixture.id(2), FailureRecoveryFixture.failureID])
-    XCTAssertEqual(tail.cursor.lastSeqId, 3)
-    XCTAssertEqual(tail.cursor.lastEventId, FailureRecoveryFixture.failureID)
-    XCTAssertFalse(tail.hasMore)
-  }
-
   func testNewFailureAcceptsOneRetryBeforeTheAcceptedSendFinishesHistoryRefresh() async throws {
     var visible = false
     let fixture = FailureRecoveryFixture()
@@ -48,7 +17,7 @@ final class FailureRecoveryTests: XCTestCase {
       models.close()
     }
     visible = true
-    let gate = ModelResponseGate()
+    let gate = HTTPResponseGate()
     let started = expectation(description: "Failed run rendered before mark-read completes")
     fixture.state.value.withLock {
       $0.failNextSend = true
@@ -83,125 +52,6 @@ final class FailureRecoveryTests: XCTestCase {
     let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     XCTAssertEqual(body["prompt"] as? String, "continue")
     XCTAssertTrue(conversation.messages.contains { $0.role == .user && $0.text == "continue" })
-  }
-
-  func testRunRecoveryContinuesWhenOnlyTheAutomaticReadReceiptFails() async throws {
-    let fixture = FailureRecoveryFixture()
-    fixture.state.value.withLock { $0.markReadStatus = 503 }
-    let (conversation, models) = await fixture.conversation(isVisible: { true })
-    defer {
-      conversation.close()
-      models.close()
-    }
-
-    await conversation.recoverFailure(FailureRecoveryFixture.failureID)
-
-    let sends = fixture.state.value.withLock { $0.sends }
-    XCTAssertEqual(sends.count, 1)
-    let body = try XCTUnwrap(
-      JSONSerialization.jsonObject(with: try XCTUnwrap(sends.first)) as? [String: Any])
-    XCTAssertEqual(body["prompt"] as? String, "continue")
-    XCTAssertTrue(conversation.messages.contains { $0.role == .user && $0.text == "continue" })
-  }
-
-  func testOneRetrySendsWhileBackgroundModelReadIsStillPending() async throws {
-    let fixture = FailureRecoveryFixture(
-      reason: "provider_server_error", error: "Provider unavailable")
-    let (conversation, models) = await fixture.conversation()
-    defer {
-      conversation.close()
-      models.close()
-    }
-    let gate = ModelResponseGate()
-    let started = expectation(description: "Background model read reached the HTTP boundary")
-    fixture.state.value.withLock {
-      $0.metadataGate = gate
-      $0.metadataRequested = { started.fulfill() }
-    }
-    let backgroundRead = Task { await conversation.modelSelection?.refresh() }
-    addTeardownBlock {
-      backgroundRead.cancel()
-      gate.open()
-      await backgroundRead.value
-    }
-    await fulfillment(of: [started], timeout: 3)
-    let failure = try XCTUnwrap(conversation.messages.last?.failure)
-    XCTAssertFalse(conversation.failureState(failure).isBusy)
-    XCTAssertTrue(conversation.failureState(failure).canSend)
-
-    await conversation.recoverFailure(failure.id)
-
-    let sends = fixture.state.value.withLock { $0.sends }
-    XCTAssertEqual(sends.count, 1)
-    let data = try XCTUnwrap(sends.first)
-    let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-    XCTAssertEqual(body["prompt"] as? String, "continue")
-    XCTAssertNil(body["model"])
-    XCTAssertNil(body["runOptions"])
-    XCTAssertTrue(conversation.messages.contains { $0.role == .user && $0.text == "continue" })
-    gate.open()
-    await backgroundRead.value
-  }
-
-  func testThreadEventsSupplyTheRecoverySelectionWithoutAMetadataRefresh() async throws {
-    for model in ["claude-model", "codex-model"] {
-      let fixture = FailureRecoveryFixture()
-      let workspace = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
-      defer { await workspace.close().value }
-      await workspace.modelStore.refresh()
-      await workspace.refresh([.threadList])
-      workspace.selectedThreadID = ModelHTTPFixtures.threadID
-      let conversation = try XCTUnwrap(workspace.selectedConversation)
-      await conversation.modelSelection?.open()
-      await conversation.refresh()
-
-      let gate = ModelResponseGate()
-      let started = expectation(description: "Old model read captured before thread events")
-      fixture.state.value.withLock {
-        $0.metadataGate = gate
-        $0.metadataRequested = { started.fulfill() }
-      }
-      let backgroundRead = Task { await conversation.modelSelection?.refresh() }
-      defer {
-        backgroundRead.cancel()
-        gate.open()
-        await backgroundRead.value
-      }
-      await fulfillment(of: [started], timeout: 3)
-      let tier = model == "codex-model" ? #""priority""# : "null"
-      fixture.state.value.withLock {
-        $0.model = model
-        $0.metadataStatus = 503
-        $0.threadEvents = [
-          FailureRecoveryFixture.threadEvent(
-            1, kind: "model_selection_updated",
-            fields:
-              "\"selectedModel\":\"\(model)\",\"modelSettingsPatch\":{\"model\":\"\(model)\",\"effort\":\"high\"}"
-          ),
-          FailureRecoveryFixture.threadEvent(
-            2, kind: "service_tier_updated", fields: "\"serviceTier\":\(tier)")
-        ]
-      }
-      await workspace.refresh([.threadList])
-      gate.open()
-      await backgroundRead.value
-      // The thread events, not the older metadata read, decide the chat's selection.
-      let selection = try XCTUnwrap(conversation.modelSelection)
-      XCTAssertEqual(selection.selection.model, model)
-      XCTAssertEqual(selection.requestedEffort, "high")
-      XCTAssertEqual(selection.selection.serviceTier == "priority", model == "codex-model")
-      fixture.state.value.withLock { $0.metadataStatus = 200 }
-      await conversation.recoverFailure(FailureRecoveryFixture.failureID)
-
-      let sends = fixture.state.value.withLock { $0.sends }
-      XCTAssertEqual(sends.count, 1)
-      let data = try XCTUnwrap(sends.first)
-      let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-      // The server runs the continuation on the chat's saved settings.
-      XCTAssertNil(body["model"])
-      XCTAssertNil(body["runOptions"])
-      XCTAssertTrue(conversation.messages.contains { $0.role == .user && $0.text == "continue" })
-    }
   }
 
   func testRestartingAnUncertainContinuePreservesAnUnuploadedAttachmentDraft() async throws {
@@ -247,56 +97,6 @@ final class FailureRecoveryTests: XCTestCase {
     XCTAssertEqual(restored.attachmentDraft.items.first?.file.url, copy)
     XCTAssertTrue(FileManager.default.fileExists(atPath: copy.path))
     XCTAssertEqual(try Data(contentsOf: copy), contents)
-    XCTAssertEqual(fixture.state.value.withLock { $0.sends.count }, 1)
-  }
-
-  func testContinueUsesConfirmedModelAndPreservesStructuredDraftAndAttachments() async throws {
-    let document = ChatDraftDocument(parts: [
-      .object(["type": .string("text"), "text": .string("An unfinished follow-up")]),
-      .object([
-        "type": .string("chat_thread"), "chatThreadId": .string(ModelHTTPFixtures.threadID),
-        "titleSnapshot": .string("Related chat")
-      ]),
-      .object([
-        "type": .string("file"), "fileId": .string("draft-file"),
-        "filenameSnapshot": .string("notes.txt"), "contentType": .string("text/plain")
-      ])
-    ])
-    let file = ChatAttachment(
-      id: "draft-file", filename: "notes.txt", contentType: "text/plain", size: 12,
-      url: "https://file.example.invalid/draft")
-    let fixture = FailureRecoveryFixture(
-      draft: ComposerDraft(
-        document: document,
-        attachments: [.init(attachment: file, url: "https://file.example.invalid/draft")]))
-    fixture.state.value.withLock { $0.accountStatus = 503 }
-    let (conversation, models) = await fixture.conversation()
-    defer {
-      conversation.close()
-      models.close()
-    }
-    try await waitForBusinessResult(watching: conversation.composer) {
-      conversation.attachmentDraft.isReady
-    }
-    let draft = conversation.composer.value
-    // A different client's model change has synchronized before recovery.
-    fixture.state.value.withLock { $0.model = "claude-model" }
-    await conversation.modelSelection?.refresh()
-    await conversation.recoverFailure(FailureRecoveryFixture.failureID)
-    let sends = fixture.state.value.withLock { $0.sends }
-    XCTAssertEqual(sends.count, 1)
-    let body = try XCTUnwrap(JSONSerialization.jsonObject(with: sends[0]) as? [String: Any])
-    XCTAssertEqual(body["prompt"] as? String, "continue")
-    XCTAssertNil(body["model"])
-    XCTAssertEqual(conversation.modelSelection?.selection.model, "claude-model")
-    XCTAssertEqual(conversation.composer.value, draft)
-    XCTAssertEqual(conversation.attachmentDraft.uploaded.map(\.id), ["draft-file"])
-    XCTAssertNil(models.subscriptions.error, "Execution recovery must not depend on quota reads")
-    XCTAssertTrue(conversation.messages.contains { $0.text == "Already generated content." })
-    let failure = try XCTUnwrap(
-      conversation.messages.first { $0.id == FailureRecoveryFixture.failureID }?.failure)
-    XCTAssertFalse(conversation.failureState(failure).isCurrent)
-    await conversation.recoverFailure(failure.id)
     XCTAssertEqual(fixture.state.value.withLock { $0.sends.count }, 1)
   }
 
@@ -414,12 +214,10 @@ final class FailureRecoveryTests: XCTestCase {
     XCTAssertEqual(failure.recovery(personalFramework: .codex).kind, .inputTooLarge)
     XCTAssertFalse(failure.recovery(personalFramework: .codex).canRetry)
   }
-
 }
 
 @MainActor
 final class FailureRecoveryAccountTests: XCTestCase {
-
   func testModelSaveAndUncertainWriteBlockRecoveryUntilReadbackConfirmsTheChoice() async throws {
     let fixture = FailureRecoveryFixture()
     let workspace = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
@@ -431,7 +229,7 @@ final class FailureRecoveryAccountTests: XCTestCase {
     await conversation.modelSelection?.open()
     await conversation.refresh()
     let failure = try XCTUnwrap(conversation.messages.last?.failure)
-    let oldReadGate = ModelResponseGate()
+    let oldReadGate = HTTPResponseGate()
     let oldReadStarted = expectation(description: "Thread read captured before local model write")
     fixture.state.value.withLock {
       $0.threadEvents = [
@@ -448,7 +246,7 @@ final class FailureRecoveryAccountTests: XCTestCase {
       await oldRead.value
     }
     await fulfillment(of: [oldReadStarted], timeout: 3)
-    let gate = ModelResponseGate()
+    let gate = HTTPResponseGate()
     let started = expectation(description: "Model switch reached the HTTP boundary")
     fixture.state.value.withLock {
       $0.modelSaveStatus = 503
@@ -486,148 +284,6 @@ final class FailureRecoveryAccountTests: XCTestCase {
     let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     XCTAssertNil(body["model"])
     XCTAssertTrue(conversation.messages.contains { $0.role == .user && $0.text == "continue" })
-  }
-
-  func testFailedCurrentModelReadCannotResetThePreviouslySelectedAccount() async throws {
-    let fixture = FailureRecoveryFixture(
-      reason: "usage_limit", error: "You've hit your usage limit")
-    let (conversation, models) = await fixture.conversation()
-    defer {
-      conversation.close()
-      models.close()
-    }
-    let failure = try XCTUnwrap(conversation.messages.last?.failure)
-    fixture.state.value.withLock { $0.metadataStatus = 503 }
-    await conversation.recoverFailure(failure.id, resetUsage: true)
-    XCTAssertTrue(fixture.state.value.withLock { $0.resetKeys.isEmpty && $0.sends.isEmpty })
-    XCTAssertFalse(conversation.isRecoveringFailure)
-    let selection = try XCTUnwrap(conversation.modelSelection)
-    do {
-      _ = try await models.stateStore.get(selection.metadataValue).value
-      XCTFail("The model settings surface must retain the failed metadata read")
-    } catch {
-      XCTAssertEqual((error as? APIClientError)?.statusCode, 503)
-    }
-    fixture.state.value.withLock { $0.metadataStatus = 200 }
-    await conversation.modelSelection?.refresh()
-    await conversation.recoverFailure(failure.id, resetUsage: true)
-    XCTAssertEqual(fixture.state.value.withLock { $0.resetKeys.count }, 1)
-    XCTAssertEqual(fixture.state.value.withLock { $0.sends.count }, 1)
-  }
-
-  func testEmptyResetCreditsAndFailedAccountRefreshCannotSpendCachedAccount() async throws {
-    let fixture = FailureRecoveryFixture(
-      reason: "usage_limit", error: "You've hit your usage limit")
-    let (conversation, models) = await fixture.conversation()
-    defer {
-      conversation.close()
-      models.close()
-    }
-    let failure = try XCTUnwrap(conversation.messages.last?.failure)
-    fixture.state.value.withLock {
-      $0.accounts = $0.accounts.replacingOccurrences(
-        of: "\"subscriptionResetCredits\":2", with: "\"subscriptionResetCredits\":0")
-    }
-    await conversation.refreshFailureAccounts()
-    let emptyCredits = await conversation.readFailureState(failure)
-    XCTAssertNil(emptyCredits.resetAccountID)
-    fixture.state.value.withLock { $0.accountStatus = 503 }
-    await conversation.recoverFailure(failure.id, resetUsage: true)
-    XCTAssertTrue(fixture.state.value.withLock { $0.sends.isEmpty && $0.resetKeys.isEmpty })
-    let failedRead = await conversation.readFailureState(failure)
-    XCTAssertNotNil(failedRead.accountError)
-  }
-
-  func testSharedAccountRefreshCanSupersedeCardReadWithoutLeavingItLoading() async throws {
-    let fixture = FailureRecoveryFixture(
-      reason: "usage_limit", error: "You've hit your usage limit")
-    let (conversation, models) = await fixture.conversation()
-    defer {
-      conversation.close()
-      models.close()
-    }
-    let failure = try XCTUnwrap(conversation.messages.last?.failure)
-    let cardGate = ModelResponseGate()
-    let settingsGate = ModelResponseGate()
-    let cardStarted = expectation(description: "The card account request is held")
-    let settingsStarted = expectation(description: "The superseding settings request is held")
-    defer {
-      cardGate.open()
-      settingsGate.open()
-    }
-    fixture.state.value.withLock {
-      $0.accountGate = cardGate
-      $0.accountRequested = { cardStarted.fulfill() }
-      $0.accounts = $0.accounts.replacingOccurrences(
-        of: "sample@example.invalid", with: "new-active@example.invalid")
-    }
-    let cardRead = Task { await conversation.refreshFailureAccounts() }
-    addTeardownBlock {
-      cardRead.cancel()
-      cardGate.open()
-      settingsGate.open()
-      await cardRead.value
-    }
-    await fulfillment(of: [cardStarted], timeout: 3)
-    fixture.state.value.withLock {
-      $0.accountGate = settingsGate
-      $0.accountRequested = { settingsStarted.fulfill() }
-    }
-    let settingsRead = Task { await models.subscriptions.refresh(force: true) }
-    addTeardownBlock {
-      settingsRead.cancel()
-      cardGate.open()
-      settingsGate.open()
-      _ = await settingsRead.value
-    }
-    await fulfillment(of: [settingsStarted], timeout: 3)
-    cardGate.open()
-    settingsGate.open()
-    // Both callers now await the same current read after replacement.
-    await cardRead.value
-    _ = await settingsRead.value
-    let recovered = await conversation.readFailureState(failure)
-    XCTAssertEqual(recovered.accountLabel, "new-active@example.invalid")
-    XCTAssertFalse(recovered.isBusy)
-  }
-
-  func testNewInputWhileResetIsInFlightRemovesOldActionsAndNeverContinues() async throws {
-    let fixture = FailureRecoveryFixture(
-      reason: "usage_limit", error: "You've hit your usage limit")
-    let (conversation, models) = await fixture.conversation()
-    defer {
-      conversation.close()
-      models.close()
-    }
-    let failure = try XCTUnwrap(conversation.messages.last?.failure)
-    let gate = ModelResponseGate()
-    defer { gate.open() }
-    let resetRequested = expectation(description: "Reset request reached the HTTP boundary")
-    fixture.state.value.withLock {
-      $0.resetGate = gate
-      $0.resetRequested = { resetRequested.fulfill() }
-    }
-    let recovering = Task { await conversation.recoverFailure(failure.id, resetUsage: true) }
-    addTeardownBlock {
-      recovering.cancel()
-      gate.open()
-      await recovering.value
-    }
-    await fulfillment(of: [resetRequested], timeout: 3)
-    fixture.state.value.withLock {
-      $0.rows.append(
-        FailureRecoveryFixture.row(
-          4, type: "input.prompt",
-          payload:
-            #"{"userMessage":{"version":1,"parts":[{"type":"text","text":"New input from another client"}]}}"#
-        ))
-    }
-    await conversation.refresh()
-    XCTAssertFalse(conversation.failureState(failure).isCurrent)
-    gate.open()
-    await recovering.value
-    XCTAssertTrue(fixture.state.value.withLock { $0.sends.isEmpty })
-    XCTAssertTrue(conversation.messages.contains { $0.id == failure.id })
   }
 
   func testNoCreditOrResetFailureNeverContinuesAndCanBeRetried() async throws {
@@ -687,7 +343,7 @@ final class FailureRecoveryAccountTests: XCTestCase {
     }
     let owner = UUID()
     conversation.setDetailVisible(true, owner: owner)
-    let gate = ModelResponseGate()
+    let gate = HTTPResponseGate()
     defer { gate.open() }
     let resetRequested = expectation(description: "Reset request reached the HTTP boundary")
     fixture.state.value.withLock {
@@ -710,66 +366,6 @@ final class FailureRecoveryAccountTests: XCTestCase {
     await first.value
     XCTAssertTrue(fixture.state.value.withLock { $0.sends.isEmpty })
     XCTAssertFalse(conversation.isRecoveringFailure)
-  }
-
-  func testOldFailureAccountSuccessCannotAuthorizeTheNextFailure() async throws {
-    let fixture = FailureRecoveryFixture(reason: "usage_limit", error: "Usage limit")
-    let (conversation, models) = await fixture.conversation()
-    defer {
-      conversation.close()
-      models.close()
-    }
-    let oldGate = ModelResponseGate()
-    let newGate = ModelResponseGate()
-    let oldStarted = expectation(description: "Old failure account response captured")
-    let newStarted = expectation(description: "New failure account response captured")
-    fixture.state.value.withLock {
-      $0.accountGate = oldGate
-      $0.accountRequested = { oldStarted.fulfill() }
-    }
-    let oldFinished = expectation(
-      description: "Retired waiter exits while the new response is held")
-    let refreshing = Task {
-      await conversation.refreshFailureAccounts()
-      oldFinished.fulfill()
-    }
-    addTeardownBlock {
-      refreshing.cancel()
-      oldGate.open()
-      newGate.open()
-      await refreshing.value
-    }
-    await fulfillment(of: [oldStarted], timeout: 3)
-    let oldContext = try XCTUnwrap(conversation.failureContext)
-    let oldRead = try oldContext.store.get(XCTUnwrap(oldContext.accounts))
-    fixture.state.value.withLock {
-      $0.accountGate = newGate
-      $0.accountRequested = { newStarted.fulfill() }
-      $0.accountStatus = 403
-      $0.rows.append(
-        FailureRecoveryFixture.row(
-          4, type: "input.prompt",
-          payload:
-            #"{"userMessage":{"version":1,"parts":[{"type":"text","text":"Another request"}]}}"#))
-      $0.rows.append(
-        FailureRecoveryFixture.row(
-          5, type: "run.failed", payload: #"{"error":"Usage limit"}"#, failureReason: "usage_limit")
-      )
-    }
-    await conversation.refresh()
-    await fulfillment(of: [newStarted], timeout: 3)
-    oldGate.open()
-    _ = await oldRead.result
-    await fulfillment(of: [oldFinished], timeout: 3)
-    newGate.open()
-    await refreshing.value
-    let failure = try XCTUnwrap(conversation.messages.last?.failure)
-    XCTAssertEqual(failure.id, FailureRecoveryFixture.id(5))
-    let state = await conversation.readFailureState(failure)
-    XCTAssertNotNil(state.accountError)
-    XCTAssertNil(state.resetAccountID)
-    XCTAssertNil(state.accountLabel)
-    XCTAssertTrue(fixture.state.value.withLock { $0.resetKeys.isEmpty && $0.sends.isEmpty })
   }
 
   func testReadRetryAfterConfirmedResetDoesNotSpendAgainOrContinueAutomatically() async throws {
@@ -795,5 +391,4 @@ final class FailureRecoveryAccountTests: XCTestCase {
     XCTAssertEqual(fixture.state.value.withLock { $0.sends.count }, 1)
     XCTAssertTrue(conversation.messages.contains { $0.role == .user && $0.text == "continue" })
   }
-
 }

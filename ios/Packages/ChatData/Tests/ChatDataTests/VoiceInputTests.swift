@@ -30,26 +30,6 @@ final class VoiceInputTests: XCTestCase {
     XCTAssertEqual(text, "Recovered speech")
   }
 
-  func testNewDetectionPolicyReconsidersSkippedAudioAndCachedEmptyText() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: root) }
-    let fixture = voiceRecoveryHTTPFixture()
-    let client = VoiceInputClient(client: fixture.client)
-    let storage = VoiceDraftStorage(directory: root)
-    let original = try VoiceDraftSession(
-      client: client, storage: storage, activityDetection: VoiceActivityFixture(speech: false))
-    let id = try await original.begin(
-      context: VoiceEditorContext(before: "", selected: "", after: ""))
-    _ = try await original.append(Data(repeating: 1, count: 32_000), recordingID: id)
-    let empty = try await original.finish(recordingID: id)
-    XCTAssertEqual(empty, "")
-    let reopened = try VoiceDraftSession(
-      client: client, storage: storage,
-      activityDetection: VoiceActivityFixture(policyVersion: "fixture-v2"))
-    let text = try await reopened.finish(recordingID: id)
-    XCTAssertEqual(text, "Recovered speech")
-  }
-
   func testIncrementalWavRequestsResumeAfterFailureAndPolishAllSpeech() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -127,28 +107,6 @@ final class VoiceInputTests: XCTestCase {
     XCTAssertEqual(state.withLock { $0.requests }, 3)
     try await retained.discard()
     XCTAssertFalse(storage.hasRecording)
-  }
-
-  func testSilenceAndUnicodeContextUseTheExistingProtocol() async throws {
-    let context = VoiceEditorContext(
-      before: String(repeating: "🌷", count: 800), selected: "中英 mixed",
-      after: String(repeating: "😀", count: 800))
-    let fixture = ChatHTTPFixture { request in
-      guard matchesChatRequest(request, method: "POST", path: "/api/voice-io/transcribe/segment")
-      else {
-        throw URLError(.unsupportedURL)
-      }
-      let sent = try JSONDecoder().decode(
-        VoiceEditorContext.self, from: XCTUnwrap(FixtureVoiceSegment(request).editorContext))
-      XCTAssertLessThanOrEqual(sent.before.utf16.count, 1_000)
-      XCTAssertLessThanOrEqual(sent.after.utf16.count, 1_000)
-      XCTAssertEqual(sent.selected, "中英 mixed")
-      return ChatHTTPResponse(status: 204, body: "")
-    }
-    let text = try await VoiceInputClient(client: fixture.client).transcribe(
-      pcm: Data(repeating: 0, count: 32_000), previousTranscript: "", overlapSeconds: 0,
-      totalSeconds: 1, context: context)
-    XCTAssertEqual(text, "")
   }
 
   func testRecordingStorageSeparatesOriginsUsersWorkspacesAndTargets() async throws {

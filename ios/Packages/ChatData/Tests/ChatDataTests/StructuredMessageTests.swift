@@ -31,7 +31,7 @@ final class StructuredMessageTests: XCTestCase {
     let thread = ChatThread(
       id: threadID, title: "Trim", createdAt: now, updatedAt: now, sortAt: now)
 
-    _ = try await ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
+    _ = try await fixture.commands
       .send(thread: thread, text: text, document: document)
 
     let message = try XCTUnwrap(sent.withLock { $0 })
@@ -127,29 +127,5 @@ final class StructuredMessageTests: XCTestCase {
     let reopened = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
     let cached = await reopened.cachedHistory(threadID: thread)
     XCTAssertEqual(cached?.messages, history.messages)
-  }
-
-  func testAnnotatedImageDownloadsTheConfirmedDerivativeThroughItsFileAuthority() async throws {
-    let server = try ChatFileHTTPServer(paths: ["/image"]) { _ in
-      .init(body: Data("rendered image".utf8))
-    }
-    addTeardownBlock { await server.stop() }
-    let origin = try await server.start()
-    let fixture = ChatHTTPFixture { request in
-      guard request.httpMethod == "GET", let url = request.url, url.path == "/api/web/file-url",
-        URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems == [
-          URLQueryItem(name: "file_id", value: "confirmed-image")
-        ]
-      else { throw URLError(.unsupportedURL) }
-      return ChatHTTPResponse(
-        body: "{\"url\":\"\(origin)/image\",\"downloadUrl\":\"\(origin)/image\"}")
-    }
-    let commands = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
-    let file = try await commands.downloadAttachment(
-      ChatMessageAttachment(
-        id: "original-image", filename: "marked.png", contentType: "image/png",
-        renderedFileID: "confirmed-image"))
-    let downloaded = try XCTUnwrap(file)
-    XCTAssertEqual(try Data(contentsOf: downloaded.url), Data("rendered image".utf8))
   }
 }

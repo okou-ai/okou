@@ -13,17 +13,17 @@ final class FailureRecoveryFixture: Sendable {
     var model = "codex-model"
     var modelResponses: [String: ChatHTTPResponse] = [:]
     var metadataStatus = 200
-    var metadataGate: ModelResponseGate?
+    var metadataGate: HTTPResponseGate?
     var metadataRequested: (@Sendable () -> Void)?
     var modelSaveStatus = 204
-    var modelSaveGate: ModelResponseGate?
+    var modelSaveGate: HTTPResponseGate?
     var modelSaveRequested: (@Sendable () -> Void)?
     var threadEvents: [String] = []
-    var threadEventsGate: ModelResponseGate?
+    var threadEventsGate: HTTPResponseGate?
     var threadEventsRequested: (@Sendable () -> Void)?
     var failNextSend = false
     var markReadStatus = 200
-    var markReadGate: ModelResponseGate?
+    var markReadGate: HTTPResponseGate?
     var markReadRequested: (@Sendable () -> Void)?
     var accounts = ModelHTTPFixtures.subscriptions.replacingOccurrences(
       of: "\"remainingPercent\":80", with: "\"remainingPercent\":0"
@@ -35,14 +35,14 @@ final class FailureRecoveryFixture: Sendable {
     var persistSend = true
     var resetOutcome = "reset"
     var resetKeys: [String] = []
-    var resetGate: ModelResponseGate?
+    var resetGate: HTTPResponseGate?
     var resetRequested: (@Sendable () -> Void)?
-    var accountGate: ModelResponseGate?
+    var accountGate: HTTPResponseGate?
     var accountRequested: (@Sendable () -> Void)?
     var accountStatus = 200
     var accountStatusAfterReset: Int?
     var billingStatus = 200
-    var billingGate: ModelResponseGate?
+    var billingGate: HTTPResponseGate?
     var billingRequested: (@Sendable () -> Void)?
     var billingCancelled: (@Sendable () -> Void)?
     var billingAdmin = true

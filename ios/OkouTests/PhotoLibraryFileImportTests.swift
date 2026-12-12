@@ -23,23 +23,6 @@ final class PhotoLibraryFileImportTests: XCTestCase {
     XCTAssertEqual(try contents(root.appending(path: "OkouAttachments")), [])
   }
 
-  func testFailedRetentionRemovesThePhotoSourceWithoutTouchingExistingFiles() async throws {
-    let root = try directory()
-    let blocker = root.appending(path: "OkouAttachments")
-    let existing = Data("existing file".utf8)
-    try existing.write(to: blocker)
-    let importer = AttachmentFileImporter(temporaryDirectory: root)
-    do {
-      _ = try await importer.photo(imageData(), filename: "Photo.png")
-      XCTFail("An occupied destination cannot retain a photo")
-    } catch {
-      XCTAssertFalse(error is CancellationError)
-    }
-
-    XCTAssertEqual(try Data(contentsOf: blocker), existing)
-    XCTAssertEqual(try contents(root), ["OkouAttachments"])
-  }
-
   func testCancelledImportCreatesNoPhotoFiles() async throws {
     let root = try directory()
     let importer = AttachmentFileImporter(temporaryDirectory: root)

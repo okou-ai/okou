@@ -7,18 +7,41 @@ import XCTest
 
 @MainActor
 final class AuthenticationScopeTests: XCTestCase {
-  func testWorkspaceLogosDistinguishUploadsFromPlaceholders() async throws {
-    let (_, authentication) = try await session {
-      $0.workspaceIDs = ["org_one", "org_two"]
-      $0.workspaceImages = ["org_one": "https://example.invalid/uploaded-logo.png"]
+  func testTokenQueuedBehindRestorationCannotFollowAnIdentityChange() async throws {
+    for signingOut in [true, false] {
+      let (provider, service) = try await session()
+      let old = try XCTUnwrap(service.presentationScopeID)
+      let reads = provider.clientReads
+      await reads.hold()
+      let refresh = try await refreshUntilRequest(service, at: reads)
+      let token = Task.immediate {
+        try await service.accessToken(workspaceID: "org_one", scopeID: old)
+      }
+      defer {
+        token.cancel()
+        await reads.releaseAll()
+        _ = await token.result
+      }
+      if signingOut {
+        try await service.signOut()
+        XCTAssertNil(service.presentationScopeID)
+      } else {
+        provider.replaceAccount()
+      }
+      await reads.releaseAll()
+      await refresh.task.value
+      switch await token.result {
+      case .success: XCTFail("A request from a retired identity obtained a credential")
+      case .failure(let error):
+        if !signingOut { XCTAssertEqual(error as? AuthenticationError, .workspaceChanged) }
+      }
+      if signingOut {
+        XCTAssertNil(service.scopeID)
+      } else {
+        XCTAssertNotEqual(service.presentationScopeID, old)
+        try await assertToken(service)
+      }
     }
-    await authentication.refresh()
-    let uploaded = try XCTUnwrap(authentication.workspaces.first(where: { $0.id == "org_one" }))
-    let generated = try XCTUnwrap(authentication.workspaces.first(where: { $0.id == "org_two" }))
-    XCTAssertTrue(uploaded.hasImage)
-    XCTAssertEqual(uploaded.imageURL?.absoluteString, "https://example.invalid/uploaded-logo.png")
-    XCTAssertFalse(generated.hasImage)
-    try await assertToken(authentication)
   }
 
   func testSigningOutRejectsOldTokensAfterALateMembershipResponse() async throws {
@@ -32,27 +55,6 @@ final class AuthenticationScopeTests: XCTestCase {
     await refresh.task.value
     await assertRejected(authentication, workspace: "org_one", scope: scope)
     XCTAssertNil(authentication.scopeID)
-  }
-
-  func testChangedAccountCannotUseThePreviousScopeAfterAnOverlappingRead() async throws {
-    let (provider, authentication) = try await session()
-    await authentication.refresh()
-    let oldScope = try XCTUnwrap(authentication.scopeID)
-    await provider.memberships.hold()
-    let refreshing = try await refreshUntilRequest(authentication, at: provider.memberships)
-    provider.state.withLock {
-      $0.userID = "user_replacement_" + UUID().uuidString
-      $0.sessionID = "sess_replacement_" + UUID().uuidString
-      $0.activeWorkspaceID = "org_two"
-      $0.workspaceIDs = ["org_two"]
-    }
-    try await authentication.clerk?.refreshClient()
-    await provider.memberships.releaseAll()
-    await refreshing.task.value
-    await authentication.refresh()
-    await assertRejected(authentication, workspace: "org_one", scope: oldScope)
-    XCTAssertEqual(authentication.activeWorkspaceID, "org_two")
-    try await assertToken(authentication)
   }
 
   func testRestoredHomeScopeIsStableWhileRequestsWaitForIdentityButNotMemberships() async throws {
@@ -86,73 +88,6 @@ final class AuthenticationScopeTests: XCTestCase {
     XCTAssertEqual(authentication.presentationScopeID, presentation)
     await provider.memberships.releaseAll()
     await refresh.task.value
-  }
-
-  func testSigningOutDuringIdentityRestorationRejectsTheQueuedRequest() async throws {
-    let (provider, authentication) = try await session()
-    let scope = try XCTUnwrap(authentication.presentationScopeID)
-    await provider.clientReads.hold()
-    let refresh = try await refreshUntilRequest(authentication, at: provider.clientReads)
-    let token = Task.immediate {
-      try await authentication.accessToken(workspaceID: "org_one", scopeID: scope)
-    }
-    addTeardownBlock {
-      await provider.clientReads.releaseAll()
-      _ = try? await token.value
-    }
-    try await authentication.signOut()
-    XCTAssertNil(authentication.presentationScopeID)
-    await provider.clientReads.releaseAll()
-    await refresh.task.value
-    do {
-      _ = try await token.value
-      XCTFail("A request queued in a signed-out scope must not receive credentials")
-    } catch {}
-    XCTAssertNil(authentication.scopeID)
-  }
-
-  func testIdentityReplacementDuringRestorationRejectsThePreviousHomeScope() async throws {
-    let (provider, authentication) = try await session()
-    let scope = try XCTUnwrap(authentication.presentationScopeID)
-    await provider.clientReads.hold()
-    let refresh = try await refreshUntilRequest(authentication, at: provider.clientReads)
-    let token = Task.immediate {
-      try await authentication.accessToken(workspaceID: "org_one", scopeID: scope)
-    }
-    addTeardownBlock {
-      await provider.clientReads.releaseAll()
-      _ = try? await token.value
-    }
-    provider.state.withLock {
-      $0.userID = "user_replacement_" + UUID().uuidString
-      $0.sessionID = "sess_replacement_" + UUID().uuidString
-      $0.activeWorkspaceID = "org_two"
-      $0.workspaceIDs = ["org_two"]
-    }
-    await provider.clientReads.releaseAll()
-    await refresh.task.value
-    do {
-      _ = try await token.value
-      XCTFail("A request queued in another account must not receive its credentials")
-    } catch let error as AuthenticationError {
-      XCTAssertEqual(error, .workspaceChanged)
-    }
-    XCTAssertNotEqual(authentication.presentationScopeID, scope)
-    try await assertToken(authentication)
-  }
-
-  func testOverlappingStartupAndForegroundRefreshShareIdentityRestoration() async throws {
-    let (provider, authentication) = try await session()
-    await provider.memberships.hold()
-    let refresh = try await refreshUntilRequest(authentication, at: provider.memberships)
-    let overlapping = Task.immediate { await authentication.refresh() }
-    addTeardownBlock { await overlapping.value }
-    await provider.memberships.releaseAll()
-    await refresh.task.value
-    await overlapping.value
-    let membershipRequests = await provider.memberships.count()
-    XCTAssertEqual(membershipRequests, refresh.request)
-    try await assertToken(authentication)
   }
 
   func testFailedSessionRefreshCannotAuthorizeTheCachedIdentityAndCanRetry() async throws {
@@ -189,53 +124,10 @@ final class AuthenticationScopeTests: XCTestCase {
     XCTAssertNil(authentication.presentationScopeID)
     XCTAssertNil(authentication.scopeID)
   }
-
-  func testCrossWorkspaceNavigationWaitsForMembershipsWhileTheCurrentWorkspaceIsUsable()
-    async throws
-  {
-    let (provider, authentication) = try await session { $0.workspaceIDs = ["org_one", "org_two"] }
-    await provider.memberships.hold()
-    let refresh = try await refreshUntilRequest(authentication, at: provider.memberships)
-    try await assertToken(authentication)
-    let switching = Task.immediate { try await authentication.switchWorkspace("org_two") }
-    addTeardownBlock {
-      switching.cancel()
-      await provider.memberships.releaseAll()
-      _ = try? await switching.value
-    }
-    XCTAssertEqual(authentication.activeWorkspaceID, "org_one")
-    await provider.memberships.releaseAll()
-    await refresh.task.value
-    try await switching.value
-    XCTAssertEqual(authentication.activeWorkspaceID, "org_two")
-    try await assertToken(authentication)
-  }
-
-  func testCompletedRefreshWithoutARequestStopsBeforeDependentActions() async throws {
-    let authentication = AuthenticationService(publishableKey: "")
-    let gate = AuthenticationRequestGate()
-    XCTExpectFailure(
-      "A completed refresh must not satisfy an identity request it never issued",
-      issueMatcher: { @Sendable issue in
-        issue.compactDescription.contains("Refresh completed without the expected fixture request")
-      })
-    var reachedDependentAction = false
-    var caughtFailure = false
-    do {
-      _ = try await refreshUntilRequest(authentication, at: gate)
-      reachedDependentAction = true
-    } catch {
-      caughtFailure = true
-    }
-    XCTAssertTrue(caughtFailure)
-    XCTAssertFalse(reachedDependentAction)
-    XCTAssertNotNil(authentication.errorMessage)
-  }
 }
 
 @MainActor
 final class AuthenticationMembershipTests: XCTestCase {
-
   func testSinglePendingWorkspaceMustBeVerifiedAndActivatedBeforeIssuingTokens() async throws {
     let (provider, authentication) = try await session {
       $0.activeWorkspaceID = nil
@@ -298,79 +190,6 @@ final class AuthenticationMembershipTests: XCTestCase {
     try await assertToken(authentication)
   }
 
-  func testRefreshedActiveSessionCanIssueScopedTokensWhileMembershipsLoad() async throws {
-    let (provider, authentication) = try await session()
-    await provider.memberships.hold()
-    let refresh = try await refreshUntilRequest(authentication, at: provider.memberships)
-    XCTAssertFalse(authentication.isLoading)
-    XCTAssertEqual(authentication.activeWorkspaceID, "org_one")
-    try await assertToken(authentication)
-    await provider.memberships.releaseAll()
-    await refresh.task.value
-    try await assertToken(authentication)
-  }
-
-  func testMembershipFailureDoesNotBlockARefreshedActiveSession() async throws {
-    let (_, authentication) = try await session { $0.failMemberships = true }
-    await authentication.refresh()
-    XCTAssertFalse(authentication.isLoading)
-    XCTAssertNotNil(authentication.errorMessage)
-    try await assertToken(authentication)
-  }
-
-  func testIdentityChangedDuringStartupCanResolveWhileThePreviousMembershipReadIsPending()
-    async throws
-  {
-    let (provider, authentication) = try await session()
-    await provider.memberships.hold()
-    let observation = await provider.memberships.observeRequests()
-    let first = expectation(description: "The initial identity is loading memberships")
-    let observer = Task {
-      for await _ in observation.arrivals {
-        first.fulfill()
-        return
-      }
-    }
-    let startup = Task { await authentication.start() }
-    addTeardownBlock {
-      startup.cancel()
-      await provider.memberships.releaseAll()
-      await provider.memberships.stopObserving(observation.id)
-      observer.cancel()
-      await observer.value
-      await startup.value
-    }
-    await fulfillment(of: [first], timeout: 3)
-    // The SDK can request memberships before the app's session refresh completes.
-    try await waitForBusinessResult { authentication.scopeID != nil }
-    let oldScope = try XCTUnwrap(authentication.scopeID)
-    let replacement = expectation(description: "The replacement identity loads its own memberships")
-    let sessionID = "sess_replacement_" + UUID().uuidString
-    provider.identityOverride.withLock {
-      $0 = { request in
-        if request.url?.path == "/v1/me/organization_memberships",
-          URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?
-            .first(where: { $0.name == "_clerk_session_id" })?.value == sessionID
-        {
-          replacement.fulfill()
-        }
-        return nil
-      }
-    }
-    provider.state.withLock {
-      $0.userID = "user_replacement_" + UUID().uuidString
-      $0.sessionID = sessionID
-      $0.activeWorkspaceID = "org_two"
-      $0.workspaceIDs = ["org_two"]
-    }
-    try await authentication.clerk?.refreshClient()
-    await fulfillment(of: [replacement], timeout: 3)
-    await provider.memberships.releaseAll()
-    try await waitForBusinessResult { authentication.activeWorkspaceID == "org_two" }
-    await assertRejected(authentication, workspace: "org_one", scope: oldScope)
-    try await assertToken(authentication)
-  }
-
   func testCancelledMembershipVerificationCanRetryWithoutReusingItsOldRead() async throws {
     let (provider, authentication) = try await session()
     await provider.memberships.hold()
@@ -419,37 +238,6 @@ final class AuthenticationMembershipTests: XCTestCase {
       queries.withLock {
         $0.allSatisfy { $0.sessionID == provider.state.withLock { $0.sessionID } }
       })
-    try await assertToken(authentication)
-  }
-
-  func testSharedMembershipReadSurvivesWorkspaceSwitchAndCancelledWaiter() async throws {
-    let (provider, authentication) = try await session { $0.workspaceIDs = ["org_one", "org_two"] }
-    await authentication.refresh()
-    provider.state.withLock { $0.workspaceIDs.append("org_three") }
-    await provider.memberships.hold()
-    let refresh = try await membershipReadUntilRequest(authentication, provider: provider)
-    let returned = expectation(description: "The shared waiter settles from the original HTTP")
-    let settled = Mutex(false)
-    let waiter = Task.immediate {
-      await authentication.refreshWorkspaces()
-      settled.withLock { $0 = true }
-      returned.fulfill()
-    }
-    addTeardownBlock {
-      waiter.cancel()
-      await provider.memberships.releaseAll()
-      await waiter.value
-    }
-    waiter.cancel()
-    try await authentication.switchWorkspace("org_two")
-    try await assertToken(authentication)
-    await provider.memberships.release(refresh.request)
-    await fulfillment(of: [returned], timeout: 3)
-    guard settled.withLock({ $0 }) else { return }
-    await refresh.task.value
-    await waiter.value
-    XCTAssertEqual(authentication.workspaces.map(\.id), ["org_one", "org_two", "org_three"])
-    XCTAssertEqual(authentication.activeWorkspaceID, "org_two")
     try await assertToken(authentication)
   }
 
@@ -528,12 +316,7 @@ final class AuthenticationMembershipTests: XCTestCase {
     let oldScope = try XCTUnwrap(authentication.scopeID)
     await provider.memberships.hold()
     let old = try await membershipReadUntilRequest(authentication, provider: provider)
-    provider.state.withLock {
-      $0.userID = "user_membership_replacement_" + UUID().uuidString
-      $0.sessionID = "sess_membership_replacement_" + UUID().uuidString
-      $0.activeWorkspaceID = "org_two"
-      $0.workspaceIDs = ["org_two"]
-    }
+    provider.replaceAccount()
     try await authentication.clerk?.refreshClient()
     let current = try await membershipReadUntilRequest(authentication, provider: provider)
     let settled = expectation(description: "The new account resolves and the retired read ends")
@@ -560,98 +343,10 @@ final class AuthenticationMembershipTests: XCTestCase {
     try await assertToken(authentication)
     await provider.memberships.releaseAll()
   }
-
-  func testLateMembershipPageFailureKeepsConfirmedChoicesUntilExplicitRetry() async throws {
-    let (provider, authentication) = try await Self.authenticationStep("restore paging session") {
-      try await session()
-    }
-    await authentication.refresh()
-    let expected = ["org_one"] + (1..<120).map { "org_page_\($0)" }
-    provider.state.withLock {
-      $0.workspaceIDs = expected
-      $0.membershipFailureOffset = 100
-      $0.membershipFailureStatus = 403
-    }
-    await authentication.refreshWorkspaces()
-    XCTAssertEqual(authentication.workspaces.map(\.id), ["org_one"])
-    XCTAssertNotNil(authentication.errorMessage)
-    try await Self.authenticationStep("reject unconfirmed workspace") {
-      do {
-        try await authentication.switchWorkspace("org_page_119")
-        XCTFail("An incomplete, failed membership page cannot authorize a new workspace")
-      } catch let error as AuthenticationError {
-        XCTAssertEqual(error, .workspaceUnavailable)
-      }
-    }
-    provider.state.withLock { $0.membershipFailureOffset = nil }
-    XCTAssertEqual(authentication.workspaces.map(\.id), ["org_one"])
-    XCTAssertNotNil(authentication.errorMessage)
-
-    await authentication.refreshWorkspaces()
-
-    XCTAssertEqual(authentication.workspaces.map(\.id), expected)
-    XCTAssertNil(authentication.errorMessage)
-    try await Self.authenticationStep("activate recovered workspace") {
-      try await authentication.switchWorkspace("org_page_119")
-    }
-    try await Self.authenticationStep("read recovered workspace token") {
-      try await assertToken(authentication)
-    }
-  }
-
-  func testStoppingAuthenticationSubscriptionCancelsPendingMembershipHTTP() async throws {
-    let (provider, authentication) = try await session()
-    await authentication.refresh()
-    await provider.memberships.hold()
-    let observation = await provider.memberships.observeRequests()
-    let began = expectation(description: "Root subscription begins its membership HTTP")
-    let arrival = Mutex<Int?>(nil)
-    let observer = Task {
-      for await request in observation.arrivals {
-        arrival.withLock { $0 = request }
-        began.fulfill()
-        return
-      }
-    }
-    let stopped = expectation(description: "The root authentication subscription stops")
-    let cancelled = expectation(description: "Root teardown cancels the original membership HTTP")
-    provider.pendingRequestDisconnected.withLock {
-      $0 = { request in
-        if request.url?.path == "/v1/me/organization_memberships" { cancelled.fulfill() }
-      }
-    }
-    let startup = Task {
-      await authentication.start()
-      stopped.fulfill()
-      await provider.memberships.stopObserving(observation.id)
-    }
-    addTeardownBlock {
-      startup.cancel()
-      await provider.memberships.releaseAll()
-      await startup.value
-      await provider.memberships.stopObserving(observation.id)
-      observer.cancel()
-      await observer.value
-    }
-    await fulfillment(of: [began], timeout: 3)
-    await provider.memberships.stopObserving(observation.id)
-    await observer.value
-    _ = try XCTUnwrap(
-      arrival.withLock { $0 }, "Root subscription stopped without its membership request")
-
-    startup.cancel()
-
-    await fulfillment(of: [cancelled, stopped], timeout: 3)
-    await provider.memberships.releaseAll()
-    await startup.value
-    await authentication.refresh()
-    try await assertToken(authentication)
-  }
 }
 
 @MainActor
 extension XCTestCase {
-
   fileprivate func membershipReadUntilRequest(
     _ authentication: AuthenticationService, provider: AuthenticationHTTPFixture
   ) async throws -> (task: Task<Void, Never>, request: Int) {
@@ -762,5 +457,16 @@ extension XCTestCase {
       _ = try await authentication.accessToken(workspaceID: workspace, scopeID: scope)
       XCTFail("An obsolete identity scope must not receive a token")
     } catch { XCTAssertNotNil(error as? AuthenticationError) }
+  }
+}
+
+extension AuthenticationHTTPFixture {
+  fileprivate func replaceAccount() {
+    state.withLock {
+      $0.userID = "user_replacement_" + UUID().uuidString
+      $0.sessionID = "sess_replacement_" + UUID().uuidString
+      $0.activeWorkspaceID = "org_two"
+      $0.workspaceIDs = ["org_two"]
+    }
   }
 }

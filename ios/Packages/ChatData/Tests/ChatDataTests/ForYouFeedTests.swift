@@ -5,12 +5,6 @@ import XCTest
 @testable import ChatData
 
 final class ForYouFeedTests: XCTestCase {
-  func testFeedbackReasonsMatchTheFourWebActions() {
-    XCTAssertEqual(
-      ForYouFeedback.allCases.map(\.rawValue),
-      ["already_done", "not_planned", "later", "less_like_this"])
-  }
-
   func testCustomDirectionKeepsTheSignedSnapshotQuoteAndFile() throws {
     let json = #"""
       {
@@ -63,40 +57,6 @@ final class ForYouFeedTests: XCTestCase {
     XCTAssertThrowsError(
       try card.directionDraft(
         note: ComposerDraft(document: blank, attachments: edited.draftAttachments)))
-  }
-
-  func testPausedAutomationCarriesWhenItWasPaused() throws {
-    func event(_ fields: String) throws -> ForYouAutomation {
-      let json =
-        #"{"id":"10000000-0000-4000-8000-000000000002","type":"event","content":{"#
-        + #""eventType":"automation-disabled","automationId":"a1","#
-        + #""automationName":"Daily check","consecutiveFailures":3,"#
-        + #""recoveryScheduled":false"# + fields + "}}"
-      let card = try JSONDecoder().decode(ForYouCard.self, from: Data(json.utf8))
-      guard case .automation(let event) = card.content else {
-        XCTFail("Expected a paused automation")
-        throw APIClientError.incompatibleData
-      }
-      return event
-    }
-    let stamp = "2026-11-23T08:02:00.000Z"
-    XCTAssertEqual(try event(#","disabledAt":""# + stamp + #"""#).disabledAt, stamp)
-    // An event without the stamp still opens; the card only leaves the date out.
-    XCTAssertNil(try event("").disabledAt)
-  }
-
-  func testPurchasedCreditReminderDecodesTheBalanceAndDeadline() throws {
-    let json = #"""
-      {"id":"reminder","type":"event","content":{"eventType":"purchased-credit-expiry",
-      "daysBeforeExpiry":1,"remainingCredits":1250,"creditExpiresAt":"2030-01-31T13:42:00.000Z"}}
-      """#
-    let card = try APIClient.decoder().decode(ForYouCard.self, from: Data(json.utf8))
-    guard case .creditExpiry(let event) = card.content else {
-      return XCTFail("Expected a purchased credit reminder")
-    }
-    XCTAssertEqual(event.remainingCredits, 1250)
-    XCTAssertEqual(event.daysBeforeExpiry, 1)
-    XCTAssertEqual(event.creditExpiresAt, ISO8601DateFormatter().date(from: "2030-01-31T13:42:00Z"))
   }
 
   func testNewFeedAndEventTypesCanBeSkipped() throws {

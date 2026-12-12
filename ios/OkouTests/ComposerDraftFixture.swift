@@ -107,12 +107,4 @@ final class DraftServerState: Sendable {
 
 let draftThreadID = "43000000-0000-4000-8000-000000000003"
 
-final class DraftGate: Sendable {
-  let stream: AsyncStream<Void>
-  let continuation: AsyncStream<Void>.Continuation
-  init() { (stream, continuation) = AsyncStream.makeStream() }
-  func wait() async { for await _ in stream { return } }
-  func open() { continuation.finish() }
-}
-
 final class DraftReadCount: Sendable { let value = Mutex(0) }

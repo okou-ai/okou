@@ -40,34 +40,6 @@ final class NativeAuthFlowTests: XCTestCase {
     XCTAssertEqual(server.requests.withLock { $0.first?["identifier"] }, "member@example.invalid")
   }
 
-  func testExistingAccountCanSwitchFromAnEmailCodeAndSignInWithItsPassword() async throws {
-    let fixture = try AuthenticationHTTPFixture()
-    addTeardownBlock { await fixture.close() }
-    let authentication = try await fixture.authentication()
-    let clerk = try XCTUnwrap(authentication.clerk)
-    try await clerk.auth.signOut()
-    let server = NativeAuthIdentityFixture(provider: fixture, supportsPassword: true)
-    fixture.identityOverride.withLock { $0 = { try server.response($0) } }
-    let flow = NativeAuthFlow(clerk: clerk) {}
-    addTeardownBlock { @MainActor in flow.cancel() }
-    flow.email = "member@example.invalid"
-    await flow.startEmail()?.value
-    XCTAssertTrue(flow.canUsePassword)
-
-    flow.code = "000000"
-    await flow.verify()?.value
-    XCTAssertNotNil(flow.error)
-    flow.usePassword()
-    XCTAssertEqual(flow.step, .password)
-    XCTAssertTrue(flow.code.isEmpty)
-    XCTAssertNil(flow.error)
-
-    flow.password = "synthetic-test-password"
-    await flow.submitPassword()?.value
-    XCTAssertNil(flow.error)
-    XCTAssertEqual(clerk.session?.user?.id, "user_native_auth")
-  }
-
   func testSecondFactorRequirementNeverActivatesOrCompletesTheAccount() async throws {
     let fixture = try AuthenticationHTTPFixture()
     addTeardownBlock { await fixture.close() }

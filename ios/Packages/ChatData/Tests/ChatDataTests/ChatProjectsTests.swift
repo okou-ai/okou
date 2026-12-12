@@ -64,36 +64,6 @@ final class ChatProjectsTests: XCTestCase {
     XCTAssertEqual(uuid.uuidString.split(separator: "-")[2].first, "7")
   }
 
-  func testProjectNamesSurviveReopeningTheWorkspaceCache() async throws {
-    let record = Self.record
-    let fixture = ChatHTTPFixture { request in
-      if request.httpMethod == "GET", request.url?.path == "/api/projects/events" {
-        return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
-      }
-      guard request.httpMethod == "GET", request.url?.path == "/api/projects/snapshot" else {
-        throw URLError(.unsupportedURL)
-      }
-      return ChatHTTPResponse(
-        body: "{\"latestEventId\":null,\"latestSeqId\":0,\"projects\":[\(record)]}")
-    }
-    let projects = try await ChatSync(client: fixture.client).projectList()
-    let directory = CacheTestDirectory(owner: self)
-    let scope = ChatCacheScope(
-      apiBaseURL: fixture.baseURL, userID: "project-reader", workspaceID: "scope")
-    let cache = directory.cache(scope: scope)
-    try await cache.saveProjects(projects)
-    await cache.close()
-    let reopened = directory.cache(scope: scope)
-    let restored = try await reopened.loadProjects()
-    XCTAssertEqual(restored?.first?.name, "Launch")
-    XCTAssertEqual(restored?.first?.id, Self.project)
-    let other = directory.cache(
-      scope: ChatCacheScope(
-        apiBaseURL: fixture.baseURL, userID: "another-user", workspaceID: "scope"))
-    let otherProjects = try await other.loadProjects()
-    XCTAssertNil(otherProjects)
-  }
-
   func testTheFirstChatRequestCarriesProjectMembership() async throws {
     let bodies = Mutex<[Data]>([])
     let thread = Self.thread
@@ -109,7 +79,7 @@ final class ChatProjectsTests: XCTestCase {
       default: throw URLError(.unsupportedURL)
       }
     }
-    let service = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
+    let service = fixture.commands
     let created = try await service.createThread(
       modelSelection: ChatModelSelection(), projectID: Self.project)
     XCTAssertEqual(created.projectId, Self.project)

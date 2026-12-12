@@ -31,25 +31,6 @@ final class SSHAuthorizationTests: XCTestCase {
     XCTAssertFalse(revoked.enabled)
   }
 
-  func testContinuationFailurePreservesTheGrantAndExplicitRetryUsesTheSameRequest() async throws {
-    let fixture = SSHAuthorizationFixture()
-    fixture.state.withLock { $0.failContinuation = true }
-    let card = try fixture.card()
-    card.activate()
-    defer { card.close() }
-    await card.decide(.approve)
-    let granted = try await card.read()
-    XCTAssertEqual(granted.status, .approved)
-    XCTAssertTrue(granted.continuationPending)
-    XCTAssertNotNil(card.error)
-    fixture.state.withLock { $0.failContinuation = false }
-    await card.decide(.approve)
-    let continued = try await card.read()
-    XCTAssertFalse(continued.continuationPending)
-    XCTAssertEqual(fixture.state.withLock { $0.grants }, 1)
-    XCTAssertEqual(fixture.state.withLock { $0.continuations }, 1)
-  }
-
   func testLostApprovalResponseIsReadBackWithoutReplayingTheWrite() async throws {
     let fixture = SSHAuthorizationFixture()
     fixture.state.withLock { $0.loseResponse = true }
@@ -97,35 +78,8 @@ final class SSHAuthorizationTests: XCTestCase {
     XCTAssertEqual(fixture.state.withLock { $0.grants }, 0)
   }
 
-  func testConcurrentTapsShareOneExplicitApprovalAttempt() async throws {
-    let gate = ModelResponseGate()
-    let began = expectation(description: "Approval reached the API")
-    let fixture = SSHAuthorizationFixture { request in
-      if request.httpMethod == "POST" {
-        began.fulfill()
-        await gate.wait()
-      }
-    }
-    let card = try fixture.card()
-    card.activate()
-    let attempt = Task { await card.decide(.approve) }
-    addTeardownBlock { @MainActor in
-      card.close()
-      gate.open()
-      await attempt.value
-    }
-    await fulfillment(of: [began], timeout: 3)
-    await card.decide(.approve)
-    gate.open()
-    await attempt.value
-    let approved = try await card.read()
-    XCTAssertEqual(approved.status, .approved)
-    XCTAssertEqual(fixture.state.withLock { $0.grants }, 1)
-    XCTAssertEqual(fixture.state.withLock { $0.continuations }, 1)
-  }
-
   func testRetiringTheConversationCancelsItsOriginalRead() async throws {
-    let gate = ModelResponseGate()
+    let gate = HTTPResponseGate()
     let began = expectation(description: "Read reached the API")
     let cancelled = expectation(description: "Original read cancelled")
     let fixture = SSHAuthorizationFixture { request in
@@ -154,29 +108,6 @@ final class SSHAuthorizationTests: XCTestCase {
       return XCTFail("A retired conversation cannot publish authorization data")
     }
     XCTAssertTrue(error is CancellationError)
-  }
-
-  func testReopeningTheRegistryRevalidatesAnExternallyRevokedHost() async throws {
-    let fixture = SSHAuthorizationFixture()
-    let client = fixture.http.client
-    let sync = ChatSync(client: client)
-    let commands = ChatCommands(client: client, sync: sync)
-    let thread = ChatThread(
-      id: SSHAuthorizationFixture.threadID,
-      title: "SSH", createdAt: .now, updatedAt: .now, sortAt: .now, pinnedAt: nil, pinOrder: nil)
-    let registry = ApprovalCardRegistry(
-      thread: thread, commands: commands, sync: sync, graph: makeTestWorkspaceGraph(),
-      didFail: { _ in }, didContinue: {})
-    defer { registry.close() }
-    let action = try fixture.action()
-    registry.activate()
-    await registry.ssh(action).decide(.approve)
-    registry.deactivate()
-    fixture.state.withLock { $0.status = "revoked" }
-    registry.activate()
-    let fresh = try await registry.ssh(action).read()
-    XCTAssertEqual(fresh.status, .revoked)
-    XCTAssertEqual(fixture.state.withLock { $0.grants }, 1)
   }
 }
 

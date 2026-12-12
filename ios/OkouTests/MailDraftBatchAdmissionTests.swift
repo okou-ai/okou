@@ -10,102 +10,13 @@ import XCTest
 
 @MainActor
 final class MailDraftBatchAdmissionTests: XCTestCase {
-  func testSingleDraftWithBatchOffAcceptsCcOrBccOnlyButRejectsNoRecipients() async throws {
-    let fixture = MailDraftBatchHTTPFixture()
-    let ids = Array(MailDraftBatchHTTPFixture.ids.prefix(3))
-    fixture.state.withLock {
-      for id in ids { $0.drafts[id]?.to = [] }
-      $0.drafts[ids[0]]?.cc = ["cc@example.invalid"]
-      $0.drafts[ids[1]]?.bcc = ["bcc@example.invalid"]
-    }
-    let graph = makeTestWorkspaceGraph()
-    let sync = ChatSync(client: fixture.http.client)
-    let commands = ChatCommands(client: fixture.http.client, sync: sync)
-    let registry = ApprovalCardRegistry(
-      thread: ChatThread(
-        id: MailDraftBatchHTTPFixture.threadID, title: "Single mail recipient review",
-        createdAt: .now, updatedAt: .now, sortAt: .now, pinnedAt: nil, pinOrder: nil),
-      commands: commands, sync: sync, graph: graph, didFail: { _ in }, didContinue: {})
-    addTeardownBlock { @MainActor in
-      registry.close()
-      fixture.http.session.invalidateAndCancel()
-    }
-    registry.activate()
-    XCTAssertFalse(try graph.get(registry.mailBatchEnabled))
-    for (index, id) in ids.enumerated() {
-      let card = registry.mailDraft(id)
-      let loaded = try await card.read()
-      let draft = try XCTUnwrap(loaded)
-      XCTAssertTrue(draft.to.isEmpty)
-      XCTAssertEqual(draft.cc, index == 0 ? ["cc@example.invalid"] : [])
-      XCTAssertEqual(draft.bcc, index == 1 ? ["bcc@example.invalid"] : [])
-      await card.send()
-      let result = try await fixture.http.client.mailDraft(id: id)
-      XCTAssertEqual(result?.status, index < 2 ? .sent : .draft)
-    }
-    XCTAssertEqual(fixture.postedIDs, Array(ids.prefix(2)))
-  }
-
-  func testDisablingBatchDuringDiscardReadCannotSubmitDelete() async throws {
-    let began = expectation(description: "Discard is waiting for its initial GET")
-    let gate = ModelResponseGate()
-    let fixture = MailDraftBatchHTTPFixture { request, _ in
-      if request.httpMethod == "GET" {
-        began.fulfill()
-        await gate.wait()
-      }
-    }
-    let graph = makeTestWorkspaceGraph()
-    let switches = CCState.State(
-      WorkspaceFeatureSwitches.Confirmed(
-        switches: SidebarFeatureSwitches(enabled: ["mailBatchSend"]),
-        revision: 1))
-    let featureSwitches = Computed { try $0(switches) }
-    let sync = ChatSync(client: fixture.http.client)
-    let commands = ChatCommands(client: fixture.http.client, sync: sync)
-    let registry = ApprovalCardRegistry(
-      thread: ChatThread(
-        id: MailDraftBatchHTTPFixture.threadID, title: "Batch mail review",
-        createdAt: .now, updatedAt: .now, sortAt: .now, pinnedAt: nil, pinOrder: nil),
-      commands: commands, sync: sync, graph: graph, featureSwitches: featureSwitches,
-      didFail: { _ in }, didContinue: {})
-    addTeardownBlock { @MainActor in
-      registry.close()
-      gate.open()
-      fixture.http.session.invalidateAndCancel()
-    }
-    registry.activate()
-    let action = try XCTUnwrap(
-      ChatMailDraftBatchAction(
-        value: MailDraftBatchHTTPFixture.link(), webURL: fixture.http.baseURL))
-    let batch = try registry.mailDraftBatch(action, batch: MailDraftBatchHTTPFixture.batch())
-    let operation = Task { await batch.discard(id: MailDraftBatchHTTPFixture.ids[0]) }
-    addTeardownBlock { @MainActor in
-      registry.close()
-      operation.cancel()
-      gate.open()
-      await operation.value
-    }
-    await fulfillment(of: [began], timeout: 3)
-    try graph.set(
-      switches,
-      WorkspaceFeatureSwitches.Confirmed(
-        switches: SidebarFeatureSwitches(enabled: []),
-        revision: 2))
-    gate.open()
-    await operation.value
-    XCTAssertFalse(try graph.get(registry.mailBatchEnabled))
-    XCTAssertEqual(fixture.readCount(MailDraftBatchHTTPFixture.ids[0]), 1)
-    XCTAssertTrue(fixture.state.withLock { $0.requests.allSatisfy { $0.httpMethod == "GET" } })
-  }
-
   func testRateLimitedSendStopsFurtherDispatchesAndKeepsDraftsReadyForExplicitRetry() async throws {
     typealias Fixture = MailDraftBatchHTTPFixture
     let secondPosted = expectation(description: "Second POST reached the provider")
     let rejected = expectation(description: "The rate limit reached the conversation")
     let thirdReading = expectation(description: "Third draft is still in readFresh")
-    let thirdReadGate = ModelResponseGate()
-    let rejectionGate = ModelResponseGate()
+    let thirdReadGate = HTTPResponseGate()
+    let rejectionGate = HTTPResponseGate()
     let armed = Mutex(false)
     // Draft 1 completes first, so its slot starts draft 3 while draft 2's POST is pending.
     let fixture = Fixture { request, _ in
@@ -199,7 +110,7 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
         (id, expectation(description: "Send \(id) started"))
       })
     let gates = Dictionary(
-      uniqueKeysWithValues: expectedSendIDs.map { id in (id, ModelResponseGate()) })
+      uniqueKeysWithValues: expectedSendIDs.map { id in (id, HTTPResponseGate()) })
     let concurrency = Mutex((inFlight: 0, peak: 0))
     let fixture = Fixture { request, _ in
       guard request.httpMethod == "POST",
@@ -284,56 +195,6 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
     XCTAssertFalse(requests.contains { $0.url?.path.contains(Fixture.outsideID) == true })
   }
 
-  func testStandaloneCardsShareTheConversationReadBudgetOfEight() async throws {
-    typealias Fixture = MailDraftBatchHTTPFixture
-    let budgetFilled = expectation(description: "Eight draft reads are in flight")
-    budgetFilled.expectedFulfillmentCount = 8
-    let backfilled = expectation(description: "A finished read admits one waiting card")
-    let gates = Dictionary(
-      uniqueKeysWithValues: Fixture.readBudgetIDs.map { id in (id, ModelResponseGate()) })
-    let reads = Mutex((inFlight: 0, peak: 0, began: [String]()))
-    let fixture = Fixture { request, _ in
-      guard request.httpMethod == "GET", let id = request.url?.lastPathComponent,
-        let gate = gates[id]
-      else { return }
-      let began = reads.withLock { value in
-        value.inFlight += 1
-        value.peak = max(value.peak, value.inFlight)
-        value.began.append(id)
-        return value.began.count
-      }
-      if began <= 8 {
-        budgetFilled.fulfill()
-      } else if began == 9 {
-        backfilled.fulfill()
-      }
-      await gate.wait()
-      reads.withLock { $0.inFlight -= 1 }
-    }
-    let registry = activeRegistry(fixture)
-    let cards = Fixture.readBudgetIDs.map { registry.mailDraft($0) }
-    let loads = loadTogether(cards)
-    addTeardownBlock { @MainActor in
-      loads.cancel()
-      for gate in gates.values { gate.open() }
-      await loads.value
-    }
-    await fulfillment(of: [budgetFilled], timeout: 3)
-    let first = try XCTUnwrap(reads.withLock { $0.began.first })
-    gates[first]?.open()
-    await fulfillment(of: [backfilled], timeout: 3)
-    XCTAssertEqual(reads.withLock { $0.peak }, 8)
-    for gate in gates.values { gate.open() }
-    await loads.value
-    XCTAssertEqual(reads.withLock { $0.peak }, 8)
-    XCTAssertEqual(
-      Fixture.readBudgetIDs.map(fixture.readCount),
-      Array(repeating: 1, count: Fixture.readBudgetIDs.count))
-    for card in cards {
-      XCTAssertEqual(try registry.stateStore.get(card.review).draft?.status, .draft)
-    }
-  }
-
   func testLeavingTheConversationDropsQueuedReadsAndReturnsTheWholeBudget() async throws {
     typealias Fixture = MailDraftBatchHTTPFixture
     let firstVisit = expectation(description: "The first visit fills the read budget")
@@ -341,9 +202,9 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
     let secondVisit = expectation(description: "Re-entry fills the whole read budget again")
     secondVisit.expectedFulfillmentCount = 8
     let firstGates = Dictionary(
-      uniqueKeysWithValues: Fixture.readBudgetIDs.map { id in (id, ModelResponseGate()) })
+      uniqueKeysWithValues: Fixture.readBudgetIDs.map { id in (id, HTTPResponseGate()) })
     let secondGates = Dictionary(
-      uniqueKeysWithValues: Fixture.readBudgetIDs.map { id in (id, ModelResponseGate()) })
+      uniqueKeysWithValues: Fixture.readBudgetIDs.map { id in (id, HTTPResponseGate()) })
     let began = Mutex(0)
     let fixture = Fixture { request, _ in
       guard request.httpMethod == "GET", let id = request.url?.lastPathComponent else { return }

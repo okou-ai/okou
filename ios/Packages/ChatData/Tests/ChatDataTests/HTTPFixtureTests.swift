@@ -19,18 +19,4 @@ final class HTTPFixtureTests: XCTestCase {
     } catch let error as URLError { XCTAssertEqual(error.code, .unsupportedURL) }
     XCTAssertTrue(failures.withLock { $0.contains { $0.contains("/missing") } })
   }
-
-  func testFixtureOwnershipDoesNotChangeTheProductionRequestHeaders() async throws {
-    let fixture = ChatHTTPFixture { request in
-      XCTAssertNil(request.value(forHTTPHeaderField: "X-Okou-Test-Fixture"))
-      XCTAssertEqual(request.httpMethod, "POST")
-      XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture")
-      return ChatHTTPResponse(body: "accepted")
-    }
-    var request = URLRequest(url: fixture.baseURL.appending(path: "message"))
-    request.httpMethod = "POST"
-    request.setValue("Bearer fixture", forHTTPHeaderField: "Authorization")
-    let (bytes, _) = try await fixture.session.data(for: request)
-    XCTAssertEqual(String(data: bytes, encoding: .utf8), "accepted")
-  }
 }

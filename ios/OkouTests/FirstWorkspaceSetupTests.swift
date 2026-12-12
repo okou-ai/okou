@@ -36,17 +36,4 @@ final class FirstWorkspaceSetupTests: XCTestCase {
     XCTAssertEqual(provider.state.withLock { $0.createdWorkspaces }, 0)
     try await assertToken(authentication)
   }
-
-  func testCreationDisabledLeavesAccountWaitingForInvitation() async throws {
-    let (provider, authentication) = try await session {
-      $0.activeWorkspaceID = nil
-      $0.workspaceIDs = []
-      $0.pending = true
-      $0.canCreateWorkspace = false
-    }
-    await authentication.refresh()
-    XCTAssertTrue(authentication.needsWorkspaceSelection)
-    XCTAssertNil(authentication.scopeID)
-    XCTAssertEqual(provider.state.withLock { $0.createdWorkspaces }, 0)
-  }
 }

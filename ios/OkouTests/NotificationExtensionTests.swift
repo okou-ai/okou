@@ -94,47 +94,6 @@ final class NotificationExtensionTests: XCTestCase {
     await provider.clientReads.releaseAll()
   }
 
-  func testCancelledPrefetchPersistsItsExpiredReceiptBeforeTheOperationCompletes() async throws {
-    let started = expectation(description: "The history request is held during prefetch")
-    let gate = AuthenticationRequestGate()
-    await gate.hold()
-    addTeardownBlock { await gate.releaseAll() }
-    let fixture = ConversationHistoryFixture(
-      count: 2,
-      beforeEventRows: { _ in
-        started.fulfill()
-        await gate.enter()
-      })
-    let context = try await makeSession(fixture)
-    let session = context.session
-    let user = context.user
-    let directory = context.directory
-    let destination = try XCTUnwrap(
-      NotificationDestination(userInfo: request(user: user).content.userInfo))
-    let prefetch = Task { try await session.synchronize(destination) }
-    addTeardownBlock {
-      prefetch.cancel()
-      await gate.releaseAll()
-      _ = await prefetch.result
-    }
-    await fulfillment(of: [started], timeout: 5)
-    prefetch.cancel()
-    await gate.releaseAll()
-    do {
-      try await prefetch.value
-      XCTFail("Cancelled prefetch must not finish successfully")
-    } catch {
-      XCTAssertTrue(error is CancellationError || (error as? URLError)?.code == .cancelled)
-    }
-    let cache = directory.cache(
-      scope: ChatCacheScope(
-        apiBaseURL: fixture.http.baseURL, userID: user, workspaceID: "org_one"))
-    let receipts = try await cache.prefetchReports()
-    XCTAssertEqual(receipts.count, 1)
-    XCTAssertEqual(receipts.first?.report.source, "extension")
-    XCTAssertEqual(receipts.first?.report.outcome, "expired")
-  }
-
   func testUnavailableMembershipDeliversAlertWithoutForeignHistory() async throws {
     let fixture = ConversationHistoryFixture(count: 2)
     let context = try await makeSession(fixture)

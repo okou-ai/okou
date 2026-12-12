@@ -7,19 +7,6 @@ import XCTest
 
 @testable import Okou
 
-final class ThreadActionGate: Sendable {
-  private let stream: AsyncStream<Void>
-  private let continuation: AsyncStream<Void>.Continuation
-  init() {
-    (stream, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-  }
-  func open() {
-    continuation.yield(())
-    continuation.finish()
-  }
-  func wait() async { for await _ in stream { return } }
-}
-
 final class ThreadActionsFixture: Sendable {
   static let thread = "78000000-0000-4000-8000-000000000001"
   static let createdThread = "78000000-0000-4000-8000-000000000004"
@@ -39,7 +26,7 @@ final class ThreadActionsFixture: Sendable {
     var parentStatus = 200
     var snapshotIncludesThread = true
     var failNext: [String: Int] = [:]
-    var nextGate: ThreadActionGate?
+    var nextGate: HTTPResponseGate?
     var nextWriteRequested: (@Sendable () -> Void)?
     var writes: [Write] = []
     var events: [String] = []

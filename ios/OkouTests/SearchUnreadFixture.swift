@@ -51,21 +51,6 @@ func searchResponse(content: String) -> ChatHTTPResponse {
       """)
 }
 
-final class SearchResponseGate: Sendable {
-  private let stream: AsyncStream<Void>
-  private let continuation: AsyncStream<Void>.Continuation
-  init() {
-    let pair = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-    stream = pair.stream
-    continuation = pair.continuation
-  }
-  func wait() async { for await _ in stream { break } }
-  func open() {
-    continuation.yield()
-    continuation.finish()
-  }
-}
-
 final class SearchUnreadFixture: Sendable {
   static let timestamp = "2026-10-19T12:00:00Z"
   struct State {
@@ -76,15 +61,15 @@ final class SearchUnreadFixture: Sendable {
     var omitThreadIndicators = false
     var dropUnreadResponse = false
     var writes: [String] = []
-    var bulkReadGate: SearchResponseGate?
+    var bulkReadGate: HTTPResponseGate?
     var bulkReadStarted: (@Sendable () -> Void)?
-    var readGate: SearchResponseGate?
+    var readGate: HTTPResponseGate?
     var readStarted: (@Sendable () -> Void)?
     var readCancelled: (@Sendable () -> Void)?
     var readFinished: (@Sendable () -> Void)?
-    var indicatorsGate: SearchResponseGate?
+    var indicatorsGate: HTTPResponseGate?
     var indicatorsStarted: (@Sendable () -> Void)?
-    var historyGate: SearchResponseGate?
+    var historyGate: HTTPResponseGate?
     var historyStarted: (@Sendable () -> Void)?
   }
   final class LockedState: Sendable { let value = Mutex(State()) }
@@ -112,7 +97,7 @@ final class SearchUnreadFixture: Sendable {
       case ("GET", "/api/chat-threads/events"):
         return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
       case ("GET", "/api/indicators"):
-        let gate = state.value.withLock { value -> SearchResponseGate? in
+        let gate = state.value.withLock { value -> HTTPResponseGate? in
           let gate = value.indicatorsGate
           value.indicatorsGate = nil
           value.indicatorsStarted?()
@@ -137,7 +122,7 @@ final class SearchUnreadFixture: Sendable {
       case ("POST", "/api/chat-thread-unreads/mark-read"):
         guard (try? JSONSerialization.jsonObject(with: chatRequestBody(request))) is [String: Any]
         else { throw URLError(.unsupportedURL) }
-        let gate = state.value.withLock { value -> SearchResponseGate? in
+        let gate = state.value.withLock { value -> HTTPResponseGate? in
           let gate = value.bulkReadGate
           value.bulkReadGate = nil
           value.bulkReadStarted?()
@@ -216,7 +201,7 @@ final class SearchUnreadFixture: Sendable {
       let (after, limit) = try requireChatEventRowsRequest(request, threadID: id) { sequence in
         (1...161).contains(sequence) ? Self.rowID(sequence) : nil
       }
-      let gate = state.value.withLock { value -> SearchResponseGate? in
+      let gate = state.value.withLock { value -> HTTPResponseGate? in
         let gate = value.historyGate
         value.historyGate = nil
         value.historyStarted?()

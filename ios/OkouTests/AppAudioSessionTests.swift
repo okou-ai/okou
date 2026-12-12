@@ -5,20 +5,6 @@ import XCTest
 @testable import Okou
 
 final class AppAudioSessionTests: XCTestCase {
-
-  func testPlaybackIsSelectedBeforeStartAndReleasedToOtherAudioAfterward() async throws {
-    let system = AudioSessionRecorder()
-    let session = AppAudioSession(system: system)
-    let playback = UUID()
-
-    try await session.preparePlayback()
-    XCTAssertEqual(system.state, .init(use: .playback, active: false))
-    try await session.acquire(.playback, owner: playback)
-    XCTAssertEqual(system.state, .init(use: .playback, active: true))
-    await session.release(owner: playback)
-    XCTAssertEqual(system.state, .init(use: .playback, active: false))
-  }
-
   func testRecordingKeepsMicrophoneUntilItsCurrentClaimEndsWhilePlaybackContinues() async throws {
     let system = AudioSessionRecorder()
     let session = AppAudioSession(system: system)

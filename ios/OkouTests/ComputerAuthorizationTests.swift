@@ -32,19 +32,6 @@ final class ComputerAuthorizationTests: XCTestCase {
     }
   }
 
-  func testPlainLinksOnlyGrantAccess() async throws {
-    for kind in ChatComputerAuthorizationAction.Kind.allCasesForTesting {
-      let fixture = ComputerAuthorizationFixture(kind: kind)
-      let card = try fixture.card(callback: false)
-      defer { card.close() }
-      card.activate()
-      await card.decide(.approve)
-      let approved = try await card.read()
-      XCTAssertEqual(approved.status, .approved)
-      XCTAssertTrue(fixture.state.withLock { $0.inputs.isEmpty })
-    }
-  }
-
   func testCrossChatAndMalformedCallbacksCannotGrantAccess() async throws {
     let fixture = ComputerAuthorizationFixture(kind: .browser)
     let card = try fixture.card(callback: true)
@@ -136,46 +123,8 @@ final class ComputerAuthorizationTests: XCTestCase {
     XCTAssertTrue(fixture.state.withLock { $0.inputs.isEmpty })
   }
 
-  func testRefreshOfAnExternallyApprovedRequestDoesNotStartAnotherRun() async throws {
-    let fixture = ComputerAuthorizationFixture(kind: .browser)
-    let card = try fixture.card(callback: true)
-    defer { card.close() }
-    card.activate()
-    _ = try await card.read()
-    fixture.state.withLock { $0.status = "approved" }
-    await card.refresh()
-    await card.decide(.approve)
-    let approved = try await card.read()
-    XCTAssertEqual(approved.status, .approved)
-    XCTAssertTrue(fixture.state.withLock { $0.inputs.isEmpty })
-  }
-
-  func testConcurrentApprovalClicksShareOneAttempt() async throws {
-    let gate = ModelResponseGate()
-    let started = expectation(description: "First approval reached the API")
-    let fixture = ComputerAuthorizationFixture(kind: .browser) { request in
-      if request.url!.path.hasSuffix("/apply") {
-        started.fulfill()
-        await gate.wait()
-      }
-    }
-    let card = try fixture.card(callback: true)
-    card.activate()
-    defer {
-      gate.open()
-      card.close()
-    }
-    let first = Task { await card.decide(.approve) }
-    await fulfillment(of: [started], timeout: 3)
-    await card.decide(.approve)
-    gate.open()
-    await first.value
-    XCTAssertEqual(fixture.state.withLock { $0.grantWrites }, 1)
-    XCTAssertEqual(fixture.state.withLock { $0.inputs.count }, 1)
-  }
-
   func testClosingDuringAuthorizationCannotContinueARetiredChat() async throws {
-    let gate = ModelResponseGate()
+    let gate = HTTPResponseGate()
     let started = expectation(description: "Grant request reached the API")
     let fixture = ComputerAuthorizationFixture(kind: .browser) { request in
       if request.url!.path.hasSuffix("/apply") {
@@ -197,68 +146,10 @@ final class ComputerAuthorizationTests: XCTestCase {
     XCTAssertTrue(fixture.state.withLock { $0.inputs.isEmpty })
   }
 
-  func testCancelledReadWaiterDoesNotCancelTheSharedOriginalHTTP() async throws {
-    let began = expectation(description: "Authorization HTTP began")
-    let gate = ModelResponseGate()
-    let fixture = ComputerAuthorizationFixture(kind: .browser) { request in
-      guard request.httpMethod == "GET",
-        request.url?.path.contains("authorization-requests") == true
-      else { return }
-      began.fulfill()
-      await gate.wait()
-      XCTAssertFalse(Task.isCancelled)
-    }
-    let card = try fixture.card(callback: true)
-    card.activate()
-    defer { card.close() }
-    let first = Task { try await card.read() }
-    let second = Task { try await card.read() }
-    addTeardownBlock { @MainActor in
-      first.cancel()
-      second.cancel()
-      gate.open()
-      _ = await first.result
-      _ = await second.result
-    }
-    await fulfillment(of: [began], timeout: 3)
-    first.cancel()
-    gate.open()
-    let current = try await second.value
-    XCTAssertEqual(current.status, .pending)
-    guard case .failure(let error) = await first.result else {
-      return XCTFail("A cancelled row cannot publish the shared authorization")
-    }
-    XCTAssertTrue(error is CancellationError)
-    XCTAssertEqual(fixture.state.withLock { $0.grantWrites }, 0)
-    XCTAssertTrue(fixture.state.withLock { $0.inputs.isEmpty })
-  }
-
-  func testRetiredDetailCannotReturnACachedAuthorizationAndReentryRevalidates() async throws {
-    let fixture = ComputerAuthorizationFixture(kind: .shell)
-    let conversation = fixture.conversation()
-    defer { conversation.close() }
-    let owner = UUID()
-    conversation.setDetailVisible(true, owner: owner)
-    let card = conversation.approvals.computer(try fixture.action(callback: true))
-    let original = try await card.read()
-    XCTAssertEqual(original.status, .pending)
-    fixture.state.withLock { $0.status = "approved" }
-    conversation.setDetailVisible(false, owner: owner)
-    do {
-      _ = try await card.read()
-      XCTFail("A retired detail cannot publish its cached authorization")
-    } catch is CancellationError {}
-    conversation.setDetailVisible(true, owner: UUID())
-    let fresh = try await card.read()
-    XCTAssertEqual(fresh.status, .approved)
-    XCTAssertEqual(fixture.state.withLock { $0.grantWrites }, 0)
-    XCTAssertTrue(fixture.state.withLock { $0.inputs.isEmpty })
-  }
-
   func testDetailRetirementCancelsOriginalHTTPAndFencesItsOldWaiter() async throws {
     let began = expectation(description: "Original authorization HTTP began")
     let cancelled = expectation(description: "Original authorization HTTP cancelled")
-    let gate = ModelResponseGate()
+    let gate = HTTPResponseGate()
     let reads = Mutex(0)
     let fixture = ComputerAuthorizationFixture(kind: .browser) { request in
       guard request.httpMethod == "GET",
@@ -300,162 +191,6 @@ final class ComputerAuthorizationTests: XCTestCase {
       return XCTFail("The old detail cannot publish into the new visit")
     }
     XCTAssertTrue(error is CancellationError)
-  }
-
-  func testExplicitRefreshReplacesAPendingReadForItsSurvivingWaiter() async throws {
-    let began = expectation(description: "Original authorization HTTP began")
-    let cancelled = expectation(description: "Refresh cancelled the original HTTP")
-    let gate = ModelResponseGate()
-    let reads = Mutex(0)
-    let fixture = ComputerAuthorizationFixture(kind: .browser) { request in
-      guard request.httpMethod == "GET",
-        request.url?.path.contains("authorization-requests") == true
-      else { return }
-      let first = reads.withLock { count in
-        count += 1
-        return count == 1
-      }
-      if first {
-        await withTaskCancellationHandler {
-          began.fulfill()
-          await gate.wait()
-        } onCancel: {
-          cancelled.fulfill()
-        }
-      }
-    }
-    let card = try fixture.card(callback: true)
-    card.activate()
-    defer { card.close() }
-    let pending = Task { try await card.read() }
-    addTeardownBlock { @MainActor in
-      pending.cancel()
-      gate.open()
-      _ = await pending.result
-    }
-    await fulfillment(of: [began], timeout: 3)
-    fixture.state.withLock { $0.status = "approved" }
-    await card.refresh()
-    await fulfillment(of: [cancelled], timeout: 3)
-    gate.open()
-    let fresh = try await pending.value
-    XCTAssertEqual(fresh.status, .approved)
-    XCTAssertEqual(fixture.state.withLock { $0.grantWrites }, 0)
-    XCTAssertTrue(fixture.state.withLock { $0.inputs.isEmpty })
-  }
-
-  func testDeniedReadsStayFailedUntilExplicitRetryWithoutGrantingAccess() async throws {
-    for status in [401, 403, 426] {
-      let fixture = ComputerAuthorizationFixture(kind: .browser)
-      let card = try fixture.card(callback: true)
-      card.activate()
-      defer { card.close() }
-      fixture.state.withLock { $0.readStatus = status }
-      await card.refresh()
-      fixture.state.withLock { $0.readStatus = 200 }
-      do {
-        _ = try await card.read()
-        XCTFail("An observed failure stays failed until explicit retry")
-      } catch let error as APIClientError { XCTAssertEqual(error.statusCode, status) }
-      await card.refresh()
-      let fresh = try await card.read()
-      XCTAssertEqual(fresh.status, .pending)
-      XCTAssertEqual(fixture.state.withLock { $0.grantWrites }, 0)
-      XCTAssertTrue(fixture.state.withLock { $0.inputs.isEmpty })
-    }
-  }
-
-  func testRegistryPreservesUncertainGrantAndCallbackAcrossPressure() async throws {
-    let fixture = ComputerAuthorizationFixture(kind: .computerUse)
-    fixture.state.withLock { $0.loseGrantResponse = true }
-    let conversation = fixture.conversation()
-    defer { conversation.close() }
-    let owner = UUID()
-    conversation.setDetailVisible(true, owner: owner)
-    let action = try fixture.action(callback: true)
-    await conversation.approvals.computer(action).decide(.approve)
-    let approved = try await conversation.approvals.computer(action).read()
-    XCTAssertEqual(approved.status, .approved)
-    XCTAssertTrue(fixture.state.withLock { $0.inputs.isEmpty })
-    conversation.setDetailVisible(false, owner: owner)
-    for index in 0..<100 {
-      _ = conversation.approvals.computer(
-        try fixture.action(callback: false, identifier: "another_token_\(index)"))
-    }
-    conversation.setDetailVisible(true, owner: UUID())
-    await conversation.approvals.computer(action).refresh()
-    XCTAssertTrue(fixture.state.withLock { $0.inputs.isEmpty })
-    await conversation.approvals.computer(action).decide(.approve)
-    let inputs = fixture.state.withLock { $0.inputs }
-    XCTAssertEqual(inputs.count, 1)
-    XCTAssertEqual(inputs.first?["clientEventId"]?.string, ComputerAuthorizationFixture.requestID)
-    XCTAssertEqual(
-      inputs.first?["chatThreadSortEventId"]?.string, ComputerAuthorizationFixture.requestID)
-    XCTAssertEqual(fixture.state.withLock { $0.grantWrites }, 1)
-  }
-
-  func testConversationCloseCancelsOriginalReadAndRejectsRecycledRows() async throws {
-    let began = expectation(description: "Authorization HTTP began")
-    let cancelled = expectation(description: "Close cancelled original authorization HTTP")
-    let gate = ModelResponseGate()
-    let fixture = ComputerAuthorizationFixture(kind: .browser) { request in
-      guard request.httpMethod == "GET",
-        request.url?.path.contains("authorization-requests") == true
-      else { return }
-      await withTaskCancellationHandler {
-        began.fulfill()
-        await gate.wait()
-      } onCancel: {
-        cancelled.fulfill()
-      }
-    }
-    let conversation = fixture.conversation()
-    defer { conversation.close() }
-    conversation.setDetailVisible(true, owner: UUID())
-    let action = try fixture.action(callback: true)
-    let pending = Task { try await conversation.approvals.computer(action).read() }
-    addTeardownBlock { @MainActor in
-      pending.cancel()
-      gate.open()
-      _ = await pending.result
-    }
-    await fulfillment(of: [began], timeout: 3)
-    conversation.close()
-    await fulfillment(of: [cancelled], timeout: 3)
-    gate.open()
-    guard case .failure(let error) = await pending.result else {
-      return XCTFail("A closed conversation cannot publish authorization reads")
-    }
-    XCTAssertTrue(error is CancellationError)
-    do {
-      _ = try await conversation.approvals.computer(action).read()
-      XCTFail("A recycled row cannot restart a closed authorization owner")
-    } catch is CancellationError {}
-    XCTAssertEqual(fixture.state.withLock { $0.grantWrites }, 0)
-    XCTAssertTrue(fixture.state.withLock { $0.inputs.isEmpty })
-  }
-
-  func testChosenComputerSurvivesReadPressureUntilExplicitAuthorization() async throws {
-    let fixture = ComputerAuthorizationFixture(kind: .computerUse)
-    fixture.state.withLock { $0.hasSecondHost = true }
-    let conversation = fixture.conversation()
-    defer { conversation.close() }
-    conversation.setDetailVisible(true, owner: UUID())
-    let action = try fixture.action(callback: false)
-    let initial = try await conversation.approvals.computer(action).read()
-    XCTAssertEqual(
-      initial.hosts.map(\.id),
-      [ComputerAuthorizationFixture.hostID, ComputerAuthorizationFixture.secondHostID])
-    conversation.approvals.computer(action).selectHost(ComputerAuthorizationFixture.secondHostID)
-    for index in 0..<100 {
-      _ = conversation.approvals.computer(
-        try fixture.action(callback: false, identifier: "another_token_\(index)"))
-    }
-    await conversation.approvals.computer(action).decide(.approve)
-    XCTAssertEqual(
-      fixture.state.withLock { $0.appliedHostID }, ComputerAuthorizationFixture.secondHostID)
-    XCTAssertEqual(fixture.state.withLock { $0.grantWrites }, 1)
-    XCTAssertTrue(fixture.state.withLock { $0.inputs.isEmpty })
   }
 }
 

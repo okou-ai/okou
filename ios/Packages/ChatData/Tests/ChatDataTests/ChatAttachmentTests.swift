@@ -53,7 +53,7 @@ final class ChatAttachmentTests: XCTestCase {
         default: throw URLError(.unsupportedURL)
         }
       })
-    let commands = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
+    let commands = fixture.commands
     let attachment = try await commands.uploadAttachment(
       file: file, filename: "invoice.pdf", contentType: "application/pdf")
     let date = Date()
@@ -145,7 +145,7 @@ final class ChatAttachmentTests: XCTestCase {
         return ChatHTTPResponse(body: "")
       }
     }
-    let commands = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
+    let commands = fixture.commands
     let upload = Task {
       try await commands.uploadAttachment(
         file: file, filename: "movie.mov", contentType: "video/quicktime"
@@ -202,7 +202,7 @@ final class ChatAttachmentTests: XCTestCase {
         default: throw URLError(.unsupportedURL)
         }
       })
-    let commands = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
+    let commands = fixture.commands
     for (status, expectedAttempts) in [(503, 5), (403, 1)] {
       failureStatus.withLock { $0 = status }
       paths.withLock { $0 = [] }
@@ -263,7 +263,7 @@ final class ChatAttachmentTests: XCTestCase {
         throw URLError(.unsupportedURL)
       }
     }
-    let commands = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
+    let commands = fixture.commands
     let upload = Task {
       try await commands.uploadAttachment(
         file: file, filename: "movie.mov", contentType: "video/quicktime")
@@ -290,7 +290,7 @@ final class ChatAttachmentTests: XCTestCase {
       XCTFail("Oversized files must not allocate remote storage")
       throw URLError(.unsupportedURL)
     }
-    let commands = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
+    let commands = fixture.commands
     do {
       _ = try await commands.uploadAttachment(
         file: file, filename: "large.zip", contentType: "application/zip")

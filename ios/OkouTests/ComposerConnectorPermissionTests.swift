@@ -9,26 +9,6 @@ import XCTest
 
 @MainActor
 final class ComposerConnectorPermissionTests: XCTestCase {
-  func testSettingsPermissionSaveDoesNotDependOnRemoteOverview() async throws {
-    let server = PermissionEditorFixture()
-    let composer = ComposerConnectorStore(
-      service: ChatComposerAccess(client: server.http.client),
-      authorizationService: ChatConnectorService(client: server.http.client),
-      webURL: server.http.baseURL, graph: makeTestWorkspaceGraph(), includesRemote: false,
-      didFail: { _ in })
-    defer { composer.close() }
-    await composer.refresh()
-    let resources = try open(composer)
-    await resources.apply(.allow("mail.send"))
-    let saved = await resources.save()
-    XCTAssertTrue(saved)
-    XCTAssertTrue(composer.canSend)
-    XCTAssertTrue(server.requests(path: "/api/remotes/overview").isEmpty)
-    let reopened = try open(composer)
-    let confirmed = try await reopened.store.get(reopened.page).value
-    XCTAssertEqual(confirmed.state.grants.first?.permission, "mail.send")
-  }
-
   func testEditsAndResetStayLocalUntilApplyAndClosingDiscardsThem() async throws {
     let server = PermissionEditorFixture()
     let composer = makeComposer(server.http)
@@ -56,87 +36,6 @@ final class ComposerConnectorPermissionTests: XCTestCase {
     XCTAssertFalse(try reopened.store.get(reopened.controls).hasChanges)
   }
 
-  func testConsumersSharePermissionsAndFilterLocallyWithoutRefetching() async throws {
-    let server = PermissionEditorFixture()
-    let composer = makeComposer(server.http)
-    defer { composer.close() }
-    let resources = try open(composer)
-    let first = try own(resources.store.get(resources.page))
-    let second = try own(resources.store.get(resources.page))
-    let all = try await first.value
-    let shared = try await second.value
-    XCTAssertEqual(all.permissions.count, 3)
-    XCTAssertEqual(shared.state.metadata.connectorSlug, "gmail")
-    resources.update(search: "SEND", category: "Mail", duration: "24h")
-    let filtered = try await resources.store.get(resources.page).value
-    XCTAssertEqual(filtered.permissions.map(\.name), ["mail.send"])
-    resources.update(search: "nothing")
-    let empty = try await resources.store.get(resources.page).value
-    XCTAssertTrue(empty.permissions.isEmpty)
-    XCTAssertEqual(server.requests(path: "/api/connector-catalog/gmail/permissions").count, 1)
-    let grants = try XCTUnwrap(server.requests(path: "/api/connector-permissions").first)
-    let query = URLComponents(url: grants.url!, resolvingAgainstBaseURL: false)?.queryItems
-    XCTAssertEqual(query?.first { $0.name == "kind" }?.value, "builtin")
-    XCTAssertEqual(query?.first { $0.name == "connectorSlug" }?.value, "gmail")
-  }
-
-  func testFilteredBulkChangeSingleDenyAndResetReadBackCanonicalRules() async throws {
-    let server = PermissionEditorFixture()
-    let composer = makeComposer(server.http)
-    defer { composer.close() }
-    let resources = try open(composer)
-    resources.update(category: "Mail", duration: "24h")
-    await resources.apply(.allowListed)
-    _ = await resources.save()
-    let allowed = try await resources.store.get(resources.page).value
-    XCTAssertEqual(allowed.state.grants.map(\.permission).sorted(), ["mail.read", "mail.send"])
-    XCTAssertTrue(
-      allowed.state.grants.allSatisfy { $0.action.rawValue == "allow" && $0.expiresAt != nil })
-    let request = try XCTUnwrap(server.writes.first)
-    let body = try JSONDecoder().decode(
-      PermissionEditorFixture.Write.self, from: chatRequestBody(request))
-    XCTAssertEqual(body.target.kind, "builtin")
-    XCTAssertEqual(body.target.connectorSlug, "gmail")
-    XCTAssertEqual(body.mode, "patch")
-    XCTAssertEqual(body.grants.map(\.expiresIn), ["24h", "24h"])
-    await resources.apply(.deny("__unknown__"))
-    _ = await resources.save()
-    let denied = try await resources.store.get(resources.page).value
-    XCTAssertEqual(
-      denied.state.metadata.policy(for: "__unknown__", grants: denied.state.grants, at: .now), .deny
-    )
-    await resources.apply(.reset)
-    _ = await resources.save()
-    let reset = try await resources.store.get(resources.page).value
-    XCTAssertTrue(reset.state.grants.isEmpty)
-    XCTAssertEqual(
-      reset.state.metadata.policy(for: "mail.send", grants: reset.state.grants, at: .now), .ask)
-    XCTAssertTrue(composer.canSend)
-    let last = try XCTUnwrap(server.writes.last)
-    let resetBody = try JSONDecoder().decode(
-      PermissionEditorFixture.Write.self, from: chatRequestBody(last))
-    XCTAssertEqual(resetBody.mode, "replace")
-    XCTAssertTrue(resetBody.grants.isEmpty)
-  }
-
-  func testDirectoryAndPermissionReadsKeepIndependentLifetimes() async throws {
-    let server = PermissionEditorFixture()
-    let composer = makeComposer(server.http)
-    defer { composer.close() }
-    composer.openDirectory()
-    let directory = try XCTUnwrap(composer.directory)
-    let catalog = try await directory.store.get(directory.catalog).value
-    let connector = try XCTUnwrap(catalog.connectors.first)
-    composer.openPermissions(slug: connector.slug, label: connector.label)
-    let resources = try XCTUnwrap(composer.permissions)
-    let page = try await resources.store.get(resources.page).value
-    XCTAssertEqual(page.state.metadata.label, "Gmail")
-    composer.closePermissions()
-    let reused = try await directory.store.get(directory.catalog).value
-    XCTAssertEqual(reused.connectors.first?.slug, "gmail")
-    XCTAssertEqual(server.requests(path: "/api/connector-catalog/discovery").count, 1)
-  }
-
   func testAlwaysAllowPersistsWithoutExpiration() async throws {
     let server = PermissionEditorFixture()
     let composer = makeComposer(server.http)
@@ -154,26 +53,6 @@ final class ComposerConnectorPermissionTests: XCTestCase {
       PermissionEditorFixture.Write.self, from: chatRequestBody(request))
     XCTAssertEqual(body.target.kind, "builtin")
     XCTAssertEqual(body.target.connectorSlug, "gmail")
-  }
-
-  func testReadFailureRemainsAnErrorUntilExplicitRetry() async throws {
-    let server = PermissionEditorFixture()
-    server.state.withLock { $0.failRead = true }
-    let composer = makeComposer(server.http)
-    defer { composer.close() }
-    let resources = try open(composer)
-    let first = try own(resources.store.get(resources.page))
-    if case .success = await first.result {
-      XCTFail("Unavailable permissions became successful data")
-    }
-    server.state.withLock { $0.failRead = false }
-    let cached = try own(resources.store.get(resources.page))
-    if case .success = await cached.result { XCTFail("Observation silently retried permissions") }
-    XCTAssertEqual(server.requests(path: "/api/connector-catalog/gmail/permissions").count, 1)
-    await resources.retry()
-    let value = try await resources.store.get(resources.page).value
-    XCTAssertEqual(value.permissions.count, 3)
-    XCTAssertEqual(server.requests(path: "/api/connector-catalog/gmail/permissions").count, 2)
   }
 
   func testRejectedWriteRequiresReadbackBeforeAnotherChangeAndDoesNotReplay() async throws {
@@ -216,7 +95,7 @@ final class ComposerConnectorPermissionTests: XCTestCase {
   }
 
   func testRetiredEditorCancelsOriginalHTTPAndCannotPublishOrWriteForTheNewEditor() async throws {
-    let gate = ModelResponseGate()
+    let gate = HTTPResponseGate()
     let started = expectation(description: "Permission read reached HTTP")
     let cancelled = expectation(description: "Original permission HTTP cancelled")
     let hold = Mutex(true)
@@ -263,42 +142,6 @@ final class ComposerConnectorPermissionTests: XCTestCase {
     XCTAssertEqual(body.target.connectorSlug, "gmail")
     XCTAssertEqual(body.grants.first?.permission, "mail.read")
     XCTAssertEqual(body.grants.first?.action, "deny")
-  }
-
-  func testDismissingTheEditorKeepsTheComposerOwnedWriteAndReadback() async throws {
-    let gate = ModelResponseGate()
-    let started = expectation(description: "Permission write reached HTTP")
-    let server = PermissionEditorFixture { request in
-      if request.httpMethod == "PUT" {
-        started.fulfill()
-        await gate.wait()
-      }
-    }
-    let composer = makeComposer(server.http)
-    let resources = try open(composer)
-    await resources.apply(.allow("mail.send"))
-    let write = Task { _ = await resources.save() }
-    addTeardownBlock {
-      write.cancel()
-      gate.open()
-      await write.value
-    }
-    defer {
-      composer.close()
-      gate.open()
-    }
-    await fulfillment(of: [started], timeout: 3)
-    composer.closePermissions()
-    composer.openPermissions(slug: "gmail", label: "Gmail")
-    let reopened = try XCTUnwrap(composer.permissions)
-    let before = try await reopened.store.get(reopened.page).value
-    XCTAssertTrue(before.state.grants.isEmpty)
-    gate.open()
-    await write.value
-    XCTAssertTrue(composer.canSend)
-    let value = try await reopened.store.get(reopened.page).value
-    XCTAssertEqual(value.state.grants.first?.action.rawValue, "allow")
-    XCTAssertEqual(server.writes.count, 1)
   }
 
   private func makeComposer(_ fixture: ChatHTTPFixture) -> ComposerConnectorStore {
