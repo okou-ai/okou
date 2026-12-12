@@ -14,11 +14,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.Density
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -118,5 +122,49 @@ class ConversationUsageMotionTest {
         } finally {
             compose.mainClock.autoAdvance = true
         }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h780dp-420dpi")
+    fun emptyUsageKeepsOtherActionsInPlaceAtLargeFontScale() {
+        val result = mutableStateOf<RunUsageResult?>(null)
+        val reply =
+            HistoryMessage(
+                id = "reply",
+                runId = "run",
+                role = HistoryRole.Assistant,
+                blocks = listOf(HistoryBlock(HistoryBlockKind.Text, "Ready.")),
+            )
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f),
+            ) {
+                OkouTheme {
+                    ConversationReplyActions(
+                        reply = reply,
+                        artifacts = null,
+                        onCopyFeedback = {},
+                        onShare = { true },
+                        shareOpened = false,
+                        usageRunId = reply.runId,
+                        usageResult = result.value,
+                        onUsage = {},
+                        usageOpened = false,
+                    )
+                }
+            }
+        }
+        fun bounds() =
+            listOf(
+                    compose.onNodeWithTag("conversation_reply_actions"),
+                    compose.onNodeWithContentDescription("Copy reply"),
+                    compose.onNodeWithContentDescription("Share reply"),
+                )
+                .map { it.getUnclippedBoundsInRoot() }
+
+        val pending = bounds()
+        compose.runOnIdle { result.value = RunUsageResult(0, null) }
+        compose.onNodeWithContentDescription("Credit usage").assertDoesNotExist()
+        assertEquals(pending, bounds())
     }
 }

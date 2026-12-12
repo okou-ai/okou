@@ -316,17 +316,17 @@ internal fun ConversationReplyActions(
                         )
                     }
                 }
-            } else if (waiting) {
-                // Match the button's separate rounding of its padding and content at fractional
-                // densities.
+            } else if (usageRunId != null) {
+                // An empty result releases the width. Keep the other actions centered at the
+                // same height, matching the button's separate padding and content rounding.
                 val lineHeight =
                     with(LocalDensity.current) {
                         MaterialTheme.typography.bodySmall.lineHeight.toDp()
                     }
                 Spacer(
-                    Modifier.width(UsageSlotWidth)
+                    Modifier.width(if (waiting) UsageSlotWidth else 0.dp)
                         .heightIn(min = ButtonDefaults.ExtraSmallContainerHeight)
-                        .padding(UsageContentPadding)
+                        .padding(vertical = UsageVerticalPadding)
                         .height(maxOf(ButtonDefaults.ExtraSmallIconSize, lineHeight)),
                 )
             }
