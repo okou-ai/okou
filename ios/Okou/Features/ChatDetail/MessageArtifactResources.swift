@@ -17,8 +17,11 @@ final class MessageArtifactResources {
   private let service: ChatArtifacts
   private let webURL: URL
   private let didFail: @MainActor (Error) -> Void
-  private var cards: [Key: MessageArtifactCardRead] = [:]
-  private var details: [ChatArtifact.Source: MessageArtifactDetailRead] = [:]
+  // Only idle retention is bounded. Mounted rows, active previews and unfinished reads own
+  // their identities independently. The byte budget counts encoded thumbnail data, not RSS.
+  private let cards = ArtifactReadCache<Key, MessageArtifactCardRead>(
+    limit: 32, byteLimit: 16 * 1024 * 1024)
+  private let details = ArtifactReadCache<ChatArtifact.Source, MessageArtifactDetailRead>(limit: 64)
   private var closed = false
 
   init(
@@ -32,19 +35,28 @@ final class MessageArtifactResources {
   }
 
   func detail(_ artifact: ChatArtifact) -> MessageArtifactDetailRead {
-    if let read = details[artifact.id] { return read }
+    if let read = details.lookup(artifact.id) { return read }
     let read = MessageArtifactDetailRead(artifact: artifact, service: service, owner: self)
-    details[artifact.id] = read
+    if !closed { details.insert(read, for: artifact.id) }
     return read
   }
 
-  /// Definitions and results live for this visit, not for each mounted transcript row.
+  /// Remounted rows share a live read even after its idle cache entry was evicted.
   func card(_ artifact: ChatArtifact, thumbnail: Bool) -> MessageArtifactCardRead {
     let key = Key(artifact: artifact, thumbnail: thumbnail)
-    if let existing = cards[key] { return existing }
+    if let existing = cards.lookup(key) { return existing }
     let read = MessageArtifactCardRead(owner: self, artifact: artifact, thumbnail: thumbnail)
-    cards[key] = read
+    if !closed { cards.insert(read, for: key) }
     return read
+  }
+
+  fileprivate func charge(_ read: MessageArtifactCardRead, bytes: Int) {
+    cards.charge(read, bytes: bytes)
+  }
+
+  func reduceMemory() {
+    cards.releaseIdle()
+    details.releaseIdle()
   }
 
   func retry(_ read: MessageArtifactCardRead) {
@@ -57,13 +69,22 @@ final class MessageArtifactResources {
     try detail(artifact).refresh(in: store)
   }
 
-  func prepareMetadata(_ artifact: ChatArtifact) async throws {
+  func prepareMetadata(_ artifact: ChatArtifact) async throws -> ChatArtifact {
     guard !closed else { throw CancellationError() }
-    try await detail(artifact).prepare(in: store)
+    let read = detail(artifact)
+    try await read.prepare(in: store)
+    try Task.checkCancellation()
+    guard !closed else { throw CancellationError() }
+    // A memory warning may have evicted this read while it was in flight.
+    return metadata(artifact, confirmed: read.confirmed)
   }
 
   func metadata(_ artifact: ChatArtifact) -> ChatArtifact {
-    guard let value = details[artifact.id]?.confirmed else { return artifact }
+    metadata(artifact, confirmed: details.lookup(artifact.id)?.confirmed)
+  }
+
+  private func metadata(_ artifact: ChatArtifact, confirmed: ChatArtifact?) -> ChatArtifact {
+    guard let value = confirmed else { return artifact }
     return ChatArtifact(
       source: artifact.source, filename: value.filename, contentType: value.contentType,
       size: value.size, artifactKind: value.artifactKind, previewKind: value.previewKind,
@@ -75,10 +96,7 @@ final class MessageArtifactResources {
   {
     // Refreshing file details must not download
     // every already displayed cover again. Each card has its own explicit retry.
-    try await prepareMetadata(resource)
-    try Task.checkCancellation()
-    guard !closed else { throw CancellationError() }
-    let artifact = metadata(resource)
+    let artifact = try await prepareMetadata(resource)
     do {
       if !thumbnail {
         let resolved = try await service.resolve(artifact)
@@ -130,10 +148,8 @@ final class MessageArtifactResources {
   func close() {
     guard !closed else { return }
     closed = true
-    for read in details.values { read.cancel() }
-    details = [:]
-    for read in cards.values { read.cancel() }
-    cards = [:]
+    details.close { $0.cancel() }
+    cards.close { $0.cancel() }
     do { try store.set(lifetime, false) } catch { didFail(error) }
   }
 
@@ -165,18 +181,18 @@ final class MessageArtifactDetailRead {
       _ = try get(revision)
       let signal = options.signal
       let id = UUID()
-      let task = Task { @MainActor [weak self, artifact, service] in
+      let task = Task { @MainActor [self, artifact, service] in
         do {
           try Task.checkCancellation()
           let result = try await service.detail(artifact)
           try Task.checkCancellation()
           try signal.checkCancellation()
-          guard let self, request?.id == id else { throw CancellationError() }
+          guard request?.id == id else { throw CancellationError() }
           confirmed = result
           return result
         } catch {
-          if self?.request?.id == id, !Task.isCancelled, !signal.isCancelled {
-            self?.owner?.reportAccessFailure(error)
+          if request?.id == id, !Task.isCancelled, !signal.isCancelled {
+            self.owner?.reportAccessFailure(error)
           }
           throw error
         }
@@ -248,11 +264,12 @@ final class MessageArtifactCardRead {
       guard let self, let owner, try get(owner.lifetime) else { throw CancellationError() }
       _ = try get(revision)
       let signal = options.signal
-      let task = Task<MessageArtifactStore.Card, Error> { @MainActor [owner, artifact, thumbnail] in
+      let task = Task { @MainActor [self, owner] in
         try Task.checkCancellation()
         let card = try await owner.loadCard(artifact, thumbnail: thumbnail)
         try Task.checkCancellation()
         try signal.checkCancellation()
+        owner.charge(self, bytes: card.thumbnail?.count ?? 0)
         return card
       }
       request = task
@@ -268,4 +285,69 @@ final class MessageArtifactCardRead {
 
   fileprivate func cancel() { request?.cancel() }
   isolated deinit { request?.cancel() }
+}
+
+/// Weak lookup keeps the same graph node discoverable while a consumer still owns it.
+/// Only the small recency list keeps inactive results alive.
+@MainActor
+private final class ArtifactReadCache<Key: Hashable, Read: AnyObject> {
+  private final class WeakRead {
+    weak var value: Read?
+    init(_ value: Read) { self.value = value }
+  }
+
+  private let limit: Int
+  private let byteLimit: Int
+  private var live: [Key: WeakRead] = [:]
+  private var recent: [(read: Read, bytes: Int)] = []
+  private var bytes = 0
+
+  init(limit: Int, byteLimit: Int = .max) {
+    self.limit = limit
+    self.byteLimit = byteLimit
+  }
+
+  func lookup(_ key: Key) -> Read? {
+    guard let read = live[key]?.value else { return nil }
+    if let index = recent.firstIndex(where: { $0.read === read }) {
+      let hit = recent.remove(at: index)
+      recent.append(hit)
+    }
+    return read
+  }
+
+  func insert(_ read: Read, for key: Key) {
+    live[key] = WeakRead(read)
+    recent.append((read, 0))
+    trim()
+    if live.count > 2 * limit { live = live.filter { $0.value.value != nil } }
+  }
+
+  func charge(_ read: Read, bytes cost: Int) {
+    // A read evicted while loading stays available to its consumers without refilling the cache.
+    guard let index = recent.firstIndex(where: { $0.read === read }) else { return }
+    bytes += cost - recent[index].bytes
+    recent[index].bytes = cost
+    trim()
+  }
+
+  private func trim() {
+    while recent.count > limit || bytes > byteLimit {
+      bytes -= recent.removeFirst().bytes
+    }
+  }
+
+  func releaseIdle() {
+    recent.removeAll()
+    bytes = 0
+    live = live.filter { $0.value.value != nil }
+  }
+
+  func close(_ cancel: (Read) -> Void) {
+    for entry in live.values {
+      if let read = entry.value { cancel(read) }
+    }
+    live.removeAll()
+    releaseIdle()
+  }
 }

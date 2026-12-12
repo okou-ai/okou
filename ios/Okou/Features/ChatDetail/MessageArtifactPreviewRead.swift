@@ -33,6 +33,7 @@ final class MessageArtifactPreviewRead: Identifiable {
   let renewedHTMLSignature: Bool
   let store: CCState.Store
   let reads: MessageArtifactResources
+  let detail: MessageArtifactDetailRead
   private let service: ChatArtifacts
   private let markdown: MessageMarkdownCache
   private let uploadedFile: ChatAttachmentFile?
@@ -58,6 +59,7 @@ final class MessageArtifactPreviewRead: Identifiable {
     self.thumbnail = thumbnail
     self.renewedHTMLSignature = renewedHTMLSignature
     self.reads = reads
+    detail = reads.detail(artifact)
     self.service = service
     self.markdown = markdown
     self.webURL = webURL
@@ -124,10 +126,10 @@ final class MessageArtifactPreviewRead: Identifiable {
         artifact: artifact, images: images.map(reads.metadata).filter { $0.kind == .image },
         file: uploadedFile)
     }
-    try await reads.prepareMetadata(artifact)
+    let prepared = try await reads.prepareMetadata(artifact)
     try Task.checkCancellation()
     do {
-      return try await loadAuthorizedContent()
+      return try await loadAuthorizedContent(prepared)
     } catch {
       // Metadata reports its own access failures; report only this presentation's content I/O.
       if !closed, !Task.isCancelled { reportAccessFailure(error) }
@@ -139,15 +141,16 @@ final class MessageArtifactPreviewRead: Identifiable {
     images.map(reads.metadata).filter { $0.kind == .image }
   }
 
-  /// A stack can page past a loading or unavailable original. An ordinary result waits for
-  /// authorization and resource resolution before offering its neighboring images.
+  /// Keep the pager mounted while the next original loads. A transcript only has an
+  /// ordered set of pages after its first authorized read has resolved the sources.
   var pendingImageStack: Content? {
-    guard group == .imageStack, artifact.kind == .image else { return nil }
+    guard let group, artifact.kind == .image else { return nil }
+    if case .transcript(_, let sources) = group, !sources.isEmpty { return nil }
     return Content(artifact: artifact, images: knownImages)
   }
 
-  private func loadAuthorizedContent() async throws -> Content {
-    let resolved = try await service.resolve(reads.metadata(artifact))
+  private func loadAuthorizedContent(_ prepared: ChatArtifact) async throws -> Content {
+    let resolved = try await service.resolve(prepared)
     try Task.checkCancellation()
     var group = knownImages
     if resolved.artifact.kind == .image, case .transcript(_, let sources)? = self.group,
@@ -162,11 +165,11 @@ final class MessageArtifactPreviewRead: Identifiable {
           ChatArtifactReference.parse($0, webURL: webURL, apiURL: service.apiURL)
         }
         for resource in resources where seen.insert(resource.id).inserted {
-          if reads.metadata(resource).kind == .file {
-            try await reads.prepareMetadata(resource)
+          var candidate = reads.metadata(resource)
+          if candidate.kind == .file {
+            candidate = try await reads.prepareMetadata(resource)
             try Task.checkCancellation()
           }
-          let candidate = reads.metadata(resource)
           if candidate.kind == .image { group.append(candidate) }
         }
       }
