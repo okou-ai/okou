@@ -1,59 +1,17 @@
-import { spawn } from "node:child_process";
+import childProcess, { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { sshCommand } from "../index";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { testContext } from "../../../test/cli-context";
+import { capturedRunToken } from "../../../test/fixtures/captured-run-token";
 
-const helper = vi.hoisted(() => {
-  return {
-    replies: [] as { data: unknown; mode?: "hang" | "extra"; exit?: number }[],
-    requests: [] as unknown[],
-  };
+vi.mock("node:child_process", async (load) => {
+  const actual = await load<typeof import("node:child_process")>();
+  return { ...actual, spawn: vi.fn() };
 });
 
-// Replace only the external helper executable. Exercise real pipes, EOF, child
-// exit, command parsing, response validation and aggregation for every page.
-vi.mock("node:child_process", async (importOriginal) => {
-  const original = await importOriginal<typeof import("node:child_process")>();
-  return {
-    ...original,
-    spawn: vi.fn(
-      (file: string, args: string[], options: { stdio: string[] }) => {
-        expect(file).toBe("/usr/local/bin/runner-rpc-client");
-        expect(args).toEqual([]);
-        expect(options).toEqual({ stdio: ["pipe", "pipe", "pipe"] });
-        const reply = helper.replies.shift();
-        if (!reply) throw new Error("Unexpected SSH page request");
-        const child = original.spawn(
-          "python3",
-          [
-            "-S",
-            fileURLToPath(
-              new URL(
-                "../../../test/fixtures/ssh-read-helper.py",
-                import.meta.url,
-              ),
-            ),
-          ],
-          {
-            stdio: ["pipe", "pipe", "pipe", "ipc"],
-            env: {
-              ...process.env,
-              SSH_READ_RESPONSE: JSON.stringify({
-                type: "result",
-                data: reply.data,
-              }),
-              SSH_READ_MODE: reply.mode ?? "normal",
-              SSH_READ_EXIT: String(reply.exit ?? 0),
-            },
-          },
-        );
-        child.on("message", (message: unknown) => {
-          helper.requests.push(message);
-        });
-        return child;
-      },
-    ),
-  };
+const cli = testContext();
+beforeEach(() => {
+  vi.stubEnv("OKOU_TOKEN", capturedRunToken(["ssh:read", "ssh:write"]));
 });
 
 const id = "b0000000-0000-4000-8000-000000000001";
@@ -84,81 +42,155 @@ function page(cursor: number, bytes: Buffer, end: number, chunkSize = 4096) {
     next_cursor: cursor + bytes.length,
   };
 }
-const stdout: Buffer[] = [];
-const stderr: Buffer[] = [];
-let activeRead: ReturnType<typeof sshCommand.parseAsync> | undefined;
+type Reply =
+  { data: unknown; mode?: "extra"; exit?: number } | { hang: () => void };
 
-function result(): unknown {
-  return JSON.parse(Buffer.concat(stdout).toString());
-}
-
-async function runRead(args: readonly string[]) {
-  const work = sshCommand.parseAsync(["session", "read", id, ...args], {
-    from: "user",
+// One invocation owns its helper processes, their IPC receipts and both streams.
+function reader(...replies: Reply[]) {
+  const requests: unknown[] = [];
+  const expected = replies.length;
+  const children = new Set<childProcess.ChildProcess>();
+  const boundary = vi
+    .mocked(spawn)
+    .mockImplementation((file, args, options) => {
+      expect(file).toBe("/usr/local/bin/runner-rpc-client");
+      expect(args).toEqual([]);
+      expect(options).toEqual({ stdio: ["pipe", "pipe", "pipe"] });
+      const reply = replies.shift();
+      if (!reply) throw new Error("Unexpected SSH page request");
+      const child = childProcess.spawn(
+        "python3",
+        [
+          "-S",
+          fileURLToPath(
+            new URL(
+              "../../../test/fixtures/ssh-read-helper.py",
+              import.meta.url,
+            ),
+          ),
+        ],
+        {
+          stdio: ["pipe", "pipe", "pipe", "ipc"],
+          env: {
+            SSH_READ_RESPONSE: JSON.stringify({
+              type: "result",
+              data: "hang" in reply ? null : reply.data,
+            }),
+            SSH_READ_MODE: "hang" in reply ? "hang" : (reply.mode ?? "normal"),
+            SSH_READ_EXIT: String("hang" in reply ? 0 : (reply.exit ?? 0)),
+          },
+        },
+      );
+      children.add(child);
+      child.once("close", () => {
+        children.delete(child);
+      });
+      // The helper sends this only after reading the entire request through EOF.
+      child.on("message", (message: unknown) => {
+        requests.push(message);
+        if ("hang" in reply) reply.hang();
+      });
+      return child;
+    });
+  onTestFinished(async () => {
+    boundary.mockReset();
+    for (const child of children) {
+      await new Promise<void>((resolve) => {
+        child.once("close", () => {
+          resolve();
+        });
+        child.kill("SIGKILL");
+      });
+    }
   });
-  activeRead = work;
-  try {
-    await work;
-  } finally {
-    activeRead = undefined;
-  }
-}
 
-function read(...args: string[]) {
-  return runRead(["--json", ...args]);
-}
-
-function plain(...args: string[]) {
-  return runRead(args);
-}
-
-beforeEach(() => {
-  vi.stubEnv(
-    "OKOU_TOKEN",
-    `vm0_sandbox_e30.${Buffer.from(JSON.stringify({ scope: "okou", capabilities: ["ssh:read", "ssh:write"], userId: "owner", orgId: "org", runId: host })).toString("base64url")}.signature`,
-  );
-  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-  helper.replies.length = 0;
-  helper.requests.length = 0;
-  stdout.length = 0;
-  stderr.length = 0;
-  vi.mocked(spawn).mockClear();
-  vi.spyOn(console, "error").mockImplementation(() => {});
-  vi.spyOn(process, "exit").mockImplementation((): never => {
-    throw new Error("CLI exit");
-  });
-  for (const [stream, writes] of [
-    [process.stdout, stdout],
-    [process.stderr, stderr],
-  ] as const)
-    vi.spyOn(stream, "write").mockImplementation(
-      (bytes, encodingOrCallback, callback) => {
-        writes.push(Buffer.from(bytes));
-        const done =
-          typeof encodingOrCallback === "function"
-            ? encodingOrCallback
-            : callback;
-        done?.();
+  const stdout: Buffer[] = [];
+  const stderr: Buffer[] = [];
+  function capture(stream: NodeJS.WriteStream, output: Buffer[]) {
+    const spy = vi
+      .spyOn(stream, "write")
+      .mockImplementation((bytes, encoding, done) => {
+        output.push(Buffer.from(bytes));
+        const callback = typeof encoding === "function" ? encoding : done;
+        callback?.();
         return true;
-      },
-    );
-  for (const command of sshCommand.commands.find((command) => {
-    return command.name() === "session";
-  })?.commands ?? [])
-    for (const option of command.options)
-      command.setOptionValue(option.attributeName(), option.defaultValue);
-});
-afterEach(async () => {
-  // A timed-out test can still own a read and its helper process.
-  const work = activeRead;
-  if (work) {
-    process.emit("SIGINT");
-    await Promise.allSettled([work]);
+      });
+    onTestFinished(() => {
+      spy.mockRestore();
+    });
+    return spy;
   }
-  vi.restoreAllMocks();
-  vi.unstubAllEnvs();
-  process.exitCode = 0;
-});
+  const out = capture(process.stdout, stdout);
+  capture(process.stderr, stderr);
+  async function plain(...args: string[]) {
+    const interrupts = process.listeners("SIGINT");
+    const command = await cli.runCli(["ssh", "session", "read", id, ...args]);
+    expect(process.listeners("SIGINT")).toEqual(interrupts);
+    expect(children.size).toBe(0);
+    expect(requests).toHaveLength(expected);
+    expect(boundary).toHaveBeenCalledTimes(expected);
+    for (const request of requests)
+      expect(request).toMatchObject({
+        method: "ssh.session.read",
+        params: { sessionId: id },
+      });
+    return command;
+  }
+  function read(...args: string[]) {
+    return plain("--json", ...args);
+  }
+  function result(): unknown {
+    return JSON.parse(Buffer.concat(stdout).toString());
+  }
+  return { read, plain, result, requests, stdout, stderr, out };
+}
+
+// Only substitute the two platform deadlines. Deliver a real abort after
+// request EOF or a blocked write, then verify the budgets the CLI requested.
+function deadlines() {
+  const collection = new AbortController();
+  const report = new AbortController();
+  const timeout = vi
+    .spyOn(AbortSignal, "timeout")
+    .mockReturnValueOnce(collection.signal)
+    .mockReturnValueOnce(report.signal);
+  onTestFinished(() => {
+    timeout.mockRestore();
+  });
+  function expire(controller: AbortController) {
+    controller.abort(new DOMException("Read deadline elapsed", "TimeoutError"));
+  }
+  return {
+    expireCollection() {
+      expire(collection);
+    },
+    expireReport() {
+      expire(report);
+    },
+    check(reportMs: number) {
+      expect(timeout.mock.calls).toEqual([[35_000], [reportMs]]);
+    },
+  };
+}
+
+function blockOutput(out: ReturnType<typeof reader>["out"]) {
+  return new Promise<{ bytes: Buffer; release: () => void }>((resolve) => {
+    out.mockImplementationOnce((bytes, encoding, done) => {
+      const callback = typeof encoding === "function" ? encoding : done;
+      if (!callback) throw new Error("Missing write completion");
+      let pending = true;
+      function release() {
+        if (pending) {
+          pending = false;
+          callback?.();
+        }
+      }
+      onTestFinished(release);
+      resolve({ bytes: Buffer.from(bytes), release });
+      return false;
+    });
+  });
+}
 
 describe("okou ssh session read", () => {
   it.each(["json", "human"])(
@@ -166,7 +198,7 @@ describe("okou ssh session read", () => {
     async (format) => {
       const message =
         "Runner retained this session's authentication failure. 认证失败 🧭";
-      helper.replies.push({
+      const { read, plain, result, requests, stderr } = reader({
         data: {
           ...page(0, Buffer.alloc(0), 0),
           session: {
@@ -178,30 +210,29 @@ describe("okou ssh session read", () => {
         },
       });
       if (format === "json") {
-        await read("--wait", "0");
+        expect((await read("--wait", "0")).code).toBe(0);
         expect(result()).toMatchObject({
           diagnostic_text: message,
           stop_reason: "terminal",
           failure: null,
         });
       } else {
-        await plain("--wait", "0");
+        expect((await plain("--wait", "0")).code).toBe(0);
         expect(Buffer.concat(stderr).toString()).toContain(message);
       }
-      expect(helper.requests).toHaveLength(1);
-      expect(helper.requests[0]).toMatchObject({
+      expect(requests).toHaveLength(1);
+      expect(requests[0]).toMatchObject({
         method: "ssh.session.read",
         params: { sessionId: id },
       });
-      expect(process.exitCode).toBe(0);
     },
   );
 
   it("waits once by default and treats quiet wait expiry as successful observation", async () => {
-    helper.replies.push({
+    const { read, result, requests } = reader({
       data: { ...page(0, Buffer.alloc(0), 0), wait_expired: true },
     });
-    await read();
+    expect((await read()).code).toBe(0);
     expect(result()).toMatchObject({
       stop_reason: "wait_elapsed",
       failure: null,
@@ -211,7 +242,7 @@ describe("okou ssh session read", () => {
       limits: { wait_seconds: 10, max_bytes: 16384 },
       next_command: `okou ssh session read ${id} --cursor 0 --wait 10 --max-bytes 16384 --json`,
     });
-    expect(helper.requests).toEqual([
+    expect(requests).toEqual([
       {
         version: 1,
         method: "ssh.session.read",
@@ -224,27 +255,26 @@ describe("okou ssh session read", () => {
         },
       },
     ]);
-    expect(process.exitCode).toBe(0);
   });
 
   it("reads immediately with --wait 0 and preserves an explicit starting cursor", async () => {
-    helper.replies.push({ data: page(17, Buffer.alloc(0), 17) });
-    await read("--cursor", "17", "--wait", "0");
+    const { read, result, requests } = reader({
+      data: page(17, Buffer.alloc(0), 17),
+    });
+    expect((await read("--cursor", "17", "--wait", "0")).code).toBe(0);
     expect(result()).toMatchObject({
       stop_reason: "caught_up",
       next_cursor: 17,
       chunks: [],
       failure: null,
     });
-    expect(helper.requests).toMatchObject([
-      { params: { cursor: 17, waitMs: 0 } },
-    ]);
+    expect(requests).toMatchObject([{ params: { cursor: 17, waitMs: 0 } }]);
   });
 
   it("auto-pages without another wait and preserves binary bytes and lost ranges", async () => {
     const first = page(10, Buffer.alloc(8192, 255), 8210);
     const second = page(8202, Buffer.from([0, 1, 255, 2, 3, 4, 5, 6]), 8210);
-    helper.replies.push(
+    const { read, result, requests } = reader(
       {
         data: {
           ...first,
@@ -254,7 +284,7 @@ describe("okou ssh session read", () => {
       },
       { data: second },
     );
-    await read("--wait", "0.025");
+    expect((await read("--wait", "0.025")).code).toBe(0);
     expect(result()).toMatchObject({
       stop_reason: "caught_up",
       next_cursor: 8210,
@@ -263,7 +293,7 @@ describe("okou ssh session read", () => {
       lost: [{ from: 0, to: 10 }],
       failure: null,
     });
-    expect(helper.requests).toMatchObject([
+    expect(requests).toMatchObject([
       { params: { cursor: 0, waitMs: 25, maxBytes: 8192 } },
       { params: { cursor: 8202, waitMs: 0, maxBytes: 8192 } },
     ]);
@@ -276,11 +306,11 @@ describe("okou ssh session read", () => {
       effects: "completed",
       end_cursor: 9000,
     };
-    helper.replies.push(
+    const { read, result, requests } = reader(
       { data: { ...page(0, Buffer.alloc(8192, 97), 9000), session: terminal } },
       { data: { ...page(8192, Buffer.from("tail"), 9000), session: terminal } },
     );
-    await read("--max-bytes", "8196");
+    expect((await read("--max-bytes", "8196")).code).toBe(0);
     expect(result()).toMatchObject({
       stop_reason: "byte_limit",
       next_cursor: 8196,
@@ -288,11 +318,10 @@ describe("okou ssh session read", () => {
       session: { state: { type: "finished", exit: { code: 7 } } },
       next_command: expect.stringContaining("--cursor 8196"),
     });
-    expect(helper.requests).toMatchObject([
+    expect(requests).toMatchObject([
       { params: { maxBytes: 8192 } },
       { params: { maxBytes: 4, waitMs: 0 } },
     ]);
-    expect(process.exitCode).toBe(0);
   });
 
   it.each(["finished", "failed"])(
@@ -302,7 +331,7 @@ describe("okou ssh session read", () => {
         state === "finished"
           ? { type: "finished", exit: { type: "status", code: 23 } }
           : { type: "failed", failure_reason: "disconnected" };
-      helper.replies.push({
+      const { read, result } = reader({
         data: {
           ...page(0, Buffer.from("done\n"), 5),
           session: {
@@ -313,7 +342,7 @@ describe("okou ssh session read", () => {
           },
         },
       });
-      await read();
+      expect((await read()).code).toBe(0);
       expect(result()).toMatchObject({
         stop_reason: "terminal",
         next_command: null,
@@ -322,7 +351,6 @@ describe("okou ssh session read", () => {
         session: { state: remote },
         failure: null,
       });
-      expect(process.exitCode).toBe(0);
     },
   );
 
@@ -331,18 +359,19 @@ describe("okou ssh session read", () => {
     async (limit) => {
       const count = limit === "chunk" ? 8 : 64;
       const size = limit === "chunk" ? 32 : 1;
-      for (let i = 0; i < count; i++)
-        helper.replies.push({
+      const pages = Array.from({ length: count }, (_, i) => {
+        return {
           data: page(i * size, Buffer.alloc(size, 97), 1000, 1),
-        });
-      await read();
+        };
+      });
+      const { read, result, requests } = reader(...pages);
+      expect((await read()).code).toBe(0);
       expect(result()).toMatchObject({
         stop_reason: `${limit}_limit`,
         next_cursor: count * size,
         more_available: true,
       });
-      expect(helper.requests).toHaveLength(count);
-      expect(process.exitCode).toBe(0);
+      expect(requests).toHaveLength(count);
     },
   );
 
@@ -357,10 +386,10 @@ describe("okou ssh session read", () => {
   ])(
     "rejects inconsistent page evidence without advancing the cursor %#",
     async (change) => {
-      helper.replies.push({
+      const { read, result, requests } = reader({
         data: { ...page(0, Buffer.from("a"), 1), ...change },
       });
-      await read();
+      expect((await read()).code).toBe(1);
       expect(result()).toMatchObject({
         stop_reason: "failed",
         session: null,
@@ -369,14 +398,13 @@ describe("okou ssh session read", () => {
         more_available: null,
         failure: { failure_reason: "protocol", effects: "unknown" },
       });
-      expect(helper.requests).toHaveLength(1);
-      expect(process.exitCode).toBe(1);
+      expect(requests).toHaveLength(1);
     },
   );
 
   it("rejects a page exceeding the requested remaining byte budget", async () => {
-    helper.replies.push({ data: page(0, Buffer.from("ab"), 2) });
-    await read("--max-bytes", "1");
+    const { read, result } = reader({ data: page(0, Buffer.from("ab"), 2) });
+    expect((await read("--max-bytes", "1")).code).toBe(1);
     expect(result()).toMatchObject({
       chunks: [],
       next_cursor: 0,
@@ -388,14 +416,14 @@ describe("okou ssh session read", () => {
     "does not commit a subsequent page without verified EOF/exit: %s",
     async (problem) => {
       const first = page(0, Buffer.from("safe"), 8);
-      helper.replies.push(
+      const { read, result, requests } = reader(
         { data: first },
         {
           data: page(4, Buffer.from("tail"), 8),
           ...(problem === "extra" ? { mode: "extra" as const } : { exit: 1 }),
         },
       );
-      await read();
+      expect((await read()).code).toBe(1);
       expect(result()).toMatchObject({
         chunks: first.chunks,
         next_cursor: 4,
@@ -404,54 +432,69 @@ describe("okou ssh session read", () => {
         failure: { failure_reason: "protocol" },
         next_command: expect.stringContaining("--cursor 4"),
       });
-      expect(helper.requests).toHaveLength(2);
+      expect(requests).toHaveLength(2);
     },
   );
 
-  it("preserves verified pages when cancelled, without issuing a remote close or replay", async () => {
-    const first = page(0, Buffer.from("safe"), 8);
-    helper.replies.push({ data: first }, { data: null, mode: "hang" });
-    const work = read();
-    await vi.waitFor(() => {
-      return expect(helper.requests).toHaveLength(2);
-    });
-    process.emit("SIGINT");
-    await work;
-    expect(result()).toMatchObject({
-      chunks: first.chunks,
-      next_cursor: 4,
-      stop_reason: "failed",
-      failure: { failure_reason: "cancelled" },
-    });
-    expect(helper.requests).toMatchObject([
-      { method: "ssh.session.read" },
-      { method: "ssh.session.read" },
-    ]);
-    expect(process.exitCode).toBe(1);
-  });
+  it.each(["interrupt", "collection timeout"])(
+    "keeps the verified cursor on %s during the next read",
+    async (reason) => {
+      const clock = deadlines();
+      const first = page(0, Buffer.from("safe"), 8);
+      const { read, requests, result } = reader(
+        { data: first },
+        {
+          hang: () => {
+            if (reason === "interrupt") process.emit("SIGINT");
+            else clock.expireCollection();
+          },
+        },
+      );
+      expect((await read()).code).toBe(1);
+      clock.check(1000);
+      expect(result()).toMatchObject({
+        chunks: first.chunks,
+        next_cursor: 4,
+        more_available: true,
+        stop_reason: reason === "interrupt" ? "failed" : "time_limit",
+        failure: {
+          failure_reason: reason === "interrupt" ? "cancelled" : "timed_out",
+        },
+        next_command: expect.stringContaining("--cursor 4"),
+      });
+      expect(requests).toMatchObject([
+        { params: { cursor: 0 } },
+        { params: { cursor: 4, waitMs: 0 } },
+      ]);
+    },
+  );
 
-  it("bounds a stuck helper by the whole collection deadline", async () => {
-    helper.replies.push({ data: null, mode: "hang" });
-    await read();
+  it("stops at the 35-second collection deadline without advancing an unverified cursor", async () => {
+    const clock = deadlines();
+    const { read, requests, result } = reader({ hang: clock.expireCollection });
+    expect((await read()).code).toBe(1);
+    clock.check(1000);
     expect(result()).toMatchObject({
       stop_reason: "time_limit",
+      session: null,
+      chunks: [],
       next_cursor: 0,
       more_available: null,
-      failure: { failure_reason: "timed_out" },
+      failure: { failure_reason: "timed_out", effects: "unknown" },
+      next_command: expect.stringContaining("--cursor 0"),
     });
-    expect(helper.requests).toHaveLength(1);
-    expect(process.exitCode).toBe(1);
-  }, 45_000);
+    expect(requests).toHaveLength(1);
+  });
 
   it("directs unavailable sessions to list instead of an endless read retry", async () => {
-    helper.replies.push({
+    const { read, result } = reader({
       data: {
         type: "failed",
         failure_reason: "unavailable",
         effects: "not_started",
       },
     });
-    await read();
+    expect((await read()).code).toBe(1);
     expect(result()).toMatchObject({
       next_command: "okou ssh session list",
       session: null,
@@ -479,8 +522,10 @@ describe("okou ssh session read", () => {
       },
       { cursor: 15, stream: "stdout", data: "AP8=" },
     ];
-    helper.replies.push({ data: { ...page(0, Buffer.alloc(17), 17), chunks } });
-    await plain();
+    const { plain, stdout, stderr } = reader({
+      data: { ...page(0, Buffer.alloc(17), 17), chunks },
+    });
+    expect((await plain()).code).toBe(0);
     expect(Buffer.concat(stdout).toString()).toBe(
       "你好\n[stdout binary bytes 15–17: base64 AP8=]\n",
     );
@@ -491,10 +536,10 @@ describe("okou ssh session read", () => {
   });
 
   it("does not invent a remote state when the first read fails", async () => {
-    helper.replies.push({
+    const { plain, stderr } = reader({
       data: { type: "failed", failure_reason: "transport", effects: "unknown" },
     });
-    await plain();
+    expect((await plain()).code).toBe(1);
     expect(Buffer.concat(stderr).toString()).toContain(
       "observed state=unknown",
     );
@@ -504,15 +549,14 @@ describe("okou ssh session read", () => {
     expect(Buffer.concat(stderr).toString()).toContain(
       '"failure_reason":"transport"',
     );
-    expect(process.exitCode).toBe(1);
   });
 
   it.each(["\u001b[31m", "\u0000", "\u009b"])(
     "labels terminal control bytes rather than executing %j",
     async (control) => {
       const bytes = Buffer.from(control);
-      helper.replies.push({ data: page(0, bytes, bytes.length) });
-      await plain();
+      const { plain, stdout } = reader({ data: page(0, bytes, bytes.length) });
+      expect((await plain()).code).toBe(0);
       expect(Buffer.concat(stdout).toString()).toContain(
         `base64 ${bytes.toString("base64")}`,
       );
@@ -520,92 +564,83 @@ describe("okou ssh session read", () => {
     },
   );
 
-  it("waits for output backpressure before publishing the continuation", async () => {
-    helper.replies.push({ data: page(0, Buffer.from("hello"), 5) });
-    let release: (() => void) | undefined;
-    vi.mocked(process.stdout.write).mockImplementation(
-      (bytes, encodingOrCallback, callback) => {
-        stdout.push(Buffer.from(bytes));
-        const done =
-          typeof encodingOrCallback === "function"
-            ? encodingOrCallback
-            : callback;
-        release = () => {
-          return done?.();
-        };
-        return false;
-      },
-    );
-    const work = plain();
-    try {
-      await vi.waitFor(() => {
-        return expect(stdout).toHaveLength(1);
-      });
-      expect(stderr).toEqual([]);
-      release?.();
-      await work;
-      expect(Buffer.concat(stderr).toString()).toContain("next_cursor=5");
-    } finally {
-      release?.();
-    }
+  it("publishes the continuation only after the consumer acknowledges output", async () => {
+    const { plain, stderr, out } = reader({
+      data: page(0, Buffer.from("hello"), 5),
+    });
+    const blocked = blockOutput(out);
+    const command = plain();
+    const pending = await Promise.race([blocked, command]);
+    if (!("release" in pending)) throw new Error("No output to acknowledge");
+    const early = Buffer.concat(stderr);
+    pending.release();
+    expect((await command).code).toBe(0);
+    expect(pending.bytes.toString()).toBe("hello");
+    expect(early).toHaveLength(0);
+    expect(Buffer.concat(stderr).toString()).toContain("next_cursor=5");
   });
 
   it("reports output failure without claiming a cursor was delivered", async () => {
-    helper.replies.push({ data: page(0, Buffer.from("hello"), 5) });
-    vi.mocked(process.stdout.write).mockImplementation(
-      (_bytes, encodingOrCallback, callback) => {
-        const done =
-          typeof encodingOrCallback === "function"
-            ? encodingOrCallback
-            : callback;
-        const error = new Error("broken output pipe");
-        done?.(error);
-        process.stdout.emit("error", error);
-        return false;
-      },
-    );
-    await expect(plain()).rejects.toThrow("CLI exit");
+    const { plain, stderr, out } = reader({
+      data: page(0, Buffer.from("hello"), 5),
+    });
+    out.mockImplementation((_bytes, encoding, done) => {
+      const callback = typeof encoding === "function" ? encoding : done;
+      const error = new Error("broken output pipe");
+      callback?.(error);
+      process.stdout.emit("error", error);
+      return false;
+    });
+    const command = await plain();
+    expect(command.code).toBe(1);
+    expect(command.stderr).toContain("broken output pipe");
     expect(stderr).toEqual([]);
-    expect(console.error).toHaveBeenCalledWith(
-      expect.stringContaining("broken output pipe"),
-    );
-    expect(helper.requests).toHaveLength(1);
   });
 
-  it.each(["timeout", "interrupt"])(
-    "bounds a stalled JSON output sink on %s without more RPCs",
-    async (reason) => {
-      helper.replies.push({ data: page(0, Buffer.from("hello"), 5) });
-      let release: (() => void) | undefined;
-      vi.mocked(process.stdout.write).mockImplementation(
-        (bytes, encodingOrCallback, callback) => {
-          stdout.push(Buffer.from(bytes));
-          const done =
-            typeof encodingOrCallback === "function"
-              ? encodingOrCallback
-              : callback;
-          release = () => {
-            done?.();
-          };
-          return false;
-        },
+  it.each([
+    { reason: "5-second reporting deadline", reportMs: 5000 },
+    { reason: "interrupt", reportMs: 5000 },
+    { reason: "1-second timeout reporting deadline", reportMs: 1000 },
+  ])(
+    "exits on $reason while JSON output is blocked without replay",
+    async ({ reason, reportMs }) => {
+      const collecting = reportMs === 1000;
+      const clock = deadlines();
+      const { read, requests, stderr, out } = reader(
+        collecting
+          ? { hang: clock.expireCollection }
+          : { data: page(0, Buffer.from("hello"), 5) },
       );
-      const work = read();
-      const rejection = expect(work).rejects.toThrow("CLI exit");
-      try {
-        await vi.waitFor(() => {
-          expect(stdout).toHaveLength(1);
-        });
-        if (reason === "interrupt") process.emit("SIGINT");
-        await rejection;
-        expect(process.exit).toHaveBeenCalledWith(1);
-        expect(helper.requests).toHaveLength(1);
-        expect(stderr).toEqual([]);
-      } finally {
-        release?.();
-      }
+      const errors = process.stdout.listeners("error");
+      const blocked = blockOutput(out);
+      const command = read();
+      const pending = await Promise.race([blocked, command]);
+      if (!("release" in pending))
+        throw new Error("No JSON write to interrupt");
+      if (reason === "interrupt") process.emit("SIGINT");
+      else clock.expireReport();
+      const res = await command;
+      // A late write callback must not trigger a second write or another read.
+      pending.release();
+      clock.check(reportMs);
+      expect(process.stdout.listeners("error")).toEqual(errors);
+      expect(JSON.parse(pending.bytes.toString())).toMatchObject(
+        collecting
+          ? {
+              stop_reason: "time_limit",
+              failure: { failure_reason: "timed_out" },
+              next_cursor: 0,
+            }
+          : { stop_reason: "caught_up", failure: null, next_cursor: 5 },
+      );
+      expect(res.code).toBe(1);
+      expect(res.stderr).toContain(
+        reason === "interrupt" ? "aborted" : "Read deadline elapsed",
+      );
+      expect(requests).toHaveLength(1);
+      expect(out).toHaveBeenCalledOnce();
+      expect(stderr).toEqual([]);
     },
-    10_000,
   );
 
   it.each([
@@ -617,7 +652,8 @@ describe("okou ssh session read", () => {
     ["--max-bytes", "65537"],
     ["--cursor", "1.1"],
   ])("rejects invalid %s %s before helper dispatch", async (...args) => {
-    await expect(read(...args)).rejects.toThrow("CLI exit");
+    const { read } = reader();
+    expect((await read(...args)).code).toBe(1);
     expect(spawn).not.toHaveBeenCalled();
   });
 });

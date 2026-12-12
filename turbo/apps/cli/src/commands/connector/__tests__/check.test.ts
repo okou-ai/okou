@@ -1,2428 +1,1119 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-
-import type { ConnectorAccountConnection } from "@okouai/api-contracts/contracts/connector-accounts";
+import { http, HttpResponse } from "msw";
+import { beforeEach, describe, expect, it, vi, onTestFinished } from "vitest";
+import { testContext } from "../../../test/cli-context";
 import {
-  CONNECTOR_CHECK_AWS_CONTEXT_HEADER,
-  CONNECTOR_CHECK_AWS_CONTEXT_INSUFFICIENT,
-  connectorCheckRequestBodySchema,
-  type ConnectorCheckDiagnosticResult,
-  type ConnectorCheckPolicy,
-  type ConnectorCheckRequestBody,
-} from "@okouai/api-contracts/contracts/connector-check";
-import chalk from "chalk";
-import { HttpResponse, http } from "msw";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+  account,
+  admitted,
+  base,
+  catalog,
+  connector,
+  diagnose,
+  endpoint,
+  environment,
+  inventory,
+  inventoryUrl,
+  origin,
+  route,
+  target,
+  thread,
+  variable,
+} from "./diagnostic-service";
 
-import {
-  stubRunConnectorAccountInspection,
-  stubRunConnectorAccountInventory,
-  writeRunConnectorAccountContext,
-} from "../../__tests__/helpers/run-connector-accounts";
-import { server } from "../../../mocks/server";
-import {
-  connectorAccount,
-  stubConnectorAccounts,
-} from "../../__tests__/helpers/connector-accounts";
-import {
-  catalogItem,
-  stubConnectorCatalog,
-} from "../../__tests__/helpers/connector-catalog";
-import { checkConnectorCommand } from "../check";
-
-const API_BASE_URL = "https://app.okou.ai";
-const SELECTED_CONNECTION_ID = "00000000-0000-4000-8000-000000000099";
-
-type ResolvedDiagnostic = Extract<
-  ConnectorCheckDiagnosticResult,
-  { readonly outcome: "resolved" }
->;
-type ResolvedUrlDiagnostic = Extract<
-  ResolvedDiagnostic,
-  { readonly mode: "url" }
->;
-type ResolvedEnvironmentDiagnostic = Extract<
-  ResolvedDiagnostic,
-  { readonly mode: "environment" }
->;
-type ConnectorIdentity = ResolvedDiagnostic["connector"];
-type ConnectorRun = ResolvedDiagnostic["run"];
-
-function buildOkouToken(
-  overrides: Partial<{
-    readonly userId: string;
-    readonly runId: string;
-    readonly orgId: string;
-    readonly scope: string;
-    readonly capabilities: string[];
-  }> = {},
-): string {
-  const payload = {
-    userId: "user-1",
-    runId: "run-abc-123",
-    orgId: "org-1",
-    scope: "okou",
-    capabilities: ["connector:read", "agent-run:read"],
-    iat: Math.floor(Date.now() / 1000),
-    exp: Math.floor(Date.now() / 1000) + 3600,
-    ...overrides,
-  };
-  const header = Buffer.from(JSON.stringify({ alg: "HS256" })).toString(
-    "base64url",
-  );
-  const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  return `vm0_sandbox_${header}.${body}.test-signature`;
+const cli = testContext();
+const byName = ["--env-name", variable];
+const url = base + "/history";
+const byUrl = ["--url", url];
+const named = [...byName, "--check-permission", "chat:write"];
+const sensitive = "private-value-for-test";
+const privateUrl = url + "?token=" + sensitive + "#" + sensitive;
+const check = (...args: string[]) => {
+  return cli.runCli(["connector", "check", ...args]);
+};
+async function text(...args: string[]) {
+  const res = await check(...args);
+  expect(res.code, res.stderr).toBe(0);
+  expect(res.stderr).toBe("");
+  return res.stdout;
 }
-
-function connectorIdentity(
-  overrides: Partial<ConnectorIdentity> = {},
-): ConnectorIdentity {
-  return {
-    target: { kind: "builtin", connectorSlug: "github" },
-    label: "GitHub",
-    visibility: "available",
-    credentialResolution: "network-boundary",
-    ...overrides,
-  };
+async function json(...args: string[]) {
+  const output = await text(...args, "--json");
+  return JSON.parse(output) as unknown;
 }
-
-function resolvedEnvironment(
-  options: {
-    readonly connector?: ConnectorIdentity;
-    readonly environmentName?: string;
-    readonly run?: ConnectorRun;
-    readonly permission?: ConnectorCheckPolicy | null;
-  } = {},
-): ResolvedEnvironmentDiagnostic {
-  return {
-    outcome: "resolved",
-    mode: "environment",
-    connector: options.connector ?? connectorIdentity(),
-    environmentName: options.environmentName ?? "GH_TOKEN",
-    run: options.run ?? {
-      status: "configured",
-      bases: ["https://api.github.com", "https://uploads.github.com"],
-    },
-    permission: options.permission ?? null,
-  };
+async function rejected(...args: string[]) {
+  const parser: string[] = [];
+  using _capture = vi
+    .spyOn(process.stderr, "write")
+    .mockImplementation((chunk) => {
+      parser.push(String(chunk));
+      return true;
+    });
+  const res = await check(...args);
+  expect(res.code).toBe(1);
+  expect(res.stdout).toBe("");
+  return res.stderr + parser.join("");
 }
-
-function resolvedUrl(
-  options: {
-    readonly connector?: ConnectorIdentity;
-    readonly environmentNames?: string[] | null;
-    readonly run?: ConnectorRun;
-    readonly method?: string;
-    readonly base?: string;
-    readonly relativePath?: string;
-    readonly permission?: ResolvedUrlDiagnostic["permission"];
-  } = {},
-): ResolvedUrlDiagnostic {
-  return {
-    outcome: "resolved",
-    mode: "url",
-    connector: options.connector ?? connectorIdentity(),
-    environmentNames:
-      options.environmentNames === undefined
-        ? ["GITHUB_TOKEN"]
-        : options.environmentNames,
-    run: options.run ?? {
-      status: "configured",
-      bases: ["https://api.github.com", "https://uploads.github.com"],
-    },
-    method: options.method ?? "GET",
-    base: options.base ?? "https://api.github.com",
-    relativePath: options.relativePath ?? "/repos/okou-ai/okou",
-    permission: options.permission ?? {
-      kind: "matched",
-      permissions: [
-        {
-          name: "contents:read",
-          policy: { outcome: "allow", basis: "allow-list" },
-        },
-      ],
-    },
-  };
-}
-
-function builtinAccount(
-  connectorSlug: string,
-  connectionStatus: ConnectorAccountConnection["connectionStatus"] = "connected",
-): ConnectorAccountConnection {
-  return connectorAccount(
-    { kind: "builtin", connectorSlug },
-    {
-      id: "00000000-0000-4000-8000-000000000002",
-      authMethod: "oauth",
-      externalId: "external-1",
-      externalUsername: "user",
-      externalEmail: "user@example.com",
-      oauthScopes: ["repo"],
-      connectionStatus,
-      reconnectReason:
-        connectionStatus === "reconnect-required"
-          ? "authorization_expired_or_revoked"
-          : null,
-      tokenExpiresAt: null,
-      createdAt: "2026-01-01T00:00:00Z",
-      updatedAt: "2026-01-01T00:00:00Z",
-    },
-  );
-}
-
-function diagnosticEndpoint(baseUrl = API_BASE_URL): string {
-  return `${baseUrl}/api/connectors/diagnostics/check`;
-}
-
-function stubDiagnostic(
-  result: ConnectorCheckDiagnosticResult,
-  onRequest?: (body: unknown) => void,
-  baseUrl = API_BASE_URL,
-  awsContextHeader?: string,
-): void {
-  if (result.outcome === "unknown-connector") {
-    server.use(
-      stubConnectorCatalog(
-        [catalogItem({ connectorSlug: "missing-connector" })],
-        baseUrl,
-      ),
-    );
-  }
-  if ("connector" in result && result.connector.target.kind === "builtin") {
-    server.use(
-      stubConnectorCatalog(
-        [
-          catalogItem({
-            connectorSlug: result.connector.target.connectorSlug,
-            label: result.connector.label,
-          }),
-          ...(result.connector.target.connectorSlug === "slack"
-            ? []
-            : [catalogItem({ connectorSlug: "slack", label: "Slack" })]),
-        ],
-        baseUrl,
-      ),
-    );
-  }
-  server.use(
-    http.post(diagnosticEndpoint(baseUrl), async ({ request }) => {
-      const responseInit =
-        awsContextHeader === undefined
-          ? undefined
-          : {
-              headers: {
-                [CONNECTOR_CHECK_AWS_CONTEXT_HEADER]: awsContextHeader,
-              },
-            };
-      const body: unknown = await request.json();
-      onRequest?.(body);
-      connectorCheckRequestBodySchema.parse(body);
-      return HttpResponse.json(result, responseInit);
+beforeEach(() => {
+  vi.stubEnv(variable, undefined);
+  const unexpected: string[] = [];
+  cli.use(
+    http.all("*", ({ request }) => {
+      unexpected.push(request.method + " " + new URL(request.url).pathname);
+      return HttpResponse.error();
     }),
   );
-}
-
-function stubDefaultBuiltinAccount(
-  connectorSlug: string,
-  response: ConnectorAccountConnection | null = builtinAccount(connectorSlug),
-  onRequest?: () => void,
-  baseUrl = API_BASE_URL,
-): void {
-  server.use(
-    stubConnectorAccounts(
-      response === null ? [] : [response],
-      baseUrl,
-      onRequest,
-    ),
-  );
-}
-
-function stubAllowedChatConnectors(
-  allowedConnectorSlugs: string[],
-  onRequest?: () => void,
-  baseUrl = API_BASE_URL,
-): void {
-  server.use(
-    stubRunConnectorAccountInventory(
-      {
-        accounts: allowedConnectorSlugs.map((connectorSlug, index) => {
-          return {
-            target: { kind: "builtin", connectorSlug },
-            connectionId: `00000000-0000-4000-8000-${(index + 1).toString().padStart(12, "0")}`,
-            displayName: "Chat current account",
-            enabled: true,
-            isCurrent: true,
-            isDefault: true,
-          };
-        }),
-      },
-      baseUrl,
-      onRequest,
-    ),
-  );
-}
-
-function stubResolvedDependencies(
-  connectorSlug = "github",
-  options: {
-    readonly connector?: ConnectorAccountConnection | null;
-    readonly allowedConnectorSlugs?: string[];
-    readonly baseUrl?: string;
-  } = {},
-): void {
-  const baseUrl = options.baseUrl ?? API_BASE_URL;
-  stubDefaultBuiltinAccount(
-    connectorSlug,
-    options.connector === undefined
-      ? builtinAccount(connectorSlug)
-      : options.connector,
-    undefined,
-    baseUrl,
-  );
-  stubAllowedChatConnectors(
-    options.allowedConnectorSlugs ?? [connectorSlug],
-    undefined,
-    baseUrl,
-  );
-}
-
-describe("okou connector check command", () => {
-  const mockExit = vi.spyOn(process, "exit").mockImplementation((() => {
-    throw new Error("process.exit called");
-  }) as never);
-  const mockConsoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
-  const mockConsoleError = vi
-    .spyOn(console, "error")
-    .mockImplementation(() => {});
-  let directory = "";
-  let contextPath = "";
-
-  function setRunAccount(
-    connectorSlug: string,
-    connectionStatus: ConnectorAccountConnection["connectionStatus"] | null,
-    options: {
-      readonly connectionId?: string;
-      readonly label?: string;
-      readonly origin?: string;
-      readonly configurationReason?: ConnectorAccountConnection["reconnectReason"];
-      readonly missingRequiredFields?: string[];
-      readonly authMethod?: string;
-    } = {},
-  ): void {
-    const connectionId = options.connectionId ?? SELECTED_CONNECTION_ID;
-    const target = { kind: "builtin" as const, connectorSlug };
-    writeRunConnectorAccountContext(contextPath, [
-      {
-        ...target,
-        connectionId: connectionStatus === null ? null : connectionId,
-      },
-    ]);
-    server.use(
-      stubRunConnectorAccountInspection(
-        connectionStatus === null
-          ? []
-          : [
-              {
-                missingRequiredFields: options.missingRequiredFields ?? [],
-                configuredFieldKeys: [],
-                kind: "available",
-                target,
-                connectionId,
-                authMethod: options.authMethod ?? "oauth",
-                displayName: options.label ?? "Run-selected account",
-                externalId: "run-external-id",
-                externalUsername: "run-user",
-                externalEmail: "run@example.com",
-                connectionStatus,
-                reconnectReason:
-                  options.configurationReason ??
-                  (connectionStatus === "reconnect-required"
-                    ? "authorization_expired_or_revoked"
-                    : null),
-              },
-            ],
-        options.origin ?? API_BASE_URL,
-      ),
-    );
-  }
-
-  beforeEach(() => {
-    directory = mkdtempSync(join(tmpdir(), "okou-check-run-account-"));
-    contextPath = join(directory, "context.json");
-    vi.unstubAllEnvs();
-    vi.clearAllMocks();
-    chalk.level = 0;
-    vi.stubEnv("OKOU_API_BACKEND_URL", API_BASE_URL);
-    vi.stubEnv("OKOU_TOKEN", buildOkouToken());
-    vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
-    vi.stubEnv("OKOU_CHAT_THREAD_ID", "");
-    vi.stubEnv("GH_TOKEN", "");
-    vi.stubEnv("GITHUB_TOKEN", "");
-    checkConnectorCommand.setOptionValue("json", false);
-    setRunAccount("github", "connected");
-    stubAllowedChatConnectors(["github"]);
+  onTestFinished(() => {
+    expect(unexpected).toEqual([]);
   });
+});
 
-  afterEach(() => {
-    rmSync(directory, { recursive: true, force: true });
-    process.exitCode = undefined;
-  });
-
-  function getOutput(): string {
-    return mockConsoleLog.mock.calls.flat().join("\n");
-  }
-
-  function getErrorOutput(): string {
-    return mockConsoleError.mock.calls.flat().join("\n");
-  }
-
-  async function expectCommandFailure(args: string[]): Promise<void> {
-    await expect(
-      checkConnectorCommand.parseAsync(["node", "cli", ...args]),
-    ).rejects.toThrow("process.exit called");
-    expect(mockExit).toHaveBeenCalledWith(1);
-  }
-
-  it.each([false, true])(
-    "shows Chat allowance separately from the exact Run account (JSON: %s)",
-    async (json) => {
-      vi.stubEnv(
-        "OKOU_TOKEN",
-        buildOkouToken({
-          capabilities: [
-            "connector:read",
-            "agent-run:read",
-            "connector-account:switch",
-          ],
-        }),
+describe("current member", () => {
+  it.each([
+    { name: "no accounts", accounts: [], message: "not connected" },
+    {
+      name: "no default",
+      accounts: [account(null, false)],
+      message: "default account required",
+    },
+    {
+      name: "incomplete configuration",
+      accounts: [account("configuration_incomplete")],
+      message: "missing workspace",
+    },
+    {
+      name: "invalid configuration",
+      accounts: [account("configuration_invalid")],
+      message: "configuration invalid",
+    },
+    {
+      name: "unknown scopes",
+      accounts: [{ ...account(), scopeMismatch: undefined }],
+      message: "account review required",
+    },
+  ])(
+    "explains $name without promising active access",
+    async ({ accounts, message }) => {
+      diagnose(cli, environment);
+      const requests = inventory(cli, ...accounts);
+      const out = await text(...byName);
+      expect(out).toContain("Current account status: " + message);
+      expect(out).not.toContain("connected and active");
+      expect(requests[0]?.searchParams.get("includeScopeMismatch")).toBe(
+        "true",
       );
-      stubDiagnostic(resolvedEnvironment());
-      stubAllowedChatConnectors(["github"]);
-      await checkConnectorCommand.parseAsync([
-        "node",
-        "cli",
-        "--env-name",
-        "GH_TOKEN",
-        ...(json ? ["--json"] : []),
-      ]);
-      expect(getOutput()).toContain(
-        json ? '"allowedInChat": true' : "has an allowed account in this Chat",
-      );
-      expect(getOutput()).toContain(SELECTED_CONNECTION_ID);
-      expect(getOutput()).not.toContain("Chat current account");
     },
   );
-
-  describe("current-member account diagnostics", () => {
-    const target = { kind: "builtin", connectorSlug: "github" } as const;
-    const account = connectorAccount(target, {
-      id: "00000000-0000-4000-8000-000000000003",
-    });
-
-    beforeEach(() => {
-      vi.stubEnv("OKOU_TOKEN", "test-session-token");
-      vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", "");
-      stubDiagnostic(resolvedEnvironment({ run: { status: "not-scoped" } }));
-    });
-
-    it.each([
-      {
-        name: "empty inventory",
-        accounts: [],
-        message: "Current account status: not connected.",
-        action: "/connectors/github/connect",
-      },
-      {
-        name: "saved accounts without a default",
-        accounts: [{ ...account, isDefault: false }],
-        message: "Current account status: default account required.",
-        action: "[Manage GitHub accounts]",
-      },
-      {
-        name: "incomplete setup",
-        accounts: [
-          {
-            ...account,
-            connectionStatus: "reconnect-required" as const,
-            reconnectReason: "configuration_incomplete" as const,
-            missingRequiredFields: ["apiKey"],
-          },
-        ],
-        message: "Current account status: missing apiKey.",
-        action: "[Reconnect GitHub]",
-      },
-      {
-        name: "invalid setup",
-        accounts: [
-          {
-            ...account,
-            connectionStatus: "reconnect-required" as const,
-            reconnectReason: "configuration_invalid" as const,
-          },
-        ],
-        message: "Current account status: configuration invalid.",
-        action: "[Reconnect GitHub]",
-      },
-      {
-        name: "unavailable scope review",
-        accounts: [{ ...account, scopeMismatch: undefined }],
-        message: "Current account status: account review required.",
-        action: "[Manage GitHub accounts]",
-      },
-    ])("reports $name without claiming an active account", async (scenario) => {
-      server.use(stubConnectorAccounts(scenario.accounts, API_BASE_URL));
-
-      await checkConnectorCommand.parseAsync([
-        "node",
-        "cli",
-        "--env-name",
-        "GH_TOKEN",
-      ]);
-
-      expect(getOutput()).toContain(scenario.message);
-      expect(getOutput()).toContain(scenario.action);
-      expect(getOutput()).not.toContain("connected and active");
-      if (scenario.accounts.length > 0) {
-        expect(getOutput()).not.toContain("/connectors/github/connect");
-      }
-    });
-
-    it("keeps an unavailable current inventory distinct from an empty one", async () => {
-      server.use(
-        http.get(`${API_BASE_URL}/api/connector-accounts/connections`, () => {
-          return HttpResponse.json(
-            { error: { message: "Connector not found", code: "NOT_FOUND" } },
-            { status: 404 },
-          );
-        }),
-      );
-
-      await checkConnectorCommand.parseAsync([
-        "node",
-        "cli",
-        "--env-name",
-        "GH_TOKEN",
-      ]);
-
-      expect(getOutput()).toContain(
-        "Current account status: account status unavailable.",
-      );
-      expect(getOutput()).toContain("[Manage GitHub accounts]");
-      expect(getOutput()).not.toContain("/connectors/github/connect");
-      expect(getOutput()).not.toContain("connected and active");
-    });
-
-    it("reports a healthy canonical default as active", async () => {
-      server.use(stubConnectorAccounts([account], API_BASE_URL));
-
-      await checkConnectorCommand.parseAsync([
-        "node",
-        "cli",
-        "--env-name",
-        "GH_TOKEN",
-      ]);
-
-      expect(getOutput()).toContain(`Default connection ID: ${account.id}`);
-      expect(getOutput()).toContain("connected and active");
-    });
-
-    it("surfaces a current inventory dependency failure", async () => {
-      server.use(
-        http.get(`${API_BASE_URL}/api/connector-accounts/connections`, () => {
-          return HttpResponse.json(
-            {
-              error: {
-                message: "Inventory unavailable",
-                code: "INTERNAL_SERVER_ERROR",
-              },
-            },
-            { status: 500 },
-          );
-        }),
-      );
-
-      await expectCommandFailure(["--env-name", "GH_TOKEN"]);
-
-      expect(getErrorOutput()).toContain("500: Inventory unavailable");
-      expect(getOutput()).not.toContain("/connectors/github/connect");
-      expect(getOutput()).not.toContain("connected and active");
-    });
-
-    it("rejects current JSON account metadata for a different target", async () => {
-      const otherAccount = connectorAccount({
-        kind: "custom",
-        customConnectorId: "00000000-0000-4000-8000-000000000004",
-      });
-      server.use(
-        http.get(`${API_BASE_URL}/api/connector-accounts/connections`, () => {
-          return HttpResponse.json({
-            connections: [otherAccount],
-            defaultConnection: otherAccount,
-            nextCursor: null,
-          });
-        }),
-      );
-
-      await expectCommandFailure(["--env-name", "GH_TOKEN", "--json"]);
-
-      expect(getErrorOutput()).toContain("target identity mismatch");
-      expect(getOutput()).not.toContain(otherAccount.id);
-    });
-  });
-
-  describe("JSON output", () => {
-    it("preserves AWS selectors in the diagnostic request and retry command", async () => {
-      const awsIdentity = connectorIdentity({
-        target: { kind: "builtin", connectorSlug: "aws" },
-        label: "AWS",
-      });
-      let diagnosticRequest: unknown;
-      stubDiagnostic(
-        resolvedUrl({
-          connector: awsIdentity,
-          method: "POST",
-          base: "https://sts.us-west-2.amazonaws.com",
-          relativePath: "/",
-          environmentNames: ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"],
-          run: {
-            status: "configured",
-            bases: ["https://sts.us-west-2.amazonaws.com"],
-          },
-          permission: {
-            kind: "unknown-endpoint",
-            policy: { outcome: "ask", basis: "unknown-policy" },
-          },
-        }),
-        (body) => {
-          diagnosticRequest = body;
-        },
-      );
-      stubResolvedDependencies("aws", { allowedConnectorSlugs: [] });
-      setRunAccount("aws", "connected");
-
-      await checkConnectorCommand.parseAsync([
-        "node",
-        "cli",
-        "--url",
-        "https://sts.us-west-2.amazonaws.com/?token=private",
-        "--method",
-        "POST",
-        "--connector",
-        "aws",
-        "--aws-service",
-        "sts",
-        "--aws-action",
-        "GetCallerIdentity",
-        "--json",
-      ]);
-
-      const json: unknown = JSON.parse(getOutput());
-      expect(diagnosticRequest).toMatchObject({
-        mode: "url",
-        method: "POST",
-        url: "https://sts.us-west-2.amazonaws.com/",
-        target: { kind: "builtin", connectorSlug: "aws" },
-        aws: { sigv4Service: "sts", action: "GetCallerIdentity" },
-      });
-      expect(json).toMatchObject({
-        request: {
-          aws: { sigv4Service: "sts", action: "GetCallerIdentity" },
-        },
-        actions: expect.arrayContaining([
-          expect.objectContaining({
-            command: expect.stringContaining(
-              "okou connector permission-request 'aws' --permission '__unknown__' --url 'https://sts.us-west-2.amazonaws.com/' --method 'POST' --aws-service 'sts' --aws-action 'GetCallerIdentity'",
-            ),
-          }),
-          expect.objectContaining({
-            command: expect.stringContaining(
-              "--aws-service 'sts' --aws-action 'GetCallerIdentity' --json",
-            ),
-          }),
-        ]),
-      });
-      expect(getOutput()).toContain(
-        "no SigV4 signature was validated and no AWS request was sent",
-      );
-      expect(getOutput()).not.toContain("private");
-    });
-
-    it("keeps an incomplete AWS diagnostic but omits the broad unknown grant action", async () => {
-      stubDiagnostic(
-        resolvedUrl({
-          connector: connectorIdentity({
-            target: { kind: "builtin", connectorSlug: "aws" },
-            label: "AWS",
-          }),
-          method: "POST",
-          base: "https://sts.us-west-2.amazonaws.com",
-          relativePath: "/",
-          permission: {
-            kind: "unknown-endpoint",
-            policy: { outcome: "ask", basis: "unknown-policy" },
-          },
-        }),
-        undefined,
-        API_BASE_URL,
-        CONNECTOR_CHECK_AWS_CONTEXT_INSUFFICIENT,
-      );
-      stubResolvedDependencies("aws", { allowedConnectorSlugs: [] });
-      setRunAccount("aws", "connected");
-
-      await checkConnectorCommand.parseAsync([
-        "node",
-        "cli",
-        "--url",
-        "https://sts.us-west-2.amazonaws.com/",
-        "--method",
-        "POST",
-        "--connector",
-        "aws",
-        "--aws-service",
-        "sts",
-        "--aws-action",
-        "GetFederationToken",
-        "--json",
-      ]);
-
-      const json: unknown = JSON.parse(getOutput());
-      expect(json).toMatchObject({
-        diagnostic: {
-          permission: {
-            kind: "unknown-endpoint",
-            policy: { outcome: "ask", basis: "unknown-policy" },
-          },
-        },
-        guidance: expect.arrayContaining([
-          expect.stringContaining("AWS operation context is insufficient"),
-        ]),
-        actions: expect.arrayContaining([
-          expect.objectContaining({
-            command: expect.stringContaining(
-              "--aws-service 'sts' --aws-action 'GetFederationToken'",
-            ),
-          }),
-        ]),
-      });
-      expect(getOutput()).not.toContain("--permission '__unknown__'");
-    });
-
-    it("preserves sanitized diagnostics, exact accounts, separate grants, and permission actions", async () => {
-      stubDiagnostic(
-        resolvedUrl({
-          permission: {
-            kind: "matched",
-            permissions: [
-              {
-                name: "contents:read",
-                policy: { outcome: "deny", basis: "deny-list" },
-              },
-            ],
-          },
-        }),
-      );
-      stubResolvedDependencies("github", { allowedConnectorSlugs: [] });
-      setRunAccount("github", "reconnect-required");
-      vi.stubEnv("GITHUB_TOKEN", "environment-value-must-not-be-printed");
-      chalk.level = 3;
-      await checkConnectorCommand.parseAsync([
-        "node",
-        "cli",
-        "--url",
-        "https://api.github.com/repos/okou-ai/okou?token=private-query#private-fragment",
-        "--json",
-      ]);
-      const json: unknown = JSON.parse(getOutput());
-      expect(json).toMatchObject({
-        context: "run",
-        request: {
-          mode: "url",
-          method: "GET",
-          url: "https://api.github.com/repos/okou-ai/okou",
-        },
-        diagnostic: {
-          outcome: "resolved",
-          permission: {
-            kind: "matched",
-            permissions: [
-              { name: "contents:read", policy: { outcome: "deny" } },
-            ],
-          },
-        },
-        connector: {
-          connectorType: "builtin",
-          target: { kind: "builtin", connectorSlug: "github" },
-        },
-        account: {
-          state: "available",
-          connectionId: SELECTED_CONNECTION_ID,
-          metadata: { connectionStatus: "reconnect-required" },
-        },
-        accountSummary: null,
-        memberStatus: null,
-        managedStatus: null,
-        allowedInChat: false,
-        environment: [{ name: "GITHUB_TOKEN", present: true }],
-        actions: expect.arrayContaining([
-          expect.objectContaining({
-            kind: "command",
-            command:
-              "okou connector permission-request 'github' --permission 'contents:read' --url 'https://api.github.com/repos/okou-ai/okou' --method 'GET'",
-          }),
-          expect.objectContaining({
-            kind: "link",
-            url: expect.stringContaining(
-              `/reconnect/${SELECTED_CONNECTION_ID}`,
-            ),
-          }),
-        ]),
-      });
-      expect(mockConsoleLog).toHaveBeenCalledTimes(1);
-      expect(getOutput()).not.toMatch(
-        /private-query|private-fragment|environment-value-must-not-be-printed/,
-      );
-      expect(getOutput()).not.toContain("\u001b[");
-    });
-
-    it("keeps current JSON identity and status with canonical environment identity", async () => {
-      vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", undefined);
-      const target = { kind: "builtin", connectorSlug: "github" } as const;
-      const account = connectorAccount(target, {
-        id: "00000000-0000-4000-8000-000000000003",
-        connectionStatus: "reconnect-required",
-        reconnectReason: "configuration_invalid",
-      });
-      const sibling = connectorAccount(target, { isDefault: false });
-      server.use(
-        http.get(
-          `${API_BASE_URL}/api/connector-accounts/connections`,
-          ({ request }) => {
-            const cursor = new URL(request.url).searchParams.get("cursor");
-            return HttpResponse.json({
-              connections: cursor ? [account] : [sibling],
-              defaultConnection: account,
-              nextCursor: cursor ? null : "next-account-page",
-            });
-          },
-        ),
-      );
-      vi.stubEnv("OKOU_TOKEN", "test-session-token");
-      stubDiagnostic(
-        resolvedEnvironment({
-          run: { status: "not-scoped" },
-          permission: { outcome: "unavailable", basis: "not-run-scoped" },
-        }),
-      );
-      await checkConnectorCommand.parseAsync([
-        "node",
-        "cli",
-        "--env-name",
-        "GH_TOKEN",
-        "--check-permission",
-        "contents:read",
-        "--json",
-      ]);
-      const json: unknown = JSON.parse(getOutput());
-      expect(json).toMatchObject({
-        context: "current",
-        account: null,
-        allowedInChat: null,
-        managedStatus: null,
-        accountSummary: {
-          accountCount: 2,
-          attentionCount: 1,
-          defaultConnection: {
-            id: account.id,
-            connectionStatus: "reconnect-required",
-            reconnectReason: "configuration_invalid",
-          },
-        },
-        memberStatus: "reconnect-required",
-        diagnostic: {
-          connector: {
-            target,
-          },
-          run: { status: "not-scoped" },
-          permission: { outcome: "unavailable", basis: "not-run-scoped" },
-        },
-      });
-      expect(json).toHaveProperty("accountSummary.defaultConnection", account);
-    });
-
-    it.each([
-      { outcome: "run-context-unavailable" },
-      { outcome: "no-match", scope: "run" },
-      { outcome: "unresolved-dynamic-base", connector: connectorIdentity() },
-    ] satisfies ConnectorCheckDiagnosticResult[])(
-      "retains $outcome as JSON with a failing exit status",
-      async (diagnostic) => {
-        stubDiagnostic(diagnostic);
-        await checkConnectorCommand.parseAsync([
-          "node",
-          "cli",
-          "--url",
-          "https://api.github.com/repos/okou-ai/okou",
-          "--json",
-        ]);
-        const json: unknown = JSON.parse(getOutput());
-        expect(json).toMatchObject({
-          context: "run",
-          diagnostic: { outcome: diagnostic.outcome },
-          message: expect.any(String),
-          actions: [
-            expect.objectContaining({
-              kind: "command",
-              command: expect.stringContaining("--json"),
-            }),
-          ],
-        });
-        expect(process.exitCode).toBe(1);
-        expect(getErrorOutput()).toBe("");
-        expect(mockConsoleLog).toHaveBeenCalledTimes(1);
-      },
+  it("distinguishes a missing inventory service from no accounts", async () => {
+    diagnose(cli, environment);
+    cli.use(
+      http.get(inventoryUrl, () => {
+        return failure(404);
+      }),
     );
-
-    it("preserves unavailable environment and unknown-endpoint policy information", async () => {
-      stubDiagnostic(
-        resolvedUrl({
-          environmentNames: null,
-          permission: {
-            kind: "unknown-endpoint",
-            policy: { outcome: "unavailable", basis: "policies-unavailable" },
-          },
-        }),
-      );
-      stubResolvedDependencies();
-      await checkConnectorCommand.parseAsync([
-        "node",
-        "cli",
-        "--url",
-        "https://api.github.com/unknown",
-        "--json",
-      ]);
-      const json: unknown = JSON.parse(getOutput());
-      expect(json).toMatchObject({
-        environment: null,
-        diagnostic: {
-          permission: {
-            kind: "unknown-endpoint",
-            policy: { outcome: "unavailable", basis: "policies-unavailable" },
-          },
-        },
-      });
-      expect(getOutput()).not.toContain("permission-request");
-    });
-
-    it("keeps Computer Use guidance machine-readable", async () => {
-      await checkConnectorCommand.parseAsync([
-        "node",
-        "cli",
-        "--url",
-        "https://app.okou.ai/computer-use/hosts",
-        "--json",
-      ]);
-      const json: unknown = JSON.parse(getOutput());
-      expect(json).toMatchObject({
-        diagnostic: {
-          outcome: "not-a-connector",
-          capability: "computer-use:write",
-        },
-        guidance: expect.arrayContaining([
-          expect.stringContaining("Existing run tokens cannot be upgraded"),
-        ]),
-        actions: [{ command: "okou whoami" }],
-      });
-      expect(mockConsoleLog).toHaveBeenCalledTimes(1);
-    });
-
-    it("preserves API failures on stderr without fabricating a JSON diagnosis", async () => {
-      server.use(
-        http.post(diagnosticEndpoint(), () => {
-          return HttpResponse.json(
-            { error: { code: "INTERNAL", message: "Diagnostic failed" } },
-            { status: 500 },
-          );
-        }),
-      );
-      await expectCommandFailure(["--env-name", "GH_TOKEN", "--json"]);
-      expect(getOutput()).toBe("");
-      expect(getErrorOutput()).toContain("Diagnostic failed");
-    });
+    const out = await text(...byName);
+    expect(out).toContain("account status unavailable");
+    expect(out).not.toContain("/slack/connect");
   });
-
-  describe("request construction and local validation", () => {
-    it("sends a sanitized URL request and preserves every selector in the re-diagnosis hint", async () => {
-      let capturedBody: unknown;
-      setRunAccount("server-only", "connected");
-      stubDiagnostic(
-        resolvedUrl({
-          connector: connectorIdentity({
-            target: { kind: "builtin", connectorSlug: "server-only" },
-            label: "Server Only",
-          }),
-          environmentNames: ["SERVER_ONLY_TOKEN"],
-          method: "POST",
-          base: "https://service.example.com/api",
-          relativePath: "/items",
-        }),
-        (body) => {
-          capturedBody = body;
-        },
-      );
-      stubResolvedDependencies("server-only");
-
-      await checkConnectorCommand.parseAsync([
-        "node",
-        "cli",
-        "--url",
-        "https://service.example.com/api/items?access_token=secret#private",
-        "--connector",
-        "server-only",
-        "--env-name",
-        "SERVER_ONLY_TOKEN",
-        "--method",
-        "post",
-      ]);
-
-      expect(capturedBody).toStrictEqual({
-        mode: "url",
-        method: "POST",
-        url: "https://service.example.com/api/items",
-        target: { kind: "builtin", connectorSlug: "server-only" },
-        environmentName: "SERVER_ONLY_TOKEN",
-      } satisfies ConnectorCheckRequestBody);
-      expect(getOutput()).toContain(
-        "URL https://service.example.com/api/items matches the Server Only connector",
-      );
-      expect(getOutput()).toContain(
-        "okou connector check --url 'https://service.example.com/api/items' --connector 'server-only' --env-name 'SERVER_ONLY_TOKEN' --method 'POST'",
-      );
-      expect(getOutput()).not.toContain("access_token=secret");
-      expect(getOutput()).not.toContain("#private");
-      expect(getErrorOutput()).not.toContain("access_token=secret");
-    });
-
-    it("rejects URL userinfo before transport or output", async () => {
-      let diagnosticRequested = false;
-      server.use(
-        http.post(diagnosticEndpoint(), () => {
-          diagnosticRequested = true;
-          return HttpResponse.json(resolvedUrl());
-        }),
-      );
-
-      await expectCommandFailure([
-        "--url",
-        "https://sensitive-user:sensitive-password@api.github.com/repos/okou-ai/okou",
-      ]);
-
-      expect(diagnosticRequested).toBe(false);
-      expect(getErrorOutput()).toContain(
-        "requires --url to be a valid absolute http or https URL",
-      );
-      expect(getOutput()).not.toContain("sensitive-user");
-      expect(getOutput()).not.toContain("sensitive-password");
-      expect(getErrorOutput()).not.toContain("sensitive-user");
-      expect(getErrorOutput()).not.toContain("sensitive-password");
-    });
-
-    it("keeps explicit environment permission checks with canonical identity", async () => {
-      let capturedBody: unknown;
-      stubDiagnostic(
-        resolvedEnvironment({
-          permission: { outcome: "deny", basis: "deny-list" },
-        }),
-        (body) => {
-          capturedBody = body;
-        },
-      );
-      stubResolvedDependencies();
-
-      await checkConnectorCommand.parseAsync([
-        "node",
-        "cli",
-        "--env-name",
-        "GH_TOKEN",
-        "--check-permission",
-        "contents:write",
-      ]);
-
-      expect(capturedBody).toStrictEqual({
-        mode: "environment",
-        environmentName: "GH_TOKEN",
-        permission: "contents:write",
-      } satisfies ConnectorCheckRequestBody);
-      expect(getOutput()).toContain(
-        'Checking permission: "contents:write" for the GitHub connector.',
-      );
-      expect(getOutput()).toContain(
-        'Result: "contents:write" is in the deny list — denied.',
-      );
-      expect(getOutput()).toContain(
-        "Diagnose the failed request with okou connector check --url <FAILED_URL> --method <METHOD>",
-      );
-      expect(getOutput()).not.toContain("--callback-prompt");
-    });
-
-    it("requires a URL diagnostic before printing a callback permission command", async () => {
-      vi.stubEnv("OKOU_CHAT_THREAD_ID", "thread-abc-123");
-      stubDiagnostic(
-        resolvedEnvironment({
-          permission: { outcome: "ask", basis: "ask-list" },
-        }),
-      );
-      stubResolvedDependencies();
-
-      await checkConnectorCommand.parseAsync([
-        "node",
-        "cli",
-        "--env-name",
-        "GH_TOKEN",
-        "--check-permission",
-        "contents:write",
-      ]);
-
-      expect(getOutput()).toContain(
-        "Diagnose the failed request with okou connector check --url <FAILED_URL> --method <METHOD>",
-      );
-      expect(getOutput()).not.toContain("--callback-prompt");
-      expect(getOutput()).not.toContain("automatically start the next round");
-    });
-
-    it.each([
-      {
-        name: "Computer Use URL",
-        args: ["--url", "https://api.okou.ai/computer-use/commands"],
-      },
-      {
-        name: "Computer Use permission",
-        args: [
-          "--env-name",
-          "COMPUTER_USE_HOST",
-          "--check-permission",
-          "computer-use:write",
-        ],
-      },
-    ])("handles a $name locally", async ({ args }) => {
-      await checkConnectorCommand.parseAsync(["node", "cli", ...args]);
-
-      expect(getOutput()).toContain(
-        "Computer Use access is not managed as a connector permission.",
-      );
-      expect(getOutput()).toContain("okou remote list --json");
-      expect(getOutput()).toContain("okou remote request-access");
-      expect(getOutput()).toContain("okou remote commands");
-      expect(getOutput()).not.toContain("Step 1");
-    });
-
-    it.each([
-      {
-        name: "requires one input mode",
-        args: [],
-        expected: "Either --env-name or --url is required",
-      },
-      {
-        name: "rejects connector without URL",
-        args: ["--env-name", "GH_TOKEN", "--connector", "github"],
-        expected: "--connector can only be used with --url",
-      },
-      {
-        name: "rejects permission with URL",
-        args: [
-          "--url",
-          "https://api.github.com/repos/okou-ai/okou",
-          "--check-permission",
-          "contents:read",
-        ],
-        expected: "--check-permission cannot be used with --url",
-      },
-      {
-        name: "rejects an empty permission",
-        args: ["--env-name", "GH_TOKEN", "--check-permission", ""],
-        expected: "--check-permission requires a non-empty permission name",
-      },
-      {
-        name: "rejects method without URL",
-        args: ["--env-name", "GH_TOKEN", "--method", "POST"],
-        expected: "--method can only be used with --url",
-      },
-      {
-        name: "requires a service when AWS selectors are used",
-        args: [
-          "--url",
-          "https://sts.us-west-2.amazonaws.com/",
-          "--aws-action",
-          "GetCallerIdentity",
-        ],
-        expected: "--aws-service is required",
-      },
-      {
-        name: "rejects conflicting AWS action and target selectors",
-        args: [
-          "--url",
-          "https://sts.us-west-2.amazonaws.com/",
-          "--aws-service",
-          "sts",
-          "--aws-action",
-          "GetCallerIdentity",
-          "--aws-target",
-          "Example.Target",
-        ],
-        expected: "--aws-action and --aws-target cannot be combined",
-      },
-      {
-        name: "rejects repeated AWS signing services",
-        args: [
-          "--url",
-          "https://sts.us-west-2.amazonaws.com/",
-          "--aws-service",
-          "sts",
-          "--aws-service",
-          "ec2",
-        ],
-        expected: "--aws-service cannot be repeated",
-      },
-      {
-        name: "rejects repeated AWS actions",
-        args: [
-          "--url",
-          "https://sts.us-west-2.amazonaws.com/",
-          "--aws-service",
-          "sts",
-          "--aws-action",
-          "GetCallerIdentity",
-          "--aws-action",
-          "GetSessionToken",
-        ],
-        expected: "--aws-action cannot be repeated",
-      },
-      {
-        name: "rejects repeated AWS targets",
-        args: [
-          "--url",
-          "https://dynamodb.us-west-2.amazonaws.com/",
-          "--aws-service",
-          "dynamodb",
-          "--aws-target",
-          "DynamoDB_20120810.GetItem",
-          "--aws-target",
-          "DynamoDB_20120810.PutItem",
-        ],
-        expected: "--aws-target cannot be repeated",
-      },
-      {
-        name: "rejects empty AWS query selector values",
-        args: [
-          "--url",
-          "https://sts.us-west-2.amazonaws.com/",
-          "--aws-service",
-          "sts",
-          "--aws-query-param",
-          "Action=",
-        ],
-        expected: "Invalid --aws-query-param value",
-      },
-      {
-        name: "rejects an AWS target combined with a Query Action",
-        args: [
-          "--url",
-          "https://dynamodb.us-west-2.amazonaws.com/",
-          "--aws-service",
-          "dynamodb",
-          "--aws-target",
-          "DynamoDB_20120810.GetItem",
-          "--aws-query-param",
-          "Action=OtherOperation",
-        ],
-        expected: "--aws-query-param Action conflicts with --aws-target",
-      },
-      {
-        name: "rejects AWS signature query selectors without printing their values",
-        args: [
-          "--url",
-          "https://s3.us-west-2.amazonaws.com/",
-          "--aws-service",
-          "s3",
-          "--aws-query-param",
-          "X-Amz-Signature=private-signature",
-        ],
-        expected:
-          "AWS authentication query parameters cannot be diagnostic selectors",
-      },
-      {
-        name: "rejects more than 32 AWS query selectors",
-        args: [
-          "--url",
-          "https://s3.us-west-2.amazonaws.com/",
-          "--aws-service",
-          "s3",
-          ...Array.from({ length: 33 }, (_, index) => {
-            return ["--aws-query-param", `key${index}`];
-          }).flat(),
-        ],
-        expected: "--aws-query-param can be supplied at most 32 times",
-      },
-      {
-        name: "rejects AWS selectors without URL mode",
-        args: ["--aws-service", "sts"],
-        expected: "AWS diagnostic selectors can only be used with --url",
-      },
-    ])("$name", async ({ args, expected }) => {
-      const stderr = vi
-        .spyOn(process.stderr, "write")
-        .mockImplementation(() => {
-          return true;
-        });
-      try {
-        await expectCommandFailure(args);
-        expect(
-          [getErrorOutput(), stderr.mock.calls.flat().join("\n")].join("\n"),
-        ).toContain(expected);
-        expect(stderr.mock.calls.flat().join("\n")).not.toContain(
-          "private-signature",
-        );
-        expect(getOutput()).not.toContain("Step 1");
-      } finally {
-        stderr.mockRestore();
-      }
-    });
+  it("identifies the healthy default rather than the first entry", async () => {
+    const current = account();
+    diagnose(cli, environment);
+    inventory(cli, account("credential_expired", false), current);
+    const out = await text(...byName);
+    expect(out).toContain(current.id);
+    expect(out).toContain("connected and active");
   });
-
-  describe("resolved identities and local responsibilities", () => {
-    it("uses a server-only connector slug for routing, account and allowance checks", async () => {
-      const serverOnlyIdentity = connectorIdentity({
-        target: { kind: "builtin", connectorSlug: "server-only" },
-        label: "Server Only Connector",
-      });
-      let connectorCalls = 0;
-      let chatInventoryReads = 0;
-      setRunAccount("server-only", "connected");
-      vi.stubEnv("SERVER_ONLY_TOKEN", "placeholder-not-a-secret");
-      stubDiagnostic(
-        resolvedEnvironment({
-          connector: serverOnlyIdentity,
-          environmentName: "SERVER_ONLY_TOKEN",
-          run: {
-            status: "configured",
-            bases: [
-              "https://one.server-only.example.com",
-              "https://two.server-only.example.com",
-            ],
-          },
-        }),
-      );
-      stubDefaultBuiltinAccount(
-        "server-only",
-        builtinAccount("server-only"),
-        () => {
-          connectorCalls += 1;
-        },
-      );
-      stubAllowedChatConnectors(["server-only"], () => {
-        chatInventoryReads += 1;
-      });
-
-      await checkConnectorCommand.parseAsync([
-        "node",
-        "cli",
-        "--env-name",
-        "SERVER_ONLY_TOKEN",
-      ]);
-
-      const output = getOutput();
-      expect(output).toContain(
-        "SERVER_ONLY_TOKEN is managed by the Server Only Connector connector (slug: server-only).",
-      );
-      expect(output).toContain(
-        "Checking process.env.SERVER_ONLY_TOKEN: present",
-      );
-      expect(output).toContain(
-        "The Server Only Connector connector is connected and active.",
-      );
-      expect(output).toContain(
-        "The Server Only Connector connector has an allowed account in this Chat.",
-      );
-      expect(output).toContain("  - https://one.server-only.example.com");
-      expect(output).toContain("  - https://two.server-only.example.com");
-      expect(output).toContain(
-        "Credentials are resolved at the network boundary for requests matching these registered base URLs.",
-      );
-      expect(output).not.toContain("Credentials resolved from:");
-      expect(connectorCalls).toBe(0);
-      expect(chatInventoryReads).toBe(1);
-    });
-
-    it("reports a missing local environment value without reading a bundled binding", async () => {
-      stubDiagnostic(resolvedEnvironment());
-      stubResolvedDependencies();
-
-      await checkConnectorCommand.parseAsync([
-        "node",
-        "cli",
-        "--env-name",
-        "GH_TOKEN",
-      ]);
-
-      expect(getOutput()).toContain(
-        "Checking process.env.GH_TOKEN: not present",
-      );
-      expect(getOutput()).toContain(
-        "No value found for these environment names",
-      );
-    });
-
-    it.each([
-      {
-        name: "unavailable",
-        identity: connectorIdentity({ visibility: "unavailable" }),
-        connector: null,
-        allowedConnectorSlugs: [] as string[],
-        expected: "not available for this account",
-      },
-      {
-        name: "allowed but not admitted",
-        identity: connectorIdentity(),
-        connector: null,
-        allowedConnectorSlugs: ["github"],
-        expected: "No GitHub account was admitted for this run",
-      },
-      {
-        name: "expired",
-        identity: connectorIdentity(),
-        connector: builtinAccount("github", "reconnect-required"),
-        allowedConnectorSlugs: ["github"],
-        expected: "needs to be reconnected",
-      },
-      {
-        name: "admitted but Chat allowance is off",
-        identity: connectorIdentity(),
-        connector: builtinAccount("github"),
-        allowedConnectorSlugs: [] as string[],
-        expected: "has no allowed account in this Chat",
-      },
-    ])(
-      "renders $name connector state",
-      async ({ identity, connector, allowedConnectorSlugs, expected }) => {
-        setRunAccount("github", connector?.connectionStatus ?? null);
-        stubDiagnostic(resolvedEnvironment({ connector: identity }));
-        stubResolvedDependencies("github", {
-          connector,
-          allowedConnectorSlugs,
-        });
-
-        await checkConnectorCommand.parseAsync([
-          "node",
-          "cli",
-          "--env-name",
-          "GH_TOKEN",
-        ]);
-
-        expect(getOutput()).toContain(expected);
-      },
+  it("reports inventory failure without inventing a disconnected account", async () => {
+    diagnose(cli, environment);
+    cli.use(
+      http.get(inventoryUrl, () => {
+        return failure(500);
+      }),
     );
-
-    it("diagnoses the reconnect-required account selected by the run instead of a healthy default sibling", async () => {
-      let defaultAccountRequests = 0;
-      setRunAccount("github", "reconnect-required", {
-        connectionId: SELECTED_CONNECTION_ID,
-        label: "Run account B",
-        configurationReason: "configuration_invalid",
-      });
-      stubDiagnostic(resolvedEnvironment());
-      stubDefaultBuiltinAccount("github", builtinAccount("github"), () => {
-        defaultAccountRequests += 1;
-      });
-      stubAllowedChatConnectors(["github"]);
-
-      await checkConnectorCommand.parseAsync([
-        "node",
-        "cli",
-        "--env-name",
-        "GH_TOKEN",
-      ]);
-
-      const text = getOutput();
-      expect(text).toContain("Account used by this run: Run account B");
-      expect(text).toContain(`Connection ID: ${SELECTED_CONNECTION_ID}`);
-      expect(text).toContain(
-        `/connectors/github/reconnect/${SELECTED_CONNECTION_ID}`,
-      );
-      expect(text).toContain("After reconnecting, start a new run.");
-      expect(text).toContain("Reconnect reason: configuration_invalid");
-      expect(text).toContain("The GitHub connector needs to be reconnected.");
-      expect(defaultAccountRequests).toBe(0);
-    });
-
-    it.each(["configuration_incomplete", "configuration_invalid"] as const)(
-      "diagnoses %s on the exact run account despite a healthy default",
-      async (reconnectReason) => {
-        setRunAccount("openai", "reconnect-required", {
-          label: "Run account B",
-          authMethod: "api-token",
-          configurationReason: reconnectReason,
-          missingRequiredFields: ["apiKey"],
+    const res = await check(...byName);
+    expect(res.code).toBe(1);
+    expect(res.stderr).toContain("Inventory offline");
+    expect(res.stdout).not.toContain("/slack/connect");
+  });
+  it("does not print another connector's default as the selected account", async () => {
+    const foreign = {
+      ...account(),
+      target: { kind: "builtin", connectorSlug: "github" },
+    };
+    inventory(cli, foreign);
+    diagnose(cli, environment);
+    const err = await rejected(...byName, "--json");
+    expect(err).toContain("target identity mismatch");
+    expect(err).not.toContain(foreign.id);
+  });
+  it("reports canonical environment identity and member status in JSON", async () => {
+    const current = account("configuration_invalid");
+    const sibling = account(null, false);
+    const cursors: (string | null)[] = [];
+    cli.use(
+      http.get(inventoryUrl, ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get("cursor");
+        cursors.push(cursor);
+        return HttpResponse.json({
+          connections: cursor ? [current] : [sibling],
+          defaultConnection: current,
+          nextCursor: cursor ? null : "page-two",
         });
-        stubDiagnostic(
-          resolvedEnvironment({
-            connector: connectorIdentity({
-              target: { kind: "builtin", connectorSlug: "openai" },
-              label: "OpenAI",
-            }),
-            environmentName: "OPENAI_API_KEY",
-            run: { status: "configured", bases: ["https://api.openai.com"] },
-          }),
-        );
-        server.use(
-          stubConnectorAccounts(
-            [
-              connectorAccount(
-                { kind: "builtin", connectorSlug: "openai" },
-                {
-                  id: "00000000-0000-4000-8000-000000000003",
-                  authMethod: "api-token",
-                  displayName: "Healthy default",
-                  configuredFieldKeys: ["apiKey"],
-                },
-              ),
-            ],
-            API_BASE_URL,
-          ),
-        );
-        stubAllowedChatConnectors(["openai"]);
+      }),
+    );
+    const diagnostic = {
+      ...environment,
+      run: { status: "not-scoped" },
+      permission: { outcome: "unavailable", basis: "not-run-scoped" },
+    };
+    diagnose(cli, diagnostic);
+    vi.stubEnv(variable, sensitive);
+    const body = await json(
+      "--env-name",
+      "ALIAS",
+      "--check-permission",
+      "chat:write",
+    );
+    expect(cursors).toEqual([null, "page-two"]);
+    expect(body).toMatchObject({
+      diagnostic,
+      context: "current",
+      memberStatus: "reconnect-required",
+      managedStatus: null,
+      account: null,
+      allowedInChat: null,
+      accountSummary: {
+        accountCount: 2,
+        attentionCount: 1,
+        defaultConnection: current,
+      },
+      environment: [{ name: variable, present: true }],
+      actions: expect.arrayContaining([
+        expect.objectContaining({
+          url: "https://app.okou.ai/connectors/slack/connect",
+        }),
+      ]),
+    });
+    expect(JSON.stringify(body)).not.toContain(sensitive);
+  });
+  it("reconnects the unhealthy default even if a secondary account works", async () => {
+    const current = account("credential_expired");
+    const secondary = account(null, false);
+    inventory(cli, secondary, current);
+    diagnose(cli, environment);
+    const out = await text(...byName);
+    expect(out).toContain(
+      "https://app.okou.ai/connectors/slack/reconnect/" + current.id,
+    );
+    expect(out).not.toContain(secondary.id);
+  });
+});
 
-        await checkConnectorCommand.parseAsync([
-          "node",
-          "cli",
-          "--env-name",
-          "OPENAI_API_KEY",
-        ]);
-        const text = getOutput();
-        expect(text).toContain(`Connection ID: ${SELECTED_CONNECTION_ID}`);
-        expect(text).toContain("Account used by this run: Run account B");
-        expect(text).toContain(`Reconnect reason: ${reconnectReason}`);
-        expect(text).toContain("Missing required configuration: apiKey");
-        const actionPath = `/connectors/openai/reconnect/${SELECTED_CONNECTION_ID}`;
-        expect(text).toContain(actionPath);
-        expect(text).toContain("has an allowed account in this Chat");
-        expect(text).not.toMatch(
-          /connected and active|connected, active, and authorized/,
-        );
+function failure(status: number) {
+  return HttpResponse.json(
+    {
+      error: {
+        code: status === 401 ? "UNAUTHORIZED" : "INTERNAL_SERVER_ERROR",
+        message: "Inventory offline",
+      },
+    },
+    { status },
+  );
+}
 
-        mockConsoleLog.mockClear();
-        await checkConnectorCommand.parseAsync([
-          "node",
-          "cli",
-          "--env-name",
-          "OPENAI_API_KEY",
-          "--json",
-        ]);
-        const json: unknown = JSON.parse(getOutput());
-        expect(json).toMatchObject({
+describe("Run identity and Chat allowance", () => {
+  it.each(["text", "JSON"])(
+    "separates the selected ID from another allowed account in %s",
+    async (format) => {
+      const { selected, other, inspections } = await admitted(cli);
+      diagnose(cli, environment);
+      if (format === "text") {
+        const out = await text(...byName);
+        expect(out).toContain(selected);
+        expect(out).toContain("allowed account in this Chat");
+        expect(out).not.toContain(other);
+      } else {
+        expect(await json(...byName)).toMatchObject({
           context: "run",
-          account: {
-            connectionId: SELECTED_CONNECTION_ID,
-            metadata: {
-              connectionStatus: "reconnect-required",
-              reconnectReason,
-            },
-          },
           allowedInChat: true,
-          actions: expect.arrayContaining([
-            expect.objectContaining({
-              kind: "link",
-              url: expect.stringContaining(actionPath),
-              supportsCallback: true,
-            }),
-          ]),
+          account: { state: "available", connectionId: selected },
+          memberStatus: null,
         });
-      },
-    );
-
-    it("reports the healthy run account without reading a reconnect-required default sibling", async () => {
-      let defaultAccountRequests = 0;
-      setRunAccount("github", "connected", {
-        connectionId: SELECTED_CONNECTION_ID,
-        label: "Run account B",
-      });
-      stubDiagnostic(resolvedEnvironment());
-      stubDefaultBuiltinAccount(
-        "github",
-        builtinAccount("github", "reconnect-required"),
-        () => {
-          defaultAccountRequests += 1;
-        },
-      );
-      stubAllowedChatConnectors(["github"]);
-
-      await checkConnectorCommand.parseAsync([
-        "node",
-        "cli",
-        "--env-name",
-        "GH_TOKEN",
-      ]);
-
-      const text = getOutput();
-      expect(text).toContain("Account used by this run: Run account B");
-      expect(text).toContain("connected and active");
-      expect(text).not.toContain("needs to be reconnected");
-      expect(defaultAccountRequests).toBe(0);
-    });
-
-    it("does not substitute a current default when no account was admitted", async () => {
-      const target = { kind: "builtin" as const, connectorSlug: "github" };
-      writeRunConnectorAccountContext(contextPath, [
-        { ...target, connectionId: null },
-      ]);
-      server.use(
-        stubConnectorAccounts([connectorAccount(target)], API_BASE_URL),
-      );
-      stubDiagnostic(resolvedEnvironment());
-      stubResolvedDependencies();
-
-      await checkConnectorCommand.parseAsync([
-        "node",
-        "cli",
-        "--env-name",
-        "GH_TOKEN",
-      ]);
-
-      const text = getOutput();
-      expect(text).toContain("No GitHub account was admitted for this run.");
-      expect(text).toContain(
-        "Connect or change the thread selection, then start a new run.",
-      );
-      expect(text).not.toContain("connected and active");
-      expect(text).not.toContain("/connectors/github/connect");
-      expect(text).not.toContain("/connectors/github/reconnect");
-    });
-
-    it("retains a deleted run account ID without offering sibling recovery", async () => {
-      const target = { kind: "builtin" as const, connectorSlug: "github" };
-      writeRunConnectorAccountContext(contextPath, [
-        { ...target, connectionId: SELECTED_CONNECTION_ID },
-      ]);
-      server.use(stubRunConnectorAccountInspection([], API_BASE_URL));
-      stubDiagnostic(resolvedEnvironment());
-      stubResolvedDependencies();
-
-      await checkConnectorCommand.parseAsync([
-        "node",
-        "cli",
-        "--env-name",
-        "GH_TOKEN",
-      ]);
-
-      const text = getOutput();
-      expect(text).toContain(
-        `Account used by this run: ${SELECTED_CONNECTION_ID}`,
-      );
-      expect(text).toContain("metadata is unavailable or deleted");
-      expect(text).not.toContain("/connectors/github/connect");
-      expect(text).not.toContain("/connectors/github/reconnect");
-    });
-
-    it("fails closed when a legacy run has no account projection", async () => {
-      vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", "");
-      stubDiagnostic(resolvedEnvironment());
-      stubResolvedDependencies();
-
-      await checkConnectorCommand.parseAsync([
-        "node",
-        "cli",
-        "--env-name",
-        "GH_TOKEN",
-      ]);
-
-      const text = getOutput();
-      expect(text).toContain("started without connector account context");
-      expect(text).not.toContain("/connectors/github/connect");
-      expect(text).not.toContain("/connectors/github/reconnect");
-    });
-
-    it("preserves the exact reconnect-required current default beside a healthy sibling", async () => {
-      vi.stubEnv("OKOU_TOKEN", "test-session-token");
-      vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", "");
-      stubDiagnostic(resolvedEnvironment({ run: { status: "not-scoped" } }));
-      const account = connectorAccount(
-        { kind: "builtin", connectorSlug: "github" },
-        {
-          id: "00000000-0000-4000-8000-000000000003",
-          connectionStatus: "reconnect-required",
-          reconnectReason: "configuration_invalid",
-        },
-      );
-      server.use(
-        stubConnectorAccounts(
-          [account, connectorAccount(account.target, { isDefault: false })],
-          API_BASE_URL,
-        ),
-      );
-
-      await checkConnectorCommand.parseAsync([
-        "node",
-        "cli",
-        "--env-name",
-        "GH_TOKEN",
-      ]);
-
-      expect(getOutput()).toContain("needs to be reconnected");
-      expect(getOutput()).toContain(`Default connection ID: ${account.id}`);
-      expect(getOutput()).toContain(
-        `/connectors/github/reconnect/${account.id}`,
-      );
-      expect(getOutput()).not.toContain("connected and active");
-    });
-
-    it.each([
-      {
-        name: "production API",
-        baseUrl: "https://api.okou.ai",
-        platformOrigin: "https://app.okou.ai",
-      },
-      {
-        name: "legacy production web",
-        baseUrl: "https://www.okou.ai",
-        platformOrigin: "https://app.okou.ai",
-      },
-      {
-        name: "canonical production app",
-        baseUrl: "https://app.okou.ai",
-        platformOrigin: "https://app.okou.ai",
-      },
-      {
-        name: "staging API",
-        baseUrl: "https://staging-api.vm6.ai",
-        platformOrigin: "https://staging-app.omby.ai",
-      },
-      {
-        name: "staging web",
-        baseUrl: "https://staging-www.omby.ai",
-        platformOrigin: "https://staging-app.omby.ai",
-      },
-      {
-        name: "Cloudflare staging app",
-        baseUrl: "https://staging-app.omby.ai",
-        platformOrigin: "https://staging-app.omby.ai",
-      },
-      {
-        name: "preview API",
-        baseUrl: "https://pr-123-api.vm6.ai",
-        platformOrigin: "https://pr-123-app.omby.ai",
-      },
-      {
-        name: "preview web",
-        baseUrl: "https://pr-123-www.omby.ai",
-        platformOrigin: "https://pr-123-app.omby.ai",
-      },
-      {
-        name: "Cloudflare preview app",
-        baseUrl: "https://pr-123-app.omby.ai",
-        platformOrigin: "https://pr-123-app.omby.ai",
-      },
-      {
-        name: "tunnel API",
-        baseUrl: "https://tunnel-user-host-api.vm7.ai",
-        platformOrigin: "https://tunnel-user-host-app.vm7.ai",
-      },
-      {
-        name: "localhost with a port",
-        baseUrl: "http://localhost:4310",
-        platformOrigin: "http://localhost:4310",
-      },
-      {
-        name: "custom host",
-        baseUrl: "https://custom.example.com",
-        platformOrigin: "https://app.custom.example.com",
-      },
-    ])(
-      "maps $name links to the platform origin",
-      async ({ baseUrl, platformOrigin }) => {
-        vi.stubEnv("OKOU_API_BACKEND_URL", baseUrl);
-        setRunAccount("github", "reconnect-required", { origin: baseUrl });
-        stubDiagnostic(resolvedEnvironment(), undefined, baseUrl);
-        stubResolvedDependencies("github", {
-          connector: null,
-          allowedConnectorSlugs: [],
-          baseUrl,
-        });
-
-        await checkConnectorCommand.parseAsync([
-          "node",
-          "cli",
-          "--env-name",
-          "GH_TOKEN",
-        ]);
-
-        expect(getOutput()).toContain(
-          `[Reconnect GitHub](${platformOrigin}/connectors/github/reconnect/${SELECTED_CONNECTION_ID})`,
-        );
-      },
-    );
-
-    it("prints a finalized callback action URL for the current web chat", async () => {
-      vi.stubEnv("OKOU_CHAT_THREAD_ID", "thread-abc-123");
-      setRunAccount("github", "reconnect-required");
-      stubDiagnostic(resolvedEnvironment());
-      stubResolvedDependencies("github", {
-        connector: null,
-        allowedConnectorSlugs: [],
-      });
-
-      await checkConnectorCommand.parseAsync([
-        "node",
-        "cli",
-        "--env-name",
-        "GH_TOKEN",
-      ]);
-
-      const callbackUrlText = getOutput()
-        .split("\n")
-        .find((line) => {
-          return line.includes("callbackPrompt=");
-        });
-      if (!callbackUrlText) {
-        throw new Error("Expected callback action URL");
       }
-      const callbackUrl = new URL(callbackUrlText);
-      expect(callbackUrl.pathname).toBe(
-        `/connectors/github/reconnect/${SELECTED_CONNECTION_ID}`,
-      );
-      expect(Array.from(callbackUrl.searchParams.entries())).toStrictEqual([
-        ["callbackPrompt", "SOMETHING_AGENT_WANT_TO_BE_CALLBACK"],
-        ["threadId", "thread-abc-123"],
+      expect(inspections).toEqual([
+        { selections: [{ target, connectionId: selected }] },
       ]);
+    },
+  );
+  it("withholds account claims for a connector unavailable to this caller", async () => {
+    await admitted(cli);
+    diagnose(cli, {
+      ...environment,
+      connector: { ...connector, visibility: "unavailable" },
     });
-
-    it.each([
-      {
-        name: "unavailable environment metadata",
-        environmentNames: null,
-        expected: "Environment metadata is unavailable",
-      },
-      {
-        name: "a route without environment names",
-        environmentNames: [] as string[],
-        expected: "does not use a sandbox environment name",
-      },
-    ])("renders $name", async ({ environmentNames, expected }) => {
-      stubDiagnostic(resolvedUrl({ environmentNames }));
-      stubResolvedDependencies();
-
-      await checkConnectorCommand.parseAsync([
-        "node",
-        "cli",
-        "--url",
-        "https://api.github.com/repos/okou-ai/okou",
-      ]);
-
-      expect(getOutput()).toContain(expected);
-      expect(getOutput()).not.toContain("Checking process.env.GITHUB_TOKEN");
-    });
+    const out = await text(...byName);
+    expect(out).toContain("not available for this account");
+    expect(out).not.toContain("Connection ID:");
   });
-
-  describe("run and credential behavior", () => {
-    it.each([
-      {
-        name: "not configured",
-        run: { status: "not-configured" as const },
-        expected: "No configuration found for the GitHub connector in this run",
-      },
-      {
-        name: "not scoped",
-        run: { status: "not-scoped" as const },
-        expected: "This diagnostic is not scoped to a run",
-      },
-    ])("renders a $name run", async ({ run, expected }) => {
-      stubDiagnostic(resolvedEnvironment({ run }));
-      stubResolvedDependencies();
-
-      await checkConnectorCommand.parseAsync([
-        "node",
-        "cli",
-        "--env-name",
-        "GH_TOKEN",
-      ]);
-
-      expect(getOutput()).toContain(expected);
-    });
-
-    it("does not claim credential resolution when the server returns none", async () => {
-      stubDiagnostic(
-        resolvedEnvironment({
-          connector: connectorIdentity({ credentialResolution: "none" }),
-        }),
-      );
-      stubResolvedDependencies();
-
-      await checkConnectorCommand.parseAsync([
-        "node",
-        "cli",
-        "--env-name",
-        "GH_TOKEN",
-      ]);
-
-      expect(getOutput()).not.toContain(
-        "Credentials are resolved at the network boundary for requests matching these registered base URLs.",
-      );
-    });
-
-    it("does not use a local dynamic-base value when the server reports it unresolved", async () => {
-      vi.stubEnv("REAP_API_BASE_URL", "https://local-only.example.com/v1");
-      stubDiagnostic({
-        outcome: "unresolved-dynamic-base",
-        connector: connectorIdentity({
-          target: { kind: "builtin", connectorSlug: "reap" },
-          label: "Reap",
-        }),
-      });
-
-      await expectCommandFailure([
-        "--url",
-        "https://local-only.example.com/v1/users",
-        "--connector",
-        "reap",
-      ]);
-
-      expect(getErrorOutput()).toContain(
-        "No authoritative Reap base URL is available",
-      );
-      expect(getOutput()).not.toContain("Step 1");
-      expect(getOutput()).not.toContain("configured for this run");
-    });
+  it("distinguishes an allowed Chat from a Run with no admission", async () => {
+    await admitted(cli, { state: "absent" });
+    diagnose(cli, environment);
+    const out = await text(...byName);
+    expect(out).toContain("No Slack account was admitted");
+    expect(out).toContain("has an allowed account");
   });
-
-  describe("final policy rendering", () => {
-    interface NamedPolicyCase {
-      readonly name: string;
-      readonly policy: ConnectorCheckPolicy;
-      readonly expected: string;
-    }
-
-    const namedPolicyCases = [
-      {
-        name: "allow list",
-        policy: { outcome: "allow", basis: "allow-list" },
-        expected: '"contents:read" is in the allow list — allowed',
-      },
-      {
-        name: "not blocked",
-        policy: { outcome: "allow", basis: "not-blocked" },
-        expected: '"contents:read" is not blocked by the deny or ask list',
-      },
-      {
-        name: "no policy",
-        policy: { outcome: "allow", basis: "no-policy" },
-        expected: "No policy entry exists for this connector",
-      },
-      {
-        name: "unknown policy allow",
-        policy: { outcome: "allow", basis: "unknown-policy" },
-        expected: "server policy allows",
-      },
-      {
-        name: "deny list",
-        policy: { outcome: "deny", basis: "deny-list" },
-        expected: '"contents:read" is in the deny list — denied',
-      },
-      {
-        name: "unknown policy deny",
-        policy: { outcome: "deny", basis: "unknown-policy" },
-        expected: "unknown-endpoint policy denies",
-      },
-      {
-        name: "ask list",
-        policy: { outcome: "ask", basis: "ask-list" },
-        expected: '"contents:read" is in the ask list — blocked until approval',
-      },
-      {
-        name: "unknown policy ask",
-        policy: { outcome: "ask", basis: "unknown-policy" },
-        expected: "unknown-endpoint policy blocks",
-      },
-      {
-        name: "not run scoped",
-        policy: { outcome: "unavailable", basis: "not-run-scoped" },
-        expected: "not scoped to a run",
-      },
-      {
-        name: "policies unavailable",
-        policy: { outcome: "unavailable", basis: "policies-unavailable" },
-        expected: "Network policies are unavailable",
-      },
-      {
-        name: "connector not configured",
-        policy: {
-          outcome: "unavailable",
-          basis: "connector-not-configured",
-        },
-        expected: "connector is not configured for this run",
-      },
-    ] satisfies readonly NamedPolicyCase[];
-
-    it.each(namedPolicyCases)(
-      "renders the $name named-permission result without full policy lists",
-      async ({ policy, expected }) => {
-        stubDiagnostic(
-          resolvedEnvironment({
-            permission: policy,
-          }),
-        );
-        stubResolvedDependencies();
-
-        await checkConnectorCommand.parseAsync([
-          "node",
-          "cli",
-          "--env-name",
-          "GH_TOKEN",
-          "--check-permission",
-          "contents:read",
-        ]);
-
-        expect(getOutput()).toContain(expected);
-        expect(getOutput()).not.toContain("allow list: [");
-        expect(getOutput()).not.toContain("deny list:  [");
-        expect(getOutput()).not.toContain("ask list:   [");
-        const requestCommand = "okou connector permission-request";
-        if (policy.outcome === "deny" || policy.outcome === "ask") {
-          expect(getOutput()).toContain(
-            "Diagnose the failed request with okou connector check --url <FAILED_URL> --method <METHOD>",
-          );
-          expect(getOutput()).not.toContain(requestCommand);
-        } else {
-          expect(getOutput()).not.toContain(requestCommand);
-        }
-      },
-    );
-
-    it("renders multiple matched URL permissions from final server outcomes", async () => {
-      vi.stubEnv("OKOU_CHAT_THREAD_ID", "20000000-0000-4000-8000-000000000001");
-      stubDiagnostic(
-        resolvedUrl({
-          permission: {
-            kind: "matched",
-            permissions: [
-              {
-                name: "contents:read",
-                policy: { outcome: "allow", basis: "allow-list" },
-              },
-              {
-                name: "metadata:read",
-                policy: { outcome: "ask", basis: "ask-list" },
-              },
-            ],
+  it("directs expired credentials to reauthorization and a new Run", async () => {
+    await admitted(cli, { reason: "credential_expired" });
+    diagnose(cli, environment);
+    const out = await text(...byName);
+    expect(out).toContain("Reconnect reason: credential_expired");
+    expect(out).toContain("After reconnecting, start a new run");
+  });
+  it("reports disabled Chat access independently of a working Run", async () => {
+    await admitted(cli, { enabled: false });
+    diagnose(cli, environment);
+    const out = await text(...byName);
+    expect(out).toContain("connected and active");
+    expect(out).toContain("has no allowed account");
+    expect(out).toContain("account list slack");
+  });
+  it("uses the Run reconnect target even with a healthy member default", async () => {
+    const { selected } = await admitted(cli, {
+      reason: "authorization_expired_or_revoked",
+    });
+    const requests = inventory(cli, account());
+    diagnose(cli, environment);
+    const out = await text(...byName);
+    expect(out).toContain("/slack/reconnect/" + selected);
+    expect(requests).toEqual([]);
+  });
+  it.each(["configuration_incomplete", "configuration_invalid"])(
+    "keeps $0 tied to the selected ID in both formats",
+    async (reason) => {
+      const { selected } = await admitted(cli, { reason });
+      const requests = inventory(cli, account());
+      diagnose(cli, environment);
+      const out = await text(...byName);
+      expect(out).toContain("Reconnect reason: " + reason);
+      expect(out).toContain("/slack/reconnect/" + selected);
+      expect(out).toContain("Missing required configuration: workspace");
+      expect(await json(...byName)).toMatchObject({
+        account: {
+          connectionId: selected,
+          metadata: {
+            reconnectReason: reason,
+            missingRequiredFields: ["workspace"],
           },
+        },
+      });
+      expect(requests).toEqual([]);
+    },
+  );
+  it("does not inherit a disconnected default in a healthy Run", async () => {
+    const { selected } = await admitted(cli);
+    const requests = inventory(cli, account("credential_expired"));
+    diagnose(cli, environment);
+    const out = await text(...byName);
+    expect(out).toContain(selected);
+    expect(out).toContain("connected and active");
+    expect(out).not.toContain("/reconnect/");
+    expect(requests).toEqual([]);
+  });
+  it.each([
+    { state: "absent", message: "No Slack account was admitted" },
+    { state: "deleted", message: "unavailable or deleted" },
+    { state: "legacy", message: "without connector account context" },
+  ] as const)(
+    "does not substitute a default when selection is $state",
+    async ({ state, message }) => {
+      const { selected, inspections } = await admitted(cli, {
+        state,
+        enabled: false,
+      });
+      const requests = inventory(cli, account());
+      diagnose(cli, environment);
+      const out = await text(...byName);
+      expect(out).toContain(message);
+      if (state === "deleted") expect(out).toContain(selected);
+      else expect(inspections).toEqual([]);
+      expect(out).not.toMatch(/connected and active|\/reconnect\//);
+      expect(requests).toEqual([]);
+    },
+  );
+  it.each([
+    ["api.okou.ai", "app.okou.ai"],
+    ["www.okou.ai", "app.okou.ai"],
+    ["app.okou.ai", "app.okou.ai"],
+    ["staging-api.vm6.ai", "staging-app.omby.ai"],
+    ["staging-www.omby.ai", "staging-app.omby.ai"],
+    ["staging-app.omby.ai", "staging-app.omby.ai"],
+    ["pr-42-api.vm6.ai", "pr-42-app.omby.ai"],
+    ["pr-42-www.omby.ai", "pr-42-app.omby.ai"],
+    ["pr-42-app.omby.ai", "pr-42-app.omby.ai"],
+    ["tunnel-dev-api.vm7.ai", "tunnel-dev-app.vm7.ai"],
+    ["localhost:4311", "localhost:4311"],
+    ["example.test", "app.example.test"],
+  ])("sends reconnect links from %s to %s", async (from, to) => {
+    const scheme = from.startsWith("localhost") ? "http://" : "https://";
+    const api = scheme + from;
+    vi.stubEnv("OKOU_API_BACKEND_URL", api);
+    const { selected } = await admitted(cli, {
+      api,
+      reason: "credential_expired",
+    });
+    diagnose(cli, environment, api);
+    expect(await text(...byName)).toContain(
+      scheme + to + "/connectors/slack/reconnect/" + selected,
+    );
+  });
+  it("returns the callback for the exact account and the originating chat", async () => {
+    vi.stubEnv("OKOU_CHAT_THREAD_ID", thread);
+    const { selected } = await admitted(cli, { reason: "credential_expired" });
+    diagnose(cli, environment);
+    const out = await text(...byName);
+    expect(out).toContain(
+      "/slack/reconnect/" +
+        selected +
+        "?callbackPrompt=SOMETHING_AGENT_WANT_TO_BE_CALLBACK&threadId=" +
+        thread,
+    );
+  });
+});
+
+const ask = { outcome: "ask", basis: "ask-list" };
+const allow = { outcome: "allow", basis: "allow-list" };
+const deny = { outcome: "deny", basis: "deny-list" };
+const fallback = {
+  kind: "unknown-endpoint",
+  policy: { outcome: "deny", basis: "unknown-policy" },
+};
+const awsTarget = { kind: "builtin", connectorSlug: "aws" };
+const service = "https://sts.us-west-2.amazonaws.com/";
+const awsArgs = [
+  "--url",
+  service + "?token=" + sensitive,
+  "--method",
+  "POST",
+  "--connector",
+  "aws",
+];
+const action = ["--aws-service", "sts", "--aws-action", "GetCallerIdentity"];
+const aws = {
+  ...route,
+  base: service,
+  relativePath: "/",
+  method: "POST",
+  connector: { ...connector, target: awsTarget, label: "AWS" },
+  run: { status: "configured", bases: [service] },
+};
+const matches = {
+  kind: "matched",
+  permissions: [
+    { name: "chat:read", policy: allow },
+    { name: "chat:write", policy: ask },
+    { name: "chat:admin", policy: deny },
+  ],
+};
+
+describe("diagnosis and recovery", () => {
+  it("sends only the sanitized route with explicit method, target and environment", async () => {
+    const owner = { kind: "builtin", connectorSlug: "server-only" };
+    await admitted(cli, { slug: owner.connectorSlug });
+    catalog(cli, owner.connectorSlug);
+    const requests = diagnose(cli, {
+      ...route,
+      method: "POST",
+      connector: { ...connector, target: owner, label: "Calendar" },
+      permission: {
+        kind: "matched",
+        permissions: [{ name: "chat:write", policy: ask }],
+      },
+    });
+    const out = await text(
+      "--url",
+      privateUrl,
+      "--connector",
+      "server-only",
+      ...byName,
+      "--method",
+      "post",
+    );
+    expect(requests).toEqual([
+      {
+        mode: "url",
+        url,
+        method: "POST",
+        environmentName: variable,
+        target: owner,
+      },
+    ]);
+    expect(out).not.toContain(sensitive);
+    expect(out).toContain(
+      "permission-request 'server-only' --permission 'chat:write' --url '" +
+        url +
+        "' --method 'POST'",
+    );
+    expect(out).toContain(
+      "check --url '" +
+        url +
+        "' --connector 'server-only' --env-name '" +
+        variable +
+        "' --method 'POST'",
+    );
+  });
+  it("keeps identity, allowance and actionable URL permissions distinct in JSON", async () => {
+    const { selected } = await admitted(cli, {
+      enabled: false,
+      reason: "credential_expired",
+    });
+    vi.stubEnv("OKOU_CHAT_THREAD_ID", thread);
+    vi.stubEnv(variable, sensitive);
+    vi.stubEnv("OKOU_APP_URL", "https://app.example.test");
+    const diagnostic = { ...route, permission: matches };
+    const calls = diagnose(cli, diagnostic);
+    const body = await json("--url", privateUrl);
+    const request = {
+      mode: "url",
+      method: "GET",
+      includeCustomConnectors: true,
+      url,
+    };
+    expect(calls).toEqual([request]);
+    expect(body).toMatchObject({
+      request,
+      diagnostic,
+      allowedInChat: false,
+      environment: [{ name: variable, present: true }],
+      account: {
+        connectionId: selected,
+        metadata: { connectionStatus: "reconnect-required" },
+      },
+      actions: expect.arrayContaining([
+        expect.objectContaining({
+          url: expect.stringContaining(
+            "https://app.example.test/connectors/slack/reconnect/" + selected,
+          ),
         }),
-      );
-      stubResolvedDependencies();
-
-      await checkConnectorCommand.parseAsync([
-        "node",
-        "cli",
-        "--url",
-        "https://api.github.com/repos/okou-ai/okou",
-      ]);
-
-      expect(getOutput()).toContain(
-        "Matched permissions: [contents:read, metadata:read]",
-      );
-      expect(getOutput()).toContain('"contents:read" is in the allow list');
-      expect(getOutput()).toContain('"metadata:read" is in the ask list');
-      expect(getOutput()).not.toContain("--permission contents:read");
-      expect(getOutput()).toContain(
-        "okou connector permission-request 'github' --permission 'metadata:read' --url 'https://api.github.com/repos/okou-ai/okou' --method 'GET'",
-      );
-      expect(getOutput()).toContain(
-        '--callback-prompt "SOMETHING_AGENT_WANT_TO_BE_CALLBACK"',
-      );
-      mockConsoleLog.mockClear();
-      await checkConnectorCommand.parseAsync([
-        "node",
-        "cli",
-        "--url",
-        "https://api.github.com/repos/okou-ai/okou",
-        "--json",
-      ]);
-      expect(getOutput()).toContain('"callbackCommand"');
-
-      vi.stubEnv("OKOU_CHAT_THREAD_ID", "invalid-chat");
-      for (const flags of [[], ["--json"]]) {
-        mockConsoleLog.mockClear();
-        await checkConnectorCommand.parseAsync([
-          "node",
-          "cli",
-          "--url",
-          "https://api.github.com/repos/okou-ai/okou",
-          ...flags,
-        ]);
-        expect(getOutput()).toContain("okou connector permission-request");
-        expect(getOutput()).not.toContain("--callback-prompt");
+        expect.objectContaining({
+          command: expect.stringContaining("--permission 'chat:write'"),
+          callbackCommand: expect.stringContaining("--callback-prompt"),
+        }),
+        expect.objectContaining({
+          command: expect.stringContaining("--permission 'chat:admin'"),
+        }),
+      ]),
+    });
+    expect(JSON.stringify(body)).not.toContain(sensitive);
+    expect(JSON.stringify(body)).not.toContain("--permission 'chat:read'");
+  });
+  it("preserves the canonical variable in explicit permission output", async () => {
+    await admitted(cli);
+    vi.stubEnv(variable, sensitive);
+    const requests = diagnose(cli, { ...environment, permission: deny });
+    const out = await text(
+      "--env-name",
+      "ALIAS",
+      "--check-permission",
+      "chat:write",
+    );
+    expect(requests).toEqual([
+      {
+        mode: "environment",
+        environmentName: "ALIAS",
+        permission: "chat:write",
+      },
+    ]);
+    expect(out).toContain(variable + " is managed by the Slack connector");
+    expect(out).toContain("process.env." + variable + ": present");
+    expect(out).toContain("chat:write");
+    expect(out).toContain("deny list");
+    expect(out).not.toContain(sensitive);
+  });
+  it("requires a concrete URL before offering a permission callback", async () => {
+    await admitted(cli);
+    vi.stubEnv("OKOU_CHAT_THREAD_ID", thread);
+    diagnose(cli, { ...environment, permission: ask });
+    const out = await text(...named);
+    expect(out).toContain(
+      "connector check --url <FAILED_URL> --method <METHOD>",
+    );
+    expect(out).not.toMatch(/permission-request|--callback-prompt/);
+  });
+  it("keeps AWS operation selectors on diagnosis and retry", async () => {
+    await admitted(cli, { slug: "aws" });
+    catalog(cli, "aws");
+    const calls = diagnose(cli, {
+      ...aws,
+      permission: {
+        kind: "matched",
+        permissions: [{ name: "sts:read", policy: deny }],
+      },
+    });
+    const body = await json(...awsArgs, ...action);
+    expect(JSON.stringify(body)).not.toContain(sensitive);
+    expect(JSON.stringify(body)).toContain(
+      "no SigV4 signature was validated and no AWS request was sent",
+    );
+    expect(calls).toEqual([
+      {
+        mode: "url",
+        target: awsTarget,
+        url: service,
+        method: "POST",
+        aws: { sigv4Service: "sts", action: "GetCallerIdentity" },
+      },
+    ]);
+    const selectors = "--aws-service 'sts' --aws-action 'GetCallerIdentity'";
+    expect(body).toMatchObject({
+      actions: expect.arrayContaining([
+        expect.objectContaining({
+          command: expect.stringContaining(
+            "permission-request 'aws' --permission 'sts:read' --url '" +
+              service +
+              "' --method 'POST' " +
+              selectors,
+          ),
+        }),
+        expect.objectContaining({
+          command: expect.stringContaining(selectors + " --json"),
+        }),
+      ]),
+    });
+  });
+  it.each(["JSON", "text"])(
+    "suppresses a broad AWS grant on incomplete context in %s",
+    async (format) => {
+      await admitted(cli, { slug: "aws" });
+      catalog(cli, "aws");
+      diagnose(cli, { ...aws, permission: fallback }, origin, true);
+      const output =
+        format === "JSON"
+          ? await text(...awsArgs, ...action, "--json")
+          : await text(...awsArgs);
+      if (format === "JSON")
+        expect(JSON.parse(output)).toMatchObject({
+          diagnostic: { permission: fallback },
+        });
+      else expect(output).toContain("policy denies this request");
+      expect(output).toContain("AWS operation context is insufficient");
+      expect(output).not.toContain("permission-request");
+    },
+  );
+  it.each(["JSON", "text", "permission"])(
+    "explains Computer Use locally in %s",
+    async (format) => {
+      await admitted(cli);
+      const args =
+        format === "permission"
+          ? [
+              "--env-name",
+              "COMPUTER_USE_HOST",
+              "--check-permission",
+              "computer-use:write",
+            ]
+          : ["--url", "https://device.example.test/computer-use/screen"];
+      if (format === "JSON") {
+        expect(await json(...args)).toMatchObject({
+          diagnostic: {
+            outcome: "not-a-connector",
+            capability: "computer-use:write",
+          },
+          actions: [{ kind: "command", command: "okou whoami" }],
+        });
+      } else {
+        const out = await text(...args);
+        expect(out).toContain(
+          "Computer Use access is not managed as a connector permission",
+        );
+        expect(out).toContain("okou whoami");
+        expect(out).toContain("okou remote list --json");
+        expect(out).toContain("okou remote request-access");
+        expect(out).not.toContain("permission-request");
       }
-    });
-
-    interface UnknownPolicyCase {
-      readonly name: string;
-      readonly policy: ConnectorCheckPolicy;
-      readonly expected: string;
-      readonly expectsGuidance: boolean;
-    }
-
-    const unknownPolicyCases = [
-      {
-        name: "allow",
-        policy: { outcome: "allow", basis: "unknown-policy" },
-        expected: "unknown endpoint policy allows this request",
-        expectsGuidance: false,
-      },
-      {
-        name: "no policy",
-        policy: { outcome: "allow", basis: "no-policy" },
-        expected: "No policy entry exists for this connector",
-        expectsGuidance: false,
-      },
-      {
-        name: "deny",
-        policy: { outcome: "deny", basis: "unknown-policy" },
-        expected: "unknown endpoint policy denies this request",
-        expectsGuidance: true,
-      },
-      {
-        name: "ask",
-        policy: { outcome: "ask", basis: "unknown-policy" },
-        expected: "unknown endpoint policy requires approval",
-        expectsGuidance: true,
-      },
-      {
-        name: "unavailable",
-        policy: { outcome: "unavailable", basis: "policies-unavailable" },
-        expected: "Network policies are unavailable",
-        expectsGuidance: false,
-      },
-    ] satisfies readonly UnknownPolicyCase[];
-
-    it.each(unknownPolicyCases)(
-      "renders the $name unknown-endpoint result",
-      async ({ policy, expected, expectsGuidance }) => {
-        stubDiagnostic(
-          resolvedUrl({
-            permission: { kind: "unknown-endpoint", policy },
-          }),
-        );
-        stubResolvedDependencies();
-
-        await checkConnectorCommand.parseAsync([
-          "node",
-          "cli",
-          "--url",
-          "https://api.github.com/not-a-known-endpoint",
-        ]);
-
-        expect(getOutput()).toContain("No named permission matches");
-        expect(getOutput()).toContain(expected);
-        if (expectsGuidance) {
-          expect(getOutput()).toContain(
-            "okou connector permission-request 'github' --permission '__unknown__' --url 'https://api.github.com/not-a-known-endpoint' --method 'GET'",
-          );
-        } else {
-          expect(getOutput()).not.toContain("--permission __unknown__");
-        }
-      },
-    );
-
-    it("handles an incomplete AWS check without changing policy", async () => {
-      stubDiagnostic(
-        resolvedUrl({
-          connector: connectorIdentity({
-            target: { kind: "builtin", connectorSlug: "aws" },
-            label: "AWS",
-          }),
-          method: "POST",
-          base: "https://sts.us-west-2.amazonaws.com",
-          relativePath: "/",
-          permission: {
-            kind: "unknown-endpoint",
-            policy: { outcome: "deny", basis: "unknown-policy" },
-          },
+    },
+  );
+  it("does not infer a variable or lose unknown endpoint policy in JSON", async () => {
+    await admitted(cli);
+    diagnose(cli, { ...route, environmentNames: null, permission: fallback });
+    const body = await json(...byUrl);
+    expect(body).toMatchObject({
+      environment: null,
+      diagnostic: { permission: fallback },
+      actions: expect.arrayContaining([
+        expect.objectContaining({
+          command: expect.stringContaining("--permission '__unknown__'"),
         }),
-        undefined,
-        API_BASE_URL,
-        CONNECTOR_CHECK_AWS_CONTEXT_INSUFFICIENT,
-      );
-      stubResolvedDependencies("aws", { allowedConnectorSlugs: [] });
-      setRunAccount("aws", "connected");
-
-      await checkConnectorCommand.parseAsync([
-        "node",
-        "cli",
-        "--url",
-        "https://sts.us-west-2.amazonaws.com/",
-        "--method",
-        "POST",
-        "--connector",
-        "aws",
-      ]);
-
-      expect(getOutput()).toContain(
-        "unknown endpoint policy denies this request",
-      );
-      expect(getOutput()).toContain("okou connector check");
-      expect(getOutput()).toContain("AWS operation context is insufficient");
-      expect(getOutput()).toContain("--aws-service");
-      expect(getOutput()).not.toContain("--permission '__unknown__'");
+      ]),
     });
   });
+});
 
-  describe("explicit diagnostic outcomes", () => {
-    interface OutcomeCase {
-      readonly name: string;
-      readonly args: string[];
-      readonly result: ConnectorCheckDiagnosticResult;
-      readonly expected: string;
-    }
+describe("local request validation", () => {
+  const signing = [...byUrl, "--aws-service", "sts"];
+  it.each([
+    {
+      name: "embedded credentials",
+      args: ["--url", "https://user:" + sensitive + "@example.test/"],
+      hint: "absolute",
+    },
+    { name: "missing mode", args: [], hint: "--env-name" },
+    {
+      name: "connector without URL",
+      args: ["--connector", "slack"],
+      hint: "--connector",
+    },
+    {
+      name: "permission with URL",
+      args: [...byUrl, "--check-permission", "chat:write"],
+      hint: "--check-permission",
+    },
+    {
+      name: "blank permission",
+      args: [...byName, "--check-permission", " "],
+      hint: "non-empty",
+    },
+    {
+      name: "method without URL",
+      args: [...byName, "--method", "GET"],
+      hint: "--method",
+    },
+    {
+      name: "missing service",
+      args: [...byUrl, "--aws-action", "Read"],
+      hint: "--aws-service",
+    },
+    {
+      name: "action plus target",
+      args: [...signing, "--aws-action", "Read", "--aws-target", "Fetch"],
+      hint: "cannot be combined",
+    },
+    {
+      name: "repeated service",
+      args: [...signing, "--aws-service", "sts"],
+      hint: "--aws-service cannot be repeated",
+    },
+    {
+      name: "repeated action",
+      args: [...signing, "--aws-action", "Read", "--aws-action", "Read"],
+      hint: "--aws-action cannot be repeated",
+    },
+    {
+      name: "repeated target",
+      args: [...signing, "--aws-target", "Fetch", "--aws-target", "Fetch"],
+      hint: "--aws-target cannot be repeated",
+    },
+    {
+      name: "empty query value",
+      args: [...signing, "--aws-query-param", "Name="],
+      hint: "--aws-query-param",
+    },
+    {
+      name: "target with Query Action",
+      args: [
+        ...signing,
+        "--aws-target",
+        "Fetch",
+        "--aws-query-param",
+        "Action=Read",
+      ],
+      hint: "conflicts",
+    },
+    {
+      name: "signed query",
+      args: [...signing, "--aws-query-param", "X-Amz-Signature=" + sensitive],
+      hint: "authentication query",
+    },
+    {
+      name: "over 32 selectors",
+      args: [
+        ...signing,
+        ...Array.from({ length: 33 }, (_, i) => {
+          return ["--aws-query-param", "key" + i];
+        }).flat(),
+      ],
+      hint: "32",
+    },
+    {
+      name: "AWS outside URL mode",
+      args: ["--aws-service", "sts"],
+      hint: "only be used with --url",
+    },
+  ])("blocks $name without transport", async ({ args, hint }) => {
+    const err = await rejected(...args);
+    expect(err).toContain(hint);
+    expect(err).not.toContain(sensitive);
+  });
+});
 
-    const outcomeCases = [
-      {
-        name: "invalid method",
-        args: [
-          "--url",
-          "https://api.github.com/repos/okou-ai/okou",
-          "--method",
-          "TRACE",
-        ],
-        result: { outcome: "unsafe-input", reason: "invalid-method" },
-        expected: "requires --method to be a supported HTTP method",
-      },
-      {
-        name: "invalid URL",
-        args: ["--url", "not-a-url"],
-        result: { outcome: "unsafe-input", reason: "invalid-url" },
-        expected: "requires --url to be a valid absolute http or https URL",
-      },
-      {
-        name: "unsafe path",
-        args: ["--url", "https://api.github.com/%2e%2e/private"],
-        result: { outcome: "unsafe-input", reason: "unsafe-path" },
-        expected: "cannot diagnose unsafe URL paths",
-      },
-      {
-        name: "unknown connector",
-        args: [
-          "--url",
-          "https://service.example.com/path",
-          "--connector",
-          "builtin:missing-connector",
-        ],
-        result: { outcome: "unknown-connector" },
-        expected: "Unknown connector slug: missing-connector",
-      },
-      {
-        name: "unknown environment",
-        args: ["--env-name", "UNKNOWN_CONNECTOR_VALUE"],
-        result: { outcome: "unknown-environment" },
-        expected: "Unknown environment name: UNKNOWN_CONNECTOR_VALUE",
-      },
-      {
-        name: "catalog no match",
-        args: ["--url", "https://unknown.example.com/path"],
-        result: { outcome: "no-match", scope: "catalog" },
-        expected: "no registered connector base URL matches this URL",
-      },
-      {
-        name: "run no match",
-        args: ["--url", "https://unknown.example.com/path"],
-        result: { outcome: "no-match", scope: "run" },
-        expected:
-          "no connector configured for the current run matches this URL",
-      },
-      {
-        name: "connector mismatch",
-        args: [
-          "--url",
-          "https://api.github.com/repos/okou-ai/okou",
-          "--connector",
-          "slack",
-        ],
-        result: {
-          outcome: "connector-mismatch",
-          connector: connectorIdentity(),
-        },
-        expected: "the matching connector is github",
-      },
-      {
-        name: "environment not owned",
-        args: [
-          "--url",
-          "https://api.github.com/repos/okou-ai/okou",
-          "--env-name",
-          "SLACK_TOKEN",
-        ],
-        result: {
-          outcome: "environment-not-owned",
-          connector: connectorIdentity(),
-        },
-        expected:
-          "SLACK_TOKEN is not an environment name for the GitHub connector",
-      },
-      {
-        name: "environment not used",
-        args: [
-          "--url",
-          "https://api.github.com/repos/okou-ai/okou",
-          "--env-name",
-          "GH_TOKEN",
-        ],
-        result: {
-          outcome: "environment-not-used",
-          connector: connectorIdentity(),
-          environmentNames: ["GITHUB_TOKEN"],
-        },
-        expected: "Expected one of: GITHUB_TOKEN",
-      },
-      {
-        name: "unresolved dynamic base",
-        args: [
-          "--url",
-          "https://tenant.example.com/path",
-          "--connector",
-          "reap",
-        ],
-        result: {
-          outcome: "unresolved-dynamic-base",
-          connector: connectorIdentity({
-            target: { kind: "builtin", connectorSlug: "reap" },
-            label: "Reap",
-          }),
-        },
-        expected: "No authoritative Reap base URL is available",
-      },
-      {
-        name: "run context unavailable",
-        args: ["--env-name", "GH_TOKEN"],
-        result: { outcome: "run-context-unavailable" },
-        expected: "current run context is unavailable",
-      },
-    ] satisfies readonly OutcomeCase[];
-
-    it.each(outcomeCases)(
-      "renders the $name outcome without starting resolved checks",
-      async ({ args, result, expected }) => {
-        stubDiagnostic(result);
-
-        await expectCommandFailure(args);
-
-        expect(getErrorOutput()).toContain(expected);
-        expect(getOutput()).not.toContain("Step 1");
-        expect(getOutput()).not.toContain("Step 2");
-      },
+describe("authoritative route metadata", () => {
+  it("uses a server-only slug for routing, inspection and allowance", async () => {
+    const slug = "mail-preview";
+    const { selected, inspections } = await admitted(cli, { slug });
+    const owner = { kind: "builtin", connectorSlug: slug };
+    diagnose(cli, {
+      ...environment,
+      connector: { ...connector, label: "Mail Preview", target: owner },
+    });
+    const out = await text(...byName);
+    expect(out).toContain("Mail Preview connector (slug: " + slug + ")");
+    expect(out).toContain(selected);
+    expect(out).toContain("has an allowed account");
+    expect(inspections).toEqual([
+      { selections: [{ connectionId: selected, target: owner }] },
+    ]);
+  });
+  it("uses the returned binding even when only a different local name exists", async () => {
+    await admitted(cli);
+    vi.stubEnv("SLACK_TOKEN", sensitive);
+    diagnose(cli, environment);
+    const out = await text("--env-name", "SLACK_TOKEN");
+    expect(out).toContain("process.env." + variable + ": not present");
+    expect(out).not.toContain("process.env.SLACK_TOKEN");
+    expect(out).not.toContain(sensitive);
+  });
+  it.each([
+    {
+      name: "unavailable metadata",
+      names: null,
+      message: "no environment name was guessed",
+    },
+    {
+      name: "route without bindings",
+      names: [],
+      message: "does not use a sandbox environment name",
+    },
+  ])("explains $name without guessing", async ({ names, message }) => {
+    await admitted(cli);
+    diagnose(cli, { ...route, environmentNames: names });
+    const out = await text(...byUrl);
+    expect(out).toContain(message);
+    expect(out).not.toContain("Checking process.env");
+  });
+  it.each([
+    { status: "not-configured", message: "This Run has no routing" },
+    { status: "not-scoped", message: "skipping the run base URL check" },
+  ])(
+    "renders $status independently from account health",
+    async ({ status, message }) => {
+      await admitted(cli);
+      diagnose(cli, { ...environment, run: { status } });
+      const out = await text(...byName);
+      expect(out).toContain(message);
+      expect(out).not.toContain("Credentials are resolved");
+    },
+  );
+  it("lists known bases without promising credential injection on a public route", async () => {
+    await admitted(cli);
+    diagnose(cli, {
+      ...environment,
+      connector: { ...connector, credentialResolution: "none" },
+    });
+    const out = await text(...byName);
+    expect(out).toContain(base);
+    expect(out).not.toContain(
+      "Credentials are resolved at the network boundary",
     );
+  });
+  it("does not substitute a local base for an unresolved server route", async () => {
+    vi.stubEnv("REAP_BASE_URL", "https://" + sensitive + ".test");
+    catalog(cli, "reap");
+    diagnose(cli, {
+      outcome: "unresolved-dynamic-base",
+      connector: {
+        ...connector,
+        target: { ...target, connectorSlug: "reap" },
+        label: "Reap",
+      },
+    });
+    const err = await rejected(...byUrl, "--connector", "reap");
+    expect(err).toContain("No authoritative Reap base URL");
+    expect(err).not.toContain(sensitive);
+  });
+});
 
-    it("sorts ambiguous candidates and prints sanitized selection commands", async () => {
-      stubDiagnostic({
-        outcome: "ambiguous",
-        candidates: [
-          { target: { kind: "builtin", connectorSlug: "zeta" }, label: "Zeta" },
-          {
-            target: { kind: "builtin", connectorSlug: "alpha" },
-            label: "Alpha",
-          },
-        ],
+describe("server policy", () => {
+  it.each([
+    ["allow", "allow-list", "in the allow list"],
+    ["allow", "not-blocked", "not blocked by the deny or ask list"],
+    ["allow", "no-policy", "No policy entry exists"],
+    ["allow", "unknown-policy", "policy allows"],
+    ["deny", "deny-list", "in the deny list"],
+    ["deny", "unknown-policy", "policy denies"],
+    ["ask", "ask-list", "in the ask list"],
+    ["ask", "unknown-policy", "policy blocks"],
+    ["unavailable", "not-run-scoped", "not scoped to a run"],
+    ["unavailable", "policies-unavailable", "Network policies are unavailable"],
+    [
+      "unavailable",
+      "connector-not-configured",
+      "requests cannot receive credentials",
+    ],
+  ])(
+    "explains %s via %s for the named operation",
+    async (outcome, basis, explanation) => {
+      await admitted(cli);
+      diagnose(cli, { ...environment, permission: { outcome, basis } });
+      const out = await text(...named);
+      expect(out).toContain(explanation);
+      expect(out).toContain("chat:write");
+      expect(out.includes("Diagnose the failed request")).toBe(
+        outcome === "deny" || outcome === "ask",
+      );
+      expect(out).not.toMatch(
+        /permission-request|Allow list:|Deny list:|Ask list:/,
+      );
+    },
+  );
+  it("offers actions only for blocked matches in both text and JSON", async () => {
+    await admitted(cli);
+    vi.stubEnv("OKOU_CHAT_THREAD_ID", thread);
+    diagnose(cli, { ...route, permission: matches });
+    const out = await text(...byUrl);
+    expect(out).toContain(
+      "Matched permissions: [chat:read, chat:write, chat:admin]",
+    );
+    expect(out).toContain('chat:read" is in the allow list');
+    expect(out).toContain("--permission 'chat:write'");
+    expect(out).toContain("--permission 'chat:admin'");
+    expect(out).not.toContain("--permission 'chat:read'");
+    const body = await json(...byUrl);
+    expect(out).toContain("--callback-prompt");
+    expect(body).toMatchObject({
+      diagnostic: { permission: matches },
+      actions: expect.arrayContaining([
+        expect.objectContaining({
+          callbackCommand: expect.stringContaining("--callback-prompt"),
+        }),
+      ]),
+    });
+    vi.stubEnv("OKOU_CHAT_THREAD_ID", "invalid-chat");
+    for (const flags of [[], ["--json"]]) {
+      const standalone = await text(...byUrl, ...flags);
+      expect(standalone).toContain("permission-request");
+      expect(standalone).not.toContain("--callback-prompt");
+    }
+  });
+  it.each([
+    ["allow", "unknown-policy", "policy allows this request"],
+    ["allow", "no-policy", "No policy entry exists"],
+    ["deny", "unknown-policy", "policy denies this request"],
+    ["ask", "unknown-policy", "policy requires approval"],
+    ["unavailable", "policies-unavailable", "Network policies are unavailable"],
+  ])(
+    "handles unknown endpoints with %s via %s",
+    async (outcome, basis, explanation) => {
+      await admitted(cli);
+      diagnose(cli, {
+        ...route,
+        permission: { kind: "unknown-endpoint", policy: { outcome, basis } },
       });
-
-      await expectCommandFailure([
-        "--url",
-        "https://shared.example.com/path?secret=value#private",
-        "--method",
-        "post",
-      ]);
-
-      const error = getErrorOutput();
-      expect(error).toContain("alpha, zeta");
-      expect(error).toContain(
-        "--url 'https://shared.example.com/path' --connector 'alpha' --method 'POST'",
+      const out = await text(...byUrl);
+      expect(out).toContain(explanation);
+      expect(out.includes("--permission '__unknown__'")).toBe(
+        outcome === "deny" || outcome === "ask",
       );
-      expect(error).toContain(
-        "--url 'https://shared.example.com/path' --connector 'zeta' --method 'POST'",
-      );
-      expect(error).not.toContain("secret=value");
-      expect(error).not.toContain("#private");
-    });
-  });
+    },
+  );
+});
 
-  describe("endpoint and contract failures", () => {
-    it.each([
-      {
-        name: "missing endpoint",
-        status: 404,
-        body: { error: { message: "Route not found", code: "NOT_FOUND" } },
-        expected: "Route not found",
-      },
-      {
-        name: "authentication failure",
-        status: 401,
-        body: { error: { message: "Unauthorized", code: "UNAUTHORIZED" } },
-        expected: "Authentication failed",
-      },
-      {
-        name: "authorization failure",
-        status: 403,
-        body: { error: { message: "Forbidden", code: "FORBIDDEN" } },
-        expected: "403: Forbidden",
-      },
-      {
-        name: "server failure",
-        status: 500,
-        body: { error: { message: "Server failed", code: "INTERNAL" } },
-        expected: "500: Server failed",
-      },
-    ])(
-      "surfaces $name with no fallback",
-      async ({ status, body, expected }) => {
-        let secondaryCalls = 0;
-        server.use(
-          http.post(diagnosticEndpoint(), () => {
-            return HttpResponse.json(body, { status });
+describe("unresolved routing", () => {
+  it.each([
+    { outcome: "run-context-unavailable" },
+    { outcome: "no-match", scope: "run" },
+    { outcome: "unresolved-dynamic-base", connector },
+  ])(
+    "returns $outcome and recovery in one failing JSON response",
+    async (diagnostic) => {
+      diagnose(cli, diagnostic);
+      const response = await check(...byUrl, "--json");
+      expect(response.code).toBe(1);
+      expect(response.stderr).toBe("");
+      expect(JSON.parse(response.stdout)).toMatchObject({
+        diagnostic,
+        message: expect.any(String),
+        actions: expect.arrayContaining([
+          expect.objectContaining({
+            command: "okou connector check --url '" + url + "' --json",
           }),
-        );
-        stubDefaultBuiltinAccount("github", builtinAccount("github"), () => {
-          secondaryCalls += 1;
-        });
-        stubAllowedChatConnectors(["github"], () => {
-          secondaryCalls += 1;
-        });
-
-        await expectCommandFailure(["--env-name", "GH_TOKEN"]);
-
-        expect(getErrorOutput()).toContain(expected);
-        expect(getOutput()).not.toContain("Step 1");
-        expect(secondaryCalls).toBe(0);
+        ]),
+      });
+    },
+  );
+  const selected = [...byUrl, "--connector", "slack"];
+  const binding = [...byUrl, ...byName];
+  it.each([
+    {
+      name: "unsupported method",
+      diagnostic: { outcome: "unsafe-input", reason: "invalid-method" },
+      args: [...byUrl, "--method", "INVALID"],
+      hint: "supported HTTP method",
+    },
+    {
+      name: "bad URL",
+      diagnostic: { outcome: "unsafe-input", reason: "invalid-url" },
+      args: ["--url", "not-a-url"],
+      hint: "absolute http or https",
+    },
+    {
+      name: "unsafe path",
+      diagnostic: { outcome: "unsafe-input", reason: "unsafe-path" },
+      args: ["--url", base + "/../history"],
+      hint: "unsafe URL paths",
+    },
+    {
+      name: "unknown connector",
+      diagnostic: { outcome: "unknown-connector" },
+      args: [...byUrl, "--connector", "builtin:slack"],
+      hint: "okou connector search 'slack'",
+    },
+    {
+      name: "unknown environment",
+      diagnostic: { outcome: "unknown-environment" },
+      args: byName,
+      hint: "Unknown environment name: " + variable,
+    },
+    {
+      name: "catalog miss",
+      diagnostic: { outcome: "no-match", scope: "catalog" },
+      args: byUrl,
+      hint: "no registered connector base URL",
+    },
+    {
+      name: "Run miss",
+      diagnostic: { outcome: "no-match", scope: "run" },
+      args: byUrl,
+      hint: "Retry with --connector",
+    },
+    {
+      name: "wrong target",
+      diagnostic: {
+        outcome: "connector-mismatch",
+        connector: {
+          ...connector,
+          target: { ...target, connectorSlug: "github" },
+        },
       },
+      args: selected,
+      hint: "--connector 'github'",
+    },
+    {
+      name: "wrong variable owner",
+      diagnostic: { outcome: "environment-not-owned", connector },
+      args: binding,
+      hint: "not an environment name for the Slack connector",
+    },
+    {
+      name: "unused binding",
+      diagnostic: {
+        outcome: "environment-not-used",
+        connector,
+        environmentNames: ["TEAM_KEY"],
+      },
+      args: binding,
+      hint: "Expected one of: TEAM_KEY",
+    },
+    {
+      name: "missing dynamic base",
+      diagnostic: { outcome: "unresolved-dynamic-base", connector },
+      args: selected,
+      hint: "No authoritative Slack base URL",
+    },
+    {
+      name: "Run context missing",
+      diagnostic: { outcome: "run-context-unavailable" },
+      args: byName,
+      hint: "Retry from an active run",
+    },
+  ])(
+    "stops on $name before account resolution",
+    async ({ diagnostic, args, hint }) => {
+      if (args.includes("--connector")) catalog(cli, "github", "slack");
+      const requests = diagnose(cli, diagnostic);
+      expect(await rejected(...args)).toContain(hint);
+      expect(requests).toHaveLength(1);
+    },
+  );
+  it("offers sanitized, sorted alternatives for an ambiguous POST", async () => {
+    const candidates = ["slack", "github"].map((slug) => {
+      return {
+        label: slug,
+        target: { ...target, connectorSlug: slug },
+      };
+    });
+    diagnose(cli, { outcome: "ambiguous", candidates });
+    const err = await rejected("--url", privateUrl, "--method", "post");
+    expect(err).not.toContain(sensitive);
+    const commands = err
+      .split("\n")
+      .map((s) => {
+        return s.trim();
+      })
+      .filter((s) => {
+        return s.startsWith("okou connector check");
+      });
+    expect(commands).toEqual(
+      ["github", "slack"].map((slug) => {
+        return (
+          "okou connector check --url '" +
+          url +
+          "' --connector '" +
+          slug +
+          "' --method 'POST'"
+        );
+      }),
     );
-
-    it("surfaces a network failure with no fallback", async () => {
-      server.use(
-        http.post(diagnosticEndpoint(), () => {
-          return HttpResponse.error();
-        }),
-      );
-
-      await expectCommandFailure(["--env-name", "GH_TOKEN"]);
-
-      expect(getErrorOutput()).not.toBe("");
-      expect(getOutput()).not.toContain("Step 1");
-    });
-
-    it("rejects a malformed successful response at runtime", async () => {
-      server.use(
-        http.post(diagnosticEndpoint(), () => {
-          return HttpResponse.json({ outcome: "future-unsupported-outcome" });
-        }),
-      );
-
-      await expectCommandFailure(["--env-name", "GH_TOKEN"]);
-
-      expect(getErrorOutput()).not.toBe("");
-      expect(getOutput()).not.toContain("Step 1");
-      expect(getOutput()).not.toContain("configured for this run");
-    });
   });
+});
+
+describe("diagnostic service failures", () => {
+  it.each([
+    { status: 404, expected: "404" },
+    { status: 401, expected: "invalid or expired" },
+    { status: 403, expected: "403" },
+    { status: 500, expected: "500" },
+  ])("stops on HTTP $status without retrying", async ({ status, expected }) => {
+    let requests = 0;
+    cli.use(
+      http.post(endpoint, () => {
+        requests++;
+        return failure(status);
+      }),
+    );
+    expect(await rejected(...byName)).toContain(expected);
+    expect(requests).toBe(1);
+  });
+  it("uses stderr on JSON transport failure without fabricating a diagnosis", async () => {
+    cli.use(
+      http.post(endpoint, () => {
+        return failure(500);
+      }),
+    );
+    expect(await rejected(...byName, "--json")).toContain("500");
+  });
+  it("reports network failure without guessing a local binding", async () => {
+    cli.use(
+      http.post(endpoint, () => {
+        return HttpResponse.error();
+      }),
+    );
+    expect(await rejected(...byName)).toMatch(/fetch|network/i);
+  });
+  it("rejects invalid successful responses before account lookup", async () => {
+    diagnose(cli, { ...environment, run: { status: "invented" } });
+    expect(await rejected(...byName)).toMatch(/validation|invalid|response/i);
+  });
+});
+
+it("starts a fresh plain environment check after a failed JSON URL check", async () => {
+  const original = process.exitCode;
+  const first = diagnose(cli, { outcome: "no-match", scope: "run" });
+  const failed = await check(...byUrl, "--method", "POST", "--json");
+  expect(failed.code).toBe(1);
+  expect(first).toHaveLength(1);
+  expect(process.exitCode).toBe(original);
+  inventory(cli, account());
+  const second = diagnose(cli, environment);
+  const out = await text(...byName);
+  expect(second).toEqual([{ mode: "environment", environmentName: variable }]);
+  expect(out).toContain("Current account status: connected");
+  expect(out).not.toContain(url);
+  expect(process.exitCode).toBe(original);
 });

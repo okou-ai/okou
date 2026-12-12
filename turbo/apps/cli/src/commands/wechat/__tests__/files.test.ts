@@ -1,252 +1,188 @@
-import { randomUUID } from "node:crypto";
 import { gzipSync } from "node:zlib";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
-import { Command } from "commander";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { http, HttpResponse } from "msw";
-import { server } from "../../../mocks/server";
-import { registerRequestedCommand } from "../../../okou";
-import { uploadFileCommand } from "../upload-file";
-import { downloadFileCommand } from "../download-file";
+import { describe, expect, it } from "vitest";
+import { testContext } from "../../../test/cli-context";
+import { api, conversation, directory } from "./conversation";
 
-const origin = "http://localhost:3000/api/integrations/wechat";
-const channelId = randomUUID();
-const binding = {
-  workspace: { id: "org_team", name: "Operations" },
-  accountId: "scanner-owner",
-};
-const messageId = randomUUID();
-const assetId = randomUUID();
-const url = `https://app.okou.ai/artifacts/${assetId}`;
+const cli = testContext();
 
-async function run(args: string[]) {
-  const argv = ["node", "okou", "wechat", ...args];
-  const program = new Command();
-  await registerRequestedCommand(program, argv);
-  await program.parseAsync(argv);
-}
-
-describe("okou wechat files", () => {
-  const output = vi.spyOn(console, "log").mockImplementation(() => {});
-  vi.spyOn(console, "warn").mockImplementation(() => {});
-  vi.spyOn(console, "error").mockImplementation(() => {});
-  vi.spyOn(process, "exit").mockImplementation(() => {
-    throw new Error("process.exit");
-  });
-  let directory: string;
-  beforeEach(async () => {
-    directory = await mkdtemp(join(tmpdir(), "wechat-cli-"));
-    vi.stubEnv("OKOU_TOKEN", "test-token");
-    vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-    for (const command of [uploadFileCommand, downloadFileCommand]) {
-      for (const name of [
-        "file",
-        "to",
-        "text",
-        "contentType",
-        "json",
-        "channel",
-        "message",
-        "out",
-      ])
-        command.setOptionValue(name, undefined);
-    }
-  });
-  afterEach(async () => {
-    await rm(directory, { recursive: true, force: true });
-  });
-  it.each([channelId, "me"])(
-    "publishes to %s before delivery and prints a receipt without an invented URL",
-    async (target) => {
-      const path = join(directory, "report.csv");
-      await writeFile(path, "a,b\n1,2\n");
-      const calls: string[] = [];
-      server.use(
-        http.get(`${origin}/channels`, () => {
+describe("WeChat file publication", () => {
+  it.each(["explicit", "me", "failed delivery"])(
+    "keeps publication separate from delivery for %s",
+    async (mode) => {
+      const destination = conversation();
+      const channelId = destination.id;
+      const assetId = randomUUID();
+      const messageId = randomUUID();
+      const published = {
+        assetId,
+        url: `https://app.okou.ai/artifacts/${assetId}.csv`,
+      };
+      const uploadUrl = `https://storage.example.test/${assetId}`;
+      const delivery =
+        mode === "failed delivery"
+          ? { status: "failed", message: "Confirmation unavailable" }
+          : { status: "delivered", channelId, messageId, permalink: null };
+      const file = join(await cli.directory(), "totals.csv");
+      const bytes = Buffer.from("month,total\nMay,42\n");
+      await writeFile(file, bytes);
+      const transfers: unknown[] = [];
+      cli.use(
+        directory(destination),
+        http.post(api + "/upload-file/init", async ({ request }) => {
+          transfers.push(await request.json());
           return HttpResponse.json({
-            channels: [
-              { id: channelId, name: "WeChat", status: "active", binding },
-            ],
-          });
-        }),
-        http.post(`${origin}/upload-file/init`, async ({ request }) => {
-          calls.push("init");
-          expect(await request.json()).toMatchObject({
-            filename: "report.csv",
-            length: 8,
-            contentType: "text/csv",
-            channelId,
-          });
-          return HttpResponse.json({
-            assetId,
-            url,
-            uploadUrl: "https://storage.example/upload",
+            ...published,
+            uploadUrl,
             uploadHeaders: {},
           });
         }),
-        http.put("https://storage.example/upload", async ({ request }) => {
-          calls.push("put");
-          expect(request.headers.has("authorization")).toBe(false);
-          expect(await request.text()).toBe("a,b\n1,2\n");
-          return new HttpResponse(null);
+        http.put(uploadUrl, async ({ request }) => {
+          transfers.push({
+            auth: request.headers.get("Authorization"),
+            data: Buffer.from(await request.arrayBuffer()),
+          });
+          return new HttpResponse(null, { status: 204 });
         }),
-        http.post(`${origin}/upload-file/complete`, async ({ request }) => {
-          calls.push("complete");
-          expect(await request.json()).toStrictEqual({
-            assetId,
-            channelId,
-          });
-          return HttpResponse.json({
-            assetId,
-            url,
-            delivery: {
-              status: "delivered",
-              channelId,
-              messageId,
-              permalink: null,
-            },
-          });
+        http.post(api + "/upload-file/complete", async ({ request }) => {
+          transfers.push(await request.json());
+          return HttpResponse.json({ ...published, delivery });
         }),
       );
-      await run(["upload-file", "--file", path, "--to", target, "--json"]);
-      expect(calls).toStrictEqual(["init", "put", "complete"]);
-      expect(JSON.parse(String(output.mock.calls[0]?.[0]))).toMatchObject({
+      const result = await cli.runCli([
+        "wechat",
+        "upload-file",
+        "--to",
+        mode === "me" ? "me" : channelId,
+        "--file",
+        file,
+        "--json",
+      ]);
+      expect(result.code).toBe(0);
+      expect(transfers).toEqual([
+        {
+          channelId,
+          filename: "totals.csv",
+          contentType: "text/csv",
+          length: bytes.length,
+          checksumSha256: createHash("sha256").update(bytes).digest("hex"),
+        },
+        { auth: null, data: bytes },
+        { channelId, assetId },
+      ]);
+      const receipt: unknown = JSON.parse(result.stdout);
+      expect(receipt).toMatchObject({
         integration: "wechat",
-        messages: [{ id: messageId, url: null }],
-        file: { url },
-        delivery: { status: "delivered" },
+        chatId: channelId,
+        file: { name: "totals.csv", size: bytes.length, url: published.url },
+      });
+      if (mode === "failed delivery") {
+        expect(receipt).toMatchObject({
+          messages: [],
+          delivery: { status: "failed", error: "Confirmation unavailable" },
+        });
+        expect(result.stderr).toContain("Confirmation unavailable");
+      } else {
+        expect(receipt).toMatchObject({
+          messages: [{ id: messageId, url: null }],
+          delivery: { status: "delivered" },
+        });
+      }
+    },
+  );
+});
+
+async function download(response: Response) {
+  const folder = await cli.directory();
+  const path = join(folder, "balance.txt");
+  await writeFile(path, "previous");
+  const channelId = randomUUID();
+  const messageId = randomUUID();
+  const received: unknown[] = [];
+  cli.use(
+    http.get(api + "/download-file", ({ request }) => {
+      received.push({
+        auth: request.headers.get("Authorization"),
+        ids: Object.fromEntries(new URL(request.url).searchParams),
+      });
+      return response;
+    }),
+  );
+  const command = await cli.runCli([
+    "wechat",
+    "download-file",
+    "2",
+    "--message",
+    messageId,
+    "--channel",
+    channelId,
+    "--out",
+    path,
+  ]);
+  expect(received).toEqual([
+    {
+      auth: "Bearer cli-fixture",
+      ids: { channelId, messageId, attachmentId: "2" },
+    },
+  ]);
+  expect(await readdir(folder)).toEqual(["balance.txt"]);
+  return { command, path, contents: await readFile(path, "utf8") };
+}
+
+describe("WeChat attachment downloads", () => {
+  it.each(["fixed", "streamed", "decoded"])(
+    "reports the saved size of a %s response",
+    async (mode) => {
+      const bytes = Buffer.from("June €");
+      const body = mode === "decoded" ? gzipSync(bytes) : bytes;
+      const headers = new Headers({
+        "Content-Type": "text/plain; charset=utf-8",
+      });
+      if (mode === "fixed") headers.set("Content-Length", String(bytes.length));
+      if (mode === "decoded") {
+        headers.set("Content-Encoding", "gzip");
+        headers.set("Content-Length", String(body.length));
+      }
+      const { command, contents, path } = await download(
+        new HttpResponse(body, { headers }),
+      );
+      expect(command.code, command.stderr).toBe(0);
+      expect(contents).toBe(bytes.toString());
+      expect(JSON.parse(command.stdout)).toEqual({
+        path,
+        mimetype: "text/plain",
+        size: bytes.length,
       });
     },
   );
-  it("preserves a published file when delivery is unconfirmed", async () => {
-    const path = join(directory, "report.txt");
-    await writeFile(path, "hello");
-    server.use(
-      http.post(`${origin}/upload-file/init`, () => {
-        return HttpResponse.json({
-          assetId,
-          url,
-          uploadUrl: "https://storage.example/upload",
-          uploadHeaders: {},
-        });
-      }),
-      http.put("https://storage.example/upload", () => {
-        return new HttpResponse(null);
-      }),
-      http.post(`${origin}/upload-file/complete`, () => {
-        return HttpResponse.json({
-          assetId,
-          url,
-          delivery: {
-            status: "failed",
-            message: "Delivery unknown",
-          },
-        });
-      }),
-    );
-    await run(["upload-file", "--file", path, "--to", channelId, "--json"]);
-    expect(JSON.parse(String(output.mock.calls[0]?.[0]))).toMatchObject({
-      messages: [],
-      file: { url },
-      delivery: { status: "failed", error: "Delivery unknown" },
-    });
-  });
-  it.each([
-    { "Content-Length": "5" },
-    {},
-    { "Content-Length": "25", "Content-Encoding": "gzip" },
-  ])("downloads through the API with response framing %j", async (framing) => {
-    const path = join(directory, "report.txt");
-    server.use(
-      http.get(`${origin}/download-file`, ({ request }) => {
-        expect(request.headers.get("authorization")).toBe("Bearer test-token");
-        expect(
-          Object.fromEntries(new URL(request.url).searchParams),
-        ).toStrictEqual({ channelId, messageId, attachmentId: "0" });
-        return new HttpResponse(
-          "Content-Encoding" in framing
-            ? new Uint8Array(gzipSync("hello"))
-            : "hello",
-          {
-            headers: {
-              "Content-Type": "application/octet-stream",
-              ...framing,
-            },
-          },
-        );
-      }),
-    );
-    await run([
-      "download-file",
-      "0",
-      "--channel",
-      channelId,
-      "--message",
-      messageId,
-      "--out",
-      path,
-    ]);
-    expect(await readFile(path, "utf8")).toBe("hello");
-    expect(JSON.parse(String(output.mock.calls[0]?.[0]))).toStrictEqual({
-      path,
-      mimetype: "application/octet-stream",
-      size: 5,
-    });
-  });
-  it("bounds chunked downloads and preserves the previous file on overflow", async () => {
-    const path = join(directory, "report.txt");
-    await writeFile(path, "original");
-    server.use(
-      http.get(`${origin}/download-file`, () => {
-        return new HttpResponse(new Uint8Array(10 * 1024 * 1024 + 1), {
-          headers: { "Content-Type": "application/octet-stream" },
-        });
-      }),
-    );
-    await expect(
-      run([
-        "download-file",
-        "0",
-        "--channel",
-        channelId,
-        "--message",
-        messageId,
-        "--out",
-        path,
-      ]),
-    ).rejects.toThrow("process.exit");
-    expect(await readFile(path, "utf8")).toBe("original");
-    expect(await readdir(directory)).toStrictEqual(["report.txt"]);
-  });
-  it("keeps an existing output when download is truncated", async () => {
-    const path = join(directory, "report.txt");
-    await writeFile(path, "original");
-    server.use(
-      http.get(`${origin}/download-file`, () => {
-        return new HttpResponse("short", {
-          headers: {
-            "Content-Type": "application/octet-stream",
-            "Content-Length": "10",
-          },
-        });
-      }),
-    );
-    await expect(
-      run([
-        "download-file",
-        "0",
-        "--channel",
-        channelId,
-        "--message",
-        messageId,
-        "--out",
-        path,
-      ]),
-    ).rejects.toThrow("process.exit");
-    expect(await readFile(path, "utf8")).toBe("original");
-    expect(await readdir(directory)).toStrictEqual(["report.txt"]);
-    expect(output).not.toHaveBeenCalled();
-  });
+
+  it.each(["short", "oversized"])(
+    "preserves an existing file when the response is %s",
+    async (fault) => {
+      const headers = new Headers({
+        "Content-Type": "application/octet-stream",
+      });
+      if (fault === "short") headers.set("Content-Length", "128");
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(Buffer.from("begin"));
+          if (fault === "oversized")
+            controller.enqueue(new Uint8Array(10 * 1024 * 1024));
+          controller.close();
+        },
+      });
+      const { command, contents } = await download(
+        new HttpResponse(stream, { headers }),
+      );
+      expect(command.code).toBe(1);
+      expect(command.stdout).toBe("");
+      expect(command.stderr).toContain(
+        fault === "short" ? "incomplete" : "exceeds",
+      );
+      expect(contents).toBe("previous");
+    },
+  );
 });
