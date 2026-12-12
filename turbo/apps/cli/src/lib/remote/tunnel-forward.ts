@@ -62,14 +62,11 @@ export function bridge(
 export async function serveTunnelForward(
   tunnel: CliTunnel,
   localPort: number,
-  remotePort: number | string,
+  remotePort: number,
   log: (message: string) => void,
   reason: string,
 ): Promise<Server> {
-  const target =
-    typeof remotePort === "number"
-      ? "tcp://127.0.0.1:" + remotePort
-      : remotePort;
+  const target = "tcp://127.0.0.1:" + remotePort;
   // Half-close is forwarded as FIN, so keep each direction open until its
   // own side ends.
   const server = createServer({ allowHalfOpen: true }, (socket) => {

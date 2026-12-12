@@ -90,7 +90,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.SandboxNode]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Publish the current Sandbox's Agent service and selected local ports to your authenticated CLI.",
+      "Register this Sandbox as a node with an Agent service and selected local ports.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

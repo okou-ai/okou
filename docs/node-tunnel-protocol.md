@@ -158,7 +158,7 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 | `iss`   | Always `okou-api`                                                 |
 | `aud`   | Node ID (the computer-use host ID)                                |
 | `sub`   | `<orgId>:<userId>` of the accessor                                |
-| `scope` | Array of granted device scopes or an exact Sandbox target |
+| `scope` | Array of granted Desktop or Gateway services                      |
 | `iat`   | Issued-at, Unix seconds                                           |
 | `exp`   | Expiry, Unix seconds; the API issues 5-minute tickets             |
 | `jti`   | Unique ticket ID                                                  |
@@ -327,42 +327,34 @@ and the run's chat thread, which the API returns with the ticket.
 
 ## Sandbox nodes
 
-A publisher runs in the guest with the current Run's `OKOU_TOKEN` and
-`sandbox-node:publish` capability. The `sandboxNode` switch controls rollout
-of that capability. The Runner remains responsible for the guest and its
-assignment. The guest never needs Desktop enrollment, a device access grant,
-an Ably subscription or an inbound listener on its network interface.
+A running Sandbox can register itself as a node and keep an outbound relay
+connection open. Only the Run's agent `OKOU_TOKEN` with `sandbox-node:publish`
+can register, rotate or release that node. The `sandboxNode` switch controls
+issuance of this capability. No Desktop enrollment or device approval is needed.
 
-1. Start an Agent listener on `127.0.0.1:9010` and an HTTP server on
-   `127.0.0.1:3000` in the guest. The two services are independent.
-2. Run `okou remote publish --agent-port 9010 --port 3000 --json` in the
-   guest. Leave this foreground process running. The output names the Run and
-   the exact targets. Repeated `--port` flags publish more loopback ports.
-3. On the owner's computer, use a CLI authenticated with the owner's PAT.
-   Run `okou remote sandbox-pipe 8080 --run-id <run-id> --target tcp://127.0.0.1:3000`.
-   Visit `http://127.0.0.1:8080/` on that computer.
-4. For the Agent, run `okou remote sandbox-pipe 9011 --run-id <run-id> --target svc:agent`.
-   Connect an Agent client to `127.0.0.1:9011`. The Agent owns its application
-   protocol. Naming its service does not publish port 9010 as a TCP target.
+The API issues only the host grant for a Sandbox. It does not issue client
+grants or sign or renew tickets for Sandbox targets. A personal API token
+or browser session cannot connect to a registered port, even for the Run owner.
+
+### Check registration inside a Sandbox
+
+1. Start an Agent on `127.0.0.1:9010` and an HTTP server on `127.0.0.1:3000`.
+2. Run `okou remote publish --agent-port 9010 --port 3000 --json` and keep
+   the process running. After the relay connects, check the Run ID and the
+   targets `svc:agent` and `tcp://127.0.0.1:3000`. The Agent port has no
+   separate TCP target unless explicitly specified with `--port`.
+3. Stop the publisher with Ctrl+C to disconnect and release the lease.
+
+Registration confirms the outbound connection. It does not test the local
+listeners or make them reachable from outside the Sandbox.
 
 ### Assignment and lifecycle
 
 - `POST /api/node-tunnel/sandbox/offer` derives the Run and owner from the
-  agent token and registers one waiting host relay per running Run. The row
-  stores a random publisher instance ID, Runner ID and generation, exact
-  targets, pipe ID, expiry and claim status. Role signatures stay out of storage.
-- `POST /api/node-tunnel/sandbox/connect` accepts the owner's session or PAT.
-  A conditional update checks organization, user, active assignment, lease,
-  requested target and claim state together. The client gets the client grant
-  and an Ed25519 ticket for `sandbox:<runId>:<instanceId>` and one exact target.
-  The host independently verifies the ticket and resolves the target through
-  its local service map. Each forwarded connection uses its own Yamux stream.
-- The publisher offers another relay after pairing. Idle offers rotate after
-  40 seconds. Replacement requires the previous pipe ID, instance and current
-  Runner assignment. A publisher accepts up to eight concurrent sessions.
-  `/renew` rechecks the publisher and target before renewing a client ticket.
-- Stopping the publisher closes the active sessions and calls `/release`.
-  Completion deletes the registration with the Run. Assignment changes block
-  new claims and renewals. An unreachable publisher loses its 60-second lease.
-  Session teardown on lost assignment is bounded by that lease while the
-  process is running. The existing relay expiry still applies.
+  agent token and checks that the Run is active and has a Runner. Only one
+  publisher can hold the lease. Role signatures stay out of storage.
+- The publisher rotates idle offers after 40 seconds. Replacement requires
+  the previous pipe ID, publisher instance and matching Runner assignment
+  and generation. An unreachable publisher loses its lease after 60 seconds.
+- `POST /api/node-tunnel/sandbox/release` removes the matching instance.
+  Run completion also deletes the registration.

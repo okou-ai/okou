@@ -55,7 +55,7 @@ const nodeTunnelPipeGrantSchema = object({
 });
 
 /** Canonical, exact targets only. A TCP wildcard is never a sandbox grant. */
-export const sandboxTargetSchema = union([
+const sandboxTargetSchema = union([
   literal("svc:agent"),
   string()
     .regex(/^tcp:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/)
@@ -103,34 +103,6 @@ export const nodeTunnelContract = initContract().router({
     body: object({ nodeId: uuid() }).strict(),
     responses: { 200: object({ ok: literal(true) }), ...sandboxErrors },
     summary: "Stop advertising this Run's Sandbox node",
-  },
-  renewSandbox: {
-    method: "POST",
-    path: "/api/node-tunnel/sandbox/renew",
-    headers: authHeadersSchema,
-    body: object({
-      runId: uuid(),
-      nodeId: uuid(),
-      target: sandboxTargetSchema,
-    }).strict(),
-    responses: { 200: nodeTunnelTicketSchema, ...sandboxErrors },
-    summary: "Renew an exact service ticket while its publisher is active",
-  },
-  connectSandbox: {
-    method: "POST",
-    path: "/api/node-tunnel/sandbox/connect",
-    headers: authHeadersSchema,
-    body: object({ runId: uuid(), target: sandboxTargetSchema }).strict(),
-    responses: {
-      200: object({
-        grant: nodeTunnelPipeGrantSchema,
-        instanceId: uuid(),
-        authorization: nodeTunnelTicketSchema,
-      }),
-      ...sandboxErrors,
-    },
-    summary:
-      "Claim the waiting relay for one published service on your running Sandbox",
   },
   keys: {
     method: "GET",
