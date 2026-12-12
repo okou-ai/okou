@@ -57,7 +57,7 @@ interface BankingCardController {
   readonly status: BankingWorkspaceStatus;
   readonly activeGrant: BankingGrant | null;
   readonly activeGrantAccountCount: number;
-  readonly grantMatchesRequest: boolean;
+  readonly hasMatchingGrant: boolean;
   readonly selectedAccountIds: ReadonlySet<string>;
   readonly healthyAccounts: readonly BankingAccount[];
   readonly editing: boolean;
@@ -100,7 +100,8 @@ function useBankingCardController(
   const receipt = useCardReceipt(signals);
   const updateUi = useSet(signals.updateUiState$);
   const [action, runAction] = useLoadableSet(signals.runAction$);
-  const busy = action.state === "loading";
+  const [followup, sendFollowup] = useLoadableSet(signals.continue$);
+  const busy = action.state === "loading" || followup.state === "loading";
   const activeGrant = status.grant?.status === "active" ? status.grant : null;
   const healthyAccounts =
     status.connection?.accounts.filter((account) => {
@@ -115,6 +116,8 @@ function useBankingCardController(
     activeGrant?.accountIds.filter((accountId) => {
       return healthyAccountIds.has(accountId);
     }) ?? [];
+  const hasMatchingGrant =
+    activeGrant?.purpose === signals.reason && activeGrantAccountIds.length > 0;
   const selectedAccountIds = new Set(
     (ui.selectedAccountIds ?? activeGrantAccountIds).filter((accountId) => {
       return healthyAccountIds.has(accountId);
@@ -125,7 +128,7 @@ function useBankingCardController(
     status,
     activeGrant,
     activeGrantAccountCount: activeGrantAccountIds.length,
-    grantMatchesRequest: activeGrant?.purpose === signals.reason,
+    hasMatchingGrant,
     selectedAccountIds,
     healthyAccounts,
     editing: ui.editing ?? activeGrant === null,
@@ -133,7 +136,12 @@ function useBankingCardController(
     ui,
     busy,
     receipt,
-    error: action.state === "hasError" ? errorMessage(action.error) : null,
+    error:
+      action.state === "hasError"
+        ? errorMessage(action.error)
+        : hasMatchingGrant && !receipt && followup.state === "hasError"
+          ? errorMessage(followup.error)
+          : null,
     updateUi,
     openConnect: (mode, institutionLoginId) => {
       if (!busy) {
@@ -165,7 +173,7 @@ function useBankingCardController(
     },
     runContinue: () => {
       if (!busy) {
-        detach(runAction({ type: "continue" }, pageSignal), Reason.DomCallback);
+        detach(sendFollowup(pageSignal), Reason.DomCallback);
       }
     },
     updateAccountSelection: (accountId, selected) => {
@@ -257,9 +265,7 @@ function LoadedBankingActionCard({
       ? t(($) => {
           return $.chat.banking.waiting;
         })
-      : controller.activeGrant &&
-          controller.grantMatchesRequest &&
-          controller.activeGrantAccountCount > 0
+      : controller.hasMatchingGrant
         ? t(
             ($) => {
               return $.chat.banking.active;
@@ -369,10 +375,7 @@ function BankingCardContent({
         busy={controller.busy}
         openConnect={controller.openConnect}
       />
-      {controller.activeGrant &&
-      controller.activeGrantAccountCount > 0 &&
-      controller.grantMatchesRequest &&
-      !controller.editing ? (
+      {controller.hasMatchingGrant && !controller.editing ? (
         <ActiveBankingGrant controller={controller} />
       ) : (
         <BankingGrantEditor controller={controller} />
@@ -722,9 +725,7 @@ function BankingGrantControls({
   const busy = controller.busy;
   return (
     <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
-      {controller.activeGrant &&
-      controller.activeGrantAccountCount > 0 &&
-      controller.grantMatchesRequest ? (
+      {controller.hasMatchingGrant ? (
         <Button
           size="sm"
           variant="ghost"

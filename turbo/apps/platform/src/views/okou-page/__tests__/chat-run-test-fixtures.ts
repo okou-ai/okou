@@ -207,6 +207,20 @@ export function promptEvent(args: {
   };
 }
 
+export function revokedInputEvent(
+  revokesEventId: string,
+  seqId: number,
+): MockChatEventInput {
+  return {
+    id: crypto.randomUUID(),
+    eventType: "control.revoke",
+    revokesEventId,
+    content: null,
+    seqId,
+    createdAt: `2026-08-01T10:00:${String(seqId).padStart(2, "0")}.000Z`,
+  };
+}
+
 export function assistantEvent(args: {
   readonly id: string;
   readonly runId: string;

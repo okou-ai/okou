@@ -1366,7 +1366,7 @@ function PermissionActionCardContent({
     (status.kind === "ready" || status.kind === "saving");
   const showInlineStatus =
     status.kind === "load-error" ||
-    status.kind === "save-error" ||
+    (status.kind === "save-error" && !receipt) ||
     status.kind === "missing-target" ||
     status.kind === "missing-permission";
   return (
@@ -1447,7 +1447,9 @@ function PermissionActionCardForTarget({
   const targetLoadableState = targetLoadable.state;
   const pageSignal = useGet(pageSignal$);
   const expirationAvailable = signals.action === "allow";
-  const durationScope = `${signals.href}\u0000${signals.expiresIn ?? ""}`;
+  const durationScope =
+    signals.callbackIds?.clientEventId ??
+    `${signals.href}\u0000${signals.expiresIn ?? ""}`;
   const expiresInByScope = useGet(permissionGrantExpiresInByScope$);
   const setExpiresInForScope = useSet(setPermissionGrantExpiresIn$);
   const expiresIn =

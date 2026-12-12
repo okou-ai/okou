@@ -1,3 +1,4 @@
+import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
 import { getAction } from "./connector-integrations-test-helpers.ts";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
@@ -32,7 +33,11 @@ import {
   type CapturedChatSend,
 } from "./chat-capability-test-helpers.ts";
 
-import { completedEvent, publishRunUpdate } from "./chat-run-test-fixtures.ts";
+import {
+  completedEvent,
+  publishRunUpdate,
+  revokedInputEvent,
+} from "./chat-run-test-fixtures.ts";
 import { mockAuthorizationCallbackThread } from "./authorization-callback-test-helpers.ts";
 
 const context = testContext();
@@ -236,18 +241,6 @@ function callbackBatchLink() {
 
 const BATCH_EVENT_ID = "a031a765-7f60-3fc1-a0d5-83eec0c5bd2b";
 
-function revokedBatchInput() {
-  return {
-    id: crypto.randomUUID(),
-    eventType: "control.revoke" as const,
-    revokesEventId: BATCH_EVENT_ID,
-    content: null,
-    runId: undefined,
-    seqId: 5,
-    createdAt: NOW,
-  };
-}
-
 async function openCallbackBatch({
   initial = [],
   history = [],
@@ -298,7 +291,7 @@ test("Reopening a fully granted batch shows a revoked follow-up from the convers
         expiresAt: null,
       },
     ],
-    history: [revokedBatchInput()],
+    history: [revokedInputEvent(BATCH_EVENT_ID, 5)],
   });
   const details = await openReview(card, "View permission details");
   await within(details).findByText("Permissions allowed");
@@ -318,7 +311,7 @@ test("A receipt during batch approval stops the remaining grants and follow-up",
   await waitFor(() => {
     expect(Object.keys(writes)).toStrictEqual([CALENDAR]);
   });
-  events.push(revokedBatchInput());
+  events.push(revokedInputEvent(BATCH_EVENT_ID, 5));
   publishRunUpdate(RUN_THREAD_ID);
   await within(review).findByText("Follow-up revoked");
   hold.resolve();
@@ -351,6 +344,26 @@ test("A revoked follow-up leaves the same batch card available for details witho
   expect(buttonNamed("Allow all 2 permissions", details)).toBeUndefined();
   expect(writes).toStrictEqual({});
   expect(sends).toHaveLength(0);
+});
+
+test("A late revocation settles a batch even after the follow-up POST lost its response", async () => {
+  const { card, events } = await openCallbackBatch();
+  const attempts: (string | undefined)[] = [];
+  context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+    attempts.push(body.clientEventId);
+    return respond(503, {
+      error: { code: "SERVICE_UNAVAILABLE", message: "Run dispatch busy" },
+    });
+  });
+  const review = await openReview(card);
+  await clickAllow(review, "Allow all 2 permissions");
+  await within(card).findByText("Permissions allowed, but could not continue.");
+  events.push(revokedInputEvent(BATCH_EVENT_ID, 5));
+  publishRunUpdate(RUN_THREAD_ID);
+  await within(review).findByText("Follow-up revoked");
+  expect(within(card).getByText("Follow-up revoked")).toBeInTheDocument();
+  expect(within(card).queryByRole("alert")).toBeNull();
+  expect(attempts).toStrictEqual([BATCH_EVENT_ID]);
 });
 
 test("A batch sends one continuation under the Android occurrence ID", async () => {

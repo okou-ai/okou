@@ -49,6 +49,8 @@ import {
   findEnabledButton,
   findLink,
   queryButton,
+  publishRunUpdate,
+  revokedInputEvent,
   RUN_THREAD_ID,
   RUN_PATH,
 } from "./chat-run-test-fixtures.ts";
@@ -1000,6 +1002,56 @@ test.each([
   click(confirm);
   await expect(within(card).findByText(scenario.result)).resolves.toBeVisible();
   expect(writes).toStrictEqual([]);
+});
+
+test("A late receipt resolves a failed member continuation and keeps the reconnect notice", async () => {
+  const account = workAccount();
+  const requestId = crypto.randomUUID();
+  const path = approvalPath(
+    `/connectors/accounts/${account.id}/member-approval`,
+    "Continue the account-specific task",
+    { kind: "builtin", connectorSlug: "github", requestId },
+  );
+  const runId = crypto.randomUUID();
+  const events = [
+    assistantEvent({ id: "review-copy", runId, seqId: 1, text: origin + path }),
+    completedEvent({ id: "review-done", runId, seqId: 2 }),
+  ];
+  createChatRunFixtures(context).installRunChat({ chatEvents: events });
+  mockMemberApprovalReceipt(requestId);
+  context.mocks.api(connectorAccountsContract.connection, ({ respond }) => {
+    return respond(200, account);
+  });
+  context.mocks.api(
+    chatConnectorAccessContract.accountPolicies,
+    ({ respond }) => {
+      return respond(200, [
+        {
+          connectionId: account.id,
+          allowed: true,
+          enabled: true,
+          expiresAt: null,
+        },
+      ]);
+    },
+  );
+  context.mocks.api(chatEventsContract.send, ({ respond }) => {
+    return respond(503, {
+      error: { code: "SERVICE_UNAVAILABLE", message: "Run dispatch busy" },
+    });
+  });
+  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  const card = await screen.findByTestId("connector-account-action-card");
+  click(await findEnabledButton("Continue", card));
+  await within(card).findByText(/Couldn't confirm account access/);
+  events.push(revokedInputEvent(requestId, 4));
+  publishRunUpdate();
+  await within(card).findByText("Follow-up revoked");
+  expect(
+    within(card).queryByText(/Couldn't confirm account access/),
+  ).toBeNull();
+  expect(within(card).getByText(/Reconnect required/)).toBeInTheDocument();
+  expect(queryButton("Continue", card)).toBeNull();
 });
 
 test("Member approval reflects transcript continuation on load and reloads on connectorAccountAccessChanged", async () => {

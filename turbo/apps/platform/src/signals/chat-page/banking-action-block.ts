@@ -47,7 +47,7 @@ type BankingCardAction =
       readonly accountIds: readonly string[];
       readonly duration: BankingGrantDuration;
     }
-  | { readonly type: "revoke" | "continue" };
+  | { readonly type: "revoke" };
 
 export interface BankingCardUiState {
   readonly selectedAccountIds: readonly string[] | null;
@@ -60,6 +60,7 @@ export interface BankingSignals extends BankingActionDescriptor {
   readonly status$: Computed<Promise<BankingWorkspaceStatus>>;
   readonly subscribe$: Command<void, [AbortSignal]>;
   readonly uiState$: Computed<BankingCardUiState>;
+  readonly continue$: Command<Promise<void>, [AbortSignal]>;
   readonly runAction$: Command<Promise<void>, [BankingCardAction, AbortSignal]>;
   readonly updateUiState$: Command<void, [Partial<BankingCardUiState>]>;
 }
@@ -313,9 +314,6 @@ export function createBankingSignals(
           });
           return;
         }
-        case "continue": {
-          await set(continue$, signal);
-        }
       }
     },
   );
@@ -324,6 +322,7 @@ export function createBankingSignals(
     status$: statusSignals.status$,
     ...uiSignals,
     subscribe$: createBankingSubscription(statusSignals.refresh$),
+    continue$,
     runAction$: performAction$,
   };
 }

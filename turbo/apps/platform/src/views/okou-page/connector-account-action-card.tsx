@@ -218,7 +218,7 @@ function ReadyConnectorAccountActionCard({
   const allowed = status.allowed;
   const followup = useGet(signals.followup$);
   const submitting = operation.state === "loading";
-  const failed = operation.state === "hasError";
+  const failed = !followup && operation.state === "hasError";
   const accountLabel = connectorAccountEffectiveLabel(
     status.account,
     t(($) => {

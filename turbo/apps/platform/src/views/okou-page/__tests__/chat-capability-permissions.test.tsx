@@ -30,12 +30,14 @@ import {
   readyChat,
   RUN_PATH,
   RUN_THREAD_ID,
+  type CapturedChatSend,
 } from "./chat-capability-test-helpers.ts";
 
 import {
   completedEvent,
   promptEvent,
   publishRunUpdate,
+  revokedInputEvent,
 } from "./chat-run-test-fixtures.ts";
 import { mockAuthorizationCallbackThread } from "./authorization-callback-test-helpers.ts";
 const context = testContext();
@@ -223,17 +225,63 @@ async function openReportCards(
   events: ReturnType<typeof completedConversation>,
 ) {
   mockConnectorPermissions(REPORTS, "Reports Service", ["reports.read"]);
-  const sends: string[] = [];
+  const sends: CapturedChatSend[] = [];
   installCapabilityChat({
     events,
     onSend(send) {
-      sends.push(send.prompt);
+      sends.push(send);
     },
   });
   mockAuthorizationCallbackThread(context, RUN_THREAD_ID);
   await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
   return sends;
 }
+
+async function chooseDay(duration: HTMLElement) {
+  const user = userEvent.setup({ delay: null });
+  await user.click(duration);
+  const day = await waitFor(() => {
+    const option = queryAllByRoleFast("option").find((candidate) => {
+      return candidate.textContent?.trim() === "24 hours";
+    });
+    if (!option) {
+      throw new Error("Expected the 24 hours option");
+    }
+    return option;
+  });
+  await user.click(day);
+  await waitFor(() => {
+    expect(duration).toHaveTextContent("24 hours");
+  });
+}
+
+test("Identical permission links in separate messages keep their own selected duration and callback", async () => {
+  mockNow(new Date(NOW), context.signal);
+  const server = mockGrantServer();
+  const link = reportCallbackLink();
+  const sends = await openReportCards(completedConversation(link, link));
+  await readyChat();
+  const cards = screen.getAllByTestId("permission-action-card");
+  const first = await within(cards[0]!).findByRole("combobox", {
+    name: "Permission duration",
+  });
+  const second = await within(cards[1]!).findByRole("combobox", {
+    name: "Permission duration",
+  });
+  await chooseDay(first);
+  expect(second).toHaveTextContent("1 hour");
+  await confirm(cards[1]!);
+  await within(cards[1]!).findByText("Permissions updated");
+  expect(server.writes["reports.read"]?.expiresIn).toBe("1h");
+  const secondId = "4f8dbb5a-d1a0-3011-871e-51e56eab41c4";
+  expect(sends).toMatchObject([
+    {
+      prompt: REPORT_FOLLOWUP,
+      clientEventId: secondId,
+      chatThreadSortEventId: secondId,
+    },
+  ]);
+});
 
 test("A queued follow-up can be rejected after reopening two identical granted requests", async () => {
   mockNow(new Date(NOW), context.signal);
@@ -304,15 +352,7 @@ test("A receipt arriving during a grant settles the request before the follow-up
   await waitFor(() => {
     expect(server.writes["reports.read"]).toBeDefined();
   });
-  events.push({
-    id: crypto.randomUUID(),
-    eventType: "control.revoke",
-    revokesEventId: REPORT_EVENT_ID,
-    content: null,
-    runId: undefined,
-    seqId: 4,
-    createdAt: NOW,
-  });
+  events.push(revokedInputEvent(REPORT_EVENT_ID, 4));
   publishRunUpdate(RUN_THREAD_ID);
   await within(card).findByText("Follow-up revoked");
   hold.resolve();
@@ -463,16 +503,18 @@ test("Reflect current connector permission decisions", async () => {
 });
 
 test("Permission cards keep the full operation pending and expose callback failure", async () => {
-  const followUp = "Reports access is ready. Continue the summary.";
+  mockNow(new Date(NOW), context.signal);
   mockGrantServer();
-  mockConnectorPermissions(REPORTS, "Reports Service", ["reports.read"]);
-  await openPermissionChat([
-    permissionLink({
-      connectorSlug: REPORTS,
-      permission: "reports.read",
-      callbackPrompt: followUp,
+  const events = completedConversation(reportCallbackLink());
+  events.push(
+    completedEvent({
+      id: "first-completed",
+      runId: FIRST_CAPABILITY_RUN_ID,
+      seqId: 3,
     }),
-  ]);
+  );
+  await openReportCards(events);
+  await readyChat();
   const continuation: {
     prompt?: string;
     clientEventId?: string;
@@ -494,14 +536,10 @@ test("Permission cards keep the full operation pending and expose callback failu
 
   // The grant is saved and the follow-up chat request is now pending.
   await waitFor(() => {
-    expect(continuation.prompt).toBe(followUp);
+    expect(continuation.prompt).toBe(REPORT_FOLLOWUP);
   });
-  expect(continuation.clientEventId).toBe(
-    "210f3701-d4c4-3a96-8d0c-8aa5a444f4ef",
-  );
-  expect(continuation.chatThreadSortEventId).toBe(
-    "210f3701-d4c4-3a96-8d0c-8aa5a444f4ef",
-  );
+  expect(continuation.clientEventId).toBe(REPORT_EVENT_ID);
+  expect(continuation.chatThreadSortEventId).toBe(REPORT_EVENT_ID);
   expect(cardButton(card, "Saving...")).toBeDisabled();
   expect(within(card).queryByText("Permissions updated")).toBeNull();
 
@@ -511,6 +549,11 @@ test("Permission cards keep the full operation pending and expose callback failu
     within(card).findByText("Couldn't update permissions"),
   ).resolves.toBeInTheDocument();
   expect(within(card).queryByText("Permissions updated")).toBeNull();
+
+  events.push(revokedInputEvent(REPORT_EVENT_ID, 5));
+  publishRunUpdate(RUN_THREAD_ID);
+  await within(card).findByText("Follow-up revoked");
+  expect(within(card).queryByText("Couldn't update permissions")).toBeNull();
 });
 
 test("Review and confirm connector permissions individually", async () => {
@@ -550,21 +593,7 @@ test("Review and confirm connector permissions individually", async () => {
     name: "Permission duration",
   });
   expect(duration).toHaveTextContent("7 days");
-  const user = userEvent.setup({ delay: null });
-  await user.click(duration);
-  const day = await waitFor(() => {
-    const option = queryAllByRoleFast("option").find((candidate) => {
-      return candidate.textContent?.trim() === "24 hours";
-    });
-    if (!option) {
-      throw new Error("Expected the 24 hours option");
-    }
-    return option;
-  });
-  await user.click(day);
-  await waitFor(() => {
-    expect(duration).toHaveTextContent("24 hours");
-  });
+  await chooseDay(duration);
   await confirm(reports);
   await expect(
     within(reports).findByText("Permissions updated"),

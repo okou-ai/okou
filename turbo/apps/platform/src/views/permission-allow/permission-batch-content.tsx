@@ -73,7 +73,7 @@ function useBatchResources(signals: PermissionBatchSignals) {
     expiresIn,
     setExpiresIn,
     dismiss,
-    saveFailed: confirmState.state === "hasError",
+    saveFailed: !receipt && confirmState.state === "hasError",
     confirm,
     descriptor,
     busy,
@@ -117,7 +117,7 @@ function getBatchPolicy(
   { groups, complete }: ReturnType<typeof getBatchMetadata>,
   loadFailed: boolean,
 ) {
-  const { grants, descriptor, saveFailed, continued } = resources;
+  const { grants, descriptor, saveFailed } = resources;
   const chosenGrants = grants;
   const allowedCount =
     complete && !loadFailed
@@ -137,7 +137,7 @@ function getBatchPolicy(
       : 0;
   const allowed =
     complete && !loadFailed && allowedCount === descriptor.items.length;
-  const callbackFailed = allowed && !continued && saveFailed;
+  const callbackFailed = allowed && saveFailed;
 
   return { allowedCount, allowed, callbackFailed, chosenGrants };
 }
@@ -641,20 +641,8 @@ function BatchCardStatus({ batch }: BatchViewProps) {
 
 function BatchCardSummary({ batch }: BatchViewProps) {
   const { t } = useTranslation();
-  const {
-    allowed,
-    busy,
-    callbackFailed,
-    complete,
-    loadFailed,
-    ready,
-    saveFailed,
-  } = batch;
-  const failed =
-    loadFailed ||
-    (ready && !complete) ||
-    (!allowed && saveFailed) ||
-    callbackFailed;
+  const { allowed, busy, complete, loadFailed, ready, saveFailed } = batch;
+  const failed = loadFailed || (ready && !complete) || saveFailed;
   return (
     <div className="flex h-full w-full flex-col justify-between gap-3 px-4 py-3 text-left @[640px]:flex-row @[640px]:items-center">
       <div className="flex min-w-0 items-center gap-3 @[640px]:flex-1">
