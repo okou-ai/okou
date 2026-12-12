@@ -152,7 +152,8 @@ class OkouAppTest {
         namePresentation: WorkspaceNamePresentation? = null,
         onWorkspaceApplied: (() -> Unit)? = null,
     ): MemberPreferencesModel {
-        val models = compose.runOnIdle {
+        // Before setContent there is no Compose root for runOnIdle to wait for.
+        val models = compose.runOnUiThread {
             val provider =
                 ViewModelProvider(
                     owners,
@@ -227,7 +228,7 @@ class OkouAppTest {
                 provider[MemberPreferencesModel::class.java],
             )
         }
-        val controls = compose.runOnIdle {
+        val controls = compose.runOnUiThread {
             ViewModelProvider(
                 owners,
                 viewModelFactory {
@@ -346,7 +347,7 @@ class OkouAppTest {
 
     @After
     fun clearOwners() {
-        compose.runOnIdle { owners.clear() }
+        compose.runOnUiThread { owners.clear() }
     }
 
     @Test
@@ -389,7 +390,7 @@ class OkouAppTest {
             assertEquals(1, detailReads.get())
         }
         compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
-        compose.runOnIdle { assertNull(history.readSessionFor(CHAT_PERSONAL)) }
+        compose.runOnUiThread { assertNull(history.readSessionFor(CHAT_PERSONAL)) }
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         compose.runOnIdle {
             assertNotNull(history.readSessionFor(CHAT_PERSONAL))
@@ -971,7 +972,7 @@ class OkouAppTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun shortNewChatEditorFitsOneLineAtLargeFontScale() {
         val density = compose.activity.resources.displayMetrics.density
-        compose.runOnIdle {
+        compose.runOnUiThread {
             windowSize.value = IntSize((540 * density).toInt(), (320 * density).toInt())
         }
         render(fontScale = 2f)
@@ -994,7 +995,7 @@ class OkouAppTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun newChatKeepsSendReachableWhenTheAvailableHeightShrinks() {
         val density = compose.activity.resources.displayMetrics.density
-        compose.runOnIdle {
+        compose.runOnUiThread {
             windowSize.value = IntSize((400 * density).toInt(), (520 * density).toInt())
         }
         render(
