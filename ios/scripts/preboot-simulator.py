@@ -3,7 +3,8 @@
 
 IOS_TEST_DESTINATION must specify platform=iOS Simulator, name and OS.
 Callers own when startup occurs. Missing/ambiguous devices and boot or
-readiness failures fail CI.
+readiness failures fail CI. If IOS_STARTED_SIMULATOR_FILE is provided, record
+the UDID only after a simulator started by this process becomes ready.
 Selection failures print the original available-device inventory and allowlisted
 CI context to stderr, then collect a separate full inventory with a 10s deadline.
 """
@@ -12,12 +13,13 @@ import json
 import os
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from pathlib import Path
 
 
 def report_selection_failure(destination, runtime, devices, inventory):
     report = {
-        "observedAt": datetime.now(timezone.utc).isoformat(),
+        "observedAt": datetime.now(UTC).isoformat(),
         "destination": destination,
         "runtimeIdentifier": runtime,
         "matchCount": len(devices),
@@ -109,6 +111,9 @@ def main():
     elif device["state"] != "Booted":
         raise ValueError(f"Simulator cannot start from state {device['state']}")
     subprocess.run(["xcrun", "simctl", "bootstatus", device["udid"]], check=True)
+    started = os.environ.get("IOS_STARTED_SIMULATOR_FILE")
+    if started and device["state"] == "Shutdown":
+        Path(started).write_text(device["udid"])
 
 
 if __name__ == "__main__":
