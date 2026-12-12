@@ -171,8 +171,7 @@ internal class ArtifactMarkdownRootTest : ArtifactCatalogRootTestFixture() {
                 previousEvents(request)
             }
         }
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
+        awaitSourceChat(fixture.sourceTitle)
         openArtifactsHub()
         awaitText(fixture.summary.title)
         compose.onNodeWithText(fixture.summary.title).performClick()
@@ -250,48 +249,40 @@ internal class ArtifactMarkdownRootTest : ArtifactCatalogRootTestFixture() {
     private fun awaitSourceChat(title: String) {
         val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
         val api = app.fixture
-        val timings = ConcurrentHashMap<String, Long>()
+        val milestones = ConcurrentHashMap<String, Long>()
         val start = TimeSource.Monotonic.markNow()
         fun mark(stage: String) {
-            timings.putIfAbsent(stage, start.elapsedNow().inWholeMilliseconds)
+            milestones.putIfAbsent(stage, start.elapsedNow().inWholeMilliseconds)
         }
-        val respond = api.commandResponse
-        api.commandResponse = { request ->
-            when (val path = checkNotNull(request.requestUrl).encodedPath) {
-                "/api/projects/snapshot",
-                "/api/indicators",
-                "/api/chat-thread-drafts",
-                "/api/v2/models" -> mark(path)
-            }
-            respond(request)
-        }
+
         val snapshot = api.snapshot
-        api.snapshot = { snapshot().also { mark("snapshot") } }
+        api.snapshot = { snapshot().also { mark("snapshot prepared") } }
         val events = api.events
         api.events = { request ->
             events(request).also {
-                if (request.requestUrl?.queryParameter("sinceSeqId") == null) mark("events")
+                if (request.requestUrl?.queryParameter("sinceSeqId") == null)
+                    mark("events prepared")
             }
         }
+
         app.responseGate.countDown()
         try {
+            // Let the paused main looper publish the row before synchronizing the semantics tree.
             waitUntilMainIdle("Markdown source chat title", 10_000) {
-                mark("first poll")
                 val list = session.uiState.value.ready?.chats?.uiState?.value
                 if (list == null || list.threads.none { it.title == title })
                     return@waitUntilMainIdle false
-                mark("source row")
+                mark("source row published")
                 compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty()
             }
-            mark("title")
         } catch (error: ComposeTimeoutException) {
             val list = session.uiState.value.ready?.chats?.uiState?.value
             throw AssertionError(
-                "Markdown source chat missing. Startup (ms) $timings, list=${list?.listPhase}, failure=${list?.listReadFailure}",
+                "Markdown source chat title missing in Compose. " +
+                    "Completed stages (ms after gate): $milestones, " +
+                    "list=${list?.listPhase}, failure=${list?.listReadFailure}",
                 error,
             )
-        } finally {
-            println("Markdown source chat startup (ms) $timings")
         }
     }
 }
