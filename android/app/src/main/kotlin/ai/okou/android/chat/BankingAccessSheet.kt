@@ -37,7 +37,8 @@ internal fun BankingAccessSheet(
         }
     var duration by
         remember(model, key) { mutableStateOf(SaveBankingGrantRequestDuration.VALUE_7D) }
-    var confirmingRevoke by remember(model, key, state.activeGrant) { mutableStateOf(false) }
+    val activeGrant = state.activeGrant
+    var confirmingRevoke by remember(model, key, activeGrant) { mutableStateOf(false) }
     val showEditor = draft != null || !matches
     val healthy = state.healthyAccounts
     // Two actions can arrive before the next frame. Read the draft again on each action.
@@ -185,7 +186,7 @@ internal fun BankingAccessSheet(
                 Text(stringResource(R.string.banking_duration))
             }
         }
-        if (state.activeGrant != null) {
+        if (activeGrant != null) {
             ConversationActionButtons {
                 if (!showEditor)
                     TextButton(
@@ -208,14 +209,14 @@ internal fun BankingAccessSheet(
             }
         }
     }
-    if (confirmingRevoke && state.activeGrant != null)
+    if (confirmingRevoke && activeGrant != null)
         OkouConfirmationDialog(
             title = stringResource(R.string.banking_revoke_title),
             confirm = stringResource(R.string.banking_revoke),
             onDismiss = { confirmingRevoke = false },
             onConfirm = {
                 confirmingRevoke = false
-                model.revokeGrant(key)
+                model.revokeGrant(key, activeGrant)
             },
             confirmEnabled = enabled,
             destructive = true,

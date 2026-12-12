@@ -165,29 +165,39 @@ class BankingActionCardTest {
     private class GrantClock : Clock {
         private var instant = Clock.System.now()
         private val lifetime = 30.seconds
-        val expiresAt = (instant + lifetime).toString()
+        val expiresAt
+            get() = (instant + lifetime).toString()
 
         override fun now() = instant
 
-        fun expire() {
+        fun reachDeadline() {
             instant += lifetime
+        }
+
+        fun expire() {
+            reachDeadline()
             shadowOf(Looper.getMainLooper()).idleFor(lifetime.inWholeSeconds, TimeUnit.SECONDS)
         }
     }
 
     @Test
-    fun deadlineClosesRevokeAndRemovesContinueWithoutAnEvent() {
+    fun deadlineClosesRevokeAndRejectsConfirmationBeforeTheNextFrame() {
         BankingApiFixture().use { api ->
             val clock = GrantClock()
             val initial = bankingStatusFixture(granted = true)
-            api.status = initial.copy(grant = initial.grant!!.copy(expiresAt = clock.expiresAt))
-            val store = ViewModelStore()
-            try {
-                render(api, store, clock = clock)
+            val grant = checkNotNull(initial.grant)
+            val changes = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+            fun openRevoke() {
                 compose.waitUntilAtLeastOneExists(hasText("Manage"), 5_000)
                 compose.onNodeWithText("Manage").performClick()
                 compose.onNodeWithText("Revoke").performClick()
                 compose.onNodeWithText("Revoke banking access?").assertIsDisplayed()
+            }
+            api.status = initial.copy(grant = grant.copy(expiresAt = clock.expiresAt))
+            val store = ViewModelStore()
+            try {
+                render(api, store, changes, clock = clock)
+                openRevoke()
                 clock.expire()
                 compose.waitUntilAtLeastOneExists(hasText("Access expired"), 5_000)
                 compose.onNodeWithText("Revoke banking access?").assertDoesNotExist()
@@ -197,6 +207,26 @@ class BankingActionCardTest {
                 compose.onNodeWithText("Cancel").performClick()
                 compose.onNodeWithText("Select accounts").assertIsEnabled()
                 assertEquals(1, api.requests.size)
+
+                api.status = initial.copy(grant = grant.copy(expiresAt = clock.expiresAt))
+                compose.runOnIdle { assertTrue(changes.tryEmit(Unit)) }
+                openRevoke()
+                // The server has replaced the grant. Confirm at the deadline before the timer runs.
+                val newer = grant.copy(purpose = "Review tax records")
+                api.status = initial.copy(grant = newer)
+                compose
+                    .onAllNodesWithText("Revoke")
+                    .onLast()
+                    .assertIsEnabled()
+                    .performSemanticsAction(SemanticsActions.OnClick) {
+                        clock.reachDeadline()
+                        assertTrue(it())
+                    }
+                compose.waitUntilAtLeastOneExists(hasText("Allow access"), 5_000)
+                compose.onNodeWithText("Revoke banking access?").assertDoesNotExist()
+                compose.onNodeWithText("Continue").assertDoesNotExist()
+                assertEquals(newer, api.status.grant)
+                assertTrue(api.requests.none { it.method == "POST" })
             } finally {
                 compose.runOnIdle { store.clear() }
             }

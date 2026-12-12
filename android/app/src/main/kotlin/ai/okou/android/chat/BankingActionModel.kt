@@ -209,7 +209,7 @@ internal constructor(
     internal fun activate(key: BankingCardKey, request: BankingAccessRequest) {
         requests[key] = request
         if (visible.enter(key)) {
-            scheduleExpiry()
+            refreshExpiry()
             val retained = visible.keys.map { it.clientEventId }.toSet()
             mutable.update { state ->
                 state.copy(
@@ -248,7 +248,7 @@ internal constructor(
 
     internal fun startObservingExpiry() {
         expiryObservers++
-        if (expiryObservers == 1) scheduleExpiry()
+        if (expiryObservers == 1) refreshExpiry()
     }
 
     internal fun stopObservingExpiry() {
@@ -261,7 +261,7 @@ internal constructor(
         expiry = null
     }
 
-    private fun scheduleExpiry() {
+    private fun refreshExpiry() {
         cancelExpiry()
         val deadline = mutable.value.activeDeadline ?: return
         val remaining = deadline - clock.now()
@@ -427,7 +427,7 @@ internal constructor(
                 saveRevision = if (didSave) it.saveRevision + 1 else it.saveRevision,
             )
         }
-        scheduleExpiry()
+        refreshExpiry()
     }
 
     private fun begin(): Boolean {
@@ -537,8 +537,10 @@ internal constructor(
         }
     }
 
-    internal fun revokeGrant(key: BankingCardKey) {
-        if (!begin()) return
+    internal fun revokeGrant(key: BankingCardKey, confirmedGrant: BankingWorkspaceStatusGrant) {
+        // The workspace-wide revoke can be tapped before the timer or the next UI frame.
+        refreshExpiry()
+        if (mutable.value.activeGrant != confirmedGrant || !begin()) return
         writeCard = key.clientEventId
         pending = BankingPendingWrite(BankingWrite.Revoke)
         viewModelScope.launch {

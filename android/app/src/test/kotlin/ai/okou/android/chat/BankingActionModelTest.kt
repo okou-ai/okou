@@ -333,7 +333,7 @@ class BankingActionModelTest {
                 recreated.continueRequest(key, bankingRequest)
                 assertEquals(1, api.composer.inputs.size)
                 assertEquals(1, accepted.get())
-                recreated.revokeGrant(key)
+                recreated.revokeGrant(key, checkNotNull(recreated.state.value.activeGrant))
                 recreated.state.first { !it.busy && it.activeGrant == null }
                 assertNull(recreated.state.value.unconfirmed)
                 store.clear()
@@ -416,7 +416,7 @@ class BankingActionModelTest {
                     setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
                     SaveBankingGrantRequestDuration.VALUE_1H,
                 )
-                model.revokeGrant(key)
+                model.revokeGrant(key, checkNotNull(model.state.value.activeGrant))
                 model.continueRequest(key, bankingRequest)
 
                 model.deactivate(key)
@@ -479,11 +479,13 @@ class BankingActionModelTest {
                     BankingActionModel(api.service, api.composer.service, changes, {}, { throw it })
                 track(store, model)
                 model.activate(key, bankingRequest)
-                val previous = model.state.first { !it.reading }.choices.getValue(BANK_ACCOUNT)
-                model.revokeGrant(key)
+                val before = model.state.first { !it.reading }
+                val previous = before.choices.getValue(BANK_ACCOUNT)
+                val grant = checkNotNull(before.activeGrant)
+                model.revokeGrant(key, grant)
                 model.state.first { !it.busy }
                 assertEquals(BankingWrite.Revoke, model.state.value.unconfirmed)
-                model.revokeGrant(key)
+                model.revokeGrant(key, grant)
                 model.continueRequest(key, bankingRequest)
                 assertEquals(1, api.requests.count { it.method == "POST" })
                 api.status = api.status.copy(grant = null)
@@ -521,8 +523,8 @@ class BankingActionModelTest {
                     BankingActionModel(api.service, api.composer.service, changes, {}, { throw it })
                 track(store, model)
                 model.activate(key, bankingRequest)
-                model.state.first { !it.reading }
-                model.revokeGrant(key)
+                val grant = checkNotNull(model.state.first { !it.reading }.activeGrant)
+                model.revokeGrant(key, grant)
                 model.state.first { !it.busy }
 
                 val passiveRead = CompletableDeferred<Unit>()
@@ -539,7 +541,7 @@ class BankingActionModelTest {
                 assertTrue(model.recoverEntries().isEmpty())
 
                 api.mutationStatus = 200
-                model.revokeGrant(key)
+                model.revokeGrant(key, checkNotNull(model.state.value.activeGrant))
                 model.state.first { !it.busy }
                 assertNull(model.state.value.activeGrant)
                 assertEquals(2, api.requests.count { it.method == "POST" })

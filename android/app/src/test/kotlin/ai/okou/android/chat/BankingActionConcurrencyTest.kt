@@ -71,7 +71,8 @@ class BankingActionConcurrencyTest {
                 track(store, model)
                 model.startObservingExpiry()
                 model.activate(key, bankingRequest)
-                model.state.first { it.matches(bankingRequest) }
+                val original =
+                    checkNotNull(model.state.first { it.matches(bankingRequest) }.activeGrant)
                 renew(15)
                 model.refresh()
                 model.state.first { it.status == api.status }
@@ -82,6 +83,10 @@ class BankingActionConcurrencyTest {
                 advanceTimeBy(6_000)
                 runCurrent()
                 assertTrue(model.state.value.matches(bankingRequest))
+                // An old confirmation must not revoke the renewed grant.
+                model.revokeGrant(key, original)
+                model.state.first { !it.busy }
+                assertTrue(api.requests.none { it.method == "POST" })
                 now += 9.seconds
                 advanceTimeBy(9_000)
                 runCurrent()
@@ -216,6 +221,7 @@ class BankingActionConcurrencyTest {
         val store = ViewModelStore()
         try {
             BankingApiFixture().use { api ->
+                api.status = bankingStatusFixture(granted = true)
                 val release = CountDownLatch(1)
                 val entered = CompletableDeferred<Unit>()
                 api.beforeWrite = {
@@ -235,7 +241,7 @@ class BankingActionConcurrencyTest {
                     track(store, model)
                     model.activate(key, bankingRequest)
                     model.activate(other, bankingRequest)
-                    model.state.first { !it.reading }
+                    val grant = checkNotNull(model.state.first { !it.reading }.activeGrant)
                     model.saveGrant(
                         key,
                         bankingRequest,
@@ -243,7 +249,7 @@ class BankingActionConcurrencyTest {
                         SaveBankingGrantRequestDuration.VALUE_7D,
                     )
                     entered.await()
-                    model.revokeGrant(other)
+                    model.revokeGrant(other, grant)
                     model.startConnect(other)
                     model.continueRequest(other, bankingRequest)
                     val recovered = model.recoverEntries()
@@ -259,6 +265,7 @@ class BankingActionConcurrencyTest {
                     release.countDown()
                     model.state.first { !it.busy }
                     assertTrue(model.state.value.matches(bankingRequest))
+                    assertNotEquals(grant, model.state.value.activeGrant)
                     store.clear()
                 } finally {
                     release.countDown()

@@ -1396,9 +1396,12 @@ a successful save without replaying it.
 
 At the grant deadline, remove the active summary, `Continue` and `Revoke`
 from the visible card and sheet without waiting for an update. This includes
-split-screen windows that are still visible while paused. Dismiss any revoke
-confirmation. An open summary returns to an empty selection. Refresh from
-the server on foreground return. Local expiry cannot confirm a pending write.
+split-screen windows that are still visible while paused. Dismiss the revoke
+dialog if the grant expires or changes. On confirmation, check that the
+displayed grant still matches the latest known grant and has not reached
+its deadline, even if the dialog is still visible. An open summary returns to
+an empty selection on expiry. Refresh from the server on foreground return.
+Local expiry cannot confirm a pending write.
 
 After verified matching access, `Continue` explicitly sends the requested
 follow-up; allowing access never sends it automatically. Recheck access and
@@ -1409,11 +1412,11 @@ after a receipt and `Check status` for an uncertain send.
 Acceptance: exercise connect/pending, healthy selection and duration, repair,
 active access/change/revoke, load failure, feature unavailable, response loss,
 repeated `Continue`, and foreground/realtime updates. Check duration-only edits,
-account removal and return, revocation during an edit, and expiry without
-an event. Verify light/dark, 320dp at 200% font scale, and a compact-height
-sheet with every action reachable. Check the leading account mark and
-confirm that a failed save stays next to the footer actions after scrolling
-the account list.
+account removal and return, revocation during an edit, expiry without an
+event and confirmation at the deadline. Verify light/dark, 320dp at 200% font
+scale, and a compact-height sheet with every action reachable. Check the
+leading account mark and confirm that a failed save stays next to the footer
+actions after scrolling the account list.
 
 ### Cloud Browser input requests
 
