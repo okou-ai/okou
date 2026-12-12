@@ -113,7 +113,6 @@ class ConversationFeedbackOverlayTest {
                         dismissListNavigationError = {},
                         onFocusedListUndo = {},
                         onFocusedConversationUndo = {},
-                        provisionalChats = emptyList(),
                         visibleConversationId = thread,
                         firstSendFeedbackTarget = null,
                         firstSendFailure = null,

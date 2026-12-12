@@ -7,6 +7,7 @@ import ai.okou.android.chat.ChatMarkAllReadFailure
 import ai.okou.android.chat.ChatReadIntent
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ChatRowAction
+import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ProvisionalChat
 import ai.okou.android.chat.isUnread
 import androidx.compose.foundation.layout.Column
@@ -36,14 +37,21 @@ class WorkspaceChatNavigationTest {
         val list = mutableStateOf(ChatListUiState(listPhase = ChatReadPhase.Loading))
         var navigationRenders = 0
         compose.setContent {
-            val navigation = rememberWorkspaceChatNavigation(list).value
+            val navigation = rememberWorkspaceChatNavigation(list, thread).value
             Column {
-                Text("${navigation.listPhase} ${navigation.acceptedNewChats.size}")
+                Text(
+                    when {
+                        navigation.thread != null -> navigation.thread.title.orEmpty()
+                        navigation.awaitingCreatedChat -> "Awaiting creation"
+                        navigation.missingFromReadyList -> "Missing"
+                        else -> "Loading"
+                    },
+                )
                 ListFeedback(list, thread)
             }
             SideEffect { navigationRenders++ }
         }
-        compose.onNodeWithText("Loading 0").assertIsDisplayed()
+        compose.onNodeWithText("Loading").assertIsDisplayed()
         val baseline = compose.runOnIdle { navigationRenders }
         compose.runOnIdle {
             list.value =
@@ -71,7 +79,30 @@ class WorkspaceChatNavigationTest {
                     acceptedNewChats = listOf(ProvisionalChat(thread, null)),
                 )
         }
-        compose.onNodeWithText("Ready 1").assertIsDisplayed()
+        compose.onNodeWithText("Awaiting creation").assertIsDisplayed()
+        val chat =
+            ConfirmedChat(
+                id = thread,
+                title = "Created chat",
+                sortAt = CHAT_DATE,
+                createdAt = CHAT_DATE,
+                updatedAt = CHAT_DATE,
+                archived = false,
+                pinnedAt = null,
+                renamedAt = null,
+            )
+        compose.runOnIdle {
+            list.value = list.value.copy(threads = listOf(chat), acceptedNewChats = emptyList())
+        }
+        compose.onNodeWithText("Created chat").assertIsDisplayed()
+        compose.runOnIdle {
+            list.value = list.value.copy(threads = listOf(chat.copy(title = "New name")))
+        }
+        compose.onNodeWithText("New name").assertIsDisplayed()
+        compose.runOnIdle {
+            list.value = list.value.copy(threads = listOf(chat.copy(hidden = true)))
+        }
+        compose.onNodeWithText("Missing").assertIsDisplayed()
     }
 }
 

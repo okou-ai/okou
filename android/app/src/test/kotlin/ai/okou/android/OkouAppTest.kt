@@ -345,7 +345,8 @@ class OkouAppTest {
     }
 
     @Test
-    fun streamingReplyAndUnrelatedIndicatorsKeepWorkspaceCompositionStable() {
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun streamingReplyAndUnrelatedChatUpdatesKeepWorkspaceCompositionStable() {
         val otherChat =
             chatEventWire(
                 id = "b00527ef-ba82-4248-86c7-73611f6d73d8",
@@ -361,15 +362,30 @@ class OkouAppTest {
                 payload =
                     """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Stream the reply"}]}}""",
             )
+        val rename =
+            chatEventWire(
+                id = "a4e64c1c-f533-49c6-81d1-d5c06ba94376",
+                seq = 19,
+                thread = CHAT_IN_PROJECT,
+                kind = "renamed",
+                title = "Renamed second chat",
+            )
         val unread = AtomicBoolean()
+        val renamed = AtomicBoolean()
         val service =
             object : TestChatService() {
                 override suspend fun chatEvents(since: Long?) =
-                    if (since == null)
-                        Json.decodeFromString<ChatEvents>(
-                            """{"events":[${chatEventWire()},$otherChat],"hasMore":false}""",
-                        )
-                    else ChatEvents(emptyList(), false)
+                    when {
+                        since == null ->
+                            Json.decodeFromString<ChatEvents>(
+                                """{"events":[${chatEventWire()},$otherChat],"hasMore":false}""",
+                            )
+                        since == 18L && renamed.get() ->
+                            Json.decodeFromString<ChatEvents>(
+                                """{"events":[$rename],"hasMore":false}""",
+                            )
+                        else -> ChatEvents(emptyList(), false)
+                    }
 
                 override suspend fun historySnapshot(threadId: String): HistorySnapshot =
                     throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
@@ -440,6 +456,10 @@ class OkouAppTest {
                     IndicatorsThreadsValue.UNREAD
             }
         }
+        compose.runOnIdle { assertEquals(baseline, workspaceCompositions) }
+        renamed.set(true)
+        compose.runOnIdle { chats.refreshList() }
+        compose.waitUntilExactlyOneExists(hasText("Renamed second chat"), 5_000)
         compose.runOnIdle { assertEquals(baseline, workspaceCompositions) }
     }
 

@@ -12,7 +12,6 @@ import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.DeleteProjectDialog
 import ai.okou.android.chat.ProjectDeleteFeedback
-import ai.okou.android.chat.ProvisionalChat
 import ai.okou.android.chat.RenameListItemSheet
 import ai.okou.android.chat.RenameStatus
 import ai.okou.android.chat.RunControlIntent
@@ -254,7 +253,6 @@ internal fun WorkspaceChatFeedback(
     dismissListNavigationError: (FeedbackReceipt<String>) -> Unit,
     onFocusedListUndo: (String) -> Unit,
     onFocusedConversationUndo: () -> Unit,
-    provisionalChats: List<ProvisionalChat>,
     visibleConversationId: String?,
     firstSendFeedbackTarget: String?,
     firstSendFailure: FeedbackReceipt<Int>?,
@@ -472,7 +470,7 @@ internal fun WorkspaceChatFeedback(
     val refreshError =
         if (showChatList) {
             val hasUsableContent =
-                list.hasUsableList && !list.needsProjectsToConfirmEmptyInbox(provisionalChats)
+                list.hasUsableList && !list.needsProjectsToConfirmEmptyInbox(list.acceptedNewChats)
             listOfNotNull(
                     list.listRefreshFailureOrder
                         ?.takeIf { hasUsableContent }

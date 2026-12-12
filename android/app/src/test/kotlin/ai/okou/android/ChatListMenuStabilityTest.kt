@@ -917,7 +917,6 @@ class ChatListMenuStabilityTest {
                         dismissListNavigationError = {},
                         onFocusedListUndo = {},
                         onFocusedConversationUndo = {},
-                        provisionalChats = emptyList(),
                         visibleConversationId = null,
                         firstSendFeedbackTarget = null,
                         firstSendFailure = null,
