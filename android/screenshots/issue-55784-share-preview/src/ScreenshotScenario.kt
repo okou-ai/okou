@@ -136,7 +136,7 @@ class ScreenshotScenario {
             text("The link may include content you can’t preview.")
             navigation.scrollToEnd(By.pkg(app.packageName).scrollable(true))
             text("plan.v2.annotated.png")
-            text("@Reports/artifacts/ab12cd34ef.pdf")
+            text("https://example.org/docs@Reports/artifacts/ab12cd34ef.pdf")
             capture("annotated-light")
         }
 
@@ -238,9 +238,11 @@ class ScreenshotScenario {
                         val metadata = JsonPrimitive("Okou suggestion context v1:\n$context")
                         val image =
                             """{"type":"file","fileId":"$SHARE_QUESTION_ID","filenameSnapshot":"plan.v2.jpg","contentType":"image/jpeg","annotatedFileId":"$SHARE_ANSWER_ID","annotations":{"marks":[{"id":"hide","shape":"redact","rect":{"x":0.1,"y":0.2,"width":0.3,"height":0.4}}]}}"""
+                        val title =
+                            """{"type":"project","projectId":"$CHAT_PERSONAL","nameSnapshot":"https://example.org/docs"}"""
                         val ref =
                             """{"type":"workspace_file","workspaceId":"$CHAT_PERSONAL","entryKind":"directory","path":"Reports/artifacts"},{"type":"text","text":"/ab12cd34ef.pdf"}"""
-                        """{"type":"additional_info","text":$metadata},$image,{"type":"feedback","quote":"Original quote","note":[$ref]}"""
+                        """{"type":"additional_info","text":$metadata},$image,{"type":"feedback","quote":"Original quote","note":[$title,$ref]}"""
                     }
                     "unicode" -> skill.replace("review", longName)
                     "ordinary" -> """{"type":"text","text":"$ordinary"},$skill"""
