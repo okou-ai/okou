@@ -1417,6 +1417,59 @@ describe("shared-thread-artifacts", () => {
   );
 
   it(
+    "preserves external URLs without looking up or copying the files named in their paths",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { member, sendVisibleMessage } = await setupProMember();
+      const uploaded = await uploadPrivateFile(member, {
+        filename: "private.pdf",
+        contentType: "application/pdf",
+        bytes: Buffer.from("Unshared file"),
+      });
+      const path = new URL(uploaded.url).pathname;
+      const text = [
+        `HTTPS://example.org${path}`,
+        `[report](https://example.org/files(v2)${path})`,
+        "hTtP://example.org/artifacts/ab12cd34ef.pdf",
+        "https://example.org/files(v2(draft))/artifacts/ab12cd34ef.pdf",
+        "https://[2001:db8::1]/artifacts/ab12cd34ef.pdf",
+        "https://example.org/O'Reilly/artifacts/ab12cd34ef.pdf",
+        "https://example.org/search?name='v2'&doc=/artifacts/ab12cd34ef.pdf",
+        "https://example.org/files('draft',2)/artifacts/ab12cd34ef.pdf",
+        '<a href="https://example.org/files[1](/artifacts/ab12cd34ef.pdf)">report</a>',
+        `https://example.org/files[1](v2)-draft${path}`,
+        `[report](https://example.org/v2\\)${path})`,
+      ].join(" ");
+      const msg = await sendVisibleMessage(member, text);
+      const beforeShare = context.mocks.s3.send.mock.calls.length;
+      const created = await accept(
+        shares.create({
+          headers: signIn(member),
+          params: { threadId: msg.threadId },
+          body: { eventIds: [msg.eventId] },
+        }),
+        [201],
+      );
+      const read = await accept(
+        shares.get({ headers: signIn(null), params: { id: created.body.id } }),
+        [200],
+      );
+      expect(read.body.messages[0]?.content).toBe(text);
+      expect(copyCommandsFromS3()).toHaveLength(0);
+      expect(
+        context.mocks.s3.send.mock.calls
+          .slice(beforeShare)
+          .filter(([command]) => {
+            return (
+              command instanceof GetObjectCommand &&
+              command.input.Key?.startsWith("artifact-references/")
+            );
+          }),
+      ).toHaveLength(0);
+    },
+  );
+
+  it(
     "shared-thread-artifacts-024 shares distinct files and reuses a reference for repeated links",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
@@ -1432,9 +1485,17 @@ describe("shared-thread-artifacts", () => {
         bytes: Buffer.from("Another dependency"),
       });
 
+      const path = new URL(fileA.url).pathname;
+      const external = `https://example.org/files(v2)${path}`;
       const msg = await sendVisibleMessage(
         member,
-        `First ${fileA.url}, second ${fileB.url}, third ${fileA.url}`,
+        [
+          `${external}[first](${path})? [second](${fileB.url}), third ${fileA.url}.`,
+          `<link rel='prefetch' href='${fileA.url}'/>`,
+          `${path}[View online](${external})`,
+          `${external}[![preview](https://example.org/preview.png)](${fileB.url})`,
+          `['https://example.org/?q=','${path}']`,
+        ].join(" "),
       );
       const created = await accept(
         shares.create({
@@ -1450,9 +1511,18 @@ describe("shared-thread-artifacts", () => {
       );
       const links =
         read.body.messages[0]?.content.match(ARTIFACT_LINK_PATTERN) ?? [];
-      expect(links).toHaveLength(3);
+      expect(links).toHaveLength(7);
       expect(links[0]).toBe(links[2]);
       expect(links[0]).not.toBe(links[1]);
+      expect(read.body.messages[0]?.content).toBe(
+        [
+          `${external}[first](${links[0]})? [second](${links[1]}), third ${links[0]}.`,
+          `<link rel='prefetch' href='${links[0]}'/>`,
+          `${links[0]}[View online](${external})`,
+          `${external}[![preview](https://example.org/preview.png)](${links[1]})`,
+          `['https://example.org/?q=','${links[0]}']`,
+        ].join(" "),
+      );
 
       const resolvedA = await accept(
         artifactRefs.resolve({

@@ -35,8 +35,8 @@ import {
   measureSharedThreadPhase,
 } from "./shared-thread-telemetry";
 import {
-  ARTIFACT_REFERENCE_PATTERN as REFERENCE_PATTERN,
   artifactTextReferences,
+  replaceArtifactTextReferences,
 } from "../../lib/artifact-text-references";
 import {
   artifactFileReference,
@@ -482,10 +482,7 @@ function replaceSnapshotReferences(
   replacements: ReadonlyMap<string, string>,
 ): string {
   function replaceLinks(text: string) {
-    return text.replace(REFERENCE_PATTERN, (match) => {
-      const value = match.replace(/[.,;!]+$/u, "");
-      return `${replacements.get(value) ?? value}${match.slice(value.length)}`;
-    });
+    return replaceArtifactTextReferences(text, replacements);
   }
   if (typeof content === "string") {
     return replaceLinks(content);
