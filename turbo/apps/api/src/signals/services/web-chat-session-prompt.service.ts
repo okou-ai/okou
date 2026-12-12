@@ -64,6 +64,15 @@ function buildChatRunSourceContext(
   source: ChatRunSourceAnnotation,
   triggerSource: "web" | "agent",
 ): string {
+  if (source.eventId) {
+    return [
+      "# This Run's Trigger",
+      "The user forked this chat at a specific assistant reply. Use the supplied conversation excerpt as prior context, excluding any later source messages.",
+      `- SOURCE_THREAD_ID: ${source.threadId}`,
+      `- SOURCE_RUN_ID: ${source.runId}`,
+      `- SOURCE_EVENT_ID: ${source.eventId}`,
+    ].join("\n");
+  }
   const triggerDescription =
     triggerSource === "web"
       ? "The message this run was created for was sent by a person who forwarded selected content from an agent run in another chat thread."

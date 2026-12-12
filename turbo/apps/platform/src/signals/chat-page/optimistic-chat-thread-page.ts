@@ -170,7 +170,7 @@ function newThreadSendBody({
   modelSelection,
   realAgentInPreviewEnabled,
   userMessage,
-  sourceRunId,
+  forward,
 }: {
   threadId: string;
   clientEventId: string;
@@ -178,7 +178,7 @@ function newThreadSendBody({
   modelSelection: ModelProviderSelection;
   realAgentInPreviewEnabled: boolean;
   userMessage: UserMessageDocument;
-  sourceRunId?: string;
+  forward?: ChatForwardContext;
 }) {
   const runOptions = runOptionsFromModelProviderSelection(modelSelection);
   return {
@@ -189,7 +189,10 @@ function newThreadSendBody({
     ...(runOptions ? { runOptions } : {}),
     ...(realAgentInPreviewEnabled ? { realAgentInPreview: true } : {}),
     userMessage,
-    ...(sourceRunId === undefined ? {} : { sourceRunId }),
+    ...(forward ? { sourceRunId: forward.runId } : {}),
+    ...(forward && "forkEventId" in forward
+      ? { sourceEventId: forward.forkEventId }
+      : {}),
   };
 }
 
@@ -739,7 +742,7 @@ const sendNewThreadMessage$ = command(
       realAgentInPreviewEnabled:
         features[FeatureSwitchKey.RealAgentInPreview] ?? false,
       userMessage: annotatedUserMessage,
-      sourceRunId: request.forward?.runId,
+      forward: request.forward,
     });
     // Custom follow-ups keep the complete composer and card until the input is
     // durably accepted. A failed or unknown delivery can replay the same IDs.

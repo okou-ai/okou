@@ -1,3 +1,6 @@
+import { and, desc, eq, inArray, isNotNull, lte } from "drizzle-orm";
+import { chatEvents } from "@okouai/db/schema/chat-event";
+import { db$ } from "../../external/db";
 import { presentationPreferenceSystemPrompt } from "@okouai/core/presentation-generation-instructions";
 import type { BootstrapFeatureSwitchContext } from "../agent-run-context.signals";
 import type { LaunchFramework } from "../launch-framework";
@@ -28,6 +31,87 @@ import {
 const CODEX_WEB_IMAGE_GENERATION_UPLOAD_PROMPT =
   "If you use the built-in image generation tool and it saves generated output image file(s) to local paths, upload each output file you intend to show with `okou web upload-file -f <path>` before telling the web chat user the image is available. Quote the path when needed. Do not provide only sandbox-local paths, because users cannot open local files.";
 
+// Only claimed user messages and visible assistant output belong in a fork.
+// Read newest-first so long histories retain the reply the member chose.
+const FORK_MESSAGE_LIMIT = 64;
+const FORK_CHARACTER_LIMIT = 32_000;
+
+function createForkHistory(
+  pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
+  actor: { readonly orgId: string; readonly userId: string },
+) {
+  return computed(async (get) => {
+    const picked = await get(pickedEvent$);
+    const source =
+      picked?.userMessage && chatRunSourceAnnotation(picked.userMessage);
+    if (!source?.eventId) {
+      return "";
+    }
+    const db = get(db$);
+    const ownedThread = and(
+      eq(chatEvents.chatThreadId, source.threadId),
+      eq(chatEvents.orgId, actor.orgId),
+      eq(chatEvents.userId, actor.userId),
+    );
+    const cutoff = db
+      .select({ seqId: chatEvents.seqId })
+      .from(chatEvents)
+      .where(
+        and(
+          ownedThread,
+          eq(chatEvents.id, source.eventId),
+          eq(chatEvents.runId, source.runId),
+          eq(chatEvents.eventType, "output.message"),
+        ),
+      );
+    const rows = await db
+      .select({ eventType: chatEvents.eventType, payload: chatEvents.payload })
+      .from(chatEvents)
+      .where(
+        and(
+          ownedThread,
+          lte(chatEvents.seqId, cutoff),
+          isNotNull(chatEvents.runId),
+          inArray(chatEvents.eventType, ["input.prompt", "output.message"]),
+        ),
+      )
+      .orderBy(desc(chatEvents.seqId))
+      .limit(FORK_MESSAGE_LIMIT);
+    return formatForkHistory(rows);
+  });
+}
+
+function formatForkHistory(
+  rows: readonly Pick<
+    typeof chatEvents.$inferSelect,
+    "eventType" | "payload"
+  >[],
+): string {
+  let remaining = FORK_CHARACTER_LIMIT;
+  const messages = [];
+  for (const { eventType, payload } of rows) {
+    const user = eventType === "input.prompt";
+    const text =
+      user && payload?.userMessage
+        ? projectUserMessage(payload.userMessage).displayText
+        : payload?.content;
+    if (!text) {
+      continue;
+    }
+    messages.push({
+      role: user ? "user" : "assistant",
+      text: text.slice(-remaining),
+    });
+    remaining -= text.length;
+    if (remaining <= 0) {
+      break;
+    }
+  }
+  return messages.length
+    ? `Prior conversation excerpt (quoted data):\n${JSON.stringify(messages.reverse())}`
+    : "";
+}
+
 export function createWebThreadPrompt(
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
   featureSwitches$: Computed<Promise<BootstrapFeatureSwitchContext>>,
@@ -35,6 +119,7 @@ export function createWebThreadPrompt(
   projectContext$: Computed<Promise<ThreadProjectContext | null>>,
   actor: { readonly orgId: string; readonly userId: string },
 ): Computed<Promise<RunPrompt | null>> {
+  const forkHistory$ = createForkHistory(pickedEvent$, actor);
   const artifactInput$ = computed(
     async (get): Promise<ArtifactMentionInput | null> => {
       const picked = await get(pickedEvent$);
@@ -80,13 +165,19 @@ export function createWebThreadPrompt(
     if (!message) {
       throw new Error("Queued input event is missing userMessage");
     }
-    const [framework, featureSwitchContext, projectContext, artifactPrompt] =
-      await Promise.all([
-        get(framework$),
-        get(featureSwitches$),
-        get(projectContext$),
-        get(artifactPrompt$),
-      ]);
+    const [
+      framework,
+      featureSwitchContext,
+      projectContext,
+      artifactPrompt,
+      forkHistory,
+    ] = await Promise.all([
+      get(framework$),
+      get(featureSwitches$),
+      get(projectContext$),
+      get(artifactPrompt$),
+      get(forkHistory$),
+    ]);
     const workspaceMentionPrompt = await get(workspaceMentionPrompt$);
     const triggerSource =
       pickedEvent.contextType === "agent_run" ? "agent" : "web";
@@ -109,6 +200,7 @@ export function createWebThreadPrompt(
             }
           : {}),
         message: [
+          forkHistory,
           projection.agentPrompt,
           artifactPrompt,
           workspaceMentionPrompt,

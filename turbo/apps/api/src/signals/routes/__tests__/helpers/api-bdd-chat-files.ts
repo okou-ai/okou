@@ -123,6 +123,7 @@ type BddSendEventBody =
       readonly captureNetworkBodies?: boolean;
       readonly revokesEventId?: string;
       readonly sourceRunId?: string;
+      readonly sourceEventId?: string;
     }
   | {
       readonly threadId: string;
@@ -1680,6 +1681,9 @@ export function createChatFilesBddApi(context: TestContext) {
                 ...(body.sourceRunId === undefined
                   ? {}
                   : { sourceRunId: body.sourceRunId }),
+                ...(body.sourceEventId
+                  ? { sourceEventId: body.sourceEventId }
+                  : {}),
               };
             })()
           : "interruptsRunId" in body

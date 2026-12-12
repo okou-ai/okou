@@ -2174,6 +2174,8 @@
     "fork": {
       "action": "Fork",
       "description": "選択した内容で新しいチャットを開始",
+      "from": "「{{title}}」から分岐",
+      "fromHere": "ここから分岐",
       "sent": "新しいチャットを作成しました"
     },
     "forward": {

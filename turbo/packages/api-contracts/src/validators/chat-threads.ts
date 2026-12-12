@@ -593,12 +593,21 @@ const baseUserMessagePartSchemas = [
   userMessageVoicePartSchema,
 ] as const;
 
+// A separate part lets older readers skip fork provenance without rejecting
+// an unfamiliar field on the strict chat_thread shape.
+const chatForkPartSchema = userMessageChatThreadPartSchema.extend({
+  type: literal("chat_fork"),
+  runId: uuid(),
+  eventId: uuid(),
+});
+
 // Append new parts in both schemas so Kotlin keeps its existing variant names.
 export const userMessageInputPartSchema = discriminatedUnion("type", [
   ...baseUserMessagePartSchemas,
   artifactMentionSchema,
   workspaceFileMentionSchema,
   workspaceSkillMentionSchema,
+  chatForkPartSchema,
 ]);
 
 const userMessageModelPartSchema = object({
@@ -613,6 +622,7 @@ export const userMessagePartSchema = discriminatedUnion("type", [
   artifactMentionSchema,
   workspaceFileMentionSchema,
   workspaceSkillMentionSchema,
+  chatForkPartSchema,
 ]);
 
 export const userMessageDocumentSchema = object({

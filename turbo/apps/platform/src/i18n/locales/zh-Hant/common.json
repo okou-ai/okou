@@ -2174,6 +2174,8 @@
     "fork": {
       "action": "Fork",
       "description": "以選取內容建立新聊天",
+      "from": "分支自「{{title}}」",
+      "fromHere": "從這裡分支",
       "sent": "已建立新聊天"
     },
     "forward": {

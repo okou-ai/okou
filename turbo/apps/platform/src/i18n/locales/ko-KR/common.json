@@ -2174,6 +2174,8 @@
     "fork": {
       "action": "Fork",
       "description": "선택한 내용으로 새 채팅 시작",
+      "from": "{{title}}에서 분기됨",
+      "fromHere": "여기서 분기",
       "sent": "새 채팅이 생성되었습니다"
     },
     "forward": {

@@ -6,14 +6,16 @@ export interface ChatForwardTarget {
   readonly title: string;
 }
 
-export interface ChatForwardSelection extends FeedbackInput {
+export type ChatForwardSelection = (
+  FeedbackInput | { readonly forkEventId: string }
+) & {
   readonly threadId: string;
   readonly runId: string;
-}
+};
 
 export interface ChatForwardComposerState {
   readonly target: ChatForwardTarget;
   readonly composer: ComposerSignals;
 }
 
-export interface ChatForwardContext extends ChatRunSource, FeedbackInput {}
+export type ChatForwardContext = ChatRunSource & ChatForwardSelection;
