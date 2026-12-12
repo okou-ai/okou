@@ -78,13 +78,23 @@ final class ComposerVoiceInputTests: XCTestCase {
     let composer = fixture.composer(root: root, capture: capture)
     defer { composer.close() }
     composer.text = "Original draft"
-    let window = try await mountVoiceEditor(composer)
+    // Use the production insertion target without mounting the recording tray or suggestions.
+    let initial = composer.currentPresentation
+    let input = ChatFeedbackComposer(
+      state: composer, presentation: initial, inputID: initial.attachments.inputID,
+      isFocused: .constant(false), acceptsImages: false)
+    let window = try await mountMentionHost(UIHostingController(rootView: input))
     defer { unmount(window) }
     let gate = VoiceResponseGate(started: expectation(description: "Polish requested"))
     fixture.state.value.withLock { $0.gate = gate }
     let voice = try XCTUnwrap(composer.voice)
     await voice.start()
-    capture.speak(seconds: 1)
+    // A short utterance reaches the same transcription and polish endpoints without
+    // initializing the one-second classifier inside the cancellation window.
+    capture.speak(seconds: 1, sampleLimit: 8_000)
+    try await waitForBusinessResult(watching: voice.value, in: composer.store) {
+      voice.phase == .recording && voice.duration == 0.5
+    }
     let finish = Task { await voice.finish() }
     addTeardownBlock { @MainActor in
       gate.release()
@@ -92,6 +102,9 @@ final class ComposerVoiceInputTests: XCTestCase {
       await finish.value
     }
     await fulfillment(of: [gate.started], timeout: 3)
+    XCTAssertEqual(fixture.state.value.withLock { $0.uploadedAudioBytes }, [16_000])
+    XCTAssertEqual(fixture.state.value.withLock { $0.polishRequests }, 1)
+    XCTAssertEqual(voice.phase, .processing)
     composer.close()
     let replacement = fixture.composer(
       root: root, capture: VoiceCaptureFixture(), target: .thread("other"))

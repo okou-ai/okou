@@ -117,7 +117,7 @@ final class WorkspaceStoreTests: XCTestCase {
       }
     }
     let store = fixture.workspace()
-    defer { await store.close().value }
+    addTeardownBlock { @MainActor in await store.close().value }
     await store.refresh()
     let thread = try XCTUnwrap(store.list.threads.first)
     store.conversation(for: thread.id)?.draft = "Check status"
