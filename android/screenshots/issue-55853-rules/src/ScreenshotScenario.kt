@@ -149,7 +149,9 @@ class ScreenshotScenario {
                             configured(320, 2f)
                             nav.reveal(
                                 list,
-                                By.pkg(app.packageName).text("Pause"),
+                                By.pkg(app.packageName)
+                                    .clickable(true)
+                                    .hasDescendant(By.text("Pause")),
                                 requireFullAction = true,
                             )
                             nav.await(label("Output pattern · *release blocked*"))
@@ -157,7 +159,9 @@ class ScreenshotScenario {
                             ScreenshotCapture.capture("large.png")
                             nav.reveal(
                                 list,
-                                By.pkg(app.packageName).text("Enable"),
+                                By.pkg(app.packageName)
+                                    .clickable(true)
+                                    .hasDescendant(By.text("Enable")),
                                 requireFullAction = true,
                             )
                             nav.await(label("Run outcome · Completed, Failed, Canceled"))
@@ -165,11 +169,13 @@ class ScreenshotScenario {
                             ScreenshotCapture.capture("enable.png")
                         } catch (failure: Throwable) {
                             runCatching { ScreenshotCapture.capture("failure.png") }
+                                .onFailure(failure::addSuppressed)
                             runCatching {
-                                TestStorage().openOutputFile("failure.xml").use {
-                                    device.dumpWindowHierarchy(it)
+                                    TestStorage().openOutputFile("failure.xml").use {
+                                        device.dumpWindowHierarchy(it)
+                                    }
                                 }
-                            }
+                                .onFailure(failure::addSuppressed)
                             throw failure
                         }
                     }

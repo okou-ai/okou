@@ -76,7 +76,7 @@ internal class WorkflowEventRuleRootTest : WorkflowRootTestFixture() {
         val database = "99999999-9999-4999-8999-999999999999"
         fun form(id: String, title: String) =
             event(
-                id,
+                "rule-$id",
                 "google-forms-response-submitted",
                 """{"provider":"google-forms","event":"response_submitted","connectorId":"$connector","form":{"id":"$id","title":"$title","url":"https://example.test/form/$id"}}""",
             )
@@ -111,9 +111,9 @@ internal class WorkflowEventRuleRootTest : WorkflowRootTestFixture() {
                 """"scope":{"type":"data_source","dataSource":{"id":"$database","title":"Releases","url":"https://example.test/db"}}""",
             ),
         )
-        reveal("survey", "Form response submitted", "Google Forms · Feedback")
-        reveal("form-a", "Google Forms · Intake · form-a")
-        reveal("form-b", "Google Forms · Intake · form-b")
+        reveal("rule-survey", "Form response submitted", "Google Forms · Feedback")
+        reveal("rule-form-a", "Google Forms · Intake · form-a")
+        reveal("rule-form-b", "Google Forms · Intake · form-b")
         reveal("child", "Notion child page created", "Parent page · Projects")
         reveal("item", "Notion database item created", "Data source · $database")
         reveal("page", "Notion page updated", "Page · $page")
