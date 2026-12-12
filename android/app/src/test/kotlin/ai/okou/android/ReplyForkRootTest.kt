@@ -78,6 +78,34 @@ class ReplyForkRootTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun settingsBackPreviewsTheForkActionWithoutExposingItToInput() {
+        app.readDrafts.countDown()
+        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
+        compose.onNodeWithText("Personal chat").performClick()
+        val fork = hasContentDescription("Fork from here")
+        compose.waitUntilExactlyOneExists(fork, 10_000)
+        val model = hasTestTag("chat-model-selector")
+        compose.waitUntilExactlyOneExists(model and isEnabled(), 10_000)
+        compose.openChatListSettings()
+        val settings = compose.onNodeWithText("Settings").assertIsDisplayed()
+        val back = PredictiveBackGesture(compose)
+        back.assertShrinks(settings)
+        compose.onNode(hasContentDescription("Copy reply"), useUnmergedTree = true).assertExists()
+        compose.onNode(fork, useUnmergedTree = true).assertExists()
+        compose.onNode(fork).assertDoesNotExist()
+        compose.onNode(model, useUnmergedTree = true).assertExists()
+        compose.onNode(model).assertDoesNotExist()
+        back.cancel()
+        settings.assertIsDisplayed()
+        back.assertShrinks(settings)
+        back.commit()
+        compose.onNode(model).assertIsDisplayed()
+        compose.onNode(fork).assertIsDisplayed().performClick()
+        compose.onNodeWithText("Forked from Personal chat").assertIsDisplayed()
+    }
+
+    @Test
     fun forkUsesSelectedReplyAndStaysWithOriginalDraftUntilOpen() {
         val session = compose.runOnIdle {
             ViewModelProvider(compose.activity)[SessionModel::class.java]

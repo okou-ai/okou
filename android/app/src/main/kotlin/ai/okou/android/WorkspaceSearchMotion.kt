@@ -11,11 +11,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.IntSize
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
@@ -27,55 +28,48 @@ import kotlinx.coroutines.launch
 
 internal const val WorkspaceSearchMotionMillis = OkouMotion.Medium1
 
-internal class WorkspaceSearchPreviews(val body: WorkspaceBackPreview) {
-    val leading = WorkspaceBackPreview()
-    val entryField = WorkspaceBackPreview()
-    val actions = WorkspaceBackPreview()
-
-    val hasHome: Boolean
-        get() = body.hasContent && leading.hasContent && entryField.hasContent
-}
-
-@Composable
-internal fun rememberWorkspaceSearchPreviews(viewport: IntSize): WorkspaceSearchPreviews? {
-    val body = rememberWorkspaceBackPreview(viewport) ?: return null
-    return remember(body) { WorkspaceSearchPreviews(body) }
-}
-
 @Composable
 internal fun rememberWorkspaceSearchTransition(
     searchActive: Boolean,
     ownsBack: Boolean,
-    previews: WorkspaceSearchPreviews?,
     animateNavigation: Boolean = true,
     closeSearch: () -> Unit,
 ): Transition<Boolean> {
-    val state = remember(previews) { SeekableTransitionState(searchActive) }
+    val state = remember { SeekableTransitionState(searchActive) }
     val transition = rememberTransition(state, label = "Workspace search")
     val navigation = rememberNavigationEventState(NavigationEventInfo.None)
     val animate = animateNavigation && !rememberReducedMotion()
-    val seek = animate && ownsBack && !WindowInsets.isImeVisible
-    NavigationBackHandler(navigation, isBackEnabled = ownsBack, onBackCompleted = closeSearch)
+    val backEnabled = ownsBack && LocalDestinationInteractive.current
+    val seek = animate && backEnabled && !WindowInsets.isImeVisible
+    val hasBackOwner by rememberUpdatedState(backEnabled)
+    val seekEnabled by rememberUpdatedState(seek)
+    if (backEnabled) NavigationBackHandler(navigation, onBackCompleted = closeSearch)
 
-    LaunchedEffect(state, searchActive, seek, animate) {
+    LaunchedEffect(state, searchActive, animate) {
         snapshotFlow {
             // Let programmatic entry settle before seeking a Search-to-Home segment.
-            if (seek && searchActive && state.currentState && previews?.hasHome == true) {
-                navigation.transitionState.workspaceBackEvent()?.progress?.coerceIn(0f, 1f)
-            } else null
+            val ready = searchActive && state.currentState
+            val progress =
+                if (ready && seekEnabled) {
+                    navigation.transitionState.workspaceBackEvent()?.progress?.coerceIn(0f, 1f)
+                } else null
+            (ready && !hasBackOwner) to progress
         }
-            .collectLatest { progress ->
+            .collectLatest { (retired, progress) ->
                 when {
                     !animate -> state.snapTo(searchActive)
                     progress != null -> state.seekTo(OkouMotion.Standard.transform(progress), false)
-                    searchActive && state.currentState && !state.targetState ->
+                    // Ownership can change during a rewind, when progress is already absent.
+                    retired && !state.targetState -> state.snapTo(searchActive)
+                    searchActive == state.currentState && searchActive != state.targetState ->
                         coroutineScope {
-                            // Rewind the same segment. Changing its target would replace the
-                            // fade-through timing curve and jump the toolbar during cancellation.
+                            // Rewind the current segment for gesture cancellation or Back
+                            // during entry, keeping the toolbar and both fades in sync.
+                            val destination = state.targetState
                             val fraction = Animatable(state.fraction)
                             val rewind = launch {
                                 snapshotFlow { fraction.value }
-                                    .collectLatest { state.seekTo(it, false) }
+                                    .collectLatest { state.seekTo(it, destination) }
                             }
                             fraction.animateTo(
                                 0f,
@@ -86,7 +80,7 @@ internal fun rememberWorkspaceSearchTransition(
                                     ),
                             )
                             rewind.cancelAndJoin()
-                            state.snapTo(true)
+                            state.snapTo(searchActive)
                         }
                     else -> state.animateTo(searchActive)
                 }
@@ -101,7 +95,6 @@ internal fun WorkspaceSearchPane(
     modifier: Modifier,
     toolbar: @Composable (Transition<Boolean>) -> Unit,
     liveSearch: Boolean = transition?.targetState == true,
-    homePreview: WorkspaceBackPreview? = null,
     content: @Composable (search: Boolean) -> Unit,
 ) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -109,14 +102,13 @@ internal fun WorkspaceSearchPane(
             content(false)
         } else {
             toolbar(transition)
-            WorkspaceTransitionSnapshotHost(
+            LiveTransitionContent(
                 transition = transition,
                 enterMillis = WorkspaceSearchMotionMillis - WorkspacePageExitMillis,
                 enterDelayMillis = WorkspacePageExitMillis,
                 exitMillis = WorkspacePageExitMillis,
                 modifier = Modifier.fillMaxSize(),
                 liveState = liveSearch,
-                homePreview = homePreview,
                 content = content,
             )
         }

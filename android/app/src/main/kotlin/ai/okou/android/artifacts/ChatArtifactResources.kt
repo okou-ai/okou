@@ -4,6 +4,9 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
+import ai.okou.android.InteractiveLifecycleStartEffect
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
@@ -31,7 +34,6 @@ import ai.okou.android.state.rememberArtifactPageState
 import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceSegmentedListItemColors
 import ai.okou.android.workspaceSegmentedRowPadding
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -60,7 +62,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
@@ -80,12 +81,12 @@ internal fun ChatArtifactLinkPreview(
         model.state.value.preview(id)?.info?.item?.kind
     }
     val saveLauncher = rememberArtifactSaveLauncher(model, page)
-    LifecycleStartEffect(model, link) {
+    InteractiveLifecycleStartEffect(model, link) {
         model.select(link)
         model.setActive(true, showCatalog = false)
         onStopOrDispose { model.setActive(false) }
     }
-    BackHandler(enabled = handleSystemBack, onBack = onClose)
+    LiveDestinationBackHandler(enabled = handleSystemBack, onBack = onClose)
     Column(Modifier.fillMaxSize()) {
         ArtifactSelectionPreview(
             model,
@@ -143,7 +144,9 @@ internal fun ChatArtifactResources(
     val selected = page.selectedId.takeIf { unavailable == null }
     val gallery = model.previewVisit?.takeIf { it.initialLink == selected }
     val refreshAnnouncements = remember(model, query) { PaneReadAnnouncements() }
-    LaunchedEffect(unavailable) {
+    val references = history.transcript?.resources.takeIf { unavailable == null }
+    val workflowIds = references?.workflowIds.orEmpty().takeIf { onOpenWorkflow != null }.orEmpty()
+    LaunchedWhenInteractive(unavailable) {
         if (unavailable != null) {
             page.selectedId = null
             page.openingRow = null
@@ -152,19 +155,17 @@ internal fun ChatArtifactResources(
             model.showArtifactVisit(null)
         }
     }
-    val references = history.transcript?.resources.takeIf { unavailable == null }
-    val workflowIds = references?.workflowIds.orEmpty().takeIf { onOpenWorkflow != null }.orEmpty()
-    LifecycleStartEffect(model, threadId) {
+    InteractiveLifecycleStartEffect(model, threadId) {
         model.setActive(true, query)
         onStopOrDispose { model.setActive(false) }
     }
-    LaunchedEffect(model, selected, gallery) {
+    LaunchedWhenInteractive(model, selected, gallery) {
         if (gallery == null) model.select(selected)
     }
-    LaunchedEffect(model, threadId, workflowIds) {
+    LaunchedWhenInteractive(model, threadId, workflowIds) {
         model.relatedWorkflowIds(threadId, workflowIds)
     }
-    LaunchedEffect(focusReturn, resourceFocusKey, selected) {
+    LaunchedWhenInteractive(focusReturn, resourceFocusKey, selected) {
         if (selected == null && resourceFocusKey != null) {
             focusReturn.returningFrom(
                 resourceFocusKey,
@@ -206,7 +207,7 @@ internal fun ChatArtifactResources(
             else -> ResourcesPage.List
         }
     val showingPreview = destination is ResourcesPage.Preview
-    BackHandler(enabled = handleRootBack && !showingPreview, onBack = ::back)
+    LiveDestinationBackHandler(enabled = handleRootBack && !showingPreview, onBack = ::back)
     WorkspacePageHost(
         destination,
         viewport,

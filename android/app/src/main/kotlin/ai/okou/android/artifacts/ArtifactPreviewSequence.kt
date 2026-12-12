@@ -1,5 +1,9 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.InteractiveLifecycleStartEffect
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LaunchedWhileInteractive
+import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.R
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ChatDiagramViewer
@@ -10,7 +14,6 @@ import ai.okou.android.state.rememberArtifactPageState
 import ai.okou.android.state.rememberImageViewerExpanded
 import android.content.Intent
 import android.graphics.Bitmap
-import androidx.activity.compose.BackHandler
 import androidx.activity.result.ActivityResultLauncher
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -24,7 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -45,7 +47,6 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
 
@@ -182,7 +183,7 @@ internal fun ChatArtifactSequence(
     onSource: ((ConfirmedChat) -> Unit)? = null,
     handleSystemBack: Boolean = true,
 ) {
-    BackHandler(enabled = handleSystemBack, onBack = onBack)
+    LiveDestinationBackHandler(enabled = handleSystemBack, onBack = onBack)
     val diagram = visit.entries.singleOrNull()
     val bitmap = diagram?.localBitmap
     if (bitmap != null) {
@@ -191,7 +192,7 @@ internal fun ChatArtifactSequence(
     }
     val page = rememberArtifactPageState()
     val saveLauncher = rememberArtifactSaveLauncher(model, page)
-    LifecycleStartEffect(model, visit) {
+    InteractiveLifecycleStartEffect(model, visit) {
         model.setActive(true, showCatalog = false)
         onStopOrDispose { model.setActive(false) }
     }
@@ -239,15 +240,15 @@ internal fun ArtifactPreviewSequence(
     val export =
         rememberArtifactExportControls(model, state, page, selected, saveLauncher, original)
     val currentStarted = current?.hasReadResult == true || revoked != null
-    LaunchedEffect(model, visit, selectedEntry, settledPage) {
+    LaunchedWhenInteractive(model, visit, selectedEntry, settledPage) {
         if (page.restoreSourceArtifactId != selected) page.restoreSourceArtifactId = null
         visit.selectedIndex = settledPage
         model.select(selected, selectedEntry.item)
     }
-    LaunchedEffect(model, visit, settledPage, visit.entries.size, currentStarted) {
+    LaunchedWhenInteractive(model, visit, settledPage, visit.entries.size, currentStarted) {
         model.prepareNeighbors(visit, settledPage, currentStarted)
     }
-    LaunchedEffect(model, visit, pager) {
+    LaunchedWhileInteractive(model, visit, pager) {
         snapshotFlow {
             EdgePosition(
                 model.active,
@@ -423,16 +424,17 @@ internal fun ArtifactPreviewSequence(
                                     val focusOnEntry = remember { !restoreSourceFocus }
                                     val focusForMissingSource =
                                         source == null &&
-                                            (preview?.problem.isImageUnavailable ||
+                                            (((!focusOnEntry || restoreSourceFocus) &&
+                                                preview?.problem.isImageUnavailable) ||
                                                 (restoreSourceFocus && preview?.info != null))
-                                    if (focusOnEntry || focusForMissingSource) {
-                                        LaunchedEffect(viewportFocus) {
-                                            if (
-                                                viewportFocus.requestFocus() &&
-                                                    focusForMissingSource
-                                            ) {
-                                                finishSourceReturn()
-                                            }
+                                    if (focusOnEntry) {
+                                        LaunchedWhenInteractive(viewportFocus) {
+                                            viewportFocus.requestFocus()
+                                        }
+                                    }
+                                    if (focusForMissingSource) {
+                                        LaunchedWhenInteractive(viewportFocus) {
+                                            if (viewportFocus.requestFocus()) finishSourceReturn()
                                         }
                                     }
                                     Modifier.focusRequester(viewportFocus).focusable().semantics {

@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
 import ai.okou.android.api.generated.BankingWorkspaceStatusSessionStatus
 import ai.okou.android.openWebLink
@@ -53,11 +54,11 @@ internal fun BankingActionCard(
     var returnFocusTarget by
         remember(model, key, overlayEpoch) { mutableStateOf<FocusRequester?>(null) }
     val inputMode = LocalInputModeManager.current
-    LaunchedEffect(reviewing) {
+    LaunchedWhenInteractive(reviewing, returnFocusTarget) {
         val target = returnFocusTarget
         if (!reviewing && target != null) {
             returnFocusTarget = null
-            if (inputMode.inputMode != InputMode.Keyboard) return@LaunchedEffect
+            if (inputMode.inputMode != InputMode.Keyboard) return@LaunchedWhenInteractive
             val fallback = if (target === reviewFocus) manageFocus else reviewFocus
             try {
                 target.requestFocus()
@@ -80,7 +81,7 @@ internal fun BankingActionCard(
     val launch = state.connectLaunch?.takeIf { it.cardId == key.clientEventId }
     val context = LocalContext.current
     val unavailable = LocalConversationBrowserUnavailable.current
-    LaunchedEffect(model, launch?.sessionId) {
+    LaunchedWhenInteractive(model, launch?.sessionId) {
         launch?.let {
             val consumed = model.consumeConnectLaunch(it.sessionId)
             if (consumed != null && (consumed.url == null || !openWebLink(context, consumed.url)))

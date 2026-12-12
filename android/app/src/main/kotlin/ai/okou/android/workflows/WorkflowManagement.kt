@@ -1,6 +1,9 @@
 package ai.okou.android.workflows
 
 import ai.okou.android.FormFieldValidation
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LaunchedWhileInteractive
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.NativeAboveLabelPadding
 import ai.okou.android.OkouActionButton
@@ -237,11 +240,16 @@ internal fun WorkflowRuleRow(
                     WorkflowTogglePhase.Unconfirmed -> R.string.workflow_rule_unconfirmed
                     else -> null
                 }
-            LaunchedEffect(showSeparateConnection, restoreConnectionFocus, toggleEnabled) {
+            LaunchedWhenInteractive(
+                showSeparateConnection,
+                restoreConnectionFocus,
+                toggleEnabled,
+                restoreToggleFocus,
+            ) {
                 if (restoreConnectionFocus && actionsEnabled) {
                     val target =
                         if (showSeparateConnection && canOpenConnection) recoveryFocus
-                        else if (toggleEnabled) toggleFocus else return@LaunchedEffect
+                        else if (toggleEnabled) toggleFocus else return@LaunchedWhenInteractive
                     if (target.requestFocus()) onConnectionFocusRestored()
                 } else if (restoreToggleFocus && toggleEnabled) toggleFocus.requestFocus()
             }
@@ -419,7 +427,12 @@ internal fun WorkflowEditor(
             model.clearRejectedEdit(editing, issue)
         }
     }
-    LaunchedEffect(showConnectionAction, saveEnabled, restoreConnectionFocus) {
+    LaunchedWhenInteractive(
+        showConnectionAction,
+        saveEnabled,
+        restoreConnectionFocus,
+        restoreSaveFocus,
+    ) {
         if (restoreConnectionFocus && !state.writing) {
             val target =
                 when {
@@ -981,7 +994,7 @@ private fun Modifier.workflowRuleControlFocus(
     fieldFocus: WorkflowFieldFocus,
 ): Modifier {
     val requester = remember { FocusRequester() }
-    LaunchedEffect(control, fieldFocus) {
+    LaunchedWhenInteractive(control, fieldFocus) {
         if (!fieldFocus.discarding) fieldFocus.restoreControl(control, requester)
     }
     return focusRequester(requester).onFocusChanged {
@@ -1059,10 +1072,15 @@ private fun WorkflowField(
                 }
             },
         )
-        LaunchedEffect(input, fieldFocus) {
-            if (fieldFocus.discarding) return@LaunchedEffect
-            fieldFocus.restore(input, requester)
-            input.collectFocusedSelection({ focused }) { fieldFocus.rememberSelection(input, it) }
+        LaunchedWhenInteractive(input, fieldFocus) {
+            if (!fieldFocus.discarding) fieldFocus.restore(input, requester)
+        }
+        LaunchedWhileInteractive(input, fieldFocus) {
+            if (!fieldFocus.discarding) {
+                input.collectFocusedSelection({ focused }) {
+                    fieldFocus.rememberSelection(input, it)
+                }
+            }
         }
     }
 }
@@ -1199,7 +1217,7 @@ private fun WorkflowTime(
     val latestFieldFocus by rememberUpdatedState(fieldFocus)
     var showing by remember { mutableStateOf(false) }
     LaunchedEffect(enabled) { if (!enabled) showing = false }
-    if (showing && enabled) {
+    if (showing && enabled && LocalDestinationInteractive.current) {
         DisposableEffect(context, dark) {
             val (hour, minute) = value.split(":").map(String::toInt)
             val theme =

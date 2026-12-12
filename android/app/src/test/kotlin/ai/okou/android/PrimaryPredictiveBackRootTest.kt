@@ -5,11 +5,14 @@ import android.view.WindowManager
 import android.view.inspector.WindowInspector
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -19,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
@@ -26,6 +30,7 @@ import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -92,7 +97,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     }
 
     @Test
-    fun phoneSearchKeepsTheHomePreviewAfterReturningFromAChatResult() {
+    fun phoneSearchRevealsHomeAfterReturningFromAChatResult() {
         val input = startOnList()
         val titleBounds = compose.onNodeWithText("Personal chat").fetchSemanticsNode().boundsInRoot
         val home = compose.onRoot().captureToImage().toPixelMap()
@@ -139,7 +144,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     }
 
     @Test
-    fun recreatedSearchKeepsItsToolbarAndQueryDuringBack() {
+    fun recreatedSearchRevealsHomeAndKeepsItsQueryDuringBack() {
         startOnList()
         compose.onNodeWithTag("workspace_search_entry").performClick()
         compose.onNodeWithTag("chat_search_query").performTextReplacement("personal")
@@ -152,8 +157,9 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         val expanded = query.getUnclippedBoundsInRoot()
         val input = attachBackInput()
         drag(input)
-        assertEquals(expanded, query.getUnclippedBoundsInRoot())
+        assertTrue(query.getUnclippedBoundsInRoot().width < expanded.width)
         query.assertTextContains("personal")
+        compose.onNodeWithTag("chat_list").assertDoesNotExist()
         compose.runOnIdle { input.backCompleted() }
         compose.onNodeWithTag("chat_list").assertIsDisplayed()
     }
@@ -188,19 +194,9 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
 
     @Test
     fun findMatchReturnsToResultsAndAFadeCancellationKeepsTheQuery() {
-        app.fixture.historyReply = "Launch checklist"
-        val input = startOnList()
-        compose.onNodeWithText("Personal chat").performClick()
-        awaitText("Launch checklist")
-        compose.onNodeWithContentDescription("Chat actions").performClick()
-        compose.onNodeWithText("Find messages").performClick()
+        val input = openFindMatch()
         val find = compose.onNodeWithTag("conversation_find")
         val query = compose.onNodeWithTag("conversation_find_query")
-        query.performTextReplacement("checklist")
-        compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
-        compose
-            .onNode(hasText("Launch checklist", substring = true) and hasClickAction())
-            .performClick()
         val conversation = compose.onNodeWithTag("conversation")
         val matchBounds = conversation.getUnclippedBoundsInRoot()
         drag(input)
@@ -218,6 +214,114 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         compose.runOnIdle { input.backCompleted() }
         conversation.assertIsDisplayed()
         find.assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h1000dp")
+    fun openingSettingsCancelsPendingReplyMediaWhileTheConversationStaysMounted() {
+        val fixture = InlineImageFixture(app.fixture)
+        fixture.install(earlier = false)
+        val input = startOnList()
+        compose.onNodeWithText("Personal chat").performClick()
+        val image = hasContentDescription(fixture.readyAlt) and hasClickAction()
+        compose.waitUntilExactlyOneExists(image, 8_000)
+        val settings =
+            compose
+                .onNodeWithContentDescription("Settings")
+                .fetchSemanticsNode()
+                .config[SemanticsActions.OnClick]
+                .action
+        compose.onNode(image).performSemanticsAction(SemanticsActions.OnClick) { click ->
+            assertTrue(click())
+            assertTrue(checkNotNull(settings)())
+        }
+        awaitText("Settings")
+        compose.runOnIdle { assertNull(ready.chatArtifacts.previewVisit) }
+
+        drag(input)
+        compose.runOnIdle { input.backCompleted() }
+        compose.waitUntilExactlyOneExists(image, 8_000)
+        compose.onNodeWithTag("artifact_image_transform").assertDoesNotExist()
+        compose.onNode(image).performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_image_transform"), 8_000)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun openingSettingsDuringBackFromAFindMatchRetiresTheOldGesture() {
+        val input = openFindMatch()
+        val hit = compose.onNodeWithTag("conversation_find_hit").assertIsDisplayed()
+
+        drag(input)
+        compose.openChatListSettings()
+        val settings = compose.onNodeWithText("Settings").assertIsDisplayed()
+        compose.runOnIdle { input.backCompleted() }
+        settings.assertIsDisplayed()
+
+        drag(input)
+        compose.runOnIdle { input.backCompleted() }
+        hit.assertIsDisplayed()
+        drag(input)
+        compose.runOnIdle { input.backCompleted() }
+        compose.onNodeWithTag("conversation_find_query").assertTextContains("checklist")
+    }
+
+    @Test
+    fun openingResourcesDuringBackFromAFindMatchKeepsTheMatchOnReturn() {
+        val input = openChatActionDuringBackFromMatch("Chat resources")
+        val resources = compose.onNodeWithTag("chat_artifact_resources").assertIsDisplayed()
+        compose.runOnIdle { input.backCompleted() }
+        resources.assertIsDisplayed()
+
+        val initial = resources.fetchSemanticsNode().boundsInRoot
+        drag(input)
+        assertTrue(resources.fetchSemanticsNode().boundsInRoot.width < initial.width)
+        compose.runOnIdle { input.backCompleted() }
+        assertBackFromMatchReturnsToResults(input)
+    }
+
+    @Test
+    fun openingShareDuringBackFromAFindMatchRetiresTheOldGesture() {
+        val input = openChatActionDuringBackFromMatch("Share conversation")
+        val selection = compose.onNodeWithText("Selected: 0").assertIsDisplayed()
+        compose.runOnIdle { input.backCompleted() }
+        selection.assertIsDisplayed()
+
+        drag(input)
+        compose.runOnIdle { input.backCompleted() }
+        selection.assertDoesNotExist()
+        assertBackFromMatchReturnsToResults(input)
+    }
+
+    private fun openChatActionDuringBackFromMatch(action: String): DirectNavigationEventInput {
+        val input = openFindMatch()
+        compose.onNodeWithTag("conversation_find_hit").assertIsDisplayed()
+        drag(input)
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        compose.onNodeWithText(action).performClick()
+        return input
+    }
+
+    private fun assertBackFromMatchReturnsToResults(input: DirectNavigationEventInput) {
+        compose.onNodeWithTag("conversation").assertIsDisplayed()
+        drag(input)
+        compose.runOnIdle { input.backCompleted() }
+        compose.onNodeWithTag("conversation_find_query").assertTextContains("checklist")
+    }
+
+    private fun openFindMatch(): DirectNavigationEventInput {
+        app.fixture.historyReply = "Launch checklist"
+        val input = startOnList()
+        compose.onNodeWithText("Personal chat").performClick()
+        awaitText("Launch checklist")
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        compose.onNodeWithText("Find messages").performClick()
+        compose.onNodeWithTag("conversation_find_query").performTextReplacement("checklist")
+        compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
+        compose
+            .onNode(hasText("Launch checklist", substring = true) and hasClickAction())
+            .performClick()
+        return input
     }
 
     private fun startOnList(): DirectNavigationEventInput {

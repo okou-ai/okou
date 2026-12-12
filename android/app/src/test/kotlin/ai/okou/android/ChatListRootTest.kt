@@ -7,6 +7,7 @@ import ai.okou.android.chat.ChatListReadFailure
 import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.HistoryPhase
 import android.os.Looper
+import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.MotionDurationScale
@@ -2282,6 +2283,43 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
 internal class WorkspaceSearchTransitionRootTest : ChatListRootTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun reversingSearchEntryCancelsAnInProgressRowLongPress() {
+        val app = compose.activity.application as ChatListApplication
+        app.responseGate.countDown()
+        awaitListAndNames()
+        val row = compose.onNodeWithTag("chat_$CHAT_PERSONAL")
+        val rename = compose.onNodeWithText("Rename chat")
+        compose.mainClock.autoAdvance = false
+        try {
+            row.performTouchInput { down(center) }
+            // Activate the controls without releasing the finger on the row.
+            compose
+                .onNodeWithTag("workspace_search_entry")
+                .performSemanticsAction(SemanticsActions.OnClick)
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(80)
+            compose.onNodeWithTag("chat_search_query").assertIsDisplayed()
+            row.assertDoesNotExist()
+            compose
+                .onNodeWithContentDescription("Back")
+                .performSemanticsAction(SemanticsActions.OnClick)
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(ViewConfiguration.getLongPressTimeout().toLong())
+            row.assertIsDisplayed()
+            rename.assertDoesNotExist()
+            row.performTouchInput { up() }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        rename.assertDoesNotExist()
+        row.performTouchInput { longClick() }
+        rename.assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
     fun phoneSearchExpandsAndContractsInPlace() {
         verifyTransition { compose.onNodeWithContentDescription("Back").performClick() }
     }
@@ -2296,31 +2334,50 @@ internal class WorkspaceSearchTransitionRootTest : ChatListRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
-    fun closingDisposesSearchImmediatelyWhileContractingAndReopenStartsFresh() {
+    fun closingHidesSearchImmediatelyWhileContractingAndReopenStartsFresh() {
+        verifySearchExit { compose.onNodeWithContentDescription("Back").performClick() }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun openingAWideChatResultRetainsTheOutgoingQueryAndCategory() {
+        verifySearchExit {
+            compose
+                .onNode(
+                    hasText("Project chat") and hasAnyAncestor(hasTestTag("chat_search_results")),
+                )
+                .performClick()
+        }
+    }
+
+    private fun verifySearchExit(closeSearch: () -> Unit) {
         val app = compose.activity.application as ChatListApplication
         app.responseGate.countDown()
         awaitListAndNames()
         val entry = compose.onNodeWithTag("workspace_search_entry")
         val closed = entry.getUnclippedBoundsInRoot()
-        val query = compose.onNodeWithTag("chat_search_query", useUnmergedTree = true)
-        val chats = compose.onNodeWithTag("search_type_Chats", useUnmergedTree = true)
+        val query = compose.onNodeWithTag("chat_search_query")
+        val chats = compose.onNodeWithTag("search_type_Chats")
         entry.performClick()
         chats.performClick()
         query.performTextInput("project")
         chats.assertIsSelected()
         compose.mainClock.autoAdvance = false
         try {
-            compose.onNodeWithContentDescription("Back").performClick()
+            closeSearch()
             compose.mainClock.advanceTimeBy(48)
             query.assertDoesNotExist()
             chats.assertDoesNotExist()
             compose.onNodeWithTag("chat_search").assertDoesNotExist()
+            compose
+                .onNodeWithTag("chat_search_query", useUnmergedTree = true)
+                .assertTextContains("project")
+            compose.onNodeWithTag("search_type_Chats", useUnmergedTree = true).assertIsSelected()
             assertTrue(
                 "Expected search entry to still be contracting at 48ms",
                 entry.getUnclippedBoundsInRoot().right > closed.right,
             )
 
-            compose.mainClock.advanceTimeBy(64)
             entry.performClick()
             compose.mainClock.advanceTimeBy(48)
             query.assertIsFocused().performTextInput("new visit")

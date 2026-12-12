@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.ConfirmedShareLink
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LatestCopyJob
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.ShareLinkAccess
@@ -25,7 +26,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -158,7 +158,7 @@ internal fun ArtifactOverflowMenu(
     var focused by remember { mutableStateOf(false) }
     var restoreFocus by remember { mutableStateOf(false) }
     val panelOpen = links?.panelOpen == true
-    LaunchedEffect(expanded, panelOpen) {
+    LaunchedWhenInteractive(expanded, panelOpen, restoreFocus) {
         if (!expanded && !panelOpen && restoreFocus) {
             restoreFocus = false
             focus.requestFocus()

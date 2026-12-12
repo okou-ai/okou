@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.focusable
@@ -145,14 +146,15 @@ internal fun ConversationTriggerSource(
         )
     }
     if (restore) {
-        LaunchedEffect(key) {
+        LaunchedWhenInteractive(key) {
             if (focus.requestFocus()) links.restored()
         }
     }
     LaunchedEffect(key, navigable) {
-        if (navigable) {
-            heldNavigableFocus = false
-        } else if (heldNavigableFocus) {
+        if (navigable) heldNavigableFocus = false
+    }
+    LaunchedWhenInteractive(key, navigable, heldNavigableFocus) {
+        if (!navigable && heldNavigableFocus) {
             if (!restore) focus.requestFocus()
             heldNavigableFocus = false
         }

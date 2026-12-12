@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceToolDirectoryRow
@@ -24,7 +25,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -114,7 +114,7 @@ internal fun WorkspaceSearchDirectoryEntries(
                             .focusRequester(focusRequester)
                             .testTag("search_directory_${entry.type.name}")
                     if (enabled && returnType == entry.type) {
-                        LaunchedEffect(Unit) {
+                        LaunchedWhenInteractive(Unit) {
                             if (input.inputMode == InputMode.Keyboard) focusRequester.requestFocus()
                             onReturnHandled()
                         }

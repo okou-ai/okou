@@ -2,6 +2,8 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.FeedbackReceipt
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.rememberContentPresentationSkeleton
@@ -25,13 +27,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,7 +90,7 @@ internal fun ArtifactDetailPane(
         } else null
     val gallery = model?.previewVisit?.takeIf { it.initialLink == selectedId }
 
-    LaunchedEffect(model, selectedId, gallery) {
+    LaunchedWhenInteractive(model, selectedId, gallery) {
         if (gallery == null) model?.select(selectedId)
     }
 
@@ -400,12 +402,18 @@ internal class ArtifactPreviewBackFocus {
     @Composable
     fun Modifier.restoreOnMount(): Modifier {
         // Capture the outgoing button's focus before its Compose node detaches.
-        val restore = remember { isFocused }
+        var restore by remember { mutableStateOf(isFocused) }
+        val latestInteractive by rememberUpdatedState(LocalDestinationInteractive.current)
         val requester = remember { FocusRequester() }
-        LaunchedEffect(requester) {
-            if (restore) requester.requestFocus()
+        LaunchedWhenInteractive(requester) {
+            if (restore) {
+                restore = false
+                requester.requestFocus()
+            }
         }
-        return focusRequester(requester).onFocusChanged { isFocused = it.isFocused }
+        return focusRequester(requester).onFocusChanged {
+            if (latestInteractive) isFocused = it.isFocused
+        }
     }
 }
 

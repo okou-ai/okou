@@ -2,6 +2,8 @@ package ai.okou.android.instructions
 
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
+import ai.okou.android.LiveDestinationBackHandler
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFieldSupport
@@ -21,7 +23,6 @@ import ai.okou.android.replaceTextPreservingSelection
 import ai.okou.android.restoreFormSelection
 import ai.okou.android.state.rememberJournalTextField
 import ai.okou.android.state.rememberSettingsFlag
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -136,6 +137,7 @@ internal fun PersonalInstructionsSettings(
     actionsEnabled: Boolean = true,
     startupReadFailed: Boolean = false,
 ) {
+    if (!LocalDestinationInteractive.current) return
     val modelState = model?.uiState?.collectAsStateWithLifecycle()
     val state = modelState?.value ?: remember { PersonalInstructionsState() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -253,7 +255,7 @@ internal fun PersonalInstructionsSettings(
         restoreDiscard = discard.takeIf { editing != null }
         discard = null
     }
-    BackHandler {
+    LiveDestinationBackHandler {
         if (discard != null) cancelDiscard() else requestDismiss()
     }
     fun save() {

@@ -92,6 +92,7 @@ internal fun SettingsModal(
     handleBackInContent: Boolean = false,
     content: @Composable (centered: Boolean) -> Unit,
 ) {
+    if (!LocalDestinationInteractive.current) return
     val window = currentWindowSizeDp()
     val securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit
     if (fullScreen || isWidePanelWindow(window.width)) {
@@ -279,6 +280,7 @@ internal fun SettingsModalSnackbar(
     above: Boolean,
     bodyBottom: Int? = null,
 ) {
+    if (!LocalDestinationInteractive.current) return
     val state = feedback.state
     var hasContent by remember(state) { mutableStateOf(false) }
     if (state.currentSnackbarData == null && !hasContent) return

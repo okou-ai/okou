@@ -1024,6 +1024,10 @@ created with the [shared compact panel transition](../shared/components.md#motio
 - Close selection during its crossfade and verify the original reading anchor,
   draft and Chat actions focus. At zero animation scale verify the same
   restoration immediately.
+- Start selection while a draft image or file preview is still opening.
+  Close selection during the crossfade. Verify the draft stays intact
+  and no preview opens until the next tap. Repeat with an uploaded file
+  that has no local copy.
 - Tap a notification for the open chat while selection or the Share reply
   preview is active. Verify that sharing closes, the target run comes into
   view, and keyboard focus stays with the destination. Verify that a
@@ -1987,6 +1991,11 @@ uses attachments. Instructions and workflow edit surfaces keep
 source editable, and workflow notes remain plain text in details.
 
 ### Image and video states and access
+
+If another destination takes over while a reply image or video is
+opening, cancel the pending tap. On wide screens, open Settings during
+the tap and return to the conversation. Verify that the viewer stays
+closed and playback waits for a fresh tap.
 
 Use alt text, then an authorized filename, then `Image` or `Video` for the
 accessible description. Start thumbnail or poster work on viewport entry,

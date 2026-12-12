@@ -1,6 +1,8 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.FeedbackReceipt
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
@@ -15,6 +17,7 @@ import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationTextAction
 import ai.okou.android.openInSystemBrowser
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.state.rememberArtifactBrowserFocusReturn
 import ai.okou.android.state.rememberArtifactMediaOpened
@@ -146,19 +149,20 @@ internal fun ArtifactPreview(
     val browserUrl = preview?.info?.browserUrl.takeUnless { preview?.problem.isImageUnavailable }
     val browserActionAvailable by rememberUpdatedState(browserUrl != null)
     val website = preview?.item?.kind == ArtifactKind.Website
-    LaunchedEffect(active, source?.id, restoreSourceFocus) {
+    val focusActive = active && LocalDestinationInteractive.current
+    LaunchedWhenInteractive(active, source?.id, restoreSourceFocus) {
         if (active && source != null && restoreSourceFocus && sourceFocus.requestFocus()) {
             onSourceFocusRestored()
         }
     }
-    if (active && (browserUrl != null || restoreBrowserFocus)) {
+    if (focusActive && (browserUrl != null || restoreBrowserFocus)) {
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { browserReturned = restoreBrowserFocus }
         LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { browserReturned = false }
     }
     val returnToTitle =
         website && preview.problem.isImageUnavailable && (browserReturned || browserFocused)
-    LaunchedEffect(active, browserUrl, browserReturned, returnToTitle) {
-        if (!active) return@LaunchedEffect
+    LaunchedWhenInteractive(active, browserUrl, browserReturned, returnToTitle) {
+        if (!active) return@LaunchedWhenInteractive
         val restored =
             when {
                 returnToTitle -> titleFocus.requestFocus()
@@ -356,6 +360,7 @@ internal fun ArtifactExportFeedback(
     copyResult: FeedbackReceipt<Int>?,
     dismissCopied: (FeedbackReceipt<Int>) -> Unit,
 ) {
+    if (!LocalDestinationInteractive.current) return
     PaneFeedback(
         listOf(
             failure?.let {
@@ -460,6 +465,7 @@ private fun PreviewContent(
     var preparedNeighbor by remember { mutableStateOf(!active) }
     LaunchedEffect(active) { if (!active) preparedNeighbor = true }
     val showLoading = waiting && (!active || preparedNeighbor || waited)
+    val interactiveActive = active && LocalDestinationInteractive.current
     val surface = Modifier.fillMaxWidth().testTag("artifact_preview_surface")
     val colors = MaterialTheme.colorScheme
     when {
@@ -493,7 +499,7 @@ private fun PreviewContent(
                     content,
                     problem.takeUnless { documentVisible },
                     showLoading,
-                    active,
+                    interactiveActive,
                 ) {
                     documentVisible = it
                 }
@@ -539,7 +545,7 @@ private fun PreviewContent(
                                 Modifier.height(AudioPreviewHeight)
                             else Modifier.aspectRatio(PreviewAspectRatio),
                         ),
-                    announce = active,
+                    announce = interactiveActive,
                 )
             }
     }
@@ -658,6 +664,8 @@ private fun HostedArtifactPreview(
         }
     }
     key(attempt) {
+        // A live destination can prepare adjacent slides, but a Back preview must not load URLs.
+        val canMountDocument = rememberDestinationActivated()
         val failure = attempt.failure
         val retryDelay =
             if (failure?.problem == ArtifactProblem.Temporary) {
@@ -669,7 +677,7 @@ private fun HostedArtifactPreview(
                 )
             } else null
         when {
-            failure == null -> {
+            failure == null && canMountDocument -> {
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = {
@@ -725,7 +733,7 @@ private fun HostedArtifactPreview(
                     }
                 }
             }
-            else -> PreviewStatusText(failure.problem.previewLabel())
+            failure != null -> PreviewStatusText(failure.problem.previewLabel())
         }
         if (failure == null || retryDelay != null) {
             when {
