@@ -292,6 +292,7 @@ describe("chat thread lifecycle", () => {
     const owner = bdd.user();
     const peer = bdd.user({ orgId: owner.orgId, orgRole: "org:member" });
     const outsider = bdd.user();
+    const otherWorkspace = bdd.user({ userId: owner.userId });
     const thread = await chat.createThread(owner, {
       title: "Private planning",
     });
@@ -299,20 +300,17 @@ describe("chat thread lifecycle", () => {
     await expect(chat.readThread(owner, thread.id)).resolves.toMatchObject({
       lastReadAt: expect.any(String),
     });
-    const peerRead = await chat.requestReadThread(peer, thread.id, [404]);
-    if (!("error" in peerRead.body)) {
-      throw new Error("Expected an error body");
+    for (const caller of [peer, outsider, otherWorkspace]) {
+      const detail = await chat.requestReadThread(caller, thread.id, [404]);
+      expect(detail.body).toMatchObject({ error: { code: "NOT_FOUND" } });
+      const artifacts = await chat.requestListThreadArtifacts(
+        caller,
+        thread.id,
+        [404],
+      );
+      expect(artifacts.body).toMatchObject({ error: { code: "NOT_FOUND" } });
     }
-    expect(peerRead.body.error.code).toBe("NOT_FOUND");
-    const outsiderRead = await chat.requestReadThread(
-      outsider,
-      thread.id,
-      [404],
-    );
-    if (!("error" in outsiderRead.body)) {
-      throw new Error("Expected an error body");
-    }
-    expect(outsiderRead.body.error.code).toBe("NOT_FOUND");
+    await chat.requestMarkThreadRead(otherWorkspace, thread.id, [404]);
     await chat.requestReadThreadDraft(peer, thread.id, [404]);
 
     const draftUserMessage = {
