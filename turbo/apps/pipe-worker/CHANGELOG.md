@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.1](https://github.com/okou-ai/okou/compare/pipe-worker-v1.0.0...pipe-worker-v1.0.1) (2026-12-12)
+
+
+### Refactoring
+
+* replace custom node tunnel multiplexing with yamux ([#55770](https://github.com/okou-ai/okou/issues/55770)) ([78c028b](https://github.com/okou-ai/okou/commit/78c028b6c9bc53244f9900f352a2b8b4d511d2e4))
+
 ## [1.0.0](https://github.com/okou-ai/okou/compare/pipe-worker-v0.4.0...pipe-worker-v1.0.0) (2026-12-09)
 
 

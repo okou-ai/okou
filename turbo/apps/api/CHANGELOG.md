@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.25.1](https://github.com/okou-ai/okou/compare/api-v3.25.0...api-v3.25.1) (2026-12-12)
+
+
+### Refactoring
+
+* replace custom node tunnel multiplexing with yamux ([#55770](https://github.com/okou-ai/okou/issues/55770)) ([78c028b](https://github.com/okou-ai/okou/commit/78c028b6c9bc53244f9900f352a2b8b4d511d2e4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.21.1
+    * @okouai/core bumped to 8.945.1
+    * @okouai/db bumped to 3.10.15
+    * @okouai/pi-agent-runtime bumped to 1.54.36
+
 ## [3.25.0](https://github.com/okou-ai/okou/compare/api-v3.24.8...api-v3.25.0) (2026-12-12)
 
 
