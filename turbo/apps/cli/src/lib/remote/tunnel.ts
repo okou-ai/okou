@@ -1,6 +1,6 @@
 import {
   openLoopbackTunnel,
-  openRelayTunnel,
+  openWokenRelayTunnel,
 } from "@okouai/core/node-tunnel/index";
 import type { NodeTunnelSession } from "@okouai/core/node-tunnel/session";
 import type { NodeTunnelService } from "@okouai/api-contracts/contracts/node-tunnel";
@@ -12,12 +12,10 @@ import {
 declare const __CLI_VERSION__: string;
 
 const LOOPBACK_TIMEOUT_MS = 150;
-// A wake can miss the node: Desktop drops wakes while its node restarts, and
-// no route repeats the wake for a pipe that already exists. Each relay attempt
-// therefore asks for a fresh pipe, which wakes the node again, and waits one
-// window for it to pair. Wakes go out at 0/5/15/35 s, close to the legacy
-// pipe's re-wakes at 3/8/18/35 s, and the open gives up after 90 s, the
-// legacy pipe's pairing timeout.
+// Each relay attempt asks for a fresh pipe, which wakes the node again, and
+// waits one window for it to pair (`openWokenRelayTunnel`). Wakes go out at
+// 0/5/15/35 s, close to the legacy pipe's re-wakes at 3/8/18/35 s, and the
+// open gives up after 90 s, the legacy pipe's pairing timeout.
 const RELAY_WINDOWS_MS: readonly number[] = [5_000, 10_000, 20_000, 55_000];
 // Tickets live five minutes; renew well before they expire.
 const REAUTH_INTERVAL_MS = 3 * 60_000;
@@ -33,55 +31,6 @@ export interface CliTunnel {
     readonly threadTitle?: string;
   };
   close(reason: string): void;
-}
-
-/**
- * Opens the relay session, waking the node again with a fresh pipe whenever
- * it does not pair and answer within a window. Any other failure (the API,
- * the relay, or the node's handshake) would repeat, so it ends the open.
- */
-async function openRelaySession(options: {
-  readonly connectionId: string;
-  readonly ticket: string;
-  readonly expectedNodeId: string;
-  readonly windowsMs: readonly number[];
-  readonly log?: (message: string) => void;
-}): Promise<NodeTunnelSession> {
-  for (const [attempt, windowMs] of options.windowsMs.entries()) {
-    if (attempt > 0) {
-      options.log?.(
-        `the node has not connected to the relay; waking it again (attempt ${attempt + 1} of ${options.windowsMs.length})`,
-      );
-    }
-    const grant = await createNodeTunnelPipe({
-      connectionId: options.connectionId,
-    });
-    const elapsed = new AbortController();
-    const timer = setTimeout(() => {
-      elapsed.abort();
-    }, windowMs);
-    try {
-      return await openRelayTunnel({
-        expectedNodeId: options.expectedNodeId,
-        client: CLIENT,
-        grant,
-        ticket: options.ticket,
-        signal: elapsed.signal,
-        relay: { log: options.log },
-      });
-    } catch (error) {
-      // The abort closed this attempt's link; only then is another wake due.
-      if (!elapsed.signal.aborted) throw error;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-  const totalMs = options.windowsMs.reduce((sum, windowMs) => {
-    return sum + windowMs;
-  }, 0);
-  throw new Error(
-    `The node did not connect to the relay within ${Math.round(totalMs / 1000)} s`,
-  );
 }
 
 /**
@@ -123,12 +72,21 @@ export async function openCliTunnel(options: {
       session = null;
     }
   }
-  session ??= await openRelaySession({
-    connectionId: options.connectionId,
+  session ??= await openWokenRelayTunnel({
+    ...base,
     ticket,
-    expectedNodeId: issued.nodeId,
+    requestPipe: () => {
+      return createNodeTunnelPipe({ connectionId: options.connectionId });
+    },
     windowsMs: options.relayWindowsMs ?? RELAY_WINDOWS_MS,
-    log: options.log,
+    // The CLI command owns no cancellation; its process exit ends the open.
+    signal: new AbortController().signal,
+    relay: { log: options.log },
+    onRewake: (attempt, total) => {
+      options.log?.(
+        `the node has not connected to the relay; waking it again (attempt ${attempt} of ${total})`,
+      );
+    },
   });
 
   const opened = session;

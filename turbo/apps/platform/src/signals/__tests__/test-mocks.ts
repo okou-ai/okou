@@ -1661,7 +1661,10 @@ export interface BrowserWebSocketPeer {
 
 interface BrowserWebSocketOptions {
   readonly autoOpen?: boolean;
-  readonly onConnecting?: (url: string, socket: { open(): void }) => void;
+  readonly onConnecting?: (
+    url: string,
+    socket: BrowserWebSocketPeer & { open(): void },
+  ) => void;
   /**
    * Receives each binary message the page sends. A binary protocol answers
    * through `peer.receiveBinary`; text messages still go to `respond`.

@@ -12,7 +12,13 @@ import {
   encodeUint32,
   type TunnelFrame,
 } from "../frames";
-import { openLoopbackTunnel, openRelayTunnel } from "../index";
+import {
+  RelayWakeTimeoutError,
+  openLoopbackTunnel,
+  openRelayTunnel,
+  openWokenRelayTunnel,
+  type NodeTunnelPipeGrant,
+} from "../index";
 import { LoopbackLink, RelayLink, type TunnelLink } from "../links";
 
 const NODE_ID = "6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d";
@@ -491,6 +497,169 @@ describe("relay link", () => {
     await expect(link.closed).resolves.toMatch(
       /^Lost the pipe relay connection/,
     );
+  });
+});
+
+/** Windows the test ends by hand, one per relay attempt. */
+function manualWindows() {
+  const running: Array<() => void> = [];
+  const arrivals: Array<() => void> = [];
+  return {
+    elapse(this: void, _ms: number, signal: AbortSignal): Promise<void> {
+      return new Promise<void>((resolve, reject) => {
+        running.push(resolve);
+        signal.addEventListener(
+          "abort",
+          () => {
+            running.splice(running.indexOf(resolve), 1);
+            reject(new Error("window cancelled"));
+          },
+          { once: true },
+        );
+        for (const arrived of arrivals.splice(0)) arrived();
+      });
+    },
+    /** Ends the window of the attempt that is waiting now. */
+    async expire(): Promise<void> {
+      while (running.length === 0) {
+        await new Promise<void>((resolve) => {
+          arrivals.push(resolve);
+        });
+      }
+      running.shift()?.();
+    },
+  };
+}
+
+/** Pipe grants for `relay`, numbered from `pipe-1` in request order. */
+function pipeGrants(relay: Awaited<ReturnType<typeof listen>>) {
+  const requested: string[] = [];
+  return {
+    requested,
+    requestPipe(this: void): Promise<NodeTunnelPipeGrant> {
+      const pipeId = `pipe-${requested.length + 1}`;
+      requested.push(pipeId);
+      return Promise.resolve({
+        relayUrl: relay.url,
+        pipeId,
+        sub: "org_test:user_test",
+        port: 1,
+        exp: 1_767_225_300,
+        clientSig: "C".repeat(43),
+      });
+    },
+  };
+}
+
+describe("woken relay tunnel", () => {
+  it("wakes the node again with a fresh pipe when a window passes without an answer", async () => {
+    const relay = await startRelay();
+    const pipes = pipeGrants(relay);
+    const windows = manualWindows();
+    const rewakes: Array<[number, number]> = [];
+    const opening = openWokenRelayTunnel({
+      requestPipe: pipes.requestPipe,
+      windowsMs: [1000, 1000],
+      ticket: "ticket",
+      expectedNodeId: NODE_ID,
+      client: CLIENT,
+      signal: new AbortController().signal,
+      elapse: windows.elapse,
+      onRewake: (attempt, total) => {
+        rewakes.push([attempt, total]);
+      },
+    });
+
+    // The node missed the first wake: nothing pairs on the first pipe.
+    const missed = await relay.peer(0);
+    await windows.expire();
+    await missed.closed;
+
+    const answered = await relay.peer(1);
+    answered.pair();
+    await answered.welcome();
+    const session = await opening;
+    cleanups.push(() => {
+      session.close("test finished");
+    });
+
+    expect(session.welcome.nodeId).toBe(NODE_ID);
+    expect(pipes.requested).toStrictEqual(["pipe-1", "pipe-2"]);
+    expect(rewakes).toStrictEqual([[2, 2]]);
+  });
+
+  it("ends the open at once when a later pipe request fails", async () => {
+    const relay = await startRelay();
+    const pipes = pipeGrants(relay);
+    const windows = manualWindows();
+    const refused = new Error("Device access revoked");
+    const opening = openWokenRelayTunnel({
+      requestPipe: () => {
+        return pipes.requested.length === 0
+          ? pipes.requestPipe()
+          : Promise.reject(refused);
+      },
+      windowsMs: [1000, 1000, 1000],
+      ticket: "ticket",
+      expectedNodeId: NODE_ID,
+      client: CLIENT,
+      signal: new AbortController().signal,
+      elapse: windows.elapse,
+    });
+
+    await relay.peer(0);
+    await windows.expire();
+
+    await expect(opening).rejects.toBe(refused);
+    expect(pipes.requested).toStrictEqual(["pipe-1"]);
+  });
+
+  it("rejects with the caller's reason when the caller aborts while the node is being woken", async () => {
+    const relay = await startRelay();
+    const pipes = pipeGrants(relay);
+    const controller = new AbortController();
+    const opening = openWokenRelayTunnel({
+      requestPipe: pipes.requestPipe,
+      windowsMs: [1000, 1000],
+      ticket: "ticket",
+      expectedNodeId: NODE_ID,
+      client: CLIENT,
+      signal: controller.signal,
+      elapse: manualWindows().elapse,
+    });
+    const waiting = await relay.peer(0);
+
+    const reason = new Error("user aborted");
+    controller.abort(reason);
+
+    await expect(opening).rejects.toBe(reason);
+    await waiting.closed;
+    expect(pipes.requested).toStrictEqual(["pipe-1"]);
+  });
+
+  it("fails with RelayWakeTimeoutError after the last window", async () => {
+    const relay = await startRelay();
+    const pipes = pipeGrants(relay);
+    const windows = manualWindows();
+    const opening = openWokenRelayTunnel({
+      requestPipe: pipes.requestPipe,
+      windowsMs: [1000, 1500],
+      ticket: "ticket",
+      expectedNodeId: NODE_ID,
+      client: CLIENT,
+      signal: new AbortController().signal,
+      elapse: windows.elapse,
+    });
+
+    await windows.expire();
+    await windows.expire();
+
+    await expect(opening).rejects.toBeInstanceOf(RelayWakeTimeoutError);
+    await expect(opening).rejects.toMatchObject({
+      totalMs: 2500,
+      message: "The node did not connect to the relay within 3 s",
+    });
+    expect(pipes.requested).toStrictEqual(["pipe-1", "pipe-2"]);
   });
 });
 

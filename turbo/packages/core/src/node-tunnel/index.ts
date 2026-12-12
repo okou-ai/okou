@@ -81,3 +81,106 @@ export async function openRelayTunnel(options: {
   );
   return startTunnelSession(link, options);
 }
+
+/** No window of `openWokenRelayTunnel` saw the node pair and answer. */
+export class RelayWakeTimeoutError extends Error {
+  constructor(readonly totalMs: number) {
+    super(
+      `The node did not connect to the relay within ${Math.round(totalMs / 1000)} s`,
+    );
+    this.name = "RelayWakeTimeoutError";
+  }
+}
+
+/** Resolves once `ms` have elapsed; rejects when `signal` aborts first. */
+export type RelayWindowTimer = (
+  ms: number,
+  signal: AbortSignal,
+) => Promise<void>;
+
+function elapseWithTimer(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    signal.throwIfAborted();
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(abortError(signal));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function abortError(signal: AbortSignal): Error {
+  return signal.reason instanceof Error
+    ? signal.reason
+    : new Error("Tunnel connection aborted");
+}
+
+/**
+ * Opens a relay session, waking the node again with a fresh pipe whenever it
+ * does not pair and answer within a window. A wake can miss the node: Desktop
+ * drops wakes while its node restarts, and no route repeats the wake for a
+ * pipe that already exists. Each window therefore asks for a new pipe, which
+ * wakes the node again. Any other failure (the pipe request, the relay, or the
+ * node's handshake) would repeat, so it ends the open; after the last window
+ * the open fails with `RelayWakeTimeoutError`.
+ */
+export async function openWokenRelayTunnel(options: {
+  /** Requests a pipe grant, which wakes the node. A rejection ends the open. */
+  readonly requestPipe: (signal: AbortSignal) => Promise<NodeTunnelPipeGrant>;
+  /** How long each attempt waits for the node to pair and answer. */
+  readonly windowsMs: readonly number[];
+  readonly ticket: string;
+  readonly expectedNodeId: string;
+  readonly client: NodeTunnelClientInfo;
+  readonly signal: AbortSignal;
+  readonly relay?: RelayLinkOptions;
+  /** Called before attempt `attempt` (from 2) of `total` wakes the node again. */
+  readonly onRewake?: (attempt: number, total: number) => void;
+  /** Measures a window; real timers unless the caller keeps its own clock. */
+  readonly elapse?: RelayWindowTimer;
+}): Promise<NodeTunnelSession> {
+  const elapse = options.elapse ?? elapseWithTimer;
+  const total = options.windowsMs.length;
+  for (const [index, windowMs] of options.windowsMs.entries()) {
+    if (index > 0) options.onRewake?.(index + 1, total);
+    const grant = await options.requestPipe(options.signal);
+    options.signal.throwIfAborted();
+    const elapsed = new AbortController();
+    const settled = new AbortController();
+    const signal = AbortSignal.any([options.signal, elapsed.signal]);
+    // The window starts before the relay dial, so it covers pairing and the
+    // handshake.
+    const window = elapse(
+      windowMs,
+      AbortSignal.any([signal, settled.signal]),
+    ).then(
+      () => {
+        if (!settled.signal.aborted) {
+          elapsed.abort(new Error("The node did not answer this wake in time"));
+        }
+      },
+      () => {
+        // The attempt ended first.
+      },
+    );
+    try {
+      return await openRelayTunnel({ ...options, grant, signal });
+    } catch (error) {
+      options.signal.throwIfAborted();
+      // The window closed this attempt's link; only then is another wake due.
+      if (!elapsed.signal.aborted) throw error;
+    } finally {
+      settled.abort();
+      await window;
+    }
+  }
+  throw new RelayWakeTimeoutError(
+    options.windowsMs.reduce((sum, windowMs) => {
+      return sum + windowMs;
+    }, 0),
+  );
+}

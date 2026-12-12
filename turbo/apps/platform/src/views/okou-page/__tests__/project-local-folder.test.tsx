@@ -7,8 +7,12 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
-import { mockLoopbackNode } from "../../../__tests__/node-tunnel-fixture.ts";
+import {
+  mockLoopbackNode,
+  mockRelayNode,
+} from "../../../__tests__/node-tunnel-fixture.ts";
 import { click, fill } from "../../../__tests__/page-helper.ts";
+import { mockMonotonicNow } from "../../../lib/time.ts";
 import { setMockFeatureSwitches } from "../../../mocks/handlers/api-feature-switches.helpers.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
@@ -298,6 +302,81 @@ test("keeps browsing folders when the dropped node tunnel session was due for a 
 
   await expect(
     findFastControl("button", "okou", dialog),
+  ).resolves.toBeInTheDocument();
+});
+
+/**
+ * A computer the browser reaches through the relay. Every wake the node
+ * misses moves the elapsed-time clock past the longest relay window, so the
+ * client gives up on that pipe at once.
+ */
+function installRelayNode(answersWake: (wake: number) => boolean): void {
+  let elapsed = 0;
+  mockMonotonicNow(() => {
+    return elapsed;
+  }, context.signal);
+  mockRelayNode(context, {
+    nodeId: CONNECTION_ID,
+    fs: homeFolderFs,
+    answersWake,
+    onMissedWake: () => {
+      elapsed += 10_000;
+    },
+  });
+}
+
+test("wakes a computer again through the relay when it misses the first wake", async () => {
+  enableNodeTunnel();
+  installDesktopDevice();
+  installRelayNode((wake) => {
+    return wake > 1;
+  });
+  const dialog = await openComputerFolders();
+
+  await expect(
+    findFastControl("button", "dev", dialog),
+  ).resolves.toBeInTheDocument();
+  expect(within(dialog).getByText("~")).toBeInTheDocument();
+});
+
+test("reports a timeout when a computer answers none of the relay wakes", async () => {
+  enableNodeTunnel();
+  installDesktopDevice();
+  installRelayNode(() => {
+    return false;
+  });
+  const dialog = await openComputerFolders();
+
+  await expect(
+    within(dialog).findByText("Timed out reading folders."),
+  ).resolves.toBeInTheDocument();
+});
+
+test("reports a timeout when the node does not answer a folder request in time", async () => {
+  enableNodeTunnel();
+  installDesktopDevice();
+  let elapsed = 0;
+  mockMonotonicNow(() => {
+    return elapsed;
+  }, context.signal);
+  mockLoopbackNode(context, {
+    nodeId: CONNECTION_ID,
+    fs: (request) => {
+      return request.query.get("path") === `${HOME}/dev`
+        ? null
+        : homeFolderFs(request);
+    },
+    // The node holds the request past the 16 s budget of a node request.
+    onUnansweredRequest: () => {
+      elapsed += 20_000;
+    },
+  });
+  const dialog = await openComputerFolders();
+
+  click(await findFastControl("button", "dev", dialog));
+
+  await expect(
+    within(dialog).findByText("Timed out reading folders."),
   ).resolves.toBeInTheDocument();
 });
 

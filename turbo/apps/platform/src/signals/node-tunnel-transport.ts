@@ -9,22 +9,29 @@ import {
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
 import {
+  RelayWakeTimeoutError,
   openLoopbackTunnel,
-  openRelayTunnel,
+  openWokenRelayTunnel,
 } from "@okouai/core/node-tunnel/index";
 import type { NodeTunnelSession } from "@okouai/core/node-tunnel/session";
 import { command, computed, state } from "ccstate";
 import { accept } from "../lib/accept.ts";
-import { now } from "../lib/time.ts";
+import { monotonicNow, now } from "../lib/time.ts";
 import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
 import { featureSwitches$ } from "./external/feature-switch.ts";
 import { rootSignal$, rootVersion$ } from "./root-signal.ts";
-import { detach, Reason } from "./utils.ts";
+import { detach, Reason, waitLoopUntil } from "./utils.ts";
 
 const LOCAL_CONNECT_TIMEOUT_MS = 150;
 const LOCAL_RETRY_AFTER_MS = 15_000;
 const TICKET_REFRESH_MARGIN_MS = 30_000;
+// Relay attempts wake the node at 0, 2.5 and 6.5 s and give up after 16 s,
+// like the directories pipe the tunnel replaces (`lib/pipe-directories.ts`).
+const RELAY_WAKE_WINDOWS_MS = [2500, 4000, 9500] as const;
+// A node request gets the same budget as a directories pipe request.
+const NODE_REQUEST_TIMEOUT_MS = 16_000;
+const TIMED_OUT = Symbol("timed out");
 const TUNNEL_SERVICES = [
   "svc:meta",
   "svc:fs",
@@ -74,6 +81,8 @@ export type NodeTunnelOutcome<T> =
       readonly status: number;
       readonly code: string | undefined;
     }
+  /** The node did not pair after any wake, or did not answer in time. */
+  | { readonly kind: "timeout" }
   | { readonly kind: "transport-error" };
 
 type ResolvedTunnel =
@@ -251,34 +260,64 @@ const openTunnel$ = command(
       });
     }
 
-    const pipe = await accept(
-      get(apiClient$)(nodeTunnelContract).createPipe({
-        body: { connectionId },
-        fetchOptions: { signal },
-      }),
-      [200, 400, 403, 404, 409, 503],
-      signal,
-      { showErrorToast: false },
-    );
-    signal.throwIfAborted();
-    if (pipe.status !== 200) {
-      return apiFailure(pipe.status, pipe.body);
-    }
     const [relay] = await Promise.allSettled([
-      openRelayTunnel({
-        grant: pipe.body,
+      openWokenRelayTunnel({
+        requestPipe: async () => {
+          const pipe = await accept(
+            get(apiClient$)(nodeTunnelContract).createPipe({
+              body: { connectionId },
+              fetchOptions: { signal },
+            }),
+            [200, 400, 403, 404, 409, 503],
+            signal,
+            { showErrorToast: false },
+          );
+          if (pipe.status !== 200) {
+            throw new PipeRefusedError(apiFailure(pipe.status, pipe.body));
+          }
+          return pipe.body;
+        },
+        windowsMs: RELAY_WAKE_WINDOWS_MS,
         ticket: ticket.ticket,
         expectedNodeId: ticket.nodeId,
         client: TUNNEL_CLIENT,
         signal,
+        elapse: elapseMonotonic,
       }),
     ]);
     signal.throwIfAborted();
-    return relay.status === "fulfilled"
-      ? { session: relay.value }
+    if (relay.status === "fulfilled") {
+      return { session: relay.value };
+    }
+    if (relay.reason instanceof PipeRefusedError) {
+      return relay.reason.outcome;
+    }
+    return relay.reason instanceof RelayWakeTimeoutError
+      ? { kind: "timeout" }
       : { kind: "transport-error" };
   },
 );
+
+/** A pipe request the API answered with an error; it ends the relay open. */
+class PipeRefusedError extends Error {
+  constructor(readonly outcome: ResolvedTunnel) {
+    super("The API refused the relay pipe");
+  }
+}
+
+/** Waits `ms` on the elapsed-time clock, so a system clock change cannot. */
+async function elapseMonotonic(ms: number, signal: AbortSignal): Promise<void> {
+  const until = monotonicNow() + ms;
+  await waitLoopUntil(
+    () => {
+      return monotonicNow() >= until;
+    },
+    250,
+    signal,
+    { testIntervalMs: 0 },
+  );
+  signal.throwIfAborted();
+}
 
 /**
  * Re-authenticates a cached session with a new ticket. A session that fails is
@@ -424,10 +463,13 @@ const requestNodeFs$ = command(
         return resolved;
       }
       const { session, ticket } = resolved.tunnel;
-      const [fetched] = await Promise.allSettled([
-        fetchNodeJson(session, path, ticket, signal),
-      ]);
+      const fetched = await fetchNodeJsonWithin(session, path, ticket, signal);
       signal.throwIfAborted();
+      if (fetched === TIMED_OUT) {
+        // The session may be stuck; the next request opens a fresh one.
+        set(dropTunnel$, connectionId, session);
+        return { kind: "timeout" };
+      }
       if (fetched.status === "fulfilled") {
         const { status, body } = fetched.value;
         return status === 200
@@ -445,12 +487,51 @@ const requestNodeFs$ = command(
   },
 );
 
+/**
+ * `fetchNodeJson`, settled, or `TIMED_OUT` once `NODE_REQUEST_TIMEOUT_MS`
+ * pass without an answer. The caller closes a timed-out session, which ends
+ * the request; an answer ends the deadline at its next check.
+ */
+async function fetchNodeJsonWithin(
+  session: NodeTunnelSession,
+  path: string,
+  ticket: string,
+  signal: AbortSignal,
+): Promise<PromiseSettledResult<NodeJsonResponse> | typeof TIMED_OUT> {
+  const until = monotonicNow() + NODE_REQUEST_TIMEOUT_MS;
+  let answered = false;
+  async function request() {
+    const [result] = await Promise.allSettled([
+      fetchNodeJson(session, path, ticket, signal),
+    ]);
+    answered = true;
+    return result;
+  }
+  async function deadline(): Promise<typeof TIMED_OUT> {
+    await waitLoopUntil(
+      () => {
+        return answered || monotonicNow() >= until;
+      },
+      250,
+      signal,
+      { testIntervalMs: 0 },
+    );
+    return TIMED_OUT;
+  }
+  return await Promise.race([request(), deadline()]);
+}
+
+interface NodeJsonResponse {
+  readonly status: number;
+  readonly body: unknown;
+}
+
 async function fetchNodeJson(
   session: NodeTunnelSession,
   path: string,
   ticket: string,
   signal: AbortSignal,
-): Promise<{ readonly status: number; readonly body: unknown }> {
+): Promise<NodeJsonResponse> {
   const response = await nodeTunnelFetch(session, "svc:fs", {
     method: "GET",
     path,

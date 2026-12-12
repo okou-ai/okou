@@ -121,6 +121,9 @@ function mapNodeTunnelBrowseErrorCode(
         ? "not-found"
         : "failed";
     }
+    case "timeout": {
+      return "timeout";
+    }
     case "transport-error": {
       return "failed";
     }
