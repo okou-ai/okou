@@ -44,15 +44,12 @@ function decodeSegment(segment: string | undefined): unknown {
 }
 
 describe("node tunnel routes", () => {
-  it("issues Ed25519 node tickets behind the nodeTunnel switch, loopback-only until the device is approved, and tunnel pipes only for approved hosts", async () => {
+  it("issues Ed25519 node tickets, loopback-only until the device is approved, and tunnel pipes only for approved hosts", async () => {
     const desktops = createComputerUseBddApi(context);
     const owner = member();
     await updateFeatureSwitchesForUser(context, owner, {
       [FeatureSwitchKey.RemoteDevices]: true,
-      [FeatureSwitchKey.NodeTunnel]: false,
     });
-    // The tunnel needs only `node.tunnel.v2`, so dropping the legacy pipe
-    // capabilities later leaves it working.
     const nodeHost = await desktops.startComputerUseHost(owner, {
       hostName: "Node Mac",
       supportedCapabilities: ["node.tunnel.v2"],
@@ -60,6 +57,7 @@ describe("node tunnel routes", () => {
     });
     const legacyHost = await desktops.startComputerUseHost(owner, {
       hostName: "Legacy Mac",
+      supportedCapabilities: [],
       localPort: 43_128,
     });
     const remoteHost = await desktops.startComputerUseHost(owner, {
@@ -75,29 +73,6 @@ describe("node tunnel routes", () => {
       connectionId: nodeHost.hostId,
       services: ["svc:meta", "svc:fs"],
     };
-
-    // With the `nodeTunnel` switch off, the App and CLI keep their legacy
-    // paths: both routes answer like a host that predates the tunnel.
-    for (const disabled of await Promise.all([
-      accept(
-        nodeTunnelApi.createTicket({ headers, body: { ...ticketBody } }),
-        [409],
-      ),
-      accept(
-        nodeTunnelApi.createPipe({
-          headers,
-          body: { connectionId: nodeHost.hostId },
-        }),
-        [409],
-      ),
-    ])) {
-      expect(disabled.body.error.code).toBe("NODE_TUNNEL_UNSUPPORTED");
-    }
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.RemoteDevices]: true,
-      [FeatureSwitchKey.NodeTunnel]: true,
-    });
-    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
 
     // Without Remote Device approval, the browser may still reach its own
     // host on the same machine: the ticket is valid on the loopback link only.
@@ -135,16 +110,6 @@ describe("node tunnel routes", () => {
     expect(unapprovedRemote.body.error.code).toBe(
       "REMOTE_DEVICE_ACCESS_REQUIRED",
     );
-    // An older build keeps the browser on its legacy local path.
-    const unapprovedLegacy = await accept(
-      nodeTunnelApi.createTicket({
-        headers,
-        body: { ...ticketBody, connectionId: legacyHost.hostId },
-      }),
-      [409],
-    );
-    expect(unapprovedLegacy.body.error.code).toBe("NODE_TUNNEL_UNSUPPORTED");
-
     const directory = await accept(remoteDevicesApi.list({ headers }), [200]);
     await Promise.all(
       directory.body.devices.map((device) => {
@@ -159,7 +124,6 @@ describe("node tunnel routes", () => {
       }),
     );
 
-    // Older Desktop/Gateway builds tell the client to keep its legacy path.
     const unsupported = await accept(
       nodeTunnelApi.createTicket({
         headers,
@@ -167,7 +131,7 @@ describe("node tunnel routes", () => {
       }),
       [409],
     );
-    expect(unsupported.body.error.code).toBe("NODE_TUNNEL_UNSUPPORTED");
+    expect(unsupported.body.error.code).toBe("HOST_UNSUPPORTED");
 
     // Browsers never receive exec or TCP forwarding scopes.
     const browserTcp = await accept(
@@ -262,7 +226,6 @@ describe("node tunnel routes", () => {
     const teammate = { ...member(), orgId: owner.orgId };
     await updateFeatureSwitchesForUser(context, owner, {
       [FeatureSwitchKey.RemoteDevices]: true,
-      [FeatureSwitchKey.NodeTunnel]: true,
     });
     const host = await desktops.startComputerUseHost(owner, {
       hostName: "Node Mac",

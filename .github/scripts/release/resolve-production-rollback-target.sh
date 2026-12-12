@@ -163,7 +163,7 @@ readonly BROWSER_SESSION_MUTATIONS_PATH=.github/rollback-floors/browser-session-
 readonly HOSTED_SITE_URL_ROUTING_PATH=.github/rollback-floors/hosted-site-url-routing
 readonly DESKTOP_MIGRATION_HOP_PATH=turbo/apps/api/src/signals/services/desktop-electron-migration-release.ts
 readonly COMPUTER_USE_COMMAND_NOTIFICATIONS_PATH=.github/rollback-floors/computer-use-command-notifications
-readonly REMOTE_DIRECT_PIPE_RELEASE_1_PATH=.github/rollback-floors/remote-direct-pipe-release-1
+readonly NODE_TUNNEL_V2_PATH=.github/rollback-floors/node-tunnel-v2
 readonly COMPUTER_USE_HOST_SESSION_ONLY_PATH=turbo/packages/db/src/runtime/computer-use-host.ts
 readonly NATIVE_BRIEF_MEMBER_RUNTIME_PATH=turbo/packages/db/src/runtime/org-members-metadata.ts
 readonly SESSION_STORAGE_MOUNT_RUNTIME_PATH=turbo/packages/db/src/runtime/agent-session.ts
@@ -1691,21 +1691,20 @@ if ! git merge-base --is-ancestor "$runner_browser_rpc_floor" "$TARGET_COMMIT"; 
   fail "Rollback API target predates Runner Browser RPC cutover: ${runner_browser_rpc_floor}."
 fi
 
-# Remote direct pipe Release 2 removed the legacy shell.cmd pipe launch and the
-# command-queue directory listing. Current App and CLI builds require the
-# Release 1 (#55631) pipe wake and directory pipe routes from the API, and
-# earlier Runner CLIs launch pipe hosts only through the removed Shell route.
-if ! remote_direct_pipe_release_1_floor=$(git show "origin/main:${REMOTE_DIRECT_PIPE_RELEASE_1_PATH}"); then
-  fail "Cannot read the remote direct pipe Release 1 rollback floor from main."
+# The App and outgoing CLIs require v2 even during rollback. Require
+# Yamux enabled by default (#55814) on the API and the paired Runner
+# release. The relay no longer accepts the old direct-pipe mode.
+if ! node_tunnel_v2_floor=$(git show "origin/main:${NODE_TUNNEL_V2_PATH}"); then
+  fail "Cannot read the node tunnel v2 rollback floor from main."
 fi
-if [[ ! "$remote_direct_pipe_release_1_floor" =~ ^[0-9a-f]{40}$ ]]; then
-  fail "Missing or invalid remote direct pipe Release 1 rollback floor."
+if [[ ! "$node_tunnel_v2_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid node tunnel v2 rollback floor."
 fi
-if ! git merge-base --is-ancestor "$remote_direct_pipe_release_1_floor" origin/main; then
-  fail "Remote direct pipe Release 1 rollback floor is not on main."
+if ! git merge-base --is-ancestor "$node_tunnel_v2_floor" origin/main; then
+  fail "Node tunnel v2 rollback floor is not on main."
 fi
-if ! git merge-base --is-ancestor "$remote_direct_pipe_release_1_floor" "$TARGET_COMMIT"; then
-  fail "Rollback API target predates remote direct pipe Release 1: ${remote_direct_pipe_release_1_floor}."
+if ! git merge-base --is-ancestor "$node_tunnel_v2_floor" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates node tunnel v2: ${node_tunnel_v2_floor}."
 fi
 
 # Remote Shell Release 3a (#55698) removed the last API readers and writers of
@@ -1878,8 +1877,8 @@ fi
 if ! git merge-base --is-ancestor "$run_events_floor" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates Run events Release 1: ${run_events_floor}."
 fi
-if ! git merge-base --is-ancestor "$remote_direct_pipe_release_1_floor" "$runner_tag_commit"; then
-  fail "Runner release ${runner_tag} predates remote direct pipe Release 1: ${remote_direct_pipe_release_1_floor}."
+if ! git merge-base --is-ancestor "$node_tunnel_v2_floor" "$runner_tag_commit"; then
+  fail "Runner release ${runner_tag} predates node tunnel v2: ${node_tunnel_v2_floor}."
 fi
 # The production API can keep sending gzip while Runner rollback runs.
 if ! git merge-base --is-ancestor "$DIRECT_DISPATCH_GZIP_READER_COMMIT" "$runner_tag_commit"; then

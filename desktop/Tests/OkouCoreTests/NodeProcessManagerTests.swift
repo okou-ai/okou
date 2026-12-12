@@ -94,7 +94,7 @@ final class NodeProcessManagerTests: XCTestCase {
 
   func testControlMessageEncodingMatchesNodeContract() throws {
     let configure = NodeControlMessage.configure(
-      hostId: "00000000-0000-0000-0000-000000000001", localToken: "token",
+      hostId: "00000000-0000-0000-0000-000000000001",
       workspaces: ["ws-b": "/Users/test/b", "ws-a": "/Users/test/a"],
       permissions: .object([
         "accessibility": .bool(true), "screenRecording": .bool(false),
@@ -104,7 +104,7 @@ final class NodeProcessManagerTests: XCTestCase {
     XCTAssertEqual(configure.last, 0x0A)
     XCTAssertEqual(
       String(decoding: configure.dropLast(), as: UTF8.self),
-      #"{"hostId":"00000000-0000-0000-0000-000000000001","localToken":"token","permissions":{"accessibility":true,"screenRecording":false},"type":"configure","workspaces":[{"id":"ws-a","path":"/Users/test/a"},{"id":"ws-b","path":"/Users/test/b"}]}"#
+      #"{"hostId":"00000000-0000-0000-0000-000000000001","permissions":{"accessibility":true,"screenRecording":false},"type":"configure","workspaces":[{"id":"ws-a","path":"/Users/test/a"},{"id":"ws-b","path":"/Users/test/b"}]}"#
     )
 
     // Ably delivers numbers as doubles; the node parses integral JSON numbers.
@@ -160,7 +160,6 @@ final class NodeProcessManagerTests: XCTestCase {
     let started = await manager.start()
     let endpoint = try XCTUnwrap(started)
     XCTAssertEqual(endpoint.port, 43_127)
-    XCTAssertEqual(endpoint.token.count, 64)
 
     await manager.setHostId("00000000-0000-0000-0000-000000000001")
     await manager.updateWorkspaces(["ws": "/Users/test/project"])
@@ -168,7 +167,6 @@ final class NodeProcessManagerTests: XCTestCase {
     let lastConfigure = try XCTUnwrap(node.messages.last)
     XCTAssertEqual(lastConfigure["type"].string, "configure")
     XCTAssertEqual(lastConfigure["hostId"].string, "00000000-0000-0000-0000-000000000001")
-    XCTAssertEqual(lastConfigure["localToken"].string, endpoint.token)
     XCTAssertEqual(lastConfigure["workspaces"].array?.count, 1)
 
     await manager.stop()
@@ -209,33 +207,26 @@ final class NodeProcessManagerTests: XCTestCase {
     let manager = makeManager(recorder)
     let executor = CommandExecutor(node: manager)
 
-    // The node is not running yet: only the legacy pipe capabilities are advertised.
     let beforeStart = await executor.supportedCapabilities()
-    XCTAssertEqual(
-      beforeStart,
-      [NodeProcessManager.directoriesPipeCapability, NodeProcessManager.pipeDirectCapability])
-
+    XCTAssertEqual(beforeStart, [])
     _ = await manager.start()
     let node = try XCTUnwrap(recorder.processes.first)
     let started = await executor.supportedCapabilities()
     XCTAssertEqual(
       started,
       [
-        NodeProcessManager.directoriesPipeCapability, NodeProcessManager.pipeDirectCapability,
         NodeProcessManager.nodeTunnelCapability,
       ])
 
-    for mode in ["tunnel", "directories", "remote", "forward"] {
-      let forwarded = await executor.handlePipeWake(.object(["mode": .string(mode)]))
-      XCTAssertTrue(forwarded, mode)
-    }
+    let forwarded = await executor.handlePipeWake(.object(["mode": .string("tunnel")]))
+    XCTAssertTrue(forwarded)
     let unknown = await executor.handlePipeWake(.object(["mode": .string("other")]))
     XCTAssertFalse(unknown)
     XCTAssertEqual(
       node.messages.filter { $0["type"].string == "pipeWake" }.compactMap {
         $0["payload"]["mode"].string
       },
-      ["tunnel", "directories", "remote", "forward"])
+      ["tunnel"])
 
     // Revocation ends every session inside the node.
     await executor.terminateActivePipes()
@@ -248,7 +239,7 @@ final class NodeProcessManagerTests: XCTestCase {
     let executor = CommandExecutor()
     let capabilities = await executor.supportedCapabilities()
     XCTAssertEqual(capabilities, [])
-    let started = await executor.handlePipeWake(.object(["mode": .string("directories")]))
+    let started = await executor.handlePipeWake(.object(["mode": .string("tunnel")]))
     XCTAssertFalse(started)
   }
 

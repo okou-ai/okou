@@ -1,3 +1,7 @@
+import {
+  CLIENT_TYPE_APP,
+  CLIENT_TYPE_HEADER,
+} from "@okouai/api-contracts/contracts/client-headers";
 import { command } from "ccstate";
 import {
   featureSwitchesContract,
@@ -13,7 +17,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { setResHeader$ } from "../context/hono";
+import { setResHeader$, request$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import {
@@ -75,7 +79,15 @@ const enabledFeatureSwitchesResponse$ = command(
     });
     return {
       status: 200 as const,
-      body: { enabled },
+      // Pre-cutover App bundles (including 0.1266.0) select v2 using this
+      // key. New bundles ignore unknown keys. Remove once the Web floor
+      // requires a v2-only bundle (#55759).
+      body: {
+        enabled:
+          get(request$).header(CLIENT_TYPE_HEADER) === CLIENT_TYPE_APP
+            ? [...enabled, "nodeTunnel"]
+            : enabled,
+      },
     };
   },
 );

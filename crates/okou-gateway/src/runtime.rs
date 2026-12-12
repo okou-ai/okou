@@ -12,14 +12,11 @@ use crate::api::{
     TokenManager,
 };
 use crate::config::{GATEWAY_VERSION, os_version_string};
-use crate::directories::{DIRECTORIES_PIPE_CAPABILITY, DirectoryBrowser};
+use crate::directories::DirectoryBrowser;
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind};
 use crate::node::ticket::TicketKeys;
 use crate::node::{NODE_TUNNEL_CAPABILITY, link_relay, server};
-use crate::pipe_host::{
-    PIPE_DIRECT_CAPABILITY, PipeHostConfig, PipeHostMode, parse_pipe_wake_payload,
-    run_pipe_host_with_config, terminate_active_pipe_hosts,
-};
+use crate::pipe_host::parse_pipe_wake_payload;
 
 pub const ACCESS_REVOKED_EVENT: &str = "accessRevoked";
 pub const PIPE_WAKE_EVENT: &str = "pipeWake";
@@ -29,25 +26,23 @@ struct DirectPipeRegistry {
     active: HashSet<String>,
     recent_order: VecDeque<String>,
     recent_set: HashSet<String>,
-    cancel: CancellationToken,
 }
 
 impl DirectPipeRegistry {
-    fn new(parent: &CancellationToken) -> Self {
+    fn new() -> Self {
         Self {
             active: HashSet::new(),
             recent_order: VecDeque::new(),
             recent_set: HashSet::new(),
-            cancel: parent.child_token(),
         }
     }
 
-    fn try_claim(&mut self, pipe_id: &str) -> Option<CancellationToken> {
+    fn try_claim(&mut self, pipe_id: &str) -> bool {
         if self.active.contains(pipe_id) || self.recent_set.contains(pipe_id) {
-            return None;
+            return false;
         }
         self.active.insert(pipe_id.to_string());
-        Some(self.cancel.child_token())
+        true
     }
 
     fn finish(&mut self, pipe_id: &str) {
@@ -61,11 +56,6 @@ impl DirectPipeRegistry {
             }
         }
     }
-
-    fn revoke_all(&mut self, parent: &CancellationToken) {
-        self.cancel.cancel();
-        self.cancel = parent.child_token();
-    }
 }
 
 pub struct GatewayRuntimeOptions {
@@ -74,7 +64,6 @@ pub struct GatewayRuntimeOptions {
     pub installation_id: String,
     pub host_name: String,
     pub home_dir: PathBuf,
-    pub pipe_pids_dir: Option<PathBuf>,
     pub ably_host: Option<String>,
     pub ably_rest_host: Option<String>,
     /// Preferred loopback node port (`node::server::PREFERRED_PORT` in production).
@@ -134,9 +123,6 @@ pub async fn run_gateway(
     let Some(registration) = registration else {
         node.shutdown_token().cancel();
         node_server.abort();
-        if let Some(ref pids_dir) = options.pipe_pids_dir {
-            terminate_active_pipe_hosts(pids_dir);
-        }
         return Ok(());
     };
 
@@ -156,7 +142,7 @@ pub async fn run_gateway(
 
     let fatal_tx = Arc::new(tokio::sync::Mutex::new(Option::<String>::None));
     let runtime_cancel = shutdown.child_token();
-    let direct_pipes = Arc::new(Mutex::new(DirectPipeRegistry::new(&runtime_cancel)));
+    let direct_pipes = Arc::new(Mutex::new(DirectPipeRegistry::new()));
 
     // Start Ably presence + realtime wake/revocation subscription.
     let mut ably_sub = {
@@ -196,9 +182,6 @@ pub async fn run_gateway(
         node_server.abort();
         if let Some(sub) = ably_sub.take() {
             let _ = sub.close_and_wait().await;
-        }
-        if let Some(ref pids_dir) = options.pipe_pids_dir {
-            terminate_active_pipe_hosts(pids_dir);
         }
         let _ = api.stop_host(&host_id, generation).await;
         return Ok(());
@@ -268,20 +251,15 @@ pub async fn run_gateway(
                         Some(AblyEvent::Message(msg)) => {
                             if msg.name.as_deref() == Some(ACCESS_REVOKED_EVENT) {
                                 tracing::warn!("Access revoked by server; terminating active pipes");
-                                direct_pipes.lock().await.revoke_all(&runtime_cancel);
                                 node.revoke_all();
-                                if let Some(ref pids_dir) = options.pipe_pids_dir {
-                                    terminate_active_pipe_hosts(pids_dir);
-                                }
                             } else if msg.name.as_deref() == Some(PIPE_WAKE_EVENT) {
                                 match parse_pipe_wake_payload(&msg.data) {
                                     Ok(req) => {
-                                        let Some(pipe_cancel) =
+                                        if !
                                             direct_pipes.lock().await.try_claim(&req.pipe_id)
-                                        else {
+                                         {
                                             continue;
                                         };
-                                        if req.mode == PipeHostMode::Tunnel {
                                             let pipes_ref = direct_pipes.clone();
                                             let node_ref = node.clone();
                                             let pipe_id = req.pipe_id.clone();
@@ -294,32 +272,6 @@ pub async fn run_gateway(
                                                 tracing::info!(%reason, "Relay tunnel session closed");
                                                 pipes_ref.lock().await.finish(&pipe_id);
                                             });
-                                            continue;
-                                        }
-                                        // N2: remove — legacy forward/remote/directories pipe modes.
-                                        // Clients and removal gates are stated in
-                                        // `node/control.rs` `start_pipe`.
-                                        let pipes_ref = direct_pipes.clone();
-                                        let dirs_ref = directories.clone();
-                                        let pipe_id = req.pipe_id.clone();
-                                        let mode = req.mode;
-                                        tracing::info!(?mode, "Starting direct pipe host");
-                                        tokio::spawn(async move {
-                                            let outcome = run_pipe_host_with_config(
-                                                &req.host_url,
-                                                PipeHostConfig {
-                                                    mode,
-                                                    directories: Some(dirs_ref),
-                                                    cancel: pipe_cancel,
-                                                    register_pid: false,
-                                                },
-                                            )
-                                            .await;
-                                            if let Err(err) = outcome {
-                                                tracing::warn!(?mode, error = %err, "Direct pipe host exited with error");
-                                            }
-                                            pipes_ref.lock().await.finish(&pipe_id);
-                                        });
                                     }
                                     Err(err) => {
                                         tracing::warn!(error = %err, "Ignoring invalid pipeWake payload");
@@ -356,13 +308,9 @@ pub async fn run_gateway(
     }
 
     // Graceful shutdown: stop active pipes and report host stop.
-    direct_pipes.lock().await.revoke_all(&runtime_cancel);
     node.send_goaway("shutdown");
     node.shutdown_token().cancel();
     node_server.abort();
-    if let Some(ref pids_dir) = options.pipe_pids_dir {
-        terminate_active_pipe_hosts(pids_dir);
-    }
     runtime_cancel.cancel();
     if let Some(handle) = heartbeat_handle {
         let _ = handle.await;
@@ -379,11 +327,7 @@ pub async fn run_gateway(
 }
 
 pub fn supported_capabilities() -> Vec<String> {
-    vec![
-        DIRECTORIES_PIPE_CAPABILITY.to_string(),
-        PIPE_DIRECT_CAPABILITY.to_string(),
-        NODE_TUNNEL_CAPABILITY.to_string(),
-    ]
+    vec![NODE_TUNNEL_CAPABILITY.to_string()]
 }
 
 async fn register_with_retry(

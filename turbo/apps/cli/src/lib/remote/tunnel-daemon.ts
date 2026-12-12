@@ -4,7 +4,7 @@ import {
   openNodeExec,
   type NodeExecChannel,
 } from "@okouai/core/node-tunnel/exec";
-import type { RemoteJobStatus } from "../pipe/remote-protocol";
+import type { RemoteJobStatus } from "./job";
 import type { DaemonExecEvent, DaemonRequest } from "./daemon";
 import { ensurePrivateDir, jobFilePaths, writeJobStatus } from "./paths";
 import type { CliTunnel } from "./tunnel";

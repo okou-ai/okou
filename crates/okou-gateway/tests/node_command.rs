@@ -17,7 +17,7 @@ fn http_get(port: u16, request: &str) -> String {
 }
 
 #[test]
-fn reports_readiness_applies_configuration_and_exits_when_the_parent_closes_stdin() {
+fn reports_readiness_and_exits_when_the_parent_closes_stdin() {
     let keys = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../fixtures/node-tunnel/tickets.json"
@@ -49,25 +49,14 @@ fn reports_readiness_applies_configuration_and_exits_when_the_parent_closes_stdi
     let configure = json!({
         "type": "configure",
         "hostId": "host-1",
-        "localToken": "local-token",
         "workspaces": [],
         "permissions": { "accessibility": true, "screenRecording": false },
     });
     writeln!(stdin, "{configure}").unwrap();
     stdin.flush().unwrap();
 
-    let request = "GET /ping HTTP/1.1\r\nOrigin: https://app.okou.ai\r\nAuthorization: Bearer local-token\r\n\r\n";
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let response = loop {
-        let response = http_get(port, request);
-        if response.contains("host-1") || Instant::now() > deadline {
-            break response;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    };
-    assert!(response.contains("\"hostId\":\"host-1\""), "{response}");
-    assert!(response.contains("\"appVersion\":\"1.8.0\""), "{response}");
-
+    let response = http_get(port, "GET /v1/meta HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    assert!(response.contains("401"), "{response}");
     drop(stdin);
     let deadline = Instant::now() + Duration::from_secs(10);
     let status = loop {

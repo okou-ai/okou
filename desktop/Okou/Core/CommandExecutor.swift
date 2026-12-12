@@ -3,8 +3,6 @@ import Foundation
 
 public actor CommandExecutor {
   public static let capabilities = [
-    NodeProcessManager.directoriesPipeCapability,
-    NodeProcessManager.pipeDirectCapability,
     NodeProcessManager.nodeTunnelCapability,
   ]
   public let directories: DirectoryBrowser
@@ -37,33 +35,14 @@ public actor CommandExecutor {
 
   /// Device authorization grants every capability; there is no separate shell switch.
   public func supportedCapabilities() async -> [String] {
-    guard node.isAvailable else { return [] }
-    var supported = [
-      NodeProcessManager.directoriesPipeCapability, NodeProcessManager.pipeDirectCapability,
-    ]
-    if await node.currentEndpoint() != nil {
-      supported.append(NodeProcessManager.nodeTunnelCapability)
-    }
-    return supported
+    guard node.isAvailable, await node.currentEndpoint() != nil else { return [] }
+    return Self.capabilities
   }
 
   /// Forwards an Ably `pipeWake` to the node, which validates the payload and grant.
   @discardableResult
   public func handlePipeWake(_ payload: JSONValue) async -> Bool {
-    guard node.isAvailable, let mode = payload["mode"].string else { return false }
-    switch mode {
-    case "tunnel":
-      break
-    // N2: remove — legacy directories/remote/forward pipe modes. They serve web
-    // tabs and CLIs from before the node tunnel, and current ones while the
-    // `nodeTunnel` switch is off. Gates (docs/fallback.md section 7): the switch
-    // is on for everyone and removed; the web client floor excludes pre-tunnel
-    // builds; pre-tunnel CLI instances have drained.
-    case "directories", "remote", "forward":
-      break
-    default:
-      return false
-    }
+    guard node.isAvailable, payload["mode"].string == "tunnel" else { return false }
     return await node.forwardPipeWake(payload)
   }
 

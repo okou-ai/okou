@@ -6,7 +6,6 @@ import {
   sign,
   type KeyObject,
 } from "node:crypto";
-import type { NodeTunnelService } from "@okouai/api-contracts/contracts/node-tunnel";
 
 import { env, envSingleton } from "../../lib/env";
 import { now } from "../../lib/time";
@@ -72,7 +71,7 @@ export function signNodeTicket(params: {
   readonly nodeId: string;
   readonly orgId: string;
   readonly userId: string;
-  readonly scope: readonly NodeTunnelService[];
+  readonly scope: readonly string[];
   readonly maxTtlSeconds?: number;
   /** Restricts the ticket to the node's loopback link (`link: "loopback"`). */
   readonly loopbackOnly: boolean;

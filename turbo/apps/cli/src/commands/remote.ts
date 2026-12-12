@@ -6,17 +6,17 @@ import { remoteDeviceApprovalSchema } from "@okouai/api-contracts/validators/rem
 import { Command, InvalidArgumentError } from "commander";
 import { uuid } from "zod";
 import { getClientConfig, handleError } from "../lib/api/core/client-factory";
-import { createDesktopShellPipeGrant } from "../lib/api/domains/computer-use";
 import { decodeSandboxTokenPayload } from "../lib/api/sandbox-token";
 import { withErrorHandler } from "../lib/command/with-error-handler";
-import { serveForward } from "../lib/pipe/client";
 import {
   DEFAULT_DISPLAY_MAX_BYTES,
   DEFAULT_EXEC_WAIT_SECONDS,
   DEFAULT_TRANSFER_MAX_BYTES,
-} from "../lib/pipe/remote-protocol";
+} from "../lib/remote/job";
 import { getPlatformOrigin } from "../lib/platform-url";
 import { runRemoteDaemonProcess } from "../lib/remote/daemon";
+import { publishSandbox } from "../lib/remote/sandbox-node";
+import { sandboxTargetSchema } from "@okouai/api-contracts/contracts/node-tunnel";
 import { openCliTunnel, type CliTunnel } from "../lib/remote/tunnel";
 import { serveTunnelForward } from "../lib/remote/tunnel-forward";
 import {
@@ -28,7 +28,6 @@ import {
   runRemoteRshBridge,
 } from "../lib/remote/rsync-client";
 import { finalizeActionUrl } from "./connector/action-url";
-import { connectGrantPipe } from "./pipe/wake";
 import { executeSshFileTransfer } from "./ssh/files";
 
 async function readDirectory() {
@@ -147,7 +146,7 @@ async function readStdinCommand(): Promise<string> {
 async function runTunnelForward(
   tunnel: CliTunnel,
   port: number,
-  remotePort: number,
+  remotePort: number | string,
   log: (message: string) => void,
   reason: string,
 ): Promise<void> {
@@ -159,7 +158,7 @@ async function runTunnelForward(
     throw error;
   }
   log(
-    `forwarding 127.0.0.1:${port} -> computer localhost:${remotePort}; press Ctrl+C to stop`,
+    `forwarding 127.0.0.1:${port} -> ${typeof remotePort === "number" ? "computer localhost:" + remotePort : remotePort}; press Ctrl+C to stop`,
   );
   const stop = () => {
     tunnel.close("Forward stopped");
@@ -342,7 +341,7 @@ export function createRemoteCommand(): Command {
     .addHelpText(
       "after",
       `
-Routes automatically by --connection-id (Desktop/Gateway over okou pipe, or SSH).
+Routes automatically by --connection-id (Desktop/Gateway over node tunnel, or SSH).
 Fast commands print raw stdout/stderr directly and exit with the remote exit code.
 Slow or large commands print a preview and continue streaming into:
   /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.json}
@@ -423,7 +422,7 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
   remote
     .command("upload")
     .description(
-      "Upload a file or directory to a Desktop/Gateway (rsync over pipe) or SSH (SFTP) connection",
+      "Upload a file or directory to a Desktop/Gateway (rsync over the node tunnel) or SSH (SFTP) connection",
     )
     .requiredOption(
       "--connection-id <id>",
@@ -486,7 +485,7 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
   remote
     .command("download")
     .description(
-      "Download a file or directory from a Desktop/Gateway (rsync over pipe) or SSH (SFTP) connection",
+      "Download a file or directory from a Desktop/Gateway (rsync over the node tunnel) or SSH (SFTP) connection",
     )
     .requiredOption(
       "--connection-id <id>",
@@ -593,61 +592,117 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
             services: ["tcp"],
             log,
           });
-          if (tunnel) {
-            await runTunnelForward(
-              tunnel,
-              port,
-              remotePort,
-              log,
-              options.reason,
-            );
-            return;
-          }
-          // N2: remove — legacy `forward` mode; gates: domains/node-tunnel.ts.
-          const grant = await createDesktopShellPipeGrant({
-            hostId: resolved.id,
-            port: remotePort,
-            mode: "forward",
-          });
-          const connection = await connectGrantPipe({
-            connectionId: resolved.id,
-            grant,
-            mode: "forward",
-            log,
-          });
-          let server: Server;
-          try {
-            server = await serveForward(
-              connection,
-              port,
-              remotePort,
-              log,
-              options.reason,
-              {
-                threadId: grant.threadId,
-                threadTitle: grant.threadTitle,
-              },
-            );
-          } catch (error) {
-            connection.close("Could not bind local forward port");
-            throw error;
-          }
-          log(
-            `forwarding 127.0.0.1:${port} -> computer localhost:${remotePort}; press Ctrl+C to stop`,
-          );
+          await runTunnelForward(tunnel, port, remotePort, log, options.reason);
+        },
+      ),
+    );
+
+  remote
+    .command("publish", {
+      hidden: !decodeSandboxTokenPayload()?.capabilities.includes(
+        "sandbox-node:publish",
+      ),
+    })
+    .description(
+      "Publish selected loopback services from this Sandbox until stopped or the Run ends",
+    )
+    .option(
+      "--port <port>",
+      "Publish a local TCP port, repeat for multiple ports",
+      (value: string, ports: number[]) => {
+        return [...ports, parsePort(value)];
+      },
+      [],
+    )
+    .option(
+      "--agent-port <port>",
+      "Expose a local Agent service only as svc:agent",
+      parsePort,
+    )
+    .option("--json", "Print the Run ID and published targets as JSON")
+    .action(
+      withErrorHandler(
+        async (options: {
+          port: number[];
+          agentPort?: number;
+          json?: boolean;
+        }) => {
+          assertCapability("sandbox-node:publish", "Sandbox publication");
+          const controller = new AbortController();
           const stop = () => {
-            connection.close("Forward stopped");
+            return controller.abort();
           };
           process.once("SIGINT", stop);
           process.once("SIGTERM", stop);
           try {
-            const reason = await connection.waitForClose();
-            log(`pipe closed: ${reason}`);
+            await publishSandbox(
+              {
+                ports: options.port,
+                agentPort: options.agentPort,
+                log: (message) => {
+                  return console.error(message);
+                },
+                ready: (runId, targets) => {
+                  console.log(
+                    options.json
+                      ? JSON.stringify({ runId, targets })
+                      : "Published " +
+                          targets.join(", ") +
+                          " on Run " +
+                          runId +
+                          ". Connect with okou remote sandbox-pipe <port> --run-id " +
+                          runId +
+                          " --target " +
+                          targets[0],
+                  );
+                },
+              },
+              controller.signal,
+            );
           } finally {
             process.off("SIGINT", stop);
             process.off("SIGTERM", stop);
-            server.close();
           }
+        },
+      ),
+    );
+
+  remote
+    .command("sandbox-pipe")
+    .description(
+      "Forward a published Sandbox service to 127.0.0.1 using your owner token",
+    )
+    .argument("<port>", "Local listening port", parsePort)
+    .requiredOption("--run-id <id>", "Run ID printed by okou remote publish")
+    .requiredOption(
+      "--target <target>",
+      "svc:agent or tcp://127.0.0.1:<published-port>",
+    )
+    .action(
+      withErrorHandler(
+        async (port: number, options: { runId: string; target: string }) => {
+          if (
+            !uuid().safeParse(options.runId).success ||
+            !sandboxTargetSchema.safeParse(options.target).success
+          ) {
+            throw new InvalidArgumentError(
+              "Use the Run ID and exact target printed by okou remote publish.",
+            );
+          }
+          const log = (message: string) => {
+            return console.error(message);
+          };
+          const tunnel = await openCliTunnel({
+            sandbox: { runId: options.runId, target: options.target },
+            log,
+          });
+          await runTunnelForward(
+            tunnel,
+            port,
+            options.target,
+            log,
+            "Sandbox forwarding",
+          );
         },
       ),
     );

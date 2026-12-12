@@ -50,8 +50,6 @@ import { publishRemoteConnectionDevice } from "./remote-device-publication";
 
 const COMPUTER_USE_HOST_CLOSED_AFTER_MS = 90 * 1000;
 const COMPUTER_USE_HOSTS_CHANGED_TOPIC = "computerUseHostsChanged";
-export const PIPE_DIRECT_CAPABILITY = "pipe.direct";
-export const DIRECTORIES_PIPE_CAPABILITY = "directories.pipe";
 const L = logger("ComputerUse");
 
 const DEFAULT_COMPUTER_USE_AUTOMATION_PERMISSIONS = {
@@ -399,7 +397,6 @@ interface StartComputerUseHostParams extends ComputerUseSessionIdentity {
   readonly supportedCapabilities: readonly string[];
   readonly permissions: ComputerUseHostRow["permissions"];
   readonly localPort?: number | null;
-  readonly localToken?: string | null;
 }
 
 export const startComputerUseHost$ = command(
@@ -457,7 +454,6 @@ export const startComputerUseHost$ = command(
           status: "online",
           lastSeenAt: now,
           localPort: params.localPort ?? null,
-          localToken: params.localToken ?? null,
           createdAt: now,
           updatedAt: now,
         })
@@ -484,7 +480,6 @@ export const startComputerUseHost$ = command(
             status: "online",
             lastSeenAt: now,
             localPort: params.localPort ?? null,
-            localToken: params.localToken ?? null,
             updatedAt: now,
           },
         })
@@ -688,7 +683,6 @@ export const startGatewayComputerUseHost$ = command(
       readonly supportedCapabilities: readonly string[];
       readonly permissions: ComputerUseHostRow["permissions"];
       readonly localPort?: number | null;
-      readonly localToken?: string | null;
     },
     signal: AbortSignal,
   ): Promise<
@@ -891,7 +885,7 @@ const availableCommandHosts$ = command(
  * advertises the capability the grant needs before minting it, returning the
  * remaining TTL in seconds so a pipe never outlives its approval.
  */
-export const resolvePipeGrantAccess$ = command(
+export const resolveAgentNodeAccess$ = command(
   async (
     { get, set },
     params: {
@@ -900,7 +894,6 @@ export const resolvePipeGrantAccess$ = command(
       readonly runId: string;
       readonly deviceMode: boolean;
       readonly targetHostId: string;
-      /** Host capability the grant needs: `pipe.direct` or `node.tunnel.v2`. */
       readonly requiredCapability: string;
     },
     signal: AbortSignal,
@@ -1008,7 +1001,6 @@ export const resolveLoopbackNodeAccess$ = command(
         readonly localPort: number;
       }
     | { readonly status: "unavailable" }
-    | { readonly status: "host_unsupported" }
   > => {
     const [host] = await get(db$)
       .select()
@@ -1033,20 +1025,19 @@ export const resolveLoopbackNodeAccess$ = command(
       return { status: "unavailable" };
     }
     if (!host.supportedCapabilities.includes(params.requiredCapability)) {
-      return { status: "host_unsupported" };
+      return { status: "unavailable" };
     }
     return { status: "allowed", hostId: host.id, localPort: host.localPort };
   },
 );
 
-export const resolveDirectoryPipeAccess$ = command(
+export const resolveBrowserNodeAccess$ = command(
   async (
     { get, set },
     params: {
       readonly orgId: string;
       readonly userId: string;
       readonly targetHostId: string;
-      /** Host capability the pipe needs: `directories.pipe` or `node.tunnel.v2`. */
       readonly requiredCapability: string;
     },
     signal: AbortSignal,
@@ -1192,7 +1183,6 @@ export const heartbeatComputerUseHost$ = command(
       readonly supportedCapabilities: readonly string[];
       readonly permissions: ComputerUseHostRow["permissions"];
       readonly localPort?: number | null;
-      readonly localToken?: string | null;
     },
     signal: AbortSignal,
   ): Promise<HeartbeatComputerUseHostResult> => {
@@ -1213,16 +1203,13 @@ export const heartbeatComputerUseHost$ = command(
     const now = nowDate();
     const nextLocalPort =
       params.localPort !== undefined ? params.localPort : host.localPort;
-    const nextLocalToken =
-      params.localToken !== undefined ? params.localToken : host.localToken;
     const stateChanged =
       host.displayName !== displayName ||
       host.appVersion !== appVersion ||
       host.osVersion !== osVersion ||
       !sameStringArray(host.supportedCapabilities, supportedCapabilities) ||
       !samePermissions(host.permissions, params.permissions) ||
-      host.localPort !== nextLocalPort ||
-      host.localToken !== nextLocalToken;
+      host.localPort !== nextLocalPort;
     if (!stateChanged && computerUseHostLivenessIsFresh(host, now)) {
       return { status: "ok", hostId: host.id, hasPendingCommands: false };
     }
@@ -1236,7 +1223,6 @@ export const heartbeatComputerUseHost$ = command(
         supportedCapabilities,
         permissions: params.permissions,
         localPort: nextLocalPort,
-        localToken: nextLocalToken,
         status: "online",
         lastSeenAt: now,
         updatedAt: now,

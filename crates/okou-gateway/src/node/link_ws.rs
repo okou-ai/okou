@@ -10,7 +10,7 @@ use tokio_tungstenite::tungstenite::protocol::Role;
 
 use crate::node::context::NodeContext;
 use crate::node::http::{self, Request};
-use crate::node::legacy::is_allowed_origin;
+
 use crate::node::session::{self, LinkKind};
 use crate::pipe_host::{HEARTBEAT_INTERVAL, RELAY_SILENCE_TIMEOUT};
 
@@ -144,4 +144,24 @@ where
     })
     .await;
     reason
+}
+
+pub fn is_allowed_origin(origin: &str) -> bool {
+    let Ok(url) = url::Url::parse(origin) else {
+        return false;
+    };
+    let Some(host) = url.host_str().map(str::to_ascii_lowercase) else {
+        return false;
+    };
+    match url.scheme() {
+        "https" => {
+            host == "app.okou.ai"
+                || host == "okou.ai"
+                || host.ends_with(".okou.ai")
+                || host.ends_with(".vm0.ai")
+                || host.ends_with(".vm0.dev")
+        }
+        "http" => host == "localhost" || host == "127.0.0.1",
+        _ => false,
+    }
 }

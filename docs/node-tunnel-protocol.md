@@ -1,16 +1,18 @@
 # Node Tunnel Protocol (v2)
 
-This is the wire contract between Okou **nodes** (processes running the
-`okou-gateway` Rust core: the Desktop-embedded node and the Linux Gateway) and
-**clients** (the browser App, the CLI in a sandbox, and a CLI on the same
-machine). The Rust node uses `yamux` and the TypeScript client uses
-`@libp2p/yamux`. The interop suite runs the client against a compiled node.
-The shared fixtures in `fixtures/node-tunnel/` cover tickets and exec messages.
+Desktop and Gateway run the Rust node. A running Sandbox can host a node
+with the CLI. All three use v2 over WebSocket. Rust uses `yamux` and TypeScript
+uses `@libp2p/yamux`. Both sides open a named service or a loopback TCP stream
+with the same framing. The interop suite runs the client against a compiled
+Rust node. See `fixtures/node-tunnel/` for ticket and exec examples.
 
-The N1 wire protocol is incompatible with v2. Temporary tunnel outages are
-acceptable while the Worker, API, nodes and clients roll out. The API requires
-the `node.tunnel.v2` capability. Pre-tunnel clients keep their existing loopback
-endpoints and pipe grants.
+Desktop and Gateway advertise `node.tunnel.v2` at registration. The supported
+versions start at Desktop 1.9.1, Gateway 1.7.1, Web 0.1265.1 and CLI 11.10.1.
+Before cutover, drain older Runner images and running guests, refresh cached
+Web clients and confirm the API rollback target supports v2. Pre-cutover
+App builds including 0.1265.1 and 0.1266.0 select v2 by reading the enabled-key
+list. App responses carry the fixed selection until the Web floor requires
+a v2-only build.
 
 ## Layers
 
@@ -53,7 +55,7 @@ endpoints and pipe grants.
   forwards binary messages unchanged.
 - Both peers set `mode=tunnel`. The API and Worker authenticate the string
   `v4:tunnel:{pipeId}:{sub}:{role}:{port}:{exp}` using the existing HMAC key.
-  Other pipes use the v3 grant. The port value for a tunnel is 1.
+  The signed port value for a tunnel is 1. Target authorization happens on the node.
 - The Worker sends a JSON text `{"type":"paired"}` before binary traffic.
   Both endpoints send text `ping` every 10 seconds. The Worker answers `pong`.
   A peer may request a close with `{"type":"close","reason":"..."}`.
@@ -109,7 +111,7 @@ opening target streams. On failure the node sends `error` and closes the link.
 }
 ```
 
-`kind` is `desktop` or `gateway`. `services` lists the targets this session's
+`kind` is `desktop`, `gateway` or `sandbox`. `services` lists the targets this session's
 ticket allows and the node offers.
 
 ```json
@@ -131,7 +133,7 @@ continue.
 ### Revocation
 
 When the node receives Ably `accessRevoked`, it closes every tunnel session
-(and every legacy pipe host) with reason `access_revoked`.
+with reason `access_revoked`.
 
 ### Draining
 
@@ -156,7 +158,7 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 | `iss`   | Always `okou-api`                                                 |
 | `aud`   | Node ID (the computer-use host ID)                                |
 | `sub`   | `<orgId>:<userId>` of the accessor                                |
-| `scope` | Array of granted targets: `svc:meta`, `svc:fs`, `svc:exec`, `tcp` |
+| `scope` | Array of granted device scopes or an exact Sandbox target |
 | `iat`   | Issued-at, Unix seconds                                           |
 | `exp`   | Expiry, Unix seconds; the API issues 5-minute tickets             |
 | `jti`   | Unique ticket ID                                                  |
@@ -182,9 +184,9 @@ base64url(header) "." base64url(payload) "." base64url(signature)
   loopback port, since only a browser on the same machine can reach that link;
   relay pipes still require approval.
 - Agent tokens (the CLI) need the `computer-use:shell:write` capability and a
-  device authorized for the run, and may request every scope.
+  device authorized for the run, and may request device scopes.
 
-## L4 Targets
+## L4 Device Targets
 
 | Target                   | Scope      | Who                      |
 | ------------------------ | ---------- | ------------------------ |
@@ -323,15 +325,44 @@ and the run's chat thread, which the API returns with the ticket.
 - `pipe`: one record per forwarded port and session, `running` at the first
   `tcp` stream to the port and `succeeded` when the session ends.
 
-## Legacy Endpoints
+## Sandbox nodes
 
-For clients that still use the legacy transports (builds from before the
-tunnel, and current builds while the `nodeTunnel` switch is off), the node also
-serves on the same port, with `Authorization: Bearer <localToken>` and the same
-Origin allowlist and CORS rules as the retired Swift loopback server:
+A publisher runs in the guest with the current Run's `OKOU_TOKEN` and
+`sandbox-node:publish` capability. The `sandboxNode` switch controls rollout
+of that capability. The Runner remains responsible for the guest and its
+assignment. The guest never needs Desktop enrollment, a device access grant,
+an Ably subscription or an inbound listener on its network interface.
 
-- `GET /ping` → `{"hostId":string|null,"appVersion":string}`
-- `GET /directories?path=`
-- `GET /files/search?workspaceId=&q=&limit=`
+1. Start an Agent listener on `127.0.0.1:9010` and an HTTP server on
+   `127.0.0.1:3000` in the guest. The two services are independent.
+2. Run `okou remote publish --agent-port 9010 --port 3000 --json` in the
+   guest. Leave this foreground process running. The output names the Run and
+   the exact targets. Repeated `--port` flags publish more loopback ports.
+3. On the owner's computer, use a CLI authenticated with the owner's PAT.
+   Run `okou remote sandbox-pipe 8080 --run-id <run-id> --target tcp://127.0.0.1:3000`.
+   Visit `http://127.0.0.1:8080/` on that computer.
+4. For the Agent, run `okou remote sandbox-pipe 9011 --run-id <run-id> --target svc:agent`.
+   Connect an Agent client to `127.0.0.1:9011`. The Agent owns its application
+   protocol. Naming its service does not publish port 9010 as a TCP target.
 
-The legacy pipe modes (`forward`, `remote`, `directories`) are unchanged.
+### Assignment and lifecycle
+
+- `POST /api/node-tunnel/sandbox/offer` derives the Run and owner from the
+  agent token and registers one waiting host relay per running Run. The row
+  stores a random publisher instance ID, Runner ID and generation, exact
+  targets, pipe ID, expiry and claim status. Role signatures stay out of storage.
+- `POST /api/node-tunnel/sandbox/connect` accepts the owner's session or PAT.
+  A conditional update checks organization, user, active assignment, lease,
+  requested target and claim state together. The client gets the client grant
+  and an Ed25519 ticket for `sandbox:<runId>:<instanceId>` and one exact target.
+  The host independently verifies the ticket and resolves the target through
+  its local service map. Each forwarded connection uses its own Yamux stream.
+- The publisher offers another relay after pairing. Idle offers rotate after
+  40 seconds. Replacement requires the previous pipe ID, instance and current
+  Runner assignment. A publisher accepts up to eight concurrent sessions.
+  `/renew` rechecks the publisher and target before renewing a client ticket.
+- Stopping the publisher closes the active sessions and calls `/release`.
+  Completion deletes the registration with the Run. Assignment changes block
+  new claims and renewals. An unreachable publisher loses its 60-second lease.
+  Session teardown on lost assignment is bounded by that lease while the
+  process is running. The existing relay expiry still applies.

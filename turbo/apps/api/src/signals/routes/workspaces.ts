@@ -9,7 +9,6 @@ import type { RouteEntry } from "../route-entry";
 import {
   getWorkspaceSkills$,
   listActiveWorkspaces$,
-  listLocalHostConnections$,
   updateWorkspace$,
   upsertWorkspace$,
 } from "../services/workspace.service";
@@ -125,25 +124,7 @@ const getWorkspaceSkillsRoute$ = command(
   },
 );
 
-const listLocalConnectionsRoute$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    set(setResHeader$, "Cache-Control", "no-store");
-    const auth = get(organizationAuthContext$);
-    const connections = await set(
-      listLocalHostConnections$,
-      { orgId: auth.orgId, userId: auth.userId },
-      signal,
-    );
-    signal.throwIfAborted();
-    return { status: 200 as const, body: { connections: [...connections] } };
-  },
-);
-
 export const workspacesRoutes: readonly RouteEntry[] = [
-  {
-    route: workspacesContract.localConnections,
-    handler: authRoute(sessionOwnerAuth, listLocalConnectionsRoute$),
-  },
   {
     route: workspacesContract.list,
     handler: authRoute(sessionOwnerAuth, listWorkspaces$),

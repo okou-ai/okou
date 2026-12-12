@@ -7,6 +7,9 @@ import type { Uint8ArrayList } from "uint8arraylist";
 export const MAX_STREAMS = 128;
 
 export interface RelayLinkOptions {
+  readonly role?: "host" | "client";
+  /** The relay accepted the WebSocket. The other peer may still be absent. */
+  readonly onConnected?: () => void;
   readonly pairTimeoutMs?: number;
   readonly heartbeatIntervalMs?: number;
   readonly relaySilenceTimeoutMs?: number;
@@ -21,8 +24,14 @@ export interface TunnelLink {
 class SocketTransport extends AbstractMessageStream {
   private monitor?: ReturnType<typeof setInterval>;
 
-  constructor(private readonly socket: WebSocket) {
-    super({ direction: "outbound", log: logger("okou:tunnel") });
+  constructor(
+    private readonly socket: WebSocket,
+    inbound: boolean,
+  ) {
+    super({
+      direction: inbound ? "inbound" : "outbound",
+      log: logger("okou:tunnel"),
+    });
     this.addEventListener("close", () => {
       clearInterval(this.monitor);
       socket.close();
@@ -65,13 +74,20 @@ function connect(
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(url);
     socket.binaryType = "arraybuffer";
-    const transport = new SocketTransport(socket);
+    const host = relay?.role === "host";
+    const transport = new SocketTransport(socket, host);
     const mux = yamux({
       enableKeepAlive: false,
-      maxInboundStreams: 0,
-      maxOutboundStreams: MAX_STREAMS + 1,
+      maxInboundStreams: host ? MAX_STREAMS + 1 : 0,
+      maxOutboundStreams: host ? 0 : MAX_STREAMS + 1,
       streamOptions: { maxStreamWindowSize: 1024 * 1024 },
     })().createStreamMuxer(transport);
+    let onConnected = relay?.onConnected;
+    const accepted = () => {
+      const notify = onConnected;
+      onConnected = undefined;
+      notify?.();
+    };
     let paired = false;
     let ended = false;
     let lastHeard = Date.now();
@@ -159,7 +175,10 @@ function connect(
         close("Invalid tunnel message");
         return;
       }
-      if (data === "pong") return;
+      if (data === "pong") {
+        accepted();
+        return;
+      }
       try {
         const message: unknown = JSON.parse(data);
         if (
@@ -168,6 +187,7 @@ function connect(
           "type" in message
         ) {
           if (message.type === "paired") {
+            accepted();
             ready();
             return;
           }

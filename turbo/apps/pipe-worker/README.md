@@ -1,30 +1,14 @@
 # Pipe relay
 
-This independent Cloudflare Worker is the rendezvous point for `okou pipe`.
-A sandbox (`role=client`) and a user's computer (`role=host`) each open an
-outbound WebSocket to `/v1/pipes/<pipe-id>`. The `PipeRendezvous` Durable
-Object for that ID keeps one current socket per role, sends both a `paired`
-text message whenever both are connected, and forwards binary messages
-verbatim.
-
-The Worker authenticates WebSocket upgrade requests at the edge before routing
-to any Durable Object. An authorized Run calls `POST /api/computer-use/shell/pipes`
-with the target host and loopback `port` to obtain a fresh 256-bit `pipeId` and
-role-separated HMAC-SHA256 presigned grants (`clientSig` and `hostSig`,
-`?role=<client|host>&sub=<orgId>:<userId>&port=<1..65535>&exp=<unixSeconds>&sig=<base64url>`,
-valid for at most 1 hour and capped by any remaining host approval TTL). Each
-signature covers `v3:<pipeId>:<orgId>:<userId>:<role>:<port>:<exp>` under the
-`PIPE_SIGNING_SECRET` Worker secret (64 hex digits, derived via HKDF-SHA256 with
-info `okou-pipe-signing-v1` from `SECRETS_ENCRYPTION_KEY`). Missing, malformed,
-expired, cross-role, or mismatched grants receive `401 Unauthorized` without
-instantiating `PipeRendezvous`. The host-role signed URL is delivered to the
-computer over stdin through Desktop Shell, and the host refuses any stream
-targeting a port other than the signed `port`. A pipe only carries TCP streams
-to the computer's loopback interface; servers behind it (an rsync daemon, a dev
-server) are started separately, for example through Desktop Shell.
-Multiplexing, flow control and reliability live in the CLI
-(`turbo/apps/cli/src/lib/pipe`) and `okou-gateway pipe-host`; the relay never
-parses binary frames.
+This Cloudflare Worker pairs one client and one host for a v2 node tunnel.
+Both make outbound WebSocket connections to `/v1/pipes/<pipe-id>` with
+`mode=tunnel`. The API supplies separate grants to the two roles.
+Each HMAC-SHA256 signature covers
+`v4:tunnel:<pipeId>:<orgId>:<userId>:<role>:1:<exp>` using
+`PIPE_SIGNING_SECRET`, the HKDF-derived signing key. The edge checks
+the role, signature and expiry before routing to a Durable Object.
+The relay forwards binary messages verbatim. Nodes enforce session tickets
+and target permissions. See the [protocol](../../../docs/node-tunnel-protocol.md).
 
 ## Observability
 
@@ -32,15 +16,14 @@ Workers Observability Logs are enabled with `redact_query_string: true` so
 signed query parameters (`sig`, `exp`) are stripped from native invocation logs.
 Each `PipeRendezvous` instance tracks directional bytes and frames in
 hibernation-safe WebSocket attachments (rolling counters into DO storage only on
-disconnect or socket replacement) and emits one structured JSON `pipe.closed`
+disconnect) and emits one structured JSON `pipe.closed`
 event when the pipe terminates:
 
 - Identity: `pipeId`, `orgId`, `userId`
 - Lifecycle & timing: `closeOutcome` (`peer_close` | `expired` |
   `pair_timeout` | `peer_gone` | `unpaired_disconnect`), `closeCode`,
   `closeReason`, `paired`, `pairLatencyMs`, `durationMs`
-- Connections: `clientConnects`, `hostConnects`, `clientReconnects`,
-  `hostReconnects`
+- Connections: `clientConnects`, `hostConnects`
 - Traffic: `clientToHostFrames`, `clientToHostBytes`, `hostToClientFrames`,
   `hostToClientBytes`, `totalFrames`, `totalBytes`, `droppedFrames`,
   `droppedBytes`
@@ -53,28 +36,11 @@ variable in the `production` GitHub Actions environment. When set,
 `.github/scripts/deploy-pipe-worker.sh` attaches that destination to
 `observability.logs.destinations` during `wrangler deploy`.
 
-## Reconnects
+## Session lifetime
 
-Peers sequence their frames and keep them until the other side acknowledges
-them, so a dropped connection loses nothing. The relay supports that:
-
-- Every socket close is treated as a drop. The surviving side stays open while
-  the other side reconnects to the same pipe; a new socket for a role replaces
-  the previous one (which gets `closed` and code 4409).
-- Frames that arrive while the peer is away are dropped; the sender replays
-  them after the next `paired`, when both sides exchange RESUME.
-- A pipe ends only when a peer sends `{"type":"close","reason"}`, or when the
-  relay gives up. Either way the relay sends `{"type":"closed","reason"}` to
-  every socket before closing it, so peers never rely on close codes that a
-  proxy may rewrite.
-- `ping` is answered with `pong` through the Durable Object auto-response,
-  without waking it, so peers can detect a connection that died silently.
-
-| Limit           | Value | Reason                                       |
-| --------------- | ----- | -------------------------------------------- |
-| Pair timeout    | 90 s  | Desktop Shell wake plus Node startup on host |
-| Reconnect grace | 90 s  | Peers retry for 60 s after a drop            |
-| Pipe lifetime   | 1 h   | Bounded by host approval TTL (max 1 hour)    |
+After pairing, loss of either connection ends both sides. A fresh session
+needs a new grant and a new Yamux handshake. The relay has a 90-second
+pairing timeout and a maximum session lifetime of one hour.
 
 ## Environments
 
@@ -97,5 +63,4 @@ For a manual deploy, supply `SECRETS_ENCRYPTION_KEY`,
 run `bash .github/scripts/deploy-pipe-worker.sh production` from the repository
 root. The Cloudflare token needs Workers Scripts Write and Workers Routes
 Write for the account that owns `okou.site`. Deploys restart the Durable
-Objects and drop every open socket. Pipes with valid grants reconnect and
-resume.
+Objects and drop every open socket. Clients need a new session after deployment.

@@ -1,10 +1,4 @@
-import {
-  createHmac,
-  hkdfSync,
-  randomBytes,
-  timingSafeEqual,
-} from "node:crypto";
-import type { DesktopShellPipeGrant } from "@okouai/api-contracts/contracts/desktop-shell";
+import { createHmac, hkdfSync, randomBytes } from "node:crypto";
 
 import { env, envSingleton } from "../../lib/env";
 import { now } from "../../lib/time";
@@ -13,14 +7,17 @@ const PIPE_SIGNING_KEY_INFO = "okou-pipe-signing-v1";
 // Matches MAX_PIPE_LIFETIME_MS (1 hour) in @okouai/pipe-worker and the
 // one-hour Remote Device approval window.
 export const PIPE_GRANT_MAX_TTL_SECONDS = 60 * 60;
-const PIPE_GRANT_CLOCK_SKEW_SECONDS = 5 * 60;
 const PIPE_SUBJECT_COMPONENT_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
-export interface PipeGrantIdentity {
+/**
+ * Port signed into tunnel pipe grants. A tunnel pipe carries the session
+ * itself and opens no TCP port on the node; the relay only needs both ends to
+ * sign the same value.
+ */
+const TUNNEL_PIPE_PORT = 1;
+interface PipeGrantIdentity {
   readonly orgId: string;
   readonly userId: string;
-  readonly port: number;
-  readonly mode?: "tunnel";
   readonly maxTtlSeconds?: number;
 }
 
@@ -41,83 +38,26 @@ function signRoleGrant(
     sub: string;
     port: number;
     exp: number;
-    mode?: "tunnel";
   },
   role: "client" | "host",
 ): string {
-  const { pipeId, sub, port, exp, mode } = grant;
-  const prefix = mode === "tunnel" ? "v4:tunnel" : "v3";
+  const { pipeId, sub, port, exp } = grant;
   return createHmac("sha256", getPipeSigningKey())
-    .update(`${prefix}:${pipeId}:${sub}:${role}:${port}:${exp}`)
+    .update(`v4:tunnel:${pipeId}:${sub}:${role}:${port}:${exp}`)
     .digest("base64url");
 }
 
-export function signPipeHostGrant(params: {
-  readonly pipeId: string;
-  readonly orgId: string;
-  readonly userId: string;
-  readonly port: number;
-  readonly exp: number;
-}): string {
-  return signRoleGrant(
-    { ...params, sub: `${params.orgId}:${params.userId}` },
-    "host",
-  );
+export function tunnelClientGrant(pipeId: string, sub: string, exp: number) {
+  const grant = { pipeId, sub, port: TUNNEL_PIPE_PORT, exp };
+  return { ...grant, clientSig: signRoleGrant(grant, "client") };
 }
 
-/**
- * Verifies that a caller-provided `(pipeId, port, exp, clientSig)` matches an
- * active, unexpired grant minted by this API for `(orgId, userId)`.
- */
-export function verifyPipeClientSignature(params: {
-  readonly pipeId: string;
-  readonly orgId: string;
-  readonly userId: string;
-  readonly port: number;
-  readonly exp: number;
-  readonly clientSig: string;
-}): boolean {
-  if (
-    !PIPE_SUBJECT_COMPONENT_PATTERN.test(params.orgId) ||
-    !PIPE_SUBJECT_COMPONENT_PATTERN.test(params.userId)
-  ) {
-    return false;
-  }
-  const nowSeconds = Math.floor(now() / 1000);
-  if (
-    !Number.isInteger(params.exp) ||
-    params.exp <= nowSeconds ||
-    params.exp >
-      nowSeconds + PIPE_GRANT_MAX_TTL_SECONDS + PIPE_GRANT_CLOCK_SKEW_SECONDS
-  ) {
-    return false;
-  }
-  const expected = Buffer.from(
-    signRoleGrant(
-      { ...params, sub: `${params.orgId}:${params.userId}` },
-      "client",
-    ),
-    "utf8",
-  );
-  const actual = Buffer.from(params.clientSig, "utf8");
-  return expected.length === actual.length && timingSafeEqual(expected, actual);
-}
-
-export function createPipeGrant(
-  identity: PipeGrantIdentity,
-): DesktopShellPipeGrant {
+export function createPipeGrant(identity: PipeGrantIdentity) {
   if (
     !PIPE_SUBJECT_COMPONENT_PATTERN.test(identity.orgId) ||
     !PIPE_SUBJECT_COMPONENT_PATTERN.test(identity.userId)
   ) {
     throw new Error("Invalid pipe grant subject identity");
-  }
-  if (
-    !Number.isInteger(identity.port) ||
-    identity.port < 1 ||
-    identity.port > 65_535
-  ) {
-    throw new Error("Invalid pipe grant port");
   }
   const ttlSeconds = Math.max(
     1,
@@ -129,8 +69,7 @@ export function createPipeGrant(
   const pipeId = randomBytes(32).toString("base64url");
   const sub = `${identity.orgId}:${identity.userId}`;
   const exp = Math.floor(now() / 1000) + ttlSeconds;
-  const grant = { pipeId, sub, port: identity.port, exp, mode: identity.mode };
-  const clientSig = signRoleGrant(grant, "client");
+  const grant = tunnelClientGrant(pipeId, sub, exp);
   const hostSig = signRoleGrant(grant, "host");
-  return { pipeId, sub, port: identity.port, exp, clientSig, hostSig };
+  return { ...grant, hostSig };
 }

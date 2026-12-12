@@ -51,10 +51,10 @@ function runtimeBody(
   return {
     installationId: options.installationId ?? randomUUID(),
     hostName: "Session Desktop",
-    appVersion: options.appVersion ?? "1.6.0",
+    appVersion: options.appVersion ?? "1.9.1",
     osVersion: "macOS 15",
     supportedCapabilities: [
-      ...(options.supportedCapabilities ?? ["pipe.direct", "directories.pipe"]),
+      ...(options.supportedCapabilities ?? ["node.tunnel.v2"]),
     ],
     permissions: { accessibility: true, screenRecording: true },
   };
@@ -195,20 +195,20 @@ describe("Native Computer Use session authentication", () => {
     const rejected = await accept(
       sessionHosts().register({
         headers: sessionHeaders,
-        body: runtimeBody({ appVersion: "1.5.9" }),
+        body: runtimeBody({ appVersion: "1.9.0" }),
       }),
       [426],
     );
 
     expect(rejected.body).toMatchObject({
       error: { code: "DESKTOP_UPDATE_REQUIRED" },
-      minimumSupportedVersion: "1.6.0",
+      minimumSupportedVersion: "1.9.1",
     });
 
     const accepted = await accept(
       sessionHosts().register({
         headers: sessionHeaders,
-        body: runtimeBody({ appVersion: "1.6.0" }),
+        body: runtimeBody({ appVersion: "1.9.1" }),
       }),
       [200],
     );
@@ -219,7 +219,7 @@ describe("Native Computer Use session authentication", () => {
   it("computer-use-session-hosts-002 closes admission for existing old hosts while still allowing heartbeat and stop", async () => {
     const admin = createBddApi(context).user({ orgRole: "org:admin" });
     const setup = await registerDesktopHost(admin, {
-      appVersion: "1.5.9",
+      appVersion: "1.9.0",
     });
     desktopCompatibility.minimumSupportedVersion = shippedDesktopMinimumVersion;
 
@@ -231,7 +231,7 @@ describe("Native Computer Use session authentication", () => {
         params: { hostId: setup.hostId },
         body: {
           connectionGeneration: setup.connectionGeneration,
-          supportedCapabilities: ["pipe.direct", "directories.pipe"],
+          supportedCapabilities: ["node.tunnel.v2"],
         },
       }),
       [426],
@@ -247,7 +247,7 @@ describe("Native Computer Use session authentication", () => {
         headers: sessionHeaders,
         params: { hostId: setup.hostId },
         body: {
-          ...runtimeBody({ appVersion: "1.5.9" }),
+          ...runtimeBody({ appVersion: "1.9.0" }),
           connectionGeneration: setup.connectionGeneration,
         },
       }),
@@ -423,7 +423,7 @@ describe("Native Computer Use session authentication", () => {
         params: { hostId: setup.hostId },
         body: {
           connectionGeneration: setup.connectionGeneration,
-          supportedCapabilities: ["pipe.direct", "directories.pipe"],
+          supportedCapabilities: ["node.tunnel.v2"],
         },
       }),
       [409],
@@ -463,7 +463,7 @@ describe("Native Computer Use session authentication", () => {
         params: { hostId: setup.hostId },
         body: {
           connectionGeneration: setup.connectionGeneration,
-          supportedCapabilities: ["pipe.direct", "directories.pipe"],
+          supportedCapabilities: ["node.tunnel.v2"],
         },
       }),
       [409],
@@ -723,9 +723,9 @@ describe("Native Computer Use session authentication", () => {
       livenessMode: "presence" as const,
       presenceOnly: true,
       hostName: "Linux Dev Box A",
-      appVersion: "1.5.0",
+      appVersion: "1.7.1",
       osVersion: "Linux 6.8.0 (x86_64)",
-      supportedCapabilities: ["directories.pipe", "pipe.direct"],
+      supportedCapabilities: ["node.tunnel.v2"],
       permissions: { accessibility: false, screenRecording: false },
     };
     await accept(
@@ -734,7 +734,7 @@ describe("Native Computer Use session authentication", () => {
         body: {
           installationId: installationIdA,
           hostName: "Linux Dev Box A",
-          appVersion: "1.5.0",
+          appVersion: "1.7.1",
           osVersion: "Linux 6.8.0 (x86_64)",
           permissions: { accessibility: false, screenRecording: false },
         },
@@ -758,7 +758,7 @@ describe("Native Computer Use session authentication", () => {
         body: {
           installationId: installationIdA,
           hostName: "Linux Dev Box A",
-          appVersion: "1.5.0",
+          appVersion: "1.7.1",
           osVersion: "Linux 6.8.0 (x86_64)",
           permissions: { accessibility: false, screenRecording: false },
         },
@@ -777,7 +777,7 @@ describe("Native Computer Use session authentication", () => {
         body: {
           installationId: installationIdB,
           hostName: "Linux Dev Box B",
-          appVersion: "1.5.0",
+          appVersion: "1.7.1",
           osVersion: "Linux 6.8.0 (x86_64)",
           permissions: { accessibility: false, screenRecording: false },
         },
@@ -990,7 +990,7 @@ describe("Native Computer Use session authentication", () => {
         body: {
           installationId: randomUUID(),
           hostName: "Expired Box",
-          appVersion: "1.5.0",
+          appVersion: "1.7.1",
           osVersion: "Linux 6.8.0 (x86_64)",
           permissions: { accessibility: false, screenRecording: false },
         },
@@ -1209,7 +1209,7 @@ describe("Native Computer Use session authentication", () => {
       },
     );
 
-    // Raising the Desktop floor to 1.6.0 rejects Desktop 1.5.0 while Linux okou-gateway 1.0.0 stays accepted.
+    // Raising the Desktop floor to 1.9.1 rejects Desktop 1.7.1 while Linux okou-gateway 1.0.0 stays accepted.
     desktopCompatibility.minimumSupportedVersion = "1.6.0";
     gatewayCompatibility.minimumSupportedVersion = "0.61.0";
 

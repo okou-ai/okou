@@ -2,10 +2,8 @@ import { artifactMentionCandidatesContract } from "@okouai/api-contracts/contrac
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import {
   mockLoopbackNode,
@@ -13,7 +11,6 @@ import {
 } from "../../../__tests__/node-tunnel-fixture.ts";
 import { click, fill } from "../../../__tests__/page-helper.ts";
 import { mockMonotonicNow, mockNow } from "../../../lib/time.ts";
-import { setMockFeatureSwitches } from "../../../mocks/handlers/api-feature-switches.helpers.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import {
@@ -121,33 +118,6 @@ function homeFolderFs({
   };
 }
 
-/**
- * The Desktop loopback server of a computer from before the node tunnel,
- * serving the folders of `HOME_FOLDERS`.
- */
-function installDesktopLoopbackServer(): void {
-  context.mocks.api(projectsContract.localConnections, ({ respond }) => {
-    return respond(200, {
-      connections: [
-        { hostId: CONNECTION_ID, localPort: 49_152, localToken: "local-token" },
-      ],
-    });
-  });
-  context.mocks.http.get("http://127.0.0.1:49152/ping", () => {
-    return HttpResponse.json({ hostId: CONNECTION_ID, appVersion: "1.7.0" });
-  });
-  context.mocks.http.get(
-    "http://127.0.0.1:49152/directories",
-    ({ request }) => {
-      const folder = new URL(request.url).searchParams.get("path") ?? HOME;
-      return HttpResponse.json(
-        folderListing(folder, HOME_FOLDERS.get(folder) ?? []),
-      );
-    },
-  );
-}
-
-/** Opens the Create Project dialog on the computer's folder list. */
 async function openComputerFolders(): Promise<HTMLElement> {
   await projectEditor(context, [], { path: "chat" });
   click(await findFastControl("button", "Create Project"));
@@ -424,77 +394,6 @@ test("suggests the local folder's files for an @ mention through the node tunnel
     within(menu).findByText("README.md"),
   ).resolves.toBeInTheDocument();
   expect(within(menu).getByText("docs/readme")).toBeInTheDocument();
-});
-
-// N2: remove with the 404 fallback in `apiFailure` (node-tunnel-transport.ts).
-test("lists folders through the Desktop loopback server when the API predates the node tunnel routes", async () => {
-  installDesktopDevice();
-  // Page tests validate responses against the contract, so this 404 carries
-  // the contract's error shape rather than the API's unknown-route body.
-  context.mocks.api(nodeTunnelContract.createTicket, ({ respond }) => {
-    return respond(404, {
-      error: { code: "NOT_FOUND", message: "Not found" },
-    });
-  });
-  installDesktopLoopbackServer();
-  const dialog = await openComputerFolders();
-
-  await expect(
-    findFastControl("button", "dev", dialog),
-  ).resolves.toBeInTheDocument();
-  expect(queryFastControl("button", "Documents", dialog)).toBeInTheDocument();
-});
-
-// Remove with the `nodeTunnel` feature switch.
-test("lists folders through the Desktop loopback server when the user opts out of the node tunnel", async () => {
-  setMockFeatureSwitches({ [FeatureSwitchKey.NodeTunnel]: false });
-  installDesktopDevice();
-  // An account without the switch does not depend on the tunnel routes.
-  context.mocks.api(nodeTunnelContract.createTicket, ({ respond }) => {
-    return respond(503, {
-      error: {
-        code: "SERVICE_UNAVAILABLE",
-        message: "Tickets are unavailable",
-      },
-    });
-  });
-  installDesktopLoopbackServer();
-  const dialog = await openComputerFolders();
-
-  await expect(
-    findFastControl("button", "dev", dialog),
-  ).resolves.toBeInTheDocument();
-});
-
-// N2: remove with the `unsupported` outcome in node-tunnel-transport.ts.
-test("keeps using the Desktop loopback server after the API reports a computer without the node tunnel", async () => {
-  installDesktopDevice();
-  let reported = false;
-  context.mocks.api(nodeTunnelContract.createTicket, ({ respond }) => {
-    if (reported) {
-      return respond(503, {
-        error: {
-          code: "SERVICE_UNAVAILABLE",
-          message: "Tickets are unavailable",
-        },
-      });
-    }
-    reported = true;
-    return respond(409, {
-      error: {
-        code: "NODE_TUNNEL_UNSUPPORTED",
-        message: "This computer does not support the node tunnel yet",
-      },
-    });
-  });
-  installDesktopLoopbackServer();
-  const dialog = await openComputerFolders();
-
-  click(await findFastControl("button", "dev", dialog));
-
-  await expect(
-    findFastControl("button", "okou", dialog),
-  ).resolves.toBeInTheDocument();
 });
 
 test("warns and disables Save when selecting a folder already linked to an existing Project", async () => {

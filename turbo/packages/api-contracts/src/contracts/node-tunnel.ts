@@ -1,6 +1,7 @@
 import {
   array,
   literal,
+  union,
   number,
   object,
   string,
@@ -53,7 +54,84 @@ const nodeTunnelPipeGrantSchema = object({
   relayUrl: string().min(1),
 });
 
+/** Canonical, exact targets only. A TCP wildcard is never a sandbox grant. */
+export const sandboxTargetSchema = union([
+  literal("svc:agent"),
+  string()
+    .regex(/^tcp:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/)
+    .refine((target) => {
+      return Number(target.split(":").at(-1)) <= 65535;
+    }),
+]);
+
+const sandboxErrors = {
+  400: apiErrorSchema,
+  401: apiErrorSchema,
+  403: apiErrorSchema,
+  404: apiErrorSchema,
+  409: apiErrorSchema,
+};
+const sandboxOfferSchema = object({
+  runId: uuid(),
+  nodeId: uuid(),
+  leaseSeconds: number().int().positive(),
+  keys: array(object({ kid: string(), publicKey: pipeTokenSchema })),
+  grant: nodeTunnelPipeGrantSchema
+    .omit({ clientSig: true })
+    .extend({ hostSig: pipeTokenSchema }),
+});
+export type SandboxOffer = zInfer<typeof sandboxOfferSchema>;
+
 export const nodeTunnelContract = initContract().router({
+  offerSandbox: {
+    method: "POST",
+    path: "/api/node-tunnel/sandbox/offer",
+    headers: authHeadersSchema,
+    body: object({
+      nodeId: uuid(),
+      previousPipeId: pipeTokenSchema.optional(),
+      targets: array(sandboxTargetSchema).min(1).max(32),
+    }).strict(),
+    responses: { 200: sandboxOfferSchema, ...sandboxErrors },
+    summary:
+      "Register or replace the waiting relay on the current running Sandbox",
+  },
+  releaseSandbox: {
+    method: "POST",
+    path: "/api/node-tunnel/sandbox/release",
+    headers: authHeadersSchema,
+    body: object({ nodeId: uuid() }).strict(),
+    responses: { 200: object({ ok: literal(true) }), ...sandboxErrors },
+    summary: "Stop advertising this Run's Sandbox node",
+  },
+  renewSandbox: {
+    method: "POST",
+    path: "/api/node-tunnel/sandbox/renew",
+    headers: authHeadersSchema,
+    body: object({
+      runId: uuid(),
+      nodeId: uuid(),
+      target: sandboxTargetSchema,
+    }).strict(),
+    responses: { 200: nodeTunnelTicketSchema, ...sandboxErrors },
+    summary: "Renew an exact service ticket while its publisher is active",
+  },
+  connectSandbox: {
+    method: "POST",
+    path: "/api/node-tunnel/sandbox/connect",
+    headers: authHeadersSchema,
+    body: object({ runId: uuid(), target: sandboxTargetSchema }).strict(),
+    responses: {
+      200: object({
+        grant: nodeTunnelPipeGrantSchema,
+        instanceId: uuid(),
+        authorization: nodeTunnelTicketSchema,
+      }),
+      ...sandboxErrors,
+    },
+    summary:
+      "Claim the waiting relay for one published service on your running Sandbox",
+  },
   keys: {
     method: "GET",
     path: "/api/node-tunnel/keys",

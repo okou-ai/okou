@@ -6,7 +6,6 @@ import {
   workspaceFileSearchResponseSchema,
   type WorkspaceFileSearchResponse,
 } from "@okouai/api-contracts/validators/workspaces";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
 import {
   RelayWakeTimeoutError,
@@ -19,17 +18,14 @@ import { accept } from "../lib/accept.ts";
 import { monotonicNow, now } from "../lib/time.ts";
 import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
-import { featureSwitches$ } from "./external/feature-switch.ts";
 import { rootSignal$, rootVersion$ } from "./root-signal.ts";
 import { detach, Reason, waitLoopUntil } from "./utils.ts";
 
 const LOCAL_CONNECT_TIMEOUT_MS = 150;
 const LOCAL_RETRY_AFTER_MS = 15_000;
 const TICKET_REFRESH_MARGIN_MS = 30_000;
-// Relay attempts wake the node at 0, 2.5 and 6.5 s and give up after 16 s,
-// like the directories pipe the tunnel replaces (`lib/pipe-directories.ts`).
+// Relay attempts wake the node at 0, 2.5 and 6.5 s and give up after 16 s.
 const RELAY_WAKE_WINDOWS_MS = [2500, 4000, 9500] as const;
-// A node request gets the same budget as a directories pipe request.
 const NODE_REQUEST_TIMEOUT_MS = 16_000;
 const TIMED_OUT = Symbol("timed out");
 const TUNNEL_SERVICES = [
@@ -52,25 +48,12 @@ interface TunnelHostEntry {
   readonly tunnel: ActiveTunnel | null;
   /** Loopback is skipped until this time after a failed local attempt. */
   readonly localRetryAt: number;
-  /** The API answered that this connection cannot use the tunnel. */
-  readonly unsupported?: true;
 }
 
-type TunnelApiStatus = 400 | 403 | 409 | 503;
+type TunnelApiStatus = 400 | 403 | 404 | 409 | 503;
 
 export type NodeTunnelOutcome<T> =
   | { readonly kind: "ok"; readonly value: T }
-  /**
-   * The connection cannot use the tunnel; use the legacy transport.
-   *
-   * N2: remove. The API answers NODE_TUNNEL_UNSUPPORTED for a host from before
-   * the node tunnel, and while the `nodeTunnel` switch is off; both keep the
-   * legacy transports. Gates (docs/fallback.md section 7): the switch is on
-   * for everyone and removed, and the minimum supported Desktop/Gateway
-   * release includes the node tunnel. An API from before the tunnel routes
-   * maps here as well, with its own gate in `apiFailure`.
-   */
-  | { readonly kind: "unsupported" }
   | {
       readonly kind: "api-error";
       readonly status: TunnelApiStatus;
@@ -188,43 +171,9 @@ const storeTunnelEntry$ = command(
   },
 );
 
-/**
- * Remembers that the API called a connection unsupported, so later requests
- * skip the ticket round trip. `invalidateNodeTunnels$` forgets it when the
- * Remote Devices change.
- */
-const rememberUnsupported$ = command(({ get, set }, connectionId: string) => {
-  const cache$ = get(tunnelCache$);
-  const entry = get(cache$).get(connectionId);
-  entry?.tunnel?.session.close("Node tunnel is not available");
-  const next = new Map(get(cache$));
-  next.set(connectionId, {
-    tunnel: null,
-    localRetryAt: entry?.localRetryAt ?? 0,
-    unsupported: true,
-  });
-  set(cache$, next);
-});
-
 /** Maps a ticket or pipe response other than 200 to its tunnel outcome. */
-function apiFailure(
-  status: TunnelApiStatus | 404,
-  body: unknown,
-): ResolvedTunnel {
-  // N2: remove. Rollout fallback, new app -> old API: during a deployment or
-  // after a rollback, a newly promoted app can reach an API version from
-  // before the additive node tunnel routes existed, which answers 404 with a
-  // body that is not this route's error shape. Use the legacy transports;
-  // they report their own error when the connection really does not exist.
-  // Remove after that API is neither serving nor retained as a production
-  // rollback target.
-  if (status === 404) {
-    return { kind: "unsupported" };
-  }
+function apiFailure(status: TunnelApiStatus, body: unknown): ResolvedTunnel {
   const code = errorCode(body);
-  if (status === 409 && code === "NODE_TUNNEL_UNSUPPORTED") {
-    return { kind: "unsupported" };
-  }
   return { kind: "api-error", status, code };
 }
 
@@ -431,22 +380,11 @@ const resolveTunnel$ = command(
 /** Sends one `svc:fs` GET and returns the decoded JSON body. */
 const requestNodeFs$ = command(
   async (
-    { get, set },
+    { set },
     connectionId: string,
     path: string,
     signal: AbortSignal,
   ): Promise<NodeTunnelOutcome<unknown>> => {
-    const features = await get(featureSwitches$);
-    signal.throwIfAborted();
-    // The switch gates the tunnel in the client as well. An account without
-    // it, or a connection the API already called unsupported, goes straight to
-    // the legacy transports instead of asking the API on every request.
-    if (
-      !features[FeatureSwitchKey.NodeTunnel] ||
-      get(get(tunnelCache$)).get(connectionId)?.unsupported
-    ) {
-      return { kind: "unsupported" };
-    }
     let allowReuse = true;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const resolved = await set(
@@ -456,9 +394,6 @@ const requestNodeFs$ = command(
         signal,
       );
       signal.throwIfAborted();
-      if (resolved.kind === "unsupported") {
-        set(rememberUnsupported$, connectionId);
-      }
       if (resolved.kind !== "tunnel") {
         return resolved;
       }

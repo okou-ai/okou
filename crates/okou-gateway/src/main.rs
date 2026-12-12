@@ -1,10 +1,9 @@
-use std::io::{self, BufRead};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Parser, Subcommand};
 use tokio_util::sync::CancellationToken;
 
 use okou_gateway::api::{
@@ -12,11 +11,7 @@ use okou_gateway::api::{
 };
 use okou_gateway::config::{
     GATEWAY_OAUTH_SCOPE, GATEWAY_VERSION, GatewayConfig, config_path, home_dir, os_version_string,
-    pipe_pids_dir, raise_open_file_limit,
-};
-use okou_gateway::directories::DirectoryBrowser;
-use okou_gateway::pipe_host::{
-    PipeHostConfig, PipeHostMode, daemonize_before_runtime, run_pipe_host_with_config,
+    raise_open_file_limit,
 };
 use okou_gateway::runtime::{GatewayRuntimeOptions, run_gateway, supported_capabilities};
 use okou_gateway::service::{
@@ -27,28 +22,11 @@ use okou_gateway::service::{
 #[command(
     name = "okou-gateway",
     version = GATEWAY_VERSION,
-    about = "Okou device host daemon for Linux and macOS (remote execution, directories, and built-in pipe host)"
+    about = "Okou device host daemon for Linux and macOS (remote execution, directories, and TCP forwarding)"
 )]
 struct Cli {
     #[command(subcommand)]
     command: Command,
-}
-
-#[derive(Debug, Clone, Copy, ValueEnum)]
-enum PipeModeArg {
-    Forward,
-    Remote,
-    Directories,
-}
-
-impl From<PipeModeArg> for PipeHostMode {
-    fn from(value: PipeModeArg) -> Self {
-        match value {
-            PipeModeArg::Forward => Self::Forward,
-            PipeModeArg::Remote => Self::Remote,
-            PipeModeArg::Directories => Self::Directories,
-        }
-    }
 }
 
 #[derive(Debug, Subcommand)]
@@ -77,24 +55,12 @@ enum Command {
         #[arg(long)]
         name: Option<String>,
     },
-    /// Serve the host end of an `okou pipe` relay connection (reads signed URL from stdin)
-    PipeHost {
-        /// Pipe host service mode (`forward` for loopback TCP, `remote` for exec + rsync, `directories` for folder browsing)
-        #[arg(long, value_enum, default_value_t = PipeModeArg::Forward)]
-        mode: PipeModeArg,
-        /// Detach into a background session (`setsid`) before connecting
-        #[arg(long)]
-        daemonize: bool,
-        /// Log file path used when `--daemonize` is set
-        #[arg(long)]
-        log: Option<PathBuf>,
-    },
     /// Run the resident node as a child of Okou Desktop (NDJSON control on stdin)
     Node {
         /// Okou API base URL used to fetch node ticket public keys
         #[arg(long)]
         api_url: Option<String>,
-        /// Okou Desktop version reported by `/v1/meta` and the legacy `/ping`
+        /// Okou Desktop version reported by `/v1/meta`
         #[arg(long)]
         app_version: String,
         /// Preferred loopback port; an ephemeral port is used when it is taken
@@ -121,58 +87,16 @@ enum Command {
     Logout,
 }
 
-fn read_pipe_url_from_stdin() -> Result<String, String> {
-    let mut line = String::new();
-    io::stdin()
-        .lock()
-        .read_line(&mut line)
-        .map_err(|err| format!("Failed to read pipe URL from stdin: {err}"))?;
-    let trimmed = line.trim().to_string();
-    if trimmed.is_empty() {
-        return Err("Expected a signed pipe URL on stdin".to_string());
-    }
-    Ok(trimmed)
-}
-
 fn main() -> ExitCode {
     let cli = Cli::parse();
-
-    // For `pipe-host`, read the signed URL from stdin BEFORE daemonizing (which
-    // redirects stdin to `/dev/null`) and BEFORE starting the Tokio runtime
-    // (because `fork()` must run single-threaded).
-    let pipe_url_from_stdin = if let Command::PipeHost {
-        daemonize, ref log, ..
-    } = cli.command
-    {
-        let url = match read_pipe_url_from_stdin() {
-            Ok(url) => url,
-            Err(err) => {
-                eprintln!("okou-gateway pipe-host: {err}");
-                return ExitCode::FAILURE;
-            }
-        };
-        if daemonize {
-            match daemonize_before_runtime(log.as_deref()) {
-                Ok(true) => return ExitCode::SUCCESS,
-                Ok(false) => {}
-                Err(err) => {
-                    eprintln!("okou-gateway pipe-host: failed to daemonize: {err}");
-                    return ExitCode::FAILURE;
-                }
-            }
-        }
-        Some(url)
-    } else {
-        None
-    };
 
     let _ = raise_open_file_limit();
     init_tracing();
 
-    // `node` and `pipe-host` are launched by Okou Desktop and inherit the app's
+    // `node` is launched by Okou Desktop and inherits the app's
     // crash reporter exception ports; drop them before spawning any command.
     #[cfg(target_os = "macos")]
-    if matches!(cli.command, Command::Node { .. } | Command::PipeHost { .. })
+    if matches!(cli.command, Command::Node { .. })
         && let Err(kern_return) = okou_gateway::exception_ports::reset_inherited_exception_ports()
     {
         tracing::warn!(
@@ -192,7 +116,7 @@ fn main() -> ExitCode {
         }
     };
 
-    match runtime.block_on(dispatch(cli.command, pipe_url_from_stdin)) {
+    match runtime.block_on(dispatch(cli.command)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("okou-gateway: {message}");
@@ -212,7 +136,7 @@ fn init_tracing() {
         .try_init();
 }
 
-async fn dispatch(command: Command, pipe_url: Option<String>) -> Result<(), String> {
+async fn dispatch(command: Command) -> Result<(), String> {
     match command {
         Command::Login {
             api_url,
@@ -221,28 +145,6 @@ async fn dispatch(command: Command, pipe_url: Option<String>) -> Result<(), Stri
             name,
         } => run_login(api_url, issuer, client_id, name).await,
         Command::Run { api_url, name } => run_foreground(api_url, name).await,
-        Command::PipeHost { mode, .. } => {
-            let url = pipe_url.ok_or_else(|| "Missing pipe URL".to_string())?;
-            let home = home_dir().unwrap_or_else(|_| PathBuf::from("/"));
-            let cancel = CancellationToken::new();
-            let cancel_for_signals = cancel.clone();
-            tokio::spawn(async move {
-                wait_for_shutdown_signal().await;
-                cancel_for_signals.cancel();
-            });
-            let reason = run_pipe_host_with_config(
-                &url,
-                PipeHostConfig {
-                    mode: mode.into(),
-                    directories: Some(Arc::new(DirectoryBrowser::new(home))),
-                    cancel,
-                    register_pid: true,
-                },
-            )
-            .await?;
-            tracing::info!(%reason, "Pipe host exited");
-            Ok(())
-        }
         Command::Node {
             api_url,
             app_version,
@@ -409,7 +311,6 @@ async fn run_foreground(
             installation_id: cfg.installation_id,
             host_name,
             home_dir: home,
-            pipe_pids_dir: pipe_pids_dir().ok(),
             ably_host: None,
             ably_rest_host: None,
             node_port: okou_gateway::node::server::PREFERRED_PORT,

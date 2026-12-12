@@ -481,10 +481,9 @@ describe("chat-events-identity", () => {
       const execution = await owner.executionInput(run.runId);
       const agentToken = okouTokenFromExecution(execution);
 
-      const deniedWrite = await computerUse.requestCreatePipe(
+      const deniedWrite = await computerUse.requestTunnelPipe(
         { bearer: agentToken },
-        { port: 1 },
-        [403],
+        randomUUID(),
       );
       expect(deniedWrite.status).toBe(403);
 

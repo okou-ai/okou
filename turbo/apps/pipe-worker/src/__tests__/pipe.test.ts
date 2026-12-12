@@ -36,8 +36,6 @@ interface PipeClosedLog {
   readonly durationMs: number;
   readonly clientConnects: number;
   readonly hostConnects: number;
-  readonly clientReconnects: number;
-  readonly hostReconnects: number;
   readonly clientToHostFrames: number;
   readonly clientToHostBytes: number;
   readonly hostToClientFrames: number;
@@ -133,7 +131,6 @@ function signPipe(
   exp = Math.floor(Date.now() / 1000) + PIPE_GRANT_TTL_SECONDS,
   secretHex = TEST_SIGNING_SECRET,
   sub = TEST_SUBJECT,
-  mode?: "tunnel",
 ): {
   readonly sub: string;
   readonly port: number;
@@ -141,9 +138,7 @@ function signPipe(
   readonly sig: string;
 } {
   const sig = createHmac("sha256", Buffer.from(secretHex, "hex"))
-    .update(
-      `${mode === "tunnel" ? "v4:tunnel" : "v3"}:${id}:${sub}:${role}:${port}:${exp}`,
-    )
+    .update(`v4:tunnel:${id}:${sub}:${role}:${port}:${exp}`)
     .digest("base64url");
   return { sub, port, exp, sig };
 }
@@ -155,6 +150,7 @@ function signedPipeUrl(
   grant = signPipe(id, role),
 ): URL {
   const url = new URL(`/v1/pipes/${id}`, origin);
+  url.searchParams.set("mode", "tunnel");
   url.searchParams.set("role", role);
   url.searchParams.set("sub", grant.sub);
   url.searchParams.set("port", String(grant.port));
@@ -375,17 +371,7 @@ describe("pipe relay", () => {
     async (role) => {
       const id = pipeId();
       const urlFor = (side: "host" | "client") => {
-        const grant = signPipe(
-          id,
-          side,
-          1,
-          undefined,
-          undefined,
-          undefined,
-          "tunnel",
-        );
-        const url = signedPipeUrl(baseUrl, id, side, grant);
-        url.searchParams.set("mode", "tunnel");
+        const url = signedPipeUrl(baseUrl, id, side);
         return url;
       };
       const peers = {
@@ -403,30 +389,6 @@ describe("pipe relay", () => {
     },
   );
 
-  it("keeps the peer open while the other side reconnects with the same grant", async () => {
-    const id = pipeId();
-    const clientGrant = signPipe(id, "client");
-    const hostGrant = signPipe(id, "host");
-    const client = await connect(id, "client", clientGrant);
-    const firstHost = await connect(id, "host", hostGrant);
-    await client.next();
-    await firstHost.next();
-
-    // Any close without a close request is a drop, whatever its code.
-    firstHost.socket.close(1000, "network went away");
-    await firstHost.closed;
-    const host = await connect(id, "host", hostGrant);
-
-    expect(JSON.parse(String(await host.next()))).toEqual({ type: "paired" });
-    expect(JSON.parse(String(await client.next()))).toEqual({
-      type: "paired",
-    });
-    client.socket.send(new Uint8Array([9]));
-    expect(new Uint8Array((await host.next()) as ArrayBuffer)).toEqual(
-      new Uint8Array([9]),
-    );
-  });
-
   it("closes connected peers at the signed expiry", async () => {
     const id = pipeId();
     // Allow both connections at least two seconds before the signed expiry.
@@ -442,45 +404,6 @@ describe("pipe relay", () => {
     const closed = JSON.stringify({ type: "closed", reason: "Pipe expired" });
     expect(await client.next()).toBe(closed);
     expect(await host.next()).toBe(closed);
-  });
-
-  it("replaces a socket when the same role reconnects before the drop is noticed", async () => {
-    const id = pipeId();
-    const client = await connect(id, "client");
-    const stale = await connect(id, "host");
-    await client.next();
-    await stale.next();
-
-    const host = await connect(id, "host");
-
-    expect(JSON.parse(String(await stale.next()))).toEqual({
-      type: "closed",
-      reason: "Replaced by a newer connection",
-    });
-    expect(JSON.parse(String(await host.next()))).toEqual({ type: "paired" });
-    expect(JSON.parse(String(await client.next()))).toEqual({
-      type: "paired",
-    });
-    host.socket.send(new Uint8Array([7]));
-    expect(new Uint8Array((await client.next()) as ArrayBuffer)).toEqual(
-      new Uint8Array([7]),
-    );
-  });
-
-  it("drops frames sent while the peer is away", async () => {
-    const id = pipeId();
-    const client = await connect(id, "client");
-    client.socket.send(new Uint8Array([1]));
-    const host = await connect(id, "host");
-    await host.next();
-    await client.next();
-
-    client.socket.send(new Uint8Array([2]));
-
-    // The frame sent without a peer never arrives; the sender replays it.
-    expect(new Uint8Array((await host.next()) as ArrayBuffer)).toEqual(
-      new Uint8Array([2]),
-    );
   });
 
   it("answers liveness pings without involving the peer", async () => {
@@ -662,7 +585,7 @@ describe("pipe relay", () => {
 
       const validGrant = signPipe(id, "client");
       const swappedMode = signedPipeUrl(authBase, id, "client", validGrant);
-      swappedMode.searchParams.set("mode", "tunnel");
+      swappedMode.searchParams.delete("mode");
       const upgraded = await authMiniflare.dispatchFetch(swappedMode.href, {
         headers: { Upgrade: "websocket" },
       });
@@ -760,7 +683,7 @@ describe("pipe relay", () => {
     }
   });
 
-  it("emits one structured pipe.closed summary with orgId, userId, directional traffic, reconnects, and latency", async () => {
+  it("emits one structured pipe.closed summary with orgId, userId, directional traffic and latency", async () => {
     const id = pipeId();
     const exp = Math.floor(Date.now() / 1000) + PIPE_GRANT_TTL_SECONDS;
     const clientGrant = signPipe(
@@ -788,7 +711,7 @@ describe("pipe relay", () => {
     await client.next();
     await firstHost.next();
 
-    // Bidirectional traffic before reconnect.
+    // Bidirectional traffic on one session.
     client.socket.send(new Uint8Array([1, 2, 3]));
     expect(new Uint8Array((await firstHost.next()) as ArrayBuffer)).toEqual(
       new Uint8Array([1, 2, 3]),
@@ -798,26 +721,19 @@ describe("pipe relay", () => {
       new Uint8Array([4, 5]),
     );
 
-    // Host drops and reconnects; additional traffic flows on the new socket.
-    firstHost.socket.close(1000, "transient drop");
-    await firstHost.closed;
-    const secondHost = await connect(id, "host", hostGrant);
-    await secondHost.next();
-    await client.next();
-
     client.socket.send(new Uint8Array([6, 7, 8, 9, 10]));
-    expect(new Uint8Array((await secondHost.next()) as ArrayBuffer)).toEqual(
+    expect(new Uint8Array((await firstHost.next()) as ArrayBuffer)).toEqual(
       new Uint8Array([6, 7, 8, 9, 10]),
     );
-    secondHost.socket.send(new Uint8Array([11]));
+    firstHost.socket.send(new Uint8Array([11]));
     expect(new Uint8Array((await client.next()) as ArrayBuffer)).toEqual(
       new Uint8Array([11]),
     );
 
     client.socket.send(JSON.stringify({ type: "close", reason: "done" }));
-    await secondHost.next();
+    await firstHost.next();
     await client.next();
-    await Promise.all([client.closed, secondHost.closed]);
+    await Promise.all([client.closed, firstHost.closed]);
 
     const summary = await waitForPipeClosedLog(id);
     expect(summary).toMatchObject({
@@ -830,9 +746,7 @@ describe("pipe relay", () => {
       closeReason: "done",
       paired: true,
       clientConnects: 1,
-      hostConnects: 2,
-      clientReconnects: 0,
-      hostReconnects: 1,
+      hostConnects: 1,
       clientToHostFrames: 2,
       clientToHostBytes: 8,
       hostToClientFrames: 2,
@@ -879,8 +793,6 @@ describe("pipe relay", () => {
       pairLatencyMs: null,
       clientConnects: 1,
       hostConnects: 0,
-      clientReconnects: 0,
-      hostReconnects: 0,
       clientToHostFrames: 0,
       clientToHostBytes: 0,
       hostToClientFrames: 0,

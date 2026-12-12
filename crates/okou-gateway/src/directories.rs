@@ -5,7 +5,6 @@ use std::path::{Component, Path, PathBuf};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-pub const DIRECTORIES_PIPE_CAPABILITY: &str = "directories.pipe";
 const DEFAULT_MAX_DIRECTORIES: usize = 200;
 
 #[derive(Debug, Clone, Serialize)]
