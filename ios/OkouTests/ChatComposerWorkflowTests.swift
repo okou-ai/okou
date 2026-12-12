@@ -48,10 +48,11 @@ final class ChatComposerWorkflowTests: XCTestCase {
         "Waiting for native Workflow keyboard candidates; query: \(String(reflecting: workflows.query)); "
         + "matches: \(workflows.matches.map(\.id)); " + mentionInputStatus(input)
     ) {
-      workflows.matches.contains { $0.id == "release" }
+      workflows.matches.contains { $0.id == ComposerFixtureWorkflowID.release }
         && input.keyCommands?.contains { $0.input == UIKeyCommand.inputDownArrow } == true
     }
-    let releaseWorkflow = try XCTUnwrap(workflows.matches.first { $0.id == "release" })
+    let releaseWorkflow = try XCTUnwrap(
+      workflows.matches.first { $0.id == ComposerFixtureWorkflowID.release })
     let down = try XCTUnwrap(input.keyCommands?.first { $0.input == UIKeyCommand.inputDownArrow })
     _ = input.perform(down.action, with: down)
     let confirm = try XCTUnwrap(input.keyCommands?.first { $0.input == "\r" })
@@ -118,7 +119,7 @@ final class ChatComposerWorkflowTests: XCTestCase {
     try await focusMentionInput(input)
     input.insertText("🌷 Keep /rel tail")
     input.selectedRange = NSRange(location: "🌷 Keep /rel".utf16.count, length: 0)
-    let workflow = try await workflowCell("release", in: host.view)
+    let workflow = try await workflowCell(ComposerFixtureWorkflowID.release, in: host.view)
     XCTAssertTrue(workflow.accessibilityActivate())
     try await waitForBusinessResult(watching: conversation.composer) {
       conversation.draft == "🌷 Keep /release tail"
@@ -159,20 +160,21 @@ final class ChatComposerWorkflowTests: XCTestCase {
     try await type("First paragraph\n/release", in: input, conversation: conversation)
     let workflows = conversation.composer.editor.workflows
     // Keyboard candidates belong to the native table, not business Observation state.
-    _ = try await workflowCell("release", in: host.view)
+    _ = try await workflowCell(ComposerFixtureWorkflowID.release, in: host.view)
     input.selectedRange = NSRange(location: 0, length: 5)
     try await waitForBusinessResult { workflows.query == nil }
     XCTAssertFalse(workflows.handleKey("\r", in: input))
     XCTAssertEqual(conversation.draft, "First paragraph\n/release")
     input.selectedRange = NSRange(location: input.text.utf16.count, length: 0)
-    _ = try await workflowCell("release", in: host.view)
+    _ = try await workflowCell(ComposerFixtureWorkflowID.release, in: host.view)
     XCTAssertTrue(workflows.handleKey(UIKeyCommand.inputEscape, in: input))
     XCTAssertFalse(workflows.handleKey("\r", in: input))
     XCTAssertEqual(conversation.draft, "First paragraph\n/release")
     XCTAssertTrue(input.isFirstResponder)
     try await type("/r12", in: input, conversation: conversation)
-    _ = try await workflowCell("12", in: host.view)
-    let numeric = try XCTUnwrap(workflows.matches.first { $0.id == "12" })
+    _ = try await workflowCell(ComposerFixtureWorkflowID.report12, in: host.view)
+    let numeric = try XCTUnwrap(
+      workflows.matches.first { $0.id == ComposerFixtureWorkflowID.report12 })
     workflows.insert(numeric)
     try await waitForBusinessResult(watching: conversation.composer) {
       conversation.draft == "/report-12 "
@@ -199,7 +201,8 @@ final class ChatComposerWorkflowTests: XCTestCase {
     try await focusMentionInput(input)
     let workflows = conversation.composer.editor.workflows
     input.insertText("/")
-    try await waitForDisplayedWorkflow("morning", in: input, workflows: workflows)
+    try await waitForDisplayedWorkflow(
+      ComposerFixtureWorkflowID.morning, in: input, workflows: workflows)
     host.view.layoutIfNeeded()
     let table = try XCTUnwrap(workflowTable(in: host.view))
     table.layoutIfNeeded()
@@ -219,7 +222,8 @@ final class ChatComposerWorkflowTests: XCTestCase {
     }
     try Task.checkCancellation()
     try await type("/rel", in: input, conversation: conversation)
-    try await waitForDisplayedWorkflow("release", in: input, workflows: workflows)
+    try await waitForDisplayedWorkflow(
+      ComposerFixtureWorkflowID.release, in: input, workflows: workflows)
     let down = try XCTUnwrap(input.keyCommands?.first { $0.input == UIKeyCommand.inputDownArrow })
     _ = input.perform(down.action, with: down)
     let confirm = try XCTUnwrap(input.keyCommands?.first { $0.input == "\r" })
@@ -255,7 +259,7 @@ final class ChatComposerWorkflowTests: XCTestCase {
       conversation.attachmentDraft.isReady && conversation.attachmentDraft.hasAttachments
     }
     await conversation.send()
-    XCTAssertEqual(source.recentIDs(), ["release"])
+    XCTAssertEqual(source.recentIDs(), [ComposerFixtureWorkflowID.release])
     let body = try XCTUnwrap(fixture.state.value.withLock { $0.messages.first })
     let request = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
     let document = try XCTUnwrap(request["userMessage"] as? [String: Any])
@@ -290,7 +294,7 @@ final class ComposerWorkflowResourceTests: XCTestCase {
           status: 503, body: #"{"error":{"message":"Workflows temporarily unavailable"}}"#)
         : ChatHTTPResponse(
           body:
-            #"[{"id":"fresh","name":"fresh","displayName":null,"description":"Current workspace only"}]"#
+            #"[{"id":"\#(ComposerFixtureWorkflowID.fresh)","name":"fresh","displayName":null,"description":"Current workspace only"}]"#
         )
     })
     let workspace = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
@@ -341,11 +345,11 @@ final class ComposerWorkflowResourceTests: XCTestCase {
     let pending = try XCTUnwrap(conversation.pending.first)
     XCTAssertTrue(pending.needsRetry)
     await conversation.retry(pending)
-    XCTAssertEqual(source.recentIDs(), ["release"])
+    XCTAssertEqual(source.recentIDs(), [ComposerFixtureWorkflowID.release])
     let reopened = ComposerWorkflowSource(
       client: fixture.http.client, storage: storage, didFail: { _ in })
     defer { reopened.close() }
-    XCTAssertEqual(reopened.recentIDs(), ["release"])
+    XCTAssertEqual(reopened.recentIDs(), [ComposerFixtureWorkflowID.release])
     let other = ComposerWorkflowSource(
       client: fixture.http.client,
       storage: ChatDraftStorage(
@@ -387,7 +391,7 @@ final class ComposerWorkflowResourceTests: XCTestCase {
     XCTAssertTrue(reopened.composerWorkflows.recentIDs().isEmpty)
     await reopened.sendNewChat()
     XCTAssertEqual(reopened.selectedThreadID, AttachmentFlowFixture.threadID)
-    XCTAssertEqual(reopened.composerWorkflows.recentIDs(), ["morning"])
+    XCTAssertEqual(reopened.composerWorkflows.recentIDs(), [ComposerFixtureWorkflowID.morning])
     let body = try XCTUnwrap(fixture.state.value.withLock { $0.messages.first })
     let sent = try JSONDecoder().decode(AttachmentFlowFixture.Message.self, from: body)
     XCTAssertEqual(sent.userMessage.parts.map(\.type), ["text"])
@@ -433,7 +437,7 @@ final class ComposerWorkflowResourceTests: XCTestCase {
     let latest = try resources.store.get(resources.matches)
     gate.open()
     let matches = try await latest.value
-    XCTAssertEqual(matches.values.map(\.id), ["morning"])
+    XCTAssertEqual(matches.values.map(\.id), [ComposerFixtureWorkflowID.morning])
     XCTAssertEqual(attempts.value.withLock { $0 }, 1)
     resources.reload(source: source)
     do {
@@ -444,7 +448,7 @@ final class ComposerWorkflowResourceTests: XCTestCase {
     }
     resources.reload(source: source)
     let recovered = try await resources.store.get(resources.matches).value
-    XCTAssertEqual(recovered.values.map(\.id), ["morning"])
+    XCTAssertEqual(recovered.values.map(\.id), [ComposerFixtureWorkflowID.morning])
   }
 
   func testCandidateReplacementAndDismissalCancelTheirOriginalHTTP() async throws {
@@ -628,8 +632,19 @@ private struct WorkflowNewChatComposer: View {
   }
 }
 
+enum ComposerFixtureWorkflowID {
+  static let fresh = "77000000-0000-4000-8000-000000000001"
+  static let release = "77000000-0000-4000-8000-000000000002"
+  static let quick = "77000000-0000-4000-8000-000000000003"
+  static let prerelease = "77000000-0000-4000-8000-000000000004"
+  static let research = "77000000-0000-4000-8000-000000000005"
+  static let report12 = "77000000-0000-4000-8000-000000000006"
+  static let report132 = "77000000-0000-4000-8000-000000000007"
+  static let morning = "77000000-0000-4000-8000-000000000008"
+}
+
 private let workflowResponse =
-  #"[{"id":"release","name":"release","displayName":"Release notes","description":"Summarize the latest changes"},{"id":"rel","name":"rel","displayName":null,"description":"Quick release check"},{"id":"pre","name":"pre-release","displayName":null,"description":"Prepare a release"},{"id":"research","name":"research-notes","displayName":"Research notes","description":"Related release research"},{"id":"12","name":"report-12","displayName":null,"description":null},{"id":"132","name":"report-132","displayName":null,"description":null},{"id":"morning","name":"morning-brief","displayName":"Morning brief","description":"A daily overview"}]"#
+  #"[{"id":"\#(ComposerFixtureWorkflowID.release)","name":"release","displayName":"Release notes","description":"Summarize the latest changes"},{"id":"\#(ComposerFixtureWorkflowID.quick)","name":"rel","displayName":null,"description":"Quick release check"},{"id":"\#(ComposerFixtureWorkflowID.prerelease)","name":"pre-release","displayName":null,"description":"Prepare a release"},{"id":"\#(ComposerFixtureWorkflowID.research)","name":"research-notes","displayName":"Research notes","description":"Related release research"},{"id":"\#(ComposerFixtureWorkflowID.report12)","name":"report-12","displayName":null,"description":null},{"id":"\#(ComposerFixtureWorkflowID.report132)","name":"report-132","displayName":null,"description":null},{"id":"\#(ComposerFixtureWorkflowID.morning)","name":"morning-brief","displayName":"Morning brief","description":"A daily overview"}]"#
 
 private final class WorkflowCounter: Sendable { let value = Mutex(0) }
 private final class WorkflowGate: Sendable {

@@ -99,15 +99,15 @@ final class ChatFollowupSyncTests: XCTestCase {
     let fixture = ChatHTTPFixture { request in
       guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       switch request.url?.path {
-      case "/api/chat-threads/thread/event-snapshot":
+      case "/api/chat-threads/\(fixtureThread)/event-snapshot":
         return ChatHTTPResponse(
           body: """
             {"url":"https://\(request.url!.host!)/snapshot","expiresInSeconds":60,"lastEventId":"\(followupEventID(3))","lastSeqId":3}
             """)
       case "/snapshot": return ChatHTTPResponse(body: initial.joined(separator: "\n") + "\n")
-      case "/api/chat-threads/thread/event-rows":
+      case "/api/chat-threads/\(fixtureThread)/event-rows":
         return try chatEventRowsResponse(
-          request, threadID: "thread", rows: initial + tail.withLock { $0 })
+          request, threadID: fixtureThread, rows: initial + tail.withLock { $0 })
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -115,13 +115,13 @@ final class ChatFollowupSyncTests: XCTestCase {
       apiBaseURL: fixture.baseURL, userID: "user", workspaceID: "workspace")
     let cache = directory.cache(scope: scope)
     let sync = ChatSync(client: fixture.client, cache: cache)
-    let first = try await sync.eventHistory(threadID: "thread")
+    let first = try await sync.eventHistory(threadID: fixtureThread)
     XCTAssertEqual(first.latestCompletedUserEventID, followupEventID(1))
 
     await cache.close()
     let restartedCache = directory.cache(scope: scope)
     let restarted = ChatSync(client: fixture.client, cache: restartedCache)
-    let cached = await restarted.cachedHistory(threadID: "thread")
+    let cached = await restarted.cachedHistory(threadID: fixtureThread)
     XCTAssertEqual(cached, first)
     tail.withLock {
       $0 += [
@@ -129,14 +129,14 @@ final class ChatFollowupSyncTests: XCTestCase {
         try! row(5, type: "output.message", content: "New answer", run: "next")
       ]
     }
-    let running = try await restarted.eventHistory(threadID: "thread")
+    let running = try await restarted.eventHistory(threadID: fixtureThread)
     XCTAssertNil(running.latestCompletedUserEventID)
     tail.withLock { $0.append(try! row(6, type: "run.completed", run: "next")) }
-    let newer = try await restarted.eventHistory(threadID: "thread")
+    let newer = try await restarted.eventHistory(threadID: fixtureThread)
     XCTAssertEqual(newer.latestCompletedUserEventID, followupEventID(4))
     await restartedCache.close()
     let refreshed = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
-    let restoredNewer = await refreshed.cachedHistory(threadID: "thread")
+    let restoredNewer = await refreshed.cachedHistory(threadID: fixtureThread)
     XCTAssertEqual(restoredNewer, newer)
   }
 
@@ -156,7 +156,7 @@ private func row(_ seq: Int, type: String, content: String? = nil, run: String =
     payload = content.map { ["content": $0] } ?? [:]
   }
   let data = try JSONSerialization.data(withJSONObject: [
-    "id": followupEventID(seq), "chatThreadId": "thread", "seqId": seq, "runId": run,
+    "id": followupEventID(seq), "chatThreadId": fixtureThread, "seqId": seq, "runId": run,
     "createdAt": "2026-10-20T00:00:00Z", "eventType": type, "payload": payload
   ])
   return String(data: data, encoding: .utf8)!

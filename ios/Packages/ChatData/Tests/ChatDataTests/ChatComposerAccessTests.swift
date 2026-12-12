@@ -12,13 +12,17 @@ final class ChatComposerAccessTests: XCTestCase {
 
   func testConnectorListReadsBuiltinAndCustomMemberAccessInOneRequest() async throws {
     let requests = Mutex<[URLRequest]>([])
-    let fixture = ChatHTTPFixture { request in
-      requests.withLock { $0.append(request) }
-      guard request.httpMethod == "GET", request.url?.path == "/api/connector-account-access" else {
-        throw URLError(.unsupportedURL)
-      }
-      return ChatHTTPResponse(body: FixtureData.managedOverview)
-    }
+    let fixture = ChatHTTPFixture(
+      onHandledRequest: { request in
+        requests.withLock { $0.append(request) }
+      },
+      handler: { request in
+        guard request.httpMethod == "GET", request.url?.path == "/api/connector-account-access"
+        else {
+          throw URLError(.unsupportedURL)
+        }
+        return ChatHTTPResponse(body: FixtureData.managedOverview)
+      })
     let service = ChatComposerAccess(client: fixture.client)
     let entries = try await service.connectors()
     XCTAssertEqual(entries.map(\.target), [.builtin("slack"), .custom(FixtureData.customID)])

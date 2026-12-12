@@ -263,65 +263,68 @@ final class ChatLinkFixture: Sendable {
     eventCount: @escaping @Sendable () -> Int = { 60 }
   ) {
     let requests = requests
-    http = ChatHTTPFixture { request in
-      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
-      let path = request.url?.path ?? ""
-      let page: (after: Int, limit: Int)?
-      if path == "/api/chat-threads/\(Self.sourceID)/event-rows" {
-        page = try requireChatEventRowsRequest(request, threadID: Self.sourceID) {
-          $0 <= eventCount() ? Self.eventID($0) : nil
+    http = ChatHTTPFixture(
+      onHandledRequest: { request in
+        requests.values.withLock { $0.append("GET " + request.url!.path) }
+      },
+      handler: { request in
+        guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
+        let path = request.url?.path ?? ""
+        let page: (after: Int, limit: Int)?
+        if path == "/api/chat-threads/\(Self.sourceID)/event-rows" {
+          page = try requireChatEventRowsRequest(request, threadID: Self.sourceID) {
+            $0 <= eventCount() ? Self.eventID($0) : nil
+          }
+        } else {
+          page = nil
         }
-      } else {
-        page = nil
-      }
-      requests.values.withLock { $0.append("GET \(path)") }
-      if let page {
-        try await beforeEventRows?(request)
-        let count = eventCount()
-        let end = min(count, page.after + page.limit)
-        let rows = page.after < end ? ((page.after + 1)...end).map(Self.row) : []
-        let id = try JSONEncoder().encodeString(end == 0 ? nil : Self.eventID(end))
-        return ChatHTTPResponse(
-          body: """
-            {"rows":[\(rows.joined(separator: ","))],"cursor":{"lastEventId":\(id),"lastSeqId":\(end)},"hasMore":\(end < count)}
-            """)
-      }
-      switch path {
-      case "/api/v2/models", "/api/feature-switches/enabled":
-        return try ModelHTTPFixtures.response(request)
-      case "/api/workflows/\(Self.workflowID)":
-        if let workflow { return try await workflow(request) }
-        return ChatHTTPResponse(
-          body: """
-            {"automations":[{"chatThreadId":"\(Self.sourceID)"},{"chatThreadId":"\(Self.sourceID)"}]}
-            """)
-      case "/api/chat-threads/snapshot":
-        let identities = [Self.homeID, Self.sourceID]
-        let threads = identities.map { id in
-          """
-          {"id":"\(id)","title":"Source chat","createdAt":"2026-10-20T00:00:00Z","updatedAt":"2026-10-20T00:00:00Z","sortAt":"2026-10-20T00:00:00Z"}
-          """
-        }.joined(separator: ",")
-        return ChatHTTPResponse(
-          body: "{\"chatThreads\":[\(threads)],\"latestEventId\":null,\"latestSeqId\":null}")
-      case "/api/chat-threads/events":
-        return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
-      case "/api/indicators":
-        return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
-      case "/api/chat-threads/\(Self.sourceID)/metadata":
-        return ChatHTTPResponse(
-          body:
-            "{\"id\":\"\(Self.sourceID)\",\"selectedModel\":null,\"modelSettings\":{},\"serviceTier\":null}"
-        )
-      case "/api/chat-threads/\(Self.sourceID)/event-snapshot":
-        return ChatHTTPResponse(
-          status: 404,
-          body: #"{"error":{"code":"CHAT_EVENT_SNAPSHOT_NOT_FOUND","message":"No snapshot"}}"#)
-      case "/api/chat-threads/\(Self.sourceID)":
-        return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
-      default: throw URLError(.unsupportedURL)
-      }
-    }
+        if let page {
+          try await beforeEventRows?(request)
+          let count = eventCount()
+          let end = min(count, page.after + page.limit)
+          let rows = page.after < end ? ((page.after + 1)...end).map(Self.row) : []
+          let id = try JSONEncoder().encodeString(end == 0 ? nil : Self.eventID(end))
+          return ChatHTTPResponse(
+            body: """
+              {"rows":[\(rows.joined(separator: ","))],"cursor":{"lastEventId":\(id),"lastSeqId":\(end)},"hasMore":\(end < count)}
+              """)
+        }
+        switch path {
+        case "/api/v2/models", "/api/feature-switches/enabled":
+          return try ModelHTTPFixtures.response(request)
+        case "/api/workflows/\(Self.workflowID)":
+          if let workflow { return try await workflow(request) }
+          return ChatHTTPResponse(
+            body: """
+              {"automations":[{"chatThreadId":"\(Self.sourceID)"},{"chatThreadId":"\(Self.sourceID)"}]}
+              """)
+        case "/api/chat-threads/snapshot":
+          let identities = [Self.homeID, Self.sourceID]
+          let threads = identities.map { id in
+            """
+            {"id":"\(id)","title":"Source chat","createdAt":"2026-10-20T00:00:00Z","updatedAt":"2026-10-20T00:00:00Z","sortAt":"2026-10-20T00:00:00Z"}
+            """
+          }.joined(separator: ",")
+          return ChatHTTPResponse(
+            body: "{\"chatThreads\":[\(threads)],\"latestEventId\":null,\"latestSeqId\":null}")
+        case "/api/chat-threads/events":
+          return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
+        case "/api/indicators":
+          return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
+        case "/api/chat-threads/\(Self.sourceID)/metadata":
+          return ChatHTTPResponse(
+            body:
+              "{\"id\":\"\(Self.sourceID)\",\"selectedModel\":null,\"modelSettings\":{},\"serviceTier\":null}"
+          )
+        case "/api/chat-threads/\(Self.sourceID)/event-snapshot":
+          return ChatHTTPResponse(
+            status: 404,
+            body: #"{"error":{"code":"CHAT_EVENT_SNAPSHOT_NOT_FOUND","message":"No snapshot"}}"#)
+        case "/api/chat-threads/\(Self.sourceID)":
+          return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
+        default: throw URLError(.unsupportedURL)
+        }
+      })
   }
 
   @MainActor

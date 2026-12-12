@@ -15,26 +15,29 @@ final class SettingsConnectedConnectorsTests: XCTestCase {
     let visible = expectation(description: "Rows available before inspection returns")
     let response = HTTPResponseGate()
     let paths = Mutex<[String]>([])
-    let fixture = ChatHTTPFixture { request in
-      let path = request.url!.path
-      paths.withLock { $0.append(path) }
-      switch path {
-      case "/api/connector-account-access" where request.httpMethod == "GET":
-        return ChatHTTPResponse(body: FixtureData.managedOverview)
-      case "/api/connector-accounts/inspect" where request.httpMethod == "POST":
-        try FixtureData.validateManagedInspection(request)
-        inspecting.fulfill()
-        await response.wait()
-        return ChatHTTPResponse(body: FixtureData.managedInspection())
-      case "/api/connector-catalog/slack" where request.httpMethod == "GET":
-        return ChatHTTPResponse(
-          body: """
-            {"connector":{"slug":"slack","label":"Slack","description":"Work messages",
-             "category":"communication","authMethods":[],"permissionSummary":{"hasPermissions":true}}}
-            """)
-      default: throw URLError(.unsupportedURL)
-      }
-    }
+    let fixture = ChatHTTPFixture(
+      onHandledRequest: { request in
+        paths.withLock { $0.append(request.url!.path) }
+      },
+      handler: { request in
+        let path = request.url!.path
+        switch path {
+        case "/api/connector-account-access" where request.httpMethod == "GET":
+          return ChatHTTPResponse(body: FixtureData.managedOverview)
+        case "/api/connector-accounts/inspect" where request.httpMethod == "POST":
+          try FixtureData.validateManagedInspection(request)
+          inspecting.fulfill()
+          await response.wait()
+          return ChatHTTPResponse(body: FixtureData.managedInspection())
+        case "/api/connector-catalog/slack" where request.httpMethod == "GET":
+          return ChatHTTPResponse(
+            body: """
+              {"connector":{"slug":"slack","label":"Slack","description":"Work messages",
+               "category":"communication","authMethods":[],"permissionSummary":{"hasPermissions":true}}}
+              """)
+        default: throw URLError(.unsupportedURL)
+        }
+      })
     let store = makeStore(fixture)
     defer { store.close() }
     let resources = try XCTUnwrap(store.resources)

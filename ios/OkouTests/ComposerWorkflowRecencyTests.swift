@@ -12,35 +12,38 @@ import XCTest
 final class ComposerWorkflowRecencyTests: XCTestCase {
   func testServerHistoryRanksSlashMenuAndReplacesDeviceCache() async throws {
     let fixture = recencyFixture()
-    fixture.state.value.withLock { $0.recentWorkflowIDs = ["morning"] }
-    let storage = try deviceStorage(fixture, history: ["release"])
+    fixture.state.value.withLock { $0.recentWorkflowIDs = [ComposerFixtureWorkflowID.morning] }
+    let storage = try deviceStorage(fixture, history: [ComposerFixtureWorkflowID.release])
     let source = ComposerWorkflowSource(
       client: fixture.http.client, storage: storage, didFail: { _ in })
     defer { source.close() }
 
     let order = try await slashMenu(source)
-    XCTAssertEqual(order, ["morning", "release"])
-    XCTAssertEqual(fixture.state.value.withLock { $0.recentWorkflowIDs }, ["morning"])
+    XCTAssertEqual(order, [ComposerFixtureWorkflowID.morning, ComposerFixtureWorkflowID.release])
+    XCTAssertEqual(
+      fixture.state.value.withLock { $0.recentWorkflowIDs }, [ComposerFixtureWorkflowID.morning])
     let reopened = ComposerWorkflowSource(
       client: fixture.http.client, storage: storage, didFail: { _ in })
     defer { reopened.close() }
-    XCTAssertEqual(reopened.recentIDs(), ["morning"])
+    XCTAssertEqual(reopened.recentIDs(), [ComposerFixtureWorkflowID.morning])
   }
 
   func testDeviceHistoryInitializesOnlyAnUninitializedServerHistory() async throws {
     let fixture = recencyFixture()
-    let storage = try deviceStorage(fixture, history: ["release"])
+    let storage = try deviceStorage(fixture, history: [ComposerFixtureWorkflowID.release])
     let source = ComposerWorkflowSource(
       client: fixture.http.client, storage: storage, didFail: { _ in })
     defer { source.close() }
 
     let imported = try await slashMenu(source)
-    XCTAssertEqual(imported, ["release", "morning"])
-    XCTAssertEqual(fixture.state.value.withLock { $0.recentWorkflowIDs }, ["release"])
+    XCTAssertEqual(imported, [ComposerFixtureWorkflowID.release, ComposerFixtureWorkflowID.morning])
+    XCTAssertEqual(
+      fixture.state.value.withLock { $0.recentWorkflowIDs }, [ComposerFixtureWorkflowID.release])
     // An initialized empty history is canonical; device history never replaces it.
     fixture.state.value.withLock { $0.recentWorkflowIDs = [] }
     let canonical = try await slashMenu(source)
-    XCTAssertEqual(canonical, ["morning", "release"])
+    XCTAssertEqual(
+      canonical, [ComposerFixtureWorkflowID.morning, ComposerFixtureWorkflowID.release])
     XCTAssertEqual(fixture.state.value.withLock { $0.recentWorkflowIDs }, [])
     XCTAssertEqual(source.recentIDs(), [])
   }
@@ -50,14 +53,14 @@ final class ComposerWorkflowRecencyTests: XCTestCase {
       request.httpMethod == "GET"
         ? ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Try again"}}"#) : nil
     })
-    let storage = try deviceStorage(fixture, history: ["release"])
+    let storage = try deviceStorage(fixture, history: [ComposerFixtureWorkflowID.release])
     let source = ComposerWorkflowSource(
       client: fixture.http.client, storage: storage, didFail: { _ in })
     defer { source.close() }
 
     let order = try await slashMenu(source)
-    XCTAssertEqual(order, ["release", "morning"])
-    XCTAssertEqual(source.recentIDs(), ["release"])
+    XCTAssertEqual(order, [ComposerFixtureWorkflowID.release, ComposerFixtureWorkflowID.morning])
+    XCTAssertEqual(source.recentIDs(), [ComposerFixtureWorkflowID.release])
   }
 
   func testMenuReadWhileUseIsUnconfirmedKeepsDevicePromotion() async throws {
@@ -71,23 +74,27 @@ final class ComposerWorkflowRecencyTests: XCTestCase {
       }
       return nil
     })
-    fixture.state.value.withLock { $0.recentWorkflowIDs = ["morning"] }
-    let storage = try deviceStorage(fixture, history: ["morning"])
+    fixture.state.value.withLock { $0.recentWorkflowIDs = [ComposerFixtureWorkflowID.morning] }
+    let storage = try deviceStorage(fixture, history: [ComposerFixtureWorkflowID.morning])
     let source = ComposerWorkflowSource(
       client: fixture.http.client, storage: storage, didFail: { _ in })
     defer { source.close() }
 
-    source.recordUse(["release"])
+    source.recordUse([ComposerFixtureWorkflowID.release])
     await fulfillment(of: [started], timeout: 3)
     let order = try await slashMenu(source)
-    XCTAssertEqual(order, ["release", "morning"])
-    XCTAssertEqual(source.recentIDs(), ["release", "morning"])
+    XCTAssertEqual(order, [ComposerFixtureWorkflowID.release, ComposerFixtureWorkflowID.morning])
+    XCTAssertEqual(
+      source.recentIDs(), [ComposerFixtureWorkflowID.release, ComposerFixtureWorkflowID.morning])
     gate.open()
     try await eventually {
-      fixture.state.value.withLock { $0.recentWorkflowIDs } == ["release", "morning"]
+      fixture.state.value.withLock { $0.recentWorkflowIDs } == [
+        ComposerFixtureWorkflowID.release, ComposerFixtureWorkflowID.morning
+      ]
     }
     let canonical = try await fixture.http.client.recentComposerWorkflowIDs()
-    XCTAssertEqual(canonical, ["release", "morning"])
+    XCTAssertEqual(
+      canonical, [ComposerFixtureWorkflowID.release, ComposerFixtureWorkflowID.morning])
   }
 
   func testLateHistoryReadCannotReplaceAConfirmedUse() async throws {
@@ -108,17 +115,17 @@ final class ComposerWorkflowRecencyTests: XCTestCase {
       } else if request.httpMethod == "GET", writing.withLock({ $0 }) {
         readStarted.fulfill()
         await read.wait()
-        return ChatHTTPResponse(body: #"{"workflowIds":["morning"]}"#)
+        return ChatHTTPResponse(body: #"{"workflowIds":["\#(ComposerFixtureWorkflowID.morning)"]}"#)
       }
       return nil
     })
-    fixture.state.value.withLock { $0.recentWorkflowIDs = ["morning"] }
+    fixture.state.value.withLock { $0.recentWorkflowIDs = [ComposerFixtureWorkflowID.morning] }
     let storage = try deviceStorage(fixture, history: [])
     let source = ComposerWorkflowSource(
       client: fixture.http.client, storage: storage, didFail: { _ in })
     defer { source.close() }
 
-    source.recordUse(["release"])
+    source.recordUse([ComposerFixtureWorkflowID.release])
     await fulfillment(of: [useStarted], timeout: 3)
     let menu = Task { try await self.slashMenu(source) }
     addTeardownBlock {
@@ -129,28 +136,35 @@ final class ComposerWorkflowRecencyTests: XCTestCase {
     await fulfillment(of: [readStarted], timeout: 3)
     use.open()
     // Only the confirmed write can add the server's existing history to this device.
-    try await eventually { source.recentIDs() == ["release", "morning"] }
+    try await eventually {
+      source.recentIDs() == [ComposerFixtureWorkflowID.release, ComposerFixtureWorkflowID.morning]
+    }
     read.open()
     let order = try await menu.value
-    XCTAssertEqual(order, ["release", "morning"])
-    XCTAssertEqual(source.recentIDs(), ["release", "morning"])
+    XCTAssertEqual(order, [ComposerFixtureWorkflowID.release, ComposerFixtureWorkflowID.morning])
+    XCTAssertEqual(
+      source.recentIDs(), [ComposerFixtureWorkflowID.release, ComposerFixtureWorkflowID.morning])
   }
 
   func testFirstAcceptedUseImportsDeviceHistoryBeforeInitializingServer() async throws {
     let fixture = recencyFixture()
-    let storage = try deviceStorage(fixture, history: ["morning"])
+    let storage = try deviceStorage(fixture, history: [ComposerFixtureWorkflowID.morning])
     let source = ComposerWorkflowSource(
       client: fixture.http.client, storage: storage, didFail: { _ in })
     defer { source.close() }
 
     // A restored draft can send without ever opening the slash menu.
-    source.recordUse(["release"])
+    source.recordUse([ComposerFixtureWorkflowID.release])
     try await eventually {
-      fixture.state.value.withLock { $0.recentWorkflowIDs } == ["release", "morning"]
+      fixture.state.value.withLock { $0.recentWorkflowIDs } == [
+        ComposerFixtureWorkflowID.release, ComposerFixtureWorkflowID.morning
+      ]
     }
     let canonical = try await fixture.http.client.recentComposerWorkflowIDs()
-    XCTAssertEqual(canonical, ["release", "morning"])
-    XCTAssertEqual(source.recentIDs(), ["release", "morning"])
+    XCTAssertEqual(
+      canonical, [ComposerFixtureWorkflowID.release, ComposerFixtureWorkflowID.morning])
+    XCTAssertEqual(
+      source.recentIDs(), [ComposerFixtureWorkflowID.release, ComposerFixtureWorkflowID.morning])
   }
 
   func testAcceptedUsesReachServerInOrderAfterAFailedWrite() async throws {
@@ -169,13 +183,16 @@ final class ComposerWorkflowRecencyTests: XCTestCase {
       client: fixture.http.client, storage: nil, didFail: { _ in })
     defer { source.close() }
 
-    source.recordUse(["release"])
-    source.recordUse(["morning"])
-    source.recordUse(["release"])
-    XCTAssertEqual(source.recentIDs(), ["release", "morning"])
+    source.recordUse([ComposerFixtureWorkflowID.release])
+    source.recordUse([ComposerFixtureWorkflowID.morning])
+    source.recordUse([ComposerFixtureWorkflowID.release])
+    XCTAssertEqual(
+      source.recentIDs(), [ComposerFixtureWorkflowID.release, ComposerFixtureWorkflowID.morning])
     try await eventually {
       writes.value.withLock { $0 } == 3
-        && fixture.state.value.withLock { $0.recentWorkflowIDs } == ["release", "morning"]
+        && fixture.state.value.withLock { $0.recentWorkflowIDs } == [
+          ComposerFixtureWorkflowID.release, ComposerFixtureWorkflowID.morning
+        ]
     }
     XCTAssertEqual(writes.value.withLock { $0 }, 3)
   }
@@ -216,6 +233,6 @@ extension ComposerWorkflowRecencyTests {
 }
 
 private let recencyCatalog =
-  #"[{"id":"release","name":"release","displayName":null,"description":null},{"id":"morning","name":"morning-brief","displayName":null,"description":null}]"#
+  #"[{"id":"\#(ComposerFixtureWorkflowID.release)","name":"release","displayName":null,"description":null},{"id":"\#(ComposerFixtureWorkflowID.morning)","name":"morning-brief","displayName":null,"description":null}]"#
 
 private final class RecencyWriteCount: Sendable { let value = Mutex(0) }

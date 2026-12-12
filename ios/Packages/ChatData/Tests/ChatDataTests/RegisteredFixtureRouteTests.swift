@@ -1,0 +1,38 @@
+import ChatDataTestSupport
+import Foundation
+import XCTest
+
+final class RegisteredFixtureRouteTests: XCTestCase {
+  /// The TypeScript contracts suite validates these same examples against the original input schemas.
+  func testEveryRegisteredOperationAcceptsItsCanonicalRequestAndRejectsWrongMethodsAndQueries()
+    throws
+  {
+    let fixture = try XCTUnwrap(
+      Bundle.module.url(forResource: "FixtureRouteRequests", withExtension: "json"))
+    let rows = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(contentsOf: fixture)) as? [[String: Any]])
+    for row in rows {
+      let method = try XCTUnwrap(row["method"] as? String)
+      let route = try XCTUnwrap(row["route"] as? String)
+      let target = row["target"] as? String ?? route
+      var parts = try XCTUnwrap(URLComponents(string: "https://example.invalid" + target))
+      var request = URLRequest(url: try XCTUnwrap(parts.url))
+      request.httpMethod = method
+      if let body = row["body"] {
+        request.httpBody = try JSONSerialization.data(
+          withJSONObject: body, options: .fragmentsAllowed)
+      }
+      XCTAssertNoThrow(try validatedFixtureAPIRequest(request), "\(method) \(target)")
+      var wrongMethod = request
+      wrongMethod.httpMethod = "TRACE"
+      XCTAssertThrowsError(try validatedFixtureAPIRequest(wrongMethod), "\(method) \(target)")
+      let unknown = URLQueryItem(name: "unexpectedFixtureField", value: "1")
+      // Provider callbacks deliberately accept arbitrary provider fields. Duplicate keys remain invalid.
+      parts.queryItems =
+        (parts.queryItems ?? [])
+        + (route == "/api/connectors/:connectorSlug/callback" ? [unknown, unknown] : [unknown])
+      request.url = try XCTUnwrap(parts.url)
+      XCTAssertThrowsError(try validatedFixtureAPIRequest(request), "\(method) \(target)")
+    }
+  }
+}

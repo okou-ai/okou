@@ -256,19 +256,23 @@ private final class SnapshotLoopbackServer: Sendable {
         {"url":"http://127.0.0.1:\(port.rawValue)/thread-snapshot.json.gz","expiresInSeconds":60,"latestEventId":"\(Self.lastEventID)","latestSeqId":2}
         """.utf8)
       contentHeaders = "Content-Type: application/json\r\n"
-    case "/thread-snapshot.json.gz":
+    case "/thread-snapshot.json.gz" where requestURL.query == nil:
       body = Self.compressedThreadArchive
       contentHeaders = "Content-Type: application/json\r\nContent-Encoding: gzip\r\n"
-    case "/api/chat-threads/events"
-    where (try? listEventsCursor(incoming, path: "/api/chat-threads/events")) == 2:
-      body = Data(
+    case "/api/chat-threads/events":
+      let event = """
+        {"id":"30000000-0000-4000-8000-000000000005","seqId":3,"kind":"renamed","chatThreadId":"\(Self.threadID)","title":"Updated chat","selectedModel":null,"pinOrder":null,"createdAt":"2026-09-17T10:00:01.000Z"}
         """
-        {"events":[{"id":"30000000-0000-4000-8000-000000000005","seqId":3,"kind":"renamed","chatThreadId":"\(Self.threadID)","title":"Updated chat","selectedModel":null,"pinOrder":null,"createdAt":"2026-09-17T10:00:01.000Z"}],"hasMore":false}
-        """.utf8)
+      guard let page = try? listEventsResponse(incoming, path: requestURL.path, events: [event])
+      else {
+        close(connection)
+        return
+      }
+      body = Data(page.body.utf8)
       contentHeaders = "Content-Type: application/json\r\n"
     case "/api/indicators":
       body = Data(
-        "{\"unreadAt\":{},\"threads\":{\"\(Self.threadID)\":\"unread\"},\"unreadAt\":{}}"
+        "{\"unreadAt\":{},\"threads\":{\"\(Self.threadID)\":\"unread\"}}"
           .utf8)
       contentHeaders = "Content-Type: application/json\r\n"
     case "/api/chat-threads/\(Self.threadID)/event-snapshot":
@@ -277,7 +281,7 @@ private final class SnapshotLoopbackServer: Sendable {
         {"url":"http://127.0.0.1:\(port.rawValue)/snapshot.ndjson","expiresInSeconds":60,"lastEventId":"\(Self.lastEventID)","lastSeqId":2}
         """.utf8)
       contentHeaders = "Content-Type: application/json\r\n"
-    case "/snapshot.ndjson":
+    case "/snapshot.ndjson" where requestURL.query == nil:
       body = Self.compressedSnapshot
       contentHeaders = "Content-Type: application/x-ndjson\r\nContent-Encoding: gzip\r\n"
     case "/api/chat-threads/\(Self.threadID)/event-rows"

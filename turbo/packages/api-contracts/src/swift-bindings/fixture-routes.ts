@@ -7,6 +7,32 @@ import {
   type RuntimeSchemaSnapshot,
 } from "../runtime-api-schema/schema";
 
+const annotations = new Set([
+  "$schema",
+  "description",
+  "default",
+  "x-optional-input",
+]);
+const scalarConstraints = new Set([
+  "format",
+  "pattern",
+  "minLength",
+  "maxLength",
+  "minimum",
+  "exclusiveMinimum",
+  "maximum",
+  "minItems",
+  "maxItems",
+  "required",
+]);
+const nestedRules = new Set([
+  "additionalProperties",
+  "items",
+  "not",
+  "propertyNames",
+]);
+const alternatives = new Set(["oneOf", "anyOf", "prefixItems"]);
+
 /** Intern nested input shapes so shared documents and UUID patterns ship only once. */
 class RequestRules {
   readonly entries: string[] = [];
@@ -41,62 +67,38 @@ class RequestRules {
     for (const [key, value] of Object.entries(schema).sort(([a], [b]) => {
       return a.localeCompare(b);
     })) {
-      switch (key) {
-        case "$schema":
-        case "description":
-        case "default":
-        case "x-optional-input":
-          break;
-        case "type":
-          rule.types = Array.isArray(value) ? value : [value];
-          break;
-        case "const":
-          rule.literals = [value];
-          break;
-        case "enum":
-          rule.literals = value;
-          break;
-        case "properties":
-          if (!value || typeof value !== "object" || Array.isArray(value))
-            throw new Error("Expected request properties");
-          rule.properties = Object.fromEntries(
-            Object.entries(value).map(([name, field]) => {
-              return [name, this.add(field)];
-            }),
-          );
-          break;
-        case "oneOf":
-        case "anyOf":
-        case "prefixItems":
-          if (!Array.isArray(value))
-            throw new Error(`Expected an array for ${key}`);
-          rule[key] = value.map((child) => {
-            return this.add(child);
-          });
-          break;
-        case "additionalProperties":
-        case "items":
-        case "not":
-        case "propertyNames":
-          rule[key] = this.add(value);
-          break;
-        case "format":
-        case "pattern":
-        case "minLength":
-        case "maxLength":
-        case "minimum":
-        case "exclusiveMinimum":
-        case "maximum":
-        case "minItems":
-        case "maxItems":
-        case "required":
-          rule[key] = value;
-          break;
-        default:
-          throw new Error(`Unsupported iOS fixture schema keyword: ${key}`);
+      if (annotations.has(key)) continue;
+      if (scalarConstraints.has(key)) {
+        rule[key] = value;
+      } else if (nestedRules.has(key)) {
+        rule[key] = this.add(value);
+      } else if (alternatives.has(key)) {
+        if (!Array.isArray(value))
+          throw new Error(`Expected an array for ${key}`);
+        rule[key] = value.map((child) => {
+          return this.add(child);
+        });
+      } else if (key === "properties") {
+        rule.properties = this.properties(value);
+      } else if (key === "type") {
+        rule.types = Array.isArray(value) ? value : [value];
+      } else if (key === "enum" || key === "const") {
+        rule.literals = key === "const" ? [value] : value;
+      } else {
+        throw new Error(`Unsupported iOS fixture schema keyword: ${key}`);
       }
     }
     return this.intern(rule);
+  }
+  private properties(value: JsonValue): JsonObject {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      throw new Error("Expected request properties");
+    }
+    return Object.fromEntries(
+      Object.entries(value).map(([name, field]) => {
+        return [name, this.add(field)];
+      }),
+    );
   }
 }
 

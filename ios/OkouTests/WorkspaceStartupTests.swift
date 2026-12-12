@@ -38,7 +38,7 @@ final class WorkspaceStartupTests: XCTestCase {
         return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
       case "/api/indicators":
         return ChatHTTPResponse(body: #"{"unreadAt":{},"threads":{}}"#)
-      case "/api/realtime/token":
+      case "/api/realtime/token" where request.httpMethod == "GET":
         if requestedRealtime.withLock({ requested in
           guard !requested else { return false }
           requested = true
@@ -99,7 +99,7 @@ final class WorkspaceStartupTests: XCTestCase {
         return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
       case "/api/indicators":
         return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
-      case "/api/realtime/token":
+      case "/api/realtime/token" where request.httpMethod == "GET":
         return ChatHTTPResponse(
           status: 403, body: "{\"error\":{\"message\":\"No live updates\"}}")
       default: throw URLError(.unsupportedURL)
@@ -234,7 +234,7 @@ final class WorkspaceStartupTests: XCTestCase {
           return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
         case "/api/indicators":
           return ChatHTTPResponse(body: #"{"unreadAt":{},"threads":{}}"#)
-        case "/api/realtime/token":
+        case "/api/realtime/token" where request.httpMethod == "GET":
           return ChatHTTPResponse(
             status: 403, body: "{\"error\":{\"message\":\"No live updates\"}}")
         default: throw URLError(.unsupportedURL)

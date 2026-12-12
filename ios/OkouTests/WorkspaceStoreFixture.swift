@@ -41,7 +41,9 @@ func workspaceStoreFixture(
     switch path {
     case "/api/chat-threads/snapshot":
       try requireListSnapshotRead(request)
-    case "/api/chat-threads/events", "/api/indicators", "/api/chat-thread-drafts",
+    case "/api/chat-threads/events":
+      _ = try listEventsCursor(request, path: path)
+    case "/api/indicators", "/api/chat-thread-drafts",
       "/api/chat-threads/\(storeThreadID)/event-snapshot",
       "/api/chat-threads/\(storeThreadID)/connector-selections",
       "/api/chat-threads/\(storeThreadID)/metadata":

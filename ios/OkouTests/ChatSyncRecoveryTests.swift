@@ -487,7 +487,7 @@ private final class SyncRecoveryFixture: Sendable {
           """
         }
         return try chatEventRowsResponse(request, threadID: Self.threadID, rows: rows)
-      case "/api/chat-threads/\(Self.threadID)":
+      case "/api/chat-threads/\(Self.threadID)" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
       case "/api/chat-threads/\(Self.threadID)/rename":
         let offline = state.value.withLock {

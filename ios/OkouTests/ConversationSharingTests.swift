@@ -17,6 +17,7 @@ final class ConversationSharingTests: XCTestCase {
       var created = false
       var audience = "public"
     }
+    let revision = UUID().uuidString
     let state = Mutex(State())
     let threadID = UUID().uuidString
     let creationPath = "/api/chat-threads/\(threadID)/shared-threads/visibility"
@@ -58,7 +59,7 @@ final class ConversationSharingTests: XCTestCase {
         let body = try XCTUnwrap(
           JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [String: Any])
         audience = try XCTUnwrap(body["audience"] as? String)
-        XCTAssertEqual(body["expectedRevision"] as? String, "current-revision")
+        XCTAssertEqual(body["expectedRevision"] as? String, revision)
       default:
         throw URLError(.unsupportedURL)
       }
@@ -74,7 +75,7 @@ final class ConversationSharingTests: XCTestCase {
         }
         return ChatHTTPResponse(
           body: """
-            {"id":"\(id)","audience":"\(value.audience)","revision":"current-revision"}
+            {"id":"\(id)","audience":"\(value.audience)","revision":"\(revision)"}
             """)
       }
     }
@@ -193,7 +194,7 @@ final class ConversationSharingTests: XCTestCase {
         request.url?.path == "/api/shared-threads/\(id)/visibility"
       else { throw URLError(.unsupportedURL) }
       return ChatHTTPResponse(
-        body: "{\"id\":\"\(id)\",\"audience\":\"public\",\"revision\":\"confirmed\"}")
+        body: "{\"id\":\"\(id)\",\"audience\":\"public\",\"revision\":\"\(id)\"}")
     }
     let history = try ChatEventProjection.history(
       rows: [
@@ -227,7 +228,13 @@ final class ConversationSharingTests: XCTestCase {
         request.url?.path == "/api/chat-threads/\(threadID)/shared-threads/visibility"
       else { throw URLError(.unsupportedURL) }
       requests.withLock { $0.append(request) }
-      return ChatHTTPResponse(status: 201, body: #"{"id":"share"}"#)
+      return try ChatHTTPResponse(
+        status: 201,
+        json: [
+          "id": try XCTUnwrap(
+            (JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [String: Any])?["id"]
+              as? String)
+        ])
     }
     let history = try ChatEventProjection.history(
       rows: [

@@ -37,55 +37,58 @@ final class MentionNavigationFixture: Sendable {
   init(workflows: (@Sendable (URLRequest) async throws -> ChatHTTPResponse)? = nil) {
     let paths = MentionRequestLog()
     self.paths = paths
-    http = ChatHTTPFixture { request in
-      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
-      let path = request.url!.path
-      if path == "/api/chat-threads/snapshot" { try requireListSnapshotRead(request) }
-      paths.value.withLock { $0.append(path) }
-      switch path {
-      case "/api/workflows/for-composer":
-        guard request.url?.query == nil else { throw URLError(.unsupportedURL) }
-        guard let workflows else { throw URLError(.unsupportedURL) }
-        return try await workflows(request)
-      case "/api/workflows/recent":
-        return ChatHTTPResponse(body: #"{"workflowIds":null}"#)
-      case "/api/feature-switches/enabled":
-        return ChatHTTPResponse(body: "{\"enabled\":[]}")
-      case "/api/chat-threads/snapshot":
-        var threads: [[String: Any]] = (1...30).map {
-          Self.row(
-            id: Self.thread($0), title: String(format: "Project %02d", $0), day: $0)
+    http = ChatHTTPFixture(
+      onHandledRequest: { request in
+        paths.value.withLock { $0.append(request.url!.path) }
+      },
+      handler: { request in
+        guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
+        let path = request.url!.path
+        if path == "/api/chat-threads/snapshot" { try requireListSnapshotRead(request) }
+        switch path {
+        case "/api/workflows/for-composer":
+          guard request.url?.query == nil else { throw URLError(.unsupportedURL) }
+          guard let workflows else { throw URLError(.unsupportedURL) }
+          return try await workflows(request)
+        case "/api/workflows/recent":
+          return ChatHTTPResponse(body: #"{"workflowIds":null}"#)
+        case "/api/feature-switches/enabled":
+          return ChatHTTPResponse(body: "{\"enabled\":[]}")
+        case "/api/chat-threads/snapshot":
+          var threads: [[String: Any]] = (1...30).map {
+            Self.row(
+              id: Self.thread($0), title: String(format: "Project %02d", $0), day: $0)
+          }
+          threads.append(
+            Self.row(
+              id: Self.thread(31), title: "Archived plan", day: 31,
+              archived: true))
+          threads.append(
+            Self.row(
+              id: Self.thread(32), title: "Hidden plan", day: 31, hidden: true))
+          threads.append(Self.row(id: Self.thread(33), title: "", day: 31))
+          threads.append(
+            Self.row(
+              id: AttachmentFlowFixture.threadID, title: "Current conversation", day: 1))
+          threads.append(
+            Self.row(
+              id: Self.thread(34), title: "Pinned older", day: 1, pinOrder: "a0"
+            ))
+          threads.append(
+            Self.row(
+              id: Self.thread(35), title: "Pinned recent", day: 2,
+              pinOrder: "a1"))
+          return ChatHTTPResponse(
+            body: try JSONSerialization.string(withJSONObject: [
+              "chatThreads": threads, "latestEventId": NSNull(), "latestSeqId": 0
+            ]))
+        case "/api/chat-threads/events":
+          return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
+        case "/api/indicators":
+          return ChatHTTPResponse(body: "{\"threads\":{},\"unreadAt\":{}}")
+        default: throw URLError(.unsupportedURL)
         }
-        threads.append(
-          Self.row(
-            id: Self.thread(31), title: "Archived plan", day: 31,
-            archived: true))
-        threads.append(
-          Self.row(
-            id: Self.thread(32), title: "Hidden plan", day: 31, hidden: true))
-        threads.append(Self.row(id: Self.thread(33), title: "", day: 31))
-        threads.append(
-          Self.row(
-            id: AttachmentFlowFixture.threadID, title: "Current conversation", day: 1))
-        threads.append(
-          Self.row(
-            id: Self.thread(34), title: "Pinned older", day: 1, pinOrder: "a0"
-          ))
-        threads.append(
-          Self.row(
-            id: Self.thread(35), title: "Pinned recent", day: 2,
-            pinOrder: "a1"))
-        return ChatHTTPResponse(
-          body: try JSONSerialization.string(withJSONObject: [
-            "chatThreads": threads, "latestEventId": NSNull(), "latestSeqId": 0
-          ]))
-      case "/api/chat-threads/events":
-        return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
-      case "/api/indicators":
-        return ChatHTTPResponse(body: "{\"threads\":{},\"unreadAt\":{}}")
-      default: throw URLError(.unsupportedURL)
-      }
-    }
+      })
   }
 
   private static func row(

@@ -13,6 +13,10 @@ import XCTest
 final class ConversationRunUsageTests: XCTestCase {
 
   nonisolated private static let runID = "10000000-0000-4000-8000-000000000001"
+  nonisolated private static func usageRunID(_ index: Int) -> String {
+    String(format: "28000000-0000-4000-8000-%012d", index)
+  }
+
   nonisolated private static func receipt(_ credits: Int) -> String {
     "{\"version\":1,\"totalCredits\":\(credits),\"settledAt\":\"2026-10-20T00:00:00Z\",\"breakdown\":[]}"
   }
@@ -85,7 +89,8 @@ final class ConversationRunUsageTests: XCTestCase {
     let cancelled = expectation(description: "The original usage HTTP request was cancelled")
     let reads = Mutex(0)
     let fixture = ChatHTTPFixture { request in
-      try requireRunUsageRequest(request, threadID: "thread", runIDs: [Self.runID])
+      try requireRunUsageRequest(
+        request, threadID: ConversationHistoryFixture.id(1001), runIDs: [Self.runID])
       let count = reads.withLock {
         $0 += 1
         return $0
@@ -94,7 +99,7 @@ final class ConversationRunUsageTests: XCTestCase {
       return Self.response(count == 1 ? 999 : 3)
     }
     let store = ConversationRunUsageStore(
-      sync: ChatSync(client: fixture.client), threadID: "thread",
+      sync: ChatSync(client: fixture.client), threadID: ConversationHistoryFixture.id(1001),
       graph: makeTestWorkspaceGraph(), didFail: { _ in })
     let usage = RunUsageProbe(store, owner: self)
     defer { store.close() }
@@ -145,7 +150,7 @@ final class ConversationRunUsageTests: XCTestCase {
   func testOnlyVisibleRunsLoadAndWindowChangesReuseSettledReads() async throws {
     let reads = Mutex<[String]>([])
     var rows: [String] = []
-    let runIDs = (0..<16).map { "run-\($0)" }
+    let runIDs = (0..<16).map(Self.usageRunID)
     for (index, runID) in runIDs.enumerated() {
       rows += [
         try row(index * 3 + 1, type: "input.prompt", text: "Question", runID: runID),
@@ -229,12 +234,13 @@ final class ConversationRunUsageTests: XCTestCase {
     let gate = UsageResponseGate(owner: self)
     let cancelled = expectation(description: "The original usage HTTP request was cancelled")
     let old = ChatHTTPFixture { request in
-      try requireRunUsageRequest(request, threadID: "old-thread", runIDs: [Self.runID])
+      try requireRunUsageRequest(
+        request, threadID: ConversationHistoryFixture.id(1002), runIDs: [Self.runID])
       await gate.wait(observingCancellation: cancelled)
       return Self.response(999)
     }
     let store = ConversationRunUsageStore(
-      sync: ChatSync(client: old.client), threadID: "old-thread",
+      sync: ChatSync(client: old.client), threadID: ConversationHistoryFixture.id(1002),
       graph: makeTestWorkspaceGraph(), didFail: { _ in })
     let usage = RunUsageProbe(store, owner: self)
     defer { store.close() }
@@ -244,11 +250,12 @@ final class ConversationRunUsageTests: XCTestCase {
     let originalRead = try store.store.get(resource.value)
     store.close()
     let other = ChatHTTPFixture { request in
-      try requireRunUsageRequest(request, threadID: "new-thread", runIDs: [Self.runID])
+      try requireRunUsageRequest(
+        request, threadID: ConversationHistoryFixture.id(1003), runIDs: [Self.runID])
       return Self.response(3)
     }
     let next = ConversationRunUsageStore(
-      sync: ChatSync(client: other.client), threadID: "new-thread",
+      sync: ChatSync(client: other.client), threadID: ConversationHistoryFixture.id(1003),
       graph: makeTestWorkspaceGraph(), didFail: { _ in })
     let nextUsage = RunUsageProbe(next, owner: self)
     defer { next.close() }
@@ -266,7 +273,8 @@ final class ConversationRunUsageTests: XCTestCase {
     let second = UsageResponseGate(owner: self)
     let reads = Mutex(0)
     let fixture = ChatHTTPFixture { request in
-      try requireRunUsageRequest(request, threadID: "thread", runIDs: [Self.runID])
+      try requireRunUsageRequest(
+        request, threadID: ConversationHistoryFixture.id(1001), runIDs: [Self.runID])
       let count = reads.withLock {
         $0 += 1
         return $0
@@ -275,7 +283,7 @@ final class ConversationRunUsageTests: XCTestCase {
       return Self.response(count == 1 ? 999 : 12)
     }
     let store = ConversationRunUsageStore(
-      sync: ChatSync(client: fixture.client), threadID: "thread",
+      sync: ChatSync(client: fixture.client), threadID: ConversationHistoryFixture.id(1001),
       graph: makeTestWorkspaceGraph(), didFail: { _ in })
     let usage = RunUsageProbe(store, owner: self)
     defer { store.close() }
@@ -293,15 +301,16 @@ final class ConversationRunUsageTests: XCTestCase {
 
   func testLargeExpandedWindowBatchesAtContractLimitAndDeduplicatesRuns() async throws {
     let sizes = Mutex<[Int]>([])
-    let ids = (0..<205).map { "run-\($0)" }
+    let ids = (0..<205).map(Self.usageRunID)
     let ownedIDs = Set(ids)
     let fixture = ChatHTTPFixture { request in
-      let requested = try runUsageRequestIDs(request, threadID: "thread", allowedIDs: ownedIDs)
+      let requested = try runUsageRequestIDs(
+        request, threadID: ConversationHistoryFixture.id(1001), allowedIDs: ownedIDs)
       sizes.withLock { $0.append(requested.count) }
       return Self.response(5, runIDs: requested)
     }
     let store = ConversationRunUsageStore(
-      sync: ChatSync(client: fixture.client), threadID: "thread",
+      sync: ChatSync(client: fixture.client), threadID: ConversationHistoryFixture.id(1001),
       graph: makeTestWorkspaceGraph(), didFail: { _ in })
     let usage = RunUsageProbe(store, owner: self)
     defer { store.close() }
@@ -317,13 +326,14 @@ final class ConversationRunUsageTests: XCTestCase {
     let gate = UsageResponseGate(owner: self)
     let reads = Mutex(0)
     let fixture = ChatHTTPFixture { request in
-      try requireRunUsageRequest(request, threadID: "shared-thread", runIDs: [Self.runID])
+      try requireRunUsageRequest(
+        request, threadID: ConversationHistoryFixture.id(1005), runIDs: [Self.runID])
       reads.withLock { $0 += 1 }
       await gate.wait()
       return Self.response(7)
     }
     let store = ConversationRunUsageStore(
-      sync: ChatSync(client: fixture.client), threadID: "shared-thread",
+      sync: ChatSync(client: fixture.client), threadID: ConversationHistoryFixture.id(1005),
       graph: makeTestWorkspaceGraph(), didFail: { _ in })
     defer { store.close() }
     let label = RunUsageProbe(store, owner: self)
@@ -338,11 +348,11 @@ final class ConversationRunUsageTests: XCTestCase {
 
   func testLeavingAnExpandedWindowEvictsOldReadsAndReusesTheRetainedRun() async throws {
     let reads = Mutex(0)
-    let ids = (0..<205).map { String(format: "run-%03d", $0) }
+    let ids = (0..<205).map(Self.usageRunID)
     let ownedIDs = Set(ids)
     let fixture = ChatHTTPFixture { request in
       let requested = try runUsageRequestIDs(
-        request, threadID: "bounded-thread", allowedIDs: ownedIDs)
+        request, threadID: ConversationHistoryFixture.id(1004), allowedIDs: ownedIDs)
       let count = reads.withLock {
         $0 += 1
         return $0
@@ -350,7 +360,7 @@ final class ConversationRunUsageTests: XCTestCase {
       return Self.response(count > 3 ? 9 : 5, runIDs: requested)
     }
     let store = ConversationRunUsageStore(
-      sync: ChatSync(client: fixture.client), threadID: "bounded-thread",
+      sync: ChatSync(client: fixture.client), threadID: ConversationHistoryFixture.id(1004),
       graph: makeTestWorkspaceGraph(), didFail: { _ in })
     let usage = RunUsageProbe(store, owner: self)
     defer { store.close() }

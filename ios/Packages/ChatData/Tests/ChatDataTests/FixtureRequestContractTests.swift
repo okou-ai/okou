@@ -82,7 +82,11 @@ final class FixtureRequestContractTests: XCTestCase {
     try await reject(
       fixture, method: "POST", "/api/voice-io/polish/segments", body: Data(#"{"segments":[]}"#.utf8)
     )
-    XCTAssertEqual(rejected.withLock { $0 }, 7)
+    try await reject(
+      fixture, method: "PATCH", "/api/projects/\(id)", body: Data(#"{"eventId":"\#(id)"}"#.utf8))
+    try await reject(
+      fixture, method: "POST", "/api/chat-threads/\(id)/usage", body: Data("{}".utf8))
+    XCTAssertEqual(rejected.withLock { $0 }, 9)
     XCTAssertEqual(observed.withLock { $0 }, 0)
     var valid = URLRequest(url: fixture.baseURL.appending(path: "api/workflows/recent/use"))
     let body = Data(#"{"workflowIds":["\#(id)"]}"#.utf8)

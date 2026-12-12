@@ -39,13 +39,15 @@ public final class ChatHTTPFixture: Sendable {
 
   public init(
     clientVersion: String = "1.2.3",
-    onUnhandledRequest: @escaping @Sendable (String) -> Void, handler: @escaping Handler
+    onUnhandledRequest: @escaping @Sendable (String) -> Void,
+    onHandledRequest: (@Sendable (URLRequest) -> Void)? = nil, handler: @escaping Handler
   ) {
     self.clientVersion = clientVersion
     let fixtureHost = UUID().uuidString.lowercased() + ".example.invalid"
     baseURL = URL(string: "https://" + fixtureHost)!
     ChatFixtureURLProtocol.handlers.withLock {
-      $0[fixtureHost] = ChatFixtureURLProtocol.Route(handler: handler, report: onUnhandledRequest)
+      $0[fixtureHost] = ChatFixtureURLProtocol.Route(
+        handler: handler, report: onUnhandledRequest, onHandled: onHandledRequest)
     }
     let configuration = URLSessionConfiguration.ephemeral
     configuration.protocolClasses = [ChatFixtureURLProtocol.self]
@@ -80,6 +82,7 @@ private final class ChatFixtureURLProtocol: URLProtocol, @unchecked Sendable {
   struct Route: Sendable {
     let handler: ChatHTTPFixture.Handler
     let report: @Sendable (String) -> Void
+    let onHandled: (@Sendable (URLRequest) -> Void)?
   }
   static let ownerHeader = "X-Okou-Test-Fixture"
   static let handlers = Mutex<[String: Route]>([:])
@@ -143,6 +146,7 @@ private final class ChatFixtureURLProtocol: URLProtocol, @unchecked Sendable {
       do {
         let validated = try validatedFixtureAPIRequest(forwarded)
         result = try await route.handler(validated)
+        route.onHandled?(validated)
       } catch let error as URLError where error.code == .unsupportedURL {
         route.report(description + " [owned handler rejected request for fixture \(owner)]")
         throw error

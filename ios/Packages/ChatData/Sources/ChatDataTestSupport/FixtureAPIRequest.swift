@@ -43,6 +43,17 @@ private struct FixtureOperation: Decodable, Sendable {
         value = json
       }
       guard rules[body].matches(value, rules: rules) else { throw URLError(.unsupportedURL) }
+      if let fields = value as? [String: Any] {
+        switch (method, path) {
+        case ("PATCH", "/api/projects/:id")
+        where fields["name"] == nil && fields["archived"] == nil,
+          ("POST", "/api/chat-threads/:id/usage")
+        where fields["chatEventIds"] == nil && fields["runIds"] == nil:
+          // The server refines these field combinations after decoding the JSON object.
+          throw URLError(.unsupportedURL)
+        default: break
+        }
+      }
     } else if !data.isEmpty {
       throw URLError(.unsupportedURL)
     }
