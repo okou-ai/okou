@@ -1,7 +1,6 @@
 import ChatData
 import ChatDomain
 import Foundation
-import Observation
 import SwiftUI
 
 private struct RealtimeTokenEnvelope: Decodable, Sendable {
@@ -9,7 +8,7 @@ private struct RealtimeTokenEnvelope: Decodable, Sendable {
 }
 
 /// Owns startup, foreground suspension and coalesced realtime invalidation reads.
-@MainActor @Observable
+@MainActor
 final class WorkspaceSynchronization {
   private weak var workspace: WorkspaceStore?
   private let client: APIClient
@@ -74,7 +73,7 @@ final class WorkspaceSynchronization {
     realtime = nil
   }
 
-  private(set) var connectionStatus = RealtimeConnectionStatus.connecting
+  var connectionStatus: RealtimeConnectionStatus { resources.connectionStatus }
   private(set) var realtime: RealtimeService?
   private var invalidations: Set<ChatInvalidation> = []
   private var refreshTask: Task<Void, Never>?
@@ -120,10 +119,11 @@ final class WorkspaceSynchronization {
           requestRefresh(change)
         },
         onConnection: { [weak self] status in
-          self?.connectionStatus = status
-          self?.modelBootstrap?.connectionChanged(status)
-          self?.projectBootstrap?.connectionChanged(status)
-          self?.indicatorsBootstrap?.connectionChanged(status)
+          guard let self, !closed else { return }
+          resources.recordConnection(status)
+          modelBootstrap?.connectionChanged(status)
+          projectBootstrap?.connectionChanged(status)
+          indicatorsBootstrap?.connectionChanged(status)
         },
         createRealtime: createRealtime, lifecycleTasks: lifecycleTasks)
       self.realtime = realtime

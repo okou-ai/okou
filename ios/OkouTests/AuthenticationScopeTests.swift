@@ -47,11 +47,15 @@ final class AuthenticationScopeTests: XCTestCase {
   func testSigningOutRejectsOldTokensAfterALateMembershipResponse() async throws {
     let (provider, authentication) = try await verifiedSession()
     let scope = try XCTUnwrap(authentication.scopeID)
+    let resources = try XCTUnwrap(authentication.currentMemberships)
+    XCTAssertEqual(try resources.store.get(resources.confirmedValue)?.map(\.id), ["org_one"])
     let refresh = try await pausedRefresh(authentication, at: provider.memberships)
     try await authentication.signOut()
+    XCTAssertNil(try resources.store.get(resources.confirmedValue))
     await provider.memberships.releaseAll()
     await refresh.task.value
     await assertRejected(authentication, workspace: "org_one", scope: scope)
+    XCTAssertNil(try resources.store.get(resources.confirmedValue))
     XCTAssertNil(authentication.scopeID)
   }
 
