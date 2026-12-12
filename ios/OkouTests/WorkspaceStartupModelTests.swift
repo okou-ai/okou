@@ -31,7 +31,11 @@ final class WorkspaceStartupModelTests: XCTestCase {
         }
         return response
       })
-    let workspace = fixture.http.workspace()
+    // Persist the first snapshot so a subsequent notification uses one incremental tail.
+    // Without storage the replacement stays uncommitted and every read confirms it again.
+    let cache = CacheTestDirectory(owner: self).cache(scope: fixture.http.memberScope)
+    let workspace = WorkspaceStore(
+      client: fixture.http.client, webURL: fixture.http.baseURL, cache: cache)
     defer {
       release.open()
       await workspace.close().value
