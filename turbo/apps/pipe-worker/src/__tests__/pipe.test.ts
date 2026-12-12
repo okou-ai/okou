@@ -133,6 +133,7 @@ function signPipe(
   exp = Math.floor(Date.now() / 1000) + PIPE_GRANT_TTL_SECONDS,
   secretHex = TEST_SIGNING_SECRET,
   sub = TEST_SUBJECT,
+  mode?: "tunnel",
 ): {
   readonly sub: string;
   readonly port: number;
@@ -140,7 +141,9 @@ function signPipe(
   readonly sig: string;
 } {
   const sig = createHmac("sha256", Buffer.from(secretHex, "hex"))
-    .update(`v3:${id}:${sub}:${role}:${port}:${exp}`)
+    .update(
+      `${mode === "tunnel" ? "v4:tunnel" : "v3"}:${id}:${sub}:${role}:${port}:${exp}`,
+    )
     .digest("base64url");
   return { sub, port, exp, sig };
 }
@@ -366,6 +369,39 @@ describe("pipe relay", () => {
       await rm(localDir, { recursive: true, force: true });
     }
   });
+
+  it.each(["host", "client"] as const)(
+    "ends a tunnel immediately when %s drops",
+    async (role) => {
+      const id = pipeId();
+      const urlFor = (side: "host" | "client") => {
+        const grant = signPipe(
+          id,
+          side,
+          1,
+          undefined,
+          undefined,
+          undefined,
+          "tunnel",
+        );
+        const url = signedPipeUrl(baseUrl, id, side, grant);
+        url.searchParams.set("mode", "tunnel");
+        return url;
+      };
+      const peers = {
+        host: await openPeer(urlFor("host")),
+        client: await openPeer(urlFor("client")),
+      };
+      await Promise.all([peers.host.next(), peers.client.next()]);
+      peers[role].socket.close(1000, "lost");
+      const other = role === "client" ? peers.host : peers.client;
+      expect(JSON.parse(String(await other.next()))).toEqual({
+        type: "closed",
+        reason: "Tunnel peer disconnected",
+      });
+      other.socket.close();
+    },
+  );
 
   it("keeps the peer open while the other side reconnects with the same grant", async () => {
     const id = pipeId();
@@ -625,6 +661,13 @@ describe("pipe relay", () => {
       expect(overLived.status).toBe(401);
 
       const validGrant = signPipe(id, "client");
+      const swappedMode = signedPipeUrl(authBase, id, "client", validGrant);
+      swappedMode.searchParams.set("mode", "tunnel");
+      const upgraded = await authMiniflare.dispatchFetch(swappedMode.href, {
+        headers: { Upgrade: "websocket" },
+      });
+      expect(upgraded.status).toBe(401);
+
       const swappedPortUrl = signedPipeUrl(authBase, id, "client", validGrant);
       swappedPortUrl.searchParams.set("port", String(TEST_PIPE_PORT + 1));
       const swappedPort = await authMiniflare.dispatchFetch(

@@ -13,7 +13,7 @@ import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 
 /** Capability a Desktop/Gateway host advertises when it runs the resident node tunnel. */
-export const NODE_TUNNEL_CAPABILITY = "node.tunnel.v1";
+export const NODE_TUNNEL_CAPABILITY = "node.tunnel.v2";
 
 const nodeTunnelServiceSchema = zEnum([
   "svc:meta",

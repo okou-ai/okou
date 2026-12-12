@@ -51,11 +51,11 @@ describe("node tunnel routes", () => {
       [FeatureSwitchKey.RemoteDevices]: true,
       [FeatureSwitchKey.NodeTunnel]: false,
     });
-    // The tunnel needs only `node.tunnel.v1`, so dropping the legacy pipe
+    // The tunnel needs only `node.tunnel.v2`, so dropping the legacy pipe
     // capabilities later leaves it working.
     const nodeHost = await desktops.startComputerUseHost(owner, {
       hostName: "Node Mac",
-      supportedCapabilities: ["node.tunnel.v1"],
+      supportedCapabilities: ["node.tunnel.v2"],
       localPort: 43_127,
     });
     const legacyHost = await desktops.startComputerUseHost(owner, {
@@ -64,7 +64,7 @@ describe("node tunnel routes", () => {
     });
     const remoteHost = await desktops.startComputerUseHost(owner, {
       hostName: "Headless Linux",
-      supportedCapabilities: ["node.tunnel.v1"],
+      supportedCapabilities: ["node.tunnel.v2"],
     });
 
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
@@ -266,12 +266,12 @@ describe("node tunnel routes", () => {
     });
     const host = await desktops.startComputerUseHost(owner, {
       hostName: "Node Mac",
-      supportedCapabilities: ["node.tunnel.v1"],
+      supportedCapabilities: ["node.tunnel.v2"],
       localPort: 43_127,
     });
     const teammateHost = await desktops.startComputerUseHost(teammate, {
       hostName: "Teammate Mac",
-      supportedCapabilities: ["node.tunnel.v1"],
+      supportedCapabilities: ["node.tunnel.v2"],
       localPort: 43_127,
     });
     const requestBoth = async <Status extends 200 | 404 | 409>(

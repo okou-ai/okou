@@ -1,18 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { EventEmitter, once } from "node:events";
 import { createServer } from "node:net";
-import {
-  decodeFrame,
-  decodeJson,
-  encodeFrame,
-  encodeJson,
-  FRAME,
-  PROTOCOL_VERSION,
-  MAX_STREAMS,
-  MAX_FRAME_PAYLOAD_BYTES,
-  STREAM_WINDOW_BYTES,
-  CONNECTION_WINDOW_BYTES,
-} from "@okouai/core/node-tunnel/frames";
+import { TestNode } from "@okouai/core/node-tunnel/__tests__/test-node";
+import { PROTOCOL_VERSION } from "@okouai/core/node-tunnel/frames";
+import { MAX_STREAMS } from "@okouai/core/node-tunnel/links";
 import { http, HttpResponse, ws } from "msw";
 import { describe, it, expect, onTestFinished } from "vitest";
 import { testContext } from "../../test/cli-context";
@@ -28,7 +19,7 @@ import {
 const cli = testContext();
 
 function echoNode() {
-  const link = ws.link("ws://127.0.0.1:43127/v1/tunnel");
+  const link = ws.link("ws://127.0.0.1:43127/v2/tunnel");
   const nodeId = randomUUID();
   const threadId = randomUUID();
   const ticketExp = Math.floor(Date.now() / 1000) + 300;
@@ -52,48 +43,43 @@ function echoNode() {
       });
     }),
     link.addEventListener("connection", ({ client }) => {
+      const node = new TestNode(
+        (bytes) => {
+          client.send(bytes.buffer);
+        },
+        {
+          control: () => {
+            return {
+              type: "welcome",
+              version: PROTOCOL_VERSION,
+              nodeId,
+              kind: "desktop",
+              nodeVersion: "1.8.0",
+              sessionId: randomUUID(),
+              ticketExp,
+              services: ["tcp"],
+              limits: { maxStreams: MAX_STREAMS },
+            };
+          },
+          async open(stream, request) {
+            streams.push(request);
+            await stream.accept();
+            const payload = await new Response(
+              stream.body().readable,
+            ).arrayBuffer();
+            stream.send(new Uint8Array(payload));
+            stream.end();
+          },
+        },
+      );
       client.addEventListener("close", () => {
+        node.onTransportClosed();
         events.emit("disconnected");
       });
-      const parts: Buffer[] = [];
       client.addEventListener("message", ({ data }) => {
         if (!(data instanceof ArrayBuffer || data instanceof Uint8Array))
-          throw new Error("Expected a binary frame");
-        const frame = decodeFrame(data);
-        if (!frame) throw new Error("Malformed node frame");
-        const { type, streamId, payload } = frame;
-        if (type === FRAME.CONTROL) {
-          const welcome = {
-            type: "welcome",
-            version: PROTOCOL_VERSION,
-            nodeId,
-            kind: "desktop",
-            nodeVersion: "1.8.0",
-            sessionId: randomUUID(),
-            ticketExp,
-            services: ["tcp"],
-            limits: {
-              maxStreams: MAX_STREAMS,
-              maxFramePayload: MAX_FRAME_PAYLOAD_BYTES,
-              streamWindow: STREAM_WINDOW_BYTES,
-              connectionWindow: CONNECTION_WINDOW_BYTES,
-            },
-          };
-          client.send(
-            encodeFrame(FRAME.CONTROL, 0, encodeJson(welcome)).buffer,
-          );
-        } else if (type === FRAME.OPEN) {
-          streams.push(decodeJson(payload));
-          client.send(encodeFrame(FRAME.OPEN_OK, streamId).buffer);
-        } else if (type === FRAME.DATA) {
-          parts.push(Buffer.from(payload));
-        } else if (type === FRAME.END) {
-          // A reply only after END exercises the TCP half-close in both directions.
-          client.send(
-            encodeFrame(FRAME.DATA, streamId, Buffer.concat(parts)).buffer,
-          );
-          client.send(encodeFrame(FRAME.END, streamId).buffer);
-        }
+          throw new Error("Expected binary tunnel data");
+        node.onData(new Uint8Array(data));
       });
     }),
   );

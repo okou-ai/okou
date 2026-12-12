@@ -1,11 +1,8 @@
-//! Loopback WebSocket link (`GET /v1/tunnel`). No L2: frames carry `seq = 0`.
-
 use std::io;
 use std::sync::Arc;
 
 use futures_util::{SinkExt, StreamExt};
-use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::mpsc;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
@@ -14,9 +11,10 @@ use tokio_tungstenite::tungstenite::protocol::Role;
 use crate::node::context::NodeContext;
 use crate::node::http::{self, Request};
 use crate::node::legacy::is_allowed_origin;
-use crate::node::session::{self, LinkIo};
+use crate::node::session::{self, LinkKind};
+use crate::pipe_host::{HEARTBEAT_INTERVAL, RELAY_SILENCE_TIMEOUT};
 
-const LINK_CAPACITY: usize = 64;
+const BUFFER_SIZE: usize = 64 * 1024;
 
 pub async fn accept<S>(mut io: S, request: Request, ctx: Arc<NodeContext>) -> io::Result<()>
 where
@@ -44,55 +42,106 @@ where
     )
     .await?;
     let ws = WebSocketStream::from_raw_socket(io, Role::Server, None).await;
-    let reason = run_ws_link(ws, ctx.clone(), ctx.session_token()).await;
+    let reason = run_ws_link(ws, ctx.clone(), ctx.session_token(), LinkKind::Loopback).await;
     tracing::info!(%reason, "Loopback tunnel session closed");
     Ok(())
 }
 
-/// Adapts a WebSocket (one binary message per frame) into a session link.
-pub async fn run_ws_link<S>(
+#[derive(serde::Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+enum RelayControl {
+    Paired,
+    Closed { reason: String },
+}
+
+pub(super) fn relay_control(text: &str) -> Result<(), String> {
+    match serde_json::from_str(text) {
+        Ok(RelayControl::Paired) => Ok(()),
+        Ok(RelayControl::Closed { reason }) => Err(reason),
+        Err(_) => Err("Invalid relay message".into()),
+    }
+}
+
+pub(super) async fn run_ws_link<S>(
     ws: WebSocketStream<S>,
     ctx: Arc<NodeContext>,
     cancel: tokio_util::sync::CancellationToken,
+    kind: LinkKind,
 ) -> String
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let (mut sink, mut stream) = ws.split();
-    let (to_link_tx, mut to_link_rx) = mpsc::channel::<Vec<u8>>(LINK_CAPACITY);
-    let (from_link_tx, from_link_rx) = mpsc::unbounded_channel::<Vec<u8>>();
-    let writer = tokio::spawn(async move {
-        while let Some(bytes) = to_link_rx.recv().await {
-            if sink.send(Message::Binary(bytes.into())).await.is_err() {
-                break;
-            }
-        }
-        let _ = sink.close().await;
-    });
-    let reader = tokio::spawn(async move {
-        while let Some(message) = stream.next().await {
-            match message {
-                Ok(Message::Binary(bytes)) => {
-                    if from_link_tx.send(bytes.to_vec()).is_err() {
-                        break;
+    let (mut sink, mut messages) = ws.split();
+    let (transport, socket) = tokio::io::duplex(BUFFER_SIZE);
+    let (mut output, mut input) = tokio::io::split(socket);
+    let receive = async {
+        loop {
+            let next = if kind == LinkKind::Relay {
+                match tokio::time::timeout(RELAY_SILENCE_TIMEOUT, messages.next()).await {
+                    Ok(next) => next,
+                    Err(_) => return Some("relay timed out".to_string()),
+                }
+            } else {
+                messages.next().await
+            };
+            match next {
+                Some(Ok(Message::Binary(bytes))) => {
+                    if input.write_all(&bytes).await.is_err() {
+                        return None;
                     }
                 }
-                Ok(Message::Close(_)) | Err(_) => break,
-                Ok(_) => {}
+                Some(Ok(Message::Text(text))) if text == "pong" => {}
+                Some(Ok(Message::Text(text))) => {
+                    return Some(
+                        relay_control(&text)
+                            .err()
+                            .unwrap_or_else(|| "Unexpected relay pairing".into()),
+                    );
+                }
+                Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
+                _ => return Some("link closed".into()),
             }
         }
-    });
-    let reason = session::run(
-        LinkIo {
-            tx: to_link_tx,
-            rx: from_link_rx,
-        },
-        ctx,
-        cancel,
-        session::LinkKind::Loopback,
-    )
+    };
+    let reason = {
+        let transmit = async {
+            let mut buffer = vec![0; BUFFER_SIZE];
+            let mut heartbeat = tokio::time::interval(HEARTBEAT_INTERVAL);
+            loop {
+                let message = tokio::select! {
+                    result = output.read(&mut buffer) => match result {
+                        Ok(0) => return Ok(()),
+                        Ok(count) => Message::Binary(buffer.get(..count).unwrap_or_default().to_vec().into()),
+                        Err(_) => return Err("link closed"),
+                    },
+                    _ = heartbeat.tick(), if kind == LinkKind::Relay => Message::Text("ping".into()),
+                };
+                sink.send(message).await.map_err(|_| "link closed")?;
+            }
+        };
+        let serve = async { Ok::<_, &str>(session::run(transport, ctx.clone(), kind).await) };
+        tokio::select! {
+            () = cancel.cancelled() => ctx.cancel_reason().to_string(),
+            Some(reason) = receive => reason,
+            result = async { tokio::try_join!(serve, transmit) } => match result {
+                Ok((reason, ())) => reason,
+                Err(reason) => reason.into(),
+            }
+        }
+    };
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(1), async {
+        if kind == LinkKind::Relay {
+            let close = serde_json::json!({"type":"close","reason":reason});
+            let _ = sink.send(Message::Text(close.to_string().into())).await;
+        }
+        if sink.close().await.is_ok() && kind == LinkKind::Loopback {
+            while let Some(Ok(message)) = messages.next().await {
+                if message.is_close() {
+                    break;
+                }
+            }
+        }
+    })
     .await;
-    reader.abort();
-    let _ = writer.await;
     reason
 }

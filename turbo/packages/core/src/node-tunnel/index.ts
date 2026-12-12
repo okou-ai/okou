@@ -1,6 +1,6 @@
 /**
  * Client for the Okou node tunnel (docs/node-tunnel-protocol.md). Works in
- * browsers and Node: it only uses WebSocket, Web Streams, and TextEncoder.
+ * browsers and Node over Yamux and WebSocket.
  * Session types and errors live in `./session`, HTTP requests in `./http`,
  * and commands in `./exec`.
  */
@@ -22,7 +22,7 @@ export interface NodeTunnelPipeGrant {
 
 const DEFAULT_LOOPBACK_CONNECT_TIMEOUT_MS = 150;
 
-/** Opens a session over `ws://127.0.0.1:<port>/v1/tunnel` and checks the node ID. */
+/** Opens a session over `ws://127.0.0.1:<port>/v2/tunnel` and checks the node ID. */
 export async function openLoopbackTunnel(options: {
   readonly port: number;
   readonly ticket: string;
@@ -58,6 +58,7 @@ export function buildRelayClientUrl(grant: NodeTunnelPipeGrant): string {
     );
   }
   url.searchParams.set("role", "client");
+  url.searchParams.set("mode", "tunnel");
   url.searchParams.set("sub", grant.sub);
   url.searchParams.set("port", String(grant.port));
   url.searchParams.set("exp", String(grant.exp));

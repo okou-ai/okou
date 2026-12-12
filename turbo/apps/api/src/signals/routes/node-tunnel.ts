@@ -131,7 +131,7 @@ type NodeAccessDenied =
 /**
  * Applies the existing access rules: browser sessions follow the folder
  * browsing rule (Remote Device access approval) and agent tokens the pipe
- * grant rule. The host only has to advertise `node.tunnel.v1`. Without
+ * grant rule. The host only has to advertise `node.tunnel.v2`. Without
  * approval, a browser may still reach its own host over the loopback link:
  * the same machine is trusted, and only the network path (relay) needs
  * approval. The ticket carries the same browser services as an approved one;
@@ -350,6 +350,7 @@ const createPipeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 
   const grant = createPipeGrant({
+    mode: "tunnel",
     orgId: auth.orgId,
     userId: auth.userId,
     port: TUNNEL_PIPE_PORT,

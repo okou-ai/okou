@@ -642,7 +642,7 @@ async fn ably_pipe_wake_serves_directories_deduplicates_and_revokes_active_pipes
     let caps = advertised_caps.lock().unwrap();
     assert_eq!(
         caps.as_slice(),
-        ["directories.pipe", "pipe.direct", "node.tunnel.v1"]
+        ["directories.pipe", "pipe.direct", "node.tunnel.v2"]
     );
     assert!(
         advertised_port.lock().unwrap().is_some_and(|port| port > 0),

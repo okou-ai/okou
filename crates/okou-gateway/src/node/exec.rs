@@ -228,7 +228,7 @@ pub(crate) async fn serve<S>(
     labels: ActivityLabels,
 ) -> io::Result<()>
 where
-    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    S: AsyncRead + AsyncWrite + Unpin + Send,
 {
     if !request.has_upgrade(UPGRADE_PROTOCOL) {
         return http::write_error(

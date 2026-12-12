@@ -1,104 +1,11 @@
-/**
- * Node tunnel frame codec (docs/node-tunnel-protocol.md). Pinned by
- * fixtures/node-tunnel/frames.json, which the Rust node loads as well.
- */
+import type { Stream } from "@libp2p/interface";
+import { byteStream, type ByteStream } from "@libp2p/utils";
+import type { NodeTunnelStream } from "./session";
 
-export const FRAME_HEADER_BYTES = 9;
-export const MAX_FRAME_PAYLOAD_BYTES = 64 * 1024;
-export const STREAM_WINDOW_BYTES = 4 * 1024 * 1024;
-export const CONNECTION_WINDOW_BYTES = 4 * 1024 * 1024;
-export const WINDOW_UPDATE_THRESHOLD_BYTES = 256 * 1024;
-export const MAX_STREAMS = 128;
-export const PROTOCOL_VERSION = 1;
-
-export const FRAME = {
-  OPEN: 0x01,
-  OPEN_OK: 0x02,
-  DATA: 0x03,
-  WINDOW: 0x04,
-  END: 0x05,
-  RST: 0x06,
-  ACK: 0x07,
-  RESUME: 0x08,
-  GOAWAY: 0x09,
-  CONTROL: 0x0a,
-} as const;
-
-export interface TunnelFrame {
-  readonly type: number;
-  readonly streamId: number;
-  readonly seq: number;
-  readonly payload: Uint8Array;
-}
-
+export const PROTOCOL_VERSION = 2;
+const MAX_HEADER_BYTES = 64 * 1024;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-
-export function encodeFrame(
-  type: number,
-  streamId: number,
-  payload: Uint8Array = new Uint8Array(0),
-  seq = 0,
-): Uint8Array<ArrayBuffer> {
-  const out = new Uint8Array(FRAME_HEADER_BYTES + payload.byteLength);
-  const view = new DataView(out.buffer);
-  view.setUint8(0, type);
-  view.setUint32(1, streamId);
-  view.setUint32(5, seq >>> 0);
-  out.set(payload, FRAME_HEADER_BYTES);
-  return out;
-}
-
-/** Returns null for a frame the protocol rejects (short, unknown type, oversized). */
-export function decodeFrame(
-  data: ArrayBuffer | Uint8Array,
-): TunnelFrame | null {
-  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
-  if (bytes.byteLength < FRAME_HEADER_BYTES) return null;
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const type = view.getUint8(0);
-  if (type < FRAME.OPEN || type > FRAME.CONTROL) return null;
-  const payload = bytes.subarray(FRAME_HEADER_BYTES);
-  if (payload.byteLength > MAX_FRAME_PAYLOAD_BYTES) return null;
-  return {
-    type,
-    streamId: view.getUint32(1),
-    seq: view.getUint32(5),
-    payload,
-  };
-}
-
-export function setFrameSeq(frame: Uint8Array, seq: number): void {
-  new DataView(frame.buffer, frame.byteOffset, frame.byteLength).setUint32(
-    5,
-    seq >>> 0,
-  );
-}
-
-/** ACK and RESUME are link-level and never sequenced. */
-export function isSequencedFrame(type: number): boolean {
-  return type !== FRAME.ACK && type !== FRAME.RESUME;
-}
-
-export function encodeUint32(value: number): Uint8Array<ArrayBuffer> {
-  const out = new Uint8Array(4);
-  new DataView(out.buffer).setUint32(0, value >>> 0);
-  return out;
-}
-
-export function decodeUint32(payload: Uint8Array): number | null {
-  if (payload.byteLength < 4) return null;
-  return new DataView(
-    payload.buffer,
-    payload.byteOffset,
-    payload.byteLength,
-  ).getUint32(0);
-}
-
-export function encodeJson(value: unknown): Uint8Array<ArrayBuffer> {
-  // Node's TextEncoder types return ArrayBufferLike; copy into an ArrayBuffer.
-  return new Uint8Array(encoder.encode(JSON.stringify(value)));
-}
 
 export function decodeJson(payload: Uint8Array): unknown {
   try {
@@ -108,37 +15,75 @@ export function decodeJson(payload: Uint8Array): unknown {
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
+export class Channel {
+  private readonly bytes: ByteStream<Stream>;
+  private failure?: Error;
 
-export interface StreamError {
-  readonly code: string;
-  readonly message: string;
-}
-
-export function decodeReset(payload: Uint8Array): StreamError {
-  const parsed = decodeJson(payload);
-  if (
-    isRecord(parsed) &&
-    typeof parsed.code === "string" &&
-    typeof parsed.message === "string"
-  ) {
-    return { code: parsed.code, message: parsed.message };
+  constructor(readonly stream: Stream) {
+    this.bytes = byteStream(stream);
+    stream.addEventListener("close", (event) => {
+      this.failure = event.error;
+    });
   }
-  return { code: "internal", message: "Stream reset by node" };
-}
 
-export function decodeGoaway(
-  payload: Uint8Array,
-): { lastStreamId: number; reason: string } | null {
-  const parsed = decodeJson(payload);
-  if (
-    isRecord(parsed) &&
-    typeof parsed.lastStreamId === "number" &&
-    typeof parsed.reason === "string"
-  ) {
-    return { lastStreamId: parsed.lastStreamId, reason: parsed.reason };
+  async readHeader(): Promise<Record<string, unknown>> {
+    const length = (await this.bytes.read({ bytes: 4 })).getUint32(0);
+    if (!length || length > MAX_HEADER_BYTES)
+      throw new Error("Invalid tunnel header length");
+    const value = decodeJson(
+      (await this.bytes.read({ bytes: length })).subarray(),
+    );
+    if (!value || typeof value !== "object" || Array.isArray(value))
+      throw new Error("Invalid tunnel header");
+    return value as Record<string, unknown>;
   }
-  return null;
+
+  async sendHeader(value: unknown): Promise<void> {
+    const payload = encoder.encode(JSON.stringify(value));
+    if (payload.byteLength > MAX_HEADER_BYTES)
+      throw new Error("Tunnel header too large");
+    const header = new Uint8Array(4 + payload.byteLength);
+    new DataView(header.buffer).setUint32(0, payload.byteLength);
+    header.set(payload, 4);
+    await this.bytes.write(header);
+  }
+
+  body(): NodeTunnelStream {
+    const { stream, bytes } = this;
+    const reset = (code: string, message: string) => {
+      stream.abort(new Error(`${code}: ${message}`));
+    };
+    stream.addEventListener("message", () => {
+      if (stream.readStatus === "readable") stream.pause();
+    });
+    return {
+      reset,
+      readable: new ReadableStream<Uint8Array>({
+        pull: async (controller) => {
+          if (stream.readStatus === "paused") stream.resume();
+          const chunk = await bytes.read();
+          if (this.failure) throw this.failure;
+          if (chunk === null) controller.close();
+          else controller.enqueue(chunk.subarray());
+        },
+        cancel: () => {
+          reset("cancelled", "Reader cancelled");
+        },
+      }),
+      writable: new WritableStream<Uint8Array>({
+        async write(chunk) {
+          for (let offset = 0; offset < chunk.byteLength; offset += 65536) {
+            if (!stream.send(chunk.subarray(offset, offset + 65536)))
+              await stream.onDrain();
+          }
+        },
+        close: () => {
+          return stream.close();
+        },
+        abort: () => {
+          reset("cancelled", "Writer cancelled");
+        },
+      }),
+    };
+  }
 }

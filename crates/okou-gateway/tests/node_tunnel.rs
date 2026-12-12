@@ -11,15 +11,17 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use futures_util::{SinkExt, StreamExt};
 use okou_gateway::directories::DirectoryBrowser;
 use okou_gateway::node::context::{NodeContext, NodeContextOptions, NodeKind, Workspace};
-use okou_gateway::node::frame::{self, Control, Frame};
-use okou_gateway::node::session::WINDOW_UPDATE_THRESHOLD_BYTES;
+use okou_gateway::node::frame::{self, Control, read_json, write_json};
 use okou_gateway::node::ticket::{TicketKeys, now_unix};
 use okou_gateway::node::{exec_codec, server};
 use serde_json::{Value, json};
+use std::future::poll_fn;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{mpsc, oneshot};
+use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+use tokio_util::compat::{Compat, FuturesAsyncReadCompatExt, TokioAsyncReadCompatExt};
 
 const NODE_ID: &str = "6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d";
 /// RFC 8032 test vector 1; the same key signs `fixtures/node-tunnel/tickets.json`.
@@ -108,91 +110,144 @@ async fn start_node_with(keys: Arc<TicketKeys>) -> Node {
     Node { port, ctx }
 }
 
+type Channel = Compat<yamux::Stream>;
+
 struct Client {
-    ws: WebSocketStream<MaybeTlsStream<TcpStream>>,
+    requests: mpsc::Sender<oneshot::Sender<Channel>>,
+    control: Channel,
+    active: Option<Channel>,
 }
 
 impl Client {
     async fn connect(port: u16) -> Self {
-        let (ws, _) = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{port}/v1/tunnel"))
+        let (ws, _) = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{port}/v2/tunnel"))
             .await
             .unwrap();
-        Self { ws }
+        Self::paired(ws).await
     }
 
-    async fn send(&mut self, frame_type: u8, stream_id: u32, payload: Vec<u8>) {
-        let bytes = Frame::new(frame_type, stream_id, payload).encode();
-        self.ws.send(Message::Binary(bytes.into())).await.unwrap();
-    }
-
-    async fn recv(&mut self) -> Option<Frame> {
-        loop {
-            let next = tokio::time::timeout(Duration::from_secs(5), self.ws.next())
-                .await
-                .expect("timed out waiting for a frame");
-            match next {
-                Some(Ok(Message::Binary(bytes))) => return Some(frame::decode(&bytes).unwrap()),
-                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return None,
-                Some(Ok(_)) => {}
+    async fn paired<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin + 'static>(
+        mut ws: WebSocketStream<S>,
+    ) -> Self {
+        let (io, mut socket) = tokio::io::duplex(65536);
+        tokio::spawn(async move {
+            let mut buffer = vec![0; 65536];
+            loop {
+                tokio::select! {
+                    message = ws.next() => match message {
+                        Some(Ok(Message::Binary(data))) => {
+                            if socket.write_all(&data).await.is_err() {
+                                break;
+                            }
+                        }
+                        Some(Ok(Message::Text(_) | Message::Ping(_) | Message::Pong(_))) => {}
+                        _ => break,
+                    },
+                    result = socket.read(&mut buffer) => match result {
+                        Ok(0) | Err(_) => break,
+                        Ok(count) => {
+                            let data = Message::Binary(buffer[..count].to_vec().into());
+                            if ws.send(data).await.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                }
             }
-        }
-    }
-
-    async fn recv_quiet(&mut self, quiet: Duration) -> Option<Frame> {
-        match tokio::time::timeout(quiet, self.ws.next()).await {
-            Ok(Some(Ok(Message::Binary(bytes)))) => Some(frame::decode(&bytes).unwrap()),
-            _ => None,
+            let _ = socket.shutdown().await;
+            let _ = tokio::io::copy(&mut socket, &mut tokio::io::sink()).await;
+        });
+        let mut mux =
+            yamux::Connection::new(io.compat(), yamux::Config::default(), yamux::Mode::Client);
+        let control = poll_fn(|cx| mux.poll_new_outbound(cx))
+            .await
+            .unwrap()
+            .compat();
+        let (requests, mut incoming) = mpsc::channel::<oneshot::Sender<Channel>>(1);
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = poll_fn(|cx| mux.poll_next_inbound(cx)) => break,
+                    request = incoming.recv() => {
+                        let Some(reply) = request else { break };
+                        let Ok(stream) = poll_fn(|cx| mux.poll_new_outbound(cx)).await else {
+                            break;
+                        };
+                        let _ = reply.send(stream.compat());
+                    }
+                }
+            }
+        });
+        Self {
+            requests,
+            control,
+            active: None,
         }
     }
 
     async fn hello(&mut self, ticket: &str, kind: &str) -> Control {
-        let hello = Control::Hello {
-            versions: [1, 1],
-            ticket: ticket.to_string(),
+        self.exchange(Control::Hello {
+            versions: [2, 2],
+            ticket: ticket.into(),
             client: frame::ClientInfo {
-                kind: kind.to_string(),
-                version: "test".to_string(),
+                kind: kind.into(),
+                version: "test".into(),
             },
-        };
-        self.send(frame::CONTROL, 0, serde_json::to_vec(&hello).unwrap())
-            .await;
-        let reply = self.recv().await.unwrap();
-        assert_eq!(reply.frame_type, frame::CONTROL);
-        serde_json::from_slice(&reply.payload).unwrap()
+        })
+        .await
     }
-
-    async fn open(&mut self, stream_id: u32, target: &str) -> Frame {
-        let payload = serde_json::to_vec(&json!({ "target": target })).unwrap();
-        self.send(frame::OPEN, stream_id, payload).await;
-        self.recv().await.unwrap()
+    async fn exchange(&mut self, request: Control) -> Control {
+        write_json(&mut self.control, &request).await.unwrap();
+        read_json(&mut self.control).await.unwrap()
     }
-
-    /// Sends one HTTP request on a new `svc:*` stream and returns the raw response.
-    async fn http(&mut self, stream_id: u32, target: &str, request: String) -> String {
-        assert_eq!(
-            self.open(stream_id, target).await.frame_type,
-            frame::OPEN_OK
-        );
-        self.send(frame::DATA, stream_id, request.into_bytes())
-            .await;
-        let mut response = Vec::new();
-        loop {
-            let frame = self.recv().await.unwrap();
-            match frame.frame_type {
-                frame::DATA => response.extend_from_slice(&frame.payload),
-                frame::END => break,
-                frame::WINDOW => {}
-                other => panic!("unexpected frame {other:#x}"),
-            }
+    async fn closed(&mut self) -> bool {
+        tokio::time::timeout(Duration::from_secs(5), self.control.read_u8())
+            .await
+            .unwrap()
+            .is_err()
+    }
+    async fn open(&mut self, target: &str) -> Control {
+        self.open_with(json!({"target":target})).await
+    }
+    async fn open_with(&mut self, request: Value) -> Control {
+        let (sender, receiver) = oneshot::channel();
+        self.requests.send(sender).await.unwrap();
+        let mut stream = receiver.await.unwrap();
+        write_json(&mut stream, &request).await.unwrap();
+        let reply = read_json(&mut stream).await.unwrap();
+        if reply == Control::Opened {
+            self.active = Some(stream);
         }
-        String::from_utf8(response).unwrap()
+        reply
+    }
+    fn stream(&mut self) -> &mut Channel {
+        self.active.as_mut().unwrap()
+    }
+    async fn read(&mut self) -> Vec<u8> {
+        let mut bytes = vec![0; 65536];
+        let count = tokio::time::timeout(Duration::from_secs(5), self.stream().read(&mut bytes))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_ne!(count, 0);
+        bytes.truncate(count);
+        bytes
+    }
+    async fn http(&mut self, target: &str, request: String) -> String {
+        assert_eq!(self.open(target).await, Control::Opened);
+        self.stream().write_all(request.as_bytes()).await.unwrap();
+        self.stream().shutdown().await.unwrap();
+        let mut response = String::new();
+        self.stream().read_to_string(&mut response).await.unwrap();
+        response
     }
 }
 
-fn rst_code(frame: &Frame) -> String {
-    assert_eq!(frame.frame_type, frame::RST);
-    let payload: Value = serde_json::from_slice(&frame.payload).unwrap();
-    payload["code"].as_str().unwrap().to_string()
+fn rejection_code(reply: &Control) -> &str {
+    let Control::Error { code, .. } = reply else {
+        panic!("Expected refusal, got {reply:?}")
+    };
+    code
 }
 
 #[tokio::test]
@@ -219,10 +274,7 @@ async fn handshake_rejects_expired_wrong_audience_and_tampered_tickets() {
             Control::Error { code, .. } => assert_eq!(code, expected),
             other => panic!("expected error, got {other:?}"),
         }
-        assert!(
-            client.recv().await.is_none(),
-            "link closes after a handshake error"
-        );
+        assert!(client.closed().await, "link closes after a handshake error");
     }
 }
 
@@ -256,7 +308,7 @@ async fn ticket_keys_come_from_the_api_and_tickets_fail_closed_without_them() {
 async fn the_tunnel_upgrade_refuses_origins_outside_the_allowlist() {
     use tokio_tungstenite::tungstenite::client::IntoClientRequest;
     let node = start_node().await;
-    let url = format!("ws://127.0.0.1:{}/v1/tunnel", node.port);
+    let url = format!("ws://127.0.0.1:{}/v2/tunnel", node.port);
     let connect = |origin: &'static str| {
         let mut request = url.as_str().into_client_request().unwrap();
         request
@@ -274,7 +326,7 @@ async fn the_tunnel_upgrade_refuses_origins_outside_the_allowlist() {
     }
     // The App's own origin upgrades and can start a session.
     let (ws, _) = connect("https://app.okou.ai").await.unwrap();
-    let mut client = Client { ws };
+    let mut client = Client::paired(ws).await;
     let welcome = client.hello(&ticket(&["svc:meta"]), "web").await;
     assert!(matches!(welcome, Control::Welcome { .. }), "{welcome:?}");
 }
@@ -293,7 +345,7 @@ async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
             ..
         } => {
             assert_eq!(node_id, NODE_ID);
-            assert_eq!(version, 1);
+            assert_eq!(version, 2);
             assert_eq!(kind, "desktop");
             assert_eq!(services, vec!["svc:meta", "svc:fs"]);
         }
@@ -301,7 +353,6 @@ async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
     }
     let response = client
         .http(
-            1,
             "svc:meta",
             format!(
                 "GET /v1/meta HTTP/1.1\r\nHost: node\r\nAuthorization: Bearer {meta_ticket}\r\n\r\n"
@@ -315,7 +366,6 @@ async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
 
     let search = client
         .http(
-            3,
             "svc:fs",
             format!(
                 "GET /v1/fs/search?workspace={}&q=cargo.toml HTTP/1.1\r\nAuthorization: Bearer {meta_ticket}\r\n\r\n",
@@ -326,101 +376,15 @@ async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
     let body: Value = serde_json::from_str(search.split("\r\n\r\n").nth(1).unwrap()).unwrap();
     assert_eq!(body["items"][0]["path"], "Cargo.toml", "{search}");
 
-    assert_eq!(rst_code(&client.open(5, "svc:exec").await), "policy_denied");
     assert_eq!(
-        rst_code(&client.open(7, "tcp://127.0.0.1:1").await),
+        rejection_code(&client.open("svc:exec").await),
         "policy_denied"
     );
-    assert_eq!(rst_code(&client.open(9, "svc:unknown").await), "refused");
-}
-
-#[tokio::test]
-async fn tcp_stream_stops_at_the_window_until_the_client_grants_credit() {
-    let node = start_node().await;
-    let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let target_port = target.local_addr().unwrap().port();
-    tokio::spawn(async move {
-        let (mut socket, _) = target.accept().await.unwrap();
-        socket.write_all(&vec![7u8; 6 * 1024 * 1024]).await.unwrap();
-    });
-    let mut client = Client::connect(node.port).await;
-    client.hello(&ticket(&["tcp"]), "cli").await;
     assert_eq!(
-        client
-            .open(1, &format!("tcp://127.0.0.1:{target_port}"))
-            .await
-            .frame_type,
-        frame::OPEN_OK
+        rejection_code(&client.open("tcp://127.0.0.1:1").await),
+        "policy_denied"
     );
-    let mut received = 0usize;
-    while let Some(frame) = client.recv_quiet(Duration::from_millis(500)).await {
-        assert_eq!(frame.frame_type, frame::DATA);
-        assert!(frame.payload.len() <= frame::MAX_FRAME_PAYLOAD_BYTES);
-        received += frame.payload.len();
-    }
-    assert_eq!(received, 4 * 1024 * 1024);
-
-    let grant = (1024 * 1024u32).to_be_bytes().to_vec();
-    client.send(frame::WINDOW, 1, grant.clone()).await;
-    client.send(frame::WINDOW, 0, grant).await;
-    let mut more = 0usize;
-    while let Some(frame) = client.recv_quiet(Duration::from_millis(500)).await {
-        more += frame.payload.len();
-    }
-    assert_eq!(more, 1024 * 1024);
-}
-
-#[tokio::test]
-async fn short_streams_return_connection_credit_for_every_byte_they_consume() {
-    let node = start_node().await;
-    let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let target_port = target.local_addr().unwrap().port();
-    tokio::spawn(async move {
-        while let Ok((mut socket, _)) = target.accept().await {
-            tokio::spawn(async move {
-                let mut sink = Vec::new();
-                let _ = socket.read_to_end(&mut sink).await;
-            });
-        }
-    });
-    let mut client = Client::connect(node.port).await;
-    client.hello(&ticket(&["tcp"]), "cli").await;
-
-    // Each stream stays below the 256 KiB batch; together they exceed the 4 MiB
-    // connection window, which only returned credit keeps open.
-    const STREAMS: u32 = 24;
-    const PER_STREAM: usize = 200 * 1024;
-    let mut credited = 0usize;
-    for index in 0..STREAMS {
-        let id = index * 2 + 1;
-        assert_eq!(
-            client
-                .open(id, &format!("tcp://127.0.0.1:{target_port}"))
-                .await
-                .frame_type,
-            frame::OPEN_OK
-        );
-        for chunk in vec![5u8; PER_STREAM].chunks(frame::MAX_FRAME_PAYLOAD_BYTES) {
-            client.send(frame::DATA, id, chunk.to_vec()).await;
-        }
-        client.send(frame::END, id, Vec::new()).await;
-        loop {
-            let frame = client.recv().await.unwrap();
-            match (frame.frame_type, frame.stream_id) {
-                (frame::WINDOW, 0) => {
-                    credited += u32::from_be_bytes(frame.payload.try_into().unwrap()) as usize;
-                }
-                (frame::END, end) if end == id => break,
-                (frame::WINDOW, _) => {}
-                (other, stream) => panic!("unexpected frame {other:#x} on stream {stream}"),
-            }
-        }
-    }
-    let sent = STREAMS as usize * PER_STREAM;
-    assert!(
-        credited + WINDOW_UPDATE_THRESHOLD_BYTES >= sent,
-        "credited {credited} of {sent} bytes"
-    );
+    assert_eq!(rejection_code(&client.open("svc:unknown").await), "refused");
 }
 
 #[tokio::test]
@@ -429,46 +393,36 @@ async fn browser_clients_cannot_open_tcp_targets() {
     let mut client = Client::connect(node.port).await;
     client.hello(&ticket(&["tcp", "svc:exec"]), "web").await;
     assert_eq!(
-        rst_code(&client.open(1, "tcp://127.0.0.1:22").await),
+        rejection_code(&client.open("tcp://127.0.0.1:22").await),
         "policy_denied"
     );
-    assert_eq!(rst_code(&client.open(3, "svc:exec").await), "policy_denied");
+    assert_eq!(
+        rejection_code(&client.open("svc:exec").await),
+        "policy_denied"
+    );
 }
 
-async fn start_exec(
-    client: &mut Client,
-    stream_id: u32,
-    exec_ticket: &str,
-    body: Value,
-) -> Vec<u8> {
-    start_exec_with_headers(client, stream_id, exec_ticket, body, "").await
+async fn start_exec(client: &mut Client, exec_ticket: &str, body: Value) -> Vec<u8> {
+    start_exec_with_headers(client, exec_ticket, body, "").await
 }
 
 /// `headers` are extra request header lines, each ending in CRLF.
 async fn start_exec_with_headers(
     client: &mut Client,
-    stream_id: u32,
     exec_ticket: &str,
     body: Value,
     headers: &str,
 ) -> Vec<u8> {
-    assert_eq!(
-        client.open(stream_id, "svc:exec").await.frame_type,
-        frame::OPEN_OK
-    );
+    assert_eq!(client.open("svc:exec").await, Control::Opened);
     let body = body.to_string();
     let request = format!(
         "POST /v1/exec HTTP/1.1\r\nAuthorization: Bearer {exec_ticket}\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nContent-Type: application/json\r\n{headers}Content-Length: {}\r\n\r\n{body}",
         body.len()
     );
-    client
-        .send(frame::DATA, stream_id, request.into_bytes())
-        .await;
+    client.stream().write_all(request.as_bytes()).await.unwrap();
     let mut bytes = Vec::new();
     loop {
-        let frame = client.recv().await.unwrap();
-        assert_eq!(frame.frame_type, frame::DATA);
-        bytes.extend_from_slice(&frame.payload);
+        bytes.extend_from_slice(&client.read().await);
         if let Some(end) = bytes.windows(4).position(|w| w == b"\r\n\r\n") {
             let head = String::from_utf8_lossy(&bytes[..end]).to_string();
             assert!(head.starts_with("HTTP/1.1 101"), "{head}");
@@ -490,10 +444,7 @@ async fn read_exec_messages(client: &mut Client, mut pending: Vec<u8>) -> Vec<(u
                 return messages;
             }
         }
-        let frame = client.recv().await.unwrap();
-        if frame.frame_type == frame::DATA {
-            decoder.push(&frame.payload);
-        }
+        decoder.push(&client.read().await);
     }
 }
 
@@ -505,14 +456,17 @@ async fn exec_streams_stdio_and_reports_exit() {
     client.hello(&exec_ticket, "cli").await;
     let rest = start_exec(
         &mut client,
-        1,
         &exec_ticket,
         json!({ "script": "read line; echo \"got $line\"; echo err >&2; exit 3" }),
     )
     .await;
     let stdin = exec_codec::encode(exec_codec::STDIN, b"hello\n");
     let eof = exec_codec::encode(exec_codec::STDIN_EOF, b"");
-    client.send(frame::DATA, 1, [stdin, eof].concat()).await;
+    client
+        .stream()
+        .write_all(&[stdin, eof].concat())
+        .await
+        .unwrap();
     let messages = read_exec_messages(&mut client, rest).await;
     let stdout: Vec<u8> = messages
         .iter()
@@ -563,10 +517,7 @@ async fn read_exec_until(
                 return messages;
             }
         }
-        let frame = client.recv().await.unwrap();
-        if frame.frame_type == frame::DATA {
-            *pending = frame.payload;
-        }
+        *pending = client.read().await;
     }
 }
 
@@ -599,12 +550,6 @@ async fn wait_for_exit(pids: &[i32]) -> Vec<i32> {
     survivors
 }
 
-fn reset_frame() -> Vec<u8> {
-    json!({ "code": "cancelled", "message": "cancelled" })
-        .to_string()
-        .into_bytes()
-}
-
 #[tokio::test]
 async fn resetting_an_argv_exec_stream_ends_its_process_group_and_records_the_cancel() {
     let node = start_node().await;
@@ -614,7 +559,6 @@ async fn resetting_an_argv_exec_stream_ends_its_process_group_and_records_the_ca
     // The shell and its background child share the exec's process group.
     let mut pending = start_exec(
         &mut client,
-        1,
         &exec_ticket,
         json!({ "argv": ["/bin/sh", "-c", "sleep 30 & echo $$ $!; wait"] }),
     )
@@ -623,7 +567,7 @@ async fn resetting_an_argv_exec_stream_ends_its_process_group_and_records_the_ca
     let pids = shell_and_sleep_pids(&mut client, &mut decoder, &mut pending).await;
     assert_eq!(pids.len(), 2);
     assert!(pids.iter().all(|pid| process_alive(*pid)));
-    client.send(frame::RST, 1, reset_frame()).await;
+    client.active.take();
     let survivors = wait_for_exit(&pids).await;
     assert!(
         survivors.is_empty(),
@@ -650,7 +594,6 @@ async fn a_script_keeps_running_after_its_stream_resets_like_a_legacy_remote_exe
     client.hello(&exec_ticket, "cli").await;
     let mut pending = start_exec(
         &mut client,
-        1,
         &exec_ticket,
         json!({ "script": "sleep 30 & echo $$ $!; wait" }),
     )
@@ -665,7 +608,7 @@ async fn a_script_keeps_running_after_its_stream_resets_like_a_legacy_remote_exe
     let pids = shell_and_sleep_pids(&mut client, &mut decoder, &mut pending).await;
     assert_eq!(pids[0], i32::try_from(started.pid).unwrap());
 
-    client.send(frame::RST, 1, reset_frame()).await;
+    client.active.take();
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(
         pids.iter().all(|pid| process_alive(*pid)),
@@ -697,7 +640,6 @@ async fn a_signal_message_stops_the_whole_script_and_reports_the_signal() {
     client.hello(&exec_ticket, "cli").await;
     let mut pending = start_exec(
         &mut client,
-        1,
         &exec_ticket,
         json!({ "script": "sleep 30 & echo $$ $!; wait" }),
     )
@@ -705,12 +647,10 @@ async fn a_signal_message_stops_the_whole_script_and_reports_the_signal() {
     let mut decoder = exec_codec::Decoder::default();
     let pids = shell_and_sleep_pids(&mut client, &mut decoder, &mut pending).await;
     client
-        .send(
-            frame::DATA,
-            1,
-            exec_codec::encode(exec_codec::SIGNAL, b"KILL"),
-        )
-        .await;
+        .stream()
+        .write_all(&exec_codec::encode(exec_codec::SIGNAL, b"KILL"))
+        .await
+        .unwrap();
     let messages = read_exec_until(&mut client, &mut decoder, &mut pending, |(t, _)| {
         *t == exec_codec::EXIT
     })
@@ -731,7 +671,6 @@ async fn script_output_past_max_transfer_bytes_stays_in_its_file() {
     client.hello(&exec_ticket, "cli").await;
     let pending = start_exec(
         &mut client,
-        1,
         &exec_ticket,
         json!({
             "script": "head -c 100000 /dev/zero | tr '\\0' x; printf done >&2",
@@ -800,7 +739,6 @@ async fn activity_records_link_exec_and_forwards_to_their_thread_like_the_legacy
     let cwd = std::env::temp_dir().canonicalize().unwrap();
     let pending = start_exec_with_headers(
         &mut client,
-        1,
         &cli_ticket,
         json!({
             "script": "printf hello; head -c 70000 /dev/zero | tr '\\0' x >&2",
@@ -833,24 +771,14 @@ async fn activity_records_link_exec_and_forwards_to_their_thread_like_the_legacy
             let _ = target.accept().await;
         }
     });
-    for stream_id in [3, 5] {
+    for _ in 0..2 {
         let open = json!({
             "target": format!("tcp://127.0.0.1:{target_port}"),
             "reason": "dev server",
             "threadId": thread_id,
             "threadTitle": "检查日志",
         });
-        client
-            .send(frame::OPEN, stream_id, serde_json::to_vec(&open).unwrap())
-            .await;
-        // Skip credit and END frames left over from the exec stream.
-        let reply = loop {
-            let reply = client.recv().await.unwrap();
-            if reply.stream_id == stream_id {
-                break reply;
-            }
-        };
-        assert_eq!(reply.frame_type, frame::OPEN_OK);
+        assert_eq!(client.open_with(open).await, Control::Opened);
     }
     drop(client);
     let forwards = activity_records(2, |record| {
@@ -896,7 +824,6 @@ async fn rsync_transfers_record_the_remote_path_in_the_field_desktop_logs_reads(
         client.hello(&exec_ticket, "cli").await;
         start_exec(
             &mut client,
-            1,
             &exec_ticket,
             json!({ "argv": argv, "env": { "PATH": path_dir } }),
         )
@@ -919,6 +846,39 @@ async fn rsync_transfers_record_the_remote_path_in_the_field_desktop_logs_reads(
 }
 
 #[tokio::test]
+async fn tcp_half_close_keeps_the_reply_direction_open() {
+    let node = start_node().await;
+    let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = target.local_addr().unwrap().port();
+    let mut client = Client::connect(node.port).await;
+    client.hello(&ticket(&["tcp"]), "cli").await;
+    assert_eq!(
+        client.open(&format!("tcp://127.0.0.1:{port}")).await,
+        Control::Opened
+    );
+    let (mut socket, _) = target.accept().await.unwrap();
+    client.stream().write_all(b"request").await.unwrap();
+    client.stream().shutdown().await.unwrap();
+    let mut request = Vec::new();
+    tokio::time::timeout(Duration::from_secs(5), socket.read_to_end(&mut request))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(request, b"request");
+    socket.write_all(b"response").await.unwrap();
+    socket.shutdown().await.unwrap();
+    let mut response = Vec::new();
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        client.stream().read_to_end(&mut response),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(response, b"response");
+}
+
+#[tokio::test]
 async fn goaway_rejects_new_streams_and_closes_after_open_streams_end() {
     let node = start_node().await;
     let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -927,20 +887,24 @@ async fn goaway_rejects_new_streams_and_closes_after_open_streams_end() {
     let mut client = Client::connect(node.port).await;
     client.hello(&ticket(&["tcp"]), "cli").await;
     let tcp_target = format!("tcp://127.0.0.1:{target_port}");
-    assert_eq!(client.open(1, &tcp_target).await.frame_type, frame::OPEN_OK);
+    assert_eq!(client.open(&tcp_target).await, Control::Opened);
     let _socket = held.await.unwrap();
 
     node.ctx.send_goaway("upgrade");
-    let goaway = client.recv().await.unwrap();
-    assert_eq!(goaway.frame_type, frame::GOAWAY);
-    let payload: Value = serde_json::from_slice(&goaway.payload).unwrap();
-    assert_eq!(payload, json!({ "lastStreamId": 1, "reason": "upgrade" }));
-    assert_eq!(rst_code(&client.open(3, &tcp_target).await), "going_away");
+    assert_eq!(
+        read_json::<Control>(&mut client.control).await.unwrap(),
+        Control::Goaway {
+            reason: "upgrade".into()
+        }
+    );
+    assert_eq!(
+        rejection_code(&client.open(&tcp_target).await),
+        "going_away"
+    );
 
-    let rst = json!({ "code": "cancelled", "message": "done" }).to_string();
-    client.send(frame::RST, 1, rst.into_bytes()).await;
+    client.active.take();
     assert!(
-        client.recv().await.is_none(),
+        client.closed().await,
         "session closes once open streams end"
     );
 }
@@ -949,119 +913,6 @@ async fn goaway_rejects_new_streams_and_closes_after_open_streams_end() {
 async fn accept_relay(listener: &TcpListener) -> WebSocketStream<TcpStream> {
     let (socket, _) = listener.accept().await.unwrap();
     tokio_tungstenite::accept_async(socket).await.unwrap()
-}
-
-async fn next_binary(ws: &mut WebSocketStream<TcpStream>) -> Frame {
-    loop {
-        let message = tokio::time::timeout(Duration::from_secs(5), ws.next())
-            .await
-            .expect("timed out waiting for the host")
-            .unwrap()
-            .unwrap();
-        if let Message::Binary(bytes) = message {
-            return frame::decode(&bytes).unwrap();
-        }
-        if let Message::Text(text) = message
-            && text.as_str() == "ping"
-        {
-            ws.send(Message::Text("pong".into())).await.unwrap();
-        }
-    }
-}
-
-fn sequenced(frame_type: u8, seq: u32, payload: Vec<u8>) -> Message {
-    Message::Binary(frame::encode(frame_type, 0, seq, &payload).into())
-}
-
-#[tokio::test]
-async fn relay_link_resumes_and_replays_unacknowledged_frames_after_a_drop() {
-    let node = start_node().await;
-    let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let relay_port = relay.local_addr().unwrap().port();
-    let url = format!("ws://127.0.0.1:{relay_port}/v1/pipes/test?role=host");
-    let ctx = node.ctx.clone();
-    tokio::spawn(async move {
-        okou_gateway::node::link_relay::run_relay_tunnel(
-            &url,
-            ctx,
-            tokio_util::sync::CancellationToken::new(),
-        )
-        .await
-    });
-
-    let mut ws = accept_relay(&relay).await;
-    ws.send(Message::Text(
-        json!({ "type": "paired" }).to_string().into(),
-    ))
-    .await
-    .unwrap();
-    let resume = next_binary(&mut ws).await;
-    assert_eq!(
-        (resume.frame_type, frame::decode_u32(&resume.payload)),
-        (frame::RESUME, Some(0))
-    );
-    ws.send(sequenced(frame::RESUME, 0, 0u32.to_be_bytes().to_vec()))
-        .await
-        .unwrap();
-    let hello = Control::Hello {
-        versions: [1, 1],
-        ticket: ticket(&["svc:meta"]),
-        client: frame::ClientInfo {
-            kind: "cli".to_string(),
-            version: "test".to_string(),
-        },
-    };
-    ws.send(sequenced(
-        frame::CONTROL,
-        0,
-        serde_json::to_vec(&hello).unwrap(),
-    ))
-    .await
-    .unwrap();
-    let welcome = next_binary(&mut ws).await;
-    assert_eq!((welcome.frame_type, welcome.seq), (frame::CONTROL, 0));
-
-    // Drop the relay connection before acknowledging the welcome.
-    drop(ws);
-    let mut ws = accept_relay(&relay).await;
-    ws.send(Message::Text(
-        json!({ "type": "paired" }).to_string().into(),
-    ))
-    .await
-    .unwrap();
-    let resume = next_binary(&mut ws).await;
-    assert_eq!(
-        (resume.frame_type, frame::decode_u32(&resume.payload)),
-        (frame::RESUME, Some(1))
-    );
-    ws.send(sequenced(frame::RESUME, 0, 0u32.to_be_bytes().to_vec()))
-        .await
-        .unwrap();
-    let replayed = next_binary(&mut ws).await;
-    assert_eq!(
-        replayed, welcome,
-        "unacknowledged welcome is replayed with the same seq"
-    );
-
-    // A duplicate of an already accepted frame is dropped; the next seq is served.
-    ws.send(sequenced(
-        frame::CONTROL,
-        0,
-        serde_json::to_vec(&hello).unwrap(),
-    ))
-    .await
-    .unwrap();
-    let open = json!({ "target": "svc:meta" }).to_string().into_bytes();
-    ws.send(Message::Binary(
-        frame::encode(frame::OPEN, 1, 1, &open).into(),
-    ))
-    .await
-    .unwrap();
-    let open_ok = next_binary(&mut ws).await;
-    assert_eq!(
-        (open_ok.frame_type, open_ok.stream_id, open_ok.seq),
-        (frame::OPEN_OK, 1, 1)
-    );
 }
 
 #[tokio::test]
@@ -1082,30 +933,18 @@ async fn relay_sessions_report_whether_revocation_or_shutdown_cut_them() {
         ))
         .await
         .unwrap();
-        assert_eq!(next_binary(&mut ws).await.frame_type, frame::RESUME);
+        let mut client = Client::paired(ws).await;
+        assert!(matches!(
+            client.hello(&ticket(&["svc:meta"]), "cli").await,
+            Control::Welcome { .. }
+        ));
 
         if revoke {
             node.ctx.revoke_all();
         } else {
             node.ctx.shutdown_token().cancel();
         }
-        let close = loop {
-            let message = tokio::time::timeout(Duration::from_secs(5), ws.next())
-                .await
-                .expect("timed out waiting for the close message")
-                .unwrap()
-                .unwrap();
-            if let Message::Text(text) = message
-                && let Ok(value) = serde_json::from_str::<Value>(text.as_str())
-                && value["type"] == "close"
-            {
-                break value;
-            }
-        };
-        assert_eq!(close, json!({ "type": "close", "reason": expected }));
-        // Like the relay, answer the node's Close and then close the connection.
-        while let Some(Ok(_)) = ws.next().await {}
-        drop(ws);
+        assert!(client.closed().await);
         assert_eq!(tunnel.await.unwrap(), expected);
     }
 }
@@ -1149,26 +988,8 @@ async fn loopback_only_tickets_open_loopback_sessions_and_nothing_else() {
         ))
         .await
         .unwrap();
-        assert_eq!(next_binary(&mut ws).await.frame_type, frame::RESUME);
-        ws.send(sequenced(frame::RESUME, 0, 0u32.to_be_bytes().to_vec()))
-            .await
-            .unwrap();
-        let hello = Control::Hello {
-            versions: [1, 1],
-            ticket: hello_ticket,
-            client: frame::ClientInfo {
-                kind: "web".to_string(),
-                version: "test".to_string(),
-            },
-        };
-        ws.send(sequenced(
-            frame::CONTROL,
-            0,
-            serde_json::to_vec(&hello).unwrap(),
-        ))
-        .await
-        .unwrap();
-        let reply: Control = serde_json::from_slice(&next_binary(&mut ws).await.payload).unwrap();
+        let mut relay_client = Client::paired(ws).await;
+        let reply = relay_client.hello(&hello_ticket, "web").await;
         let Some(reauth_ticket) = reauth_ticket else {
             assert!(
                 matches!(&reply, Control::Error { code, .. } if code == "ticket_invalid"),
@@ -1180,14 +1001,7 @@ async fn loopback_only_tickets_open_loopback_sessions_and_nothing_else() {
         let reauth = Control::Reauth {
             ticket: reauth_ticket,
         };
-        ws.send(sequenced(
-            frame::CONTROL,
-            1,
-            serde_json::to_vec(&reauth).unwrap(),
-        ))
-        .await
-        .unwrap();
-        let reply: Control = serde_json::from_slice(&next_binary(&mut ws).await.payload).unwrap();
+        let reply = relay_client.exchange(reauth).await;
         assert!(
             matches!(&reply, Control::Error { code, .. } if code == "ticket_invalid"),
             "{reply:?}"
@@ -1204,10 +1018,7 @@ async fn reauth_extends_the_ticket_for_the_same_subject() {
     let reauth = Control::Reauth {
         ticket: sign_ticket(NODE_ID, &["svc:meta"], exp),
     };
-    client
-        .send(frame::CONTROL, 0, serde_json::to_vec(&reauth).unwrap())
-        .await;
-    let reply: Control = serde_json::from_slice(&client.recv().await.unwrap().payload).unwrap();
+    let reply = client.exchange(reauth).await;
     assert_eq!(reply, Control::ReauthOk { ticket_exp: exp });
 }
 
@@ -1310,16 +1121,16 @@ async fn expired_session_tickets_reject_new_streams_until_reauth() {
         .hello(&sign_ticket(NODE_ID, &["svc:meta"], now_unix() + 1), "web")
         .await;
     tokio::time::sleep(Duration::from_millis(2100)).await;
-    assert_eq!(rst_code(&client.open(1, "svc:meta").await), "unauthorized");
+    assert_eq!(
+        rejection_code(&client.open("svc:meta").await),
+        "unauthorized"
+    );
     let reauth = Control::Reauth {
         ticket: ticket(&["svc:meta"]),
     };
-    client
-        .send(frame::CONTROL, 0, serde_json::to_vec(&reauth).unwrap())
-        .await;
-    let reply: Control = serde_json::from_slice(&client.recv().await.unwrap().payload).unwrap();
+    let reply = client.exchange(reauth).await;
     assert!(matches!(reply, Control::ReauthOk { .. }), "{reply:?}");
-    assert_eq!(client.open(3, "svc:meta").await.frame_type, frame::OPEN_OK);
+    assert_eq!(client.open("svc:meta").await, Control::Opened);
 }
 
 #[tokio::test]
@@ -1330,8 +1141,8 @@ async fn access_revocation_closes_every_session() {
     first.hello(&ticket(&["svc:meta"]), "web").await;
     second.hello(&ticket(&["svc:meta"]), "cli").await;
     node.ctx.revoke_all();
-    assert!(first.recv().await.is_none());
-    assert!(second.recv().await.is_none());
+    assert!(first.closed().await);
+    assert!(second.closed().await);
     let mut after = Client::connect(node.port).await;
     assert!(matches!(
         after.hello(&ticket(&["svc:meta"]), "web").await,

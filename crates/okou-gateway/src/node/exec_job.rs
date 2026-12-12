@@ -209,7 +209,7 @@ pub(crate) async fn serve<S>(
     shell: Arc<ShellEnv>,
 ) -> io::Result<()>
 where
-    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    S: AsyncRead + AsyncWrite + Unpin + Send,
 {
     let job_id = uuid::Uuid::new_v4().to_string();
     let root = jobs_root();

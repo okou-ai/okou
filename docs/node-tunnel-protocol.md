@@ -1,20 +1,25 @@
-# Node Tunnel Protocol (v1)
+# Node Tunnel Protocol (v2)
 
 This is the wire contract between Okou **nodes** (processes running the
 `okou-gateway` Rust core: the Desktop-embedded node and the Linux Gateway) and
 **clients** (the browser App, the CLI in a sandbox, and a CLI on the same
-machine). Rust and TypeScript both implement it. Every encoding rule below is
-pinned by the shared fixtures in `fixtures/node-tunnel/`; both test suites must
-load those files instead of re-deriving byte layouts.
+machine). The Rust node uses `yamux` and the TypeScript client uses
+`@libp2p/yamux`. The interop suite runs the client against a compiled node.
+The shared fixtures in `fixtures/node-tunnel/` cover tickets and exec messages.
+
+The N1 wire protocol is incompatible with v2. Temporary tunnel outages are
+acceptable while the Worker, API, nodes and clients roll out. The API requires
+the `node.tunnel.v2` capability. Pre-tunnel clients keep their existing loopback
+endpoints and pipe grants.
 
 ## Layers
 
 | Layer | Responsibility                                                                  |
 | ----- | ------------------------------------------------------------------------------- |
 | L1    | Link: loopback WebSocket or the `pipe-worker` relay WebSocket                   |
-| L2    | Reliability (seq/ACK/RESUME, replay); enabled only on non-loopback links        |
-| L3    | Session: handshake, ticket, re-authentication, stream multiplexing, GOAWAY      |
-| L4    | Targets: `OPEN{target}`, END = TCP FIN, RST = TCP RST with an error code        |
+| L2    | Yamux byte streams and per-stream flow control                                  |
+| L3    | Handshake, tickets, re-authentication and draining                              |
+| L4    | One target per stream, with a JSON request and reply                            |
 | L5    | Services: HTTP/1.1 + JSON on a tunnel stream (`svc:meta`, `svc:fs`, `svc:exec`) |
 
 ## L1 Links
@@ -24,13 +29,12 @@ load those files instead of re-deriving byte layouts.
 - The node listens on `127.0.0.1` only. It prefers port `43127`; when that port
   is taken it binds an ephemeral port and reports the bound port to the API in
   host registration (`localPort`).
-- `GET /v1/tunnel` with `Upgrade: websocket` opens a tunnel. When an `Origin`
+- `GET /v2/tunnel` with `Upgrade: websocket` opens a tunnel. When an `Origin`
   header is present it must match the browser origin allowlist (`https`
   `okou.ai`, `*.okou.ai`, `*.vm0.ai`, `*.vm0.dev`; `http` `localhost` or
   `127.0.0.1`). Requests without `Origin` come from local non-browser
   processes and still need a valid ticket in the handshake.
-- Each binary WebSocket message carries exactly one frame. Text messages are
-  ignored.
+- Binary WebSocket messages carry consecutive chunks of the Yamux byte stream.
 - The same port serves the services directly over HTTP (`/v1/meta`,
   `/v1/fs/*`, `/v1/exec`) for local callers, with the same ticket rules.
 - The client must verify that `welcome.nodeId` equals the host ID it expected
@@ -42,84 +46,45 @@ load those files instead of re-deriving byte layouts.
 - The client asks the API for a tunnel pipe for one Remote Device connection.
   The API creates a relay pairing grant (the existing HMAC grant between API and
   `pipe-worker`) and publishes Ably `pipeWake` with `mode: "tunnel"` on the
-  node's host channel. Only nodes that advertise the `node.tunnel.v1`
+  node's host channel. Only nodes that advertise the `node.tunnel.v2`
   capability receive `mode: "tunnel"`.
-- The node dials `wss://pipe.okou.site/v1/pipes/{pipeId}?role=host&...`; the
+- The node dials `wss://pipe.okou.site/v1/pipes/{pipeId}?mode=tunnel&role=host&...`; the
   client dials the same pipe with `role=client`. The relay pairs them and
   forwards binary messages unchanged.
-- Relay control stays as it is today: text `ping`/`pong`, and JSON text
-  `{"type":"paired"}`, `{"type":"closed","reason":...}`,
-  `{"type":"close","reason":...}`. WebSocket close codes `4400`–`4499` are
-  terminal; any other close or error triggers a reconnect.
+- Both peers set `mode=tunnel`. The API and Worker authenticate the string
+  `v4:tunnel:{pipeId}:{sub}:{role}:{port}:{exp}` using the existing HMAC key.
+  Other pipes use the v3 grant. The port value for a tunnel is 1.
+- The Worker sends a JSON text `{"type":"paired"}` before binary traffic.
+  Both endpoints send text `ping` every 10 seconds. The Worker answers `pong`.
+  A peer may request a close with `{"type":"close","reason":"..."}`.
+  When either paired socket drops, the relay immediately notifies the other
+  peer with `{"type":"closed","reason":"..."}` and closes the pipe.
+- Every link failure ends the session. A fresh wake may retry a missed
+  pairing or handshake on a fresh grant. Clients never replay data or retry
+  an issued command. A disconnected caller may not know a command's outcome.
 
-## Frames
+## L2 Yamux
 
-Every frame has a 9-byte header followed by the payload:
+The client opens the first stream for session control and keeps it open.
+Up to 128 more client streams carry independent requests or TCP connections.
+Yamux owns stream identifiers, flow control, half-close and reset. Socket
+message boundaries have no meaning to the decoder.
 
-```text
-type (u8) | streamId (u32, big-endian) | seq (u32, big-endian) | payload
-```
-
-The payload of one frame is at most `65536` bytes.
-
-| Type | Name    | Stream | Payload                                                                                         |
-| ---- | ------- | ------ | ----------------------------------------------------------------------------------------------- |
-| 0x01 | OPEN    | n > 0  | UTF-8 JSON `{"target": string, "reason"?: string, "threadId"?: string, "threadTitle"?: string}` |
-| 0x02 | OPEN_OK | n > 0  | empty                                                                                           |
-| 0x03 | DATA    | n > 0  | raw bytes                                                                                       |
-| 0x04 | WINDOW  | n ≥ 0  | u32 BE credit increment (stream `0` = connection window)                                        |
-| 0x05 | END     | n > 0  | empty; sender will send no more DATA (half-close, TCP FIN)                                      |
-| 0x06 | RST     | n > 0  | UTF-8 JSON `{"code": string, "message": string}`                                                |
-| 0x07 | ACK     | 0      | u32 BE count of sequenced frames received                                                       |
-| 0x08 | RESUME  | 0      | u32 BE count of sequenced frames received                                                       |
-| 0x09 | GOAWAY  | 0      | UTF-8 JSON `{"lastStreamId": number, "reason": string}`                                         |
-| 0x0A | CONTROL | 0      | UTF-8 JSON session control message (see L3)                                                     |
-
-Receivers reject a frame shorter than 9 bytes, an unknown type, or a payload
-above the limit by closing the link with reason `protocol_error`.
-
-The legacy pipe modes (`forward`, `remote`, `directories`) keep their own OPEN
-payload (`{"v":1,"port":...}`) and plain-text RST payload. Frame types
-`0x09`–`0x0A` and the JSON OPEN/RST payloads exist only in `tunnel` mode.
-
-## L2 Reliability (relay links only)
-
-- Every frame except ACK and RESUME is **sequenced**. The first sequenced frame
-  a side sends after the tunnel starts has `seq = 0`; each following sequenced
-  frame increments it by one, wrapping at `2^32`.
-- ACK and RESUME carry `seq = 0` and are never sequenced or replayed.
-- A receiver accepts only the frame whose `seq` equals its received count and
-  drops duplicates. The ACK/RESUME payload is that cumulative count: after
-  accepting seq `0`, the count is `1`.
-- A side sends ACK after every 256 KiB of accepted frames and on every 10 s
-  heartbeat.
-- The sender keeps unacknowledged frames in a replay buffer bounded to 4 MiB;
-  while the buffer is full it stops sending new DATA (the connection window).
-- On every relay `paired` message, each side sends RESUME with its received
-  count, then retransmits every replay entry whose `seq` is at least the
-  peer's count. A RESUME count lower than an already received ACK means the
-  peer lost acknowledged data; the session fails.
-- Heartbeat every 10 s; 30 s of relay silence means the relay link is dead.
-  Reconnect with delays 100, 250, 500, 1000, 2000 ms (then 2000 ms) until 60 s
-  after the link went down; after that the session fails.
-- Session state (streams, windows, replay) is owned by the session, not the
-  link, so a later link type can resume an existing `sessionId`.
-
-On loopback links every frame has `seq = 0`, receivers ignore `seq`, and ACK
-and RESUME are never sent.
+Each control message and target header is a 4-byte unsigned big-endian length
+followed by that many bytes of UTF-8 JSON, at most 65,536 bytes. A reader
+preserves bytes after a header for the next message or the service body.
 
 ## L3 Session
 
 ### Handshake
 
-The first frame on a new link is CONTROL `hello` from the client. The node
-answers with CONTROL `welcome` or CONTROL `error` followed by closing the link.
-No other frame is valid before `welcome`.
+The client sends `hello` on the control stream and waits for `welcome` before
+opening target streams. On failure the node sends `error` and closes the link.
 
 ```json
 {
   "type": "hello",
-  "versions": [1, 1],
+  "versions": [2, 2],
   "ticket": "<node ticket>",
   "client": { "kind": "web", "version": "8.943.1" }
 }
@@ -131,16 +96,13 @@ No other frame is valid before `welcome`.
 ```json
 {
   "type": "welcome",
-  "version": 1,
+  "version": 2,
   "nodeId": "<host id>",
   "kind": "desktop",
   "nodeVersion": "1.8.0",
   "services": ["svc:meta", "svc:fs", "svc:exec", "tcp"],
   "limits": {
-    "maxStreams": 128,
-    "maxFramePayload": 65536,
-    "streamWindow": 4194304,
-    "connectionWindow": 4194304
+    "maxStreams": 128
   },
   "sessionId": "<uuid>",
   "ticketExp": 1767225600
@@ -159,11 +121,11 @@ Handshake error codes: `unsupported_version`, `ticket_invalid`,
 
 ### Re-authentication
 
-Before `ticketExp`, the client may send CONTROL
+Before `ticketExp`, the client may send
 `{"type":"reauth","ticket":"<new ticket>"}`. The new ticket must have the same
 `aud` and `sub`. The node answers `{"type":"reauthOk","ticketExp":n}` or an
 `error` (the session stays usable until the old ticket expires). After
-`ticketExp` the node rejects new OPENs with RST `unauthorized`; open streams
+`ticketExp` the node rejects new target streams with `unauthorized`; open streams
 continue.
 
 ### Revocation
@@ -171,28 +133,12 @@ continue.
 When the node receives Ably `accessRevoked`, it closes every tunnel session
 (and every legacy pipe host) with reason `access_revoked`.
 
-### Multiplexing
+### Draining
 
-- Clients open odd stream IDs, nodes open even stream IDs. A stream ID is never
-  reused within a session.
-- At most 128 streams are open at once; extra OPENs get RST
-  `too_many_streams`.
-- Each stream starts with 4 MiB of send credit in each direction and the
-  connection starts with 4 MiB. DATA consumes both. The receiver returns stream
-  credit with WINDOW frames (stream ID `n`) and connection credit with WINDOW
-  (stream ID `0`) after it has delivered at least 256 KiB to the consumer.
-  DATA beyond the granted credit resets the stream with `flow_control`.
-- Senders schedule streams round-robin, at most one frame per stream per turn.
-
-### GOAWAY
-
-Before an upgrade or restart, the node sends GOAWAY with the highest client
-stream ID it accepted. It rejects later OPENs with RST `going_away`, lets open
-streams finish, and closes the link once they end (or after 30 s). The client
-must open new streams on a new session.
-
-When the node shuts down (Desktop quits or the Gateway stops), it sends GOAWAY
-`shutdown` and closes the sessions that remain with reason `shutdown`.
+Before an upgrade or restart, the node sends a control message
+`{"type":"goaway","reason":"upgrade"}`. It rejects new target requests
+with `going_away`, lets existing streams finish and closes the link after
+the last stream ends or 30 seconds elapse.
 
 ## Tickets
 
@@ -247,7 +193,12 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 | `svc:exec`               | `svc:exec` | cli                      |
 | `tcp://127.0.0.1:<port>` | `tcp`      | cli (`okou remote pipe`) |
 
-The node answers OPEN with OPEN_OK or RST. Stream error codes:
+Each target stream begins with a request such as
+`{"target":"svc:fs","reason":"Browse files"}`. Optional labels include
+`reason`, `threadId` and `threadTitle`. The node answers with
+`{"type":"opened"}` or `{"type":"error","code":"refused","message":"..."}`.
+After acceptance both sides send raw bytes. A Yamux FIN closes one direction.
+A reset terminates the stream. The client and node use these error codes.
 
 | Code               | Meaning                                               |
 | ------------------ | ----------------------------------------------------- |
@@ -256,12 +207,11 @@ The node answers OPEN with OPEN_OK or RST. Stream error codes:
 | `policy_denied`    | Ticket scope or client kind does not allow the target |
 | `unauthorized`     | Ticket expired; re-authenticate                       |
 | `too_many_streams` | More than 128 open streams                            |
-| `flow_control`     | Peer sent DATA beyond the granted window              |
 | `going_away`       | Session is draining after GOAWAY                      |
 | `internal`         | Unexpected node failure                               |
 
 `svc:*` streams carry exactly one HTTP/1.1 request and its response; the node
-closes the stream (END) after the response. `tcp://` streams carry raw bytes.
+sends FIN after the response. `tcp://` streams carry raw bytes.
 
 ## L5 Services
 
@@ -358,7 +308,7 @@ An `argv` command (rsync) is attached to its stream:
 
 The node appends records to `~/.okou/pipe/activity.jsonl`, which Desktop Logs
 reads, in the same format as the legacy pipe host. Labels come from the request
-headers above (services) or the OPEN payload (`tcp`); the CLI sends the reason
+headers above (services) or the target header (`tcp`); the CLI sends the reason
 and the run's chat thread, which the API returns with the ticket.
 
 - `exec`: `running` with `pid`, `cwd`, the labels, and for a script the output

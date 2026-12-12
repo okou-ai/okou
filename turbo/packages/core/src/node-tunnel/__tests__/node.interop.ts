@@ -1,6 +1,13 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createPrivateKey, randomBytes, randomUUID, sign } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,17 +17,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 import { openNodeExec } from "../exec";
 import { nodeTunnelFetch } from "../http";
-import {
-  buildRelayClientUrl,
-  openLoopbackTunnel,
-  openRelayTunnel,
-} from "../index";
-import { RelayLink } from "../links";
-import {
-  NodeTunnelError,
-  startTunnelSession,
-  type NodeTunnelSession,
-} from "../session";
+import { openLoopbackTunnel, openRelayTunnel } from "../index";
+import { NodeTunnelError, type NodeTunnelSession } from "../session";
 
 const repoRoot = fileURLToPath(new URL("../../../../../../", import.meta.url));
 const binary = join(repoRoot, "crates/target/debug/okou-gateway");
@@ -86,6 +84,10 @@ class TestRelay {
     this.server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
     this.server.on("connection", (socket, request) => {
       const url = new URL(request.url ?? "/", "http://relay");
+      if (url.searchParams.get("mode") !== "tunnel") {
+        socket.close();
+        return;
+      }
       const pipeId = url.pathname.split("/").pop() ?? "";
       const role = url.searchParams.get("role") === "host" ? "host" : "client";
       const pair = this.sockets.get(pipeId) ?? {};
@@ -216,7 +218,7 @@ describe("Rust node ↔ TypeScript client", () => {
     const t = ticket();
     const session = await loopback(t);
     expect(session.welcome).toMatchObject({
-      version: 1,
+      version: 2,
       nodeId: NODE_ID,
       kind: "desktop",
     });
@@ -320,6 +322,76 @@ describe("Rust node ↔ TypeScript client", () => {
       .toBe(total);
     session.close();
     server.close();
+  });
+
+  it("round-trips a file across multiple windows and aborts a stalled reader without losing the session", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "tunnel-file-"));
+    const path = encodeURIComponent(join(dir, "file"));
+    const token = ticket();
+    const session = await loopback(token);
+    try {
+      const source = randomBytes(8 * 1024 * 1024);
+      const upload = await nodeTunnelFetch(session, "svc:fs", {
+        ticket: token,
+        method: "PUT",
+        path: `/v1/fs/write?path=${path}`,
+        body: source,
+      });
+      expect(upload.status).toBe(204);
+      const abort = new AbortController();
+      const download = (signal?: AbortSignal) => {
+        return nodeTunnelFetch(session, "svc:fs", {
+          ticket: token,
+          method: "GET",
+          path: `/v1/fs/read?path=${path}`,
+          signal,
+        });
+      };
+      const interrupted = await download(abort.signal);
+      const complete = await download();
+      const contents = await new Response(complete.body).arrayBuffer();
+      expect(source.equals(new Uint8Array(contents))).toBe(true);
+      abort.abort();
+      await expect(
+        new Response(interrupted.body).arrayBuffer(),
+      ).rejects.toThrow();
+      await session.reauth(ticket());
+    } finally {
+      session.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("discards a partial upload when the connection is lost", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "tunnel-drop-"));
+    const path = join(dir, "existing");
+    const token = ticket();
+    const session = await loopback(token);
+    try {
+      writeFileSync(path, "original");
+      const stream = await session.openStream("svc:fs");
+      const writer = stream.writable.getWriter();
+      await writer.write(
+        encoder.encode(
+          `PUT /v1/fs/write?path=${encodeURIComponent(path)} HTTP/1.1\r\nAuthorization: Bearer ${token}\r\nContent-Length: 123456\r\n\r\npartial`,
+        ),
+      );
+      await expect
+        .poll(() => {
+          return readdirSync(dir);
+        })
+        .toHaveLength(2);
+      session.close();
+      await expect
+        .poll(() => {
+          return readdirSync(dir);
+        })
+        .toStrictEqual(["existing"]);
+      expect(readFileSync(path, "utf8")).toBe("original");
+    } finally {
+      session.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("runs a command and kills an argv command when the stream is cancelled", async () => {
@@ -431,7 +503,7 @@ describe("Rust node ↔ TypeScript client", () => {
     session.close();
   });
 
-  it("resumes a relay session after the client relay connection drops", async () => {
+  it("fails in-flight work when the relay connection drops", async () => {
     const relay = new TestRelay();
     await new Promise<void>((resolve) => {
       return relay.server.once("listening", resolve);
@@ -457,15 +529,9 @@ describe("Rust node ↔ TypeScript client", () => {
         relayUrl: relay.url,
       },
     });
-    const link = await RelayLink.open(
-      buildRelayClientUrl(grant),
-      AbortSignal.timeout(10_000),
-      {
-        pairTimeoutMs: 10_000,
-      },
-    );
     const t = ticket();
-    const session = await startTunnelSession(link, {
+    const session = await openRelayTunnel({
+      grant,
       ticket: t,
       client,
       expectedNodeId: NODE_ID,
@@ -479,17 +545,12 @@ describe("Rust node ↔ TypeScript client", () => {
     expect(before.status).toBe(200);
     await before.text();
 
-    // Drop the client relay socket while a request is in flight.
-    const during = nodeTunnelFetch(session, "svc:fs", {
-      method: "GET",
-      path: `/v1/fs/list?path=${encodeURIComponent(tmpdir())}`,
-      ticket: t,
-    });
-    link.dropConnectionForTest();
-    const response = await during;
-    expect(response.status).toBe(200);
-    await response.text();
-    session.close();
+    const pending = await session.openStream("svc:fs");
+    const during = pending.readable.getReader().read();
+    relay.sockets.get(pipeId)?.client?.terminate();
+    await expect(during).rejects.toThrow();
+    await session.closed;
+    await expect(session.openStream("svc:meta")).rejects.toThrow();
     relay.close();
   });
 
@@ -537,20 +598,46 @@ describe("Rust node ↔ TypeScript client", () => {
     relay.close();
   });
 
-  it("drains on GOAWAY: new streams are refused", async () => {
+  it("drains an active stream before closing for upgrade", async () => {
     const session = await loopback();
+    const pending = await session.openStream("svc:meta");
     node.control({ type: "goaway", reason: "upgrade" });
     await expect
       .poll(async () => {
         try {
-          const stream = await session.openStream("svc:meta");
-          stream.reset("cancelled", "probe");
+          const probe = await session.openStream("svc:meta");
+          probe.reset("cancelled", "probe");
           return "open";
         } catch (error) {
           return error instanceof NodeTunnelError ? error.code : "other";
         }
       })
       .toBe("going_away");
-    session.close();
+    const writer = pending.writable.getWriter();
+    await writer.write(
+      encoder.encode(
+        `GET /v1/meta HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer ${ticket()}\r\n\r\n`,
+      ),
+    );
+    await writer.close();
+    expect(await readAll(pending.readable)).toContain(NODE_ID);
+    await session.closed;
+  });
+
+  it("reports going_away when the node closes during a new open", async () => {
+    const session = await loopback();
+    node.control({ type: "goaway", reason: "upgrade" });
+    await session.openStream("svc:meta").then(
+      (stream) => {
+        stream.reset("cancelled", "probe");
+      },
+      () => {
+        return undefined;
+      },
+    );
+    await session.closed;
+    await expect(session.openStream("svc:meta")).rejects.toMatchObject({
+      code: "going_away",
+    });
   });
 });

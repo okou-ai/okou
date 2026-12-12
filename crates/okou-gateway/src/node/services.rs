@@ -19,16 +19,7 @@ use crate::node::{exec, legacy, link_ws};
 const MAX_JSON_BODY_BYTES: usize = 1024 * 1024;
 const READ_CHUNK_BYTES: usize = 64 * 1024;
 
-/// Where a request arrived from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Via {
-    /// A TCP connection on the node port (local caller).
-    Direct,
-    /// A tunnel stream opened with this `svc:*` target.
-    Tunnel(&'static str),
-}
-
-pub async fn serve<S>(mut io: S, ctx: Arc<NodeContext>, via: Via) -> io::Result<()>
+pub async fn serve<S>(mut io: S, ctx: Arc<NodeContext>) -> io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -36,26 +27,46 @@ where
         return Ok(());
     };
     let path = request.path.clone();
-    let method = request.method.clone();
 
-    if via == Via::Direct {
-        if path == "/v1/tunnel" {
-            return link_ws::accept(io, request, ctx).await;
-        }
-        // N2: remove — legacy Swift loopback endpoints. Clients and removal
-        // gates are stated in `legacy.rs`.
-        if matches!(path.as_str(), "/ping" | "/directories" | "/files/search") {
-            return legacy::serve(io, &request, &ctx).await;
-        }
+    if path == "/v2/tunnel" {
+        return link_ws::accept(io, request, ctx).await;
+    }
+    // N2: remove — legacy Swift loopback endpoints. Clients and removal
+    // gates are stated in `legacy.rs`.
+    if matches!(path.as_str(), "/ping" | "/directories" | "/files/search") {
+        return legacy::serve(io, &request, &ctx).await;
     }
 
+    route(io, ctx, None, request, rest).await
+}
+
+pub(super) async fn serve_tunnel(
+    io: &mut (impl AsyncRead + AsyncWrite + Unpin + Send),
+    ctx: Arc<NodeContext>,
+    scope: &'static str,
+) -> io::Result<()> {
+    let Some((request, rest)) = http::read_head(io).await? else {
+        return Ok(());
+    };
+    route(io, ctx, Some(scope), request, rest).await
+}
+
+async fn route<S: AsyncRead + AsyncWrite + Unpin + Send>(
+    mut io: S,
+    ctx: Arc<NodeContext>,
+    target: Option<&str>,
+    request: Request,
+    rest: Vec<u8>,
+) -> io::Result<()> {
+    let path = request.path.clone();
+    let method = request.method.clone();
     let scope = match path.as_str() {
         p if p == "/v1/meta" || p.starts_with("/v1/meta/") => SCOPE_META,
         p if p.starts_with("/v1/fs/") => SCOPE_FS,
         "/v1/exec" => SCOPE_EXEC,
         _ => return http::write_error(&mut io, 404, "not_found", "Not found").await,
     };
-    if let Via::Tunnel(target) = via
+    if let Some(target) = target
         && target != scope
     {
         return http::write_error(
@@ -326,7 +337,12 @@ async fn fs_write<S: AsyncRead + AsyncWrite + Unpin>(
     ));
     let started_at = now_iso8601();
     let outcome = async {
-        let mut file = tokio::fs::File::create(&temp).await?;
+        let (file, temp) = tokio::task::spawn_blocking(move || {
+            let file = std::fs::File::create_new(&temp)?;
+            Ok::<_, io::Error>((file, tempfile::TempPath::try_from_path(temp)?))
+        })
+        .await??;
+        let mut file = tokio::fs::File::from_std(file);
         let mut body = BodyReader::new(request, io, rest)?;
         let mut written: u64 = 0;
         while let Some(chunk) = body.next_chunk().await? {
@@ -356,10 +372,7 @@ async fn fs_write<S: AsyncRead + AsyncWrite + Unpin>(
             });
             http::write_empty(io, 204).await
         }
-        Err(err) => {
-            let _ = tokio::fs::remove_file(&temp).await;
-            write_io_error(io, &err).await
-        }
+        Err(err) => write_io_error(io, &err).await,
     }
 }
 
