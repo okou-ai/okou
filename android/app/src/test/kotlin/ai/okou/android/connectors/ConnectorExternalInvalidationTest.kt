@@ -22,7 +22,14 @@ import org.junit.Test
 
 internal class ConnectorExternalInvalidationTest : ConnectorModelTestFixture() {
     @Test
-    fun receiptInvalidatesClosedDirectoryAndPickerAfterAuthorizationHostDisposes() =
+    fun receiptInvalidatesClosedDirectoryAndPickerWhenAccountsArriveFirst() =
+        verifyReceiptAfterAuthorizationHostDisposes(accountsFirst = true)
+
+    @Test
+    fun receiptInvalidatesClosedDirectoryAndPickerWhenDetailArrivesFirst() =
+        verifyReceiptAfterAuthorizationHostDisposes(accountsFirst = false)
+
+    private fun verifyReceiptAfterAuthorizationHostDisposes(accountsFirst: Boolean) =
         withModel(CONNECTOR_CALENDAR) { fixture, directory ->
             directory.await { it.connected.data?.get("slack") != null }
             val picker = directory.chatOptions
@@ -44,11 +51,20 @@ internal class ConnectorExternalInvalidationTest : ConnectorModelTestFixture() {
                     sessionFailure = { throw it },
                 )
             val authJob = authorization.viewModelScope.coroutineContext.job
+            val releaseSecondReply = CountDownLatch(1)
             val releaseReceipt = CountDownLatch(1)
             try {
+                if (accountsFirst) fixture.detailReplyGate = releaseSecondReply
+                else fixture.accountsReplyGate = releaseSecondReply
                 authorization.setOpen(true, loadBrowse = false)
                 authorization.select(CONNECTOR_CALENDAR)
-                authorization.await { it.accounts.data != null }
+                if (accountsFirst) {
+                    assertNull(authorization.await { it.accounts.data != null }.detail.data)
+                } else {
+                    assertNull(authorization.await { it.detail.data != null }.accounts.data)
+                }
+                releaseSecondReply.countDown()
+                authorization.await { it.detail.data != null && it.accounts.data != null }
                 authorization.startAuthorization(CONNECTOR_CALENDAR_SECONDARY, "oauth", emptyMap())
                 authorization.await {
                     it.action?.busy == false &&
@@ -67,6 +83,7 @@ internal class ConnectorExternalInvalidationTest : ConnectorModelTestFixture() {
                 releaseReceipt.countDown()
                 authorization.await { it.action?.result == ConnectorResult.Authorized }
 
+                assertEquals(1, fixture.oauthStartRequests.get())
                 assertEquals(listOf(CONNECTOR_CALENDAR to CONNECTOR_CALENDAR_SECONDARY), changes)
                 assertNull(directory.uiState.value.selectedAccountContent)
                 assertNull(directory.uiState.value.connected.data?.get(CONNECTOR_CALENDAR))
@@ -82,6 +99,7 @@ internal class ConnectorExternalInvalidationTest : ConnectorModelTestFixture() {
                 }
                 assertNotNull(refreshed.selectedAccountContent)
             } finally {
+                releaseSecondReply.countDown()
                 releaseReceipt.countDown()
                 authorization.viewModelScope.cancel()
                 withContext(NonCancellable) { authJob.join() }
