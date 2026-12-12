@@ -143,6 +143,8 @@ Send starts a new chat in the original destination with context through
 the chosen answer. Show sending progress and prevent repeat submission.
 Dismissing after Send leaves delivery running. Reopening the same reply
 shows the pending send until it resolves. Keep ordinary New Chat available.
+If the new chat appears in the list before its first message is confirmed,
+allow drafting a follow-up there and keep Send disabled until confirmation.
 Recover an uncertain result with the same submission. On a confirmed
 failure in the open sheet, show an inline error and retain the draft. Never silently move
 the fork out of its Project. On acceptance return to the original reading
@@ -150,8 +152,8 @@ position and show `New chat created` with an optional `Open` action.
 
 Verify closing before Send creates nothing, restores keyboard focus to
 the invoking action and leaves both saved drafts intact. Check Project
-and non-Project sends, delayed attachments, rotation, retry after rejection
-and lost-response recovery.
+and non-Project sends, delayed attachments, rotation, retry after rejection,
+opening a listed fork before its first receipt, and lost-response recovery.
 
 ## Project target
 

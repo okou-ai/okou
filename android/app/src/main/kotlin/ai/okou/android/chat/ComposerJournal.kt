@@ -386,14 +386,21 @@ internal constructor(
                 ?.canReplayExistingSend() == true
     }
 
+    // The list can expose a new thread before its first input is acknowledged.
+    private fun pendingFirstInputKey(threadId: String): String? =
+        journal
+            ?.entries
+            ?.entries
+            ?.firstOrNull { (_, entry) ->
+                entry.pending?.threadId == threadId && entry.pending.firstInput != null
+            }
+            ?.key
+
+    // Only ordinary first inputs route back to the shared New Chat editor.
     internal fun pendingNewChat(threadId: String): ComposerTarget? =
-        journal?.entries?.entries?.firstNotNullOfOrNull { (key, entry) ->
-            if (!key.startsWith("new:")) return@firstNotNullOfOrNull null
-            entry.pending
-                ?.takeIf { it.threadId == threadId }
-                ?.takeIf { it.createsChat }
-                ?.let { ComposerTarget(projectId = key.removePrefix("new:").ifEmpty { null }) }
-        }
+        pendingFirstInputKey(threadId)
+            ?.takeIf { it.startsWith("new:") }
+            ?.let { ComposerTarget(projectId = it.removePrefix("new:").ifEmpty { null }) }
 
     fun canSend(target: ComposerTarget): Boolean {
         val entry = entry(target)
@@ -408,7 +415,7 @@ internal constructor(
                 target.suggestionId != null ||
                 target.fork != null ||
                 !firstInputPending) &&
-            target.threadId?.let(::pendingNewChat) == null &&
+            target.threadId?.let(::pendingFirstInputKey) == null &&
             (entry.createdThreadId == null || target.suggestionId != null) &&
             readingAttachmentSelections.none { it.destination(journal) == draftKey } &&
             attachments.all { it.reference != null || it.failure != null } &&

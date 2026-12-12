@@ -159,6 +159,42 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
         }
 
     @Test
+    fun openingTheListedForkBeforeItsReceiptAllowsDraftingButNotAnotherSend() =
+        check { service, _, create ->
+            val model = create(false, identity)
+            runCurrent()
+            val receipt = service.gate()
+            service.firstWrite = {
+                receipt.await()
+                AcceptedInput(it.clientThreadId)
+            }
+            assertTrue(model.startFork(thread, reply))
+            val target = checkNotNull(model.replyFork)
+            model.edit(target, "Branch")
+            model.send(target)
+            runCurrent()
+            model.closeFork(target)
+
+            val listed = ComposerTarget(threadId = service.firstInputs.single().clientThreadId)
+            model.open(listed)
+            runCurrent()
+            model.edit(listed, "Follow-up")
+            assertFalse(model.uiState.value.canSend(listed))
+            model.send(listed)
+            runCurrent()
+            assertTrue(service.requests.isEmpty())
+
+            receipt.complete(Unit)
+            advanceUntilIdle()
+            assertEquals("Follow-up", model.uiState.value.entry(listed).text)
+            assertTrue(model.uiState.value.canSend(listed))
+            model.send(listed)
+            advanceUntilIdle()
+            assertEquals("Follow-up", service.requests.single().prompt)
+            assertEquals(listed.threadId, service.requests.single().threadId)
+        }
+
+    @Test
     fun dismissalDropsLatePickerResultsAndReopeningCanSendANewAttachment() =
         check { service, store, create ->
             service.enableAttachments()
