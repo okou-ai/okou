@@ -1,4 +1,5 @@
 import { createServer, type AddressInfo, type Socket } from "node:net";
+import { GoAwayCode } from "@libp2p/yamux";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocketServer, type WebSocket as PeerSocket } from "ws";
 import { TestNode } from "./test-node";
@@ -29,6 +30,9 @@ const WELCOME = {
 class Peer {
   readonly closed: Promise<void>;
   readonly node: TestNode;
+  pings = 0;
+  goAway?: number;
+  controlFin = false;
   constructor(
     private readonly socket: PeerSocket,
     answersPings: () => boolean,
@@ -49,8 +53,20 @@ class Peer {
       },
     );
     socket.on("message", (raw: Buffer, binary: boolean) => {
-      if (binary) this.node.onData(new Uint8Array(raw));
-      else if (raw.toString() === "ping" && answersPings()) socket.send("pong");
+      if (!binary) {
+        if (raw.toString() === "ping" && answersPings()) socket.send("pong");
+        return;
+      }
+      // Observe Yamux control frames on the wire, separately from relay pings.
+      if (raw.length === 12) {
+        const type = raw[1];
+        const flags = raw.readUInt16BE(2);
+        const id = raw.readUInt32BE(4);
+        if (type === 2 && flags === 1 && id === 0) this.pings++;
+        if (type === 3 && id === 0) this.goAway = raw.readUInt32BE(8);
+        if (flags === 4 && id === 1) this.controlFin = true;
+      }
+      this.node.onData(new Uint8Array(raw));
     });
   }
   pair() {
@@ -172,6 +188,37 @@ async function openPaired(
 }
 
 describe("relay link", () => {
+  it.each(["client", "host"] as const)(
+    "starts Yamux RTT measurement after relay pairing (%s)",
+    async (role) => {
+      const relay = await startRelay();
+      let accepted = false;
+      const opening = RelayLink.open(relay.url, new AbortController().signal, {
+        role,
+        onConnected: () => {
+          accepted = true;
+        },
+      });
+      const peer = await relay.peer(0);
+      await expect
+        .poll(() => {
+          return accepted;
+        })
+        .toBe(true);
+      expect(peer.pings).toBe(0);
+      peer.pair();
+      const link = await opening;
+      cleanups.push(() => {
+        link.close("test finished");
+      });
+      await expect
+        .poll(() => {
+          return peer.pings;
+        })
+        .toBe(1);
+    },
+  );
+
   it("rejects an open aborted while the relay connection is still being set up", async () => {
     // The relay accepts TCP but never answers the WebSocket upgrade.
     const relay = await listenWithoutAnswering();
@@ -424,6 +471,76 @@ describe("woken relay tunnel", () => {
 });
 
 describe("loopback link", () => {
+  async function openSession() {
+    const node = await listen();
+    cleanups.push(node.stop);
+    const session = await openLoopbackTunnel({
+      port: node.port,
+      ticket: "ticket",
+      expectedNodeId: NODE_ID,
+      client: CLIENT,
+      signal: new AbortController().signal,
+      connectTimeoutMs: 30_000,
+    });
+    cleanups.push(() => {
+      session.close("test finished");
+    });
+    return { session, peer: await node.peer(0) };
+  }
+
+  it("measures RTT and ends an idle session with FIN and normal GOAWAY", async () => {
+    const { session, peer } = await openSession();
+    session.close();
+    await peer.closed;
+    expect(peer.goAway).toBe(GoAwayCode.NormalTermination);
+    expect(peer.controlFin).toBe(true);
+    expect(peer.pings).toBe(1);
+  });
+
+  it("acknowledges a clean control FIN with a normal GOAWAY", async () => {
+    const { peer } = await openSession();
+    peer.node.control?.end();
+    await peer.closed;
+    expect(peer.goAway).toBe(GoAwayCode.NormalTermination);
+  });
+
+  it.each(["reset", "truncated header"] as const)(
+    "aborts on a broken control stream (%s)",
+    async (cause) => {
+      const { peer } = await openSession();
+      if (cause === "reset") peer.node.control?.reset();
+      else {
+        peer.node.control?.send(Uint8Array.of(0, 0));
+        peer.node.control?.end();
+      }
+      await peer.closed;
+      expect(peer.goAway).toBe(GoAwayCode.InternalError);
+    },
+  );
+
+  it("aborts a pending renewal when the client closes", async () => {
+    const { session, peer } = await openSession();
+    const renewal = session.reauth("ticket");
+    session.close("cancelled");
+    await expect(renewal).rejects.toThrow("cancelled");
+    await peer.closed;
+    expect(peer.goAway).toBe(GoAwayCode.InternalError);
+  });
+
+  it("resets an outstanding request when closing a busy session", async () => {
+    const { session, peer } = await openSession();
+    const opening = session.openStream("svc:fs");
+    await expect
+      .poll(() => {
+        return peer.node.opens;
+      })
+      .toHaveLength(1);
+    session.close("cancelled");
+    await expect(opening).rejects.toThrow("cancelled");
+    await peer.closed;
+    expect(peer.node.resets).toHaveLength(1);
+  });
+
   // The two tests below assert only that the open settles. Which error it
   // settles with depends on the runtime: Node's WebSocket reports the socket
   // the link closes as a failed connection before the link's own reason.
@@ -461,23 +578,7 @@ describe("loopback link", () => {
   });
 
   it("fails a session's pending work with the node's close reason", async () => {
-    const node = await listen();
-    cleanups.push(() => {
-      return node.stop();
-    });
-    const opening = openLoopbackTunnel({
-      port: node.port,
-      ticket: "ticket",
-      expectedNodeId: NODE_ID,
-      client: CLIENT,
-      signal: new AbortController().signal,
-      connectTimeoutMs: 30_000,
-    });
-    const peer = await node.peer(0);
-    const session = await opening;
-    cleanups.push(() => {
-      session.close("test finished");
-    });
+    const { session, peer } = await openSession();
 
     const stream = session.openStream("svc:fs");
     await expect

@@ -74,7 +74,8 @@ export class TestNode extends TestTransport {
     if (!this.control) {
       this.control = channel;
       while (stream.status === "open") {
-        const request = await channel.readHeader();
+        const request = await channel.readControl();
+        if (!request) return;
         this.controls.push(request);
         const reply = this.handlers.control(request);
         if (reply !== undefined) await channel.sendHeader(reply);
