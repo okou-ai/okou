@@ -14,6 +14,28 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1266.0](https://github.com/okou-ai/okou/compare/app-v0.1265.1...app-v0.1266.0) (2026-12-12)
+
+
+### Features
+
+* **core:** enable the node tunnel by default for everyone ([#55814](https://github.com/okou-ai/okou/issues/55814)) ([781a047](https://github.com/okou-ai/okou/commit/781a0471477a5a542dd73752fd28fb3a0baf6b3e))
+
+
+### Bug Fixes
+
+* **app:** keep chat updates live after back navigation ([#55811](https://github.com/okou-ai/okou/issues/55811)) ([b82f14a](https://github.com/okou-ai/okou/commit/b82f14a1f056ded8b89112444d35d6598c70d12e))
+* **app:** use tabular digits for chat run durations ([#55798](https://github.com/okou-ai/okou/issues/55798)) ([3876784](https://github.com/okou-ai/okou/commit/3876784d0462bd866c8e90ebcf85cff6001f5896))
+* **app:** use the split icon for fork from here ([#55807](https://github.com/okou-ai/okou/issues/55807)) ([4329442](https://github.com/okou-ai/okou/commit/4329442efdb1f7258428227230df761beb6cbfef))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.946.0
+    * @okouai/ui bumped to 1.28.23
+
 ## [0.1265.1](https://github.com/okou-ai/okou/compare/app-v0.1265.0...app-v0.1265.1) (2026-12-12)
 
 
