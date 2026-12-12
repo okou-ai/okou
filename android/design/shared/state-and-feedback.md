@@ -141,9 +141,17 @@ The [image viewer](../features/artifacts-and-sharing.md#image-viewer) and
 [video viewer](../features/artifacts-and-sharing.md#video-and-audio-playback)
 share the app's only pulsing skeleton exception. At normal motion, the active
 page's placeholder loops opacity from 100% to 60% and back to 100% over 1.6s,
-with standard easing on each half. Adjacent pages and reduced motion use the
-same placeholder at steady 100% opacity, and at normal motion a neighboring
-static placeholder begins pulsing after settling. All other content-read
+with standard easing on each half and no visible text. With animations off,
+keep the active placeholder at 100% opacity and center `Loading image…` or
+`Loading video…` inside it. Use `BodyMedium` in `OnSurface` with 8dp padding.
+Allow wrapping and expand the fitted rectangle only as needed for the label,
+within the viewport and the 260dp width limit.
+
+On startup and after paging settles, announce the active loading label once
+as a polite live region at the usual 250ms read threshold. Show the visible
+label at that same point only with animations off. Adjacent placeholders
+remain static at 100% opacity without text or announcements. A page that
+becomes active starts pulsing at normal motion. All other content-read
 skeletons stay static.
 
 ### Refresh priority
