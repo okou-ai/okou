@@ -107,13 +107,14 @@
     <string name="artifact_workspace_unnamed_hint">元のワークスペースのメンバーと招待された人がこのリンクを開けます。</string>
     <string name="artifact_workspace_role_hint">以前のワークスペースの権限を置き換える権限を選択してください。</string>
     <string name="artifact_workspace_legacy_hint">以前のワークスペースの権限で編集できる場合があります。</string>
-    <string name="artifact_public_first_hint">リンクを知っている人は最初は閲覧のみ可能です。保存後に編集を許可できます。</string>
+    <string name="artifact_private_from_public_viewer_hint">このリンクを開けるのは自分と招待した人のみです。招待した編集者は再び編集できるようになります。</string>
+    <string name="artifact_public_first_hint">最初は招待した編集者も含め、リンクからは閲覧のみ可能です。保存後に「編集者」を選択できます。</string>
     <string name="artifact_workspace_role">メンバーの権限</string>
     <string name="artifact_public_role">リンクの権限</string>
     <string name="artifact_role_viewer">閲覧者</string>
     <string name="artifact_role_editor">編集者</string>
-    <string name="artifact_role_viewer_hint">原本を閲覧できます。</string>
-    <string name="artifact_workspace_viewer_hint">閲覧できます。招待された編集者は引き続き編集できます。</string>
+    <string name="artifact_role_viewer_hint">招待した編集者も含め、閲覧のみ可能です。</string>
+    <string name="artifact_workspace_viewer_hint">メンバーは閲覧できます。招待した編集者は編集できます。</string>
     <string name="artifact_role_editor_hint">原本を編集できます。</string>
     <string name="artifact_access_changed">アクセス権が変更されました。現在の設定を確認してください。</string>
     <string name="artifact_public_link_hint">リンクを知っていれば誰でも開けます。</string>

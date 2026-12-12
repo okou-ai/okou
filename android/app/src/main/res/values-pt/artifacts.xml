@@ -107,13 +107,14 @@
     <string name="artifact_workspace_unnamed_hint">Os membros do espaço de trabalho original e as pessoas convidadas podem abrir este link.</string>
     <string name="artifact_workspace_role_hint">Escolha uma função para substituir a função anterior do espaço de trabalho.</string>
     <string name="artifact_workspace_legacy_hint">A função anterior do espaço de trabalho pode permitir edições.</string>
-    <string name="artifact_public_first_hint">No início, quem tiver o link só poderá visualizar. Salve antes de permitir edições.</string>
+    <string name="artifact_private_from_public_viewer_hint">Só você e as pessoas convidadas podem abrir este link. Os editores convidados poderão voltar a editar.</string>
+    <string name="artifact_public_first_hint">No início, o link é somente para leitura, até para os editores convidados. Salve antes de escolher Editor.</string>
     <string name="artifact_workspace_role">Função dos membros</string>
     <string name="artifact_public_role">Função do link</string>
     <string name="artifact_role_viewer">Leitor</string>
     <string name="artifact_role_editor">Editor</string>
-    <string name="artifact_role_viewer_hint">Pode visualizar o original.</string>
-    <string name="artifact_workspace_viewer_hint">Pode visualizar. Editores convidados ainda podem editar.</string>
+    <string name="artifact_role_viewer_hint">Somente leitura, até para os editores convidados.</string>
+    <string name="artifact_workspace_viewer_hint">Os membros podem visualizar o original. Os editores convidados podem editá-lo.</string>
     <string name="artifact_role_editor_hint">Pode editar o original.</string>
     <string name="artifact_access_changed">O acesso mudou. Confira as configurações atuais.</string>
     <string name="artifact_public_link_hint">Qualquer pessoa com este link pode abri-lo.</string>

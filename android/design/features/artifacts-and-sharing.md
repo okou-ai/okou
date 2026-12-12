@@ -375,7 +375,11 @@ the audience. Viewer allows viewing and Editor allows changes to the original.
   enabling Save. Explain that it replaces any previous workspace role, which
   can survive a switch to restricted access.
 - When switching to Anyone with the link, explain that the link starts with
-  Viewer. Offer role selection only after public access is confirmed.
+  Viewer, even for invited editors. Offer role selection only after public
+  access is confirmed. While public, the link role applies to invitees too.
+  Before leaving public Viewer access, explain that invited editors regain
+  editing under Invited people and can edit even with a Viewer workspace
+  role. Describe the rule without assuming anyone has been invited.
 - Never carry a draft role across audiences. Returning to the current scope
   restores its confirmed role. Private access has no audience role.
 - A role change alone enables Save. Recheck the scope and role before each
@@ -459,8 +463,12 @@ cancelling system UI restores item, zoom, scroll and focus.
   people and the owner and invitee copy explanation. Return to workspace and
   choose Viewer explicitly. Check the member role and the distinct invitation.
   Repeat for a hosted site, retaining the selected version and address.
-- Enter public access from an editable workspace. Check Viewer first, then
-  change only the role to Editor. Verify selected and disabled radio semantics,
+- Enter public access from an editable workspace with an invited editor.
+  Check that Viewer applies to the invitee. Check the explanation before
+  switching to Invited people or workspace Viewer, then verify that each
+  restores editing for the invitee without changing the invitation.
+  Return to public Viewer and change only the role to Editor.
+  Verify selected and disabled radio semantics,
   wrapping, keyboard reachability, and the confirmed summary before and after
   Save. Reject a save and retry. Change scope elsewhere before a role save and
   verify it cannot reopen the old scope on detecting the change. Repeat

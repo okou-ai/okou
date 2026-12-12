@@ -107,13 +107,14 @@
     <string name="artifact_workspace_unnamed_hint">Les membres de l’espace de travail d’origine et les personnes invitées peuvent ouvrir ce lien.</string>
     <string name="artifact_workspace_role_hint">Choisissez un rôle pour remplacer le rôle précédent de l’espace de travail.</string>
     <string name="artifact_workspace_legacy_hint">Le rôle précédent de l’espace de travail peut autoriser la modification.</string>
-    <string name="artifact_public_first_hint">Le lien permet d’abord la lecture seule pour tous. Enregistrez avant d’autoriser les modifications.</string>
+    <string name="artifact_private_from_public_viewer_hint">Seules les personnes invitées et vous-même pouvez ouvrir ce lien. Les éditeurs invités pourront à nouveau modifier l’original.</string>
+    <string name="artifact_public_first_hint">Le lien est d’abord en lecture seule, même pour les éditeurs invités. Enregistrez avant de choisir Éditeur.</string>
     <string name="artifact_workspace_role">Rôle des membres</string>
     <string name="artifact_public_role">Rôle pour le lien</string>
     <string name="artifact_role_viewer">Lecteur</string>
     <string name="artifact_role_editor">Éditeur</string>
-    <string name="artifact_role_viewer_hint">Peut consulter l’original.</string>
-    <string name="artifact_workspace_viewer_hint">Peut consulter l’original. Les éditeurs invités peuvent toujours le modifier.</string>
+    <string name="artifact_role_viewer_hint">Lecture seule, même pour les éditeurs invités.</string>
+    <string name="artifact_workspace_viewer_hint">Les membres peuvent consulter l’original. Les éditeurs invités peuvent le modifier.</string>
     <string name="artifact_role_editor_hint">Peut modifier l’original.</string>
     <string name="artifact_access_changed">L’accès a changé. Vérifiez les paramètres actuels.</string>
     <string name="artifact_public_link_hint">Toute personne disposant du lien peut l’ouvrir.</string>

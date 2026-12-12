@@ -397,6 +397,13 @@ private fun ArtifactAccessChoices(
     selectRole: (ArtifactVisibilityAudienceRole) -> Unit,
 ) {
     val draft = state.draft ?: return
+    val privateHint =
+        if (
+            confirmed.audience == ArtifactAudience.PUBLIC &&
+                confirmed.audienceRole == ArtifactVisibilityAudienceRole.VIEWER
+        )
+            R.string.artifact_private_from_public_viewer_hint
+        else R.string.artifact_private_link_hint
     val workspaceHint =
         if (confirmed.organization.isNullOrBlank())
             stringResource(R.string.artifact_workspace_unnamed_hint)
@@ -416,7 +423,7 @@ private fun ArtifactAccessChoices(
                 ShareLinkChoice(
                     ArtifactAudience.PRIVATE,
                     R.string.artifact_link_private,
-                    stringResource(R.string.artifact_private_link_hint),
+                    stringResource(privateHint),
                 ),
                 ShareLinkChoice(
                     ArtifactAudience.ORGANIZATION,

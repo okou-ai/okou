@@ -107,13 +107,14 @@
     <string name="artifact_workspace_unnamed_hint">Mitglieder des ursprünglichen Arbeitsbereichs und eingeladene Personen können diesen Link öffnen.</string>
     <string name="artifact_workspace_role_hint">Wähle eine Rolle, die eine frühere Rolle im Arbeitsbereich ersetzt.</string>
     <string name="artifact_workspace_legacy_hint">Die frühere Rolle im Arbeitsbereich erlaubt eventuell die Bearbeitung.</string>
-    <string name="artifact_public_first_hint">Alle mit dem Link haben zunächst nur Lesezugriff. Nach dem Speichern kannst du die Bearbeitung erlauben.</string>
+    <string name="artifact_private_from_public_viewer_hint">Nur du und eingeladene Personen können diesen Link öffnen. Eingeladene Bearbeiter können wieder Änderungen vornehmen.</string>
+    <string name="artifact_public_first_hint">Der Link erlaubt zunächst nur das Lesen, auch für eingeladene Bearbeiter. Nach dem Speichern kannst du „Bearbeiter“ wählen.</string>
     <string name="artifact_workspace_role">Rolle im Arbeitsbereich</string>
     <string name="artifact_public_role">Rolle bei Linkzugriff</string>
     <string name="artifact_role_viewer">Betrachter</string>
     <string name="artifact_role_editor">Bearbeiter</string>
-    <string name="artifact_role_viewer_hint">Kann das Original ansehen.</string>
-    <string name="artifact_workspace_viewer_hint">Kann es ansehen. Eingeladene Bearbeiter können weiterhin Änderungen vornehmen.</string>
+    <string name="artifact_role_viewer_hint">Nur Lesezugriff, auch für eingeladene Bearbeiter.</string>
+    <string name="artifact_workspace_viewer_hint">Mitglieder haben Lesezugriff. Eingeladene Bearbeiter können Änderungen vornehmen.</string>
     <string name="artifact_role_editor_hint">Kann das Original bearbeiten.</string>
     <string name="artifact_access_changed">Zugriff geändert. Prüfe die aktuellen Einstellungen.</string>
     <string name="artifact_public_link_hint">Alle mit dem Link können ihn öffnen.</string>

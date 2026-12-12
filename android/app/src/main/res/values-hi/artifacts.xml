@@ -107,13 +107,14 @@
     <string name="artifact_workspace_unnamed_hint">मूल वर्कस्पेस के सदस्य और आमंत्रित लोग यह लिंक खोल सकते हैं।</string>
     <string name="artifact_workspace_role_hint">वर्कस्पेस की पिछली भूमिका बदलने के लिए एक भूमिका चुनें।</string>
     <string name="artifact_workspace_legacy_hint">वर्कस्पेस की पिछली भूमिका में बदलाव करने की अनुमति हो सकती है।</string>
-    <string name="artifact_public_first_hint">शुरुआत में लिंक वाला कोई भी व्यक्ति सिर्फ़ देख सकता है। बदलाव की अनुमति देने से पहले सेव करें।</string>
+    <string name="artifact_private_from_public_viewer_hint">सिर्फ़ आप और आमंत्रित लोग यह लिंक खोल सकते हैं। आमंत्रित संपादक फिर से बदलाव कर सकेंगे।</string>
+    <string name="artifact_public_first_hint">शुरुआत में इस लिंक से सभी लोग सिर्फ़ देख सकते हैं, आमंत्रित संपादक भी। संपादक चुनने से पहले सेव करें।</string>
     <string name="artifact_workspace_role">वर्कस्पेस की भूमिका</string>
     <string name="artifact_public_role">लिंक की भूमिका</string>
     <string name="artifact_role_viewer">दर्शक</string>
     <string name="artifact_role_editor">संपादक</string>
-    <string name="artifact_role_viewer_hint">मूल सामग्री देख सकते हैं।</string>
-    <string name="artifact_workspace_viewer_hint">देख सकते हैं। आमंत्रित संपादक अब भी बदलाव कर सकते हैं।</string>
+    <string name="artifact_role_viewer_hint">आमंत्रित संपादकों समेत सभी लोग सिर्फ़ देख सकते हैं।</string>
+    <string name="artifact_workspace_viewer_hint">सदस्य देख सकते हैं। आमंत्रित संपादक बदलाव कर सकते हैं।</string>
     <string name="artifact_role_editor_hint">मूल सामग्री में बदलाव कर सकते हैं।</string>
     <string name="artifact_access_changed">ऐक्सेस बदल गया है। मौजूदा सेटिंग जाँचें।</string>
     <string name="artifact_public_link_hint">जिसके पास यह लिंक है, वह इसे खोल सकता है।</string>

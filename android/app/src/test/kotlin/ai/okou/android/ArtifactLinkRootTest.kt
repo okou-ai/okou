@@ -305,7 +305,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         save.assertIsNotEnabled()
         editor.assertIsNotSelected()
         compose
-            .onNode(hasText("Viewer") and hasText("Can view. Invited editors can still edit."))
+            .onNode(hasText("Viewer") and hasText("Members can view. Invited editors can edit."))
             .assertIsNotSelected()
             .performScrollTo()
             .performClick()
@@ -349,7 +349,15 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         val editor = compose.onNodeWithText("Editor")
         compose.onNodeWithText("Viewer").performScrollTo().performClick()
         val anyone = compose.onNodeWithText("Anyone with the link")
-        anyone.performScrollTo().performClick()
+        compose
+            .onNode(
+                hasText("Anyone with the link") and
+                    hasText(
+                        "The link starts as view-only, even for invited editors. Save before choosing Editor.",
+                    ),
+            )
+            .performScrollTo()
+            .performClick()
         editor.assertDoesNotExist()
         compose.onNodeWithText(members).performScrollTo().performClick()
         editor.assertIsSelected()
@@ -358,9 +366,35 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         save.performClick()
         val summary = "Current access · Anyone with the link · Link role"
         awaitText("$summary · Viewer")
+        compose
+            .onNode(hasText("Viewer") and hasText("View only, even for invited editors."))
+            .assertIsSelected()
+        compose
+            .onNode(
+                hasText("Invited people") and
+                    hasText(
+                        "Only you and invited people can open this link. Invited editors can edit again.",
+                    ),
+            )
+            .performScrollTo()
+            .performClick()
+        save.assertIsEnabled()
+        compose.onNodeWithText(members).performScrollTo().performClick()
+        save.assertIsNotEnabled()
+        compose
+            .onNode(hasText("Viewer") and hasText("Members can view. Invited editors can edit."))
+            .assertIsNotSelected()
+        anyone.performScrollTo().performClick()
+        save.assertIsNotEnabled()
         editor.assertIsNotSelected().performScrollTo().performClick()
         save.assertIsEnabled().performClick()
         awaitText("$summary · Editor")
+        compose
+            .onNode(
+                hasText("Invited people") and
+                    hasText("Only you and invited people can open this link."),
+            )
+            .assertExists()
         restricted.set(true)
         compose.onNodeWithText("Viewer").performScrollTo().performClick()
         save.performClick()

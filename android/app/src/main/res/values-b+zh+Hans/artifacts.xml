@@ -107,13 +107,14 @@
     <string name="artifact_workspace_unnamed_hint">原工作区成员和受邀人员可以打开此链接。</string>
     <string name="artifact_workspace_role_hint">请选择角色，替换之前保留的工作区角色。</string>
     <string name="artifact_workspace_legacy_hint">之前保留的工作区角色可能允许编辑。</string>
-    <string name="artifact_public_first_hint">任何拿到链接的人最初只能查看。保存后可再开启编辑权限。</string>
+    <string name="artifact_private_from_public_viewer_hint">仅你和受邀人员可以打开此链接。受邀的编辑者将恢复编辑权限。</string>
+    <string name="artifact_public_first_hint">链接最初仅供查看，受邀的编辑者也只能查看。保存后可选择“编辑者”。</string>
     <string name="artifact_workspace_role">工作区成员角色</string>
     <string name="artifact_public_role">链接访问角色</string>
     <string name="artifact_role_viewer">查看者</string>
     <string name="artifact_role_editor">编辑者</string>
-    <string name="artifact_role_viewer_hint">可以查看原件。</string>
-    <string name="artifact_workspace_viewer_hint">可以查看。受邀的编辑者仍可编辑。</string>
+    <string name="artifact_role_viewer_hint">仅供查看，受邀的编辑者也不例外。</string>
+    <string name="artifact_workspace_viewer_hint">工作区成员可查看，受邀的编辑者可编辑。</string>
     <string name="artifact_role_editor_hint">可以编辑原件。</string>
     <string name="artifact_access_changed">访问权限已变更，请核对当前设置。</string>
     <string name="artifact_public_link_hint">任何拿到链接的人都可以打开</string>
