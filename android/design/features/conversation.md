@@ -859,6 +859,10 @@ focus to the usage action when the panel closes.
   in when the total arrives.
   Reopen with cached usage and repeat with animations off. In both cases
   verify the total appears immediately.
+- Leave a chat with one confirmed total and one empty result. Trigger a
+  realtime resync in another chat. Verify the first chat refreshes only
+  when its ended runs are visible again. Keep the confirmed total visible
+  until the new totals arrive, then verify both amounts.
 - View the details in phone, wide, and short layouts, in light and dark themes,
   and at 320dp and 200% font scale. Verify focus return and that Share conversation
   selection hides the reply actions.
