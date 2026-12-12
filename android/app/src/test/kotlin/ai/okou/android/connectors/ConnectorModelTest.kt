@@ -1281,7 +1281,9 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
                 }
 
                 overviewReply.countDown()
-                val pending = model.await { it.connected.startedAt == null }
+                val pending = model.await {
+                    it.connected.startedAt == null && it.accounts.startedAt == null
+                }
                 assertNull(pending.connected.data?.get(CONNECTOR_MANUAL_EXAMPLE))
                 assertTrue(pending.accountsFor(CONNECTOR_MANUAL_EXAMPLE).isEmpty())
                 assertNull(pending.action?.result)

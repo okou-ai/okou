@@ -48,7 +48,7 @@ internal class ConnectorExternalInvalidationTest : ConnectorModelTestFixture() {
             try {
                 authorization.setOpen(true, loadBrowse = false)
                 authorization.select(CONNECTOR_CALENDAR)
-                authorization.await { it.accounts.data != null }
+                authorization.await { it.detail.data != null && it.accounts.data != null }
                 authorization.startAuthorization(CONNECTOR_CALENDAR_SECONDARY, "oauth", emptyMap())
                 authorization.await {
                     it.action?.busy == false &&
