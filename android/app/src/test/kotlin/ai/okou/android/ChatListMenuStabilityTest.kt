@@ -484,7 +484,7 @@ class ChatListMenuStabilityTest {
                 Row {
                     WorkspaceToolbarActions(
                         showFilter = showFilter.value,
-                        list = list,
+                        listState = remember(list) { mutableStateOf(list) },
                         selectFilter = if (filterEnabled.value) ({}) else null,
                         markAllRead = {},
                         update = update.value,
@@ -917,7 +917,6 @@ class ChatListMenuStabilityTest {
                         dismissListNavigationError = {},
                         onFocusedListUndo = {},
                         onFocusedConversationUndo = {},
-                        provisionalChats = emptyList(),
                         visibleConversationId = null,
                         firstSendFeedbackTarget = null,
                         firstSendFailure = null,

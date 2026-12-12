@@ -144,6 +144,8 @@ internal constructor(
     val liveRunIds: List<String> = listOfNotNull(activeRunId),
     val terminatedRunIds: Set<String> = emptySet(),
     val pendingInputIds: Set<String> = emptySet(),
+    // A replacement automation is visible in the queue even when it cannot be skipped.
+    internal val queuedAutomationIds: Set<String> = emptySet(),
     val skippableAutomationIds: Set<String> = emptySet(),
     internal val resources: ChatResourceReferences? = null,
     internal val readBoundary: HistoryReadBoundary? = null,
@@ -225,7 +227,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
         rows.filter { it.type == "control.interrupt" }.mapNotNullTo(hashSetOf()) { it.runId }
     val pending = controls.pendingInputIds
     // Manual prompts remain in the transcript; only automation occupies Web's queued groups.
-    val queued = pending.intersect(automationInputs)
+    val queued = pending.intersect(automationInputs).ifEmpty { emptySet() }
     val visible = rows.filter { row ->
         when (row.type) {
             "control.revoke",
@@ -396,8 +398,9 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
         checkpoint.rows.flatMapTo(hashSetOf()) { listOfNotNull(it.id, it.revokesId) },
         liveRunIds,
         controls.terminatedRunIds,
-        pending,
-        controls.skippableAutomationIds,
+        pendingInputIds = pending,
+        queuedAutomationIds = queued,
+        skippableAutomationIds = controls.skippableAutomationIds,
         chatResourceReferences(checkpoint.rows),
         historyReadBoundary(checkpoint.rows),
         latestCompletedInputId(visible.filter { it.id !in queued }, rows),

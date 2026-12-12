@@ -69,8 +69,7 @@ internal fun conversationContent(
     hiddenQueueInputs: Set<String>,
 ): ConversationContent {
     val confirmed = transcript?.withOutput(output, threadId).orEmpty()
-    val retainedRunIds =
-        if (output.threadId == threadId) output.messages.mapNotNull { it.runId } else emptyList()
+    val retainedRunIds = output.runIdsFor(threadId)
     val liveRuns = transcript?.liveRunsIncluding(retainedRunIds).orEmpty().toSet()
     if (transcript?.pendingInputIds.isNullOrEmpty() && previews.isEmpty()) {
         val turns = conversationTurns(confirmed, liveRuns)

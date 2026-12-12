@@ -423,6 +423,37 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
     }
 
     @Test
+    fun queueVisibilitySurvivesDetailRefreshWithoutRescanningMessages() {
+        val rows =
+            listOf(
+                    input("active", 1),
+                    input("manual", 2, run = null),
+                    input(automation, 3, run = null, type = "input.automation"),
+                )
+                .map(HistoryEvent::decode)
+        val projected =
+            projectHistory(HistoryCheckpoint(CHAT_PERSONAL, rows, HistoryCursor(automation, 3)))
+        var reads = 0
+        val messages =
+            object : AbstractList<HistoryMessage>() {
+                override val size = projected.messages.size
+
+                override fun get(index: Int): HistoryMessage {
+                    reads++
+                    return projected.messages[index]
+                }
+            }
+        val history = ConversationUiState(thread(), projected.copy(messages = messages))
+        val controls = RunControlsState()
+        assertEquals(setOf(automation), controls.visibleQueueIds(history, CHAT_PERSONAL))
+        reads = 0
+        val refreshing = history.copy(detailPhase = ChatReadPhase.Loading)
+        assertEquals(setOf(automation), controls.visibleQueueIds(refreshing, CHAT_PERSONAL))
+        assertTrue(controls.visibleQueueIds(refreshing, CHAT_IN_PROJECT).isEmpty())
+        assertEquals(0, reads)
+    }
+
+    @Test
     fun skipTargetsOnlyUnassignedAutomationAndSettlesWhenItIsClaimed() = runTest {
         val manual = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
         val active = eventId("input")
@@ -495,6 +526,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                     skip(CHAT_PERSONAL, earlier)
                     skip(CHAT_PERSONAL, automation)
                 }
+            assertTrue(submitted.visibleQueueIds(f.history.uiState.value, CHAT_PERSONAL).isEmpty())
             f.remote.failRows.set(true)
             f.controls.check(CHAT_PERSONAL)
             f.controls.uiState.first {
@@ -510,6 +542,10 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                     it.phases.values.all { phase -> phase == RunControlPhase.Retryable }
                 }
             assertEquals(submitted.pending, checked.actionFailures.map { it.value })
+            assertEquals(
+                setOf(earlier, automation),
+                checked.visibleQueueIds(f.history.uiState.value, CHAT_PERSONAL),
+            )
             assertEquals(2, f.remote.posts.size)
         }
     }
@@ -579,6 +615,10 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                 ),
         ) { f ->
             assertEquals(setOf(queued), f.history.uiState.value.transcript?.pendingInputIds)
+            assertEquals(
+                setOf(queued),
+                f.controls.uiState.value.visibleQueueIds(f.history.uiState.value, CHAT_PERSONAL),
+            )
             f.controls.skip(CHAT_PERSONAL, queued)
             assertTrue(f.controls.uiState.value.pending.isEmpty())
             assertTrue(f.remote.posts.isEmpty())
@@ -620,7 +660,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                     it.phase == HistoryPhase.Ready && it.confirmation!!.revision > before
                 }
                 runCurrent()
-                f.controls.refreshRecovery(CHAT_PERSONAL)
+                f.history.invalidateDetail(CHAT_PERSONAL)
                 f.history.uiState.first {
                     it.detailPhase == ChatReadPhase.Ready && it.detail?.lastReadAt == CHAT_DATE
                 }
@@ -636,7 +676,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                 jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""")
             }
             try {
-                f.controls.refreshRecovery(CHAT_PERSONAL)
+                f.history.invalidateDetail(CHAT_PERSONAL)
                 entered.await()
                 f.remote.failRows.set(true)
                 if (retry) f.controls.retry(intent.id) else f.controls.check(CHAT_PERSONAL)
@@ -683,7 +723,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                             )
                             .setResponseCode(503)
                     }
-                    f.controls.refreshRecovery(CHAT_PERSONAL)
+                    f.history.invalidateDetail(CHAT_PERSONAL)
                     f.history.uiState.first { it.detailPhase == ChatReadPhase.Failed }
                     val failed = f.controls.uiState.value
                     assertEquals(RunControlPhase.Checking, failed.phases[intent.id])
@@ -691,7 +731,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                     f.api.historyDetail = { jsonResponse("""{"lastReadAt":null}""") }
                     release.countDown()
                     f.controls.uiState.first { it.phases[intent.id] == RunControlPhase.Retryable }
-                    f.controls.refreshRecovery(CHAT_PERSONAL)
+                    f.history.invalidateDetail(CHAT_PERSONAL)
                     f.history.uiState.first { it.detailPhase == ChatReadPhase.Ready }
                     assertEquals(1, f.remote.posts.size)
                 } finally {
@@ -725,7 +765,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
             try {
                 f.controls.check(CHAT_PERSONAL)
                 entered.await()
-                f.controls.refreshRecovery(CHAT_PERSONAL)
+                f.history.invalidateDetail(CHAT_PERSONAL)
                 f.history.uiState.first {
                     it.detailPhase == ChatReadPhase.Ready && it.detail?.lastReadAt == null
                 }
@@ -1121,7 +1161,7 @@ internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
                         )
                         .setResponseCode(503)
                 }
-                f.controls.refreshRecovery(CHAT_PERSONAL)
+                f.history.invalidateDetail(CHAT_PERSONAL)
                 f.history.uiState.first { it.detailPhase == ChatReadPhase.Failed }
                 f.api.historyDetail = { jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""") }
                 peer.history.open(thread(CHAT_IN_PROJECT))
@@ -1139,15 +1179,19 @@ internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
                     jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""")
                 }
                 peer.controls.check(CHAT_IN_PROJECT)
+                runCurrent()
+                assertEquals(ChatReadPhase.Ready, peer.history.uiState.value.detailPhase)
+                assertFalse(requested.isCompleted)
+                peer.history.invalidateDetail(CHAT_IN_PROJECT)
                 requested.await()
                 peer.history.uiState.first { it.detailPhase == ChatReadPhase.Ready }
-                f.controls.refreshRecovery(CHAT_IN_PROJECT)
+                f.history.invalidateDetail(CHAT_IN_PROJECT)
                 assertEquals(CHAT_PERSONAL, f.history.uiState.value.thread?.id)
                 assertEquals(ChatReadPhase.Failed, f.history.uiState.value.detailPhase)
                 assertEquals(CHAT_IN_PROJECT, peer.history.uiState.value.thread?.id)
                 assertTrue(f.remote.posts.isEmpty())
                 f.api.historyDetail = { jsonResponse("""{"lastReadAt":null}""") }
-                f.controls.refreshRecovery(CHAT_PERSONAL)
+                f.history.invalidateDetail(CHAT_PERSONAL)
                 assertNull(
                     f.history.uiState
                         .first { it.detailPhase == ChatReadPhase.Ready }

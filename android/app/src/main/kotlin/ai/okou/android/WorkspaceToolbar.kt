@@ -48,12 +48,15 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -349,7 +352,7 @@ internal fun WorkspaceSearchEntry(
 @Composable
 internal fun WorkspaceToolbarActions(
     showFilter: Boolean,
-    list: ChatListUiState,
+    listState: State<ChatListUiState>,
     selectFilter: ((ChatListFilter) -> Unit)?,
     markAllRead: (() -> Unit)?,
     update: UpdateToolbarAction?,
@@ -370,7 +373,11 @@ internal fun WorkspaceToolbarActions(
             anchorFocused = it.isFocused
         }
     val colors = MaterialTheme.colorScheme
-    val currentFilter = stringResource(list.filter.label())
+    val filter by
+        remember(listState) {
+            derivedStateOf(structuralEqualityPolicy()) { listState.value.filter }
+        }
+    val currentFilter = stringResource(filter.label())
     val activeMenu = menu?.takeIf {
         when (it) {
             WorkspaceMenuPage.Filter -> showFilter && canOpenFilter
@@ -430,7 +437,13 @@ internal fun WorkspaceToolbarActions(
                                 stringResource(R.string.chat_mark_all_read),
                                 R.drawable.ic_done_all,
                                 enabled =
-                                    markAllRead != null && remember(list) { list.canMarkAllRead() },
+                                    markAllRead != null &&
+                                        remember(listState) {
+                                                derivedStateOf(structuralEqualityPolicy()) {
+                                                    listState.value.canMarkAllRead()
+                                                }
+                                            }
+                                            .value,
                             ) {
                                 closeMenu()
                                 markAllRead?.invoke()
@@ -441,7 +454,7 @@ internal fun WorkspaceToolbarActions(
                                 WorkspaceMenuItem(
                                     stringResource(choice.label()),
                                     icon = choice.icon(),
-                                    selected = list.filter == choice,
+                                    selected = filter == choice,
                                     enabled = selectFilter != null,
                                 ) {
                                     selectFilter?.invoke(choice)

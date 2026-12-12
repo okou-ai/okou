@@ -24,10 +24,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -56,8 +59,18 @@ fun AssistantRecoveryPanel(
     onOpenCredits: (() -> Unit)? = null,
     onNewChat: (() -> Unit)? = null,
     onChangeModel: (() -> Unit)? = null,
-    savingModel: Boolean = false,
+    listState: State<ChatListUiState>? = null,
 ) {
+    val savingModel by
+        remember(listState, target.threadId) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                target.threadId?.let { id ->
+                    listState?.value?.conversationModelEdits?.get(id)?.pending?.any {
+                        it.isModelSwitch
+                    }
+                } == true
+            }
+        }
     val outputError =
         if (failure.status == "output.error") {
             failure.blocks

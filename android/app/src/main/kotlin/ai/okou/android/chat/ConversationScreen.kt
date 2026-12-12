@@ -59,11 +59,13 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -129,7 +131,7 @@ internal data class ConversationActivityRow(
 internal fun ConversationRoute(
     model: ConversationHistoryModel,
     threadId: String,
-    list: ChatListUiState,
+    listState: State<ChatListUiState>,
     modifier: Modifier = Modifier,
     visible: Boolean = true,
     composer: ChatComposerModel? = null,
@@ -269,10 +271,9 @@ internal fun ConversationRoute(
         visit?.activityText?.collectAsStateWithLifecycle()?.value?.takeIf {
             it.runId == summarizeRun
         }
-    val selectedChat =
-        remember(list.threads, threadId) { list.threads.firstOrNull { it.id == threadId } }
-            ?: thread
-    val modelEdits = list.conversationModelEdits[threadId]
+    val conversationRow by rememberConversationRow(listState, threadId)
+    val selectedChat = conversationRow.chat ?: thread
+    val modelEdits = conversationRow.modelEdits
     val nextModelChange =
         remember(transcript, selectedChat, modelEdits) {
             selectedChat?.let { transcript?.activeModelChange(it.withModelEdits(modelEdits)) }
@@ -410,16 +411,16 @@ internal fun ConversationRoute(
             returnFromKeyboardQueue = queueOpen && queueOpenedFromKeyboard
         }
         // Defer status changes that would resize the row under an active reading gesture.
-        val presentedTimeline = remember { mutableStateOf(incomingTimeline) }
+        val committed = remember { ConversationBookkeeping(incomingTimeline) }
         val completionAnchor = completion?.anchorKey
         val holdTimeline by
-            remember(position, completionAnchor) {
-                derivedStateOf {
+            remember(position, completionAnchor, incomingTimeline) {
+                derivedStateOf(structuralEqualityPolicy()) {
                     position.isScrollInProgress &&
                         position.canScrollBackward &&
                         (position.firstVisibleRowIsStatus() ||
                             position.firstVisibleMessage()?.let { message ->
-                                presentedTimeline.value.finishChangedFor(message, completionAnchor)
+                                committed.timeline.finishChangedFor(message, completionAnchor)
                             } == true)
                 }
             }
@@ -427,7 +428,7 @@ internal fun ConversationRoute(
         val shareReady = sharing != null && sharing.progress != ConversationShareProgress.Preparing
         val timeline =
             if (shareReady) shareRows.orEmpty().asReversed()
-            else if (holdTimeline && !missing) presentedTimeline.value else incomingTimeline
+            else if (holdTimeline && !missing) committed.timeline else incomingTimeline
         var originalSharePosition by rememberConversationSharePosition()
         val restoringSharePosition = shareVisit == null && originalSharePosition != null
         SideEffect {
@@ -459,8 +460,6 @@ internal fun ConversationRoute(
         var positioned by remember(linkPosition, searchTarget) { mutableStateOf(false) }
         var transcriptShown by remember { mutableStateOf(false) }
         var findViewport by remember { mutableStateOf<LayoutCoordinates?>(null) }
-        var hasSeenLatest by remember { mutableStateOf(false) }
-        var newReply by remember { mutableStateOf(false) }
         val previewId = content.lastOrNull()?.preview?.eventId
         var lastPreviewId by remember { mutableStateOf(previewId) }
         val newestReply =
@@ -472,7 +471,6 @@ internal fun ConversationRoute(
                     ?.message
                     ?.id
             }
-        var lastReply by remember { mutableStateOf<String?>(null) }
         val atEnd by
             remember(position) {
                 derivedStateOf {
@@ -826,41 +824,47 @@ internal fun ConversationRoute(
                 !readingReady || latestConfirmed == null || !latestAtReadingEdge -> null
                 state.confirmation != null -> state.confirmation
                 else ->
-                    state.cachedConfirmation?.takeIf { cached ->
-                        list.canConfirmCachedRead(threadId, cached.readBoundary)
+                    state.cachedConfirmation?.let { cached ->
+                        val canConfirm by
+                            remember(listState, threadId, cached.readBoundary) {
+                                derivedStateOf(structuralEqualityPolicy()) {
+                                    listState.value.canConfirmCachedRead(
+                                        threadId,
+                                        cached.readBoundary,
+                                    )
+                                }
+                            }
+                        cached.takeIf { canConfirm }
                     }
             }
         LaunchedEffect(visit, displayedConfirmation) {
             displayedConfirmation?.let { visit?.confirmDisplayed(it) }
         }
-        var waitingFollowupKey by remember(position) { mutableStateOf<String?>(null) }
+        val trackReply = readingReady && shareVisit == null && !restoringSharePosition
+        val replyBadge =
+            committed.replyBadge(
+                trackReply && visible && latestAtReadingEdge,
+                trackReply && (!atEnd || completingReply != null),
+                newestReply,
+            )
         SideEffect {
             val lateFollowup =
-                followupResult?.followup != null && waitingFollowupKey == followupResult.key
-            if (readingReady && shareVisit == null && !restoringSharePosition) {
+                followupResult?.followup != null &&
+                    committed.waitingFollowupKey == followupResult.key
+            if (trackReply) {
                 // At the end, the reverse list stays anchored as the completion row grows.
                 if (!atEnd) {
                     position.keepMessageWhenStatusMoves(
-                        presentedTimeline.value,
+                        committed.timeline,
                         timeline,
                         completionAnchor,
                         keepOffset = lateFollowup,
                     )
                 }
-                if (visible && latestAtReadingEdge) {
-                    hasSeenLatest = true
-                    newReply = false
-                } else if (
-                    (!atEnd || completingReply != null) &&
-                        newestReply != null &&
-                        newestReply != lastReply
-                ) {
-                    newReply = true
-                }
             }
-            presentedTimeline.value = timeline
-            waitingFollowupKey = followupKey.takeIf { followupResult?.followup == null }
-            lastReply = newestReply
+            committed.timeline = timeline
+            committed.waitingFollowupKey = followupKey.takeIf { followupResult?.followup == null }
+            committed.commitReply(newestReply, replyBadge)
         }
         LaunchedEffect(model, thread?.id, position, readingReady, visible, density, shareVisit) {
             if (!readingReady || !visible || thread == null || shareVisit != null)
@@ -879,7 +883,8 @@ internal fun ConversationRoute(
                 .collect { model.rememberReadingAnchor(threadId, it.anchor) }
         }
         val revealHiddenReply = atEnd && completingReply != null && !latestAtReadingEdge
-        val newReplyUnseen = newReply || (!hasSeenLatest && list.isUnread(threadId))
+        val newReplyUnseen =
+            replyBadge.newReply || (!replyBadge.hasSeenLatest && conversationRow.unread)
         val workflowOpen = workflowOverlay?.open == true
         val jump =
             when {
@@ -1551,6 +1556,69 @@ private fun LazyListItemInfo.readingAnchor(density: Density): ConversationAnchor
         key as String,
         with(density) { (DefaultTimelineEndClearance.roundToPx() - offset).toDp().value },
     )
+
+internal data class ConversationRow(
+    val chat: ConfirmedChat?,
+    val modelEdits: ConversationModelEdits?,
+    val unread: Boolean,
+)
+
+@Composable
+internal fun rememberListedChat(list: State<ChatListUiState>, threadId: String?) =
+    remember(list, threadId) {
+        // Indicator and pending-action updates reuse the same immutable list.
+        val threads by derivedStateOf(referentialEqualityPolicy()) { list.value.threads }
+        derivedStateOf(structuralEqualityPolicy()) {
+            threadId?.let { id -> threads.firstOrNull { it.id == id } }
+        }
+    }
+
+@Composable
+internal fun rememberConversationRow(
+    list: State<ChatListUiState>,
+    threadId: String,
+): State<ConversationRow> {
+    val chat by rememberListedChat(list, threadId)
+    return remember(list, threadId) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            val state = list.value
+            ConversationRow(
+                chat,
+                state.conversationModelEdits[threadId],
+                state.isUnread(threadId),
+            )
+        }
+    }
+}
+
+internal data class ConversationReplyBadge(
+    val hasSeenLatest: Boolean = false,
+    val newReply: Boolean = false,
+) {
+    fun updated(atReadingEdge: Boolean, receivedReply: Boolean): ConversationReplyBadge =
+        when {
+            atReadingEdge -> if (hasSeenLatest && !newReply) this else ConversationReplyBadge(true)
+            receivedReply && !newReply -> copy(newReply = true)
+            else -> this
+        }
+}
+
+internal class ConversationBookkeeping(var timeline: List<ConversationTimelineRow>) {
+    var waitingFollowupKey: String? = null
+    private var lastReply: String? = null
+    private var committedBadge = ConversationReplyBadge()
+
+    fun replyBadge(atReadingEdge: Boolean, trackIncoming: Boolean, newestReply: String?) =
+        committedBadge.updated(
+            atReadingEdge,
+            trackIncoming && newestReply != null && newestReply != lastReply,
+        )
+
+    fun commitReply(newestReply: String?, badge: ConversationReplyBadge) {
+        lastReply = newestReply
+        committedBadge = badge
+    }
+}
 
 private fun LazyListState.firstVisibleMessage(): LazyListItemInfo? =
     layoutInfo.visibleItemsInfo.firstOrNull { it.key !in TimelineFixedKeys }
