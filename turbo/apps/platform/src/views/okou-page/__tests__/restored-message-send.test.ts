@@ -311,6 +311,36 @@ test("user-message-document-012 Saving a restored multiline draft keeps its hard
   await draft.saveAgain();
 });
 
+test("Saving and sending a restored draft keeps paragraph breaks on each side of a quote and within its note", async () => {
+  const parts: UserMessageDocument["parts"] = [
+    { type: "text", text: "Opening remarks\n\n" },
+    {
+      type: "feedback",
+      quote: "Delivery schedule",
+      note: [
+        { type: "text", text: "Compare with\n\n" },
+        {
+          type: "artifact",
+          artifactId: "a3a13458-393b-4ede-852b-c4a87e9bad3e",
+          titleSnapshot: "Original timeline",
+        },
+        { type: "text", text: "\nbefore signing" },
+      ],
+    },
+    { type: "text", text: "\nConfirm the deadline" },
+  ];
+  const draft = await openDraft(949, parts);
+  expect(draft.editor.textContent).toMatch(
+    /Opening remarks.*Delivery schedule.*Compare with.*Original timeline.*before signing.*Confirm the deadline/su,
+  );
+  await draft.saveAgain();
+  const sent = await draft.send();
+  expect(sent.userMessage?.parts).toStrictEqual([
+    ...parts,
+    expect.objectContaining({ type: "model" }),
+  ]);
+});
+
 test("Sending a draft trims outer whitespace and trailing blank lines while keeping internal breaks and mention spacing", async () => {
   const file = continuityAttachment(797, 1, "notes.txt", "text/plain");
   const filePart = {
