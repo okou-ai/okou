@@ -8,6 +8,13 @@ export interface ModelProviderSubscriptionUsageCache {
     readonly startedAtMs: number;
     readonly expiresAtMs: number;
   };
+  // A completed read can change quota without advancing the snapshot's age.
+  readonly lastRead?: {
+    readonly id: string;
+    readonly hasUsage: boolean;
+  };
+  // Credits can arrive without a usable quota snapshot.
+  readonly creditsCachedAtMs?: number;
   readonly antigravityQuotaRetryAfterMs?: number;
   readonly accountEmail?: string | null;
   readonly workspaceName?: string | null;

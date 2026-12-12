@@ -46,6 +46,25 @@ function app() {
   return setupApp({ context, routes });
 }
 
+async function firstProvider() {
+  const response = await accept(
+    app()(personalModelProvidersMainContract).list({ headers }),
+    [200],
+  );
+  return response.body.modelProviders[0];
+}
+
+async function firstSubscription(force = false) {
+  const response = await accept(
+    app()(thirdPartySubscriptionsMainContract).list({
+      headers,
+      ...(force ? { query: { refresh: "true" as const } } : {}),
+    }),
+    [200],
+  );
+  return response.body.subscriptions[0];
+}
+
 async function connectCodexAccount(
   actor: ReturnType<ReturnType<typeof createBddApi>["user"]>,
   accountId: string,
@@ -481,7 +500,7 @@ describe("DB-backed subscription usage cache", () => {
     });
   });
 
-  it.each(["cold miss", "failed forced read"] as const)(
+  it.each(["cold miss", "failed forced read", "partial forced read"] as const)(
     "joins an exact-account %s while refreshing a sibling independently",
     async (scenario) => {
       const actor = createBddApi(context).user();
@@ -489,11 +508,14 @@ describe("DB-backed subscription usage cache", () => {
       const second = randomUUID();
       const id = await connectCodexAccount(actor, first);
       const otherId = await connectCodexAccount(actor, second);
-      const force = scenario === "failed forced read";
+      const force = scenario !== "cold miss";
+      const failed = scenario === "failed forced read";
+      const usedPercent = force ? 5 : 100;
       if (force) {
         server.use(
           http.get("https://chatgpt.com/backend-api/wham/usage", () => {
             return HttpResponse.json({
+              rate_limit_reset_credits: { available_count: 0 },
               rate_limit: {
                 primary_window: {
                   used_percent: 25,
@@ -520,7 +542,7 @@ describe("DB-backed subscription usage cache", () => {
             if (account === first) {
               entered.resolve();
               await release.promise;
-              if (force) {
+              if (failed) {
                 return new HttpResponse(null, { status: 503 });
               }
             } else {
@@ -529,7 +551,7 @@ describe("DB-backed subscription usage cache", () => {
             return HttpResponse.json({
               rate_limit: {
                 primary_window: {
-                  used_percent: account === first ? 100 : 0,
+                  used_percent: account === first ? usedPercent : 0,
                   limit_window_seconds: 18_000,
                 },
               },
@@ -550,11 +572,11 @@ describe("DB-backed subscription usage cache", () => {
         [200],
       );
       const single = await detail;
-      if (force) {
+      if (failed) {
         expect(single.body.subscriptionUsage).toBeNull();
       } else {
-        expect(single.body.subscriptionUsage?.fiveHour?.remainingPercent).toBe(
-          0,
+        expect(single.body.subscriptionUsage?.fiveHour?.usedPercent).toBe(
+          usedPercent,
         );
       }
       expect(list.body.subscriptions).toStrictEqual(
@@ -562,6 +584,8 @@ describe("DB-backed subscription usage cache", () => {
           expect.objectContaining({
             id,
             subscriptionUsage: single.body.subscriptionUsage,
+            subscriptionUsageCachedAt: single.body.subscriptionUsageCachedAt,
+            ...(force ? { subscriptionResetCredits: 0 } : {}),
           }),
           expect.objectContaining({
             id: otherId,
@@ -579,7 +603,7 @@ describe("DB-backed subscription usage cache", () => {
         cached.body.modelProviders.find((item) => {
           return item.id === id;
         })?.subscriptionUsage?.fiveHour?.usedPercent,
-      ).toBe(force ? 25 : 100);
+      ).toBe(failed ? 25 : usedPercent);
       expect(requests).toStrictEqual([first, second]);
     },
   );
@@ -661,35 +685,85 @@ describe("DB-backed subscription usage cache", () => {
               limit_window_seconds: 18_000,
               reset_at: start / 1000 + (calls === 1 ? 60 : 3600),
             },
-            secondary_window: {
-              used_percent: 100,
-              limit_window_seconds: 604_800,
-              reset_at: start / 1000 + 86_400,
+            secondary_window:
+              calls > 3
+                ? null
+                : {
+                    used_percent: 100,
+                    limit_window_seconds: 604_800,
+                    reset_at: start / 1000 + 86_400,
+                  },
+          },
+        });
+      }),
+    );
+    expect(
+      (await firstProvider())?.subscriptionUsage?.fiveHour?.remainingPercent,
+    ).toBe(0);
+    mockNow(start + 60_000);
+    await expect(firstProvider()).resolves.toMatchObject({
+      planType: "pro",
+      subscriptionUsage: { fiveHour: null, weekly: { remainingPercent: 0 } },
+      subscriptionUsageCachedAt: new Date(start).toISOString(),
+    });
+    expect(
+      (await firstProvider())?.subscriptionUsage?.fiveHour?.remainingPercent,
+    ).toBe(100);
+    expect(calls).toBe(3);
+    // A missing weekly metric cannot erase the known limit. Its reset is
+    // independent of the new five-hour reading's lifetime.
+    mockNow(start + 60_000 + CACHE_TTL_MS);
+    const partial = {
+      subscriptionUsage: {
+        fiveHour: { remainingPercent: 100 },
+        weekly: {
+          remainingPercent: 0,
+          resetAt: new Date(start + 86_400_000).toISOString(),
+        },
+      },
+    };
+    await expect(firstProvider()).resolves.toMatchObject(partial);
+    await expect(firstProvider()).resolves.toMatchObject(partial);
+    expect(calls).toBe(4);
+  });
+
+  it("drops the last elapsed reset from both the quota and the fallback fields during an outage", async () => {
+    const start = Date.UTC(2030, 0, 1);
+    mockNow(start);
+    await connectCodexAccount(createBddApi(context).user(), randomUUID());
+    let calls = 0;
+    server.use(
+      http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+        calls += 1;
+        if (calls === 2) {
+          return new HttpResponse(null, { status: 503 });
+        }
+        return HttpResponse.json({
+          rate_limit: {
+            primary_window: {
+              used_percent: calls === 1 ? 100 : 10,
+              limit_window_seconds: 18_000,
+              reset_after_seconds: 60,
             },
           },
         });
       }),
     );
-    const read = async () => {
-      return (
-        await accept(
-          app()(personalModelProvidersMainContract).list({ headers }),
-          [200],
-        )
-      ).body.modelProviders[0];
-    };
-    expect((await read())?.subscriptionUsage?.fiveHour?.remainingPercent).toBe(
-      0,
-    );
-    mockNow(start + 60_000);
-    await expect(read()).resolves.toMatchObject({
-      planType: "pro",
-      subscriptionUsage: { fiveHour: null, weekly: { remainingPercent: 0 } },
-      subscriptionUsageCachedAt: new Date(start).toISOString(),
+    await expect(firstSubscription()).resolves.toMatchObject({
+      subscriptionNextResetAt: new Date(start + 60_000).toISOString(),
+      subscriptionUsage: { fiveHour: { remainingPercent: 0 } },
     });
-    expect((await read())?.subscriptionUsage?.fiveHour?.remainingPercent).toBe(
-      100,
-    );
+    mockNow(start + 60_000);
+    await expect(firstSubscription()).resolves.toMatchObject({
+      subscriptionNextResetAt: null,
+      subscriptionResetPeriod: null,
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+    });
+    await expect(firstSubscription()).resolves.toMatchObject({
+      subscriptionNextResetAt: new Date(start + 120_000).toISOString(),
+      subscriptionUsage: { fiveHour: { remainingPercent: 90 } },
+    });
     expect(calls).toBe(3);
   });
 
@@ -806,6 +880,13 @@ describe("DB-backed subscription usage cache", () => {
         if (calls === 3) {
           return HttpResponse.json({ rate_limit: rateLimit });
         }
+        if (calls === 4) {
+          return HttpResponse.json({
+            rate_limit: rateLimit,
+            credits: { has_credits: true, unlimited: false },
+            rate_limit_reset_credits: { available_count: 2 },
+          });
+        }
         return HttpResponse.json({
           rate_limit: rateLimit,
           credits: { has_credits: false, unlimited: false, balance: "0" },
@@ -813,34 +894,28 @@ describe("DB-backed subscription usage cache", () => {
         });
       }),
     );
-    const list = async (force = false) => {
-      const result = await accept(
-        app()(thirdPartySubscriptionsMainContract).list({
-          headers,
-          ...(force ? { query: { refresh: "true" as const } } : {}),
-        }),
-        [200],
-      );
-      return result.body.subscriptions[0];
-    };
     const original = {
       planType: "pro",
       subscriptionCredits: { balance: 50 },
       subscriptionResetCredits: 2,
       subscriptionResetCreditsNextExpiresAt: expiry,
     };
-    await expect(list()).resolves.toMatchObject(original);
+    await expect(firstSubscription()).resolves.toMatchObject(original);
     mockNow(start + 60_000);
-    await expect(list(true)).resolves.toMatchObject({
+    await expect(firstSubscription(true)).resolves.toMatchObject({
       ...original,
       subscriptionUsageCachedAt: null,
     });
-    await expect(list(true)).resolves.toMatchObject({
+    await expect(firstSubscription(true)).resolves.toMatchObject({
+      ...original,
+      subscriptionUsageCachedAt: new Date(start).toISOString(),
+    });
+    await expect(firstSubscription(true)).resolves.toMatchObject({
       ...original,
       subscriptionUsageCachedAt: new Date(start).toISOString(),
     });
     mockNow(start + CACHE_TTL_MS);
-    await expect(list()).resolves.toMatchObject({
+    await expect(firstSubscription()).resolves.toMatchObject({
       planType: "pro",
       subscriptionUsage: { fiveHour: { remainingPercent: 100 } },
       subscriptionResetCredits: 0,
@@ -848,7 +923,71 @@ describe("DB-backed subscription usage cache", () => {
       subscriptionCredits: { balance: 0 },
       subscriptionUsageCachedAt: new Date(start + CACHE_TTL_MS).toISOString(),
     });
-    expect(calls).toBe(4);
+    expect(calls).toBe(5);
+  });
+
+  it("keeps verified credits across an outage before the first quota reading, without caching a miss", async () => {
+    const start = Date.UTC(2030, 0, 3);
+    mockNow(start);
+    await connectCodexAccount(createBddApi(context).user(), randomUUID());
+    let calls = 0;
+    server.use(
+      http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+        calls += 1;
+        if (calls === 1) {
+          return HttpResponse.json({
+            plan_type: "plus",
+            credits: { unlimited: false, balance: "12" },
+            rate_limit_reset_credits: { available_count: 0 },
+          });
+        }
+        if (calls === 2) {
+          return new HttpResponse(null, { status: 503 });
+        }
+        if (calls === 4) {
+          return HttpResponse.json({
+            rate_limit_reset_credits: { available_count: 1 },
+          });
+        }
+        return HttpResponse.json({
+          rate_limit: {
+            primary_window: { used_percent: 40, limit_window_seconds: 18_000 },
+          },
+        });
+      }),
+    );
+    const credits = {
+      planType: "plus",
+      subscriptionCredits: { balance: 12 },
+      subscriptionResetCredits: 0,
+    };
+    const missing = {
+      ...credits,
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+    };
+    await expect(firstProvider()).resolves.toMatchObject(missing);
+    mockNow(start + 60_000);
+    await expect(firstProvider()).resolves.toMatchObject(missing);
+    await expect(firstProvider()).resolves.toMatchObject({
+      ...credits,
+      subscriptionUsage: { fiveHour: { remainingPercent: 60 } },
+      subscriptionUsageCachedAt: new Date(start).toISOString(),
+    });
+    mockNow(start + CACHE_TTL_MS);
+    // A new reset count must not renew the expired balance or quota.
+    await expect(firstProvider()).resolves.toMatchObject({
+      subscriptionCredits: null,
+      subscriptionResetCredits: 1,
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+    });
+    await expect(firstProvider()).resolves.toMatchObject({
+      subscriptionCredits: null,
+      subscriptionResetCredits: 1,
+      subscriptionUsageCachedAt: new Date(start + CACHE_TTL_MS).toISOString(),
+    });
+    expect(calls).toBe(5);
   });
 
   it("persists a tier and zero credits independently of usage, and rejects a result after its deadline", async () => {
@@ -881,13 +1020,6 @@ describe("DB-backed subscription usage cache", () => {
         });
       }),
     );
-    const read = async () => {
-      const response = await accept(
-        app()(personalModelProvidersMainContract).list({ headers }),
-        [200],
-      );
-      return response.body.modelProviders[0];
-    };
     const detail = async () => {
       const response = await accept(
         app()(personalSubscriptionsContract).get({ headers, params: { id } }),
@@ -895,7 +1027,7 @@ describe("DB-backed subscription usage cache", () => {
       );
       return response.body;
     };
-    await expect(read()).resolves.toMatchObject({
+    await expect(firstProvider()).resolves.toMatchObject({
       planType: "plus",
       subscriptionResetCredits: 2,
     });
@@ -908,9 +1040,9 @@ describe("DB-backed subscription usage cache", () => {
       subscriptionUsage: { fiveHour: { remainingPercent: 0 } },
     };
     await expect(detail()).resolves.toMatchObject(expected);
-    await expect(read()).resolves.toMatchObject(expected);
+    await expect(firstProvider()).resolves.toMatchObject(expected);
     await expect(detail()).resolves.toMatchObject(expected);
-    await expect(read()).resolves.toMatchObject(expected);
+    await expect(firstProvider()).resolves.toMatchObject(expected);
     expect(calls).toBe(3);
   });
 

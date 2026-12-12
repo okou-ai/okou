@@ -14,6 +14,7 @@ import { delay } from "signal-timers";
 import {
   applyCachedSubscriptionUsage,
   subscriptionReadResult,
+  subscriptionResetFields,
 } from "./subscription-usage-cache";
 import {
   invalidateCodexResetCreditExpiry,
@@ -168,24 +169,24 @@ function boundedText(
   return trimmed && trimmed.length <= maxLength ? trimmed : undefined;
 }
 
-function persistedResetColumns(snapshot: ModelProviderSubscriptionUsageCache): {
+function persistedResetColumns(
+  snapshot: ModelProviderSubscriptionUsageCache,
+  nowMs: number,
+): {
   readonly subscriptionResetPeriod?: string | null;
   readonly subscriptionNextResetAt?: Date;
 } {
-  if (!snapshot.subscriptionNextResetAt) {
-    return {};
-  }
-  const nextResetAt = new Date(snapshot.subscriptionNextResetAt);
-  if (Number.isNaN(nextResetAt.getTime())) {
+  const reset = subscriptionResetFields(snapshot, nowMs);
+  if (!reset.subscriptionNextResetAt) {
     return {};
   }
   return {
     subscriptionResetPeriod:
       boundedText(
-        snapshot.subscriptionResetPeriod,
+        reset.subscriptionResetPeriod,
         SUBSCRIPTION_RESET_PERIOD_MAX_LENGTH,
       ) ?? null,
-    subscriptionNextResetAt: nextResetAt,
+    subscriptionNextResetAt: new Date(reset.subscriptionNextResetAt),
   };
 }
 
@@ -558,7 +559,11 @@ function cachedResponse(
   forceRefresh?: boolean,
 ) {
   if (provider.needsReconnect || !provider.modelProviderId) {
-    return { ...provider, subscriptionUsageCachedAt: null };
+    return {
+      ...provider,
+      ...subscriptionResetFields(provider, nowMs),
+      subscriptionUsageCachedAt: null,
+    };
   }
   if (!cached || forceRefresh) {
     return null;
@@ -689,15 +694,17 @@ const publishedSubscriptions$ = command(
           waiting.push(provider);
           continue;
         }
-        // A failed forced read leaves the old warm snapshot in place. A
-        // follower must not present that as a successful live observation.
+        // A partial success can keep the prior age, just like a failed read.
+        // Sign-in can also seed quota directly with only a timestamp.
         const previous = args.list.usageCacheByAccountId.get(row.id);
-        const unchanged =
-          row.subscriptionUsageCachedAt?.getTime() ===
-          previous?.cachedAt?.getTime();
+        const lastRead = cached?.snapshot.lastRead;
+        const observed = lastRead
+          ? lastRead.hasUsage && lastRead.id !== previous?.snapshot.lastRead?.id
+          : row.subscriptionUsageCachedAt?.getTime() !==
+            previous?.cachedAt?.getTime();
         published.set(
           row.id,
-          cachedResponse(provider, cached, nowMs, pending || unchanged) ??
+          cachedResponse(provider, cached, nowMs, pending || !observed) ??
             subscriptionReadResult({ provider, previous: cached, nowMs })
               .response,
         );
@@ -743,11 +750,12 @@ const publishSubscription$ = command(
   ) => {
     const { list, entry, pendingRead } = args;
     const previous = list.usageCacheByAccountId.get(entry.provider.id);
-    const { response, cachedAt, snapshot } = subscriptionReadResult({
+    const nowMs = now();
+    const { response, cachedAt, snapshot, hasUsage } = subscriptionReadResult({
       provider: entry.provider,
       previous,
       observed: entry.cacheSnapshot,
-      nowMs: now(),
+      nowMs,
       observedAt: nextSubscriptionUsageCachedAt({
         refreshStartedAtMs: pendingRead.startedAtMs,
         priorCachedAt: previous?.cachedAt ?? undefined,
@@ -761,14 +769,17 @@ const publishSubscription$ = command(
     const [updated] = await set(writeDb$)
       .update(modelProviderAccounts)
       .set({
-        subscriptionUsageCache: snapshot,
+        subscriptionUsageCache: {
+          ...snapshot,
+          lastRead: { id: pendingRead.id, hasUsage },
+        },
         subscriptionUsageCachedAt: cachedAt,
         planType: boundedText(
           entry.cacheSnapshot?.planType,
           PLAN_TYPE_MAX_LENGTH,
         ),
         ...(entry.cacheSnapshot?.subscriptionUsage
-          ? persistedResetColumns(entry.cacheSnapshot)
+          ? persistedResetColumns(entry.cacheSnapshot, nowMs)
           : {}),
       })
       .where(
