@@ -2903,7 +2903,8 @@ internal fun OkouApp(
             val textHeight =
                 if (projectSubtitle == null && barModel == null) titleLineHeight.toDp()
                 else titleLineHeight.toDp() + subtitleLineHeight.toDp()
-            maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, textHeight + 16.dp)
+            val selectorPadding = if (barModel != null) DetailTitleGap * 2 else 0.dp
+            maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, textHeight + selectorPadding + 16.dp)
         }
     val compactForYouEditor =
         if (forYouVisible && WindowInsets.isImeVisible) {
@@ -3180,7 +3181,8 @@ internal fun OkouApp(
                 title =
                     if (shareVisit != null) stringResource(R.string.conversation_share_title)
                     else title,
-                titleModifier = Modifier.chatModelSelector(barModel) { openModelDirectly = true },
+                titleActionModifier =
+                    barModel?.let { Modifier.chatModelSelector(it) { openModelDirectly = true } },
                 subtitle = { ChatModelSubtitle(barModel, projectSubtitle) },
                 titleStyle =
                     if (useConversationTitleStyle) conversationTitleStyle
@@ -3210,6 +3212,8 @@ internal fun OkouApp(
                     if (shareVisit != null) R.drawable.ic_close else R.drawable.ic_arrow_back,
                 backModifier =
                     if (shareVisit != null) Modifier.focusRequester(shareCloseFocus) else Modifier,
+                horizontalInset =
+                    if (useConversationTitleStyle && window.width < 360) 8.dp else 12.dp,
                 noBackTitleStartInset = if (listWidth == 344) 40.dp else 32.dp,
                 actions =
                     if (shareVisit != null) ({ ConversationShareSelectAll(shareVisit) })

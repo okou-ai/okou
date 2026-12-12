@@ -45,13 +45,14 @@ import androidx.compose.ui.unit.dp
 private const val DETAIL_TOP_BAR_BACK = "back"
 private const val DETAIL_TOP_BAR_TITLE = "title"
 private const val DETAIL_TOP_BAR_ACTIONS = "actions"
+internal val DetailTitleGap = 4.dp
 
 @Composable
 internal fun WorkspaceDetailTopBar(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: (@Composable () -> Unit)? = null,
-    titleModifier: Modifier = Modifier,
+    titleActionModifier: Modifier? = null,
     titleStyle: TextStyle = MaterialTheme.typography.titleLarge,
     wrapTitle: Boolean = false,
     onBack: (() -> Unit)? = null,
@@ -90,7 +91,8 @@ internal fun WorkspaceDetailTopBar(
                     }
                 }
                 Column(
-                    Modifier.layoutId(DETAIL_TOP_BAR_TITLE).then(titleModifier),
+                    Modifier.layoutId(DETAIL_TOP_BAR_TITLE)
+                        .then(titleActionModifier?.padding(DetailTitleGap) ?: Modifier),
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Text(
@@ -115,7 +117,7 @@ internal fun WorkspaceDetailTopBar(
         ) { measurables, constraints ->
             val width = constraints.maxWidth
             val startInset = horizontalInset.roundToPx()
-            val gap = 4.dp.roundToPx()
+            val gap = DetailTitleGap.roundToPx()
             val alignedEnd = trailingActionMaxWidth?.let { maxContentWidth ->
                 val catalogWidth = minOf(width, maxContentWidth.roundToPx())
                 val left = Alignment.CenterHorizontally.align(catalogWidth, width, layoutDirection)
@@ -141,7 +143,9 @@ internal fun WorkspaceDetailTopBar(
             val titleStart =
                 if (backPlaceable != null) startInset + backPlaceable.width + gap
                 else noBackTitleStartInset.roundToPx()
-            val titleWidth = (contentEnd - titleStart).coerceAtLeast(0)
+            // Grow the action into the gaps while keeping the original text bounds.
+            val outset = if (titleActionModifier != null) gap else 0
+            val titleWidth = (contentEnd - titleStart + 2 * outset).coerceAtLeast(0)
             val inlineWidth =
                 if (visibleActions != null)
                     (titleWidth - visibleActions.width - gap).coerceAtLeast(0)
@@ -165,7 +169,7 @@ internal fun WorkspaceDetailTopBar(
             val height = topHeight + wrappedActionsHeight
             layout(width, constraints.constrainHeight(height)) {
                 backPlaceable?.placeRelative(startInset, (topHeight - backPlaceable.height) / 2)
-                heading.placeRelative(titleStart, (topHeight - heading.height) / 2)
+                heading.placeRelative(titleStart - outset, (topHeight - heading.height) / 2)
                 if (visibleActions != null) {
                     visibleActions.placeRelative(
                         contentEnd - visibleActions.width,
