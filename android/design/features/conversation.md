@@ -1364,9 +1364,16 @@ institutions need repair.
 [mixed form sheet](../shared/components.md#mixed-form-sheets). Show the purpose,
 read-only scope, repair notices and healthy account checkbox rows. Account names
 and institution/type/last four digits wrap. Use the shared policy menu row for
-`1 hour`, `24 hours`, `7 days` (default), and `30 days`. Selection and
-duration are ephemeral; live refresh prunes unavailable accounts without losing
-manual choices. `Cancel` and Back return focus to the originating card action.
+`1 hour`, `24 hours`, `7 days` (default), and `30 days`. Start a new request
+with no accounts selected, including when access covers another purpose.
+`Manage` shows the matching grant. `Change` starts with only its healthy
+accounts checked. Disable `Allow access` until at least one account is checked.
+
+Keep the selection and duration in the open editor through refresh, grant
+replacement and expiry. Remove unavailable accounts from the selection.
+New, repaired and returning accounts stay unchecked until selected, even
+before the first checkbox interaction. Submit only checked accounts that
+remain eligible. `Cancel` and Back return focus to the originating card action.
 
 `Allow access` waits for confirmation before showing the active account count
 and local expiry. Changing access preserves the draft on failure. `Revoke` uses
@@ -1381,6 +1388,11 @@ operation flags and irreversible comparison commitments, never account details
 or connection URLs. Reauthorization uses the same before/after proof to settle
 a successful save without replaying it.
 
+At the grant deadline, remove the active summary, `Continue` and `Revoke`
+from the visible card and sheet without waiting for an update. Dismiss any
+revoke confirmation. An open summary returns to an empty selection. Recheck
+on foreground return. Local expiry cannot confirm a pending write.
+
 After verified matching access, `Continue` explicitly sends the requested
 follow-up; allowing access never sends it automatically. Recheck access and
 the existing event receipt before sending. The same card reuses its event
@@ -1389,7 +1401,8 @@ after a receipt and `Check status` for an uncertain send.
 
 Acceptance: exercise connect/pending, healthy selection and duration, repair,
 active access/change/revoke, load failure, feature unavailable, response loss,
-repeated `Continue`, and foreground/realtime updates. Verify light/dark, 320dp at
+repeated `Continue`, and foreground/realtime updates. Check duration-only edits,
+account removal and return, and expiry without an event. Verify light/dark, 320dp at
 200% font scale, and a compact-height sheet with every action reachable. Check
 the leading account mark and confirm that a failed save stays next to the footer
 actions after scrolling the account list.

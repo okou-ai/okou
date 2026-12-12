@@ -18,9 +18,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.security.MessageDigest
 import java.util.UUID
+import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -101,8 +104,23 @@ internal data class BankingConnectLaunch(
     val url: HttpUrl?,
 )
 
+/** The same choice survives refresh only while the account stays continuously eligible. */
+internal class BankingAccountChoice(val id: String)
+
+private val BankingWorkspaceStatus?.healthyAccounts
+    get() = this?.connection?.accounts.orEmpty().filterNot { it.repairRequired }
+
+private val BankingWorkspaceStatus.activeDeadline: Instant?
+    get() =
+        grant
+            ?.takeIf { it.status == BankingWorkspaceStatusGrantStatus.ACTIVE }
+            ?.expiresAt
+            ?.let { Instant.parseOrNull(it) }
+
 internal data class BankingState(
     val status: BankingWorkspaceStatus? = null,
+    val choices: Map<String, BankingAccountChoice> = emptyMap(),
+    val locallyExpired: Boolean = false,
     val reading: Boolean = true,
     val failed: Boolean = false,
     val disabled: Boolean = false,
@@ -114,21 +132,27 @@ internal data class BankingState(
     val connectLaunch: BankingConnectLaunch? = null,
 ) {
     val healthyAccounts
-        get() = status?.connection?.accounts.orEmpty().filterNot { it.repairRequired }
+        get() = status.healthyAccounts
 
     val hasManageableAccounts: Boolean
-        get() =
-            healthyAccounts.isNotEmpty() ||
-                status?.connection?.repairInstitutions?.isNotEmpty() == true
+        get() = choices.isNotEmpty() || status?.connection?.repairInstitutions?.isNotEmpty() == true
+
+    val grantExpired
+        get() = locallyExpired || status?.grant?.status == BankingWorkspaceStatusGrantStatus.EXPIRED
 
     val activeGrant
-        get() = status?.grant?.takeIf { it.status == BankingWorkspaceStatusGrantStatus.ACTIVE }
+        get() =
+            status?.grant?.takeIf {
+                !locallyExpired && it.status == BankingWorkspaceStatusGrantStatus.ACTIVE
+            }
+
+    val activeDeadline
+        get() = status?.activeDeadline?.takeUnless { locallyExpired }
 
     val activeGrantAccountIds: Set<String>
         get() {
             val granted = activeGrant?.accountIds ?: return emptySet()
-            val healthyIds = healthyAccounts.map { it.id }.toSet()
-            return granted.filterTo(linkedSetOf()) { it in healthyIds }
+            return granted.filterTo(linkedSetOf()) { it in choices }
         }
 
     fun matches(request: BankingAccessRequest): Boolean =
@@ -147,6 +171,7 @@ internal constructor(
     private val onAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
     recovered: Map<String, BankingRecovery> = emptyMap(),
+    private val clock: Clock = Clock.System,
 ) : ViewModel() {
     private enum class StatusCheck {
         Passive,
@@ -169,6 +194,7 @@ internal constructor(
     private val visible = VisibleConversationCards<BankingCardKey>()
     private val requests = mutableMapOf<BankingCardKey, BankingAccessRequest>()
     private var read: Job? = null
+    private var expiry: Job? = null
     private var queuedCheck: StatusCheck? = null
     private var preserveWriteFailedOnNextRead = false
     private var pending: BankingPendingWrite? = recovered.values.firstNotNullOfOrNull { it.write }
@@ -181,6 +207,7 @@ internal constructor(
     internal fun activate(key: BankingCardKey, request: BankingAccessRequest) {
         requests[key] = request
         if (visible.enter(key)) {
+            scheduleExpiry()
             val retained = visible.keys.map { it.clientEventId }.toSet()
             mutable.update { state ->
                 state.copy(
@@ -208,6 +235,8 @@ internal constructor(
             }
         }
         if (visible.keys.isEmpty()) {
+            expiry?.cancel()
+            expiry = null
             queuedCheck = null
             preserveWriteFailedOnNextRead = false
             read?.cancel()
@@ -216,6 +245,26 @@ internal constructor(
     }
 
     internal fun refresh() = refresh(StatusCheck.Explicit)
+
+    private fun scheduleExpiry() {
+        expiry?.cancel()
+        expiry = null
+        val deadline = mutable.value.activeDeadline ?: return
+        val remaining = deadline - clock.now()
+        if (!remaining.isPositive()) {
+            mutable.update { it.copy(locallyExpired = true) }
+        } else if (visible.keys.isNotEmpty()) {
+            expiry = viewModelScope.launch {
+                // A wall-clock correction can leave time on the grant after the delay.
+                var wait = remaining
+                while (wait.isPositive()) {
+                    delay(wait)
+                    wait = deadline - clock.now()
+                }
+                mutable.update { it.copy(locallyExpired = true) }
+            }
+        }
+    }
 
     private fun refresh(
         check: StatusCheck,
@@ -343,9 +392,17 @@ internal constructor(
             pending = null
             writeCard = null
         }
+        val now = clock.now()
         mutable.update {
+            // Retire removed choices here even if the sheet skips an intermediate snapshot.
+            val previous = it.choices
             it.copy(
                 status = status,
+                choices =
+                    status.healthyAccounts.associate { account ->
+                        account.id to (previous[account.id] ?: BankingAccountChoice(account.id))
+                    },
+                locallyExpired = status.activeDeadline?.let { deadline -> deadline <= now } == true,
                 reading = if (finishRead) false else it.reading,
                 failed = false,
                 writeFailed = if (clearWriteFailed) false else it.writeFailed,
@@ -354,6 +411,7 @@ internal constructor(
                 saveRevision = if (didSave) it.saveRevision + 1 else it.saveRevision,
             )
         }
+        scheduleExpiry()
     }
 
     private fun begin(): Boolean {
@@ -429,17 +487,13 @@ internal constructor(
     internal fun saveGrant(
         key: BankingCardKey,
         request: BankingAccessRequest,
-        accountIds: Set<String>,
+        selection: Set<BankingAccountChoice>,
         duration: SaveBankingGrantRequestDuration,
     ) {
         val current = mutable.value
-        if (
-            accountIds.isEmpty() ||
-                !current.healthyAccounts.map { it.id }.containsAll(accountIds) ||
-                !begin()
-        )
+        if (selection.isEmpty() || selection.any { current.choices[it.id] !== it } || !begin())
             return
-        val body = SaveBankingGrantRequest(accountIds.toList(), duration, request.reason)
+        val body = SaveBankingGrantRequest(selection.map { it.id }, duration, request.reason)
         writeCard = key.clientEventId
         pending =
             BankingPendingWrite(
@@ -609,6 +663,8 @@ internal constructor(
         mutable.update {
             it.copy(
                 status = it.status.takeUnless { sessionFailure || disabled },
+                choices = if (sessionFailure || disabled) emptyMap() else it.choices,
+                locallyExpired = !sessionFailure && !disabled && it.locallyExpired,
                 reading = false,
                 failed = reading && !disabled,
                 writeFailed = !reading && !disabled,
@@ -617,6 +673,8 @@ internal constructor(
             )
         }
         if (sessionFailure || disabled) {
+            expiry?.cancel()
+            expiry = null
             queuedCheck = null
             preserveWriteFailedOnNextRead = false
         }

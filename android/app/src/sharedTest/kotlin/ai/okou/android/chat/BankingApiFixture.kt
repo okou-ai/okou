@@ -6,6 +6,8 @@ import ai.okou.android.api.generated.*
 import ai.okou.android.jsonResponse
 import java.io.Closeable
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.RecordedRequest
@@ -80,7 +82,7 @@ internal fun bankingStatusFixture(
                 BankingWorkspaceStatusGrantStatus.ACTIVE,
                 listOf(BANK_ACCOUNT),
                 BANK_REASON,
-                "2027-01-10T00:00:00Z",
+                (Clock.System.now() + 1.days).toString(),
             )
         else null,
     )
@@ -139,7 +141,7 @@ internal class BankingApiFixture(simulateHistory: Boolean = true) : Closeable {
                                         BankingWorkspaceStatusGrantStatus.ACTIVE,
                                         body.accountIds,
                                         body.purpose,
-                                        "2027-02-10T00:00:00Z",
+                                        (Clock.System.now() + 7.days).toString(),
                                     ),
                             )
                     }

@@ -29,36 +29,25 @@ internal fun BankingAccessSheet(
     state: BankingState,
     dismiss: () -> Unit,
 ) {
-    var selected by remember(model, key) { mutableStateOf<Set<String>?>(null) }
+    val matches = state.matches(request)
+    // A null draft shows the summary. Only Change may prefill a selection.
+    var draft by
+        remember(model, key, state.saveRevision) {
+            mutableStateOf<Set<BankingAccountChoice>?>(if (matches) null else emptySet())
+        }
     var duration by
         remember(model, key) { mutableStateOf(SaveBankingGrantRequestDuration.VALUE_7D) }
-    var editing by remember(model, key) { mutableStateOf(false) }
-    var seenSaveRevision by remember(model, key) { mutableStateOf(state.saveRevision) }
-    var confirmingRevoke by remember(model, key) { mutableStateOf(false) }
-    val showEditor = editing || !state.matches(request)
+    var confirmingRevoke by remember(model, key, state.activeGrant) { mutableStateOf(false) }
+    val showEditor = draft != null || !matches
     val healthy = state.healthyAccounts
-    val ids =
-        (selected ?: state.activeGrant?.accountIds?.toSet() ?: healthy.map { it.id }.toSet())
-            .intersect(healthy.map { it.id }.toSet())
+    val selection = draft.orEmpty().filterTo(linkedSetOf()) { state.choices[it.id] === it }
     val enabled = !state.busy && state.unconfirmed == null && !state.disabled
     val continuation = state.continuations[key.clientEventId]
     val needsCheck =
         state.unconfirmed != null ||
             (!showEditor && continuation == BankingContinuation.Unconfirmed)
-    LaunchedEffect(state.activeGrant == null) {
-        if (state.activeGrant == null) {
-            confirmingRevoke = false
-            editing = false
-        }
-    }
-    LaunchedEffect(state.saveRevision) {
-        if (state.saveRevision != seenSaveRevision) {
-            seenSaveRevision = state.saveRevision
-            if (state.matches(request)) {
-                editing = false
-                selected = null
-            }
-        }
+    LaunchedEffect(matches) {
+        if (!matches && draft == null) draft = emptySet()
     }
     SettingsSheet(
         title = stringResource(R.string.banking_title),
@@ -89,7 +78,7 @@ internal fun BankingAccessSheet(
                     confirm = {
                         when {
                             needsCheck -> model.refresh()
-                            showEditor -> model.saveGrant(key, request, ids, duration)
+                            showEditor -> model.saveGrant(key, request, selection, duration)
                             else -> model.continueRequest(key, request)
                         }
                     },
@@ -97,9 +86,8 @@ internal fun BankingAccessSheet(
                         !state.busy &&
                             !state.disabled &&
                             (if (needsCheck) !state.reading
-                            else if (showEditor) ids.isNotEmpty()
-                            else
-                                state.matches(request) && continuation != BankingContinuation.Sent),
+                            else if (showEditor) selection.isNotEmpty()
+                            else matches && continuation != BankingContinuation.Sent),
                     cancelEnabled = !state.busy,
                     confirmLayoutLabels =
                         listOf(
@@ -149,7 +137,7 @@ internal fun BankingAccessSheet(
                 }
             }
             for (account in healthy) key(account.id) {
-                val checked = account.id in ids
+                val choice = state.choices.getValue(account.id)
                 val details =
                     listOfNotNull(
                             account.institutionName?.takeIf { it.isNotBlank() },
@@ -166,11 +154,11 @@ internal fun BankingAccessSheet(
                         account.name?.takeIf { it.isNotBlank() }
                             ?: account.institutionName?.takeIf { it.isNotBlank() }
                             ?: stringResource(R.string.settings_account),
-                    checked = checked,
+                    checked = choice in selection,
                     enabled = enabled,
                     supportingText = details.takeIf { it.isNotEmpty() },
                 ) { next ->
-                    selected = if (next) ids + account.id else ids - account.id
+                    draft = if (next) selection + choice else selection - choice
                 }
             }
             ConnectorPolicyMenuRow(
@@ -197,8 +185,10 @@ internal fun BankingAccessSheet(
                 if (!showEditor)
                     TextButton(
                         onClick = {
-                            selected = null
-                            editing = true
+                            draft =
+                                state.activeGrantAccountIds.mapTo(linkedSetOf()) {
+                                    state.choices.getValue(it)
+                                }
                         },
                         enabled = enabled,
                     ) {
@@ -220,7 +210,6 @@ internal fun BankingAccessSheet(
             onDismiss = { confirmingRevoke = false },
             onConfirm = {
                 confirmingRevoke = false
-                selected = null
                 model.revokeGrant(key)
             },
             confirmEnabled = enabled,
