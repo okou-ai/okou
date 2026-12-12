@@ -52,7 +52,7 @@ describe("Node tunnel grants", () => {
   const authOrg = createAuthOrgBddApi(context);
   const hosts = createPublicComputerUseHosts(context);
 
-  it("isolates sandbox publication, owner claims and Remote Device approval across run and lease lifetimes", async () => {
+  it("isolates Sandbox registration from user credentials and Remote Device approval across run and lease lifetimes", async () => {
     const member = bdd.user();
     let restoreExternal = captureConnectorExternalState(context);
     let acceptedTime = now();
@@ -184,7 +184,6 @@ describe("Node tunnel grants", () => {
     const runId = unprivilegedLaunch.runId;
     const nodeId = randomUUID();
     const targets = ["svc:agent", "tcp://127.0.0.1:8080"];
-    const ownerHeaders = { authorization: `Bearer ${cliToken.token}` };
     const offered = await accept(
       tunnel.offerSandbox({
         headers: publisherHeaders,
@@ -200,71 +199,32 @@ describe("Node tunnel grants", () => {
       }),
       [409],
     );
-    await accept(
-      tunnel.connectSandbox({
-        headers: publisherHeaders,
-        body: { runId, target: "svc:agent" },
-      }),
-      [403],
-    );
-    mocks.clerk.session(randomUUID(), memberIdentity.orgId);
-    await accept(
-      tunnel.connectSandbox({
-        headers: { authorization: "Bearer clerk-session" },
-        body: { runId, target: "svc:agent" },
-      }),
-      [404],
-    );
-    mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
-    await accept(
-      tunnel.connectSandbox({
-        headers: ownerHeaders,
-        body: { runId, target: "tcp://127.0.0.1:8081" },
-      }),
-      [404],
-    );
-    const claimed = await accept(
-      tunnel.connectSandbox({
-        headers: ownerHeaders,
-        body: { runId, target: "svc:agent" },
-      }),
+    expect(offered.body.grant.hostSig).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(offered.body.grant).not.toHaveProperty("clientSig");
+
+    const replacement = {
+      nodeId,
+      targets,
+      previousPipeId: offered.body.grant.pipeId,
+    };
+    // Even the Run owner cannot take over or stop the publisher with user credentials.
+    for (const token of ["clerk-session", cliToken.token]) {
+      const headers = { authorization: "Bearer " + token };
+      await accept(tunnel.offerSandbox({ headers, body: replacement }), [403]);
+      await accept(tunnel.releaseSandbox({ headers, body: { nodeId } }), [403]);
+    }
+    const rotated = await accept(
+      tunnel.offerSandbox({ headers: publisherHeaders, body: replacement }),
       [200],
     );
-    expect(claimed.body.grant.pipeId).toBe(offered.body.grant.pipeId);
-    expect(claimed.body.authorization.nodeId).toBe(
-      "sandbox:" + runId + ":" + nodeId,
-    );
+    expect(rotated.body.grant.pipeId).not.toBe(offered.body.grant.pipeId);
     await accept(
-      tunnel.connectSandbox({
-        headers: ownerHeaders,
-        body: { runId, target: "svc:agent" },
-      }),
-      [404],
-    );
-    await accept(
-      tunnel.offerSandbox({
-        headers: publisherHeaders,
-        body: { nodeId, targets, previousPipeId: offered.body.grant.pipeId },
-      }),
-      [200],
-    );
-    await accept(
-      tunnel.renewSandbox({
-        headers: ownerHeaders,
-        body: { runId, nodeId, target: "svc:agent" },
-      }),
-      [200],
+      tunnel.offerSandbox({ headers: publisherHeaders, body: replacement }),
+      [409],
     );
     await accept(
       tunnel.releaseSandbox({ headers: publisherHeaders, body: { nodeId } }),
       [200],
-    );
-    await accept(
-      tunnel.renewSandbox({
-        headers: ownerHeaders,
-        body: { runId, nodeId, target: "svc:agent" },
-      }),
-      [404],
     );
 
     const latest = await accept(
@@ -276,11 +236,15 @@ describe("Node tunnel grants", () => {
     );
     await withMockNowForTest(now() + 61_000, () => {
       return accept(
-        tunnel.connectSandbox({
-          headers: ownerHeaders,
-          body: { runId, target: "svc:agent" },
+        tunnel.offerSandbox({
+          headers: publisherHeaders,
+          body: {
+            nodeId: latest.body.nodeId,
+            targets,
+            previousPipeId: latest.body.grant.pipeId,
+          },
         }),
-        [404],
+        [409],
       );
     });
     await runs.requestCancelRun(member, unprivilegedLaunch.runId, [200]);
@@ -290,13 +254,6 @@ describe("Node tunnel grants", () => {
       [200],
     );
     activeRuns.delete(unprivilegedLaunch.runId);
-    await accept(
-      tunnel.renewSandbox({
-        headers: ownerHeaders,
-        body: { runId, nodeId: latest.body.nodeId, target: "svc:agent" },
-      }),
-      [404],
-    );
 
     // Device access does not grant Sandbox publication rights.
     await updateFeatureSwitchesForUser(context, memberIdentity, {

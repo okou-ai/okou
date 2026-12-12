@@ -64,19 +64,3 @@ export async function releaseSandbox(nodeId: string) {
   if (result.status !== 200)
     handleError(result, "Could not release the Sandbox lease");
 }
-export async function connectSandbox(runId: string, target: string) {
-  const client = await getNodeTunnelClient();
-  const result = await client.connectSandbox({ body: { runId, target } });
-  if (result.status === 200) return result.body;
-  handleError(result, "Could not connect to the published Sandbox service");
-}
-export async function renewSandbox(
-  runId: string,
-  nodeId: string,
-  target: string,
-) {
-  const client = await getNodeTunnelClient();
-  const result = await client.renewSandbox({ body: { runId, nodeId, target } });
-  if (result.status === 200) return result.body;
-  handleError(result, "Could not renew the Sandbox ticket");
-}

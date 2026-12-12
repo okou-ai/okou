@@ -31,30 +31,6 @@ export const nodeTunnelContract: ClientDescriptor<
       409: true,
     },
   },
-  renewSandbox: {
-    method: "POST",
-    path: "/api/node-tunnel/sandbox/renew",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-    },
-  },
-  connectSandbox: {
-    method: "POST",
-    path: "/api/node-tunnel/sandbox/connect",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-    },
-  },
   keys: {
     method: "GET",
     path: "/api/node-tunnel/keys",
