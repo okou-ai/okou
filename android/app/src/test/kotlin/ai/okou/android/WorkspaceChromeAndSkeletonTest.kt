@@ -32,7 +32,7 @@ import ai.okou.android.connectors.ConnectorSkeleton
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.settings.ProactiveSettingsPage
 import ai.okou.android.state.ChatSearchState
-import ai.okou.android.state.rememberChatSearchState
+import ai.okou.android.state.rememberChatSearchHost
 import ai.okou.android.workflows.WorkflowPaneLayout
 import android.os.Looper
 import android.view.inputmethod.EditorInfo
@@ -553,7 +553,7 @@ class WorkspaceChromeAndSkeletonTest {
             OkouTheme(false) {
                 InterceptPlatformTextInput(ime.interceptor) {
                     if (!showFind) {
-                        search = rememberChatSearchState()
+                        search = rememberChatSearchHost().visit
                         WorkspaceSearchScreen(
                             state = ChatListUiState(confirmedAt = 1),
                             search = search,

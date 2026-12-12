@@ -118,7 +118,7 @@ import ai.okou.android.state.WorkspaceNavigation
 import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.state.inlineArtifactPageKey
 import ai.okou.android.state.rememberChatConnectorVisit
-import ai.okou.android.state.rememberChatSearchState
+import ai.okou.android.state.rememberChatSearchHost
 import ai.okou.android.state.rememberConnectorDirectory
 import ai.okou.android.state.rememberConversationCodeVisit
 import ai.okou.android.state.rememberConversationFindHost
@@ -515,15 +515,16 @@ internal fun OkouApp(
 
     val showingDirectWorkflow = !showingDirectConnector && opensWorkflowDirectly(workflowRoute)
     val workspaceActive = settings == null && !showingDirectConnector && !showingDirectWorkflow
-    val searchState = artifactVisit.search
+    val workspaceSearchHost = artifactVisit.search
     val manageConnectorsSearch =
-        rememberChatSearchState(initialType = WorkspaceSearchType.Connectors)
+        rememberChatSearchHost(initialType = WorkspaceSearchType.Connectors)
     val searchInputFocus = remember { WorkspaceSearchInputFocus() }
     var focusSearch by remember { mutableStateOf(false) }
     val workspaceSearchOpen =
         artifactSource == null && (navigation.search.isOpen || managingChatConnectors)
     val searchActive = workspaceActive && workspaceSearchOpen
-    val activeHubSearch = if (managingChatConnectors) manageConnectorsSearch else searchState
+    val searchHost = if (managingChatConnectors) manageConnectorsSearch else workspaceSearchHost
+    val activeHubSearch = searchHost.visit
     val searchKeyword =
         activeHubSearch.keyword
             .takeIf { workspaceSearchOpen || navigation.search != SearchRoute.Closed }
@@ -1227,9 +1228,7 @@ internal fun OkouApp(
         releaseSearchFocus()
         val artifactId = navigation.artifacts?.searchResultId ?: artifactPage.selectedId
         resetHubTransientState(artifactId = artifactId)
-        activeHubSearch.reset(
-            if (managingChatConnectors) WorkspaceSearchType.Connectors else WorkspaceSearchType.All,
-        )
+        searchHost.reset()
         if (managingChatConnectors) {
             chatConnectorVisit = null
             hubArtifacts.takeConnectorSource()?.let { source ->
@@ -1263,7 +1262,7 @@ internal fun OkouApp(
         focus.clearFocus()
         restoreModelAccountsFailureId = null
         resetHubTransientState()
-        searchState.reset(WorkspaceSearchType.All)
+        workspaceSearchHost.reset()
         focusSearch = true
         navigation =
             navigation.copy(
@@ -1489,16 +1488,19 @@ internal fun OkouApp(
             SearchRoute.Closed -> SearchRoute.Closed
         }
 
+    fun resetSearchOnExit(next: SearchRoute) {
+        if (next != SearchRoute.Closed) return
+        // A workflow draft can still return to Search even when the chat has no search route.
+        if (workflowRoute.mode == WorkflowsMode.Chat && workflowOrigin.search.isOpen) return
+        if (navigation.search != SearchRoute.Closed || chatFromWorkflows)
+            workspaceSearchHost.reset()
+    }
+
     fun returnToList() {
         clearConversationLinks()
         closeResources()
         val search = returnSearchRoute()
-        if (
-            search == SearchRoute.Closed &&
-                !(workflowRoute.mode == WorkflowsMode.Chat && workflowOrigin.search.isOpen)
-        ) {
-            searchState.reset()
-        }
+        resetSearchOnExit(search)
         navigation =
             navigation.copy(
                 target = WorkspaceTarget.List,
@@ -1553,9 +1555,9 @@ internal fun OkouApp(
     ): Boolean {
         val visit = chatConnectorVisit?.takeIf { it.slug == null } ?: return false
         leaveConnectorHubSource(keepCurrentArtifact)
-        if (adoptSearch) hubArtifacts.active.search.adoptFrom(manageConnectorsSearch)
+        if (adoptSearch) hubArtifacts.active.search.visit.adoptFrom(manageConnectorsSearch.visit)
         chatConnectorVisit = null
-        manageConnectorsSearch.reset(WorkspaceSearchType.Connectors)
+        manageConnectorsSearch.reset()
         dismissComposerOptionsFor(visit.composerKey)
         return true
     }
@@ -1595,17 +1597,12 @@ internal fun OkouApp(
             ) {
                 dismissComposerOptionsFor(chatConnectorVisit?.composerKey)
                 chatConnectorVisit = null
-                manageConnectorsSearch.reset(WorkspaceSearchType.Connectors)
+                manageConnectorsSearch.reset()
             }
         }
         if (fromSearch) releaseSearchFocus()
         closeFind()
-        if (
-            search == SearchRoute.Closed &&
-                !(workflowRoute.mode == WorkflowsMode.Chat && workflowOrigin.search.isOpen)
-        ) {
-            searchState.reset()
-        }
+        resetSearchOnExit(search)
         conversations.open(threadId)
         if (destination is WorkspaceTarget.NewChat) {
             conversations.open(ComposerTarget(projectId = destination.projectId).key)
@@ -1863,12 +1860,7 @@ internal fun OkouApp(
         val search =
             if (!leavingArtifactSource && navigation.search.isOpen) SearchRoute.Open
             else SearchRoute.Closed
-        if (
-            search == SearchRoute.Closed &&
-                !(workflowRoute.mode == WorkflowsMode.Chat && workflowOrigin.search.isOpen)
-        ) {
-            searchState.reset()
-        }
+        resetSearchOnExit(search)
         navigation =
             navigation.copy(
                 target = WorkspaceTarget.NewChat(projectId),
@@ -1914,8 +1906,8 @@ internal fun OkouApp(
             namePresentation.dismissProjectCreation(editor, chats)
         }
         focusSearch = false
-        searchState.reset()
-        manageConnectorsSearch.reset(WorkspaceSearchType.Connectors)
+        workspaceSearchHost.reset()
+        manageConnectorsSearch.reset()
         restoreModelAccountsFailureId = null
         restoreForYouEntry = false
         restoreConversationActionsFocus = false
@@ -2179,7 +2171,7 @@ internal fun OkouApp(
             leaveConnectorHubSource()
             chatConnectorVisit = null
             if (visit.slug == null) {
-                manageConnectorsSearch.reset(WorkspaceSearchType.Connectors)
+                manageConnectorsSearch.reset()
             }
         }
     }
@@ -2207,7 +2199,7 @@ internal fun OkouApp(
                         forYouReturnThread = null,
                     )
             }
-            manageConnectorsSearch.reset(WorkspaceSearchType.Connectors)
+            manageConnectorsSearch.reset()
             focusSearch = false
         }
         chatConnectorVisit =
@@ -3540,7 +3532,7 @@ internal fun OkouApp(
                                     if (search) {
                                         WorkspaceHubSearchField(
                                             modifier,
-                                            activeHubSearch,
+                                            retainLivePageContent(listSearch, activeHubSearch),
                                             searchInputFocus,
                                             enabled =
                                                 !(selectedHubDetail == HubDetailKind.Connector &&
@@ -3590,7 +3582,7 @@ internal fun OkouApp(
                                 listState = listState,
                                 listOwner = listOwner,
                                 chats = chats,
-                                searchState = activeHubSearch,
+                                searchState = retainLivePageContent(listSearch, activeHubSearch),
                                 workspaceSearch = workspaceSearch,
                                 artifacts = artifacts,
                                 artifactState = artifactState,
@@ -3608,7 +3600,8 @@ internal fun OkouApp(
                                 connectors = connectors,
                                 connectorState = connectorState,
                                 connectorDirectory = connectorDirectory,
-                                connectorFilter = connectorBrowseFilter,
+                                connectorFilter =
+                                    retainLivePageContent(listSearch, connectorBrowseFilter),
                                 connectorPosition = connectorPosition,
                                 connectorReturnFocus = connectorReturnFocus,
                                 connectorAnnouncements = connectorDirectoryAnnouncements,
@@ -3969,7 +3962,7 @@ internal fun OkouApp(
                                         resetHubTransientState()
                                         clearArtifactSelection()
                                     }
-                                    searchState.reset()
+                                    resetSearchOnExit(SearchRoute.Closed)
                                     navigation =
                                         navigation.copy(
                                             target = WorkspaceTarget.ForYou,

@@ -668,13 +668,6 @@ internal class ChatSearchState(
 
     fun savedQuery(): TextFieldValue = queryInput.savedQuery()
 
-    fun reset(type: WorkspaceSearchType = WorkspaceSearchType.All) {
-        scope = WorkspaceSearchScope("", type)
-        queryInput.clear()
-        clearDirectoryCardReturn()
-        resetPosition()
-    }
-
     fun restoreQuery(text: String, selection: TextRange = TextRange(text.length)) {
         input.edit {
             replace(0, length, text)
@@ -750,34 +743,51 @@ private fun savedRecord(vararg fields: Pair<String, Any?>): HashMap<String, Any>
         }
     }
 
+// A closing pane can still be drawing the previous visit after navigation resets Search.
+internal class ChatSearchHost(
+    private val initialType: WorkspaceSearchType,
+    private val uptimeMillis: () -> Long,
+    restored: ChatSearchState? = null,
+) {
+    var visit by mutableStateOf(restored ?: newVisit())
+        private set
+
+    fun reset() {
+        visit = newVisit()
+    }
+
+    private fun newVisit() = ChatSearchState(type = initialType, uptimeMillis = uptimeMillis)
+}
+
 @Composable
-internal fun rememberChatSearchState(
+internal fun rememberChatSearchHost(
     initialType: WorkspaceSearchType = WorkspaceSearchType.All,
     uptimeMillis: () -> Long = SystemClock::uptimeMillis,
-): ChatSearchState {
+): ChatSearchHost {
     val inputMode = LocalInputModeManager.current
     return rememberSaveable(
         saver =
-            Saver<ChatSearchState, Map<*, *>>(
-                save = {
-                    val query = it.savedQuery()
+            Saver<ChatSearchHost, Map<*, *>>(
+                save = { host ->
+                    val search = host.visit
+                    val query = search.savedQuery()
                     if (query.text.length <= MAX_SAVED_SEARCH_QUERY_CHARS) {
-                        val anchor = it.savedAnchor()
-                        val request = it.returnFocus.pending
+                        val anchor = search.savedAnchor()
+                        val request = search.returnFocus.pending
                         savedRecord(
                             "text" to query.text,
                             "selectionStart" to query.selection.start,
                             "selectionEnd" to query.selection.end,
                             "anchorKey" to anchor?.key,
                             "anchorOffset" to anchor?.offset,
-                            "type" to it.type.name,
+                            "type" to search.type.name,
                             "returnKey" to request?.rowKey,
                             "anchorIndex" to anchor?.index,
                             "returnByKeyboard" to (request?.inputMode == InputMode.Keyboard),
-                            "scopeStartMillis" to it.savedScopeStartMillis(),
+                            "scopeStartMillis" to search.savedScopeStartMillis(),
                         )
-                    } else if (it.type != initialType) {
-                        savedRecord("type" to it.type.name)
+                    } else if (search.type != initialType) {
+                        savedRecord("type" to search.type.name)
                     } else null
                 },
                 restore = { fields ->
@@ -817,10 +827,11 @@ internal fun rememberChatSearchState(
                             val target = (fields["returnKey"] as? String)?.ifEmpty { null }
                             search.returnFocus.returningFrom(target, mode, keyboardOnly = false)
                         }
+                        .let { ChatSearchHost(initialType, uptimeMillis, it) }
                 },
             ),
     ) {
-        ChatSearchState(type = initialType, uptimeMillis = uptimeMillis)
+        ChatSearchHost(initialType, uptimeMillis)
     }
 }
 
@@ -1388,7 +1399,7 @@ internal fun rememberArtifactPageState(
 internal fun rememberArtifactPageHolder(): SaveableStateHolder = rememberSaveableStateHolder()
 
 internal class HubArtifactVisit(
-    val search: ChatSearchState,
+    val search: ChatSearchHost,
     val page: ArtifactPageState,
     val position: LazyListState,
     val returnFocus: DirectoryReturnFocus,
@@ -1472,7 +1483,7 @@ internal class HubArtifactNavigation(
 private fun rememberHubArtifactVisit(
     resolvedPreviewKind: (String) -> ArtifactKind?,
 ): HubArtifactVisit {
-    val search = rememberChatSearchState()
+    val search = rememberChatSearchHost()
     val page = rememberArtifactPageState(resolvedPreviewKind = resolvedPreviewKind)
     val position = rememberLazyListState()
     val returnFocus = rememberDirectoryReturnFocus()
