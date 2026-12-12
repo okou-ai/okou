@@ -122,6 +122,7 @@ internal fun ConversationShareMessage(
     message: HistoryMessage,
     modifier: Modifier = Modifier,
     selected: Boolean = false,
+    sharedNames: Map<String, String> = emptyMap(),
 ) {
     val colors = MaterialTheme.colorScheme
     val foreground = if (selected) colors.onSecondaryContainer else colors.onSurface
@@ -162,7 +163,7 @@ internal fun ConversationShareMessage(
             }
             for (block in message.blocks) {
                 if (block.kind == HistoryBlockKind.Attachment) {
-                    block.title?.takeIf(String::isNotBlank)?.let { title ->
+                    block.sharedFilename(sharedNames)?.takeIf(String::isNotBlank)?.let { title ->
                         Text(
                             title,
                             style = MaterialTheme.typography.bodyMedium,
@@ -449,6 +450,7 @@ internal fun ConversationShareSheet(
         when (panel) {
             ConversationSharePanel.Review -> {
                 val markdownTimeFormat = rememberMarkdownTimeFormat()
+                val sharedNames = remember(selected) { selected.sharedAttachmentNames() }
                 // The opening focus belongs to Preview even when the scope rows scroll away.
                 ShareAudienceOptions(
                     state.audience,
@@ -476,6 +478,7 @@ internal fun ConversationShareSheet(
                                     row.message,
                                     Modifier.fillMaxWidth()
                                         .padding(horizontal = ShareLinkTextInset, vertical = 8.dp),
+                                    sharedNames = sharedNames,
                                 )
                             }
                             HorizontalDivider()

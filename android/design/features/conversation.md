@@ -852,11 +852,23 @@ owner to open the link. Workspace members refers to the source workspace.
 Anyone with the link allows viewing without signing in. Create link publishes
 only the selected content. Future messages never join it.
 
-In Share conversation and Share reply, explain in the snapshot note that
-included attachments and eligible linked artifact files are copied for viewers.
-Other links stay links. Workspace mentions share paths and skill names as
-text alone. Keep internal context, run provenance and source identifiers out
-of the preview. Use the public quote content without private source labels.
+In Share conversation and Share reply, explain that workspace mentions
+contribute path and skill name text without uploading workspace files.
+Viewers get copies of attachments and eligible artifact files linked anywhere
+in the shared text. Other links stay links. If a literal reference label
+contains a possible artifact link, keep the label intact and show the
+incomplete-preview warning. Android cannot predict the server's rewrite.
+
+Keep internal context, run provenance and source identifiers out of the
+preview. Use the public quote content without private source labels. Check
+suggestion context adjacency after excluding files and run references, as
+the public text projection does. Transcript adjacency stays unchanged.
+
+In selection and both previews, label an annotated image with the filename
+of the shared PNG. Replace the last extension with `.annotated.png`, or
+append it if there is no extension. Leave the original chat attachment
+unchanged. When the same file occurs more than once, Preview uses its first
+selected filename in event order for all copies.
 
 In selection and both previews, let the full trigger message wrap, including
 event subjects. Keep the compact single line in the transcript. When a
@@ -908,6 +920,13 @@ created with the [shared compact panel transition](../shared/components.md#motio
   into view and the private source title stays hidden. With an attachment
   and no public body or brief, check that the shared workflow name appears
   above the filename.
+- Compare an annotated image with its chat attachment. Check the shared PNG
+  name, including a multi-dot filename, without displaying the original ID,
+  annotation data or a download action. Select two events with different
+  names for one file, then deselect the earlier event and check the name.
+- Check a path containing an artifact link. Keep it literal and flag the
+  preview. With an attachment between a suggestion and its quote, compare
+  the preview to the shared suggestion title, rationale and note.
 - Select a prompt with an unknown note or malformed reference next to readable
   text. Verify the warning before creation in both previews. Deselect it and
   verify the warning clears. Check that internal context alone adds neither

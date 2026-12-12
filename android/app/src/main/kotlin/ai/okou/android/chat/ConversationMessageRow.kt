@@ -829,7 +829,7 @@ internal fun UserMessageBlocks(
                 }
                 UserFeedbackGroup(
                     items = group,
-                    showPrivateSources = !forShare,
+                    forShare = forShare,
                     bodyStyle = style,
                     foreground = foreground,
                     mutedForeground = mutedForeground,
@@ -900,22 +900,26 @@ internal fun UserMessageBlocks(
 @Composable
 private fun UserFeedbackGroup(
     items: List<HistoryFeedback>,
-    showPrivateSources: Boolean,
+    forShare: Boolean,
     bodyStyle: TextStyle,
     foreground: Color,
     mutedForeground: Color,
     borderColor: Color,
 ) {
     val first = items.first()
-    val showHeading =
-        showPrivateSources ||
-            first.source is HistoryFeedbackSource.Suggestion ||
-            (first.source == HistoryFeedbackSource.Reply && first.forwardedChatTitle == null)
+    val heading =
+        when {
+            !forShare -> feedbackGroupHeading(items)
+            items.any { it.suggestionTitle != null } ->
+                stringResource(R.string.conversation_feedback_suggestion)
+            first.source == HistoryFeedbackSource.Reply && first.forwardedChatTitle == null ->
+                feedbackGroupHeading(items)
+            else -> null
+        }
     val headingStyle = MaterialTheme.typography.bodySmall
     val quoteStyle = MaterialTheme.typography.bodyMedium
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (showHeading)
-            Text(feedbackGroupHeading(items), style = headingStyle, color = mutedForeground)
+        if (heading != null) Text(heading, style = headingStyle, color = mutedForeground)
         for ((index, item) in items.withIndex()) {
             if (index > 0) HorizontalDivider(color = borderColor)
             Box(
@@ -928,7 +932,9 @@ private fun UserFeedbackGroup(
                     }
                     .padding(start = 12.dp),
             ) {
-                if (item.mayRenderMath()) {
+                if (forShare && item.suggestionTitle != null) {
+                    Text(item.sharedQuote, style = quoteStyle, color = mutedForeground)
+                } else if (item.mayRenderMath()) {
                     QuotedMathText(item.displayQuote, quoteStyle.copy(color = mutedForeground))
                 } else {
                     Text(item.displayQuote, style = quoteStyle, color = mutedForeground)

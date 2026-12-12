@@ -242,6 +242,37 @@ class StructuredUserMessageTest {
     }
 
     @Test
+    fun shareWarnsWhenAnArtifactLinkMayBeRewrittenInsideALiteralLabel() {
+        val path = "Reports/artifacts/ab12cd34ef.pdf"
+        val file =
+            """{"type":"workspace_file","workspaceId":"$projectId","path":"$path","entryKind":"file"}"""
+        val prompt = message(eventParts(file))
+        assertEquals("@$path", prompt.blocks.userSummaryText())
+        assertTrue(prompt.hasIncompleteSharePreview())
+        val note = message(eventParts("""{"type":"feedback","quote":"Quote","note":[$file]}"""))
+        assertEquals("Quote\n@$path", note.blocks.userSummaryText())
+        assertTrue(note.hasIncompleteSharePreview())
+    }
+
+    @Test
+    fun shareReusesTheFirstSelectedFilenameForEachPhysicalAttachment() {
+        val original =
+            """{"type":"file","fileId":"original","filenameSnapshot":".photo","contentType":"image/jpeg","annotatedFileId":"marked"}"""
+        val later =
+            """{"type":"file","fileId":"marked","filenameSnapshot":"updated.png","contentType":"image/png"}"""
+        val first = message(eventParts(original, id = "first", seq = 1))
+        val second = message(eventParts(later, id = "second", seq = 2))
+        assertEquals(".photo", first.blocks.userSummaryText())
+        val rows = listOf(ConversationMessage(second), ConversationMessage(first))
+        val both = rows.sharedAttachmentNames()
+        assertEquals(".photo.annotated.png", second.blocks.single().sharedFilename(both))
+        val single = rows.take(1).sharedAttachmentNames()
+        assertEquals("updated.png", second.blocks.single().sharedFilename(single))
+        val malformed = message(eventParts(original.replace("\"marked\"", "123")))
+        assertTrue(malformed.hasIncompleteSharePreview())
+    }
+
+    @Test
     fun partialPreviewsFlagUnsupportedBodyAndNotePartsWithoutExposingTheirFields() {
         val file =
             """{"type":"workspace_file","workspaceId":"$projectId","path":"hidden","entryKind":"file"}"""

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_share_snapshot_hint">Only selected messages are shared. New messages won’t be added. Viewers get copies of attachments and eligible linked artifact files. Other links stay links. Workspace paths and skill names are shared as text only.</string>
+    <string name="conversation_share_snapshot_hint">Only selected messages are shared. New messages won’t be added. Workspace mentions show paths and skill names as text. Viewers get copies of attachments and eligible artifact files linked anywhere in the text. Other links stay links.</string>
     <string name="conversation_share_incomplete">The link may include content you can’t preview.</string>
     <string name="conversation_share_title">Share conversation</string>
     <string name="conversation_share_all">Select all</string>

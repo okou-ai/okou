@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_share_snapshot_hint">選択したメッセージのみ共有され、新しいメッセージは追加されません。閲覧者には添付ファイルと、リンク先の成果物ファイルのうちコピー可能なもののコピーが表示されます。その他のリンクはそのままです。ワークスペースのパスとスキル名はテキストとしてのみ共有されます。</string>
+    <string name="conversation_share_snapshot_hint">選択したメッセージのみ共有され、新しいメッセージは追加されません。ワークスペースのパスとスキル名はテキストで表示されます。閲覧者には添付ファイルと、本文中のどこにリンクがあっても、コピー可能な成果物ファイルのコピーが表示されます。その他のリンクはそのままです。</string>
     <string name="conversation_share_incomplete">リンクにはプレビューに表示されない内容が含まれる場合があります。</string>
     <string name="conversation_share_title">会話を共有</string>
     <string name="conversation_share_all">すべて選択</string>

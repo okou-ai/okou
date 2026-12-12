@@ -52,6 +52,9 @@ data class HistoryFeedback(
     val forwardedChatTitle: String? = null,
 ) {
     val displayQuote: String
+        get() = if (source is HistoryFeedbackSource.Suggestion) sharedQuote else quote
+
+    internal val sharedQuote: String
         get() =
             if (suggestionTitle != null) {
                 val rationale = suggestionRationale?.takeIf { it.isNotBlank() }
@@ -75,6 +78,7 @@ data class HistoryBlock(
     val attachment: ChatAttachmentReference? = null,
     val inlineReference: Boolean = false,
     val feedback: HistoryFeedback? = null,
+    internal val annotatedFileId: String? = null,
 ) {
     init {
         require(kind != HistoryBlockKind.Feedback || feedback != null) {
@@ -83,8 +87,8 @@ data class HistoryBlock(
     }
 }
 
-internal fun ChatAttachmentReference.historyBlock() =
-    HistoryBlock(HistoryBlockKind.Attachment, "", filename, this)
+internal fun ChatAttachmentReference.historyBlock(annotatedFileId: String? = null) =
+    HistoryBlock(HistoryBlockKind.Attachment, "", filename, this, annotatedFileId = annotatedFileId)
 
 data class HistoryMessage(
     val id: String,
@@ -549,21 +553,23 @@ private fun userBlocks(value: JsonElement?, parts: JsonArray?): List<HistoryBloc
         }
     }
     return buildList {
+        // The snapshot removes files and run references before pairing suggestion context.
+        var previousPublicIndex = -1
         for ((index, part) in parts.withIndex()) {
             val objectPart = part as? JsonObject
             val block =
                 when (objectPart?.stringField("type")) {
+                    "chat_fork",
+                    "chat_thread" -> part.inlineUserBlock() ?: continue
                     "file" -> {
-                        val id = objectPart.text("fileId")
-                        val name = objectPart.text("filenameSnapshot")
-                        val type = objectPart.text("contentType")
-                        if (id.isNullOrBlank() || name.isNullOrBlank() || type.isNullOrBlank())
-                            objectPart.reference("filenameSnapshot")
-                        else ChatAttachmentReference(id, name, type).historyBlock()
+                        add(objectPart.fileBlock())
+                        continue
                     }
                     "feedback" ->
                         objectPart.feedbackBlock(
-                            previousPart = parts.getOrNull(index - 1),
+                            suggestion =
+                                readSuggestionContext(parts.getOrNull(previousPublicIndex)),
+                            adjacent = previousPublicIndex == index - 1,
                             forwardedChatTitle = forwardedChatTitle,
                         )
                     "attachment",
@@ -572,8 +578,24 @@ private fun userBlocks(value: JsonElement?, parts: JsonArray?): List<HistoryBloc
                     else -> part.inlineUserBlock()
                 }
             if (block != null) add(block)
+            previousPublicIndex = index
         }
     }
+}
+
+private fun JsonObject.fileBlock(): HistoryBlock {
+    val id = stringField("fileId")
+    val name = stringField("filenameSnapshot")
+    val mime = stringField("contentType")
+    val annotatedId = stringField("annotatedFileId")
+    if (
+        id.isNullOrBlank() ||
+            name.isNullOrBlank() ||
+            mime.isNullOrBlank() ||
+            ("annotatedFileId" in this && annotatedId.isNullOrBlank())
+    )
+        return reference("filenameSnapshot")
+    return ChatAttachmentReference(id, name, mime).historyBlock(annotatedId)
 }
 
 private const val SuggestionContextPrefix = "Okou suggestion context v1:\n"
@@ -669,7 +691,8 @@ private fun parseFeedbackSource(raw: JsonElement): HistoryFeedbackSource? {
 }
 
 private fun JsonObject.feedbackBlock(
-    previousPart: JsonElement?,
+    suggestion: ParsedSuggestionContext?,
+    adjacent: Boolean,
     forwardedChatTitle: String?,
 ): HistoryBlock {
     val quote =
@@ -682,9 +705,9 @@ private fun JsonObject.feedbackBlock(
             parseFeedbackSource(getValue("source"))
                 ?: return HistoryBlock(HistoryBlockKind.Unsupported, toString())
         else HistoryFeedbackSource.Reply
-    val suggestion = readSuggestionContext(previousPart)
     val source =
-        if (suggestion != null) HistoryFeedbackSource.Suggestion(suggestion.suggestionId)
+        if (suggestion != null && adjacent)
+            HistoryFeedbackSource.Suggestion(suggestion.suggestionId)
         else parsedSource
     val note = rawNote.mapNotNull { it.inlineUserBlock() }
     val feedback =

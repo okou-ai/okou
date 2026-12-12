@@ -108,14 +108,56 @@ internal data class ConversationShareState(
                 problem != ConversationShareProblem.TooLarge
 }
 
-internal fun HistoryMessage.hasIncompleteSharePreview(): Boolean = blocks.any { block ->
-    block.isPreviewPlaceholder() || block.feedback?.note?.any { it.isPreviewPlaceholder() } == true
+private val HistoryBlock.sharedFileId: String?
+    get() = annotatedFileId ?: attachment?.id
+
+internal fun HistoryBlock.sharedFilename(names: Map<String, String> = emptyMap()): String? {
+    val id = sharedFileId
+    if (id != null)
+        names[id]?.let {
+            return it
+        }
+    val name = title ?: return null
+    if (annotatedFileId == null) return name
+    // Match annotatedImageFilename, including extensionless files and leading dots.
+    val stem = name.substringBeforeLast('.').ifEmpty { name }
+    return "$stem.annotated.png"
 }
 
-private fun HistoryBlock.isPreviewPlaceholder(): Boolean =
-    kind == HistoryBlockKind.Unsupported ||
-        (kind == HistoryBlockKind.Reference && !inlineReference) ||
-        (kind == HistoryBlockKind.Attachment && title.isNullOrBlank())
+// The server reuses the first selected copy of each file in event order, even across turns.
+internal fun List<ConversationMessage>.sharedAttachmentNames(): Map<String, String> {
+    val first = mutableMapOf<String, Long>()
+    val names = mutableMapOf<String, String>()
+    for ((message) in this) {
+        val seq = message.sourceSeqId ?: continue
+        for (block in message.blocks) {
+            val id = block.sharedFileId ?: continue
+            val previous = first[id]
+            if (previous != null && previous <= seq) continue
+            names[id] = block.sharedFilename() ?: continue
+            first[id] = seq
+        }
+    }
+    return names
+}
+
+internal fun HistoryMessage.hasIncompleteSharePreview(): Boolean = blocks.any { block ->
+    block.needsPreviewWarning() || block.feedback?.note?.any { it.needsPreviewWarning() } == true
+}
+
+private fun HistoryBlock.needsPreviewWarning(): Boolean =
+    when (kind) {
+        HistoryBlockKind.Unsupported -> true
+        HistoryBlockKind.Attachment -> title.isNullOrBlank()
+        // The snapshot scans the projected text, even inside otherwise literal reference labels.
+        HistoryBlockKind.Reference ->
+            !inlineReference ||
+                title == null ||
+                "/artifacts/" in title ||
+                "/api/web/file-url" in title ||
+                ".r2.cloudflarestorage.com/" in title
+        else -> false
+    }
 
 internal fun HistoryMessage.eligibleForConversationShare(history: HistoryTranscript): Boolean =
     sourceSeqId != null &&

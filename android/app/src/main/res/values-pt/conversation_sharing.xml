@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_share_snapshot_hint">Somente as mensagens selecionadas serão compartilhadas. Novas mensagens não serão adicionadas. Quem abrir o link verá cópias dos anexos e dos arquivos de artefatos vinculados que podem ser copiados. Os demais links serão mantidos. Os caminhos do espaço de trabalho e os nomes das habilidades serão compartilhados apenas como texto.</string>
+    <string name="conversation_share_snapshot_hint">Somente as mensagens selecionadas serão compartilhadas. Novas mensagens não serão adicionadas. As menções ao espaço de trabalho mostram caminhos e nomes de habilidades em texto. Quem abrir o link verá cópias dos anexos e dos arquivos de artefatos que podem ser copiados e têm links em qualquer parte do texto. Os demais links serão mantidos.</string>
     <string name="conversation_share_incomplete">O link pode incluir conteúdo que não aparece na prévia.</string>
     <string name="conversation_share_title">Compartilhar conversa</string>
     <string name="conversation_share_all">Selecionar tudo</string>

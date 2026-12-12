@@ -418,6 +418,51 @@ class ConversationShareMessageTest {
     }
 
     @Test
+    fun shareUsesPublicSuggestionAndAnnotatedImageWithoutChangingTheChat() {
+        val context =
+            """{"suggestionId":"$CHAT_PERSONAL","draftId":"$HISTORY_RUN","optionId":"custom","titleSnapshot":"Review plan","rationaleSnapshot":"Before publishing","contextVersion":"active","attachmentIds":[]}"""
+        val metadata = JsonPrimitive("Okou suggestion context v1:\n$context")
+        val file =
+            """{"type":"file","fileId":"original","filenameSnapshot":"plan.v2.jpg","contentType":"image/jpeg","annotatedFileId":"marked","annotations":{"marks":[{"id":"hide","shape":"redact","rect":{"x":0.1,"y":0.2,"width":0.3,"height":0.4}}]}}"""
+        val note =
+            """{"type":"workspace_skill","workspaceId":"$CHAT_PERSONAL","name":"review","scope":"personal","path":"private/SKILL.md"}"""
+        val document =
+            Json.parseToJsonElement(
+                """{"version":1,"parts":[{"type":"additional_info","text":$metadata},$file,{"type":"feedback","quote":"Original quote","note":[$note]}]}""",
+            )
+        val blocks = projectUserMessageBlocks(document)
+        val message = HistoryMessage("input", HISTORY_RUN, HistoryRole.User, blocks)
+        assertEquals("Original quote\n/review\nplan.v2.jpg", blocks.userSummaryText())
+        assertEquals("original", blocks.first().attachment?.id)
+        assertFalse(message.hasIncompleteSharePreview())
+        var selecting by mutableStateOf(true)
+        compose.setContent {
+            OkouTheme {
+                if (selecting) ConversationShareChoice(message, false, { selecting = false })
+                else ConversationShareMessage(message)
+            }
+        }
+        fun checkContent() {
+            for (label in
+                listOf("Review plan\nBefore publishing", "/review", "plan.v2.annotated.png")) {
+                compose
+                    .onNodeWithText(label, useUnmergedTree = true)
+                    .assertIsDisplayed()
+                    .assertHasNoClickAction()
+            }
+            for (privateValue in
+                listOf("Original quote", "plan.v2.jpg", "marked", "redact", "private/SKILL.md")) {
+                compose
+                    .onNodeWithText(privateValue, substring = true, useUnmergedTree = true)
+                    .assertDoesNotExist()
+            }
+        }
+        checkContent()
+        compose.onNodeWithTag("conversation_share_choice_input").performClick()
+        checkContent()
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w320dp-h780dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun shareShowsTheEntireTriggerAndOnlyTheWorkflowNameUsedInTheSnapshot() {

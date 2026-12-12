@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_share_snapshot_hint">Solo se comparten los mensajes seleccionados. No se añadirán mensajes nuevos. Se incluyen copias de los adjuntos y de los archivos de artefactos enlazados que se puedan copiar. Los demás enlaces se conservan. Las rutas del espacio de trabajo y los nombres de habilidades se comparten solo como texto.</string>
+    <string name="conversation_share_snapshot_hint">Solo se comparten los mensajes seleccionados. No se añadirán mensajes nuevos. Las menciones del espacio de trabajo muestran rutas y nombres de habilidades como texto. Se incluyen copias de los adjuntos y de los archivos de artefactos que se puedan copiar y estén enlazados en cualquier parte del texto. Los demás enlaces se conservan.</string>
     <string name="conversation_share_incomplete">El enlace puede incluir contenido que no aparece en la vista previa.</string>
     <string name="conversation_share_title">Compartir conversación</string>
     <string name="conversation_share_all">Seleccionar todo</string>

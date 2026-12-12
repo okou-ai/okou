@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_share_snapshot_hint">連結只包含選取的訊息，不會加入新訊息。檢視者能看到附件及符合條件的成果連結所指向的檔案副本。其他連結維持原樣。工作區路徑與技能名稱只會以文字分享。</string>
+    <string name="conversation_share_snapshot_hint">連結只包含選取的訊息，不會加入新訊息。工作區路徑和技能名稱以文字顯示。檢視者會收到附件的副本。文字中的成果連結無論出現在何處，只要符合條件，對應檔案也會一併複製。其他連結維持原樣。</string>
     <string name="conversation_share_incomplete">連結可能包含無法預覽的內容。</string>
     <string name="conversation_share_title">分享對話</string>
     <string name="conversation_share_all">全選</string>
