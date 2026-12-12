@@ -65,7 +65,7 @@ final class WorkspaceSynchronization {
 
   func cancelRefresh() {
     startupGeneration = UUID()
-    refreshTask?.cancel()
+    cancelWorkers()
   }
 
   func stopRealtime() {
@@ -75,8 +75,13 @@ final class WorkspaceSynchronization {
 
   var connectionStatus: RealtimeConnectionStatus { resources.connectionStatus }
   private(set) var realtime: RealtimeService?
-  private var invalidations: Set<ChatInvalidation> = []
-  private var refreshTask: Task<Void, Never>?
+  // Only reads with a common consistency boundary wait for each other. Each group owns at
+  // most one worker and one coalesced follow-up batch, even during a burst of notifications.
+  private enum Resource: CaseIterable {
+    case chats, models, projects, integrations
+  }
+  private var pending: [Resource: Set<ChatInvalidation>] = [:]
+  private var workers: [Resource: Task<Void, Never>] = [:]
   private(set) var refreshGeneration = UUID()
   private(set) var refreshSuspended = false
   private var startupHistoryWarmingRequested = false
@@ -173,13 +178,12 @@ final class WorkspaceSynchronization {
       projectBootstrap?.beginRecovery()
       refreshSuspended = true
       refreshGeneration = UUID()
-      refreshTask?.cancel()
-      refreshTask = nil
+      cancelWorkers()
       conversations.suspendWarming()
-      if list.cancelRefresh() { invalidations.insert(.threadList) }
+      if list.cancelRefresh() { enqueue(.threadList) }
       for conversation in conversations.values { conversation.cancelRefresh() }
       // Other resources revalidate on return; list reads retain only unfinished or new work.
-      invalidations.insert(.foregroundResume)
+      enqueue(.foregroundResume)
     } else if active {
       refreshSuspended = false
       if resuming, connectionStatus == .connected {
@@ -210,48 +214,122 @@ final class WorkspaceSynchronization {
     } else if invalidation == .realtimeResume {
       projectBootstrap?.resumeContinuously()
     }
-    invalidations.insert(invalidation)
-    resumePendingRefresh()
+    enqueue(invalidation)
+    startWorkers()
   }
 
-  @discardableResult
+  private func enqueue(_ change: ChatInvalidation) {
+    func add(_ resource: Resource) {
+      pending[resource, default: []].insert(change)
+    }
+    switch change {
+    case .startup, .initialSubscriptions, .reconnected, .foregroundResume, .realtimeGap:
+      for resource in Resource.allCases { add(resource) }
+    case .realtimeResume:
+      add(.models)
+      add(.projects)
+      add(.integrations)
+    case .threadList:
+      add(.chats)
+      add(.models)
+      add(.projects)
+    case .history, .detail:
+      add(.chats)
+      add(.integrations)
+    case .indicators, .readCursor, .usage:
+      add(.chats)
+    case .modelPreference, .remoteDevices, .runModels:
+      add(.models)
+    case .computerAccess, .connectorAccounts, .mailDraft, .forYou:
+      add(.integrations)
+    }
+    if selectedConversation?.modelSelection?.needsThreadReadback == true { add(.models) }
+  }
+
+  private func cancelWorkers() {
+    for task in workers.values { task.cancel() }
+    workers.removeAll()
+  }
+
+  private func startWorkers() {
+    guard !closed, !needsUpgrade, !refreshSuspended else { return }
+    let generation = refreshGeneration
+    for resource in Resource.allCases where pending[resource] != nil && workers[resource] == nil {
+      let worker = Task { [weak self, weak workspace = workspace] in
+        guard let self, let workspace else { return }
+        defer { withExtendedLifetime(workspace) {} }
+        defer {
+          if refreshGeneration == generation { workers[resource] = nil }
+        }
+        while canRefresh(generation), let batch = pending.removeValue(forKey: resource) {
+          switch resource {
+          case .chats:
+            await refreshChats(batch)
+          case .models:
+            // Publishing the list can supply a missing row or reveal a conflict with a
+            // confirmed model. Start independent model reads before waiting for that row.
+            let waitingForRow =
+              selectedThreadID != nil
+              && (selectedConversation == nil || batch.contains(where: \.refreshesThreadList))
+            let row = waitingForRow ? workers[.chats] : nil
+            await refreshModels(batch)
+            await row?.value
+            if canRefresh(generation) { await refreshSelection(batch) }
+          case .projects:
+            await refreshProjects(batch)
+          case .integrations:
+            await refreshIntegrations(batch)
+          }
+        }
+      }
+      workers[resource] = worker
+      lifecycleTasks.track(worker)
+    }
+  }
+
+  private func canRefresh(_ generation: UUID) -> Bool {
+    !closed && !needsUpgrade && !refreshSuspended && !Task.isCancelled
+      && generation == refreshGeneration
+  }
+
   func resumePendingRefresh() -> Task<Void, Never>? {
     guard !closed, !needsUpgrade, !refreshSuspended else { return nil }
-    if let refreshTask { return refreshTask }
-    guard !invalidations.isEmpty else { return nil }
-    let generation = refreshGeneration
-    refreshTask = Task { [weak self, weak workspace = workspace] in
-      guard let self, let workspace else { return }
-      defer { withExtendedLifetime(workspace) {} }
-      defer {
-        if refreshGeneration == generation { refreshTask = nil }
-      }
-      while !invalidations.isEmpty && !closed && !needsUpgrade && !Task.isCancelled
-        && refreshGeneration == generation
-      {
-        let batch = invalidations
-        invalidations.removeAll()
-        await refresh(batch)
-      }
+    startWorkers()
+    let active = Array(workers.values)
+    guard !active.isEmpty else { return nil }
+    return Task {
+      for worker in active { await worker.value }
     }
-    if let refreshTask { lifecycleTasks.track(refreshTask) }
-    return refreshTask
   }
 
   /// Awaitable refresh boundary used by manual refresh and deterministic HTTP tests.
   func refresh(_ batch: Set<ChatInvalidation> = [.reconnected]) async {
     guard !closed, !needsUpgrade, !Task.isCancelled else { return }
     if refreshSuspended {
-      invalidations.formUnion(batch.filter(\.refreshesThreadList))
+      for change in batch where change.refreshesThreadList { enqueue(change) }
       return
     }
     let generation = refreshGeneration
-    let full = batch.contains(where: \.requiresFullRefresh)
-    let observedNotificationRevision = notificationRevision()
-    let selectedBeforeRefresh = selectedThreadID
-    let awaitingSelectedThread = selectedThreadID != nil && selectedConversation == nil
-    async let historyRefresh: Void = refreshConversations(batch, generation: generation)
-    // Model catch-up must stay fresh, but it does not gate the chat list or messages.
+    async let models: Void = refreshModels(batch)
+    async let projectList: Void = refreshProjects(batch)
+    async let integrations: Void = refreshIntegrations(batch)
+    await refreshChats(batch)
+    await models
+    await projectList
+    await integrations
+    if canRefresh(generation) { await refreshSelection(batch) }
+  }
+
+  private func refreshSelection(_ batch: Set<ChatInvalidation>) async {
+    if modelStore.configuration != nil,
+      batch.contains(where: \.requiresFullRefresh)
+        || selectedConversation?.modelSelection?.needsThreadReadback == true
+    {
+      await selectedConversation?.modelSelection?.refresh()
+    }
+  }
+
+  private func refreshIntegrations(_ batch: Set<ChatInvalidation>) async {
     async let accessRefresh: Void = refreshComputerAuthorizations(batch)
     async let mailRefresh: Void = refreshMailDrafts(batch)
     if batch.contains(.forYou)
@@ -259,37 +337,37 @@ final class WorkspaceSynchronization {
     {
       do { try resources.refreshForYouSummary() } catch { didFail(error) }
     }
-    async let modelRefresh: Void = refreshModels(batch)
-    async let projectRefresh: Void = refreshProjects(batch)
+    await accessRefresh
+    await mailRefresh
+  }
+
+  private func refreshChats(_ batch: Set<ChatInvalidation>) async {
+    let generation = refreshGeneration
+    let full = batch.contains(where: \.requiresFullRefresh)
+    let observedNotificationRevision = notificationRevision()
+    let selectedBeforeRefresh = selectedThreadID
+    let awaitingSelectedThread = selectedThreadID != nil && selectedConversation == nil
+    async let historyRefresh: Void = refreshConversations(batch, generation: generation)
     async let indicatorsRefresh: Void = refreshIndicators(batch)
     guard refreshGeneration == generation, !Task.isCancelled else { return }
     if batch.contains(where: \.refreshesThreadList) {
       await list.refresh(includingIndicators: false)
     }
-    guard !closed, !needsUpgrade, !Task.isCancelled, refreshGeneration == generation else { return }
+    guard canRefresh(generation) else { return }
     await historyRefresh
     if awaitingSelectedThread, selectedThreadID == selectedBeforeRefresh {
       await selectedConversation?.refresh(waitForCurrent: true)
     }
     await indicatorsRefresh
-    guard !closed, !needsUpgrade, !Task.isCancelled, refreshGeneration == generation else { return }
+    guard canRefresh(generation) else { return }
     if full || batch.contains(.readCursor), selectedThreadID == selectedBeforeRefresh {
       // Either independent read can finish first. Confirm read state with both
       // published results, before waiting on unrelated workspace resources.
       await selectedConversation?.reconcileReadState()
     }
-    guard !closed, !needsUpgrade, !Task.isCancelled, refreshGeneration == generation else { return }
-    await accessRefresh
-    await mailRefresh
-    await modelRefresh
-    await projectRefresh
-    guard !closed, !needsUpgrade, !Task.isCancelled, refreshGeneration == generation else { return }
-    if modelStore.configuration != nil,
-      full || selectedConversation?.modelSelection?.needsThreadReadback == true
-    {
-      await selectedConversation?.modelSelection?.refresh()
-    }
+    guard canRefresh(generation) else { return }
     await conversations.trimConversations(limit: conversationLimit)
+    guard canRefresh(generation) else { return }
     if notificationRevision() == observedNotificationRevision,
       batch.contains(.indicators) || batch.contains(.readCursor)
         || batch.contains(.initialSubscriptions) || batch.contains(.realtimeGap)
