@@ -8,6 +8,12 @@ import androidx.compose.ui.res.stringResource
 
 @Composable
 internal fun WorkflowGmailConditions(config: WorkflowAutomationVariant3EventConfig) {
+    config.threadId?.let {
+        WorkflowSecondary(
+            stringResource(R.string.workflow_mail_thread_id, quotedTerm(it)),
+            small = true,
+        )
+    }
     config.match?.let { match ->
         match.from?.let { from ->
             from.contains?.let {
@@ -42,9 +48,9 @@ internal fun WorkflowGmailConditions(config: WorkflowAutomationVariant3EventConf
             )
         }
         match.subject?.let { subject ->
-            // The single contains condition already appears in the rule title.
             GmailTextConditions(
                 R.string.workflow_mail_field_subject,
+                contains = subject.contains,
                 containsAny = subject.containsAny,
                 doesNotContain = subject.doesNotContain,
                 doesNotContainAny = subject.doesNotContainAny,
@@ -59,12 +65,6 @@ internal fun WorkflowGmailConditions(config: WorkflowAutomationVariant3EventConf
                 doesNotContainAny = body.doesNotContainAny,
             )
         }
-    }
-    config.threadId?.let {
-        WorkflowSecondary(
-            stringResource(R.string.workflow_mail_thread_id, quotedTerm(it)),
-            small = true,
-        )
     }
 }
 

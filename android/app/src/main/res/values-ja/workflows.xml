@@ -65,7 +65,15 @@
     <string name="workflow_mail_thread_id">スレッド ID は %1$s です</string>
     <string name="workflow_mail_labeled">Gmail のラベルを適用</string>
     <string name="workflow_mail_received">Gmail のメールを受信</string>
-    <string name="workflow_mail_subject_contains">Gmail のメール · 件名に %1$s を含む</string>
+    <string name="workflow_watched_chat">監視対象のチャット</string>
+    <string name="workflow_run_outcome">実行結果</string>
+    <string name="workflow_run_completed">完了</string>
+    <string name="workflow_run_failed">失敗</string>
+    <string name="workflow_run_canceled">キャンセル済み</string>
+    <string name="workflow_output_pattern">出力パターン</string>
+    <string name="workflow_parent_page">親ページ</string>
+    <string name="workflow_page">ページ</string>
+    <string name="workflow_data_source">データソース</string>
     <string name="workflow_manual">手動</string>
     <string name="workflow_match_subject">件名に含む</string>
     <string name="workflow_meet">Google Meet</string>
@@ -113,6 +121,7 @@
     <string name="workflow_use_in_chat">チャットで使う</string>
     <string name="workflow_view_connection">接続を表示</string>
     <string name="workflow_webhook">Webhook を受信</string>
+    <string name="workflow_rule_id">ルール ID</string>
     <string name="workflow_weekday_schedule">平日 %1$s</string>
     <string name="workflow_weekdays">平日</string>
     <string name="workflow_write_failed">保存できませんでした。変更内容は保持されています。</string>

@@ -65,7 +65,15 @@
     <string name="workflow_mail_thread_id">Thread-ID ist %1$s</string>
     <string name="workflow_mail_labeled">Gmail-Label hinzugefügt</string>
     <string name="workflow_mail_received">Gmail-Nachricht empfangen</string>
-    <string name="workflow_mail_subject_contains">Gmail-Nachricht · Betreff enthält %1$s</string>
+    <string name="workflow_watched_chat">Beobachteter Chat</string>
+    <string name="workflow_run_outcome">Ergebnis des Laufs</string>
+    <string name="workflow_run_completed">Abgeschlossen</string>
+    <string name="workflow_run_failed">Fehlgeschlagen</string>
+    <string name="workflow_run_canceled">Abgebrochen</string>
+    <string name="workflow_output_pattern">Ausgabemuster</string>
+    <string name="workflow_parent_page">Übergeordnete Seite</string>
+    <string name="workflow_page">Seite</string>
+    <string name="workflow_data_source">Datenquelle</string>
     <string name="workflow_manual">Manuell</string>
     <string name="workflow_match_subject">Betreff enthält</string>
     <string name="workflow_meet">Google Meet</string>
@@ -113,6 +121,7 @@
     <string name="workflow_use_in_chat">Im Chat verwenden</string>
     <string name="workflow_view_connection">Verbindungen ansehen</string>
     <string name="workflow_webhook">Webhook empfangen</string>
+    <string name="workflow_rule_id">Regel-ID</string>
     <string name="workflow_weekday_schedule">Werktags um %1$s</string>
     <string name="workflow_weekdays">Werktags</string>
     <string name="workflow_write_failed">Speichern fehlgeschlagen. Deine Änderungen sind noch da.</string>

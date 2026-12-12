@@ -65,7 +65,15 @@
     <string name="workflow_mail_thread_id">ID thread adalah %1$s</string>
     <string name="workflow_mail_labeled">Label Gmail diterapkan</string>
     <string name="workflow_mail_received">Pesan Gmail diterima</string>
-    <string name="workflow_mail_subject_contains">Pesan Gmail · Subjek berisi %1$s</string>
+    <string name="workflow_watched_chat">Chat yang dipantau</string>
+    <string name="workflow_run_outcome">Hasil eksekusi</string>
+    <string name="workflow_run_completed">Selesai</string>
+    <string name="workflow_run_failed">Gagal</string>
+    <string name="workflow_run_canceled">Dibatalkan</string>
+    <string name="workflow_output_pattern">Pola keluaran</string>
+    <string name="workflow_parent_page">Halaman induk</string>
+    <string name="workflow_page">Halaman</string>
+    <string name="workflow_data_source">Sumber data</string>
     <string name="workflow_manual">Manual</string>
     <string name="workflow_match_subject">Subjek berisi</string>
     <string name="workflow_meet">Google Meet</string>
@@ -113,6 +121,7 @@
     <string name="workflow_use_in_chat">Gunakan di chat</string>
     <string name="workflow_view_connection">Lihat koneksi</string>
     <string name="workflow_webhook">Webhook diterima</string>
+    <string name="workflow_rule_id">ID aturan</string>
     <string name="workflow_weekday_schedule">Hari kerja pukul %1$s</string>
     <string name="workflow_weekdays">Hari kerja</string>
     <string name="workflow_write_failed">Tidak dapat menyimpan. Perubahan Anda masih tersimpan di formulir.</string>

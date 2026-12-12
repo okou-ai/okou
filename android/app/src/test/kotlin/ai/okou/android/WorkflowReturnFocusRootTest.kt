@@ -128,7 +128,7 @@ internal class WorkflowReturnFocusRootTest : WorkflowRootTestFixture() {
     fun savingNewEventRuleRevealsOffscreenRowBelowStickyTabsAndFocusesEdit() =
         withHardwareKeyboard {
             app.fixture.calendarConnected = true
-            app.fixture.additionalGithubRules = fillerGithubRules(10)
+            app.fixture.additionalRules = fillerGithubRules(10)
             openWorkflowDetail()
             val automationsTab = compose.onNodeWithTag("workflow_tab_automations")
             automationsTab.performClick()
@@ -159,7 +159,7 @@ internal class WorkflowReturnFocusRootTest : WorkflowRootTestFixture() {
         withHardwareKeyboard {
             app.fixture.calendarConnected = true
             app.fixture.calendarId = "primary"
-            app.fixture.additionalGithubRules = fillerGithubRules(10)
+            app.fixture.additionalRules = fillerGithubRules(10)
             val originalQualifiers = RuntimeEnvironment.getQualifiers()
             try {
                 openWorkflowDetail()
