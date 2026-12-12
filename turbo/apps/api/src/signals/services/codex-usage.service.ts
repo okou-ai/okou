@@ -365,6 +365,7 @@ export async function fetchCodexUsageMetadata(
         accept(
           fetch(CHATGPT_USAGE_URL, {
             method: "GET",
+            signal,
             headers: {
               authorization: `Bearer ${args.accessToken}`,
               "chatgpt-account-id": args.accountId,

@@ -756,6 +756,57 @@ describe("DB-backed subscription usage cache", () => {
     expect(calls).toBe(1);
   });
 
+  it("cancels a pending Codex usage GET and recovers the abandoned read after expiry", async () => {
+    const start = Date.UTC(2030, 0, 1);
+    mockNow(start);
+    await connectCodexAccount(createBddApi(context).user(), randomUUID());
+    const entered = createDeferredPromise<AbortSignal>(context.signal);
+    const release = createDeferredPromise<void>(context.signal);
+    let calls = 0;
+    server.use(
+      http.get(
+        "https://chatgpt.com/backend-api/wham/usage",
+        async ({ request }) => {
+          calls += 1;
+          if (calls === 1) {
+            entered.resolve(request.signal);
+            await release.promise;
+          }
+          return HttpResponse.json({
+            rate_limit: {
+              primary_window: {
+                used_percent: 25,
+                limit_window_seconds: 18_000,
+              },
+            },
+          });
+        },
+      ),
+    );
+
+    const controller = new AbortController();
+    const client = setupApp({
+      context,
+      routes,
+      signal: AbortSignal.any([context.signal, controller.signal]),
+      rethrowErrors: true,
+    })(thirdPartySubscriptionsMainContract);
+    const pending = settleIncludingAbort(client.list({ headers }));
+    const upstream = await entered.promise;
+    const reason = new DOMException("Instance stopped", "AbortError");
+    controller.abort(reason);
+    release.resolve();
+    await expect(pending).resolves.toStrictEqual({ ok: false, error: reason });
+    expect(upstream.aborted).toBeTruthy();
+
+    mockNow(start + 31_000);
+    await expect(firstProvider()).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: { remainingPercent: 75 } },
+      subscriptionUsageCachedAt: new Date(now()).toISOString(),
+    });
+    expect(calls).toBe(2);
+  });
+
   it("rejects a read that completes after credit consumption even when the cache was empty", async () => {
     const actor = createBddApi(context).user();
     const id = await connectCodexAccount(actor, randomUUID());
