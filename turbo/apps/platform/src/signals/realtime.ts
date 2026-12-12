@@ -638,6 +638,9 @@ const connectRealtimeClient$ = command(
         return createClient(platformRealtimeTokenContract);
       }, signal),
       autoConnect: true,
+      // A canceled navigation or back/forward cache restore can reuse the
+      // page after beforeunload. Let the root signal close the client.
+      closeOnUnload: false,
     });
 
     let closed = false;
