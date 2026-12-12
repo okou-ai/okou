@@ -14,6 +14,7 @@ import ai.okou.android.artifacts.ArtifactRowPlaceholder
 import ai.okou.android.artifacts.ChatArtifactResources
 import ai.okou.android.artifacts.ConfirmedArtifactCatalog
 import ai.okou.android.chat.ChatListUiState
+import ai.okou.android.chat.ChatModelSubtitle
 import ai.okou.android.chat.ComposerWorkflowCatalog
 import ai.okou.android.chat.ComposerWorkflowPickerContent
 import ai.okou.android.chat.ComposerWorkflowService
@@ -137,7 +138,7 @@ class WorkspaceChromeAndSkeletonTest {
             OkouTheme(false) {
                 WorkspaceDetailTopBar(
                     title = "Release notes",
-                    subtitle = "Project Alpha",
+                    subtitle = { ChatModelSubtitle(model = null, project = "Project Alpha") },
                     modifier = Modifier.testTag("detail_top_bar"),
                     onBack = {},
                     horizontalInset = if (wideInset) 28.dp else 12.dp,
