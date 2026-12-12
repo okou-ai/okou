@@ -341,7 +341,10 @@ export class Realtime {
   private readonly connectedOnceListeners = new Set<ConnectionEventListener>();
   private readonly failedOnceListeners = new Set<ConnectionEventListener>();
 
-  constructor(config?: { authCallback?: AuthCallback }) {
+  constructor(config?: {
+    authCallback?: AuthCallback;
+    closeOnUnload?: boolean;
+  }) {
     this.connection = {
       state: "connecting",
       on: (callback) => {
@@ -390,6 +393,17 @@ export class Realtime {
       },
     };
     realtimeInstances.add(this);
+
+    // Ably JS 2.x closes on beforeunload by default, even if the page stays open.
+    if (config?.closeOnUnload !== false) {
+      window.addEventListener(
+        "beforeunload",
+        () => {
+          this.close();
+        },
+        { signal: this.authController.signal },
+      );
+    }
 
     if (config?.authCallback) {
       capturedAuthCallback = config.authCallback;
