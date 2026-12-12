@@ -85,6 +85,7 @@ internal class ConnectorApiFixture(
     @Volatile var firewallCatalogGate: CountDownLatch? = null
     @Volatile var firewallCatalogStarted: CountDownLatch? = null
     @Volatile var firewallWriteStatus: Int? = null
+    @Volatile var loseFirewallReply = false
     @Volatile var firewallWriteRetryAfterSeconds: Long? = null
     @Volatile var firewallWriteStatusForSlug: ((String) -> Int?)? = null
     @Volatile var firewallWriteGate: CountDownLatch? = null
@@ -527,6 +528,7 @@ internal class ConnectorApiFixture(
                         }
                     grants[name] = firewallRule(name, action, expiresAt)
                 }
+                if (loseFirewallReply) return rejected(503)
             }
             json(
                 buildJsonObject {

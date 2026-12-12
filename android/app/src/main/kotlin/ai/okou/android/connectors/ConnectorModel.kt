@@ -171,16 +171,19 @@ internal data class ConnectorUiState(
     val canEditPermissions: Boolean
         get() = permissionAccess == ConnectorPermissionAccess.Editable
 
+    val confirmedPermissionGrants: Map<String, ConnectorPermissionGrant>?
+        get() = permissionGrants.data?.takeIf { permissionGrants.confirmedAt != null }
+
     fun permissionSavePlan(now: Instant): ConnectorFirewallSavePlan? {
         if (
             !canEditPermissions ||
+                permissionGrants.data == null ||
                 (permissionDraft.edits.isEmpty() && !permissionDraft.resetPending)
         ) {
             return null
         }
         val catalog = permissions.data ?: return null
-        val confirmed = permissionGrants.data ?: return null
-        return permissionDraft.savePlan(catalog, confirmed, now)
+        return permissionDraft.savePlan(catalog, confirmedPermissionGrants, now)
     }
 
     val selectedAccountContent: List<ConnectorSavedAccount>?
@@ -797,26 +800,16 @@ internal constructor(
                 }
                 mutableState.update { current ->
                     val catalog = read.data
-                    val confirmed = current.permissionGrants.data
                     current.copy(
                         permissions = read.retaining(current.permissions),
                         permissionDraft =
-                            when {
-                                catalog == null -> current.permissionDraft
-                                confirmed != null ->
-                                    current.permissionDraft.prune(
-                                        catalog,
-                                        confirmed,
-                                        Clock.System.now(),
-                                    )
-                                else ->
-                                    current.permissionDraft.copy(
-                                        edits =
-                                            current.permissionDraft.edits.filterKeys(
-                                                catalog::supports,
-                                            ),
-                                    )
-                            },
+                            if (catalog == null) current.permissionDraft
+                            else
+                                current.permissionDraft.prune(
+                                    catalog,
+                                    current.confirmedPermissionGrants,
+                                    Clock.System.now(),
+                                ),
                     )
                 }
             }
@@ -969,15 +962,20 @@ internal constructor(
         if (!permissionsRequested || !canLoad()) return
         val state = mutableState.value
         val catalog = state.permissions.data
-        val confirmed = state.permissionGrants.data
         if (
             !state.canEditPermissions ||
                 catalog == null ||
-                confirmed == null ||
+                state.permissionGrants.data == null ||
                 state.permissionSave == ConnectorPermissionSave.Saving
         )
             return
-        val draft = update(state.permissionDraft).prune(catalog, confirmed, Clock.System.now())
+        val draft =
+            update(state.permissionDraft)
+                .prune(
+                    catalog,
+                    state.confirmedPermissionGrants,
+                    Clock.System.now(),
+                )
         mutableState.value =
             state.copy(
                 permissionDraft = draft,

@@ -166,8 +166,10 @@ anchored at the bottom during the transition. Show refresh failures as a
 [Snackbar overlay](../shared/state-and-feedback.md#snackbar-and-undo) 8dp above the list
 viewport bottom, including when the actions scroll with the content.
 
-Enable Apply only for a persisted difference against the latest confirmed
-grants. Save once, locking editing and page exit during the request. Use
+Enable Apply for a difference against confirmed grants. If a save is
+unconfirmed, keep explicit edits and resets actionable even when they match
+the old grants. Recheck for differences on the next confirmed read or save.
+Save once, locking editing and page exit during the request. Use
 `Saving…` in the Apply slot. A normal save patches changed rules only and
 leaves the expiry of untouched grants intact. Selecting permanent allow
 clears a timed grant's expiry. A staged reset replaces grants with the final
@@ -348,6 +350,9 @@ directly to the input, restoring draft, caret and keyboard.
   switch it to permanent, and reset to defaults with and without an additional
   edit. Check a concurrent permission update, expiry, save failure and
   loss of the last account. Verify confirmation on discarding edits.
+- Lose the response to an applied allow. Choose the previous deny or reset
+  to the previous defaults. Verify Apply sends the choice and becomes
+  unavailable once the service confirms it.
 - Verify light and dark themes, 320dp at 200% font scale, and short and wide
   layouts. Check that long names wrap, the search and menus remain accessible,
   and Apply stays reachable with save feedback.
