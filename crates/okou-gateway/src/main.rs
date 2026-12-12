@@ -1,5 +1,5 @@
 use std::io::{self, BufRead};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -76,12 +76,9 @@ enum Command {
         /// Override the displayed host name
         #[arg(long)]
         name: Option<String>,
-        /// Removed; rejected with guidance (see `reject_removed_flags`).
+        /// Removed; rejected with guidance (see `reject_removed_no_shell`).
         #[arg(long, hide = true)]
         no_shell: bool,
-        /// Removed; rejected with guidance (see `reject_removed_flags`).
-        #[arg(long, hide = true)]
-        allow_dir: Option<PathBuf>,
     },
     /// Serve the host end of an `okou pipe` relay connection (reads signed URL from stdin)
     PipeHost {
@@ -118,12 +115,9 @@ enum Command {
         /// Optional friendly name shown for this host in Okou
         #[arg(long)]
         name: Option<String>,
-        /// Removed; rejected with guidance (see `reject_removed_flags`).
+        /// Removed; rejected with guidance (see `reject_removed_no_shell`).
         #[arg(long, hide = true)]
         no_shell: bool,
-        /// Removed; rejected with guidance (see `reject_removed_flags`).
-        #[arg(long, hide = true)]
-        allow_dir: Option<PathBuf>,
     },
     /// Remove the installed user background service definition
     Uninstall,
@@ -236,9 +230,8 @@ async fn dispatch(command: Command, pipe_url: Option<String>) -> Result<(), Stri
             api_url,
             name,
             no_shell,
-            allow_dir,
         } => {
-            reject_removed_flags(no_shell, allow_dir.as_deref())?;
+            reject_removed_no_shell(no_shell)?;
             run_foreground(api_url, name).await
         }
         Command::PipeHost { mode, .. } => {
@@ -282,12 +275,8 @@ async fn dispatch(command: Command, pipe_url: Option<String>) -> Result<(), Stri
             )
             .await
         }
-        Command::Install {
-            name,
-            no_shell,
-            allow_dir,
-        } => {
-            reject_removed_flags(no_shell, allow_dir.as_deref())?;
+        Command::Install { name, no_shell } => {
+            reject_removed_no_shell(no_shell)?;
             run_install(name)
         }
         Command::Uninstall => run_uninstall(),
@@ -406,24 +395,16 @@ async fn run_login(
     }
 }
 
-/// N2: remove — `--no-shell` and `--allow-dir` were removed because an
-/// authorized device grants full access to its host. Service units installed
-/// with either must fail loudly instead of silently gaining remote execution or
-/// access outside the old root after an upgrade.
+/// N2: remove — `--no-shell` was removed because access to a host is granted
+/// per device. Service units installed with it must fail loudly instead of
+/// silently gaining remote execution after an upgrade.
 /// Gate: the minimum supported Gateway release is past this one, so no
-/// installed unit still passes the flags.
-fn reject_removed_flags(no_shell: bool, allow_dir: Option<&Path>) -> Result<(), String> {
+/// installed unit still passes the flag.
+fn reject_removed_no_shell(no_shell: bool) -> Result<(), String> {
     if no_shell {
         return Err(
             "`--no-shell` has been removed: access to this host is controlled by device \
 authorization in Okou. Reinstall the service without it: `okou-gateway install`."
-                .to_string(),
-        );
-    }
-    if allow_dir.is_some() {
-        return Err(
-            "`--allow-dir` has been removed: device authorization in Okou grants access to \
-this host's whole file system. Reinstall the service without it: `okou-gateway install`."
                 .to_string(),
         );
     }
