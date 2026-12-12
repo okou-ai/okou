@@ -18,7 +18,11 @@ final class RegisteredFixtureRouteTests: XCTestCase {
       var parts = try XCTUnwrap(URLComponents(string: "https://example.invalid" + target))
       var request = URLRequest(url: try XCTUnwrap(parts.url))
       request.httpMethod = method
-      if let body = row["body"] {
+      if let binary = row["bodyBase64"] as? String {
+        request.httpBody = try XCTUnwrap(Data(base64Encoded: binary))
+        request.setValue(
+          try XCTUnwrap(row["contentType"] as? String), forHTTPHeaderField: "Content-Type")
+      } else if let body = row["body"] {
         request.httpBody = try JSONSerialization.data(
           withJSONObject: body, options: .fragmentsAllowed)
       }

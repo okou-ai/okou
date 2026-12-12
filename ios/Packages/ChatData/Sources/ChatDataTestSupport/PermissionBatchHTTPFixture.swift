@@ -44,8 +44,7 @@ public final class PermissionBatchHTTPFixture: Sendable {
     fileprivate func historyID(at sequence: Int) throws -> String? {
       if sequence == 1 { return PermissionHTTPFixture.messageID }
       guard sequence >= 2, sequence - 2 < events.count else { return nil }
-      struct Identity: Decodable { let id: String }
-      return try JSONDecoder().decode(Identity.self, from: Data(events[sequence - 2].utf8)).id
+      return try fixtureEventID(in: events[sequence - 2])
     }
   }
 
@@ -174,7 +173,9 @@ public final class PermissionBatchHTTPFixture: Sendable {
           return Self.response(["lastReadAt": NSNull()])
         }
         if let continuation {
-          if !value.events.contains(where: { $0.contains(continuation.eventID) }) {
+          if try !value.events.contains(where: {
+            try fixtureEventID(in: $0) == continuation.eventID
+          }) {
             value.events.append(
               Self.row(
                 id: continuation.eventID, sequence: value.events.count + 2,

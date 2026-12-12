@@ -254,7 +254,8 @@ final class FixtureRequestContractTests: XCTestCase {
     let single = PermissionHTTPFixture(onUnhandledRequest: report, beforeRequest: before)
     let batch = PermissionBatchHTTPFixture(onUnhandledRequest: report, beforeRequest: before)
     let event = "63000000-0000-4000-8000-000000000011"
-    let prompt = "Continue"
+    let next = "63000000-0000-4000-8000-000000000012"
+    let prompt = "Continue and keep this reference: " + next
     let valid: [String: Any] = [
       "threadId": PermissionHTTPFixture.threadID, "clientEventId": event,
       "chatThreadSortEventId": event,
@@ -288,10 +289,19 @@ final class FixtureRequestContractTests: XCTestCase {
       XCTAssertEqual(
         try JSONDecoder().decode([String: String].self, from: data),
         ["threadId": PermissionHTTPFixture.threadID])
+      _ = try await http.session.data(for: request)
+      var second = valid
+      second["clientEventId"] = next
+      request.httpBody = try JSONSerialization.data(withJSONObject: second)
+      _ = try await http.session.data(for: request)
     }
-    XCTAssertEqual(seen.withLock { $0 }, 2)
-    XCTAssertEqual(single.state.withLock { $0.events.count }, 1)
-    XCTAssertEqual(batch.state.withLock { $0.events.count }, 1)
+    XCTAssertEqual(seen.withLock { $0 }, 6)
+    struct Recorded: Decodable { let id: String }
+    for events in [single.state.withLock({ $0.events }), batch.state.withLock({ $0.events })] {
+      XCTAssertEqual(
+        try events.map { try JSONDecoder().decode(Recorded.self, from: Data($0.utf8)).id },
+        [event, next])
+    }
   }
 
   func testOnlyReviewedBuiltinPatchGrantsCanAdvanceTheBatch() async throws {

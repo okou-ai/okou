@@ -29,8 +29,13 @@ private struct FixtureOperation: Decodable, Sendable {
   }
 
   func validateBody(of request: URLRequest, rules: [FixtureRequestRule]) throws -> URLRequest {
-    // Multipart and signed transfer handlers own their bytes.
-    if binary == true { return request }
+    if binary == true {
+      guard path == "/api/voice-io/transcribe/segment" else { throw URLError(.unsupportedURL) }
+      var buffered = request
+      buffered.httpBody = chatRequestBody(request)
+      _ = try FixtureVoiceSegment(buffered)
+      return buffered
+    }
     let hasBody = request.httpBody != nil || request.httpBodyStream != nil
     let data = hasBody ? chatRequestBody(request) : Data()
     if let body {

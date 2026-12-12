@@ -68,6 +68,12 @@ struct ChatEventRowsCursor {
   }
 }
 
+/// Read only the row identity when matching a stored event or an idempotent retry.
+func fixtureEventID(in row: String) throws -> String {
+  struct Identity: Decodable { let id: String }
+  return try JSONDecoder().decode(Identity.self, from: Data(row.utf8)).id
+}
+
 /// Match the cursor against the seeded row before a fixture observes the request.
 public func requireChatEventRowsRequest(
   _ request: URLRequest, threadID: String, eventIDAt: (Int) throws -> String?

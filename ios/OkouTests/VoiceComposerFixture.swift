@@ -178,10 +178,7 @@ final class VoiceComposerFixture: Sendable {
         state.value.withLock { $0.quotaApproved = quota.3 }
         return ChatHTTPResponse(body: "{\"allowed\":\(quota.3),\"count\":0,\"limit\":60}")
       case ("POST", "/api/voice-io/transcribe/segment", nil):
-        let body = try chatRequestBody(request)
-        let wav = try XCTUnwrap(body.range(of: Data("RIFF".utf8)))
-        let byteCount = body[(wav.lowerBound + 40)..<(wav.lowerBound + 44)]
-          .enumerated().reduce(0) { $0 | (Int($1.element) << ($1.offset * 8)) }
+        let byteCount = try FixtureVoiceSegment(request).audioByteCount
         let requested = state.value.withLock { value in
           value.audioUploads += 1
           value.uploadedAudioBytes.append(byteCount)

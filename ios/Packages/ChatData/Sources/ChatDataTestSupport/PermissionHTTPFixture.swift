@@ -151,7 +151,9 @@ public final class PermissionHTTPFixture: Sendable {
           return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
         }
         if let continuation {
-          if !value.events.contains(where: { $0.contains(continuation.eventID) }) {
+          if try !value.events.contains(where: {
+            try fixtureEventID(in: $0) == continuation.eventID
+          }) {
             value.events.append(
               Self.row(
                 id: continuation.eventID, sequence: value.events.count + 2, type: "input.prompt",
