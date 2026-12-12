@@ -399,9 +399,9 @@ runner boots the iPhone. The package runner uploads the complete Xcode products
 and runs the standalone ChatDomain and ChatData suites. The simulator runner
 verifies the artifact digest, run, checkout, package lock and toolchain, then
 uses the transferred `.xctestrun` to execute the full App suite. Both test
-results are required. The simulator runner starts the decoder during boot
-and streams the compressed products directly from the verified ZIP. Boot and
-extraction must both succeed before tests start. A failed-job rerun can
+results are required. The simulator runner downloads during boot and waits
+for readiness before unpacking the products to avoid competing with startup
+for disk and memory. Both steps must succeed. A failed-job rerun can
 rebuild the App on the simulator runner without waiting for the package job.
 
 On PRs, native jobs and source preparation check out `ios/`, `.github/` and

@@ -211,18 +211,12 @@ class ArtifactTests(unittest.TestCase):
             "product-toolchain.json",
             "Package.resolved.before",
         ]
-        inputs = self.output.parent
-        for name in names[1:]:
-            (inputs / name).write_bytes(b"known content")
-        self.env["IOS_PRODUCT_TOOLCHAIN"] = str(inputs / "product-toolchain.json")
-        for damage in ["", "digest", "layout", "size", *names[1:]]:
+        for damage in ["", "digest", "layout", "size"]:
             with self.subTest(damage=damage):
                 out = io.BytesIO()
                 with zipfile.ZipFile(out, "w") as archive:
                     for name in names:
-                        archive.writestr(
-                            name, b"wrong content" if damage == name else b"known content"
-                        )
+                        archive.writestr(name, b"known content")
                     if damage == "layout":
                         archive.writestr("extra", b"unexpected")
                 data = out.getvalue()
@@ -239,18 +233,20 @@ class ArtifactTests(unittest.TestCase):
                     self.assertEqual(path, "repos/owner/repo/actions/artifacts/36/zip")
                     output.write(contents)
 
-                output = io.BytesIO()
+                destination = self.output.parent / ("products-" + damage)
                 with (
                     patch.dict(os.environ, self.env),
                     patch.object(waiter, "github_api", download),
                 ):
                     if damage:
                         with self.assertRaises(ValueError):
-                            waiter.receive_products(artifact, inputs, output)
-                        self.assertEqual(output.getvalue(), b"")
+                            waiter.receive_products(artifact, destination)
+                        self.assertEqual(list(destination.iterdir()), [])
                     else:
-                        waiter.receive_products(artifact, inputs, output)
-                        self.assertEqual(output.getvalue(), b"known content")
+                        waiter.receive_products(artifact, destination)
+                        self.assertEqual(
+                            (destination / names[0]).read_bytes(), b"known content"
+                        )
 
 
 class PreparationTests(unittest.TestCase):
@@ -258,8 +254,6 @@ class PreparationTests(unittest.TestCase):
         fixture = """import os, pathlib, sys, time
 role, other = ("boot", "receive") if "preboot" in __file__ else ("receive", "boot")
 root = pathlib.Path(os.environ["RUNNER_TEMP"])
-if role == "boot" and os.environ["FAIL_ROLE"] != "receive":
-    other = "unpack"
 (root / role).touch()
 for _ in range(300):
     if (root / other).exists():
@@ -277,9 +271,8 @@ sys.exit(7 if role == os.environ["FAIL_ROLE"] else 0)
                 for name in ("preboot-simulator.py", "wait-ci-test-artifact.py"):
                     (scripts / name).write_text(fixture)
                 (scripts / "transfer-ci-test-products.sh").write_text(
-                    'set -e\n'
-                    '[[ "$1" == unpack ]] || exit 98\n'
-                    'python3 ios/scripts/wait-ci-test-artifact.py products\n'
+                    '[[ "$1" == unpack && -f "$RUNNER_TEMP/receive" && '
+                    '-f "$RUNNER_TEMP/boot" && -z "$GH_TOKEN" ]] || exit 98\n'
                     'touch "$RUNNER_TEMP/unpack"\n'
                     'if [[ "$FAIL_ROLE" == unpack ]]; then exit 7; fi\n'
                 )
@@ -287,7 +280,8 @@ sys.exit(7 if role == os.environ["FAIL_ROLE"] else 0)
                     ["bash", str(SCRIPTS / "prepare-parallel-simulator.sh")],
                     cwd=tmp,
                     check=False,
-                    env=os.environ | {"RUNNER_TEMP": tmp, "FAIL_ROLE": failure},
+                    env=os.environ
+                    | {"RUNNER_TEMP": tmp, "FAIL_ROLE": failure, "GH_TOKEN": "fixture"},
                     capture_output=True,
                     timeout=10,
                 )
@@ -295,7 +289,9 @@ sys.exit(7 if role == os.environ["FAIL_ROLE"] else 0)
                 self.assertTrue(
                     all((root / role).exists() for role in ("boot", "receive"))
                 )
-                self.assertEqual((root / "unpack").exists(), failure != "receive")
+                self.assertEqual(
+                    (root / "unpack").exists(), failure not in ("boot", "receive")
+                )
 
 
 class ProductTests(unittest.TestCase):
@@ -338,25 +334,8 @@ class ProductTests(unittest.TestCase):
             "IOS_PRODUCT_TOOLCHAIN": str(self.toolchain),
         }
         self.command("pack", self.src, check=True)
-        # Exercise the actual ZIP validation and the decoder pipeline offline.
-        # Replace only the Actions lookup and the network transfer.
-        products = self.src / "ios-native-products"
-        self.bundle = self.base / "products.zip"
-        with zipfile.ZipFile(self.bundle, "w") as archive:
-            for path in products.iterdir():
-                archive.write(path, path.name)
-        self.env["GH_TOKEN"] = "fixture-token"
-        receiver = self.work / "ios/scripts/wait-ci-test-artifact.py"
-        receiver.parent.mkdir(parents=True)
-        receiver.write_text(
-            f"""import os, runpy, sys, zipfile
-from pathlib import Path
-assert os.environ["GH_TOKEN"] == "fixture-token"
-assert sys.argv[1:3] == ["products", "--product-inputs"]
-stream = runpy.run_path({str(SCRIPTS / "wait-ci-test-artifact.py")!r})["stream_products"]
-with zipfile.ZipFile({str(self.bundle)!r}) as bundle:
-    stream(bundle, Path(sys.argv[3]), sys.stdout.buffer)
-"""
+        shutil.copytree(
+            self.src / "ios-native-products", self.dst / "ios-native-products"
         )
 
     def command(self, mode, temp, check=False, **extra):
@@ -385,12 +364,7 @@ with zipfile.ZipFile({str(self.bundle)!r}) as bundle:
         self.assertTrue(os.access(alias, os.X_OK))
 
     def test_rejects_corrupt_compressed_products(self):
-        with zipfile.ZipFile(self.bundle) as source:
-            files = {name: source.read(name) for name in source.namelist()}
-        files["products.tar.zst"] = b"invalid zstd"
-        with zipfile.ZipFile(self.bundle, "w") as target:
-            for name, data in files.items():
-                target.writestr(name, data)
+        (self.dst / "ios-native-products/products.tar.zst").write_bytes(b"invalid zstd")
         self.assertNotEqual(self.command("unpack", self.dst).returncode, 0)
         self.assertFalse((self.dst / "okou-ios-ci/DerivedData").exists())
 

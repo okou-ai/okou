@@ -28,16 +28,13 @@ case "${1:-}" in
     du -h "$transfer/products.tar.zst"
     ;;
   unpack)
-    # Start the whole pipeline before boot saturates the simulator host.
-    # Only the downloader gets the token. It verifies the ZIP and the local
-    # inputs before handing the first compressed byte to the waiting decoder.
-    token=${GH_TOKEN:?}
-    unset GH_TOKEN
     mkdir -p "$root"
-    identity > "$root/product-identity"
-    cp "$lock" "$root/Package.resolved.before"
-    GH_TOKEN="$token" python3 ios/scripts/wait-ci-test-artifact.py products --product-inputs "$root" |
-      zstd -qdc --long=28 | tar -xf - -C "$root"
+    # Verify provenance and the resolved lock before installing any executable products.
+    cmp "$transfer/product-identity" <(identity)
+    cmp "$transfer/product-toolchain.json" "${IOS_PRODUCT_TOOLCHAIN:?}"
+    cmp "$transfer/Package.resolved.before" "$lock"
+    zstd -qdc --long=28 "$transfer/products.tar.zst" | tar -xf - -C "$root"
+    cp "$transfer/Package.resolved.before" "$root/"
     ;;
   *)
     echo "usage: transfer-ci-test-products.sh pack|unpack" >&2
