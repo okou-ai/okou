@@ -7,7 +7,6 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
-import { computerUseHosts } from "../schema/computer-use-host";
 import { workspaces } from "../schema/workspace";
 import type { ModelSettings } from "@okouai/db/jsonb-contracts/chat-model-settings";
 import type { ChatThreadWorkspaceColumn } from "@okouai/db/jsonb-contracts/chat-thread";
@@ -58,12 +57,6 @@ export function chatThreadColumns() {
     codexServiceTier: varchar("codex_service_tier", {
       length: 20,
     }).$type<CodexServiceTier>(),
-    computerUseHostId: uuid("computer_use_host_id").references(
-      () => {
-        return computerUseHosts.id;
-      },
-      { onDelete: "set null" },
-    ),
     /**
      * Desktop connection (`connectionId`) and local folder path (`path`)
      * recording where this thread's work lives. Location only; grants no device

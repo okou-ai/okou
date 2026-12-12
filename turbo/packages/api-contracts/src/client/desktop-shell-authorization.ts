@@ -7,19 +7,6 @@ import type { ClientDescriptor } from "./types";
 export const desktopShellAuthorizationContract: ClientDescriptor<
   typeof OriginalDesktopShellAuthorizationContract
 > = {
-  create: {
-    method: "POST",
-    path: "/api/computer-use/shell/authorizations",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-      410: true,
-    },
-  },
   get: {
     method: "GET",
     path: "/api/computer-use/shell/authorizations/:id",

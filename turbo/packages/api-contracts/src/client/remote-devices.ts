@@ -40,17 +40,6 @@ export const remoteDevicesContract: ClientDescriptor<
       404: true,
     },
   },
-  legacyListForRun: {
-    method: "GET",
-    path: "/api/run/remote-devices",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
   create: {
     method: "POST",
     path: "/api/remote-devices",
