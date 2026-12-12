@@ -768,17 +768,20 @@ turn with a reply, and Back from the event link.
 
 Show settled usage once per run, at its last visible assistant turn, including
 failed and stopped turns. A steer can split a run into several display turns.
-Use the latest non-revoked usage event as a refresh hint and the settled usage
-read as the source of the total and breakdown. Read hinted runs in batches of
-at most 100 from the visible timeline. A run without a hint takes no space.
-Show a confirmed zero.
+Read visible ended runs in batches of at most 100. Use settled usage for the
+total and breakdown, including a confirmed zero.
 
-Reserve the action slot on a cold eligible read and show a
-`SurfaceContainerHigh` skeleton after 250ms. Keep settled usage in the
-account and workspace's [process-memory cache](../shared/state-and-feedback.md#data-patterns)
-while refreshing a newer hint.
-Clear it when access is lost. Use the shared bounded automatic retries. On
-exhaustion without settled usage, remove the placeholder silently.
+Credit usage is optional. On a cold read, reserve a blank, non-interactive
+`72 × 32dp` slot without a skeleton. When the total arrives, fade the icon
+and amount in together from 0% to 100% opacity over 150ms with
+[decelerating entry](../shared/components.md#motion). Keep the other actions
+in place. Show the result immediately when animations are disabled.
+
+Show settled usage from the account and workspace's
+[process-memory cache](../shared/state-and-feedback.md#data-patterns)
+immediately. Keep it visible during refresh and update the amount in place.
+Clear it when access is lost. Remove the slot silently if the result has no
+usage or the shared bounded retries end without data.
 
 Open the shared [adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
 with the title Credit usage and a Total credits row. Use locale-formatted
@@ -801,9 +804,11 @@ focus to the usage action when the panel closes.
   conversation shows the copy failure through its
   [shared Snackbar](../shared/state-and-feedback.md#snackbar-and-undo).
 - For a run with multiple display turns, check that only the last has usage.
-  Verify a textless failed run, a stopped run, zero credits, and a run without
-  a usage hint. Hold a cold read through 250ms and verify the action slot keeps
-  its height when the amount arrives.
+  Verify a textless failed run, a stopped run, zero credits, and an empty result.
+  Hold a cold read beyond 250ms and verify the slot stays blank and has no
+  action. Check the fade and stable row height when the amount arrives.
+  Reopen with cached usage and repeat with animations off. In both cases
+  verify the total appears immediately.
 - View the details in phone, wide, and short layouts, in light and dark themes,
   and at 320dp and 200% font scale. Verify focus return and that Share conversation
   selection hides the reply actions.

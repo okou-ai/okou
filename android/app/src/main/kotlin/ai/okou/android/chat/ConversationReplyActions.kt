@@ -1,19 +1,21 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.openWebLink
-import ai.okou.android.rememberPreparationSkeleton
+import ai.okou.android.rememberReducedMotion
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalClipboard
@@ -242,6 +246,19 @@ internal fun ConversationReplyActions(
                     if (onFork() && restore) returnFocus = ReplyPanel.Fork
                 }
             }
+            val usageModifier =
+                key(usageRunId) {
+                    if (usageRunId == null || rememberReducedMotion()) Modifier
+                    else {
+                        val opacity by
+                            animateFloatAsState(
+                                if (credits == null) 0f else 1f,
+                                tween(OkouMotion.Short3, easing = OkouMotion.Enter),
+                                label = "reply-credit-usage",
+                            )
+                        Modifier.graphicsLayer { alpha = opacity }
+                    }
+                }
             if (credits != null) {
                 val label = stringResource(R.string.conversation_credit_usage)
                 val total = formatRunCredits(credits)
@@ -255,7 +272,8 @@ internal fun ConversationReplyActions(
                         onUsage()
                     },
                     modifier =
-                        Modifier.heightIn(min = ButtonDefaults.ExtraSmallContainerHeight)
+                        usageModifier
+                            .heightIn(min = ButtonDefaults.ExtraSmallContainerHeight)
                             .widthIn(min = UsageSlotWidth)
                             .focusRequester(usageFocus)
                             .onFocusChanged {
@@ -295,22 +313,12 @@ internal fun ConversationReplyActions(
                     }
                 }
             } else if (waiting) {
-                Box(
+                Spacer(
                     Modifier.size(
-                            width = UsageSlotWidth,
-                            height = ButtonDefaults.ExtraSmallContainerHeight,
-                        )
-                        .padding(start = ReplyActionStartInset, end = UsageEndPadding),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    if (rememberPreparationSkeleton(true, usageRunId)) {
-                        ChatSkeletonBlock(
-                            Modifier.fillMaxWidth()
-                                .height(ButtonDefaults.ExtraSmallIconSize)
-                                .testTag("conversation_usage_loading"),
-                        )
-                    }
-                }
+                        width = UsageSlotWidth,
+                        height = ButtonDefaults.ExtraSmallContainerHeight,
+                    ),
+                )
             }
         }
     }

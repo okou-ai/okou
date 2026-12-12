@@ -48,7 +48,9 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
                 compose.onNodeWithText("Personal chat").performClick()
                 awaitText(USAGE_REPLY)
                 waitUntilMainIdle(8_000) { usage.reads.isNotEmpty() }
-                compose.waitUntilExactlyOneExists(hasTestTag("conversation_usage_loading"), 8_000)
+                compose.mainClock.advanceTimeBy(300)
+                compose.onNodeWithContentDescription("Credit usage").assertDoesNotExist()
+                compose.onNodeWithContentDescription("Share reply").assertIsDisplayed()
                 actions.getUnclippedBoundsInRoot()
             } finally {
                 release.countDown()
