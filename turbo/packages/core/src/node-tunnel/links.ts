@@ -90,31 +90,24 @@ function connect(
     const closed = new Promise<string>((done) => {
       settle = done;
     });
-    const close = (reason: string, mode: "normal" | "abort" = "normal") => {
+    const close: TunnelLink["close"] = (reason, mode = "normal") => {
       if (ended) return;
       ended = true;
       clearInterval(heartbeat);
       clearTimeout(timer);
       signal.removeEventListener("abort", abort);
       reject(signal.aborted ? signal.reason : new Error(reason));
-      // Only the control stream may remain on a clean shutdown. In-flight
-      // requests must see a reset, never a successful EOF for a partial reply.
-      if (mux && mode === "normal" && mux.streams.length <= 1) {
-        void mux.close({ signal: AbortSignal.timeout(1000) }).then(
-          () => {
-            transport.onTransportClosed();
-            settle(reason);
-          },
-          (error: Error) => {
-            transport.abort(error);
-            settle(reason);
-          },
-        );
-        return;
-      }
-      settle(reason);
-      mux?.abort(new Error(reason));
-      transport.onTransportClosed();
+      const finish = (error?: Error) => {
+        settle(reason);
+        if (error) mux?.abort(error);
+        transport.onTransportClosed(error);
+      };
+      // A clean EOF on an unfinished request could hide a partial reply.
+      if (!mux || mode === "abort" || mux.streams.length > 1)
+        return finish(new Error(reason));
+      void mux.close({ signal: AbortSignal.timeout(1000) }).then(() => {
+        finish();
+      }, finish);
     };
     const fail = (reason: string) => {
       close(reason, "abort");
@@ -135,8 +128,7 @@ function connect(
         fail("Unexpected relay pairing");
         return;
       }
-      // Yamux sends its first RTT probe immediately. Both the WebSocket
-      // and, for relay links, its peer must be ready to carry binary frames.
+      // Yamux sends its first RTT probe immediately, so wait for a peer.
       mux = yamux({
         maxInboundStreams: host ? MAX_STREAMS + 1 : 0,
         maxOutboundStreams: host ? 0 : MAX_STREAMS + 1,

@@ -152,10 +152,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
   private async receiveControl(): Promise<void> {
     while (this.closeReason === null) {
       const message = await this.control.readControl();
-      if (!message) {
-        this.close("Control stream closed");
-        return;
-      }
+      if (!message) return this.close("Control stream closed");
       if (message.type === "goaway") this.draining = true;
       else this.pendingControls.shift()?.resolve(message);
     }
@@ -253,10 +250,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
     this.welcome = { ...this.welcome, ticketExp: message.ticketExp };
   }
 
-  close(
-    reason = "closed by client",
-    mode: "normal" | "abort" = "normal",
-  ): void {
+  close(reason = "closed by client", mode?: "normal" | "abort"): void {
     if (this.closeReason !== null) return;
     this.closeReason = reason;
     const pending = this.pendingControls.splice(0);
