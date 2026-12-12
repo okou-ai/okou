@@ -196,6 +196,25 @@ export interface PersonalModelProviderAccountsWithUsageCache {
   >;
 }
 
+function accountsWithUsageCache(
+  rows: readonly { account: AccountRow; provider: ProviderRow }[],
+): PersonalModelProviderAccountsWithUsageCache {
+  const usageCacheByAccountId = new Map<string, StoredSubscriptionUsageCache>();
+  const modelProvidersList = rows.map((row) => {
+    if (row.account.subscriptionUsageCache !== null) {
+      usageCacheByAccountId.set(row.account.id, {
+        snapshot: row.account.subscriptionUsageCache,
+        cachedAt: row.account.subscriptionUsageCachedAt,
+      });
+    }
+    return accountResponse(row);
+  });
+  return {
+    result: { modelProviders: modelProvidersList },
+    usageCacheByAccountId,
+  };
+}
+
 export function personalModelProviderAccountsWithUsageCache(
   scope$: Computed<{
     readonly orgId: string;
@@ -226,23 +245,7 @@ export function personalModelProviderAccountsWithUsageCache(
           asc(modelProviderAccounts.createdAt),
           asc(modelProviderAccounts.id),
         );
-      const usageCacheByAccountId = new Map<
-        string,
-        StoredSubscriptionUsageCache
-      >();
-      const modelProvidersList = rows.map((row) => {
-        if (row.account.subscriptionUsageCache !== null) {
-          usageCacheByAccountId.set(row.account.id, {
-            snapshot: row.account.subscriptionUsageCache,
-            cachedAt: row.account.subscriptionUsageCachedAt,
-          });
-        }
-        return accountResponse(row);
-      });
-      return {
-        result: { modelProviders: modelProvidersList },
-        usageCacheByAccountId,
-      };
+      return accountsWithUsageCache(rows);
     },
   );
 }
@@ -1296,6 +1299,21 @@ interface PreparedPersonalAccountDisconnection {
   readonly promoteReplacement: boolean;
 }
 
+function retainedAccountValues(
+  input: PreparedPersonalAccountDisconnection,
+  disconnectedAt: Date,
+) {
+  // Live Runs may still need the grant. Settings usage reads end at disconnect.
+  return {
+    ...disconnectionIdentityValues(input.accounts, input.identities),
+    subscriptionUsageCache: null,
+    subscriptionUsageCachedAt: null,
+    isActive: false,
+    disconnectedAt,
+    updatedAt: disconnectedAt,
+  };
+}
+
 const commitPersonalAccountDisconnection$ = command(
   async (
     { set },
@@ -1303,7 +1321,7 @@ const commitPersonalAccountDisconnection$ = command(
     signal: AbortSignal,
   ) => {
     const db = set(writeDb$);
-    const { accounts, identities, providerId } = input;
+    const { accounts, providerId } = input;
     const ids = accounts.map((account) => {
       return account.id;
     });
@@ -1311,12 +1329,7 @@ const commitPersonalAccountDisconnection$ = command(
     const retained = db.$with("retained_accounts").as(
       db
         .update(modelProviderAccounts)
-        .set({
-          ...disconnectionIdentityValues(accounts, identities),
-          isActive: false,
-          disconnectedAt,
-          updatedAt: disconnectedAt,
-        })
+        .set(retainedAccountValues(input, disconnectedAt))
         .where(
           and(
             inArray(modelProviderAccounts.id, ids),
@@ -1485,14 +1498,14 @@ export const disconnectPersonalModelProviderAccounts$ = command(
 );
 
 /** Exact management reads never enumerate, seed, or substitute a sibling. */
-export function personalModelProviderAccountResponseById(
+export function personalModelProviderAccountWithUsageCacheById(
   scope$: Computed<{
     readonly orgId: string;
     readonly userId: string;
     readonly id: string;
   }>,
 ) {
-  return computed(async (get): Promise<ModelProviderResponse | null> => {
+  return computed(async (get) => {
     const args = get(scope$);
     const [row] = await get(db$)
       .select({ account: modelProviderAccounts, provider: providerColumns })
@@ -1511,7 +1524,7 @@ export function personalModelProviderAccountResponseById(
       .limit(1);
     const current = row ?? null;
     return current && isPersonalSubscriptionProviderType(current.account.type)
-      ? accountResponse(current)
+      ? accountsWithUsageCache([current])
       : null;
   });
 }

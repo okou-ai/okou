@@ -251,7 +251,6 @@ interface AntigravityAccessGrant {
   readonly accessToken: string;
   readonly expiry: Date;
   readonly refreshed: boolean;
-  readonly accountUpdatedAt: Date;
 }
 
 async function resolveCachedAntigravityAccessToken(
@@ -286,7 +285,6 @@ async function resolveCachedAntigravityAccessToken(
     accessToken: cachedAccessToken,
     expiry: tokenExpiresAt,
     refreshed: false,
-    accountUpdatedAt: args.ciphertexts.account.updatedAt,
   };
 }
 
@@ -426,7 +424,6 @@ const executeAntigravityRefreshAndPublish$ = command(
       accessToken: refreshed.data.access_token,
       expiry,
       refreshed: true,
-      accountUpdatedAt: persisted.updatedAt,
     };
   },
 );

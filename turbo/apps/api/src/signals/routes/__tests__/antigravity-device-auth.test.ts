@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockOptionalEnv } from "../../../lib/env";
-import { mockNow } from "../../../lib/time";
+import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { antigravityDeviceAuthRoutes } from "../antigravity-device-auth";
@@ -63,6 +63,7 @@ interface GoogleReceipts {
   readonly exchanges: URLSearchParams[];
   readonly lookups: string[];
   readonly planLookups: string[];
+  readonly resetTime: string;
 }
 
 const GRANTED_SCOPES = Object.freeze([
@@ -83,6 +84,7 @@ function googleAccount(
     exchanges: [],
     lookups: [],
     planLookups: [],
+    resetTime: new Date(now() + 3_600_000).toISOString(),
   };
   server.use(
     http.post(TOKEN_URL, async ({ request }) => {
@@ -115,7 +117,7 @@ function googleAccount(
                 bucketId: "gemini-5h",
                 window: "5h",
                 remainingFraction: 0.75,
-                resetTime: "2026-12-01T00:00:00Z",
+                resetTime: receipts.resetTime,
               },
             ],
           },
@@ -225,7 +227,7 @@ describe("Antigravity Google sign-in", () => {
       accountEmail: "member@gmail.com",
       planType: "free",
       subscriptionResetPeriod: "5-hour window",
-      subscriptionNextResetAt: "2026-12-01T00:00:00.000Z",
+      subscriptionNextResetAt: receipts.resetTime,
     });
 
     // Later plan and quota reads may refresh the token; the sign-in itself
@@ -259,7 +261,7 @@ describe("Antigravity Google sign-in", () => {
       accountEmail: "member@gmail.com",
       planType: "free",
       subscriptionResetPeriod: "5-hour window",
-      subscriptionNextResetAt: "2026-12-01T00:00:00.000Z",
+      subscriptionNextResetAt: receipts.resetTime,
     });
     expect(JSON.stringify(listed.body)).not.toContain("google-refresh-token");
     expect(receipts.planLookups).toStrictEqual(["Bearer google-access-token"]);
@@ -457,12 +459,12 @@ describe("Antigravity Google sign-in", () => {
   it("keeps the last known plan only for the same Google identity when Cloud Code is unavailable", async () => {
     configureClient();
     await optedInStaffMember();
-    googleAccount(`member-${randomUUID()}@gmail.com`);
+    const receipts = googleAccount(`member-${randomUUID()}@gmail.com`);
     const original = await completeGoogleSignIn();
     const knownPlan = {
       planType: "free",
       subscriptionResetPeriod: "5-hour window",
-      subscriptionNextResetAt: "2026-12-01T00:00:00.000Z",
+      subscriptionNextResetAt: receipts.resetTime,
     };
     expect(original).toMatchObject(knownPlan);
     server.use(

@@ -1,6 +1,13 @@
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 
 export interface ModelProviderSubscriptionUsageCache {
+  // A read in progress leaves the previous observation and its age intact.
+  // Replacing or clearing the account snapshot invalidates that read.
+  readonly pendingRead?: {
+    readonly id: string;
+    readonly startedAtMs: number;
+    readonly expiresAtMs: number;
+  };
   readonly antigravityQuotaRetryAfterMs?: number;
   readonly accountEmail?: string | null;
   readonly workspaceName?: string | null;

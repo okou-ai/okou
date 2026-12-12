@@ -16,7 +16,7 @@ import { userFeatureSwitchContext } from "../services/feature-switches.service";
 import {
   activatePersonalModelProviderAccount$,
   disconnectPersonalModelProviderAccounts$,
-  personalModelProviderAccountResponseById,
+  personalModelProviderAccountWithUsageCacheById,
   personalSubscriptionAccountAccessCondition,
 } from "../services/model-provider-account.service";
 import {
@@ -42,7 +42,7 @@ function managedPersonalAccountCondition(args: {
   );
 }
 
-const subscriptionResponse$ = personalModelProviderAccountResponseById(
+const subscriptionResponse$ = personalModelProviderAccountWithUsageCacheById(
   computed((get) => {
     const auth = get(organizationAuthContext$);
     const params = get(pathParamsOf(personalSubscriptionsContract.get));
@@ -53,9 +53,9 @@ const subscriptionResponse$ = personalModelProviderAccountResponseById(
 const getSubscriptionInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
-    const provider = await get(subscriptionResponse$);
+    const account = await get(subscriptionResponse$);
     signal.throwIfAborted();
-    if (!provider) {
+    if (!account) {
       return notFound("Resource not found");
     }
     const refreshed = await set(
@@ -63,14 +63,14 @@ const getSubscriptionInner$ = command(
       {
         orgId: auth.orgId,
         userId: auth.userId,
-        result: { modelProviders: [provider] },
+        ...account,
         forceRefresh: true,
       },
       signal,
     );
     const response = refreshed.modelProviders[0];
     if (!response) {
-      throw new Error("Subscription usage refresh returned no account");
+      return notFound("Resource not found");
     }
     return { status: 200 as const, body: response };
   },
