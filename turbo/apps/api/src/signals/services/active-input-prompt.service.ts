@@ -1,6 +1,5 @@
-import { loadEmailQueuedLaunchMaterial$ } from "./email-queued-launch-context.service";
+import { loadEmailActivePrompt$ } from "./email-queued-launch-context.service";
 import { loadActiveEmailIntegrationContext$ } from "./email-active-source-context.service";
-import type { EmailPromptContext } from "./email-prompt";
 import {
   loadWechatQueuedLaunchMaterial$,
   WechatLaunchUnavailableError,
@@ -18,18 +17,18 @@ import { and, eq } from "drizzle-orm";
 
 import { db$ } from "../external/db";
 import { resolveThreadGenerationTemplates } from "../../lib/thread-generation-template";
-import { loadAgentPhoneQueuedLaunchMaterial$ } from "./agentphone-queued-launch-context.service";
+import { loadAgentPhoneActivePrompt$ } from "./agentphone-queued-launch-context.service";
 import {
   createFeishuLaunchContext,
   feishuPromptFromContext,
 } from "./feishu-queued-launch-context.service";
-import { loadSlackQueuedLaunchMaterial$ } from "./slack-queued-launch-context.service";
+import { loadSlackActivePrompt$ } from "./slack-queued-launch-context.service";
 import {
   DiscordQueuedLaunchUnavailableError,
   loadDiscordQueuedLaunchMaterial$,
 } from "./discord-queued-launch-context.service";
-import { loadTeamsQueuedLaunchMaterial$ } from "./teams-queued-launch-context.service";
-import { loadTelegramQueuedLaunchMaterial$ } from "./telegram-queued-launch-context.service";
+import { loadTeamsActivePrompt$ } from "./teams-queued-launch-context.service";
+import { loadTelegramActivePrompt$ } from "./telegram-queued-launch-context.service";
 import {
   projectUserMessage,
   requiredUserMessageForEvent,
@@ -70,12 +69,12 @@ interface ActiveInputPromptEvent {
   readonly userMessage: ChatEventUserMessage;
 }
 
-interface IntegrationPromptMaterial {
-  readonly prompt: string;
-  readonly appendSystemPrompt: string;
-  readonly emailSource?: EmailPromptContext & {
-    readonly messageText: string;
-  };
+export interface ActivePromptSource {
+  readonly eventId: string;
+  readonly chatThreadId: string;
+  readonly orgId: string;
+  readonly userId: string;
+  readonly featureSwitchContext: FeatureSwitchContext;
 }
 
 const CONTEXT_BACKED_CONTEXT_TYPES: readonly ContextBackedContextType[] = [
@@ -198,8 +197,8 @@ const loadIntegrationPromptMaterial$ = command(
       readonly featureSwitchContext: FeatureSwitchContext;
     },
     signal: AbortSignal,
-  ): Promise<IntegrationPromptMaterial | null> => {
-    const loaderArgs = {
+  ) => {
+    const loaderArgs: ActivePromptSource = {
       eventId: event.id,
       chatThreadId: event.chatThreadId,
       orgId: args.orgId,
@@ -208,7 +207,7 @@ const loadIntegrationPromptMaterial$ = command(
     };
     switch (event.contextType) {
       case "slack": {
-        return await set(loadSlackQueuedLaunchMaterial$, loaderArgs);
+        return await set(loadSlackActivePrompt$, loaderArgs);
       }
       case "feishu": {
         const context = await get(createFeishuLaunchContext(loaderArgs));
@@ -224,16 +223,16 @@ const loadIntegrationPromptMaterial$ = command(
         return await set(loadDiscordQueuedLaunchMaterial$, loaderArgs, signal);
       }
       case "teams": {
-        return await set(loadTeamsQueuedLaunchMaterial$, loaderArgs, signal);
+        return await set(loadTeamsActivePrompt$, loaderArgs, signal);
       }
       case "telegram": {
-        return await set(loadTelegramQueuedLaunchMaterial$, loaderArgs);
+        return await set(loadTelegramActivePrompt$, loaderArgs);
       }
       case "email": {
-        return await set(loadEmailQueuedLaunchMaterial$, loaderArgs);
+        return await set(loadEmailActivePrompt$, loaderArgs);
       }
       case "agentphone": {
-        return await set(loadAgentPhoneQueuedLaunchMaterial$, loaderArgs);
+        return await set(loadAgentPhoneActivePrompt$, loaderArgs);
       }
       case "proactive":
       case "web":
@@ -357,8 +356,9 @@ const materializeActiveInputPrompt$ = command(
       mountedUserPresentationTemplateIds: [],
       mountedUserTemplates: [],
     }).prompt;
-    const prompt = integration?.prompt ?? projection.agentPrompt;
-    const integrationContext = integration?.emailSource
+    const prompt = integration ? integration.prompt : projection.agentPrompt;
+    const fromEmail = integration && "emailSource" in integration;
+    const integrationContext = fromEmail
       ? await set(
           loadActiveEmailIntegrationContext$,
           {

@@ -633,7 +633,14 @@ test(
     await flow.direct("Start the original task", "sms");
     const first = await flow.next();
     const pending = "Do not run this queued request after unlinking";
-    await flow.direct(pending, "sms");
+    const messageId = await flow.direct(pending, "sms");
+    const { input } = await runners.nextSteerableInput(
+      first.sandboxToken,
+      first.runId,
+    );
+    expect(input?.prompt).toContain(pending);
+    expect(input?.prompt).toContain(`Message ID: ${messageId}`);
+    expect(input?.prompt).toContain(`User phone handle: ${flow.handle}`);
     expect(runners.unobservedDispatches(runnerGroup)).toStrictEqual([]);
     await integrations.requestUnlinkAgentPhone(actor, [204]);
     const sent = flow.capture.messages.length;
