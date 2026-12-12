@@ -2,15 +2,30 @@
 
 ## Transcript and app bar
 
-Use a shared small Material 3 `TopAppBar` with Back, title, optional Project
-subtitle via the native `subtitle` slot, and the end actions. As an explicit
+Use a shared small Material 3 `TopAppBar` with Back, title, an optional
+subtitle, and the end actions. As an explicit
 conversation-only typography exception for dynamic chat titles, the chat title
-uses 18/24sp (`FontWeight.Medium`, weight 500, `0sp` tracking) and Project
-subtitle uses default `labelMedium` (12/16sp, weight 500, `OnSurfaceVariant`).
+uses 18/24sp (`FontWeight.Medium`, weight 500, `0sp` tracking) and
+the subtitle uses default `labelMedium` (12/16sp, weight 500, `OnSurfaceVariant`).
 Keep each to one visible line with full accessible names. In an existing chat,
 More lists Find messages, Chat resources, and eligible Share
 conversation before the divider and management actions.
 The [Queue layout](composer.md#queue-and-stop) defines when Queue appears beside More.
+
+In New Chat (including the wide welcome pane) and existing chats, show the
+[composer selection](composer.md#per-chat-settings) under the title. Show
+only the model name. Omit provider logos, reasoning effort and speed.
+End the selector with a 16dp down chevron when available. Keep the Project
+name after the selector, separated by a middle dot. Give both names space
+to ellipsize independently.
+When the model is unknown or the only selectable model is the selected
+`Okou`, keep the Project subtitle alone if present. Keep a known selection
+visible but disabled while the catalog is unavailable.
+
+Use the title area as one model button with a minimum 48dp target. Preserve
+the title heading and announce the full model name. Check the
+default layout with and without a Project, then verify access at 320dp with
+200% text and with Queue and More present. Exclude selection mode and For You.
 
 Center the transcript in a column up to 768dp. Use 24dp side insets on
 phones and 32dp at 600dp window width. Start the first item 24dp below
@@ -853,9 +868,13 @@ panel and keep the confirmed address available for retry. Successful copying
 clears the prior error. Show `Link copied` on Android 12L and earlier and let
 Android 13 and later show the system clipboard confirmation.
 Scope edits retain the same link and take effect in the UI after server
-confirmation. A failed scope save keeps the draft and restores Save under the
-shared write rules. If the link becomes unavailable, clear its actions and keep the
-original chat accessible. Completed links also appear in Chat resources.
+confirmation. A failed scope save keeps the draft and restores Save. When
+a response is lost, show `Couldn’t confirm access.` in the supporting color.
+Label the scope `Last confirmed access` even after Back.
+Keep Manage access available. Withhold link handoff until the scope is
+confirmed. Save checks the same link before writing. If the link becomes
+unavailable, clear its actions and keep the original chat accessible.
+Completed links also appear in Chat resources.
 Closing the preview before creation returns to selection. Closing an unconfirmed
 operation, the link result, or Manage access returns to the original chat.
 
@@ -893,6 +912,10 @@ created with the [shared compact panel transition](../shared/components.md#motio
 - Reject a clipboard write in Link created. Verify the inline error keeps the
   address and action positions stable. Retry and verify the error clears on
   both Android 12L and Android 13 or later.
+- Lose the response to an applied scope edit. Change the selection and go
+  Back. Verify the old audience is labeled as last confirmed and Copy and
+  Share are unavailable. Reopen Manage access and confirm the applied scope
+  without a duplicate write.
 - Open Manage access, remove the link from another client, and try to save.
   Show that the link is unavailable and return to the original chat and draft.
 - Hold creation pending, then lose its response. Verify that the selection

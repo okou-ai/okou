@@ -274,12 +274,18 @@ See [outlined fields](components.md#outlined-fields-and-form-actions).
 
 ## Write results and reconciliation
 
-Apply an explicit receipt to its original operation. A normal write with
-an unknown result after timeout or disconnect settles as failed for the
-current UI. Remove only its unconfirmed projection or retain the local
-value as specified. Keep the form and later edits. Continue ordinary
-server synchronization and apply valid receipts and events to the right
-resource. A bounded retry requires a recoverable failure, an authorized
+Apply an explicit receipt to its original operation. If a timeout or
+disconnect leaves an ordinary write unconfirmed, end the local attempt.
+Remove only its optimistic change or retain the draft as specified. Preserve
+the form and later edits. A local rollback cannot establish what the server
+saved. Report only what is known. Continue normal sync and apply valid
+receipts and events to the right resource.
+
+When a decision depends on current permissions, stop presenting the old
+value as effective. Reuse the existing read when needed on screen or on
+reentry. Keep actions that require confirmed access unavailable until then.
+
+A bounded retry requires a recoverable failure, an authorized
 target, remaining budget, and a known-unexecuted attempt or the specific
 safe-resend guarantee for an exception. Queries and normal sync leave the
 write budget intact.
@@ -364,14 +370,14 @@ Use Material Design 3 UX writing conventions across all user-facing English
 error and failure copy. Feature chapters inherit these patterns unless a
 specific exception is documented.
 
-| Scenario                               | Standard English pattern                                                                                                                                                     |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Single-action failure                  | `Couldn’t <verb>…` (natural spoken contraction; avoid `Could not …`, action-style `Unable to …`, and passive `could not`)                                                    |
-| Failed save or submit with kept input  | `Couldn’t <verb>[ <object>]. Your <changes / draft / name> is/are kept.` (avoid `still here`, `has been kept`, `is/are preserved`)                                           |
-| Optimistic setting rollback            | `Couldn’t save <setting>. Restored the previous <setting / policy / time zone / values>.` Use `Couldn’t save <target>.` when confirmed state was not optimistically mutated. |
-| Background refresh failure with cache  | `Couldn’t refresh[ <object>]. Showing the last loaded <object>.` in a Snackbar                                                                                               |
-| Uncached read or load-more failure     | `Couldn’t load[ <object>]` for initial/local read failure; `Couldn’t load more` for paged list tail failure                                                                  |
-| No browser available for external link | `Couldn’t open a browser.` in the feedback surface defined by [External links](layout-and-navigation.md#external-links)                                                       |
+| Scenario                               | Standard English pattern                                                                                                               |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Single-action failure                  | `Couldn’t <verb>…` (natural spoken contraction; avoid `Could not …`, action-style `Unable to …`, and passive `could not`)              |
+| Failed save or submit with kept input  | `Couldn’t <verb>[ <object>]. Your <changes / draft / name> is/are kept.` (avoid `still here`, `has been kept`, `is/are preserved`)     |
+| Unconfirmed save                       | `Couldn’t confirm the change to <setting>.` Use this for shared failure paths too. A known rejection can say `Couldn’t save <target>.` |
+| Background refresh failure with cache  | `Couldn’t refresh[ <object>]. Showing the last loaded <object>.` in a Snackbar                                                         |
+| Uncached read or load-more failure     | `Couldn’t load[ <object>]` for initial/local read failure; `Couldn’t load more` for paged list tail failure                            |
+| No browser available for external link | `Couldn’t open a browser.` in the feedback surface defined by [External links](layout-and-navigation.md#external-links)                |
 
 - **End-of-sentence punctuation:** End complete sentences in Snackbars,
   form `supportingText`, banners, full-sentence read/action notices, and

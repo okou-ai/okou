@@ -467,7 +467,7 @@ def _create_tls_server(
     *,
     hostname: str = "localhost",
 ) -> tuple[ssl.SSLContext, Path]:
-    ca_key = ec.generate_private_key(ec.SECP256R1())
+    ca_key = ec.generate_private_key(ec.SECP384R1())
     ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Firewall auth test CA")])
     now = datetime.datetime.now(datetime.UTC)
     ca_certificate = (
@@ -501,7 +501,7 @@ def _create_tls_server(
     ca_path = tmp_path / "ca.pem"
     ca_path.write_bytes(ca_certificate.public_bytes(serialization.Encoding.PEM))
 
-    private_key = ec.generate_private_key(ec.SECP256R1())
+    private_key = ec.generate_private_key(ec.SECP384R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, hostname)])
     certificate = (
         x509.CertificateBuilder()

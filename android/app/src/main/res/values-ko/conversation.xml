@@ -54,7 +54,7 @@
         <item quantity="other">일치하는 메시지 %d개</item>
     </plurals>
     <string name="conversation_link_unavailable">이 대화 링크를 사용할 수 없습니다</string>
-    <string name="chat_model_save_failed">이 채팅의 모델을 저장하지 못했습니다.</string>
+    <string name="chat_model_save_failed">이 채팅의 모델 변경을 확인하지 못했습니다.</string>
     <string name="conversation_code_generic">코드</string>
     <string name="conversation_code_copy">코드 복사</string>
     <string name="conversation_code_copied">코드가 복사됨</string>

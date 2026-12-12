@@ -1,6 +1,5 @@
 import {
   openLoopbackTunnel,
-  openRelayTunnel,
   openWokenRelayTunnel,
 } from "@okouai/core/node-tunnel/index";
 import type { NodeTunnelSession } from "@okouai/core/node-tunnel/session";
@@ -9,8 +8,6 @@ import type {
   NodeTunnelTicket,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import {
-  connectSandbox,
-  renewSandbox,
   createNodeTunnelPipe,
   createNodeTunnelTicket,
 } from "../api/domains/node-tunnel";
@@ -46,26 +43,13 @@ export interface CliTunnel {
  * Opens a node tunnel to a Desktop/Gateway connection: the local node first
  * when the device reports a loopback port, otherwise through the relay.
  */
-export async function openCliTunnel(
-  options:
-    | {
-        readonly connectionId: string;
-        readonly services: NodeTunnelService[];
-        readonly log?: (message: string) => void;
-        /** Window of each relay attempt; `RELAY_WINDOWS_MS` unless given. */
-        readonly relayWindowsMs?: readonly number[];
-      }
-    | {
-        readonly sandbox: { readonly runId: string; readonly target: string };
-        readonly log: (message: string) => void;
-      },
-): Promise<CliTunnel> {
-  if ("sandbox" in options)
-    return openSandboxTunnel(
-      options.sandbox.runId,
-      options.sandbox.target,
-      options.log,
-    );
+export async function openCliTunnel(options: {
+  readonly connectionId: string;
+  readonly services: NodeTunnelService[];
+  readonly log?: (message: string) => void;
+  /** Window of each relay attempt; `RELAY_WINDOWS_MS` unless given. */
+  readonly relayWindowsMs?: readonly number[];
+}): Promise<CliTunnel> {
   const issued = await createNodeTunnelTicket({
     connectionId: options.connectionId,
     services: options.services,
@@ -117,32 +101,6 @@ export async function openCliTunnel(
       });
     },
     options.log,
-  );
-}
-
-async function openSandboxTunnel(
-  runId: string,
-  target: string,
-  log: (message: string) => void,
-): Promise<CliTunnel> {
-  const { grant, authorization, instanceId } = await connectSandbox(
-    runId,
-    target,
-  );
-  const session = await openRelayTunnel({
-    grant,
-    ticket: authorization.ticket,
-    expectedNodeId: authorization.nodeId,
-    client: CLIENT,
-    signal: AbortSignal.timeout(15000),
-  });
-  return manageTunnel(
-    session,
-    authorization,
-    () => {
-      return renewSandbox(runId, instanceId, target);
-    },
-    log,
   );
 }
 

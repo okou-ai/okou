@@ -235,7 +235,7 @@ internal fun WorkspaceSettingsFeedback(
                         PaneFeedbackFailure(
                             snackbar,
                             receipt,
-                            stringResource(R.string.settings_model_save_rolled_back),
+                            stringResource(R.string.settings_model_save_failed),
                         ) {
                             model.defaultModel.dismissSaveFailure(receipt)
                         }
@@ -259,7 +259,7 @@ private val SettingsNotice.message: Int
                 R.string.settings_feature_switches_refresh_failed
             SettingsNotice.EmailSubscriptionFailed -> R.string.settings_email_save_failed
             SettingsNotice.ImageModelSaveFailed -> R.string.settings_tool_image_save_failed
-            SettingsNotice.ToolSaveFailed -> R.string.settings_preferences_save_rolled_back
+            SettingsNotice.ToolSaveFailed -> R.string.settings_preferences_save_failed
             SettingsNotice.ToolSaveUnconfirmed -> R.string.settings_tool_save_failed
             SettingsNotice.MorningBriefSaveFailed -> R.string.settings_morning_brief_save_failed
             SettingsNotice.SuggestionsSaveFailed -> R.string.settings_suggestions_save_failed

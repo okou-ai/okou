@@ -47,12 +47,7 @@ function signRoleGrant(
     .digest("base64url");
 }
 
-export function tunnelClientGrant(pipeId: string, sub: string, exp: number) {
-  const grant = { pipeId, sub, port: TUNNEL_PIPE_PORT, exp };
-  return { ...grant, clientSig: signRoleGrant(grant, "client") };
-}
-
-export function createPipeGrant(identity: PipeGrantIdentity) {
+export function createHostPipeGrant(identity: PipeGrantIdentity) {
   if (
     !PIPE_SUBJECT_COMPONENT_PATTERN.test(identity.orgId) ||
     !PIPE_SUBJECT_COMPONENT_PATTERN.test(identity.userId)
@@ -69,7 +64,11 @@ export function createPipeGrant(identity: PipeGrantIdentity) {
   const pipeId = randomBytes(32).toString("base64url");
   const sub = `${identity.orgId}:${identity.userId}`;
   const exp = Math.floor(now() / 1000) + ttlSeconds;
-  const grant = tunnelClientGrant(pipeId, sub, exp);
-  const hostSig = signRoleGrant(grant, "host");
-  return { ...grant, hostSig };
+  const grant = { pipeId, sub, port: TUNNEL_PIPE_PORT, exp };
+  return { ...grant, hostSig: signRoleGrant(grant, "host") };
+}
+
+export function createPipeGrant(identity: PipeGrantIdentity) {
+  const grant = createHostPipeGrant(identity);
+  return { ...grant, clientSig: signRoleGrant(grant, "client") };
 }

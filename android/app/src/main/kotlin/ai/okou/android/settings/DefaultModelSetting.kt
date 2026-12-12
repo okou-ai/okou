@@ -235,6 +235,7 @@ internal fun ModelPickerContent(
     selectFast: (Boolean) -> Unit,
     focusedModel: MutableState<String?>,
     backFocus: FocusRequester,
+    selectionKnown: Boolean = true,
     catalogUnavailable: Boolean = false,
     catalogReadStartedAt: TimeMark? = null,
 ) {
@@ -293,7 +294,7 @@ internal fun ModelPickerContent(
         Column(Modifier.fillMaxWidth().selectableGroup()) {
             SettingsRadioRow(
                 stringResource(R.string.settings_auto_model),
-                selected = selectedId == null,
+                selected = selectionKnown && selectedId == null,
                 enabled = true,
                 supportingText = stringResource(R.string.settings_auto_model_detail),
                 modifier = rowFocus(null),

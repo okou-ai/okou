@@ -39,6 +39,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -532,6 +534,49 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithText("Create link").performClick()
         awaitText("Link created")
         assertEquals(listOf(sharing.creates.single().id), sharing.visibilityReads.toList())
+    }
+
+    @Test
+    fun lostAccessReceiptWithholdsLinkActionsUntilSaveConfirmsTheSameLink() {
+        val sharing = ConversationShareApiFixture(app.fixture)
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            val response = respond(request)
+            if (
+                request.method == "PUT" &&
+                    request.requestUrl?.encodedPath?.startsWith("/api/shared-threads/") == true
+            )
+                MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+            else response
+        }
+        openConversation()
+        compose.onNodeWithContentDescription("Share reply").performClick()
+        panelAction("Create link").performClick()
+        awaitText("Link created")
+        compose.onNodeWithText("Manage access").performScrollTo().performClick()
+        compose.onNodeWithText("Anyone with the link").performScrollTo().performClick()
+        panelAction("Save").performClick()
+        awaitText("Couldn’t confirm access.")
+        compose.onNodeWithText("Anyone with the link").assertIsSelected()
+        compose.onNodeWithText("Current access · Only me").assertDoesNotExist()
+        compose
+            .onNode(
+                hasContentDescription("Back") and
+                    hasAnyAncestor(hasTestTag("conversation_share_panel")),
+            )
+            .performClick()
+        awaitText("Link created")
+        compose.onNodeWithText("Last confirmed access · Only me").assertIsDisplayed()
+        compose.onNodeWithText("Copy link").assertDoesNotExist()
+        compose.onNodeWithText("Share link").assertDoesNotExist()
+        compose.onNodeWithText("Manage access").performScrollTo().performClick()
+        compose.onNodeWithText("Anyone with the link").assertIsSelected()
+        panelAction("Save").performClick()
+        awaitText("Current access · Anyone with the link")
+        compose.onNodeWithText("Copy link").assertIsDisplayed()
+        compose.onNodeWithText("Share link").assertIsDisplayed()
+        assertEquals(1, sharing.edits.size)
+        assertEquals(1, sharing.creates.size)
     }
 
     @Test

@@ -275,10 +275,11 @@ class ConnectorReadTest {
                     it.policyFailures.isNotEmpty() && it.pendingPolicies.isEmpty()
                 }
             }
-            assertEquals(
-                original.policies,
-                options.state.value.details[CONNECTOR_CALENDAR]?.policies,
-            )
+            val invalidated = checkNotNull(options.state.value.details[CONNECTOR_CALENDAR])
+            assertEquals(original.accounts, invalidated.accounts)
+            assertNull(invalidated.policies.confirmedAt)
+            assertEquals(original.policies.data?.minus(id), invalidated.policies.data)
+            assertEquals(initialReads, fixture.chatConnectorReads.toList())
             options.openCalendar()
             val refreshed = options.awaitCalendar { it.policies.confirmedAt != null }
             assertEquals(false, refreshed.policies.data?.get(id)?.enabled)

@@ -60,8 +60,8 @@ internal fun ConversationForkHost(
         LaunchedEffect(target) { model.closeFork(target) }
         return
     }
-    val state by model.uiState.collectAsStateWithLifecycle()
-    val entry = state.entry(target)
+    val state = model.uiState.collectAsStateWithLifecycle()
+    val entry = state.value.entry(target)
     val created = entry.createdThreadId
     if (created != null) {
         LaunchedEffect(target, created) {
@@ -134,6 +134,7 @@ internal fun ConversationForkHost(
             attachmentPicker = picker,
             attachmentImages = images,
             defaultModel = defaultModel,
+            modelPicker = rememberChatModelPicker(defaultModel, null, target, state),
             sendDestination = destination,
             focusOnOpen = true,
             editAvailable = !sending,

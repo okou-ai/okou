@@ -385,7 +385,7 @@ internal data class ComposerOptionsPresentation(
     val restoreKeyboard: Boolean = false,
     val returnAccount: String? = null,
     val connectorSlug: String? = null,
-    val fromRecovery: Boolean = false,
+    val directModel: Boolean = false,
 )
 
 @Composable
@@ -401,7 +401,7 @@ internal fun rememberComposerOptions(targetKey: String): MutableState<ComposerOp
                         value.restoreKeyboard,
                         value.returnAccount ?: "-",
                         value.connectorSlug.orEmpty(),
-                        value.fromRecovery,
+                        value.directModel,
                     )
                 },
                 restore = { values ->

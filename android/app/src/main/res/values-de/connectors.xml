@@ -38,7 +38,7 @@
     <string name="connector_permissions_group_actions">Richtlinien für %1$s ändern</string>
     <string name="connector_permissions_reset">Auf Standard zurücksetzen</string>
     <string name="connector_permissions_apply">Anwenden</string>
-    <string name="connector_permissions_save_failed">Die Berechtigungen konnten nicht gespeichert werden. Deine Änderungen bleiben erhalten.</string>
+    <string name="connector_permissions_save_failed">Berechtigungen konnten nicht bestätigt werden. Deine Änderungen bleiben erhalten.</string>
     <string name="connector_permissions_catalog_changed">Die verfügbaren Berechtigungen haben sich geändert. Überprüfe deine Änderungen und versuche es erneut.</string>
     <string name="connector_account_connected">Verbunden</string>
     <string name="connector_account_unknown">Gespeichertes Konto</string>
@@ -126,7 +126,7 @@
     <string name="chat_options_model">Modell</string>
     <string name="chat_connector_manage">Konnektoren verwalten</string>
     <string name="chat_connector_policies_failed">Zugriffsrichtlinien konnten nicht geladen werden.</string>
-    <string name="chat_connector_save_failed">Die Zugriffsrichtlinie konnte nicht gespeichert werden.</string>
+    <string name="chat_connector_save_failed">Die Änderung der Zugriffsrichtlinie konnte nicht bestätigt werden.</string>
     <string name="connector_device_denied">Der Anbieter hat die Autorisierung abgelehnt.</string>
     <string name="connector_device_expired">Der Gerätecode ist abgelaufen. Starte die Autorisierung erneut.</string>
     <string name="connector_device_failed">Die Geräteautorisierung konnte nicht abgeschlossen werden.</string>

@@ -282,6 +282,35 @@ across filter and readback.
 For new chats use the member's model and advanced defaults. Carry explicit
 draft model overrides at creation.
 
+While the draft is restoring or its inherited model is unknown, hide the
+app bar selection and reserve the supporting line in Chat Options without
+showing a guessed name. If choices arrive first, allow selection with no
+radio button checked, even when only `Okou` is available. Hide that entry
+only after `Okou` is confirmed or explicitly selected. A draft choice
+takes precedence when the member default arrives.
+
+Keep the draft selection visible but disabled while the first send is
+pending. Once the server accepts it, the editor belongs to the new chat.
+If the chat list has not caught up, omit the model from the app bar and
+reserve the disabled Model row without showing the member default. Keep
+the next message editable. Show the chat's own selection when its list
+entry arrives.
+
+If the model list fails to load and no list is available, keep the Model
+row disabled and politely announce `Couldn’t load` in its supporting line.
+Keep any known name before the status, separated by a middle dot. The app
+bar keeps only the name. Clear the status when the list loads again.
+
+The [app bar](conversation.md#transcript-and-app-bar) and Chat Options share
+the same selection. It describes the current chat setting, including pending
+edits. Keep the running task's own model notices separate. Tapping the app
+bar selection opens Model directly. Back or dismissal returns to the chat
+with the draft, selection and prior keyboard state intact. If the editor
+had focus, restore it. For keyboard activation from the app bar, keep focus
+on the model button or return it to `+` if that button disappears. Verify
+that the nested Chat Options path still returns to its Model row and that
+the app bar reflects draft overrides, switches and save rollback.
+
 In an existing chat, display changes to model, reasoning effort and fast
 mode immediately and save them silently in order in the background. Keep Send
 available during these saves when the message is otherwise ready. The
@@ -303,7 +332,9 @@ does not add a transcript notice.
 Send stays available while a workspace member connector policy is saving.
 Execution uses confirmed access and current authorization. If a model
 write is refused, exhausts its retries, or has an unknown result, roll
-back only that unconfirmed change. Keep newer valid settings, draft,
+back only that local change. Follow the
+[shared feedback pattern](../shared/state-and-feedback.md#error-copy-and-formatting).
+Keep newer valid settings, draft,
 attachments, panel and focus. Show one [model panel Snackbar](settings.md#model-panel),
 or a conversation Snackbar if the panel has closed.
 
@@ -720,7 +751,8 @@ position throughout.
 - Hold a save for an existing chat's model, reasoning effort, or fast
   mode. Verify the new selection appears immediately and Send remains
   available. Verify the panel stays silent while saving and a failed
-  save restores the confirmed value with one Snackbar. Compare submissions
+  save returns the control to its last confirmation. Lose a response and
+  check that one Snackbar reports uncertainty. Compare submissions
   that start new runs before and after the save reaches the server.
   Verify each uses the setting saved when the server processes the
   submission. Check that an active task keeps its launch settings.

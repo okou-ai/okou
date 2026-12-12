@@ -215,8 +215,8 @@ internal fun memberPreferenceSaveError(
             if (notice.rolledBack)
                 add(
                     stringResource(
-                        if (notice.timezoneOnly) R.string.settings_timezone_save_rejected
-                        else R.string.settings_preferences_save_rolled_back,
+                        if (notice.timezoneOnly) R.string.settings_timezone_save_failed
+                        else R.string.settings_preferences_save_failed,
                     ),
                 )
             if (notice.keptAppearance) add(stringResource(R.string.settings_appearance_sync_failed))

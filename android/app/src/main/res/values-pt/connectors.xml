@@ -38,7 +38,7 @@
     <string name="connector_permissions_group_actions">Alterar políticas de %1$s</string>
     <string name="connector_permissions_reset">Restaurar padrões</string>
     <string name="connector_permissions_apply">Aplicar</string>
-    <string name="connector_permissions_save_failed">Não foi possível salvar as permissões. Suas alterações foram mantidas.</string>
+    <string name="connector_permissions_save_failed">Não foi possível confirmar as permissões. Suas alterações foram mantidas.</string>
     <string name="connector_permissions_catalog_changed">As permissões disponíveis mudaram. Revise suas alterações e tente novamente.</string>
     <string name="connector_account_connected">Conectada</string>
     <string name="connector_account_unknown">Conta salva</string>
@@ -130,7 +130,7 @@
     <string name="chat_options_model">Modelo</string>
     <string name="chat_connector_manage">Gerenciar conectores</string>
     <string name="chat_connector_policies_failed">Não foi possível carregar as políticas de acesso.</string>
-    <string name="chat_connector_save_failed">Não foi possível salvar a política de acesso.</string>
+    <string name="chat_connector_save_failed">Não foi possível confirmar a alteração da política de acesso.</string>
     <string name="connector_device_denied">O provedor negou a autorização.</string>
     <string name="connector_device_expired">O código do dispositivo expirou. Inicie a autorização novamente.</string>
     <string name="connector_device_failed">Não foi possível concluir a autorização do dispositivo.</string>

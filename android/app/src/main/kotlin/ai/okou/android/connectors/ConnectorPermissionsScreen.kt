@@ -91,15 +91,15 @@ internal fun ConnectorPermissionsScreen(
     onDismissPendingExit: () -> Unit = {},
 ) {
     val catalog = state.permissions.data
-    val confirmed = state.permissionGrants.data
+    val grants = state.permissionGrants.data
     val access = state.permissionAccess
     val readOnly = access != ConnectorPermissionAccess.Editable
     val saving = state.permissionSave == ConnectorPermissionSave.Saving
     val accountsKnown = access != ConnectorPermissionAccess.Pending
-    val ready = catalog != null && accountsKnown && (readOnly || confirmed != null)
+    val ready = catalog != null && accountsKnown && (readOnly || grants != null)
     val draft = state.permissionDraft
     val editable = actionsEnabled && model != null && ready && !readOnly
-    val canReset = editable && confirmed != null && draft.canReset(catalog, confirmed, now)
+    val canReset = editable && draft.canReset(catalog, state.confirmedPermissionGrants, now)
     var confirmDiscard by remember { mutableStateOf(false) }
     LaunchedEffect(canApply) { if (!canApply) confirmDiscard = false }
     LaunchedEffect(pendingExit, catalog, canApply) {
@@ -162,7 +162,7 @@ internal fun ConnectorPermissionsScreen(
                 ConnectorPermissionList(
                     catalog,
                     draft,
-                    if (readOnly) emptyMap() else confirmed.orEmpty(),
+                    if (readOnly) emptyMap() else grants.orEmpty(),
                     now,
                     readOnly,
                     grantAccessLost = access == ConnectorPermissionAccess.Denied,

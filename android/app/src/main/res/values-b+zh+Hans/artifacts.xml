@@ -87,6 +87,7 @@
     <string name="artifact_share_link">分享链接</string>
     <string name="artifact_manage_access">管理访问</string>
     <string name="artifact_link_current_access">当前可见范围 · %1$s</string>
+    <string name="artifact_link_last_confirmed_access">上次确认的可见范围 · %1$s</string>
     <string name="artifact_link_private">受邀人员</string>
     <string name="artifact_link_workspace">工作区成员及受邀人员</string>
     <string name="artifact_link_public">任何知道链接的人</string>
@@ -100,7 +101,7 @@
     <string name="artifact_link_loading">正在检查访问权限…</string>
     <string name="artifact_link_unavailable">链接访问不可用</string>
     <string name="artifact_link_load_failed">暂时无法检查链接权限</string>
-    <string name="artifact_link_save_failed">无法保存访问权限。已保留你的更改。</string>
+    <string name="artifact_link_save_failed">未能确认访问权限是否保存。</string>
     <string name="artifact_link_handoff_failed">无法打开 Android 分享面板</string>
     <string name="artifact_link_who_can_access">谁可以访问</string>
     <string name="artifact_workspace_link_hint">「%1$s」的成员和受邀人员可以打开此链接。</string>

@@ -387,7 +387,10 @@ the audience. Viewer allows viewing and Editor allows changes to the original.
   refreshed access without writing.
   While saving, disable both groups and keep Current access unchanged.
   A failed or unknown save retains the draft and restores Save under the
-  shared write rules.
+  shared write rules. If the result is unknown, show `Couldn’t confirm access.`
+  in the supporting color. Label the scope and role `Last confirmed access`
+  until a successful save or a fresh read. Selecting the former scope or role
+  keeps Save available to recheck access.
 - For older responses without roles, keep scope-only editing where authorized.
   Warn that returning to the workspace may restore editing. Omit role claims
   and controls. Read-only links never offer Manage access.
@@ -480,6 +483,9 @@ cancelling system UI restores item, zoom, scroll and focus.
 - Compare a role-less owner response, a legacy read-only deployment, and a
   private conversation. Check available actions, absence of guessed roles,
   and the owner-only conversation default.
+- Lose a visibility response. Verify the selected draft remains editable,
+  the old scope is no longer labeled current, and reopening reads visibility
+  before offering link actions.
 - Reject Copy link in a private Share link panel, then retry. Verify the
   address stays visible, the inline error reserves the same action position,
   and the panel closes after a successful copy. Reject Copy link in the

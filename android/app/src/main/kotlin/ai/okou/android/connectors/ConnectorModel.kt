@@ -171,16 +171,19 @@ internal data class ConnectorUiState(
     val canEditPermissions: Boolean
         get() = permissionAccess == ConnectorPermissionAccess.Editable
 
+    val confirmedPermissionGrants: Map<String, ConnectorPermissionGrant>?
+        get() = permissionGrants.data?.takeIf { permissionGrants.confirmedAt != null }
+
     fun permissionSavePlan(now: Instant): ConnectorFirewallSavePlan? {
         if (
             !canEditPermissions ||
+                permissionGrants.data == null ||
                 (permissionDraft.edits.isEmpty() && !permissionDraft.resetPending)
         ) {
             return null
         }
         val catalog = permissions.data ?: return null
-        val confirmed = permissionGrants.data ?: return null
-        return permissionDraft.savePlan(catalog, confirmed, now)
+        return permissionDraft.savePlan(catalog, confirmedPermissionGrants, now)
     }
 
     val selectedAccountContent: List<ConnectorSavedAccount>?
@@ -258,12 +261,7 @@ internal constructor(
                     refreshDetail()
                 }
             },
-            onPolicyAccessLost = { slug, id ->
-                invalidateAccountPolicy(slug, id, clearActivePolicy = true)
-            },
-            onPolicyUncertain = { slug, id ->
-                invalidateAccountPolicy(slug, id, clearActivePolicy = false)
-            },
+            onPolicyInvalidated = ::invalidateAccountPolicy,
             canReportPolicyFailure = { origin ->
                 when (origin) {
                     is ConnectorPolicyOrigin.Directory ->
@@ -677,6 +675,10 @@ internal constructor(
                 }
             }
         }
+        refreshAccounts(slug)
+    }
+
+    private fun refreshAccounts(slug: String) {
         if (pendingAuthorizationTarget()?.slug != slug && accountsJob?.isActive != true) {
             val state = mutableState.value
             if (state.selectedAccountContent == null) {
@@ -798,26 +800,16 @@ internal constructor(
                 }
                 mutableState.update { current ->
                     val catalog = read.data
-                    val confirmed = current.permissionGrants.data
                     current.copy(
                         permissions = read.retaining(current.permissions),
                         permissionDraft =
-                            when {
-                                catalog == null -> current.permissionDraft
-                                confirmed != null ->
-                                    current.permissionDraft.prune(
-                                        catalog,
-                                        confirmed,
-                                        Clock.System.now(),
-                                    )
-                                else ->
-                                    current.permissionDraft.copy(
-                                        edits =
-                                            current.permissionDraft.edits.filterKeys(
-                                                catalog::supports,
-                                            ),
-                                    )
-                            },
+                            if (catalog == null) current.permissionDraft
+                            else
+                                current.permissionDraft.prune(
+                                    catalog,
+                                    current.confirmedPermissionGrants,
+                                    Clock.System.now(),
+                                ),
                     )
                 }
             }
@@ -970,15 +962,20 @@ internal constructor(
         if (!permissionsRequested || !canLoad()) return
         val state = mutableState.value
         val catalog = state.permissions.data
-        val confirmed = state.permissionGrants.data
         if (
             !state.canEditPermissions ||
                 catalog == null ||
-                confirmed == null ||
+                state.permissionGrants.data == null ||
                 state.permissionSave == ConnectorPermissionSave.Saving
         )
             return
-        val draft = update(state.permissionDraft).prune(catalog, confirmed, Clock.System.now())
+        val draft =
+            update(state.permissionDraft)
+                .prune(
+                    catalog,
+                    state.confirmedPermissionGrants,
+                    Clock.System.now(),
+                )
         mutableState.value =
             state.copy(
                 permissionDraft = draft,
@@ -2091,7 +2088,7 @@ internal constructor(
     private fun invalidateAccountPolicy(
         slug: String,
         connectionId: String,
-        clearActivePolicy: Boolean,
+        mayHaveSaved: Boolean,
     ) {
         if (!authorized()) return
         invalidateReceiptAccountRead(slug)
@@ -2108,9 +2105,7 @@ internal constructor(
         recentServices.getFresh(slug)?.let { cached ->
             val updatedAccounts =
                 cached.accounts.copy(
-                    data =
-                        if (clearActivePolicy) cached.accounts.data?.let(::clearPolicy)
-                        else cached.accounts.data,
+                    data = cached.accounts.data?.let(::clearPolicy),
                     confirmedAt = null,
                 )
             putRecentService(slug, cached.copy(accounts = updatedAccounts))
@@ -2131,9 +2126,7 @@ internal constructor(
                 accounts =
                     if (state.slug == slug)
                         state.accounts.copy(
-                            data =
-                                if (clearActivePolicy) state.accounts.data?.let(::clearPolicy)
-                                else state.accounts.data,
+                            data = state.accounts.data?.let(::clearPolicy),
                             startedAt = state.accounts.startedAt.takeUnless { restartAccounts },
                             confirmedAt = null,
                         )
@@ -2142,16 +2135,16 @@ internal constructor(
                     if (state.slug == slug)
                         state.cachedAccounts?.let { cached ->
                             cached.copy(
-                                data =
-                                    if (clearActivePolicy) cached.data?.let(::clearPolicy)
-                                    else cached.data,
+                                data = cached.data?.let(::clearPolicy),
                                 confirmedAt = null,
                             )
                         }
                     else state.cachedAccounts,
             )
         }
-        if (restartAccounts && canLoad()) refreshDetail()
+        if ((restartAccounts || mayHaveSaved) && mutableState.value.slug == slug && canLoad()) {
+            refreshAccounts(slug)
+        }
     }
 
     private fun cancelReadsExcept(callerJob: Job?) {

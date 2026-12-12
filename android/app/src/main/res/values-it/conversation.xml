@@ -58,7 +58,7 @@
         <item quantity="other">%d messaggi corrispondenti</item>
     </plurals>
     <string name="conversation_link_unavailable">Questo link alla conversazione non è disponibile</string>
-    <string name="chat_model_save_failed">Impossibile salvare il modello per questa chat.</string>
+    <string name="chat_model_save_failed">Impossibile confermare la modifica del modello per questa chat.</string>
     <string name="conversation_code_generic">Codice</string>
     <string name="conversation_code_copy">Copia codice</string>
     <string name="conversation_code_copied">Codice copiato</string>

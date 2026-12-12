@@ -156,6 +156,56 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
         }
 
     @Test
+    fun lostAllowReplyDoesNotDiscardAnExplicitDenyMatchingTheOldGrant() =
+        withModel(
+            CONNECTOR_CALENDAR,
+            configure = { it.setFirewallGrant(CONNECTOR_CALENDAR, CALENDAR_WRITE, "deny") },
+        ) { fixture, model ->
+            model.showPermissions()
+            model.await { it.permissions.data != null && it.permissionGrants.data != null }
+            fixture.loseFirewallReply = true
+            model.editPermissions(listOf(CALENDAR_WRITE), ConnectorFirewallChoice.AllowAlways)
+            model.savePermissions()
+            model.await { it.permissionSave == ConnectorPermissionSave.Failed }
+
+            fixture.loseFirewallReply = false
+            model.editPermissions(listOf(CALENDAR_WRITE), ConnectorFirewallChoice.Deny)
+            assertNotNull(model.uiState.value.permissionSavePlan(Clock.System.now()))
+            model.savePermissions()
+            val saved = model.await { it.permissionSave == ConnectorPermissionSave.Idle }
+            assertEquals(2, fixture.firewallWrites.size)
+            assertEquals(JsonPrimitive("patch"), fixture.firewallWrites.last()["mode"])
+            assertEquals(
+                ConnectorFirewallPolicy.Deny,
+                saved.permissionGrants.data?.get(CALENDAR_WRITE)?.policy,
+            )
+            assertNull(saved.permissionSavePlan(Clock.System.now()))
+        }
+
+    @Test
+    fun resetAfterLostReplyCanRemoveAnOverrideMissingFromTheOldGrants() =
+        withModel(CONNECTOR_CALENDAR) { fixture, model ->
+            model.showPermissions()
+            model.await {
+                it.permissions.data != null && it.permissionGrants.data?.isEmpty() == true
+            }
+            fixture.loseFirewallReply = true
+            model.editPermissions(listOf(CALENDAR_WRITE), ConnectorFirewallChoice.AllowAlways)
+            model.savePermissions()
+            model.await { it.permissionSave == ConnectorPermissionSave.Failed }
+
+            fixture.loseFirewallReply = false
+            model.resetPermissions()
+            assertTrue(model.uiState.value.permissionSavePlan(Clock.System.now())?.replace == true)
+            model.savePermissions()
+            val saved = model.await { it.permissionSave == ConnectorPermissionSave.Idle }
+            assertEquals(2, fixture.firewallWrites.size)
+            assertEquals(JsonPrimitive("replace"), fixture.firewallWrites.last()["mode"])
+            assertTrue(saved.permissionGrants.data?.isEmpty() == true)
+            assertNull(saved.permissionSavePlan(Clock.System.now()))
+        }
+
+    @Test
     fun deniedSaveClearsGrantsAndLeavesSaveIdle() =
         withModel(CONNECTOR_CALENDAR) { fixture, model ->
             model.showPermissions()

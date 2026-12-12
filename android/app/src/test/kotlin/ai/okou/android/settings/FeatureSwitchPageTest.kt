@@ -117,7 +117,10 @@ class FeatureSwitchPageTest {
         app.fixture.featureWriteStatus = 503
         val row = compose.onNodeWithText("futureFeature").performScrollTo()
         row.assertIsOff().performClick()
-        compose.waitUntilExactlyOneExists(hasText("Couldn’t save feature switches."), 5_000)
+        compose.waitUntilExactlyOneExists(
+            hasText("Couldn’t confirm the feature switch changes."),
+            5_000,
+        )
         row.assertIsOff().assertIsEnabled()
 
         compose.onNodeWithContentDescription("More actions").performClick()

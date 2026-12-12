@@ -98,8 +98,9 @@ it("prints exact connection IDs and builds a Chat-scoped approval link from the 
 });
 
 it("exposes unified exec, upload, download, and pipe subcommands without shell", () => {
-  const visibleSubcommands = remoteCommand.commands
-    .filter((cmd) => {
+  vi.stubEnv("OKOU_TOKEN", "personal-access-token");
+  const visibleSubcommands = createRemoteCommand()
+    .commands.filter((cmd) => {
       return !(cmd as { _hidden?: boolean })._hidden;
     })
     .map((cmd) => {
@@ -112,7 +113,6 @@ it("exposes unified exec, upload, download, and pipe subcommands without shell",
     "upload",
     "download",
     "pipe",
-    "sandbox-pipe",
   ]);
 });
 

@@ -126,7 +126,7 @@ open class ComposerRootApplication : TestOkouApplication() {
     }
 }
 
-class DraftModelRootApplication : ComposerRootApplication() {
+open class DraftModelRootApplication : ComposerRootApplication() {
     internal lateinit var modelFixture: DefaultModelApiFixture
 
     override fun onCreate() {
@@ -240,6 +240,7 @@ internal class NewChatComposerContinuityTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    @Config(application = DraftModelRootApplication::class)
     fun nextDraftStaysEditableUntilTheAcceptedChatAppearsInTheList() {
         val app = compose.activity.application as ComposerRootApplication
         val listRequested = CountDownLatch(1)
@@ -258,6 +259,18 @@ internal class NewChatComposerContinuityTest : ChatComposerRootTestFixture() {
             captureOwners()
             awaitConversation { editor?.uiState?.value?.journal != null }
 
+            val selector = hasTestTag("chat-model-selector")
+            val memberDefault = selector and hasContentDescription("Model, GPT 5.6 Sol")
+            val auto = selector and hasContentDescription("Model, Okou")
+            compose.waitUntilExactlyOneExists(memberDefault and isEnabled(), 8_000)
+            compose.onNode(selector).performClick()
+            val picker = hasTestTag("model-picker")
+            compose.waitUntilExactlyOneExists(picker, 8_000)
+            compose.onNode(hasText("Okou") and hasAnyAncestor(picker)).performClick()
+            compose.onNode(hasContentDescription("Back") and hasAnyAncestor(picker)).performClick()
+            compose.waitUntilDoesNotExist(picker, 8_000)
+            compose.onNode(auto).assertIsEnabled()
+
             val first = "The first message"
             val next = "Draft while sending"
             val updated = "Draft after receipt"
@@ -266,6 +279,7 @@ internal class NewChatComposerContinuityTest : ChatComposerRootTestFixture() {
             awaitConversation { app.fixture.inputs.size == 1 }
             val pending = checkNotNull(editor?.uiState?.value?.entry(ComposerTarget())?.pending)
             messageDelivery(pending.eventId, "Sending…").assertIsDisplayed()
+            compose.onNode(auto).assertIsNotEnabled()
             input.assertIsDisplayed().assertIsEnabled().performTextReplacement(next)
             send.assertIsNotEnabled()
 
@@ -277,6 +291,17 @@ internal class NewChatComposerContinuityTest : ChatComposerRootTestFixture() {
             }
             messageDelivery(pending.eventId, "Sending…").assertDoesNotExist()
             messageText(pending.eventId, first).assertIsDisplayed()
+            // The draft override was consumed, but this editor now targets the accepted chat.
+            compose.onNode(selector).assertDoesNotExist()
+            compose.onNodeWithTag("chat-options-button").performClick()
+            val row = hasTestTag("chat-options-model")
+            compose.waitUntilExactlyOneExists(row, 8_000)
+            compose.onNode(row).assertIsDisplayed().assertIsNotEnabled()
+            compose.onNode(row and hasText("GPT 5.6 Sol")).assertDoesNotExist()
+            compose
+                .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
+                .performSemanticsAction(SemanticsActions.Dismiss)
+            compose.waitUntilDoesNotExist(row, 8_000)
             input.assertIsDisplayed().assertIsEnabled().assertTextContains(next)
             send.assertIsNotEnabled()
             input.performTextReplacement(updated)
@@ -287,6 +312,7 @@ internal class NewChatComposerContinuityTest : ChatComposerRootTestFixture() {
 
             releaseList.countDown()
             compose.waitUntilExactlyOneExists(hasText("New conversation"), 10_000)
+            compose.waitUntilExactlyOneExists(auto and isEnabled(), 8_000)
             input.assertIsDisplayed().assertIsEnabled().assertTextContains(updated)
             send.assertIsEnabled()
             assertEquals(1, app.fixture.created.size)
@@ -361,6 +387,10 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         }
         compose.onNodeWithText("Personal chat").performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("chat-options-button") and isEnabled(), 8_000)
+        compose.waitUntilExactlyOneExists(
+            hasTestTag("chat-model-selector") and hasContentDescription("Model, GPT 5.6 Sol"),
+            8_000,
+        )
         compose.onNodeWithTag("chat-options-button").performClick()
         val modelRow = hasTestTag("chat-options-model") and isEnabled()
         compose.waitUntilExactlyOneExists(modelRow, 8_000)
@@ -498,8 +528,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             assertTrue(input.keys.none { it in setOf("inputModel", "model", "runOptions") })
             assertEquals(1, requests.size)
 
-            val saveFailure =
-                hasText("Couldn’t save the model for this chat. Restored the previous setting.")
+            val saveFailure = hasText("Couldn’t confirm the model change for this chat.")
             val inModelPicker = hasAnyAncestor(hasTestTag("model-picker"))
             val conversationFeedback = hasTestTag("conversation_feedback")
             openModel()
@@ -670,6 +699,12 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
                 .performSemanticsAction(SemanticsActions.Dismiss)
             editor.assertIsFocused().assertTextContains("Use my draft model")
+            compose
+                .onNode(
+                    hasTestTag("chat-model-selector") and
+                        hasContentDescription("Model, GPT 5.6 Sol"),
+                )
+                .assertIsDisplayed()
         } finally {
             instrumentation.resetInTouchMode()
         }
@@ -683,15 +718,26 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    @Config(application = DraftModelRootApplication::class)
+    @Config(application = HeldModelDefaultApplication::class)
     fun switchingToAutoHidesModelEntryWhenNamedModelsAreUnavailable() {
-        val app = compose.activity.application as DraftModelRootApplication
+        val app = compose.activity.application as HeldModelDefaultApplication
         cleanupApplication = app
+        app.contextGate.countDown()
         app.modelFixture.planRestricted = true
-        compose.onNodeWithText("New chat").performClick()
-        compose.onNodeWithTag("chat-options-button").performClick()
         val model = hasTestTag("chat-options-model") and isEnabled()
-        compose.waitUntil(8_000) { compose.onAllNodes(model).fetchSemanticsNodes().isNotEmpty() }
+        try {
+            awaitConversation { app.defaultRequested.count == 0L }
+            app.modelFixture.beforeCatalogReturn = null
+            compose.onNodeWithText("New chat").performClick()
+            compose.onNodeWithTag("chat-options-button").performClick()
+            // Only Okou is selectable, but we don't yet know whether it is selected.
+            compose.waitUntilExactlyOneExists(model, 8_000)
+            compose.onNode(model).assertIsDisplayed()
+            compose.onNodeWithTag("chat-model-selector").assertDoesNotExist()
+        } finally {
+            app.releaseDefault.countDown()
+        }
+        compose.waitUntilExactlyOneExists(model and hasText("GPT 5.6 Sol"), 8_000)
         compose.onNode(model).assertTextContains("GPT 5.6 Sol").performClick()
         compose.onNodeWithText("GPT 5.6 Sol").assertIsNotEnabled().assertIsSelected()
         compose.onNodeWithText("Okou").performClick().assertIsSelected()
@@ -699,6 +745,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             .onNode(hasContentDescription("Back") and hasAnyAncestor(hasTestTag("model-picker")))
             .performClick()
         compose.onNodeWithTag("chat-options-model").assertDoesNotExist()
+        compose.onNodeWithTag("chat-model-selector").assertDoesNotExist()
         compose.onNodeWithText("Chat options").assertIsDisplayed()
     }
 
