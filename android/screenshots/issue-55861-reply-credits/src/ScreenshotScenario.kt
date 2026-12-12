@@ -119,7 +119,7 @@ class ScreenshotScenario {
                     .descContains(app.getString(R.string.conversation_share_reply)),
             )
             check(requested.await(10, TimeUnit.SECONDS))
-            check(usage.reads.first().chatEventIds.toSet() == setOf(emptyRun, HISTORY_RUN))
+            check(usage.reads.first().chatEventIds?.toSet() == setOf(emptyRun, HISTORY_RUN))
             val credit =
                 By.pkg(app.packageName)
                     .descContains(app.getString(R.string.conversation_credit_usage))
