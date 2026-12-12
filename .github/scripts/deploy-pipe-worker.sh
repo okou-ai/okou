@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploy @okouai/pipe-worker to Cloudflare with its HKDF-derived PIPE_SIGNING_SECRET.
 #
-# Usage: .github/scripts/deploy-pipe-worker.sh <test|production>
+# Usage: .github/scripts/deploy-pipe-worker.sh <test|preview|production>
 # Required environment:
 #   CLOUDFLARE_API_TOKEN       Cloudflare API token with Workers Scripts/Routes Write
 #   CLOUDFLARE_ACCOUNT_ID      Cloudflare account ID
@@ -11,8 +11,8 @@
 #                              destination slug (e.g. okou-pipe-prod-logs for Axiom)
 set -euo pipefail
 
-if (($# != 1)) || [[ "$1" != test && "$1" != production ]]; then
-  echo "Usage: $0 <test|production>" >&2
+if (($# != 1)) || [[ "$1" != test && "$1" != preview && "$1" != production ]]; then
+  echo "Usage: $0 <test|preview|production>" >&2
   exit 2
 fi
 pipe_environment=$1
@@ -22,6 +22,19 @@ pipe_environment=$1
 : "${SECRETS_ENCRYPTION_KEY:?SECRETS_ENCRYPTION_KEY secret is required}"
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+preview_name=""
+if [[ "$pipe_environment" == preview ]]; then
+  : "${API_ENV_FILE:?API preview environment file is required}"
+  if [[ ! -f "$API_ENV_FILE" || ! "${CF_WORKERS_SUBDOMAIN:-}" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; then
+    echo "Invalid API preview environment file or Workers subdomain" >&2
+    exit 2
+  fi
+  # Check the PR state inside the same concurrency group as closed-PR cleanup.
+  preview_name="$(node "$repo_root/.github/scripts/api-worker-preview.cjs" pipe-name)"
+  unset GH_TOKEN
+  pipe_environment=test
+fi
+
 umask 077
 pipe_secrets="$(mktemp)"
 pipe_config=""
@@ -57,6 +70,10 @@ deploy_args=(
   exec wrangler deploy
   --env "$pipe_environment"
 )
+
+if [[ -n "$preview_name" ]]; then
+  deploy_args+=(--name "$preview_name")
+fi
 
 logs_destination="${CF_PIPE_LOGS_DESTINATION:-}"
 if [[ -n "$logs_destination" ]]; then
@@ -102,3 +119,11 @@ deploy_args+=(--secrets-file "$pipe_secrets")
 
 cd "$repo_root/turbo"
 pnpm "${deploy_args[@]}"
+
+if [[ -n "$preview_name" ]]; then
+  host="$preview_name.$CF_WORKERS_SUBDOMAIN.workers.dev"
+  curl -fsS --retry 5 --retry-delay 2 --retry-all-errors --max-time 10 \
+    "https://$host/healthz" | grep -qx ok
+  echo "OKOU_PIPE_RELAY_URL=wss://$host" >> "$API_ENV_FILE"
+  echo "Preview pipe Worker ready at wss://$host"
+fi

@@ -28,6 +28,17 @@ def hkdf_sha256(ikm: bytes, info: bytes, length: int = 32) -> bytes:
 
 
 release_path, script_path = sys.argv[1], sys.argv[2]
+turbo = yaml.safe_load(Path(release_path).with_name("turbo.yml").read_text())
+api = turbo["jobs"]["deploy-api"]
+preview_steps = api["steps"]
+preview = next(step for step in preview_steps if step.get("name") == "Deploy preview pipe Worker")
+validate = next(step for step in preview_steps if step.get("name") == "Validate API runtime environment")
+assert preview_steps.index(preview) < preview_steps.index(validate)
+assert preview["env"]["API_ENV_FILE"] == validate["env"]["API_ENV_FILE"]
+assert preview["env"]["JOB_REF"] == "${{ needs.prepare.outputs.job-ref }}"
+assert preview["env"]["SECRETS_ENCRYPTION_KEY"] == "${{ secrets.SECRETS_ENCRYPTION_KEY }}"
+assert preview["run"] == "bash .github/scripts/deploy-pipe-worker.sh preview"
+
 release = yaml.safe_load(Path(release_path).read_text())
 job = release["jobs"]["deploy-pipe-worker-production"]
 
@@ -155,6 +166,41 @@ Path(os.environ["CAPTURE_FILE"]).write_text(
     ]
     assert not Path(captured_with_dest["config_path"]).exists()
     assert not Path(captured_with_dest["secrets_path"]).exists()
+
+    # Exercise the real PR identity check with an offline GitHub response.
+    setup = root / "github.cjs"
+    setup.write_text("""
+global.fetch = async (url) => {
+  if (url !== 'https://api.github.com/repos/test/repo/pulls/42') throw Error();
+  return Response.json({state:'open', head:{sha:'head',repo:{full_name:'test/repo'}}});
+};
+""")
+    curl = fake_bin / "curl"
+    curl.write_text("""#!/bin/bash
+[[ "${!#}" == "https://okou-pipe-preview-$JOB_REF.test.workers.dev/healthz" ]] || exit 1
+echo ok
+""")
+    curl.chmod(0o755)
+    api_file = root / "preview.env"
+    for ref in ("pr-42", "staging"):
+        api_file.write_text("ENV=preview\n")
+        env = {
+            **base_env,
+            "API_ENV_FILE": str(api_file),
+            "CLOUDFLARE_ACCOUNT_ID": "a"*32,
+            "CF_WORKERS_SUBDOMAIN": "test",
+            "JOB_REF": ref,
+            "GH_TOKEN": "mock",
+            "GITHUB_REPOSITORY": "test/repo",
+            "GITHUB_EVENT_NAME": "pull_request" if ref == "pr-42" else "push",
+            "EXPECTED_PR_HEAD_SHA": "head",
+            "NODE_OPTIONS": f"--require={setup}",
+        }
+        subprocess.run(["bash", script_path, "preview"], env=env, check=True)
+        result = json.loads(capture_file.read_text())
+        assert result["args"][6:9] == ["test", "--name", f"okou-pipe-preview-{ref}"]
+        assert result["secrets"] == {"PIPE_SIGNING_SECRET": expected_secret}
+        assert api_file.read_text() == f"ENV=preview\nOKOU_PIPE_RELAY_URL=wss://okou-pipe-preview-{ref}.test.workers.dev\n"
 
     bad_dest = subprocess.run(
         ["bash", script_path, "production"],

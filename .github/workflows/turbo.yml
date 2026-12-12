@@ -261,6 +261,7 @@ jobs:
       app-preview-url: ${{ steps.preview-urls.outputs.app-url }}
       api-preview-url: ${{ steps.preview-urls.outputs.api-url }}
       api-changed: ${{ steps.detect.outputs.api-changed }}
+      pipe-worker-changed: ${{ steps.detect.outputs.pipe-worker-changed }}
       cli-changed: ${{ steps.detect.outputs.cli-changed }}
       platform-changed: ${{ steps.detect.outputs.platform-changed }}
       migration-changed: ${{ steps.detect.outputs.migration-changed }}
@@ -1282,6 +1283,7 @@ jobs:
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       needs.prepare.outputs.job-ref != '' && (
         needs.prepare.outputs.api-changed == 'true' ||
+        needs.prepare.outputs.pipe-worker-changed == 'true' ||
         needs.prepare.outputs.cli-changed == 'true' ||
         needs.prepare.outputs.platform-changed == 'true' ||
         needs.prepare.outputs.crates-changed == 'true' ||
@@ -1449,6 +1451,20 @@ jobs:
           import { configurePreviewClerkWebhook } from "./e2e/scripts/preview-clerk-webhook-key.ts";
           configurePreviewClerkWebhook(process.env.API_ENV_FILE);
           JS
+
+      # Share the API deployment lock and signing configuration. Both API
+      # targets must validate the new relay origin before they publish it.
+      - name: Deploy preview pipe Worker
+        env:
+          JOB_REF: ${{ needs.prepare.outputs.job-ref }}
+          EXPECTED_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+          API_ENV_FILE: ${{ steps.api-deploy-env.outputs.file }}
+          CF_WORKERS_SUBDOMAIN: ${{ vars.CF_WORKERS_SUBDOMAIN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_WORKER_DEPLOY_API_TOKEN }}
+          SECRETS_ENCRYPTION_KEY: ${{ secrets.SECRETS_ENCRYPTION_KEY }}
+        run: bash .github/scripts/deploy-pipe-worker.sh preview
 
       # Validate the final rendered environment before deploying either API
       # target. Its decoded record lets their runtimes skip schema validation.
