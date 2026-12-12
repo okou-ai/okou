@@ -7,27 +7,9 @@ import {
   workflowAutomationsContract,
 } from "@okouai/api-contracts/client/workflows";
 import type {
-  ChatRunFinishedEventConfig,
-  GmailLabelAppliedEventConfig,
-  GmailNewMessageEventConfig,
   GoogleCalendarAutomationEventConfig,
-  GoogleCalendarEventCancelledEventConfig,
-  GoogleCalendarEventCreatedEventConfig,
-  GoogleCalendarEventUpdatedEventConfig,
-  GoogleFormsResponseSubmittedEventCreateConfig,
-  GoogleMeetTranscriptGeneratedEventConfig,
-  GithubDeploymentStatusCreatedEventConfig,
-  GithubIssueCommentCreatedEventConfig,
   GithubPullRequestAction,
-  GithubPullRequestEventConfig,
-  GithubPullRequestReviewSubmittedEventConfig,
-  GithubWorkflowJobCompletedEventConfig,
-  GithubWorkflowRunCompletedEventConfig,
-  NotionChildPageCreatedEventCreateConfig,
-  NotionDatabaseItemCreatedEventCreateConfig,
-  NotionPageContentUpdatedEventCreateConfig,
   WorkflowDetailResponse,
-  WorkflowSchedule,
   WorkflowWebhookSecretResponse,
   WorkflowSummary,
   WorkflowAutomationsListEntry,
@@ -899,462 +881,55 @@ export const openWorkflowChat$ = command(
   },
 );
 
-export const createWorkflowScheduleAutomation$ = command(
+export type WorkflowAutomationFormRequest = Exclude<
+  WorkflowAutomationCreateRequest,
+  { eventType: "webhook-received" }
+>;
+
+export const createWorkflowAutomation$ = command(
   async (
     { get, set },
-    input: { workflowId: string; schedule: WorkflowSchedule },
+    workflowId: string,
+    body: WorkflowAutomationFormRequest,
     signal: AbortSignal,
   ) => {
     const dialog = get(internalWorkflowAutomationCreateDialog$);
     const client = get(apiClient$)(workflowAutomationsContract);
-    await accept(
-      client.create({
-        params: { workflowId: input.workflowId },
-        body: { schedule: input.schedule },
-        fetchOptions: { signal },
-      }),
-      [201],
-    );
-    signal.throwIfAborted();
-    set(reloadWorkflows$);
-    if (dialog && get(internalWorkflowAutomationCreateDialog$) === dialog) {
-      set(setWorkflowAutomationCreateDialog$, null);
-    }
-  },
-);
-
-export const createWorkflowGmailNewMessageAutomation$ = command(
-  async (
-    { get, set },
-    input: {
-      readonly workflowId: string;
-      readonly eventConfig: GmailNewMessageEventConfig;
-    },
-    signal: AbortSignal,
-  ) => {
-    const dialog = get(internalWorkflowAutomationCreateDialog$);
-    const client = get(apiClient$)(workflowAutomationsContract);
-    await accept(
-      client.create({
-        params: { workflowId: input.workflowId },
-        body: {
-          kind: "event",
-          eventType: "gmail-new-message",
-          eventConfig: input.eventConfig,
-        },
-        fetchOptions: { signal },
-      }),
-      [201],
-    );
-    signal.throwIfAborted();
-    set(reloadWorkflows$);
-    if (dialog && get(internalWorkflowAutomationCreateDialog$) === dialog) {
-      set(setWorkflowAutomationCreateDialog$, null);
-    }
-  },
-);
-
-export const createWorkflowGmailLabelAppliedAutomation$ = command(
-  async (
-    { get, set },
-    input: {
-      readonly workflowId: string;
-      readonly eventConfig: GmailLabelAppliedEventConfig;
-    },
-    signal: AbortSignal,
-  ) => {
-    const dialog = get(internalWorkflowAutomationCreateDialog$);
-    const client = get(apiClient$)(workflowAutomationsContract);
-    await accept(
-      client.create({
-        params: { workflowId: input.workflowId },
-        body: {
-          kind: "event",
-          eventType: "gmail-label-applied",
-          eventConfig: input.eventConfig,
-        },
-        fetchOptions: { signal },
-      }),
-      [201],
-      signal,
-      {
-        expectedErrors: { 400: [GMAIL_LABEL_NOT_FOUND_ERROR_CODE] },
-        showExpectedErrorToast: false,
-      },
-    );
-    signal.throwIfAborted();
-    set(reloadWorkflows$);
-    if (dialog && get(internalWorkflowAutomationCreateDialog$) === dialog) {
-      set(setWorkflowAutomationCreateDialog$, null);
-    }
-  },
-);
-
-export const createWorkflowGithubWorkflowRunCompletedAutomation$ = command(
-  async (
-    { get, set },
-    input: {
-      readonly workflowId: string;
-      readonly eventConfig: GithubWorkflowRunCompletedEventConfig;
-    },
-    signal: AbortSignal,
-  ) => {
-    const dialog = get(internalWorkflowAutomationCreateDialog$);
-    const client = get(apiClient$)(workflowAutomationsContract);
-    await accept(
-      client.create({
-        params: { workflowId: input.workflowId },
-        body: {
-          kind: "event",
-          eventType: "github-workflow-run-completed",
-          eventConfig: input.eventConfig,
-        },
-        fetchOptions: { signal },
-      }),
-      [201],
-    );
-    signal.throwIfAborted();
-    set(reloadWorkflows$);
-    if (dialog && get(internalWorkflowAutomationCreateDialog$) === dialog) {
-      set(setWorkflowAutomationCreateDialog$, null);
-    }
-  },
-);
-
-type GithubWebhookAutomationCreateInput =
-  | {
-      readonly workflowId: string;
-      readonly eventType: "github-pull-request";
-      readonly eventConfig: GithubPullRequestEventConfig;
-    }
-  | {
-      readonly workflowId: string;
-      readonly eventType: "github-workflow-job-completed";
-      readonly eventConfig: GithubWorkflowJobCompletedEventConfig;
-    }
-  | {
-      readonly workflowId: string;
-      readonly eventType: "github-pull-request-review-submitted";
-      readonly eventConfig: GithubPullRequestReviewSubmittedEventConfig;
-    }
-  | {
-      readonly workflowId: string;
-      readonly eventType: "github-deployment-status-created";
-      readonly eventConfig: GithubDeploymentStatusCreatedEventConfig;
-    }
-  | {
-      readonly workflowId: string;
-      readonly eventType: "github-issue-comment-created";
-      readonly eventConfig: GithubIssueCommentCreatedEventConfig;
-    };
-
-export const createWorkflowGithubWebhookAutomation$ = command(
-  async (
-    { get, set },
-    input: GithubWebhookAutomationCreateInput,
-    signal: AbortSignal,
-  ) => {
-    const dialog = get(internalWorkflowAutomationCreateDialog$);
-    const client = get(apiClient$)(workflowAutomationsContract);
-    const body: WorkflowAutomationCreateRequest =
-      input.eventType === "github-pull-request"
-        ? {
-            kind: "event",
-            eventType: input.eventType,
-            eventConfig: input.eventConfig,
-          }
-        : input.eventType === "github-workflow-job-completed"
-          ? {
-              kind: "event",
-              eventType: input.eventType,
-              eventConfig: input.eventConfig,
-            }
-          : input.eventType === "github-pull-request-review-submitted"
-            ? {
-                kind: "event",
-                eventType: input.eventType,
-                eventConfig: input.eventConfig,
-              }
-            : input.eventType === "github-deployment-status-created"
-              ? {
-                  kind: "event",
-                  eventType: input.eventType,
-                  eventConfig: input.eventConfig,
-                }
-              : {
-                  kind: "event",
-                  eventType: input.eventType,
-                  eventConfig: input.eventConfig,
-                };
-    await accept(
-      client.create({
-        params: { workflowId: input.workflowId },
-        body,
-        fetchOptions: { signal },
-      }),
-      [201],
-    );
-    signal.throwIfAborted();
-    set(reloadWorkflows$);
-    if (dialog && get(internalWorkflowAutomationCreateDialog$) === dialog) {
-      set(setWorkflowAutomationCreateDialog$, null);
-    }
-  },
-);
-
-export const createWorkflowGoogleCalendarEventAutomation$ = command(
-  async (
-    { get, set },
-    input:
-      | {
-          readonly workflowId: string;
-          readonly eventType: "google-calendar-event-created";
-          readonly eventConfig: GoogleCalendarEventCreatedEventConfig;
-        }
-      | {
-          readonly workflowId: string;
-          readonly eventType: "google-calendar-event-updated";
-          readonly eventConfig: GoogleCalendarEventUpdatedEventConfig;
-        }
-      | {
-          readonly workflowId: string;
-          readonly eventType: "google-calendar-event-cancelled";
-          readonly eventConfig: GoogleCalendarEventCancelledEventConfig;
-        },
-    signal: AbortSignal,
-  ) => {
-    const dialog = get(internalWorkflowAutomationCreateDialog$);
-    const client = get(apiClient$)(workflowAutomationsContract);
-    const body: WorkflowAutomationCreateRequest =
-      input.eventType === "google-calendar-event-created"
-        ? {
-            kind: "event",
-            eventType: "google-calendar-event-created",
-            eventConfig: input.eventConfig,
-          }
-        : input.eventType === "google-calendar-event-updated"
-          ? {
-              kind: "event",
-              eventType: "google-calendar-event-updated",
-              eventConfig: input.eventConfig,
-            }
-          : {
-              kind: "event",
-              eventType: "google-calendar-event-cancelled",
-              eventConfig: input.eventConfig,
-            };
-    await accept(
-      client.create({
-        params: { workflowId: input.workflowId },
-        body,
-        fetchOptions: { signal },
-      }),
-      [201],
-    );
-    signal.throwIfAborted();
-    set(reloadWorkflows$);
-    if (dialog && get(internalWorkflowAutomationCreateDialog$) === dialog) {
-      set(setWorkflowAutomationCreateDialog$, null);
-    }
-  },
-);
-
-export const createWorkflowGoogleFormsResponseSubmittedAutomation$ = command(
-  async (
-    { get, set },
-    input: {
-      readonly workflowId: string;
-      readonly eventConfig: GoogleFormsResponseSubmittedEventCreateConfig;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const dialog = get(internalWorkflowAutomationCreateDialog$);
-    const client = get(apiClient$)(workflowAutomationsContract);
+    const eventType = body.kind === "event" ? body.eventType : undefined;
+    const gmailLabel = eventType === "gmail-label-applied";
+    const googleForms = eventType === "google-forms-response-submitted";
     const result = await accept(
       client.create({
-        params: { workflowId: input.workflowId },
-        body: {
-          kind: "event",
-          eventType: "google-forms-response-submitted",
-          eventConfig: input.eventConfig,
-        },
+        params: { workflowId },
+        body,
         fetchOptions: { signal },
       }),
       [201],
-      signal,
+      gmailLabel || googleForms ? signal : undefined,
+      gmailLabel
+        ? {
+            expectedErrors: { 400: [GMAIL_LABEL_NOT_FOUND_ERROR_CODE] },
+            showExpectedErrorToast: false,
+          }
+        : undefined,
     );
     signal.throwIfAborted();
-    if (
-      result.body.kind !== "event" ||
-      result.body.eventType !== "google-forms-response-submitted"
-    ) {
-      throw new Error("Expected Google Forms workflow automation summary");
+    let warning: string | undefined;
+    if (googleForms) {
+      if (
+        result.body.kind !== "event" ||
+        result.body.eventType !== "google-forms-response-submitted"
+      ) {
+        throw new Error("Expected Google Forms workflow automation summary");
+      }
+      warning = result.body.warning;
     }
     set(reloadWorkflows$);
     if (dialog && get(internalWorkflowAutomationCreateDialog$) === dialog) {
       set(setWorkflowAutomationCreateDialog$, null);
     }
-    if (result.body.warning) {
-      toast.warning(result.body.warning);
-    }
-  },
-);
-
-export const createWorkflowChatRunFinishedAutomation$ = command(
-  async (
-    { get, set },
-    input: {
-      readonly workflowId: string;
-      readonly eventConfig: ChatRunFinishedEventConfig;
-    },
-    signal: AbortSignal,
-  ) => {
-    const dialog = get(internalWorkflowAutomationCreateDialog$);
-    const client = get(apiClient$)(workflowAutomationsContract);
-    await accept(
-      client.create({
-        params: { workflowId: input.workflowId },
-        body: {
-          kind: "event",
-          eventType: "chat-run-finished",
-          eventConfig: input.eventConfig,
-        },
-        fetchOptions: { signal },
-      }),
-      [201],
-    );
-    signal.throwIfAborted();
-    set(reloadWorkflows$);
-    if (dialog && get(internalWorkflowAutomationCreateDialog$) === dialog) {
-      set(setWorkflowAutomationCreateDialog$, null);
-    }
-  },
-);
-
-export const createWorkflowGoogleMeetTranscriptGeneratedAutomation$ = command(
-  async (
-    { get, set },
-    input: {
-      readonly workflowId: string;
-      readonly eventConfig?: GoogleMeetTranscriptGeneratedEventConfig;
-    },
-    signal: AbortSignal,
-  ) => {
-    const dialog = get(internalWorkflowAutomationCreateDialog$);
-    const client = get(apiClient$)(workflowAutomationsContract);
-    await accept(
-      client.create({
-        params: { workflowId: input.workflowId },
-        body: {
-          kind: "event",
-          eventType: "google-meet-transcript-generated",
-          eventConfig: input.eventConfig ?? {
-            provider: "google-meet",
-            event: "transcript_generated",
-            scope: { type: "organizer_user" },
-          },
-        },
-        fetchOptions: { signal },
-      }),
-      [201],
-    );
-    signal.throwIfAborted();
-    set(reloadWorkflows$);
-    if (dialog && get(internalWorkflowAutomationCreateDialog$) === dialog) {
-      set(setWorkflowAutomationCreateDialog$, null);
-    }
-  },
-);
-
-export const createWorkflowNotionChildPageAutomation$ = command(
-  async (
-    { get, set },
-    input: {
-      readonly workflowId: string;
-      readonly eventConfig: NotionChildPageCreatedEventCreateConfig;
-    },
-    signal: AbortSignal,
-  ) => {
-    const dialog = get(internalWorkflowAutomationCreateDialog$);
-    const client = get(apiClient$)(workflowAutomationsContract);
-    await accept(
-      client.create({
-        params: { workflowId: input.workflowId },
-        body: {
-          kind: "event",
-          eventType: "notion-child-page-created",
-          eventConfig: input.eventConfig,
-        },
-        fetchOptions: { signal },
-      }),
-      [201],
-    );
-    signal.throwIfAborted();
-    set(reloadWorkflows$);
-    if (dialog && get(internalWorkflowAutomationCreateDialog$) === dialog) {
-      set(setWorkflowAutomationCreateDialog$, null);
-    }
-  },
-);
-
-export const createWorkflowNotionDatabaseItemAutomation$ = command(
-  async (
-    { get, set },
-    input: {
-      readonly workflowId: string;
-      readonly eventConfig: NotionDatabaseItemCreatedEventCreateConfig;
-    },
-    signal: AbortSignal,
-  ) => {
-    const dialog = get(internalWorkflowAutomationCreateDialog$);
-    const client = get(apiClient$)(workflowAutomationsContract);
-    await accept(
-      client.create({
-        params: { workflowId: input.workflowId },
-        body: {
-          kind: "event",
-          eventType: "notion-database-item-created",
-          eventConfig: input.eventConfig,
-        },
-        fetchOptions: { signal },
-      }),
-      [201],
-    );
-    signal.throwIfAborted();
-    set(reloadWorkflows$);
-    if (dialog && get(internalWorkflowAutomationCreateDialog$) === dialog) {
-      set(setWorkflowAutomationCreateDialog$, null);
-    }
-  },
-);
-
-export const createWorkflowNotionPageContentUpdatedAutomation$ = command(
-  async (
-    { get, set },
-    input: {
-      readonly workflowId: string;
-      readonly eventConfig: NotionPageContentUpdatedEventCreateConfig;
-    },
-    signal: AbortSignal,
-  ) => {
-    const dialog = get(internalWorkflowAutomationCreateDialog$);
-    const client = get(apiClient$)(workflowAutomationsContract);
-    await accept(
-      client.create({
-        params: { workflowId: input.workflowId },
-        body: {
-          kind: "event",
-          eventType: "notion-page-content-updated",
-          eventConfig: input.eventConfig,
-        },
-        fetchOptions: { signal },
-      }),
-      [201],
-    );
-    signal.throwIfAborted();
-    set(reloadWorkflows$);
-    if (dialog && get(internalWorkflowAutomationCreateDialog$) === dialog) {
-      set(setWorkflowAutomationCreateDialog$, null);
+    if (warning) {
+      toast.warning(warning);
     }
   },
 );

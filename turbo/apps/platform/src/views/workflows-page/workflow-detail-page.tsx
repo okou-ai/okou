@@ -113,22 +113,11 @@ import {
   createNotionPageContentUpdatedScope$,
   makePrivateWorkflowCopy$,
   allVisibleWorkflows$,
-  createWorkflowChatRunFinishedAutomation$,
-  createWorkflowGithubWebhookAutomation$,
-  createWorkflowGithubWorkflowRunCompletedAutomation$,
-  createWorkflowGoogleCalendarEventAutomation$,
-  createWorkflowGoogleFormsResponseSubmittedAutomation$,
-  createWorkflowGoogleMeetTranscriptGeneratedAutomation$,
-  createWorkflowGmailLabelAppliedAutomation$,
-  createWorkflowGmailNewMessageAutomation$,
+  createWorkflowAutomation$,
   createGmailMatchConditions$,
-  createWorkflowNotionChildPageAutomation$,
-  createWorkflowNotionDatabaseItemAutomation$,
-  createWorkflowNotionPageContentUpdatedAutomation$,
   createWorkflowWebhookAutomation$,
   createGithubPullRequestAction$,
   createScheduleCronFields$,
-  createWorkflowScheduleAutomation$,
   createdWorkflowWebhookAutomation$,
   currentWorkflowId$,
   defaultWorkflowCronFields,
@@ -185,6 +174,7 @@ import {
   type WorkflowCronFrequency,
   type WorkflowDetailTab,
   type WorkflowAutomationCreateDialog,
+  type WorkflowAutomationFormRequest,
   type NotionPageContentUpdatedScopeMode,
   type GmailMatchField,
   type GmailMatchCondition,
@@ -2695,8 +2685,38 @@ type GoogleCalendarAutomationEventType =
   | "google-calendar-event-updated"
   | "google-calendar-event-cancelled";
 
-function googleCalendarIdFromForm(form: FormData): string {
-  return formTextValue(form, "calendarId") ?? "primary";
+function buildGoogleCalendarAutomation(
+  eventType: GoogleCalendarAutomationEventType,
+  form: FormData,
+): Extract<
+  WorkflowAutomationFormRequest,
+  { eventType: GoogleCalendarAutomationEventType }
+> {
+  const provider = "google-calendar";
+  const calendarId = formTextValue(form, "calendarId") ?? "primary";
+  switch (eventType) {
+    case "google-calendar-event-created": {
+      return {
+        kind: "event",
+        eventType,
+        eventConfig: { provider, event: "event_created", calendarId },
+      };
+    }
+    case "google-calendar-event-updated": {
+      return {
+        kind: "event",
+        eventType,
+        eventConfig: { provider, event: "event_updated", calendarId },
+      };
+    }
+    case "google-calendar-event-cancelled": {
+      return {
+        kind: "event",
+        eventType,
+        eventConfig: { provider, event: "event_cancelled", calendarId },
+      };
+    }
+  }
 }
 
 function updatedGoogleCalendarEventConfig(
@@ -2797,12 +2817,12 @@ type GithubWebhookAutomationEventType =
   | "github-deployment-status-created"
   | "github-issue-comment-created";
 
+type GithubWebhookAutomation = Extract<
+  WorkflowAutomationFormRequest,
+  { eventType: GithubWebhookAutomationEventType }
+>;
 type GithubWebhookAutomationEventConfig =
-  | GithubPullRequestEventConfig
-  | GithubWorkflowJobCompletedEventConfig
-  | GithubPullRequestReviewSubmittedEventConfig
-  | GithubDeploymentStatusCreatedEventConfig
-  | GithubIssueCommentCreatedEventConfig;
+  GithubWebhookAutomation["eventConfig"];
 
 function checkedGithubValues<T extends string>(
   form: FormData,
@@ -2820,14 +2840,14 @@ function checkedGithubValues<T extends string>(
   return values.length > 0 ? values : undefined;
 }
 
-function buildGithubWebhookEventConfig(
+function buildGithubWebhookAutomation(
   eventType: GithubWebhookAutomationEventType,
   form: FormData,
-): GithubWebhookAutomationEventConfig {
+): GithubWebhookAutomation {
   if (eventType === "github-pull-request") {
     const action = githubPullRequestActionValue(form.get("action"), "closed");
     const merged = form.get("merged");
-    return {
+    const eventConfig: GithubPullRequestEventConfig = {
       provider: "github",
       event: "pull_request",
       repository: formTextValue(form, "repository") ?? "",
@@ -2845,9 +2865,10 @@ function buildGithubWebhookEventConfig(
         labels: githubWorkflowRunFilterValues(form, "labels"),
       },
     };
+    return { kind: "event", eventType, eventConfig };
   }
   if (eventType === "github-workflow-job-completed") {
-    return {
+    const eventConfig: GithubWorkflowJobCompletedEventConfig = {
       provider: "github",
       event: "workflow_job_completed",
       filters: {
@@ -2860,9 +2881,10 @@ function buildGithubWebhookEventConfig(
         runnerGroups: githubWorkflowRunFilterValues(form, "runnerGroups"),
       },
     };
+    return { kind: "event", eventType, eventConfig };
   }
   if (eventType === "github-pull-request-review-submitted") {
-    return {
+    const eventConfig: GithubPullRequestReviewSubmittedEventConfig = {
       provider: "github",
       event: "pull_request_review_submitted",
       filters: {
@@ -2877,10 +2899,11 @@ function buildGithubWebhookEventConfig(
         trustedAuthors: githubWorkflowRunFilterValues(form, "trustedAuthors"),
       },
     };
+    return { kind: "event", eventType, eventConfig };
   }
   if (eventType === "github-deployment-status-created") {
     const productionEnvironment = form.get("productionEnvironment");
-    return {
+    const eventConfig: GithubDeploymentStatusCreatedEventConfig = {
       provider: "github",
       event: "deployment_status_created",
       filters: {
@@ -2902,8 +2925,9 @@ function buildGithubWebhookEventConfig(
         apps: githubWorkflowRunFilterValues(form, "apps"),
       },
     };
+    return { kind: "event", eventType, eventConfig };
   }
-  return {
+  const eventConfig: GithubIssueCommentCreatedEventConfig = {
     provider: "github",
     event: "issue_comment_created",
     filters: {
@@ -2913,6 +2937,7 @@ function buildGithubWebhookEventConfig(
       commentPrefixes: githubWorkflowRunFilterValues(form, "commentPrefixes"),
     },
   };
+  return { kind: "event", eventType, eventConfig };
 }
 
 function workflowAutomationTitle(
@@ -3735,6 +3760,18 @@ function AutomationFormActions({
   );
 }
 
+function useCreateAutomation(workflowId: string) {
+  const pageSignal = useGet(pageSignal$);
+  const [loadable, create] = useLoadableSet(createWorkflowAutomation$);
+  return {
+    creating: loadable.state === "loading",
+    error: loadable.state === "hasError" ? loadable.error : undefined,
+    submit(body: WorkflowAutomationFormRequest) {
+      detach(create(workflowId, body, pageSignal), Reason.DomCallback);
+    },
+  };
+}
+
 function CreateGoogleFormsResponseSubmittedAutomationDialog({
   workflowId,
   open,
@@ -3744,11 +3781,7 @@ function CreateGoogleFormsResponseSubmittedAutomationDialog({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
-  const pageSignal = useGet(pageSignal$);
-  const [createLoadable, createAutomation] = useLoadableSet(
-    createWorkflowGoogleFormsResponseSubmittedAutomation$,
-  );
-  const creating = createLoadable.state === "loading";
+  const { creating, submit } = useCreateAutomation(workflowId);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -3779,20 +3812,15 @@ function CreateGoogleFormsResponseSubmittedAutomationDialog({
             if (!formUrl) {
               return;
             }
-            detach(
-              createAutomation(
-                {
-                  workflowId,
-                  eventConfig: {
-                    provider: "google-forms",
-                    event: "response_submitted",
-                    formUrl,
-                  },
-                },
-                pageSignal,
-              ),
-              Reason.DomCallback,
-            );
+            submit({
+              kind: "event",
+              eventType: "google-forms-response-submitted",
+              eventConfig: {
+                provider: "google-forms",
+                event: "response_submitted",
+                formUrl,
+              },
+            });
           }}
         >
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
@@ -3841,11 +3869,7 @@ function CreateGoogleMeetTranscriptGeneratedAutomationDialog({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
-  const pageSignal = useGet(pageSignal$);
-  const [createLoadable, createGoogleMeetAutomation] = useLoadableSet(
-    createWorkflowGoogleMeetTranscriptGeneratedAutomation$,
-  );
-  const creating = createLoadable.state === "loading";
+  const { creating, submit } = useCreateAutomation(workflowId);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -3869,20 +3893,15 @@ function CreateGoogleMeetTranscriptGeneratedAutomationDialog({
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault();
-            detach(
-              createGoogleMeetAutomation(
-                {
-                  workflowId,
-                  eventConfig: {
-                    provider: "google-meet",
-                    event: "transcript_generated",
-                    scope: { type: "organizer_user" },
-                  },
-                },
-                pageSignal,
-              ),
-              Reason.DomCallback,
-            );
+            submit({
+              kind: "event",
+              eventType: "google-meet-transcript-generated",
+              eventConfig: {
+                provider: "google-meet",
+                event: "transcript_generated",
+                scope: { type: "organizer_user" },
+              },
+            });
           }}
         >
           <div className="rounded-md border border-border/60 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
@@ -4019,11 +4038,7 @@ function CreateChatRunFinishedAutomationDialog({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
-  const pageSignal = useGet(pageSignal$);
-  const [createLoadable, createAutomation] = useLoadableSet(
-    createWorkflowChatRunFinishedAutomation$,
-  );
-  const creating = createLoadable.state === "loading";
+  const { creating, submit } = useCreateAutomation(workflowId);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -4053,10 +4068,11 @@ function CreateChatRunFinishedAutomationDialog({
             if (!eventConfig) {
               return;
             }
-            detach(
-              createAutomation({ workflowId, eventConfig }, pageSignal),
-              Reason.DomCallback,
-            );
+            submit({
+              kind: "event",
+              eventType: "chat-run-finished",
+              eventConfig,
+            });
           }}
         >
           <ChatRunFinishedAutomationFields creating={creating} />
@@ -4271,11 +4287,7 @@ function CreateNotionDatabaseItemAutomationDialog({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
-  const pageSignal = useGet(pageSignal$);
-  const [createLoadable, createNotionAutomation] = useLoadableSet(
-    createWorkflowNotionDatabaseItemAutomation$,
-  );
-  const creating = createLoadable.state === "loading";
+  const { creating, submit } = useCreateAutomation(workflowId);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -4305,20 +4317,15 @@ function CreateNotionDatabaseItemAutomationDialog({
             if (!databaseUrl) {
               return;
             }
-            detach(
-              createNotionAutomation(
-                {
-                  workflowId,
-                  eventConfig: {
-                    provider: "notion",
-                    event: "database_item_created",
-                    databaseUrl,
-                  },
-                },
-                pageSignal,
-              ),
-              Reason.DomCallback,
-            );
+            submit({
+              kind: "event",
+              eventType: "notion-database-item-created",
+              eventConfig: {
+                provider: "notion",
+                event: "database_item_created",
+                databaseUrl,
+              },
+            });
           }}
         >
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
@@ -4492,13 +4499,9 @@ function CreateNotionPageContentUpdatedAutomationDialog({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
-  const pageSignal = useGet(pageSignal$);
   const scope = useGet(createNotionPageContentUpdatedScope$);
   const setScope = useSet(setCreateNotionPageContentUpdatedScope$);
-  const [createLoadable, createNotionAutomation] = useLoadableSet(
-    createWorkflowNotionPageContentUpdatedAutomation$,
-  );
-  const creating = createLoadable.state === "loading";
+  const { creating, submit } = useCreateAutomation(workflowId);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -4531,16 +4534,11 @@ function CreateNotionPageContentUpdatedAutomationDialog({
             if (!eventConfig) {
               return;
             }
-            detach(
-              createNotionAutomation(
-                {
-                  workflowId,
-                  eventConfig,
-                },
-                pageSignal,
-              ),
-              Reason.DomCallback,
-            );
+            submit({
+              kind: "event",
+              eventType: "notion-page-content-updated",
+              eventConfig,
+            });
           }}
         >
           <NotionPageContentUpdatedScopeFields
@@ -4578,11 +4576,7 @@ function CreateNotionChildPageAutomationDialog({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
-  const pageSignal = useGet(pageSignal$);
-  const [createLoadable, createNotionAutomation] = useLoadableSet(
-    createWorkflowNotionChildPageAutomation$,
-  );
-  const creating = createLoadable.state === "loading";
+  const { creating, submit } = useCreateAutomation(workflowId);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -4611,20 +4605,15 @@ function CreateNotionChildPageAutomationDialog({
             if (!parentPageUrl) {
               return;
             }
-            detach(
-              createNotionAutomation(
-                {
-                  workflowId,
-                  eventConfig: {
-                    provider: "notion",
-                    event: "child_page_created",
-                    parentPageUrl,
-                  },
-                },
-                pageSignal,
-              ),
-              Reason.DomCallback,
-            );
+            submit({
+              kind: "event",
+              eventType: "notion-child-page-created",
+              eventConfig: {
+                provider: "notion",
+                event: "child_page_created",
+                parentPageUrl,
+              },
+            });
           }}
         >
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
@@ -4673,11 +4662,7 @@ function CreateIntervalAutomationDialog({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
-  const pageSignal = useGet(pageSignal$);
-  const [createLoadable, createScheduleAutomation] = useLoadableSet(
-    createWorkflowScheduleAutomation$,
-  );
-  const creating = createLoadable.state === "loading";
+  const { creating, submit } = useCreateAutomation(workflowId);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -4714,10 +4699,7 @@ function CreateIntervalAutomationDialog({
             if (!schedule) {
               return;
             }
-            detach(
-              createScheduleAutomation({ workflowId, schedule }, pageSignal),
-              Reason.DomCallback,
-            );
+            submit({ schedule });
           }}
         >
           <WorkflowIntervalField disabled={creating} />
@@ -4750,12 +4732,8 @@ function CreateScheduledAutomationDialog({
 }) {
   const cronFields = useGet(createScheduleCronFields$);
   const setCronFields = useSet(setCreateScheduleCronFields$);
-  const pageSignal = useGet(pageSignal$);
   const displayTimezone = useLastResolved(displayTimeZone$);
-  const [createLoadable, createScheduleAutomation] = useLoadableSet(
-    createWorkflowScheduleAutomation$,
-  );
-  const creating = createLoadable.state === "loading";
+  const { creating, submit } = useCreateAutomation(workflowId);
   if (displayTimezone === undefined) {
     // Schedule times are entered in the display zone once it resolves.
     return null;
@@ -4796,10 +4774,7 @@ function CreateScheduledAutomationDialog({
             if (!schedule) {
               return;
             }
-            detach(
-              createScheduleAutomation({ workflowId, schedule }, pageSignal),
-              Reason.DomCallback,
-            );
+            submit({ schedule });
           }}
         >
           <ScheduleAutomationFields
@@ -4836,13 +4811,9 @@ function CreateOnceAutomationDialog({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
-  const pageSignal = useGet(pageSignal$);
   const setCronFields = useSet(setCreateScheduleCronFields$);
   const displayTimezone = useLastResolved(displayTimeZone$);
-  const [createLoadable, createScheduleAutomation] = useLoadableSet(
-    createWorkflowScheduleAutomation$,
-  );
-  const creating = createLoadable.state === "loading";
+  const { creating, submit } = useCreateAutomation(workflowId);
   if (displayTimezone === undefined) {
     // The run time is labelled with the display zone once it resolves.
     return null;
@@ -4883,10 +4854,7 @@ function CreateOnceAutomationDialog({
             if (!schedule) {
               return;
             }
-            detach(
-              createScheduleAutomation({ workflowId, schedule }, pageSignal),
-              Reason.DomCallback,
-            );
+            submit({ schedule });
           }}
         >
           <ScheduleAutomationFields
@@ -5649,13 +5617,9 @@ function CreateGmailNewMessageAutomationDialog({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
-  const pageSignal = useGet(pageSignal$);
-  const [createLoadable, createGmailAutomation] = useLoadableSet(
-    createWorkflowGmailNewMessageAutomation$,
-  );
+  const { creating, submit } = useCreateAutomation(workflowId);
   const matchConditions = useGet(createGmailMatchConditions$);
   const setMatchConditions = useSet(setCreateGmailMatchConditions$);
-  const creating = createLoadable.state === "loading";
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -5680,16 +5644,11 @@ function CreateGmailNewMessageAutomationDialog({
           onSubmit={(event) => {
             event.preventDefault();
             const form = new FormData(event.currentTarget);
-            detach(
-              createGmailAutomation(
-                {
-                  workflowId,
-                  eventConfig: buildGmailNewMessageEventConfig(form),
-                },
-                pageSignal,
-              ),
-              Reason.DomCallback,
-            );
+            submit({
+              kind: "event",
+              eventType: "gmail-new-message",
+              eventConfig: buildGmailNewMessageEventConfig(form),
+            });
           }}
         >
           <GmailMatchConditionsEditor
@@ -5826,11 +5785,7 @@ function CreateGmailLabelAppliedAutomationForm({
   readonly workflowId: string;
   readonly onCancel: () => void;
 }) {
-  const pageSignal = useGet(pageSignal$);
-  const [createLoadable, createGmailLabelAutomation] = useLoadableSet(
-    createWorkflowGmailLabelAppliedAutomation$,
-  );
-  const creating = createLoadable.state === "loading";
+  const { creating, error, submit } = useCreateAutomation(workflowId);
 
   return (
     <form
@@ -5845,18 +5800,14 @@ function CreateGmailLabelAppliedAutomationForm({
         if (!eventConfig) {
           return;
         }
-        detach(
-          createGmailLabelAutomation({ workflowId, eventConfig }, pageSignal),
-          Reason.DomCallback,
-        );
+        submit({
+          kind: "event",
+          eventType: "gmail-label-applied",
+          eventConfig,
+        });
       }}
     >
-      <GmailLabelNameField
-        error={
-          createLoadable.state === "hasError" ? createLoadable.error : undefined
-        }
-        disabled={creating}
-      />
+      <GmailLabelNameField error={error} disabled={creating} />
       <AutomationFormActions pending={creating} onCancel={onCancel}>
         {creating ? <Loader2 size={14} className="animate-spin" /> : null}
         {i18n.t(($) => {
@@ -6734,14 +6685,10 @@ function CreateGithubWorkflowRunCompletedAutomationDialog({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
-  const pageSignal = useGet(pageSignal$);
   const githubLoadable = useLoadable(githubIntegrationData$);
   const githubData =
     githubLoadable.state === "hasData" ? githubLoadable.data : null;
-  const [createLoadable, createGithubWorkflowRunAutomation] = useLoadableSet(
-    createWorkflowGithubWorkflowRunCompletedAutomation$,
-  );
-  const creating = createLoadable.state === "loading";
+  const { creating, submit } = useCreateAutomation(workflowId);
   const loadingGithub = githubLoadable.state === "loading";
   const githubLoadError = githubLoadable.state === "hasError";
   const isInstalled = githubData?.isInstalled ?? false;
@@ -6773,13 +6720,11 @@ function CreateGithubWorkflowRunCompletedAutomationDialog({
             const eventConfig = buildGithubWorkflowRunCompletedEventConfig(
               new FormData(event.currentTarget),
             );
-            detach(
-              createGithubWorkflowRunAutomation(
-                { workflowId, eventConfig },
-                pageSignal,
-              ),
-              Reason.DomCallback,
-            );
+            submit({
+              kind: "event",
+              eventType: "github-workflow-run-completed",
+              eventConfig,
+            });
           }}
         >
           <GithubWorkflowRunAutomationFields
@@ -6870,14 +6815,10 @@ function CreateGithubWebhookAutomationDialog({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
-  const pageSignal = useGet(pageSignal$);
   const githubLoadable = useLoadable(githubIntegrationData$);
   const githubData =
     githubLoadable.state === "hasData" ? githubLoadable.data : null;
-  const [createLoadable, createGithubWebhookAutomation] = useLoadableSet(
-    createWorkflowGithubWebhookAutomation$,
-  );
-  const creating = createLoadable.state === "loading";
+  const { creating, submit } = useCreateAutomation(workflowId);
   const loadingGithub = githubLoadable.state === "loading";
   const githubLoadError = githubLoadable.state === "hasError";
   const isInstalled = githubData?.isInstalled ?? false;
@@ -6898,55 +6839,11 @@ function CreateGithubWebhookAutomationDialog({
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault();
-            const eventConfig = buildGithubWebhookEventConfig(
-              eventType,
-              new FormData(event.currentTarget),
-            );
-            detach(
-              (async () => {
-                if (
-                  eventType === "github-pull-request" &&
-                  eventConfig.event === "pull_request"
-                ) {
-                  await createGithubWebhookAutomation(
-                    { workflowId, eventType, eventConfig },
-                    pageSignal,
-                  );
-                } else if (
-                  eventType === "github-workflow-job-completed" &&
-                  eventConfig.event === "workflow_job_completed"
-                ) {
-                  await createGithubWebhookAutomation(
-                    { workflowId, eventType, eventConfig },
-                    pageSignal,
-                  );
-                } else if (
-                  eventType === "github-pull-request-review-submitted" &&
-                  eventConfig.event === "pull_request_review_submitted"
-                ) {
-                  await createGithubWebhookAutomation(
-                    { workflowId, eventType, eventConfig },
-                    pageSignal,
-                  );
-                } else if (
-                  eventType === "github-deployment-status-created" &&
-                  eventConfig.event === "deployment_status_created"
-                ) {
-                  await createGithubWebhookAutomation(
-                    { workflowId, eventType, eventConfig },
-                    pageSignal,
-                  );
-                } else if (
-                  eventType === "github-issue-comment-created" &&
-                  eventConfig.event === "issue_comment_created"
-                ) {
-                  await createGithubWebhookAutomation(
-                    { workflowId, eventType, eventConfig },
-                    pageSignal,
-                  );
-                }
-              })(),
-              Reason.DomCallback,
+            submit(
+              buildGithubWebhookAutomation(
+                eventType,
+                new FormData(event.currentTarget),
+              ),
             );
           }}
         >
@@ -7022,11 +6919,7 @@ function CreateGoogleCalendarEventAutomationDialog({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
-  const pageSignal = useGet(pageSignal$);
-  const [createLoadable, createGoogleCalendarAutomation] = useLoadableSet(
-    createWorkflowGoogleCalendarEventAutomation$,
-  );
-  const creating = createLoadable.state === "loading";
+  const { creating, submit } = useCreateAutomation(workflowId);
   const copy = googleCalendarDialogCopy(eventType);
 
   return (
@@ -7041,52 +6934,11 @@ function CreateGoogleCalendarEventAutomationDialog({
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault();
-            const form = new FormData(event.currentTarget);
-            detach(
-              (async () => {
-                const calendarId = googleCalendarIdFromForm(form);
-                if (eventType === "google-calendar-event-created") {
-                  await createGoogleCalendarAutomation(
-                    {
-                      workflowId,
-                      eventType: "google-calendar-event-created",
-                      eventConfig: {
-                        provider: "google-calendar",
-                        event: "event_created",
-                        calendarId,
-                      },
-                    },
-                    pageSignal,
-                  );
-                } else if (eventType === "google-calendar-event-updated") {
-                  await createGoogleCalendarAutomation(
-                    {
-                      workflowId,
-                      eventType: "google-calendar-event-updated",
-                      eventConfig: {
-                        provider: "google-calendar",
-                        event: "event_updated",
-                        calendarId,
-                      },
-                    },
-                    pageSignal,
-                  );
-                } else {
-                  await createGoogleCalendarAutomation(
-                    {
-                      workflowId,
-                      eventType: "google-calendar-event-cancelled",
-                      eventConfig: {
-                        provider: "google-calendar",
-                        event: "event_cancelled",
-                        calendarId,
-                      },
-                    },
-                    pageSignal,
-                  );
-                }
-              })(),
-              Reason.DomCallback,
+            submit(
+              buildGoogleCalendarAutomation(
+                eventType,
+                new FormData(event.currentTarget),
+              ),
             );
           }}
         >
@@ -8653,7 +8505,7 @@ function UpdateGithubWebhookAutomationForm({
       className="flex max-h-[75vh] flex-col gap-4 overflow-y-auto pr-1"
       onSubmit={(event) => {
         event.preventDefault();
-        const eventConfig = buildGithubWebhookEventConfig(
+        const { eventConfig } = buildGithubWebhookAutomation(
           automation.eventType,
           new FormData(event.currentTarget),
         );
