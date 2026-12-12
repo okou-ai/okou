@@ -5,6 +5,7 @@ import ai.okou.android.EntryBrand
 import ai.okou.android.EntryContentGutter
 import ai.okou.android.EntryContentWidth
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouApp
 import ai.okou.android.OkouCircularProgressIndicator
@@ -553,7 +554,8 @@ private fun WorkspaceSettingsContent(
             open(SettingsDestination.Overview)
         }
     }
-    LaunchedWhenInteractive(destination) {
+    // Back can reactivate the same settings page before its exit finishes.
+    LaunchedWhileInteractive(destination) {
         if (destination == SettingsDestination.DeveloperOptions && returnFocus.featureSwitches) {
             rowFocus.getValue(SettingsDestination.FeatureSwitches).requestFocus()
             returnFocus.featureSwitches = false
