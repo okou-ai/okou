@@ -80,74 +80,50 @@ function useBatchResources(signals: PermissionBatchSignals) {
   };
 }
 
-type BatchResources = ReturnType<typeof useBatchResources>;
-
-function getBatchMetadata(
-  { metadata, descriptor }: BatchResources,
-  ready: boolean,
-) {
-  const groups = metadata
-    .map((connector) => {
-      return {
-        connector,
-        items: descriptor.items.filter((item) => {
-          return item.connectorSlug === connector.connectorSlug;
-        }),
-      };
-    })
-    .filter((group) => {
-      return group.items.length > 0;
-    });
-  const complete =
-    ready &&
-    descriptor.items.every((item) => {
-      const connector = groups.find((group) => {
-        return group.connector.connectorSlug === item.connectorSlug;
-      })?.connector;
-      return (
-        connector &&
-        findPermissionInMetadata(connector, item.permission) !== null
-      );
-    });
-  return { groups, complete };
-}
-
-function getBatchPolicy(
-  resources: BatchResources,
-  { groups, complete }: ReturnType<typeof getBatchMetadata>,
-  loadFailed: boolean,
-) {
-  const { grants, descriptor, saveFailed } = resources;
-  const chosenGrants = grants;
-  const allowedCount =
-    complete && !loadFailed
-      ? descriptor.items.filter((item) => {
-          const connector = groups.find((group) => {
-            return group.connector.connectorSlug === item.connectorSlug;
-          })?.connector;
-          return (
-            connector &&
-            resolveUserPermissionGrantPolicy(
-              chosenGrants,
-              connector,
-              item.permission,
-            ) === "allow"
-          );
-        }).length
-      : 0;
-  const allowed =
-    complete && !loadFailed && allowedCount === descriptor.items.length;
-  const callbackFailed = allowed && saveFailed;
-
-  return { allowedCount, allowed, callbackFailed, chosenGrants };
-}
-
 function useBatchState(signals: PermissionBatchSignals) {
   const resources = useBatchResources(signals);
-  const { ready, loadFailed } = resources;
-  const metadataState = getBatchMetadata(resources, ready);
-  const policy = getBatchPolicy(resources, metadataState, loadFailed);
-  return { ...resources, ...metadataState, ...policy, ready, loadFailed };
+  const { metadata, descriptor, grants, ready, loadFailed } = resources;
+  const groups = metadata.flatMap((connector) => {
+    const items = descriptor.items.filter((item) => {
+      return item.connectorSlug === connector.connectorSlug;
+    });
+    return items.length > 0 ? [{ connector, items }] : [];
+  });
+
+  // A retained catalog may not cover the current request. Check the entire
+  // batch before using any saved policies.
+  const verified = [];
+  if (ready) {
+    for (const { connectorSlug, permission } of descriptor.items) {
+      const connector = metadata.find((entry) => {
+        return entry.connectorSlug === connectorSlug;
+      });
+      if (!connector || !findPermissionInMetadata(connector, permission)) {
+        break;
+      }
+      verified.push({ connector, permission });
+    }
+  }
+  const complete = ready && verified.length === descriptor.items.length;
+  const canCheck = complete && !loadFailed;
+  const allowedCount = canCheck
+    ? verified.filter(({ connector, permission }) => {
+        return (
+          resolveUserPermissionGrantPolicy(grants, connector, permission) ===
+          "allow"
+        );
+      }).length
+    : 0;
+  const allowed = canCheck && allowedCount === descriptor.items.length;
+  return {
+    ...resources,
+    groups,
+    complete,
+    allowedCount,
+    allowed,
+    callbackFailed: allowed && resources.saveFailed,
+    chosenGrants: grants,
+  };
 }
 
 type BatchState = ReturnType<typeof useBatchState>;

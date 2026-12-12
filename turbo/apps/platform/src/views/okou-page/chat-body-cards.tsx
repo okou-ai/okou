@@ -20,10 +20,7 @@ import { contentTypeForBodyPreviewKind } from "../../signals/chat-page/parse-bod
 import type { PermissionSignals } from "../../signals/chat-page/permission-card-signals.ts";
 import { PermissionBatchContent } from "../permission-allow/permission-batch-content.tsx";
 import type { PlanUpgradeSignals } from "../../signals/chat-page/plan-upgrade-block.ts";
-import type {
-  PlatformConnectorPermissionMetadata,
-  PlatformUserPermissionGrant,
-} from "../../signals/connector-domain.ts";
+import type { PlatformConnectorPermissionMetadata } from "../../signals/connector-domain.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   applyPermissionAndResumeChat$,
@@ -48,10 +45,7 @@ import { ArtifactThumbnailImage } from "./artifact-thumbnail.tsx";
 import { AttachmentPreview } from "./attachment-preview.tsx";
 import { publicAttachmentUrl } from "./attachment-url";
 import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
-import {
-  UNKNOWN_PERMISSION_GRANT,
-  type FirewallPolicyValue,
-} from "@okouai/connectors/firewall-contracts";
+import { UNKNOWN_PERMISSION_GRANT } from "@okouai/connectors/firewall-contracts";
 import { Button, Skeleton, cn } from "@okouai/ui";
 import {
   useGet,
@@ -848,8 +842,6 @@ export function PlanUpgradeCard({ signals }: { signals: PlanUpgradeSignals }) {
 
 type PermissionAction = "allow" | "deny";
 
-type PermissionActionUserGrant = PlatformUserPermissionGrant;
-
 type PermissionActionCardStatus =
   | { kind: "loading" }
   | { kind: "load-error" }
@@ -861,15 +853,6 @@ type PermissionActionCardStatus =
   | { kind: "missing-target" }
   | { kind: "missing-permission" };
 
-interface LoadableLike<T> {
-  state: string;
-  data?: T;
-}
-
-function loadableData<T>(loadable: LoadableLike<T>): T | undefined {
-  return loadable.state === "hasData" ? loadable.data : undefined;
-}
-
 function permissionActionVerb(action: PermissionAction): string {
   return action === "allow"
     ? i18n.t(($) => {
@@ -880,11 +863,7 @@ function permissionActionVerb(action: PermissionAction): string {
       });
 }
 
-function permissionActionPermissionLabel(
-  permission: { name: string } | undefined,
-  fallback: string,
-): string {
-  const permissionName = permission?.name ?? fallback;
+function permissionActionPermissionLabel(permissionName: string): string {
   if (permissionName === UNKNOWN_PERMISSION_GRANT) {
     return i18n.t(($) => {
       return $.chat.permissions.otherEndpoints;
@@ -1083,208 +1062,6 @@ function permissionActionHasControls(
   }
 }
 
-function isPermissionActionLoading(params: {
-  targetLoading: boolean;
-  permissionMetadataLoading: boolean;
-  userGrantsLoading: boolean;
-}): boolean {
-  return (
-    params.targetLoading ||
-    params.permissionMetadataLoading ||
-    params.userGrantsLoading
-  );
-}
-
-function isPermissionActionSaving(params: { grantLoading: boolean }): boolean {
-  return params.grantLoading;
-}
-
-function isPermissionActionLoadError(params: {
-  targetError: boolean;
-  permissionMetadataError: boolean;
-  userGrantsError: boolean;
-}): boolean {
-  return (
-    params.targetError ||
-    params.permissionMetadataError ||
-    params.userGrantsError
-  );
-}
-
-function isPermissionActionAlreadyApplied(params: {
-  hasTarget: boolean;
-  userGrantPolicy: FirewallPolicyValue | undefined;
-  action: "allow" | "deny";
-}): boolean {
-  if (!params.hasTarget) {
-    return false;
-  }
-  return params.userGrantPolicy === params.action;
-}
-
-function findPermissionActionPermission(
-  block: PermissionSignals,
-  metadata: PlatformConnectorPermissionMetadata | undefined,
-) {
-  return metadata
-    ? (findPermissionInMetadata(metadata, block.permission) ?? undefined)
-    : undefined;
-}
-
-function permissionActionUserGrantPolicy(
-  loadable: LoadableLike<readonly PermissionActionUserGrant[]>,
-  block: PermissionSignals,
-  metadata: PlatformConnectorPermissionMetadata | undefined,
-): FirewallPolicyValue | undefined {
-  const grants = loadableData(loadable);
-  if (!grants || !metadata) {
-    return undefined;
-  }
-  return resolveUserPermissionGrantPolicy(grants, metadata, block.permission);
-}
-
-function permissionActionUserGrant(
-  loadable: LoadableLike<readonly PermissionActionUserGrant[]>,
-  block: PermissionSignals,
-): PermissionActionUserGrant | undefined {
-  const grants = loadableData(loadable);
-  if (!grants) {
-    return undefined;
-  }
-  return grants.find((grant) => {
-    return (
-      grant.connectorSlug === block.connectorSlug &&
-      grant.permission === block.permission &&
-      grant.action === block.action
-    );
-  });
-}
-
-function permissionActionGrantExpiresAt({
-  savedGrant,
-  savedGrantActive,
-  existingGrant,
-  existingGrantActive,
-  status,
-}: {
-  savedGrant: PermissionActionUserGrant | null;
-  savedGrantActive: boolean;
-  existingGrant: PermissionActionUserGrant | undefined;
-  existingGrantActive: boolean;
-  status: PermissionActionCardStatus;
-}): string | null {
-  if (savedGrantActive) {
-    return savedGrant?.expiresAt ?? null;
-  }
-  if (existingGrantActive) {
-    return existingGrant?.expiresAt ?? null;
-  }
-  if (status.kind !== "ready") {
-    return null;
-  }
-  return savedGrant?.expiresAt ?? existingGrant?.expiresAt ?? null;
-}
-
-function createPermissionActionCardStatus(params: {
-  hasTarget: boolean;
-  hasPermission: boolean;
-  loading: boolean;
-  loadError: boolean;
-  saving: boolean;
-  saveDone: boolean;
-  saveError: boolean;
-  alreadyApplied: boolean;
-}): PermissionActionCardStatus {
-  if (params.saving) {
-    return { kind: "saving" };
-  }
-  if (params.saveDone) {
-    return { kind: "saved" };
-  }
-  if (params.loading) {
-    return { kind: "loading" };
-  }
-  if (params.loadError) {
-    return { kind: "load-error" };
-  }
-  if (!params.hasTarget) {
-    return { kind: "missing-target" };
-  }
-  if (!params.hasPermission) {
-    return { kind: "missing-permission" };
-  }
-  if (params.saveError) {
-    return { kind: "save-error" };
-  }
-  if (params.alreadyApplied) {
-    return { kind: "already-applied" };
-  }
-  return { kind: "ready" };
-}
-
-function createPermissionActionCardViewState(params: {
-  block: PermissionSignals;
-  hasTarget: boolean;
-  targetLoadableState: string;
-  permissionMetadataLoadable: LoadableLike<PlatformConnectorPermissionMetadata | null>;
-  userGrantsLoadable: LoadableLike<readonly PermissionActionUserGrant[]>;
-  grantLoadableState: string;
-  savedGrantActive: boolean;
-}) {
-  const permissionMetadata =
-    params.permissionMetadataLoadable.state === "hasData"
-      ? (params.permissionMetadataLoadable.data ?? undefined)
-      : undefined;
-  const focusedPermission = findPermissionActionPermission(
-    params.block,
-    permissionMetadata,
-  );
-  const actionLabel = permissionActionVerb(params.block.action);
-  const loading = isPermissionActionLoading({
-    targetLoading: params.targetLoadableState === "loading",
-    permissionMetadataLoading:
-      params.permissionMetadataLoadable.state === "loading",
-    userGrantsLoading: params.userGrantsLoadable.state === "loading",
-  });
-  const loadError = isPermissionActionLoadError({
-    targetError: params.targetLoadableState === "hasError",
-    permissionMetadataError:
-      params.permissionMetadataLoadable.state === "hasError",
-    userGrantsError: params.userGrantsLoadable.state === "hasError",
-  });
-  const saving = isPermissionActionSaving({
-    grantLoading: params.grantLoadableState === "loading",
-  });
-  const saveError = params.grantLoadableState === "hasError";
-  const userGrantPolicy = permissionActionUserGrantPolicy(
-    params.userGrantsLoadable,
-    params.block,
-    permissionMetadata,
-  );
-  const alreadyApplied = isPermissionActionAlreadyApplied({
-    hasTarget: params.hasTarget,
-    userGrantPolicy,
-    action: params.block.action,
-  });
-  const saveDone =
-    params.grantLoadableState === "hasData" && params.savedGrantActive;
-  const status = createPermissionActionCardStatus({
-    hasTarget: params.hasTarget,
-    hasPermission: Boolean(focusedPermission),
-    loading,
-    loadError,
-    saving,
-    saveDone,
-    saveError,
-    alreadyApplied,
-  });
-  return {
-    actionLabel,
-    status,
-    focusedPermission,
-  };
-}
-
 function permissionActionExpiryText(
   expiresAt: string | null,
   expirationAvailable: boolean,
@@ -1432,19 +1209,94 @@ function PermissionActionCardContent({
   );
 }
 
+function usePermissionActionState(signals: PermissionSignals) {
+  const target = useLoadable(signals.target$);
+  const lastGrants = useLastLoadable(signals.grants$);
+  const currentGrants = useLoadable(signals.grants$);
+  const lastMetadata = useLastLoadable(signals.metadata$);
+  const currentMetadata = useLoadable(signals.metadata$);
+  const [save, applyGrant] = useLoadableSet(applyPermissionAndResumeChat$);
+
+  // Keep the previous data while refreshing, but surface a failed read.
+  const grantsRead =
+    currentGrants.state === "hasError" ? currentGrants : lastGrants;
+  const metadataRead =
+    currentMetadata.state === "hasError" ? currentMetadata : lastMetadata;
+  const readStates = new Set([
+    target.state,
+    grantsRead.state,
+    metadataRead.state,
+  ]);
+  const grants = grantsRead.state === "hasData" ? grantsRead.data : undefined;
+  const metadata = metadataRead.state === "hasData" ? metadataRead.data : null;
+  const saved = save.state === "hasData" ? save.data : null;
+  const existing = grants?.find((grant) => {
+    return (
+      grant.connectorSlug === signals.connectorSlug &&
+      grant.permission === signals.permission &&
+      grant.action === signals.action
+    );
+  });
+  const savedActive = saved && isActiveUserPermissionGrant(saved);
+  const existingActive = existing && isActiveUserPermissionGrant(existing);
+  const permission =
+    metadata && findPermissionInMetadata(metadata, signals.permission);
+  const policy =
+    grants && metadata
+      ? resolveUserPermissionGrantPolicy(grants, metadata, signals.permission)
+      : undefined;
+
+  function getStatus(): PermissionActionCardStatus {
+    if (save.state === "loading") {
+      return { kind: "saving" };
+    }
+    if (savedActive) {
+      return { kind: "saved" };
+    }
+    if (readStates.has("loading")) {
+      return { kind: "loading" };
+    }
+    if (readStates.has("hasError")) {
+      return { kind: "load-error" };
+    }
+    if (target.state !== "hasData" || !target.data) {
+      return { kind: "missing-target" };
+    }
+    if (!permission) {
+      return { kind: "missing-permission" };
+    }
+    if (save.state === "hasError") {
+      return { kind: "save-error" };
+    }
+    if (policy === signals.action) {
+      return { kind: "already-applied" };
+    }
+    return { kind: "ready" };
+  }
+
+  const status = getStatus();
+  function grantExpiry() {
+    if (savedActive) {
+      return saved.expiresAt;
+    }
+    if (existingActive) {
+      return existing.expiresAt;
+    }
+    return status.kind === "ready"
+      ? (saved?.expiresAt ?? existing?.expiresAt ?? null)
+      : null;
+  }
+
+  return { status, expiresAt: grantExpiry(), metadata, applyGrant };
+}
+
 function PermissionActionCardForTarget({
   signals,
 }: {
   signals: PermissionSignals;
 }) {
-  const targetLoadable = useLoadable(signals.target$);
-  const lastUserGrants = useLastLoadable(signals.grants$);
-  const currentUserGrants = useLoadable(signals.grants$);
-  const userGrantsLoadable =
-    currentUserGrants.state === "hasError" ? currentUserGrants : lastUserGrants;
-  const hasTarget =
-    targetLoadable.state === "hasData" && Boolean(targetLoadable.data);
-  const targetLoadableState = targetLoadable.state;
+  const { status, expiresAt, metadata, applyGrant } =
+    usePermissionActionState(signals);
   const pageSignal = useGet(pageSignal$);
   const expirationAvailable = signals.action === "allow";
   const durationScope =
@@ -1456,64 +1308,23 @@ function PermissionActionCardForTarget({
     expiresInByScope[durationScope] ??
     signals.expiresIn ??
     DEFAULT_USER_PERMISSION_GRANT_EXPIRES_IN;
-  const lastPermissionMetadata = useLastLoadable(signals.metadata$);
-  const currentPermissionMetadata = useLoadable(signals.metadata$);
-  const permissionMetadataLoadable =
-    currentPermissionMetadata.state === "hasError"
-      ? currentPermissionMetadata
-      : lastPermissionMetadata;
-  const [grantLoadable, applyGrant] = useLoadableSet(
-    applyPermissionAndResumeChat$,
-  );
-  const savedGrant =
-    grantLoadable.state === "hasData" ? grantLoadable.data : null;
-  const savedGrantActive = savedGrant
-    ? isActiveUserPermissionGrant(savedGrant)
-    : false;
-  const existingGrant = permissionActionUserGrant(userGrantsLoadable, signals);
-  const existingGrantActive = existingGrant
-    ? isActiveUserPermissionGrant(existingGrant)
-    : false;
-  const actionState = createPermissionActionCardViewState({
-    block: signals,
-    hasTarget,
-    targetLoadableState,
-    permissionMetadataLoadable,
-    userGrantsLoadable,
-    grantLoadableState: grantLoadable.state,
-    savedGrantActive,
-  });
-  const permissionMetadata =
-    permissionMetadataLoadable.state === "hasData"
-      ? permissionMetadataLoadable.data
-      : null;
-  const grantExpiresAt = permissionActionGrantExpiresAt({
-    savedGrant,
-    savedGrantActive,
-    existingGrant,
-    existingGrantActive,
-    status: actionState.status,
-  });
 
   return (
     <PermissionActionCardContent
       signals={signals}
-      icon={permissionMetadata?.icon}
-      connectorLabel={permissionMetadata?.label ?? signals.connectorSlug}
-      actionLabel={actionState.actionLabel}
-      permissionName={permissionActionPermissionLabel(
-        actionState.focusedPermission,
-        signals.permission,
-      )}
-      status={actionState.status}
+      icon={metadata?.icon}
+      connectorLabel={metadata?.label ?? signals.connectorSlug}
+      actionLabel={permissionActionVerb(signals.action)}
+      permissionName={permissionActionPermissionLabel(signals.permission)}
+      status={status}
       expirationAvailable={expirationAvailable}
       expiresIn={expiresIn}
       onExpiresInChange={(value) => {
         setExpiresInForScope(durationScope, value);
       }}
-      expiresAt={grantExpiresAt}
+      expiresAt={expiresAt}
       onClick={() => {
-        if (actionState.status.kind !== "ready") {
+        if (status.kind !== "ready") {
           return;
         }
         detach(
@@ -1521,8 +1332,7 @@ function PermissionActionCardForTarget({
             {
               owner: signals.owner,
               connectorSlug: signals.connectorSlug,
-              permission:
-                actionState.focusedPermission?.name ?? signals.permission,
+              permission: signals.permission,
               action: signals.action,
               ...(expirationAvailable ? { expiresIn } : {}),
             },
