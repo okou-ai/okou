@@ -99,6 +99,8 @@ overrides:
   "@solana/web3.js@1.98.4>jayson": 4.1.3
 
 patchedDependencies:
+  # Remove when noVNC exposes a post-paint event for remote framebuffer updates.
+  "@novnc/novnc@1.7.0": patches/@novnc__novnc@1.7.0.patch
   "pandoc-wasm@1.1.0": patches/pandoc-wasm@1.1.0.patch
   # Remove when Base UI fixes empty trigger refs and preserves the focused
   # composite item index after DOM reordering. Regression: connector account defaults.

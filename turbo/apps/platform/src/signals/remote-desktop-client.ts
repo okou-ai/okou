@@ -8,6 +8,7 @@ import type {
   NodeTunnelPipeGrant,
   NodeTunnelTicket,
 } from "@okouai/api-contracts/contracts/node-tunnel";
+import { monitorDesktop, type DesktopStats } from "./remote-desktop-stats.ts";
 
 export type DesktopPhase =
   | "connecting"
@@ -27,6 +28,7 @@ export type DesktopPhase =
 export interface DesktopClient {
   login(username: string, password: string): void;
   control(enabled: boolean): void;
+  monitor(signal: AbortSignal, publish: (stats: DesktopStats) => void): void;
 }
 
 // Websock accepts an already-open binary channel. noVNC reuses its send
@@ -133,6 +135,9 @@ export async function runDesktopClient(
     viewer.viewOnly = true;
     viewer.focusOnClick = false;
     const client: DesktopClient = {
+      monitor(owner, publish) {
+        monitorDesktop(element, session, secure, owner, publish);
+      },
       login(username, password) {
         update("connecting");
         credentials.username = username;
@@ -162,7 +167,11 @@ export async function runDesktopClient(
     viewer.addEventListener("connect", () => {
       clearCredentials();
       failure = "disconnected";
-      update("watching", client);
+      // Enable input after authentication. Focus stays in the chat until the
+      // user clicks the desktop, so connecting cannot redirect ongoing typing.
+      viewer.viewOnly = false;
+      viewer.focusOnClick = true;
+      update("controlling", client);
     });
     viewer.addEventListener("disconnect", close);
     while (!signal.aborted && channel.readyState === "open") {

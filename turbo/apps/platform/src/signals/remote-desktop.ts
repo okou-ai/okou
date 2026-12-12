@@ -11,6 +11,7 @@ import {
   type DesktopClient,
   type DesktopPhase,
 } from "./remote-desktop-client.ts";
+import type { DesktopStats } from "./remote-desktop-stats.ts";
 import { searchParams$, updateSearchParams$ } from "./route.ts";
 import { onRef } from "./utils.ts";
 
@@ -40,6 +41,24 @@ export function createDesktopSignals() {
   const status$ = state<DesktopPhase>("connecting");
   const current$ = state<DesktopClient | undefined>(undefined);
   const attempt$ = state(0);
+  const stats$ = state<DesktopStats | null>(null);
+  const statsHost$ = state<HTMLDivElement | null>(null);
+  const monitor$ = onRef(
+    command(({ get, set }, host: HTMLDivElement, signal: AbortSignal) => {
+      set(statsHost$, host);
+      get(current$)?.monitor(signal, (stats) => {
+        set(stats$, stats);
+      });
+      signal.addEventListener(
+        "abort",
+        () => {
+          set(statsHost$, null);
+          set(stats$, null);
+        },
+        { once: true },
+      );
+    }),
+  );
   const mount$ = onRef(
     command(
       async ({ set, get }, element: HTMLDivElement, signal: AbortSignal) => {
@@ -104,6 +123,13 @@ export function createDesktopSignals() {
   );
   return {
     mount$,
+    monitor$,
+    stats$: computed((get) => {
+      return get(stats$);
+    }),
+    statsHost$: computed((get) => {
+      return get(statsHost$);
+    }),
     phase$: computed((get) => {
       return get(status$);
     }),

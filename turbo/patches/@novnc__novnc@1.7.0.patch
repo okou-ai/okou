@@ -1,0 +1,37 @@
+diff --git a/core/display.js b/core/display.js
+--- a/core/display.js
++++ b/core/display.js
+@@ -252,6 +252,6 @@
+     // rendering canvas
+-    flip(fromQueue) {
++    flip(fromQueue, remoteFrame = false) {
+         if (this._renderQ.length !== 0 && !fromQueue) {
+             this._renderQPush({
+-                'type': 'flip'
++                'type': 'flip', remoteFrame
+             });
+@@ -291,2 +291,5 @@
+                                           vx, vy, w, h);
++                if (remoteFrame) {
++                    this._target.dispatchEvent(new Event('novnc-frame', { bubbles: true }));
++                }
+             }
+@@ -503,3 +506,3 @@
+                 case 'flip':
+-                    this.flip(true);
++                    this.flip(true, a.remoteFrame);
+                     break;
+diff --git a/core/rfb.js b/core/rfb.js
+--- a/core/rfb.js
++++ b/core/rfb.js
+@@ -2661,1 +2661,2 @@
+-        this._display.flip();
++        this._display.flip(false, this._FBU.hasPixels);
++        this._FBU.hasPixels = false;
+@@ -2699,3 +2700,5 @@
+             default:
+-                return this._handleDataRect();
++                if (!this._handleDataRect()) { return false; }
++                this._FBU.hasPixels = true;
++                return true;
+         }

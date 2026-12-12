@@ -16,7 +16,9 @@ export interface RelayLinkOptions {
 }
 
 export interface TunnelLink {
-  readonly mux: StreamMuxer;
+  readonly mux: StreamMuxer & {
+    ping(options: { signal: AbortSignal }): Promise<number>;
+  };
   readonly closed: Promise<string>;
   close(reason: string, mode?: "normal" | "abort"): void;
 }
@@ -76,7 +78,7 @@ function connect(
     socket.binaryType = "arraybuffer";
     const host = relay?.role === "host";
     const transport = new SocketTransport(socket, host);
-    let mux: StreamMuxer | undefined;
+    let mux: TunnelLink["mux"] | undefined;
     let onConnected = relay?.onConnected;
     const accepted = () => {
       const notify = onConnected;

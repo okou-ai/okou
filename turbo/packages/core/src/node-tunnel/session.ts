@@ -67,6 +67,8 @@ export interface NodeTunnelSession {
     target: string,
     options?: NodeActivityLabels & { readonly signal?: AbortSignal },
   ): Promise<NodeTunnelStream>;
+  /** Round trip to the node, including both legs of a relay connection. */
+  ping(): Promise<number>;
   reauth(ticket: string): Promise<void>;
   close(reason?: string): void;
 }
@@ -130,6 +132,9 @@ class TunnelSessionImpl implements NodeTunnelSession {
   welcome!: NodeTunnelWelcome;
 
   private readonly pendingControls: PendingControl[] = [];
+  // Only end a probe when the link closes. Cancelling one on a live mux
+  // would turn a delayed ACK into an unsolicited ping protocol error.
+  private readonly lifetime = new AbortController();
   private draining = false;
   private closeReason: string | null = null;
   private control!: Channel;
@@ -197,6 +202,12 @@ class TunnelSessionImpl implements NodeTunnelSession {
     this.welcome = welcome;
   }
 
+  async ping() {
+    const { signal } = this.lifetime;
+    signal.throwIfAborted();
+    return this.link.mux.ping({ signal });
+  }
+
   async openStream(
     target: string,
     options: NodeActivityLabels & { readonly signal?: AbortSignal } = {},
@@ -253,6 +264,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
   close(reason = "closed by client", mode?: "normal" | "abort"): void {
     if (this.closeReason !== null) return;
     this.closeReason = reason;
+    this.lifetime.abort();
     const pending = this.pendingControls.splice(0);
     for (const request of pending)
       request.reject(new NodeTunnelError("internal", reason));
