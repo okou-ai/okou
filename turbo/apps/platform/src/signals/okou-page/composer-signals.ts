@@ -857,7 +857,7 @@ export function createComposerSignals(
  * The annotation editor lives in this subtree; losing it must cancel uploads
  * rather than leave the restored draft permanently pending. Dialog and
  * in-place composers can also disappear without navigating, so their DOM
- * teardown must cancel Google SDK loads and Picker selection.
+ * teardown must cancel Picker selection.
  */
 function createComposerLifecycleRef(
   taskChips: ComposerTaskChipsSignals,

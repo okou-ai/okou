@@ -644,6 +644,75 @@
         startClerkUI();
       })();
     </script>
+    <script data-okou-google-sdk="">
+      (function () {
+        // Google ships the Drive Picker and Identity Services SDKs only as
+        // classic scripts from its own origins. Each starts on the first read
+        // of its promise, so pages that never open Drive download neither.
+        function loadScript(src) {
+          return new Promise(function (resolve) {
+            var script = document.createElement("script");
+            script.src = src;
+            script.async = true;
+            script.onload = function () {
+              script.remove();
+              resolve(true);
+            };
+            script.onerror = function () {
+              script.remove();
+              resolve(false);
+            };
+            document.head.append(script);
+          });
+        }
+
+        function loadPickerModule() {
+          return new Promise(function (resolve) {
+            window.gapi.load("picker", {
+              callback: function () {
+                resolve(true);
+              },
+              onerror: function () {
+                resolve(false);
+              },
+              timeout: 10000,
+              ontimeout: function () {
+                resolve(false);
+              },
+            });
+          });
+        }
+
+        var picker;
+        var identity;
+        window.__okouGoogleSdk = {
+          get picker() {
+            if (!picker) {
+              picker = (
+                window.gapi
+                  ? Promise.resolve(true)
+                  : loadScript("https://apis.google.com/js/api.js")
+              ).then(function (loaded) {
+                if (!loaded) return false;
+                if (window.google && window.google.picker) return true;
+                return loadPickerModule();
+              });
+            }
+            return picker;
+          },
+          get identity() {
+            if (!identity) {
+              var google = window.google;
+              identity =
+                google && google.accounts && google.accounts.oauth2
+                  ? Promise.resolve(true)
+                  : loadScript("https://accounts.google.com/gsi/client");
+            }
+            return identity;
+          },
+        };
+      })();
+    </script>
     <link
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap"

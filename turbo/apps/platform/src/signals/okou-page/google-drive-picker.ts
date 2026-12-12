@@ -10,11 +10,9 @@ import {
   authorizeGoogleDrive,
   downloadGoogleDriveAttachment,
   googleDriveAttachmentMetadata,
-  hasGoogleDriveIdentity,
-  loadGoogleDriveIdentity,
-  loadGoogleDrivePicker,
   openGoogleDriveFilePicker,
   readGoogleDriveAccountEmail,
+  readGoogleSdkBootstrap,
   type GoogleDriveAuthorization,
   type GoogleDrivePickerConfig,
   type PickedGoogleDriveFile,
@@ -318,36 +316,15 @@ interface PickerAccountSelection {
   readonly selectedId: string | undefined;
 }
 
-/**
- * A Google SDK is a page resource bound to the owner that loads it, so it
- * cannot be a computed. Opening the Add menu starts each load early enough for
- * a click to keep its user activation; a selection waits for the same load,
- * and a failed load starts over on the next request.
- */
-function createSdkLoad(load: (signal: AbortSignal) => Promise<boolean>) {
-  const pending$ = state<Promise<boolean> | null>(null);
-  const reset$ = resetSignal();
-  const run$ = command(async ({ set }, signal: AbortSignal) => {
-    const loaded = await load(signal);
-    signal.throwIfAborted();
-    set(pending$, null);
-    return loaded;
-  });
-  const load$ = command(({ get, set }, parent: AbortSignal) => {
-    const pending = get(pending$);
-    if (pending) {
-      return pending;
-    }
-    const loading = set(run$, set(reset$, parent));
-    set(pending$, loading);
-    return loading;
-  });
-  const clear$ = command(({ set }) => {
-    set(reset$);
-    set(pending$, null);
-  });
-  return { load$, clear$ };
-}
+// Reading an SDK starts it once for the page; the Add menu reads both early
+// enough for a click to keep its user activation.
+const googlePickerSdk$ = computed(async () => {
+  return await readGoogleSdkBootstrap().picker;
+});
+
+const googleIdentitySdk$ = computed(async () => {
+  return await readGoogleSdkBootstrap().identity;
+});
 
 /**
  * Drive data loads when the Add menu asks for it, never when a composer
@@ -362,9 +339,7 @@ function createPickerData() {
     }
     return await loadPickerAccounts(get(apiClient$));
   });
-  const configAttempt$ = state(0);
   const config$ = computed(async (get) => {
-    get(configAttempt$);
     get(authenticatedSessionKey$);
     const result = await accept(
       get(apiClient$)(googleDrivePickerContract).getConfig({}),
@@ -428,20 +403,7 @@ function createPickerData() {
       return requests + 1;
     });
   });
-  // The configuration is read once per session; a failed read is retried by
-  // the next request instead of being remembered.
-  const readConfig$ = command(async ({ get, set }, signal: AbortSignal) => {
-    const [config] = await Promise.allSettled([get(config$)]);
-    signal.throwIfAborted();
-    if (config.status === "rejected") {
-      set(configAttempt$, (attempt) => {
-        return attempt + 1;
-      });
-      throw config.reason;
-    }
-    return config.value;
-  });
-  return { readConfig$, accountChoice$, refresh$ };
+  return { config$, accountChoice$, refresh$ };
 }
 
 function resolvePickerChoice(
@@ -467,35 +429,32 @@ function resolvePickerChoice(
 export function createGoogleDrivePickerSignals(options: PickerOptions) {
   const uploadFiles$ = createUploadPickedDriveFiles(options);
   const data = createPickerData();
-  const pickerSdk = createSdkLoad(loadGoogleDrivePicker);
-  const identitySdk = createSdkLoad(loadGoogleDriveIdentity);
   const resetPicker$ = resetSignal();
-  const open$ = command(async ({ set }, signal: AbortSignal) => {
+  const open$ = command(async ({ get, set }, signal: AbortSignal) => {
     set(data.refresh$);
-    // Warm what a selection waits for; the selection reports its failures.
+    // Start what a selection waits for; the selection reports its failures.
     await Promise.allSettled([
-      set(data.readConfig$, signal),
-      set(pickerSdk.load$, signal),
-      set(identitySdk.load$, signal),
+      get(data.config$),
+      get(googlePickerSdk$),
+      get(googleIdentitySdk$),
     ]);
+    signal.throwIfAborted();
   });
   const close$ = command(({ set }) => {
     set(resetPicker$);
-    set(pickerSdk.clear$);
-    set(identitySdk.clear$);
   });
   // What a selection opens, or null when Google cannot open for it.
   const readySelection$ = command(
     async (
-      { get, set },
+      { get },
       id: string | null | undefined,
       owner: string | null,
       signal: AbortSignal,
     ) => {
       const [selection, config, sdkLoaded] = await Promise.allSettled([
         id === null ? null : get(data.accountChoice$),
-        set(data.readConfig$, signal),
-        set(pickerSdk.load$, signal),
+        get(data.config$),
+        get(googlePickerSdk$),
       ]);
       signal.throwIfAborted();
       const choice =
@@ -515,8 +474,7 @@ export function createGoogleDrivePickerSignals(options: PickerOptions) {
         return null;
       }
       if (choice.kind === "other") {
-        const identity =
-          hasGoogleDriveIdentity() || (await set(identitySdk.load$, signal));
+        const identity = await get(googleIdentitySdk$);
         signal.throwIfAborted();
         if (!identity || navigator.userActivation?.isActive === false) {
           return null;
