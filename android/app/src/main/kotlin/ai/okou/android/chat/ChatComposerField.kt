@@ -572,7 +572,10 @@ internal fun ChatComposerField(
         onBack = ::dismissSuggestions,
     )
     val latestAttachments by rememberUpdatedState(attachments)
-    var requestedImage by remember(target, draftKey) { mutableStateOf<DraftImageRequest?>(null) }
+    // A departing composer can stay mounted. Cancel its pending image lookup on loss of input
+    // so a late result cannot open a viewer or navigate to an uploaded file after sharing starts.
+    var requestedImage by
+        remember(target, draftKey, interactive) { mutableStateOf<DraftImageRequest?>(null) }
     var returnImage by remember(target, draftKey) { mutableStateOf<String?>(null) }
     var restoreKeyboard by remember(target, draftKey) { mutableStateOf(false) }
     var attachmentConfirmation by
