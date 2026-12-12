@@ -191,7 +191,9 @@ function workspaceNameFromUsage(usage: CodexUsageResponse): string | null {
   );
 }
 
-function periodLabel(seconds: number | null | undefined): string | null {
+export function codexWindowPeriod(
+  seconds: number | null | undefined,
+): string | null {
   if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) {
     return null;
   }
@@ -245,7 +247,7 @@ function parseCodexWindow(
   const usedPercent = normalizedPercent(window.used_percent);
   const resetAt = dateFromResetWindow(window, receivedAtMs);
   const windowSeconds = window.limit_window_seconds ?? null;
-  const period = periodLabel(windowSeconds);
+  const period = codexWindowPeriod(windowSeconds);
   return {
     reset:
       period || resetAt

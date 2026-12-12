@@ -14,7 +14,6 @@ import { delay } from "signal-timers";
 import {
   storedSubscription,
   subscriptionCacheUpdate,
-  subscriptionResetFields,
   subscriptionResponse,
   subscriptionUsageDue,
 } from "./subscription-usage-cache";
@@ -66,8 +65,6 @@ const CLAUDE_CODE_OAUTH_TOKEN_SECRET_NAME = "CLAUDE_CODE_OAUTH_TOKEN";
 
 const READ_TIMEOUT_MS = 30_000;
 const OBSERVATION_DELAYS_MS = Object.freeze([75, 225, 600]);
-const PLAN_TYPE_MAX_LENGTH = 32;
-const SUBSCRIPTION_RESET_PERIOD_MAX_LENGTH = 64;
 
 interface SubscriptionMetadata {
   readonly accountEmail?: string | null;
@@ -135,39 +132,6 @@ export function buildUsageCacheSnapshot(
     subscriptionResetCreditsNextExpiresAt:
       metadata.subscriptionResetCreditsNextExpiresAt?.toISOString() ?? null,
     resetCreditExpiryTrustedUntilMs: metadata.resetCreditExpiryTrustedUntilMs,
-  };
-}
-
-function boundedText(
-  value: string | null | undefined,
-  maxLength: number,
-): string | undefined {
-  const trimmed = value?.trim();
-  return trimmed && trimmed.length <= maxLength ? trimmed : undefined;
-}
-
-function persistedResetColumns(
-  snapshot: ModelProviderSubscriptionUsageCache,
-  nowMs: number,
-): {
-  readonly subscriptionResetPeriod?: string | null;
-  readonly subscriptionNextResetAt?: Date | null;
-} {
-  if (!snapshot.subscriptionNextResetAt) {
-    return {};
-  }
-  const reset = subscriptionResetFields(snapshot, nowMs);
-  if (!reset.subscriptionNextResetAt) {
-    // The new deadline elapsed during I/O. Retire the previous one too.
-    return { subscriptionResetPeriod: null, subscriptionNextResetAt: null };
-  }
-  return {
-    subscriptionResetPeriod:
-      boundedText(
-        reset.subscriptionResetPeriod,
-        SUBSCRIPTION_RESET_PERIOD_MAX_LENGTH,
-      ) ?? null,
-    subscriptionNextResetAt: new Date(reset.subscriptionNextResetAt),
   };
 }
 
@@ -504,13 +468,7 @@ const refreshSubscription$ = command(
     // Same-grant token renewal leaves it intact.
     const publish = set(writeDb$)
       .update(modelProviderAccounts)
-      .set({
-        ...update,
-        planType: boundedText(snapshot?.planType, PLAN_TYPE_MAX_LENGTH),
-        ...(snapshot?.subscriptionUsage
-          ? persistedResetColumns(snapshot, nowMs)
-          : {}),
-      })
+      .set(update)
       .where(
         and(
           connectedPersonalAccounts(request, account.id),

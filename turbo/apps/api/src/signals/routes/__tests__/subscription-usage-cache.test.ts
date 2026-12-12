@@ -922,8 +922,8 @@ describe("DB-backed subscription usage cache", () => {
     expect(reads).toBe(2);
   });
 
-  it.each(["percentage", "reset"] as const)(
-    "keeps only the new Codex window's %s after a duration change",
+  it.each(["percentage", "reset", "reset after a partial read"] as const)(
+    "keeps only the replacement Codex window's %s",
     async (field) => {
       const start = Date.UTC(2030, 0, 1);
       mockNow(start);
@@ -931,10 +931,16 @@ describe("DB-backed subscription usage cache", () => {
       const nextReset = start / 1000 + 120;
       const replacement =
         field === "percentage" ? { used_percent: 10 } : { reset_at: nextReset };
+      const partial = field === "reset after a partial read";
       let reads = 0;
       server.use(
         http.get("https://chatgpt.com/backend-api/wham/usage", () => {
           reads += 1;
+          if (partial && reads === 2) {
+            return HttpResponse.json({
+              rate_limit: { primary_window: { used_percent: 100 } },
+            });
+          }
           return HttpResponse.json({
             rate_limit: {
               primary_window:
@@ -942,7 +948,7 @@ describe("DB-backed subscription usage cache", () => {
                   ? {
                       used_percent: 100,
                       limit_window_seconds: 3600,
-                      reset_at: start / 1000 + 60,
+                      reset_at: partial ? null : start / 1000 + 60,
                     }
                   : { limit_window_seconds: 18_000, ...replacement },
               secondary_window: {
@@ -959,6 +965,11 @@ describe("DB-backed subscription usage cache", () => {
         windowSeconds: 3600,
         remainingPercent: 0,
       });
+      if (partial) {
+        mockNow(start + 500);
+        const interim = await firstSubscription(true);
+        expect(interim?.subscriptionUsage?.fiveHour?.remainingPercent).toBe(0);
+      }
       mockNow(start + 1000);
       const updated = await firstSubscription(true);
       mockNow(start + 60_000);
@@ -968,12 +979,118 @@ describe("DB-backed subscription usage cache", () => {
           windowSeconds: 18_000,
           remainingPercent: field === "percentage" ? 90 : null,
           resetAt:
-            field === "reset" ? new Date(nextReset * 1000).toISOString() : null,
+            field === "percentage"
+              ? null
+              : new Date(nextReset * 1000).toISOString(),
         });
       }
-      expect(reads).toBe(2);
+      expect(reads).toBe(partial ? 3 : 2);
     },
   );
+
+  it.each(["direct", "percentage only", "reset only"] as const)(
+    "retires the hourly Codex reset when the primary window becomes five hours (%s)",
+    async (intermediate) => {
+      const start = Date.UTC(2030, 0, 1);
+      mockNow(start);
+      await connectCodexAccount(createBddApi(context).user(), randomUUID());
+      const reset = start / 1000 + 60;
+      let reads = 0;
+      let primary: {
+        used_percent?: number;
+        limit_window_seconds?: number;
+        reset_at?: number;
+      } = { used_percent: 100, limit_window_seconds: 3600, reset_at: reset };
+      server.use(
+        http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+          reads += 1;
+          return HttpResponse.json({ rate_limit: { primary_window: primary } });
+        }),
+      );
+      await expect(firstProvider()).resolves.toMatchObject({
+        subscriptionResetPeriod: "hourly",
+        subscriptionNextResetAt: new Date(start + 60_000).toISOString(),
+      });
+      if (intermediate !== "direct") {
+        mockNow(start + 1000);
+        primary =
+          intermediate === "percentage only"
+            ? { used_percent: 100 }
+            : { reset_at: reset + 30 };
+        const partial = await firstSubscription(true);
+        expect(partial?.subscriptionUsage?.fiveHour?.remainingPercent).toBe(0);
+      }
+      mockNow(start + 2000);
+      primary = { used_percent: 10, limit_window_seconds: 18_000 };
+      const current = await firstSubscription(true);
+      mockNow(start + 3000);
+      const cached = await firstProvider();
+      for (const result of [current, cached]) {
+        expect(result).toMatchObject({
+          subscriptionUsage: {
+            fiveHour: {
+              windowSeconds: 18_000,
+              remainingPercent: 90,
+              resetAt: null,
+            },
+          },
+          subscriptionResetPeriod: null,
+          subscriptionNextResetAt: null,
+        });
+      }
+      mockNow(start + 90_000);
+      await expect(firstProvider()).resolves.toStrictEqual(cached);
+      expect(reads).toBe(intermediate === "direct" ? 2 : 3);
+    },
+  );
+
+  it("keeps the weekly Codex summary when a replaced hourly window shared its deadline", async () => {
+    const start = Date.UTC(2030, 0, 1);
+    mockNow(start);
+    await connectCodexAccount(createBddApi(context).user(), randomUUID());
+    const reset = start / 1000 + 60;
+    let reads = 0;
+    server.use(
+      http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+        reads += 1;
+        const initial = { used_percent: 100, reset_at: reset };
+        return HttpResponse.json({
+          rate_limit:
+            reads === 1
+              ? {
+                  primary_window: { ...initial, limit_window_seconds: 3600 },
+                  secondary_window: {
+                    ...initial,
+                    limit_window_seconds: 604_800,
+                  },
+                }
+              : {
+                  primary_window: {
+                    used_percent: 10,
+                    limit_window_seconds: 18_000,
+                  },
+                },
+        });
+      }),
+    );
+    const resetAt = new Date(start + 60_000).toISOString();
+    const summary = {
+      subscriptionResetPeriod: "weekly",
+      subscriptionNextResetAt: resetAt,
+    };
+    await expect(firstProvider()).resolves.toMatchObject(summary);
+    mockNow(start + 1000);
+    const expected = {
+      ...summary,
+      subscriptionUsage: {
+        fiveHour: { remainingPercent: 90, resetAt: null },
+        weekly: { remainingPercent: 0, resetAt },
+      },
+    };
+    await expect(firstSubscription(true)).resolves.toMatchObject(expected);
+    await expect(firstProvider()).resolves.toMatchObject(expected);
+    expect(reads).toBe(2);
+  });
 
   it("uses the real reset time when two forced reads start in the same millisecond", async () => {
     const reset = Date.UTC(2030, 0, 1);

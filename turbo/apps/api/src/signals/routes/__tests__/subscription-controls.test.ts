@@ -546,6 +546,53 @@ describe("personal subscription controls", () => {
     });
   });
 
+  it.each(["alone", "with weekly usage"] as const)(
+    "retires earlier Claude exhaustion when a measurement arrives already reset (%s)",
+    async (scenario) => {
+      const start = Date.UTC(2030, 0, 1);
+      mockNow(start);
+      const withWeekly = scenario === "with weekly usage";
+      let reads = 0;
+      anthropic(() => {
+        reads += 1;
+        if (reads === 1) {
+          return HttpResponse.json({ five_hour: { utilization: 100 } });
+        }
+        if (reads === 2) {
+          return HttpResponse.json({
+            five_hour: {
+              utilization: 100,
+              resets_at: new Date(now()).toISOString(),
+            },
+            seven_day: withWeekly ? { utilization: 20 } : null,
+          });
+        }
+        return claudeUsage(10, 20);
+      });
+      const member = user();
+      await connectClaude(member);
+      const [initial] = await listSubscriptions(member);
+      expect(initial?.subscriptionUsage?.fiveHour?.remainingPercent).toBe(0);
+      mockNow(start + 60_000);
+      const [expired] = await listSubscriptions(member, true);
+      expect(expired).toMatchObject({
+        subscriptionUsage: withWeekly
+          ? { fiveHour: null, weekly: { remainingPercent: 80 } }
+          : null,
+      });
+      const [next] = await listSubscriptions(member);
+      if (withWeekly) {
+        expect(next?.subscriptionUsage).toStrictEqual(
+          expired?.subscriptionUsage,
+        );
+        expect(reads).toBe(2);
+      } else {
+        expect(next?.subscriptionUsage?.fiveHour?.remainingPercent).toBe(90);
+        expect(reads).toBe(3);
+      }
+    },
+  );
+
   it.each(["exhausted", "unreported"] as const)(
     "refreshes an initially %s Claude window when a reported reset passes during I/O",
     async (initialWindow) => {

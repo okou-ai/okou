@@ -8,9 +8,12 @@ import type { ModelProviderSubscriptionUsageCache } from "@okouai/db/jsonb-contr
 import type { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { number, object, string, enum as zEnum } from "zod";
 
+import { codexWindowPeriod } from "./codex-usage.service";
 import { accountResponse } from "./model-provider-account.service";
 
 type AccountRow = typeof modelProviderAccounts.$inferSelect;
+const PLAN_TYPE_MAX_LENGTH = 32;
+const SUBSCRIPTION_RESET_PERIOD_MAX_LENGTH = 64;
 const SUBSCRIPTION_USAGE_CACHE_TTL_MS = 5 * 60 * 1000;
 
 const storedSubscriptionUsageCacheSchema = object({
@@ -73,7 +76,7 @@ function fresh(cachedAtMs: number | undefined, nowMs: number) {
 }
 
 // Clients can reconstruct a window from this pair when quota is unavailable.
-export function subscriptionResetFields(
+function subscriptionResetFields(
   source: ModelProviderSubscriptionUsageCache,
   nowMs: number,
 ) {
@@ -179,8 +182,12 @@ interface ObservedSubscription {
   readonly cachedAt: Date;
 }
 
+// An already elapsed measurement cannot supply a percentage. Its deadline
+// still retires an older reading that did not include a reset.
 function resetOnly(window: UsageWindow) {
-  return window?.resetAt && !hasPercentage(window) ? window : null;
+  return window?.resetAt
+    ? { ...window, usedPercent: null, remainingPercent: null }
+    : null;
 }
 
 // Codex can report different durations in the same primary/secondary slot.
@@ -196,20 +203,58 @@ function durationChanged(
   );
 }
 
+// Keep the duration of a live reading or pending reset across partial
+// observations. A missing percentage stays unknown here.
+function resolveWindow(
+  { snapshot, account, cachedAtMs }: StoredSubscription,
+  period: QuotaReading["period"],
+  incoming: UsageWindow,
+  startedAtMs: number,
+) {
+  const pending = currentWindow(
+    snapshot?.laterResets?.[period] ?? snapshot?.subscriptionUsage?.[period],
+    startedAtMs,
+  );
+  const previous = pending?.resetAt
+    ? pending
+    : quotaReading(snapshot, period, cachedAtMs, startedAtMs, true)?.value;
+  if (!previous || (!incoming && !previous.resetAt)) {
+    return { window: incoming, replacesReset: false };
+  }
+  if (durationChanged(previous, incoming)) {
+    // Different windows can share a deadline. Only retire the summary
+    // when it belongs to the window being replaced.
+    return {
+      window: incoming,
+      replacesReset:
+        previous.resetAt === account.subscriptionNextResetAt?.toISOString() &&
+        (account.type !== "codex-oauth-token" ||
+          !account.subscriptionResetPeriod ||
+          account.subscriptionResetPeriod ===
+            codexWindowPeriod(previous.windowSeconds)),
+    };
+  }
+  return {
+    window: incoming
+      ? {
+          ...incoming,
+          windowSeconds: incoming.windowSeconds ?? previous.windowSeconds,
+          resetAt: incoming.resetAt ?? previous.resetAt,
+        }
+      : { ...previous, usedPercent: null, remainingPercent: null },
+    replacesReset: false,
+  };
+}
+
 // A reset without a percentage can shorten a previous reading, never
 // extend it. Keep deadlines even for windows that had no reading yet.
 function applyResetDeadlines(
   { snapshot, cachedAtMs }: StoredSubscription,
-  incoming: ModelProviderSubscriptionUsageCache["subscriptionUsage"],
+  updates: NonNullable<
+    ModelProviderSubscriptionUsageCache["subscriptionUsage"]
+  >,
 ) {
   const prior = snapshot?.subscriptionUsage;
-  if (!incoming) {
-    return snapshot;
-  }
-  const updates = {
-    fiveHour: resetOnly(incoming.fiveHour),
-    weekly: resetOnly(incoming.weekly),
-  };
   if (!updates.fiveHour && !updates.weekly) {
     return snapshot;
   }
@@ -245,7 +290,14 @@ function applyResetDeadlines(
     if (reset > quotaDeadline(value, observedAtMs)) {
       return { value, later: update };
     }
-    return { value: { ...value, resetAt: update.resetAt }, later: null };
+    return {
+      value: {
+        ...value,
+        resetAt: update.resetAt,
+        windowSeconds: update.windowSeconds ?? value.windowSeconds,
+      },
+      later: null,
+    };
   }
 
   const fiveHour = updateWindow("fiveHour", prior?.fiveHour, cachedAtMs);
@@ -268,57 +320,41 @@ function applyResetDeadlines(
   };
 }
 
-// A partial read can omit a still-pending reset, even when reporting
-// a new percentage. Carry the deadline without copying an old amount.
-function observedWindow(
-  incoming: UsageWindow,
-  previous: UsageWindow | undefined,
-  startedAtMs: number,
-) {
-  if (incoming?.resetAt) {
-    return currentWindow(incoming, startedAtMs);
-  }
-  const known = currentWindow(previous, startedAtMs);
-  if (!known?.resetAt || durationChanged(known, incoming)) {
-    return incoming;
-  }
-  return incoming
-    ? { ...incoming, resetAt: known.resetAt }
-    : { ...known, usedPercent: null, remainingPercent: null };
-}
-
 function mergeUsage(
-  observation: ObservedSubscription,
-  prior: ModelProviderSubscriptionUsageCache | undefined,
-  previousMs: number | undefined,
+  stored: StoredSubscription,
+  observation?: ObservedSubscription,
 ) {
   // Keep windows valid when the read started. If one resets during the read,
   // the response omits it and the next request still sees that it is due.
-  const { snapshot, startedAtMs } = observation;
-  const usage = snapshot.subscriptionUsage;
-  if (!usage) {
-    return null;
+  const usage = observation?.snapshot.subscriptionUsage;
+  if (!observation || !usage) {
+    return { prior: stored.snapshot, reading: null, replacesReset: false };
   }
-  const fiveHour = observedWindow(
-    usage.fiveHour,
-    prior?.laterResets?.fiveHour ?? prior?.subscriptionUsage?.fiveHour,
-    startedAtMs,
-  );
-  const weekly = observedWindow(
-    usage.weekly,
-    prior?.laterResets?.weekly ?? prior?.subscriptionUsage?.weekly,
-    startedAtMs,
-  );
+  const { startedAtMs } = observation;
+  const short = resolveWindow(stored, "fiveHour", usage.fiveHour, startedAtMs);
+  const long = resolveWindow(stored, "weekly", usage.weekly, startedAtMs);
+  const replacesReset = short.replacesReset || long.replacesReset;
+  const fiveHour = currentWindow(short.window, startedAtMs);
+  const weekly = currentWindow(long.window, startedAtMs);
   const hasFiveHour = hasPercentage(fiveHour);
   const hasWeekly = hasPercentage(weekly);
+  const prior = applyResetDeadlines(stored, {
+    fiveHour: usage.fiveHour && !hasFiveHour ? resetOnly(short.window) : null,
+    weekly: usage.weekly && !hasWeekly ? resetOnly(long.window) : null,
+  });
   if (!hasFiveHour && !hasWeekly) {
-    return null;
+    return { prior, reading: null, replacesReset };
   }
   const missing = !hasFiveHour ? "fiveHour" : !hasWeekly ? "weekly" : undefined;
   return {
-    subscriptionUsage: { fiveHour, weekly },
-    retainedExhaustion:
-      missing && quotaReading(prior, missing, previousMs, startedAtMs, false),
+    prior,
+    replacesReset,
+    reading: {
+      subscriptionUsage: { fiveHour, weekly },
+      retainedExhaustion:
+        missing &&
+        quotaReading(prior, missing, stored.cachedAtMs, startedAtMs, false),
+    },
   };
 }
 
@@ -428,6 +464,40 @@ function mergeCredits(
   };
 }
 
+function boundedText(
+  value: string | null | undefined,
+  maxLength: number,
+): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed && trimmed.length <= maxLength ? trimmed : undefined;
+}
+
+function persistedResetColumns(
+  snapshot: ModelProviderSubscriptionUsageCache | undefined,
+  replacesReset: boolean,
+  nowMs: number,
+) {
+  if (
+    !snapshot?.subscriptionUsage ||
+    (!snapshot.subscriptionNextResetAt && !replacesReset)
+  ) {
+    return {};
+  }
+  // Retire both columns if the reported deadline elapsed during I/O or
+  // the window it described was replaced without a new deadline.
+  const reset = subscriptionResetFields(snapshot, nowMs);
+  return {
+    subscriptionResetPeriod:
+      boundedText(
+        reset.subscriptionResetPeriod,
+        SUBSCRIPTION_RESET_PERIOD_MAX_LENGTH,
+      ) ?? null,
+    subscriptionNextResetAt: reset.subscriptionNextResetAt
+      ? new Date(reset.subscriptionNextResetAt)
+      : null,
+  };
+}
+
 // Only a completed provider attempt writes the cache. A partial response
 // may establish a new tier or credit count without advancing the quota age.
 export function subscriptionCacheUpdate(args: {
@@ -439,15 +509,10 @@ export function subscriptionCacheUpdate(args: {
 }) {
   const { account, observed, nowMs } = args;
   const stored = storedSubscription(account);
-  const prior = applyResetDeadlines(
-    stored,
-    observed?.snapshot.subscriptionUsage,
-  );
+  const { prior, reading: usage, replacesReset } = mergeUsage(stored, observed);
   const previousMs = stored.cachedAtMs;
-  const usage = observed && mergeUsage(observed, prior, previousMs);
-  const cachedAt = usage
-    ? observed.cachedAt
-    : account.subscriptionUsageCachedAt;
+  const cachedAt =
+    usage && observed ? observed.cachedAt : account.subscriptionUsageCachedAt;
   const credits =
     observed &&
     mergeCredits(
@@ -456,16 +521,19 @@ export function subscriptionCacheUpdate(args: {
       creditReadings(prior, previousMs, nowMs),
       cachedAt?.getTime(),
     );
-  const snapshot = usage
-    ? { ...observed.snapshot, ...usage }
-    : {
-        ...prior,
-        antigravityQuotaRetryAfterMs:
-          args.retryAfterMs ??
-          account.subscriptionUsageCache?.antigravityQuotaRetryAfterMs,
-        planType: observed?.snapshot.planType ?? prior?.planType,
-      };
+  const snapshot =
+    usage && observed
+      ? { ...observed.snapshot, ...usage }
+      : {
+          ...prior,
+          antigravityQuotaRetryAfterMs:
+            args.retryAfterMs ??
+            account.subscriptionUsageCache?.antigravityQuotaRetryAfterMs,
+          planType: observed?.snapshot.planType ?? prior?.planType,
+        };
   return {
+    planType: boundedText(observed?.snapshot.planType, PLAN_TYPE_MAX_LENGTH),
+    ...persistedResetColumns(observed?.snapshot, replacesReset, nowMs),
     subscriptionUsageCache: {
       ...snapshot,
       ...credits,
