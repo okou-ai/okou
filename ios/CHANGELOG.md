@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.93.0](https://github.com/okou-ai/okou/compare/ios-v0.92.7...ios-v0.93.0) (2026-12-12)
+
+
+### Features
+
+* fork a chat from a specific assistant reply ([#55765](https://github.com/okou-ai/okou/issues/55765)) ([058922e](https://github.com/okou-ai/okou/commit/058922e6d1cea0f2dbe942f53281f77b6f3c5fac))
+
 ## [0.92.7](https://github.com/okou-ai/okou/compare/ios-v0.92.6...ios-v0.92.7) (2026-12-11)
 
 

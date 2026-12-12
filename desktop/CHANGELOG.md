@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.9.0](https://github.com/okou-ai/okou/compare/desktop-v1.8.1...desktop-v1.9.0) (2026-12-12)
+
+
+### Features
+
+* add node tunnel for desktop and gateway access (node tunnel release 1) ([#55727](https://github.com/okou-ai/okou/issues/55727)) ([176b760](https://github.com/okou-ai/okou/commit/176b760605f1e22f5032b51202e9f06937d89716))
+
+### Release Dependencies
+
+* Release of `crates/okou-gateway`
+
 ## [1.8.1](https://github.com/okou-ai/okou/compare/desktop-v1.8.0...desktop-v1.8.1) (2026-12-11)
 
 ### Release Dependencies

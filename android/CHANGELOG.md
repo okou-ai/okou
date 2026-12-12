@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.131.0](https://github.com/okou-ai/okou/compare/android-v0.130.3...android-v0.131.0) (2026-12-12)
+
+
+### Features
+
+* fork a chat from a specific assistant reply ([#55765](https://github.com/okou-ai/okou/issues/55765)) ([058922e](https://github.com/okou-ai/okou/commit/058922e6d1cea0f2dbe942f53281f77b6f3c5fac))
+
 ## [0.130.3](https://github.com/okou-ai/okou/compare/android-v0.130.2...android-v0.130.3) (2026-12-11)
 
 
