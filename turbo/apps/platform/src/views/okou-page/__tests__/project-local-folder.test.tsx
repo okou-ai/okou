@@ -12,7 +12,7 @@ import {
   mockRelayNode,
 } from "../../../__tests__/node-tunnel-fixture.ts";
 import { click, fill } from "../../../__tests__/page-helper.ts";
-import { mockMonotonicNow } from "../../../lib/time.ts";
+import { mockMonotonicNow, mockNow } from "../../../lib/time.ts";
 import { setMockFeatureSwitches } from "../../../mocks/handlers/api-feature-switches.helpers.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
@@ -290,8 +290,8 @@ test("keeps browsing folders when the dropped node tunnel session was due for a 
   const node = mockLoopbackNode(context, {
     nodeId: CONNECTION_ID,
     fs: homeFolderFs,
-    // Inside the client's renewal margin: every request asks for a new ticket
-    // and would re-authenticate a session it still holds.
+    // Inside the client's renewal margin, so the next request asks for a new
+    // ticket. The crash has already evicted the session, so it opens a new one.
     ticketTtlSeconds: 20,
   });
   const dialog = await openComputerFolders();
@@ -303,6 +303,33 @@ test("keeps browsing folders when the dropped node tunnel session was due for a 
   await expect(
     findFastControl("button", "okou", dialog),
   ).resolves.toBeInTheDocument();
+});
+
+test("renews the ticket of a live node tunnel session before it expires", async () => {
+  let clock = new Date(TIMESTAMP).getTime();
+  mockNow(() => {
+    return clock;
+  }, context.signal);
+  enableNodeTunnel();
+  installDesktopDevice();
+  const node = mockLoopbackNode(context, {
+    nodeId: CONNECTION_ID,
+    fs: homeFolderFs,
+  });
+  const dialog = await openComputerFolders();
+  const dev = await findFastControl("button", "dev", dialog);
+
+  // Twenty seconds before the five-minute ticket expires: inside the client's
+  // renewal margin, with the session still open.
+  clock += 280_000;
+  click(dev);
+
+  await expect(
+    findFastControl("button", "okou", dialog),
+  ).resolves.toBeInTheDocument();
+  // The client re-authenticated the open session and sent the new ticket.
+  expect(node.reauthTickets()).toContain("node-ticket-2");
+  expect(node.requestBearers().at(-1)).toBe("node-ticket-2");
 });
 
 /**

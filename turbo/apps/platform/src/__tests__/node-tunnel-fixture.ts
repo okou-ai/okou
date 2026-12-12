@@ -41,6 +41,8 @@ const helloSchema = object({
   ticket: string(),
   client: object({ kind: zEnum(["web", "cli"]), version: string() }),
 });
+const reauthSchema = object({ type: literal("reauth"), ticket: string() });
+const controlSchema = object({ type: string() });
 const openSchema = object({ target: string() });
 
 interface NodeFsRequest {
@@ -76,6 +78,8 @@ type NodeLink =
     };
 
 interface NodeConnection {
+  /** The session's ticket: the hello ticket, then the newest `reauth` one. */
+  ticket: string;
   /** Connection send credit left; WINDOW frames on stream 0 return it. */
   credit: number;
   /** Request text received so far on each open `svc:fs` stream. */
@@ -85,8 +89,10 @@ interface NodeConnection {
 /**
  * A test-owned node on the loopback link. The API issues tickets for it and
  * the Platform tunnel client runs normally against its WebSocket: `hello` and
- * `welcome`, then one HTTP/1.1 GET per `svc:fs` stream, answered by `fs`.
- * Anything else a client sends that this node does not model fails the run.
+ * `welcome`, `reauth` and `reauthOk`, then one HTTP/1.1 GET per `svc:fs`
+ * stream, answered by `fs` when it carries the session's current, unexpired
+ * ticket. Anything else a client sends that this node does not model fails
+ * the run.
  *
  * It serves small exchanges only. Responses must fit the send credit it holds,
  * and it never returns receive credit: a GET head is a few hundred bytes
@@ -132,7 +138,14 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
   const relaySeq = new Map<number, number>();
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
+  const reauthTickets: string[] = [];
+  const requestBearers: string[] = [];
   let wakes = 0;
+
+  function unexpired(ticket: string): boolean {
+    const ticketExp = tickets.get(ticket);
+    return ticketExp !== undefined && ticketExp * 1000 > now();
+  }
 
   context.mocks.api(nodeTunnelContract.createTicket, ({ body, respond }) => {
     if (body.connectionId !== options.nodeId) {
@@ -192,6 +205,7 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
       throw new Error("hello carried a ticket the API did not issue");
     }
     connections.set(peer.id, {
+      ticket: hello.ticket,
       credit: CONNECTION_WINDOW_BYTES,
       requests: new Map(),
     });
@@ -218,6 +232,36 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
     );
   }
 
+  /** Moves the session to a new ticket, as the node does for `reauth`. */
+  function reauth(
+    peer: BrowserWebSocketPeer,
+    connection: NodeConnection,
+    payload: Uint8Array,
+  ): void {
+    const { ticket } = reauthSchema.parse(decodeJson(payload));
+    reauthTickets.push(ticket);
+    if (!unexpired(ticket)) {
+      send(
+        peer,
+        FRAME.CONTROL,
+        0,
+        encodeJson({
+          type: "error",
+          code: "ticket_invalid",
+          message: "Ticket is invalid or expired",
+        }),
+      );
+      return;
+    }
+    connection.ticket = ticket;
+    send(
+      peer,
+      FRAME.CONTROL,
+      0,
+      encodeJson({ type: "reauthOk", ticketExp: tickets.get(ticket) }),
+    );
+  }
+
   function open(
     peer: BrowserWebSocketPeer,
     connection: NodeConnection,
@@ -237,8 +281,14 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
     send(peer, FRAME.OPEN_OK, frame.streamId);
   }
 
-  /** Runs one request head through `fs`, unless its ticket is not the API's. */
-  function serve(head: string): NodeFsResponse | null {
+  /**
+   * Runs one request head through `fs`, unless its bearer is not the
+   * session's current ticket or that ticket has expired.
+   */
+  function serve(
+    connection: NodeConnection,
+    head: string,
+  ): NodeFsResponse | null {
     const target = /^GET (\S+) HTTP\/1\.1\r\n/u.exec(head)?.[1];
     if (target === undefined) {
       throw new Error(`The fake node only serves GET, got "${head}"`);
@@ -251,11 +301,17 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
       .find((value) => {
         return value !== undefined;
       });
-    if (ticket === undefined || !tickets.has(ticket)) {
+    if (ticket !== undefined) {
+      requestBearers.push(ticket);
+    }
+    if (ticket !== connection.ticket || !unexpired(ticket)) {
       return {
         status: 401,
         body: {
-          error: { code: "unauthorized", message: "Ticket is not valid" },
+          error: {
+            code: "unauthorized",
+            message: "Ticket is invalid or expired",
+          },
         },
       };
     }
@@ -320,7 +376,10 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
       return;
     }
     connection.requests.delete(frame.streamId);
-    const response = serve(text.slice(0, headEnd + HEAD_END.length));
+    const response = serve(
+      connection,
+      text.slice(0, headEnd + HEAD_END.length),
+    );
     if (response === null) {
       options.onUnansweredRequest?.();
       return;
@@ -337,11 +396,18 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
       // Relay link bookkeeping; this node never needs a replay.
       return;
     }
+    const connection = connections.get(peer.id);
     if (frame.type === FRAME.CONTROL) {
-      welcome(peer, frame.payload);
+      const { type } = controlSchema.parse(decodeJson(frame.payload));
+      if (type === "hello") {
+        welcome(peer, frame.payload);
+      } else if (type === "reauth" && connection) {
+        reauth(peer, connection, frame.payload);
+      } else {
+        throw new Error(`Unexpected control message ${type} from a client`);
+      }
       return;
     }
-    const connection = connections.get(peer.id);
     if (!connection) {
       throw new Error("The tunnel client sent a frame before hello");
     }
@@ -420,6 +486,14 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
     /** Closes every open session without a close handshake, as a crashed node does. */
     crash(): void {
       sockets.disconnect(NODE_URL, { code: 1006, wasClean: false });
+    },
+    /** Tickets the client re-authenticated its sessions with, in order. */
+    reauthTickets(): readonly string[] {
+      return [...reauthTickets];
+    },
+    /** Bearer tickets of the `svc:fs` requests the node received, in order. */
+    requestBearers(): readonly string[] {
+      return [...requestBearers];
     },
   };
 }
