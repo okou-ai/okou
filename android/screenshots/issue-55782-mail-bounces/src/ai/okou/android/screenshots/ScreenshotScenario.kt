@@ -60,6 +60,8 @@ class ScreenshotScenario {
             ui.action("Update").click()
             ui.text("Sent email")
             ui.text("Bounced")
+            ui.text("Cc")
+            ui.text(longAddress)
             ui.revealText("$longAddress · Address not found")
             ScreenshotCapture.capture("retry-detail.png")
             device.pressBack()
@@ -328,6 +330,7 @@ class ScreenshotScenario {
                 "all",
                 "batch" -> """["lead@example.com"]"""
                 "narrow",
+                "recovery",
                 "short" -> """["$longAddress"]"""
                 else -> "[]"
             }
