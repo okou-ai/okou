@@ -26,7 +26,7 @@ import {
   cleanupClerkDeletedOrg$,
   cleanupClerkDeletedUser$,
 } from "../services/webhooks-clerk-cleanup.service";
-import { expireUserCliTokens$ } from "../services/cli-auth.service";
+import { revokeUserCliCredentials$ } from "../services/cli-auth.service";
 import { handleUsagePackInvitationAccepted$ } from "../services/usage-pack-invitation-purchase.service";
 import {
   deliverWelcomeChatThread$,
@@ -482,11 +482,11 @@ const handleBannedUserWebhook$ = command(
     // Revoke CLI credentials before acknowledging so Clerk redelivers the
     // event when revocation fails; the remaining cleanup runs afterwards.
     const revoked = await settle(
-      set(expireUserCliTokens$, userId, signal),
+      set(revokeUserCliCredentials$, userId, signal),
       signal,
     );
     if (!revoked.ok) {
-      L.error("user.banned CLI token expiry failed", {
+      L.error("user.banned CLI credential revocation failed", {
         userId,
         error: revoked.error,
       });

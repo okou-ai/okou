@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { cliTokens } from "@okouai/db/schema/cli-tokens";
+import { deviceCodes } from "@okouai/db/schema/device-codes";
 import { command } from "ccstate";
 import { and, eq, gt } from "drizzle-orm";
 
@@ -46,12 +47,15 @@ export const issueCliToken$ = command(
   },
 );
 
-// CLI token authentication does not consult Clerk's ban state, so a banned
-// user's tokens must be expired explicitly. Already-expired rows keep their
-// original expiry.
-export const expireUserCliTokens$ = command(
-  async ({ set }, userId: string, _signal: AbortSignal): Promise<void> => {
+// CLI authentication does not consult Clerk's ban state, so a banned user's
+// CLI credentials must be revoked explicitly. Device approvals go first so an
+// exchange racing this command most likely issues its token before the expiry
+// below. Already-expired tokens keep their original expiry.
+export const revokeUserCliCredentials$ = command(
+  async ({ set }, userId: string, signal: AbortSignal): Promise<void> => {
     const writeDb = set(writeDb$);
+    await writeDb.delete(deviceCodes).where(eq(deviceCodes.userId, userId));
+    signal.throwIfAborted();
     const now = nowDate();
     await writeDb
       .update(cliTokens)

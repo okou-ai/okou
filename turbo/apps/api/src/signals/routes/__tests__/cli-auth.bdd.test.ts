@@ -60,6 +60,17 @@ async function issueDeviceToken(member: ApiTestUser) {
   return issued.body;
 }
 
+async function deliverClerkBan(member: ApiTestUser): Promise<void> {
+  const webhooks = createWebhookCallbackApi(context);
+  webhooks.configureClerkWebhookSecret();
+  webhooks.verifyNextClerkWebhook({
+    type: "user.banned",
+    data: { id: member.userId },
+  });
+  await webhooks.requestClerkWebhook("{}", {}, [200]);
+  await flushWaitUntilForTest();
+}
+
 function codexProviders(member: ApiTestUser) {
   createRouteMocks(context).clerk.session(member.userId, member.orgId);
   return setupApp({
@@ -169,14 +180,7 @@ describe("AUTH-02: CLI device authorization", () => {
     const unrelated = await issueDeviceToken(bystander);
     await api.readMeWithBearer(first.access_token, banned, [200]);
 
-    const webhooks = createWebhookCallbackApi(context);
-    webhooks.configureClerkWebhookSecret();
-    webhooks.verifyNextClerkWebhook({
-      type: "user.banned",
-      data: { id: banned.userId },
-    });
-    await webhooks.requestClerkWebhook("{}", {}, [200]);
-    await flushWaitUntilForTest();
+    await deliverClerkBan(banned);
 
     for (const token of [first.access_token, second.access_token]) {
       const revoked = await api.readMeWithBearer(token, banned, [401]);
@@ -191,6 +195,26 @@ describe("AUTH-02: CLI device authorization", () => {
       userId: bystander.userId,
       email: bystander.email,
       orgId: bystander.orgId,
+    });
+  });
+
+  it("cli-auth.bdd-009 stops a device approval granted before a Clerk ban from issuing a token", async () => {
+    const bdd = createBddApi(context);
+    const banned = bdd.user();
+    await bdd.provisionWorkspace(banned);
+    const device = await api.startCliDevice();
+    await api.requestCliApproval(
+      banned,
+      { device_code: device.device_code },
+      [200],
+    );
+
+    await deliverClerkBan(banned);
+
+    const exchange = await api.requestCliToken(device.device_code, [400]);
+    expect(exchange.body).toMatchObject({
+      error: "invalid_request",
+      error_description: "Invalid device code",
     });
   });
 });
