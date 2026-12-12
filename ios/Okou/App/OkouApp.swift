@@ -72,6 +72,9 @@ struct OkouApp: App {
   }
 
   init() {
+    #if STAGING
+      if AcceptanceProbe.enabled { AcceptanceProbe.shared.startMeasuring() }
+    #endif
     #if DEBUG || STAGING
       if case .success(let configuration) = configuration {
         StagingPreviewAccess.configure(
@@ -127,6 +130,13 @@ struct OkouApp: App {
         #endif
       }
       .modifier(OkouAppearance())
+      #if STAGING
+        .overlay(alignment: .topTrailing) {
+          if AcceptanceProbe.enabled {
+            ProbeReadout().frame(width: 5, height: 5).allowsHitTesting(false)
+          }
+        }
+      #endif
       .task {
         if let lifecycle {
           await lifecycle.run()
@@ -245,6 +255,11 @@ private struct WorkspaceRootView: View {
   var body: some View {
     // Every workspace view reads the session's graph from this one provider.
     StoreProvider(store.graph) { workspace }
+      #if STAGING
+        .onAppear {
+          if AcceptanceProbe.enabled { AcceptanceProbe.shared.workspaceAppeared() }
+        }
+      #endif
   }
 
   private var workspace: some View {
