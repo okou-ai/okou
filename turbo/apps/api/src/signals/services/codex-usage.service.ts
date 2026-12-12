@@ -102,16 +102,11 @@ interface CodexUsageMetadata {
   readonly subscriptionCredits: SubscriptionCreditsMetadata | null;
   readonly subscriptionResetCredits: number | null;
   readonly subscriptionResetCreditsNextExpiresAt: Date | null;
+  readonly resetCreditExpiryTrustedUntilMs?: number;
 }
 
 export type CodexRateLimitResetCreditOutcome =
   "reset" | "nothingToReset" | "noCredit" | "alreadyRedeemed";
-
-interface UsageResetWindow {
-  readonly period: string | null;
-  readonly nextResetAt: Date | null;
-  readonly limitWindowSeconds: number | null;
-}
 
 function subscriptionCreditsFromUsage(
   value: unknown,
@@ -190,7 +185,9 @@ function workspaceNameFromUsage(usage: CodexUsageResponse): string | null {
   );
 }
 
-function periodLabel(seconds: number | null | undefined): string | null {
+export function codexWindowPeriod(
+  seconds: number | null | undefined,
+): string | null {
   if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) {
     return null;
   }
@@ -218,7 +215,10 @@ function periodLabel(seconds: number | null | undefined): string | null {
   return `${seconds}-second window`;
 }
 
-function dateFromResetWindow(window: RateLimitWindow): Date | null {
+function dateFromResetWindow(
+  window: RateLimitWindow,
+  receivedAtMs: number,
+): Date | null {
   if (typeof window.reset_at === "number" && Number.isFinite(window.reset_at)) {
     return new Date(window.reset_at * 1000);
   }
@@ -226,51 +226,55 @@ function dateFromResetWindow(window: RateLimitWindow): Date | null {
     typeof window.reset_after_seconds === "number" &&
     Number.isFinite(window.reset_after_seconds)
   ) {
-    return new Date(now() + window.reset_after_seconds * 1000);
+    return new Date(receivedAtMs + window.reset_after_seconds * 1000);
   }
   return null;
 }
 
-function resetWindowFromUsageWindow(
+function parseCodexWindow(
   window: RateLimitWindow | null | undefined,
-): UsageResetWindow | null {
+  receivedAtMs: number,
+) {
   if (!window) {
-    return null;
+    return { reset: null, usage: null };
   }
-  const period = periodLabel(window.limit_window_seconds);
-  const nextResetAt = dateFromResetWindow(window);
-  if (!period && !nextResetAt) {
-    return null;
-  }
+  const usedPercent = normalizedPercent(window.used_percent);
+  const resetAt = dateFromResetWindow(window, receivedAtMs);
+  const windowSeconds = window.limit_window_seconds ?? null;
+  const reading = {
+    usedPercent,
+    remainingPercent:
+      usedPercent === null ? null : clampPercent(100 - usedPercent),
+    resetAt,
+    windowSeconds,
+  };
   return {
-    period,
-    nextResetAt,
-    limitWindowSeconds: window.limit_window_seconds ?? null,
+    reset: windowSeconds !== null || resetAt ? reading : null,
+    usage: usedPercent !== null || resetAt ? reading : null,
   };
 }
 
-function chooseSubscriptionResetWindow(
-  rateLimit: zInfer<typeof rateLimitDetailsSchema> | null | undefined,
-): UsageResetWindow | null {
-  if (!rateLimit) {
-    return null;
+// Prefer the longest window, then the earliest reset. Connect uses provider
+// dates and the account cache uses the corresponding serialized windows.
+export function codexResetWindow<
+  T extends {
+    readonly windowSeconds: number | null;
+    readonly resetAt: Date | string | null;
+  },
+>(primary: T | null, secondary: T | null): T | null {
+  if (!primary || !secondary) {
+    return primary ?? secondary;
   }
-
-  const windows = [
-    resetWindowFromUsageWindow(rateLimit.primary_window),
-    resetWindowFromUsageWindow(rateLimit.secondary_window),
-  ].filter((window): window is UsageResetWindow => {
-    return window !== null;
-  });
-
-  windows.sort((left, right) => {
-    return (
-      (right.limitWindowSeconds ?? 0) - (left.limitWindowSeconds ?? 0) ||
-      (left.nextResetAt?.getTime() ?? Number.MAX_SAFE_INTEGER) -
-        (right.nextResetAt?.getTime() ?? Number.MAX_SAFE_INTEGER)
-    );
-  });
-  return windows[0] ?? null;
+  const duration =
+    (primary.windowSeconds ?? 0) - (secondary.windowSeconds ?? 0);
+  if (duration !== 0) {
+    return duration > 0 ? primary : secondary;
+  }
+  return secondary.resetAt &&
+    (!primary.resetAt ||
+      new Date(secondary.resetAt) < new Date(primary.resetAt))
+    ? secondary
+    : primary;
 }
 
 function clampPercent(value: number): number {
@@ -283,39 +287,10 @@ function normalizedPercent(value: number | null | undefined): number | null {
     : null;
 }
 
-function subscriptionUsageWindowFromCodexWindow(
-  window: RateLimitWindow | null | undefined,
-): SubscriptionUsageWindowMetadata | null {
-  if (!window) {
-    return null;
-  }
-
-  const usedPercent = normalizedPercent(window.used_percent);
-  const resetAt = dateFromResetWindow(window);
-  const usageWindow = {
-    usedPercent,
-    remainingPercent:
-      usedPercent === null ? null : clampPercent(100 - usedPercent),
-    resetAt,
-    windowSeconds: window.limit_window_seconds ?? null,
-  };
-
-  return usedPercent !== null || resetAt !== null ? usageWindow : null;
-}
-
 function subscriptionUsageFromRateLimit(
-  rateLimit: zInfer<typeof rateLimitDetailsSchema> | null | undefined,
+  primary: SubscriptionUsageWindowMetadata | null,
+  secondary: SubscriptionUsageWindowMetadata | null,
 ): SubscriptionUsageMetadata | null {
-  if (!rateLimit) {
-    return null;
-  }
-
-  const primary = subscriptionUsageWindowFromCodexWindow(
-    rateLimit.primary_window,
-  );
-  const secondary = subscriptionUsageWindowFromCodexWindow(
-    rateLimit.secondary_window,
-  );
   const windows = [primary, secondary].filter(
     (window): window is SubscriptionUsageWindowMetadata => {
       return window !== null;
@@ -358,12 +333,13 @@ export async function fetchCodexUsageMetadata(
 ): Promise<CodexUsageMetadata> {
   const detailsWaiter = new AbortController();
   const detailsSignal = AbortSignal.any([signal, detailsWaiter.signal]);
-  const [response, resetCreditExpiry] = await Promise.all([
+  const [{ response, receivedAtMs }, resetCreditExpiry] = await Promise.all([
     (async () => {
       const acceptedResponse = await settle(
         accept(
           fetch(CHATGPT_USAGE_URL, {
             method: "GET",
+            signal,
             headers: {
               authorization: `Bearer ${args.accessToken}`,
               "chatgpt-account-id": args.accountId,
@@ -381,7 +357,9 @@ export async function fetchCodexUsageMetadata(
         }
         throw error;
       }
-      return acceptedResponse.value;
+      // Relative resets belong to the usage response. Credit details and
+      // response body reads can finish after a quota window has reset.
+      return { response: acceptedResponse.value, receivedAtMs: now() };
     })(),
     args.readResetCreditExpiry(args, detailsSignal),
   ]).finally(() => {
@@ -394,18 +372,31 @@ export async function fetchCodexUsageMetadata(
   }
 
   signal.throwIfAborted();
-  const resetWindow = chooseSubscriptionResetWindow(parsed.data.rate_limit);
+  const primary = parseCodexWindow(
+    parsed.data.rate_limit?.primary_window,
+    receivedAtMs,
+  );
+  const secondary = parseCodexWindow(
+    parsed.data.rate_limit?.secondary_window,
+    receivedAtMs,
+  );
+  const resetWindow = codexResetWindow(primary.reset, secondary.reset);
+  const expiry = resetCreditExpiry();
   return {
     accountEmail: extractCodexAccountEmailFromIdToken(args.idToken),
     planType: nonEmptyString(parsed.data.plan_type),
     workspaceName: workspaceNameFromUsage(parsed.data),
-    subscriptionResetPeriod: resetWindow?.period ?? null,
-    subscriptionNextResetAt: resetWindow?.nextResetAt ?? null,
-    subscriptionUsage: subscriptionUsageFromRateLimit(parsed.data.rate_limit),
+    subscriptionResetPeriod: codexWindowPeriod(resetWindow?.windowSeconds),
+    subscriptionNextResetAt: resetWindow?.resetAt ?? null,
+    subscriptionUsage: subscriptionUsageFromRateLimit(
+      primary.usage,
+      secondary.usage,
+    ),
     subscriptionCredits: subscriptionCreditsFromUsage(parsed.data.credits),
     subscriptionResetCredits:
       parsed.data.rate_limit_reset_credits?.available_count ?? null,
-    subscriptionResetCreditsNextExpiresAt: resetCreditExpiry(),
+    subscriptionResetCreditsNextExpiresAt: expiry?.expiresAt ?? null,
+    resetCreditExpiryTrustedUntilMs: expiry?.trustedUntil,
   };
 }
 

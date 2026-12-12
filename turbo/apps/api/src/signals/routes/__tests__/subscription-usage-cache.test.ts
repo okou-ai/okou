@@ -3,6 +3,7 @@ import { cronRefreshCodexTokensContract } from "@okouai/api-contracts/contracts/
 import {
   personalModelProviderAccountsByIdContract,
   personalModelProvidersMainContract,
+  personalSubscriptionsContract,
 } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { http, HttpResponse } from "msw";
@@ -13,6 +14,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { cronRefreshCodexTokensRoutes } from "../cron-refresh-codex-tokens";
 import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import {
@@ -20,6 +22,7 @@ import {
   meThirdPartySubscriptionsListRoutes,
 } from "../me-model-providers-list";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
+import { createRouteMocks } from "./helpers/route-test";
 import { createBddApi } from "./helpers/api-bdd";
 import {
   createAuthDeviceApiActions,
@@ -41,6 +44,25 @@ const routes = Object.freeze([
 
 function app() {
   return setupApp({ context, routes });
+}
+
+async function firstProvider() {
+  const response = await accept(
+    app()(personalModelProvidersMainContract).list({ headers }),
+    [200],
+  );
+  return response.body.modelProviders[0];
+}
+
+async function firstSubscription(force = false) {
+  const response = await accept(
+    app()(thirdPartySubscriptionsMainContract).list({
+      headers,
+      ...(force ? { query: { refresh: "true" as const } } : {}),
+    }),
+    [200],
+  );
+  return response.body.subscriptions[0];
 }
 
 async function connectCodexAccount(
@@ -175,6 +197,12 @@ describe("DB-backed subscription usage cache", () => {
         }),
       ]),
     );
+
+    expect(
+      first.body.subscriptions.find((account) => {
+        return account.id === claudeId;
+      }),
+    ).not.toHaveProperty("subscriptionCredits");
 
     // 2. Within 5 minutes (even after reset-credit expiry passes), cache hits
     //    without calling upstream and drops the expired reset-credit date.
@@ -354,6 +382,7 @@ describe("DB-backed subscription usage cache", () => {
     expect(codexUsageCalls).toBe(callsAfterConnect + 1);
     expect(failed.body.subscriptions[0]).toMatchObject({
       id: codexId,
+      subscriptionCredits: null,
       subscriptionUsageCachedAt: null,
     });
 
@@ -478,6 +507,1630 @@ describe("DB-backed subscription usage cache", () => {
     });
   });
 
+  it.each(["cold miss", "failed forced read", "partial forced read"] as const)(
+    "joins an exact-account %s while refreshing a sibling independently",
+    async (scenario) => {
+      const actor = createBddApi(context).user();
+      const first = randomUUID();
+      const second = randomUUID();
+      const id = await connectCodexAccount(actor, first);
+      const otherId = await connectCodexAccount(actor, second);
+      const force = scenario !== "cold miss";
+      const failed = scenario === "failed forced read";
+      const usedPercent = force ? 5 : 100;
+      if (force) {
+        server.use(
+          http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+            return HttpResponse.json({
+              rate_limit_reset_credits: { available_count: 0 },
+              rate_limit: {
+                primary_window: {
+                  used_percent: 25,
+                  limit_window_seconds: 18_000,
+                },
+              },
+            });
+          }),
+        );
+        await accept(
+          app()(personalModelProvidersMainContract).list({ headers }),
+          [200],
+        );
+      }
+      const entered = createDeferredPromise<void>(context.signal);
+      const release = createDeferredPromise<void>(context.signal);
+      const requests: string[] = [];
+      server.use(
+        http.get(
+          "https://chatgpt.com/backend-api/wham/usage",
+          async ({ request }) => {
+            const account = request.headers.get("chatgpt-account-id") ?? "";
+            requests.push(account);
+            if (account === first) {
+              entered.resolve();
+              await release.promise;
+              if (failed) {
+                return new HttpResponse(null, { status: 503 });
+              }
+            } else {
+              release.resolve();
+            }
+            return HttpResponse.json({
+              rate_limit: {
+                primary_window: {
+                  used_percent: account === first ? usedPercent : 0,
+                  limit_window_seconds: 18_000,
+                },
+              },
+            });
+          },
+        ),
+      );
+      const detail = accept(
+        app()(personalSubscriptionsContract).get({ headers, params: { id } }),
+        [200],
+      );
+      await entered.promise;
+      const list = await accept(
+        app()(thirdPartySubscriptionsMainContract).list({
+          headers,
+          ...(force ? { query: { refresh: "true" as const } } : {}),
+        }),
+        [200],
+      );
+      const single = await detail;
+      if (failed) {
+        expect(single.body.subscriptionUsage).toBeNull();
+      } else {
+        expect(single.body.subscriptionUsage?.fiveHour?.usedPercent).toBe(
+          usedPercent,
+        );
+      }
+      expect(list.body.subscriptions).toStrictEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id,
+            subscriptionUsage: single.body.subscriptionUsage,
+            subscriptionUsageCachedAt: single.body.subscriptionUsageCachedAt,
+            ...(force ? { subscriptionResetCredits: 0 } : {}),
+          }),
+          expect.objectContaining({
+            id: otherId,
+            subscriptionUsage: expect.objectContaining({
+              fiveHour: expect.objectContaining({ remainingPercent: 100 }),
+            }),
+          }),
+        ]),
+      );
+      const cached = await accept(
+        app()(personalModelProvidersMainContract).list({ headers }),
+        [200],
+      );
+      expect(
+        cached.body.modelProviders.find((item) => {
+          return item.id === id;
+        })?.subscriptionUsage?.fiveHour?.usedPercent,
+      ).toBe(failed ? 25 : usedPercent);
+      expect(requests).toStrictEqual([first, second]);
+    },
+  );
+
+  it.each([
+    ["activate", "pending"],
+    ["disconnect", "pending"],
+    ["activate", "cached"],
+    ["disconnect", "cached"],
+  ] as const)(
+    "returns the current selection after %s while a sibling loads and the first read is %s",
+    async (action, firstRead) => {
+      const actor = createBddApi(context).user();
+      const first = randomUUID();
+      const second = randomUUID();
+      const firstId = await connectCodexAccount(actor, first);
+      const secondId = await connectCodexAccount(actor, second);
+      const firstStarted = createDeferredPromise<void>(context.signal);
+      const secondStarted = createDeferredPromise<void>(context.signal);
+      const release = createDeferredPromise<void>(context.signal);
+      const requests: string[] = [];
+      server.use(
+        http.get(
+          "https://chatgpt.com/backend-api/wham/usage",
+          async ({ request }) => {
+            const account = request.headers.get("chatgpt-account-id") ?? "";
+            requests.push(account);
+            const isFirst = account === first;
+            (isFirst ? firstStarted : secondStarted).resolve();
+            if (!isFirst || firstRead === "pending") {
+              await release.promise;
+            }
+            return HttpResponse.json({
+              rate_limit: {
+                primary_window: {
+                  limit_window_seconds: 18_000,
+                  used_percent: isFirst ? 80 : 30,
+                },
+              },
+            });
+          },
+        ),
+      );
+      const detail = accept(
+        app()(personalSubscriptionsContract).get({
+          headers,
+          params: { id: firstId },
+        }),
+        [200, 404],
+      );
+      await firstStarted.promise;
+      if (firstRead === "cached") {
+        await detail;
+      }
+      const list = accept(
+        app()(thirdPartySubscriptionsMainContract).list({ headers }),
+        [200],
+      );
+      await secondStarted.promise;
+      const accounts = app()(personalModelProviderAccountsByIdContract);
+      if (action === "activate") {
+        await accept(
+          accounts.activate({ headers, params: { id: secondId }, body: {} }),
+          [200],
+        );
+      } else {
+        await accept(
+          accounts.delete({ headers, params: { id: firstId } }),
+          [204],
+        );
+      }
+      release.resolve();
+      const [single, listed] = await Promise.all([detail, list]);
+      const active = {
+        id: secondId,
+        isActive: true,
+        subscriptionUsage: { fiveHour: { remainingPercent: 70 } },
+      };
+      const inactive = {
+        id: firstId,
+        isActive: false,
+        subscriptionUsage: { fiveHour: { remainingPercent: 20 } },
+      };
+      const expected = action === "activate" ? [active, inactive] : [active];
+      expect(listed.body.subscriptions).toMatchObject(expected);
+      if (firstRead === "cached") {
+        expect(single).toMatchObject({
+          status: 200,
+          body: { id: firstId, isActive: true },
+        });
+      } else if (action === "activate") {
+        expect(single).toMatchObject({ status: 200, body: inactive });
+      } else {
+        expect(single.status).toBe(404);
+      }
+      const cached = await accept(
+        app()(personalModelProvidersMainContract).list({ headers }),
+        [200],
+      );
+      expect(cached.body.modelProviders).toMatchObject(expected);
+      expect(requests).toStrictEqual([first, second]);
+    },
+  );
+
+  it("shows a newly activated account without probing it mid-list", async () => {
+    const actor = createBddApi(context).user();
+    const first = randomUUID();
+    const second = randomUUID();
+    const firstId = await connectCodexAccount(actor, first);
+    const entered = createDeferredPromise<void>(context.signal);
+    const release = createDeferredPromise<void>(context.signal);
+    const requests: string[] = [];
+    server.use(
+      http.get(
+        "https://chatgpt.com/backend-api/wham/usage",
+        async ({ request }) => {
+          const account = request.headers.get("chatgpt-account-id") ?? "";
+          requests.push(account);
+          if (account === first) {
+            entered.resolve();
+            await release.promise;
+          }
+          return HttpResponse.json({
+            rate_limit: {
+              primary_window: {
+                limit_window_seconds: 18_000,
+                used_percent: account === first ? 80 : 30,
+              },
+            },
+          });
+        },
+      ),
+    );
+
+    const listing = accept(
+      app()(personalModelProvidersMainContract).list({ headers }),
+      [200],
+    );
+    await entered.promise;
+    expect(requests).toStrictEqual([first]);
+    const secondId = await connectCodexAccount(actor, second);
+    // Device sign-in can fetch its own metadata before activation.
+    const afterSignIn = [...requests];
+    await accept(
+      app()(personalModelProviderAccountsByIdContract).activate({
+        headers,
+        params: { id: secondId },
+        body: {},
+      }),
+      [200],
+    );
+    release.resolve();
+    expect((await listing).body.modelProviders).toMatchObject([
+      { id: secondId, isActive: true, subscriptionUsageCachedAt: null },
+      {
+        id: firstId,
+        isActive: false,
+        subscriptionUsage: { fiveHour: { remainingPercent: 20 } },
+      },
+    ]);
+    expect(requests).toStrictEqual(afterSignIn);
+    await expect(firstSubscription()).resolves.toMatchObject({
+      id: secondId,
+      isActive: true,
+      subscriptionUsage: { fiveHour: { remainingPercent: 70 } },
+    });
+    expect(requests).toStrictEqual([...afterSignIn, second]);
+  });
+
+  it("keeps the weekly quota when a joined five-hour window resets while a sibling loads", async () => {
+    const start = Date.UTC(2030, 0, 1);
+    mockNow(start);
+    const actor = createBddApi(context).user();
+    const first = randomUUID();
+    const second = randomUUID();
+    const id = await connectCodexAccount(actor, first);
+    await connectCodexAccount(actor, second);
+    const entered = createDeferredPromise<void>(context.signal);
+    const siblingStarted = createDeferredPromise<void>(context.signal);
+    const published = createDeferredPromise<void>(context.signal);
+    const requests: string[] = [];
+    server.use(
+      http.get(
+        "https://chatgpt.com/backend-api/wham/usage",
+        async ({ request }) => {
+          const account = request.headers.get("chatgpt-account-id") ?? "";
+          requests.push(account);
+          if (account === second) {
+            siblingStarted.resolve();
+            await published.promise;
+            mockNow(start + 1000);
+          } else if (requests.length === 1) {
+            entered.resolve();
+            await siblingStarted.promise;
+            return HttpResponse.json({
+              rate_limit: {
+                primary_window: {
+                  used_percent: 100,
+                  limit_window_seconds: 18_000,
+                  reset_at: start / 1000 + 1,
+                },
+                secondary_window: {
+                  used_percent: 30,
+                  limit_window_seconds: 604_800,
+                },
+              },
+            });
+          }
+          return HttpResponse.json({
+            rate_limit: {
+              primary_window: {
+                used_percent: 10,
+                limit_window_seconds: 18_000,
+              },
+            },
+          });
+        },
+      ),
+    );
+
+    const detail = accept(
+      app()(personalSubscriptionsContract).get({ headers, params: { id } }),
+      [200],
+    ).finally(() => {
+      published.resolve();
+    });
+    await entered.promise;
+    const [owner, joined] = await Promise.all([
+      detail,
+      accept(
+        app()(thirdPartySubscriptionsMainContract).list({ headers }),
+        [200],
+      ),
+    ]);
+    const weekly = { remainingPercent: 70 };
+    expect(owner.body.subscriptionUsage).toMatchObject({
+      fiveHour: { remainingPercent: 0 },
+      weekly,
+    });
+    expect(
+      joined.body.subscriptions.find((row) => {
+        return row.id === id;
+      }),
+    ).toMatchObject({
+      subscriptionUsage: { fiveHour: null, weekly },
+      subscriptionUsageCachedAt: new Date(start).toISOString(),
+    });
+    expect(requests).toStrictEqual([first, second]);
+
+    const next = await accept(
+      app()(personalModelProvidersMainContract).list({ headers }),
+      [200],
+    );
+    expect(
+      next.body.modelProviders.find((row) => {
+        return row.id === id;
+      })?.subscriptionUsage?.fiveHour?.remainingPercent,
+    ).toBe(90);
+    expect(requests).toStrictEqual([first, second, first]);
+  });
+
+  it("refreshes a window that reset while waiting for the same account's credit details", async () => {
+    const start = Date.UTC(2030, 0, 1);
+    mockNow(start);
+    await connectCodexAccount(createBddApi(context).user(), randomUUID());
+    const usageSent = createDeferredPromise<void>(context.signal);
+    let reads = 0;
+    server.use(
+      http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+        reads += 1;
+        if (reads === 1) {
+          usageSent.resolve();
+        }
+        return HttpResponse.json({
+          rate_limit: {
+            primary_window: {
+              used_percent: reads === 1 ? 100 : 10,
+              limit_window_seconds: 18_000,
+              reset_at: start / 1000 + (reads === 1 ? 1 : 3600),
+            },
+            secondary_window: {
+              used_percent: 30,
+              limit_window_seconds: 604_800,
+            },
+          },
+        });
+      }),
+      http.get(
+        "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
+        async () => {
+          await usageSent.promise;
+          mockNow(start + 1000);
+          return HttpResponse.json({ credits: [] });
+        },
+      ),
+    );
+
+    const weekly = { remainingPercent: 70 };
+    await expect(firstSubscription()).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: null, weekly },
+      subscriptionUsageCachedAt: new Date(start).toISOString(),
+    });
+    const current = {
+      subscriptionUsage: { fiveHour: { remainingPercent: 90 }, weekly },
+      subscriptionUsageCachedAt: new Date(start + 1000).toISOString(),
+    };
+    await expect(firstProvider()).resolves.toMatchObject(current);
+    await expect(firstSubscription()).resolves.toMatchObject(current);
+    expect(reads).toBe(2);
+  });
+
+  it.each(["percentage", "reset", "reset after a partial read"] as const)(
+    "keeps only the replacement Codex window's %s",
+    async (field) => {
+      const start = Date.UTC(2030, 0, 1);
+      mockNow(start);
+      await connectCodexAccount(createBddApi(context).user(), randomUUID());
+      const nextReset = start / 1000 + 120;
+      const replacement =
+        field === "percentage" ? { used_percent: 10 } : { reset_at: nextReset };
+      const partial = field === "reset after a partial read";
+      let reads = 0;
+      server.use(
+        http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+          reads += 1;
+          if (partial && reads === 2) {
+            return HttpResponse.json({
+              rate_limit: { primary_window: { used_percent: 100 } },
+            });
+          }
+          return HttpResponse.json({
+            rate_limit: {
+              primary_window:
+                reads === 1
+                  ? {
+                      used_percent: 100,
+                      limit_window_seconds: 3600,
+                      reset_at: partial ? null : start / 1000 + 60,
+                    }
+                  : { limit_window_seconds: 18_000, ...replacement },
+              secondary_window: {
+                used_percent: 30,
+                limit_window_seconds: 604_800,
+                reset_at: start / 1000 + 86_400,
+              },
+            },
+          });
+        }),
+      );
+      const initial = await firstProvider();
+      expect(initial?.subscriptionUsage?.fiveHour).toMatchObject({
+        windowSeconds: 3600,
+        remainingPercent: 0,
+      });
+      if (partial) {
+        mockNow(start + 500);
+        const interim = await firstSubscription(true);
+        expect(interim?.subscriptionUsage?.fiveHour?.remainingPercent).toBe(0);
+      }
+      mockNow(start + 1000);
+      const updated = await firstSubscription(true);
+      mockNow(start + 60_000);
+      const cached = await firstProvider();
+      for (const row of [updated, cached]) {
+        expect(row?.subscriptionUsage?.fiveHour).toMatchObject({
+          windowSeconds: 18_000,
+          remainingPercent: field === "percentage" ? 90 : null,
+          resetAt:
+            field === "percentage"
+              ? null
+              : new Date(nextReset * 1000).toISOString(),
+        });
+      }
+      expect(reads).toBe(partial ? 3 : 2);
+    },
+  );
+
+  it.each(["direct", "percentage only", "reset only"] as const)(
+    "retires the hourly Codex reset when the primary window becomes five hours (%s)",
+    async (intermediate) => {
+      const start = Date.UTC(2030, 0, 1);
+      mockNow(start);
+      await connectCodexAccount(createBddApi(context).user(), randomUUID());
+      const reset = start / 1000 + 60;
+      let reads = 0;
+      let primary: {
+        used_percent?: number;
+        limit_window_seconds?: number;
+        reset_at?: number;
+      } = { used_percent: 100, limit_window_seconds: 3600, reset_at: reset };
+      server.use(
+        http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+          reads += 1;
+          return HttpResponse.json({ rate_limit: { primary_window: primary } });
+        }),
+      );
+      await expect(firstProvider()).resolves.toMatchObject({
+        subscriptionResetPeriod: "hourly",
+        subscriptionNextResetAt: new Date(start + 60_000).toISOString(),
+      });
+      if (intermediate !== "direct") {
+        mockNow(start + 1000);
+        primary =
+          intermediate === "percentage only"
+            ? { used_percent: 100 }
+            : { reset_at: reset + 30 };
+        const partial = await firstSubscription(true);
+        expect(partial?.subscriptionUsage?.fiveHour?.remainingPercent).toBe(0);
+      }
+      mockNow(start + 2000);
+      primary = { used_percent: 10, limit_window_seconds: 18_000 };
+      const current = await firstSubscription(true);
+      mockNow(start + 3000);
+      const cached = await firstProvider();
+      for (const result of [current, cached]) {
+        expect(result).toMatchObject({
+          subscriptionUsage: {
+            fiveHour: {
+              windowSeconds: 18_000,
+              remainingPercent: 90,
+              resetAt: null,
+            },
+          },
+          subscriptionResetPeriod: null,
+          subscriptionNextResetAt: null,
+        });
+      }
+      mockNow(start + 90_000);
+      await expect(firstProvider()).resolves.toStrictEqual(cached);
+      expect(reads).toBe(intermediate === "direct" ? 2 : 3);
+    },
+  );
+
+  it.each(["reset only", "with weekly usage"] as const)(
+    "keeps the five-hour Codex summary when only the reset time changes (%s)",
+    async (scenario) => {
+      const start = Date.UTC(2030, 0, 1);
+      mockNow(start);
+      await connectCodexAccount(createBddApi(context).user(), randomUUID());
+      const reset = start + 60_000;
+      const withWeekly = scenario === "with weekly usage";
+      let reads = 0;
+      server.use(
+        http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+          reads += 1;
+          if (reads === 2) {
+            return HttpResponse.json({
+              rate_limit: {
+                primary_window: { reset_at: reset / 1000 },
+                secondary_window: withWeekly
+                  ? { used_percent: 20, limit_window_seconds: 604_800 }
+                  : null,
+              },
+            });
+          }
+          return HttpResponse.json({
+            rate_limit: {
+              primary_window: {
+                used_percent: reads === 1 ? 30 : 10,
+                limit_window_seconds: 18_000,
+                reset_at: reset / 1000 + 120,
+              },
+            },
+          });
+        }),
+      );
+      const initial = await firstProvider();
+      expect(initial?.subscriptionResetPeriod).toBe("5-hour window");
+      mockNow(start + 1000);
+      const partial = await firstSubscription(true);
+      const summary = {
+        subscriptionResetPeriod: "5-hour window",
+        subscriptionNextResetAt: new Date(reset).toISOString(),
+      };
+      expect(partial).toMatchObject({
+        ...summary,
+        subscriptionUsage: withWeekly
+          ? { weekly: { remainingPercent: 80 } }
+          : null,
+      });
+      mockNow(reset - 1);
+      await expect(firstProvider()).resolves.toMatchObject({
+        ...summary,
+        subscriptionUsage: {
+          fiveHour: {
+            windowSeconds: 18_000,
+            resetAt: summary.subscriptionNextResetAt,
+            remainingPercent: withWeekly ? null : 70,
+          },
+        },
+      });
+      expect(reads).toBe(2);
+      mockNow(reset);
+      const next = await firstSubscription();
+      expect(next?.subscriptionUsage?.fiveHour?.remainingPercent).toBe(90);
+      expect(reads).toBe(3);
+    },
+  );
+
+  it("keeps the weekly Codex summary when a replaced hourly window shared its deadline", async () => {
+    const start = Date.UTC(2030, 0, 1);
+    mockNow(start);
+    await connectCodexAccount(createBddApi(context).user(), randomUUID());
+    const reset = start / 1000 + 60;
+    let reads = 0;
+    server.use(
+      http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+        reads += 1;
+        const initial = { used_percent: 100, reset_at: reset };
+        return HttpResponse.json({
+          rate_limit:
+            reads === 1
+              ? {
+                  primary_window: { ...initial, limit_window_seconds: 3600 },
+                  secondary_window: {
+                    ...initial,
+                    limit_window_seconds: 604_800,
+                  },
+                }
+              : {
+                  primary_window: {
+                    used_percent: 10,
+                    limit_window_seconds: 18_000,
+                  },
+                },
+        });
+      }),
+    );
+    const resetAt = new Date(start + 60_000).toISOString();
+    const summary = {
+      subscriptionResetPeriod: "weekly",
+      subscriptionNextResetAt: resetAt,
+    };
+    await expect(firstProvider()).resolves.toMatchObject(summary);
+    mockNow(start + 1000);
+    const expected = {
+      ...summary,
+      subscriptionUsage: {
+        fiveHour: { remainingPercent: 90, resetAt: null },
+        weekly: { remainingPercent: 0, resetAt },
+      },
+    };
+    await expect(firstSubscription(true)).resolves.toMatchObject(expected);
+    await expect(firstProvider()).resolves.toMatchObject(expected);
+    expect(reads).toBe(2);
+  });
+
+  it("uses the real reset time when two forced reads start in the same millisecond", async () => {
+    const reset = Date.UTC(2030, 0, 1);
+    mockNow(reset - 1);
+    await connectCodexAccount(createBddApi(context).user(), randomUUID());
+    let reads = 0;
+    server.use(
+      http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+        reads += 1;
+        return HttpResponse.json({
+          rate_limit: {
+            primary_window: {
+              used_percent: reads === 2 ? 100 : 20,
+              limit_window_seconds: 18_000,
+              reset_at: reset / 1000 + (reads > 2 ? 3600 : 0),
+            },
+          },
+        });
+      }),
+    );
+
+    await expect(firstSubscription(true)).resolves.toMatchObject({
+      subscriptionUsageCachedAt: new Date(reset - 1).toISOString(),
+    });
+    await expect(firstSubscription(true)).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: { remainingPercent: 0 } },
+      subscriptionUsageCachedAt: new Date(reset).toISOString(),
+    });
+    mockNow(reset);
+    await expect(firstProvider()).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: { remainingPercent: 80 } },
+    });
+    expect(reads).toBe(3);
+  });
+
+  it("keeps the relative reset time and a zero balance when Codex credit details finish later", async () => {
+    const start = Date.UTC(2030, 0, 1);
+    mockNow(start);
+    const id = await connectCodexAccount(
+      createBddApi(context).user(),
+      randomUUID(),
+    );
+    const usageSent = createDeferredPromise<void>(context.signal);
+    const releaseDetails = createDeferredPromise<void>(context.signal);
+    let calls = 0;
+    server.use(
+      http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+        calls += 1;
+        if (calls === 1) {
+          mockNow(start + 1000);
+          usageSent.resolve();
+        }
+        return HttpResponse.json({
+          credits: { unlimited: false, balance: "0" },
+          rate_limit: {
+            primary_window: {
+              used_percent: calls === 1 ? 100 : 10,
+              limit_window_seconds: 18_000,
+              reset_after_seconds: 3,
+              reset_at: calls === 1 ? null : start / 1000 + 60,
+            },
+          },
+        });
+      }),
+      http.get(
+        "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
+        async () => {
+          await releaseDetails.promise;
+          return HttpResponse.json({ credits: [] });
+        },
+      ),
+    );
+
+    const first = firstSubscription();
+    await usageSent.promise;
+    const joined = await settleIncludingAbort(
+      accept(
+        app()(personalSubscriptionsContract).get({ headers, params: { id } }),
+        [200],
+      ),
+    );
+    mockNow(start + 2000);
+    releaseDetails.resolve();
+    const published = await first;
+    if (!joined.ok) {
+      throw joined.error;
+    }
+    expect(joined.value.body).toMatchObject({
+      id,
+      subscriptionCredits: null,
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+    });
+    const resetAt = new Date(start + 4000).toISOString();
+    const expected = {
+      subscriptionCredits: { balance: 0, unlimited: false },
+      subscriptionNextResetAt: resetAt,
+      subscriptionUsage: { fiveHour: { remainingPercent: 0, resetAt } },
+    };
+    expect(published).toMatchObject(expected);
+    await expect(firstProvider()).resolves.toMatchObject(expected);
+    expect(calls).toBe(1);
+    mockNow(start + 4000);
+    await expect(firstProvider()).resolves.toMatchObject({
+      subscriptionUsageCachedAt: resetAt,
+      subscriptionUsage: {
+        fiveHour: {
+          remainingPercent: 90,
+          resetAt: new Date(start + 60_000).toISOString(),
+        },
+      },
+    });
+    expect(calls).toBe(2);
+  });
+
+  it("cancels a pending Codex usage GET and recovers the abandoned read after expiry", async () => {
+    const start = Date.UTC(2030, 0, 1);
+    mockNow(start);
+    await connectCodexAccount(createBddApi(context).user(), randomUUID());
+    const entered = createDeferredPromise<AbortSignal>(context.signal);
+    const release = createDeferredPromise<void>(context.signal);
+    let calls = 0;
+    server.use(
+      http.get(
+        "https://chatgpt.com/backend-api/wham/usage",
+        async ({ request }) => {
+          calls += 1;
+          if (calls === 1) {
+            entered.resolve(request.signal);
+            await release.promise;
+          }
+          return HttpResponse.json({
+            rate_limit: {
+              primary_window: {
+                used_percent: 25,
+                limit_window_seconds: 18_000,
+              },
+            },
+          });
+        },
+      ),
+    );
+
+    const controller = new AbortController();
+    const client = setupApp({
+      context,
+      routes,
+      signal: AbortSignal.any([context.signal, controller.signal]),
+      rethrowErrors: true,
+    })(thirdPartySubscriptionsMainContract);
+    const pending = settleIncludingAbort(client.list({ headers }));
+    const upstream = await entered.promise;
+    const reason = new DOMException("Instance stopped", "AbortError");
+    controller.abort(reason);
+    release.resolve();
+    await expect(pending).resolves.toStrictEqual({ ok: false, error: reason });
+    expect(upstream.aborted).toBeTruthy();
+
+    mockNow(start + 31_000);
+    await expect(firstProvider()).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: { remainingPercent: 75 } },
+      subscriptionUsageCachedAt: new Date(now()).toISOString(),
+    });
+    expect(calls).toBe(2);
+  });
+
+  it("rejects a read that completes after credit consumption even when the cache was empty", async () => {
+    const actor = createBddApi(context).user();
+    const id = await connectCodexAccount(actor, randomUUID());
+    const entered = createDeferredPromise<void>(context.signal);
+    const release = createDeferredPromise<void>(context.signal);
+    let calls = 0;
+    server.use(
+      http.get("https://chatgpt.com/backend-api/wham/usage", async () => {
+        calls += 1;
+        const used = calls === 1 ? 100 : 0;
+        if (calls === 1) {
+          entered.resolve();
+          await release.promise;
+        }
+        return HttpResponse.json({
+          rate_limit: {
+            primary_window: {
+              used_percent: used,
+              limit_window_seconds: 18_000,
+            },
+          },
+        });
+      }),
+      http.post(
+        "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume",
+        () => {
+          return HttpResponse.json({ code: "reset" });
+        },
+      ),
+    );
+    const read = () => {
+      return accept(
+        app()(thirdPartySubscriptionsMainContract).list({ headers }),
+        [200],
+      );
+    };
+    const pending = read();
+    await entered.promise;
+    await accept(
+      app()(personalModelProviderAccountsByIdContract).resetSubscriptionUsage({
+        headers,
+        params: { id },
+        body: { idempotencyKey: randomUUID() },
+      }),
+      [200],
+    );
+    release.resolve();
+    expect(
+      (await pending).body.subscriptions[0]?.subscriptionUsageCachedAt,
+    ).toBeNull();
+    expect(
+      (await read()).body.subscriptions[0]?.subscriptionUsage?.fiveHour
+        ?.usedPercent,
+    ).toBe(0);
+    expect(calls).toBe(2);
+  });
+
+  it.each([
+    { state: "published", outcome: "response lost" },
+    { state: "pending", outcome: "response lost" },
+    { state: "published", outcome: "caller cancelled" },
+  ] as const)(
+    "invalidates a $state usage read during an interrupted Codex reset ($outcome)",
+    async ({ state, outcome }) => {
+      const id = await connectCodexAccount(
+        createBddApi(context).user(),
+        randomUUID(),
+      );
+      const consuming = createDeferredPromise<void>(context.signal);
+      const finishReset = createDeferredPromise<void>(context.signal);
+      const finishRead = createDeferredPromise<void>(context.signal);
+      const controller = new AbortController();
+      const cancelled = outcome === "caller cancelled";
+      const reason = new DOMException("Instance stopped", "AbortError");
+      let reads = 0;
+      let attempts = 0;
+      server.use(
+        http.post(
+          "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume",
+          async () => {
+            attempts += 1;
+            consuming.resolve();
+            await finishReset.promise;
+            if (cancelled) {
+              controller.abort(reason);
+              return HttpResponse.json({ code: "reset" });
+            }
+            return HttpResponse.error();
+          },
+        ),
+        http.get("https://chatgpt.com/backend-api/wham/usage", async () => {
+          reads += 1;
+          const used = reads === 1 ? 100 : 0;
+          if (reads === 1 && state === "pending") {
+            finishReset.resolve();
+            await finishRead.promise;
+          }
+          return HttpResponse.json({
+            rate_limit: { primary_window: { used_percent: used } },
+          });
+        }),
+      );
+      const client = setupApp({
+        context,
+        routes,
+        signal: AbortSignal.any([context.signal, controller.signal]),
+        rethrowErrors: cancelled,
+      })(personalModelProviderAccountsByIdContract);
+      const reset = settleIncludingAbort(
+        client.resetSubscriptionUsage({
+          headers,
+          params: { id },
+          body: { idempotencyKey: randomUUID() },
+        }),
+      );
+      await consuming.promise;
+      const during = firstProvider();
+      if (state === "published") {
+        await during;
+        finishReset.resolve();
+      }
+      const response = await reset;
+      finishRead.resolve();
+      const overlap = await during;
+      expect(response).toMatchObject(
+        cancelled
+          ? { ok: false, error: reason }
+          : { ok: true, value: { status: 500 } },
+      );
+      expect(attempts).toBe(1);
+      if (state === "pending") {
+        expect(overlap?.subscriptionUsage).toBeNull();
+      } else {
+        expect(overlap?.subscriptionUsage?.fiveHour?.remainingPercent).toBe(0);
+      }
+      const current = await firstSubscription();
+      expect(current?.subscriptionUsage?.fiveHour?.remainingPercent).toBe(100);
+      await expect(firstProvider()).resolves.toStrictEqual(current);
+      expect(reads).toBe(2);
+    },
+  );
+
+  it("refreshes at the earliest reset and preserves a still-exhausted weekly limit during an outage", async () => {
+    const start = Date.UTC(2030, 0, 1);
+    mockNow(start);
+    const actor = createBddApi(context).user();
+    await connectCodexAccount(actor, randomUUID());
+    let calls = 0;
+    server.use(
+      http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+        calls += 1;
+        if (calls === 2) {
+          return new HttpResponse(null, { status: 503 });
+        }
+        return HttpResponse.json({
+          plan_type: "pro",
+          rate_limit: {
+            primary_window: {
+              used_percent: calls === 1 ? 100 : 0,
+              limit_window_seconds: 18_000,
+              reset_at: start / 1000 + (calls === 1 ? 60 : 3600),
+            },
+            secondary_window:
+              calls > 3
+                ? null
+                : {
+                    used_percent: 100,
+                    limit_window_seconds: 604_800,
+                    reset_at: start / 1000 + 86_400,
+                  },
+          },
+        });
+      }),
+    );
+    expect(
+      (await firstProvider())?.subscriptionUsage?.fiveHour?.remainingPercent,
+    ).toBe(0);
+    mockNow(start + 60_000);
+    await expect(firstProvider()).resolves.toMatchObject({
+      planType: "pro",
+      subscriptionUsage: { fiveHour: null, weekly: { remainingPercent: 0 } },
+      subscriptionUsageCachedAt: new Date(start).toISOString(),
+    });
+    expect(
+      (await firstProvider())?.subscriptionUsage?.fiveHour?.remainingPercent,
+    ).toBe(100);
+    expect(calls).toBe(3);
+    // A missing weekly metric cannot erase the known limit. Its reset is
+    // independent of the new five-hour reading's lifetime.
+    mockNow(start + 60_000 + CACHE_TTL_MS);
+    const partial = {
+      subscriptionUsage: {
+        fiveHour: { remainingPercent: 100 },
+        weekly: {
+          remainingPercent: 0,
+          resetAt: new Date(start + 86_400_000).toISOString(),
+        },
+      },
+    };
+    await expect(firstProvider()).resolves.toMatchObject(partial);
+    await expect(firstProvider()).resolves.toMatchObject(partial);
+    expect(calls).toBe(4);
+  });
+
+  it("expires only the older exhausted window when neither has a reset time", async () => {
+    const start = Date.UTC(2030, 0, 1);
+    mockNow(start);
+    await connectCodexAccount(createBddApi(context).user(), randomUUID());
+    let calls = 0;
+    server.use(
+      http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+        calls += 1;
+        if (calls > 2) {
+          return new HttpResponse(null, { status: 503 });
+        }
+        return HttpResponse.json({
+          rate_limit: {
+            primary_window: {
+              used_percent: 100,
+              limit_window_seconds: calls === 1 ? 604_800 : 18_000,
+            },
+          },
+        });
+      }),
+    );
+    const exhausted = { remainingPercent: 0, resetAt: null };
+    await expect(firstProvider()).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: null, weekly: exhausted },
+    });
+    const refreshedAt = start + CACHE_TTL_MS - 1000;
+    mockNow(refreshedAt);
+    const both = {
+      subscriptionUsage: { fiveHour: exhausted, weekly: exhausted },
+    };
+    await expect(firstSubscription(true)).resolves.toMatchObject(both);
+    await expect(firstProvider()).resolves.toMatchObject(both);
+    expect(calls).toBe(2);
+    mockNow(start + CACHE_TTL_MS);
+    await expect(firstProvider()).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: exhausted, weekly: null },
+      subscriptionUsageCachedAt: new Date(refreshedAt).toISOString(),
+    });
+    expect(calls).toBe(3);
+    mockNow(refreshedAt + CACHE_TTL_MS);
+    await expect(firstProvider()).resolves.toMatchObject({
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+    });
+    expect(calls).toBe(4);
+  });
+
+  it.each(["reset", "TTL"] as const)(
+    "drops quota and credit details crossing their %s while another account is loading",
+    async (boundary) => {
+      const start = Date.UTC(2030, 0, 1);
+      mockNow(start);
+      const actor = createBddApi(context).user();
+      const first = randomUUID();
+      const second = randomUUID();
+      const id = await connectCodexAccount(actor, first);
+      const otherId = await connectCodexAccount(actor, second);
+      const deadline = start + (boundary === "reset" ? 1000 : CACHE_TTL_MS);
+      const reset =
+        boundary === "reset" ? new Date(deadline).toISOString() : null;
+      const expiry = reset ?? new Date(start + 3_600_000).toISOString();
+      const requests: string[] = [];
+      server.use(
+        http.get(
+          "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
+          () => {
+            return HttpResponse.json({
+              credits: [{ status: "available", expires_at: expiry }],
+            });
+          },
+        ),
+        http.get(
+          "https://chatgpt.com/backend-api/wham/usage",
+          ({ request }) => {
+            const account = request.headers.get("chatgpt-account-id") ?? "";
+            requests.push(account);
+            if (account === second) {
+              mockNow(deadline);
+            }
+            return HttpResponse.json({
+              rate_limit_reset_credits: { available_count: 1 },
+              rate_limit: {
+                primary_window: {
+                  used_percent: requests.length === 1 ? 100 : 20,
+                  limit_window_seconds: 18_000,
+                  reset_after_seconds: boundary === "reset" ? 1 : null,
+                },
+              },
+            });
+          },
+        ),
+      );
+      const detail = await accept(
+        app()(personalSubscriptionsContract).get({ headers, params: { id } }),
+        [200],
+      );
+      expect(detail.body).toMatchObject({
+        subscriptionNextResetAt: reset,
+        subscriptionResetCreditsNextExpiresAt: expiry,
+        subscriptionUsage: { fiveHour: { remainingPercent: 0 } },
+      });
+      mockNow(deadline - 1000);
+      const list = await accept(
+        app()(thirdPartySubscriptionsMainContract).list({ headers }),
+        [200],
+      );
+      const cached = list.body.subscriptions.find((item) => {
+        return item.id === id;
+      });
+      expect(cached).toMatchObject({
+        subscriptionUsage: null,
+        subscriptionUsageCachedAt: null,
+        subscriptionNextResetAt: null,
+        subscriptionResetPeriod: null,
+        subscriptionResetCreditsNextExpiresAt: null,
+      });
+      expect(cached?.subscriptionResetCredits).toBe(
+        boundary === "reset" ? 1 : undefined,
+      );
+      expect(
+        list.body.subscriptions.find((item) => {
+          return item.id === otherId;
+        })?.subscriptionUsage?.fiveHour?.remainingPercent,
+      ).toBe(80);
+      const next = await accept(
+        app()(personalModelProvidersMainContract).list({ headers }),
+        [200],
+      );
+      expect(
+        next.body.modelProviders.find((item) => {
+          return item.id === id;
+        })?.subscriptionUsage?.fiveHour?.remainingPercent,
+      ).toBe(80);
+      expect(requests).toStrictEqual([first, second, first]);
+    },
+  );
+
+  it("drops the last elapsed reset from both the quota and the fallback fields during an outage", async () => {
+    const start = Date.UTC(2030, 0, 1);
+    mockNow(start);
+    await connectCodexAccount(createBddApi(context).user(), randomUUID());
+    let calls = 0;
+    server.use(
+      http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+        calls += 1;
+        if (calls === 2) {
+          return new HttpResponse(null, { status: 503 });
+        }
+        return HttpResponse.json({
+          rate_limit: {
+            primary_window: {
+              used_percent: calls === 1 ? 100 : 10,
+              limit_window_seconds: 18_000,
+              reset_after_seconds: 60,
+            },
+          },
+        });
+      }),
+    );
+    await expect(firstSubscription()).resolves.toMatchObject({
+      subscriptionNextResetAt: new Date(start + 60_000).toISOString(),
+      subscriptionUsage: { fiveHour: { remainingPercent: 0 } },
+    });
+    mockNow(start + 60_000);
+    await expect(firstSubscription()).resolves.toMatchObject({
+      subscriptionNextResetAt: null,
+      subscriptionResetPeriod: null,
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+    });
+    await expect(firstSubscription()).resolves.toMatchObject({
+      subscriptionNextResetAt: new Date(start + 120_000).toISOString(),
+      subscriptionUsage: { fiveHour: { remainingPercent: 90 } },
+    });
+    expect(calls).toBe(3);
+  });
+
+  it.each(["reconnect", "disconnect"] as const)(
+    "discards a Claude read when the same account changes during %s",
+    async (action) => {
+      const actor = createBddApi(context).user();
+      createRouteMocks(context).clerk.session(
+        actor.userId,
+        actor.orgId,
+        actor.orgRole,
+      );
+      mockClaudeCodeTokenEndpoint({ accountEmail: actor.email });
+      const connect = async () => {
+        const result = await accept(
+          app()(personalModelProvidersMainContract).upsert({
+            headers,
+            body: {
+              type: "claude-code-oauth-token",
+              secret: `sk-ant-oat-${randomUUID()}`,
+            },
+          }),
+          [200, 201],
+        );
+        return result.body.provider.id;
+      };
+      const id = await connect();
+      const entered = createDeferredPromise<void>(context.signal);
+      const release = createDeferredPromise<void>(context.signal);
+      let calls = 0;
+      server.use(
+        http.get("https://api.anthropic.com/api/oauth/usage", async () => {
+          calls += 1;
+          const utilization = calls === 1 ? 100 : 0;
+          if (calls === 1) {
+            entered.resolve();
+            await release.promise;
+          }
+          return HttpResponse.json({ five_hour: { utilization } });
+        }),
+      );
+      const pending = accept(
+        app()(personalSubscriptionsContract).get({ headers, params: { id } }),
+        [200, 404],
+      );
+      await entered.promise;
+      if (action === "disconnect") {
+        await accept(
+          app()(personalModelProviderAccountsByIdContract).delete({
+            headers,
+            params: { id },
+          }),
+          [204],
+        );
+      } else {
+        await expect(connect()).resolves.toBe(id);
+      }
+      release.resolve();
+      const detail = await pending;
+      const list = await accept(
+        app()(thirdPartySubscriptionsMainContract).list({ headers }),
+        [200],
+      );
+      if (action === "disconnect") {
+        expect(detail.status).toBe(404);
+        expect(list.body.subscriptions).toHaveLength(0);
+        expect(calls).toBe(1);
+      } else {
+        expect(detail).toMatchObject({
+          status: 200,
+          body: { id, subscriptionUsageCachedAt: null },
+        });
+        expect(list.body.subscriptions[0]).toMatchObject({
+          id,
+          subscriptionUsage: { fiveHour: { usedPercent: 0 } },
+        });
+        expect(calls).toBe(2);
+      }
+    },
+  );
+
+  it("preserves credit data through partial reads without extending its lifetime and honors a confirmed zero", async () => {
+    const start = Date.UTC(2030, 0, 3);
+    mockNow(start);
+    const actor = createBddApi(context).user();
+    await connectCodexAccount(actor, randomUUID());
+    const expiry = new Date(start + 3_600_000).toISOString();
+    let calls = 0;
+    server.use(
+      http.get(
+        "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
+        () => {
+          return HttpResponse.json({
+            credits: [{ status: "available", expires_at: expiry }],
+          });
+        },
+      ),
+      http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+        calls += 1;
+        const rateLimit = {
+          primary_window: { used_percent: 0, limit_window_seconds: 18_000 },
+        };
+        if (calls === 1) {
+          return HttpResponse.json({
+            plan_type: "pro",
+            rate_limit: rateLimit,
+            credits: { has_credits: true, unlimited: false, balance: "50" },
+            rate_limit_reset_credits: { available_count: 2 },
+          });
+        }
+        if (calls === 2) {
+          return HttpResponse.json({ plan_type: "pro" });
+        }
+        if (calls === 3) {
+          return HttpResponse.json({ rate_limit: rateLimit });
+        }
+        if (calls === 4) {
+          return HttpResponse.json({
+            rate_limit: rateLimit,
+            credits: { has_credits: true, unlimited: false },
+            rate_limit_reset_credits: { available_count: 2 },
+          });
+        }
+        return HttpResponse.json({
+          rate_limit: rateLimit,
+          credits: { has_credits: false, unlimited: false, balance: "0" },
+          rate_limit_reset_credits: { available_count: 0 },
+        });
+      }),
+    );
+    const original = {
+      planType: "pro",
+      subscriptionCredits: { balance: 50 },
+      subscriptionResetCredits: 2,
+      subscriptionResetCreditsNextExpiresAt: expiry,
+    };
+    await expect(firstSubscription()).resolves.toMatchObject(original);
+    mockNow(start + 60_000);
+    await expect(firstSubscription(true)).resolves.toMatchObject({
+      ...original,
+      subscriptionUsageCachedAt: null,
+    });
+    await expect(firstSubscription(true)).resolves.toMatchObject({
+      ...original,
+      subscriptionUsageCachedAt: new Date(start + 60_000).toISOString(),
+    });
+    await expect(firstSubscription(true)).resolves.toMatchObject({
+      ...original,
+      subscriptionUsageCachedAt: new Date(start + 60_001).toISOString(),
+    });
+    mockNow(start + CACHE_TTL_MS);
+    await expect(firstSubscription()).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: { remainingPercent: 100 } },
+      subscriptionUsageCachedAt: new Date(start + 60_001).toISOString(),
+      subscriptionCredits: null,
+      subscriptionResetCredits: 2,
+      subscriptionResetCreditsNextExpiresAt: null,
+    });
+    expect(calls).toBe(4);
+    await expect(firstSubscription(true)).resolves.toMatchObject({
+      planType: "pro",
+      subscriptionUsage: { fiveHour: { remainingPercent: 100 } },
+      subscriptionResetCredits: 0,
+      subscriptionResetCreditsNextExpiresAt: null,
+      subscriptionCredits: { balance: 0 },
+      subscriptionUsageCachedAt: new Date(start + CACHE_TTL_MS).toISOString(),
+    });
+    expect(calls).toBe(5);
+  });
+
+  it.each(["balance", "reset count"] as const)(
+    "keeps newly verified quota and a zero %s when the other credit field expires",
+    async (field) => {
+      const start = Date.UTC(2030, 0, 3);
+      mockNow(start);
+      await connectCodexAccount(createBddApi(context).user(), randomUUID());
+      let reads = 0;
+      server.use(
+        http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+          reads += 1;
+          if (reads > 2) {
+            return new HttpResponse(null, { status: 503 });
+          }
+          const first = reads === 1;
+          return HttpResponse.json({
+            rate_limit: {
+              primary_window: {
+                used_percent: first ? 20 : 100,
+                limit_window_seconds: 18_000,
+              },
+            },
+            credits:
+              first || field === "balance"
+                ? { unlimited: false, balance: first ? "50" : "0" }
+                : undefined,
+            rate_limit_reset_credits:
+              first || field === "reset count"
+                ? { available_count: first ? 2 : 0 }
+                : undefined,
+          });
+        }),
+      );
+      await expect(firstProvider()).resolves.toMatchObject({
+        subscriptionCredits: { balance: 50 },
+        subscriptionResetCredits: 2,
+      });
+      const refreshedAt = start + CACHE_TTL_MS - 1000;
+      mockNow(refreshedAt);
+      const exhausted = { fiveHour: { remainingPercent: 0 } };
+      await expect(firstSubscription(true)).resolves.toMatchObject({
+        subscriptionUsage: exhausted,
+        subscriptionCredits: { balance: field === "balance" ? 0 : 50 },
+        subscriptionResetCredits: field === "reset count" ? 0 : 2,
+      });
+      mockNow(start + CACHE_TTL_MS);
+      const cached = await firstProvider();
+      const forced = await firstSubscription(true);
+      for (const result of [cached, forced]) {
+        expect(result?.subscriptionCredits?.balance).toBe(
+          field === "balance" ? 0 : undefined,
+        );
+        expect(result?.subscriptionResetCredits).toBe(
+          field === "reset count" ? 0 : undefined,
+        );
+        expect(result?.subscriptionUsage).toMatchObject(exhausted);
+        expect(result?.subscriptionUsageCachedAt).toBe(
+          new Date(refreshedAt).toISOString(),
+        );
+      }
+      expect(reads).toBe(3);
+      mockNow(refreshedAt + CACHE_TTL_MS);
+      const expired = await firstProvider();
+      expect(expired?.subscriptionUsage).toBeNull();
+      expect(expired?.subscriptionCredits?.balance).toBeUndefined();
+      expect(expired?.subscriptionResetCredits).toBeUndefined();
+      expect(reads).toBe(4);
+    },
+  );
+
+  it("does not renew the lifetime of cached credit details on a forced quota refresh", async () => {
+    const start = Date.UTC(2030, 0, 3);
+    mockNow(start);
+    await connectCodexAccount(createBddApi(context).user(), randomUUID());
+    const expiry = new Date(start + 3_600_000).toISOString();
+    let lookups = 0;
+    let reads = 0;
+    server.use(
+      http.get(
+        "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
+        () => {
+          lookups += 1;
+          if (lookups > 1) {
+            return new HttpResponse(null, { status: 503 });
+          }
+          return HttpResponse.json({
+            credits: [{ status: "available", expires_at: expiry }],
+          });
+        },
+      ),
+      http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+        reads += 1;
+        return HttpResponse.json({
+          rate_limit: {
+            primary_window: {
+              used_percent: reads,
+              limit_window_seconds: 18_000,
+            },
+          },
+          rate_limit_reset_credits: { available_count: 2 },
+        });
+      }),
+    );
+    await expect(firstSubscription()).resolves.toMatchObject({
+      subscriptionResetCreditsNextExpiresAt: expiry,
+    });
+    mockNow(start + CACHE_TTL_MS - 1000);
+    await expect(firstSubscription(true)).resolves.toMatchObject({
+      subscriptionResetCreditsNextExpiresAt: expiry,
+      subscriptionUsage: { fiveHour: { usedPercent: 2 } },
+    });
+    expect(lookups).toBe(1);
+    mockNow(start + CACHE_TTL_MS);
+    const cached = await firstProvider();
+    const forced = await firstSubscription(true);
+    const countOnly = {
+      subscriptionResetCredits: 2,
+      subscriptionResetCreditsNextExpiresAt: null,
+    };
+    expect(cached).toMatchObject({
+      ...countOnly,
+      subscriptionUsage: { fiveHour: { usedPercent: 2 } },
+    });
+    expect(forced).toMatchObject({
+      ...countOnly,
+      subscriptionUsage: { fiveHour: { usedPercent: 3 } },
+    });
+    expect(lookups).toBe(2);
+    expect(reads).toBe(3);
+  });
+
+  it("keeps verified credits across an outage before the first quota reading, without caching a miss", async () => {
+    const start = Date.UTC(2030, 0, 3);
+    mockNow(start);
+    await connectCodexAccount(createBddApi(context).user(), randomUUID());
+    let calls = 0;
+    server.use(
+      http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+        calls += 1;
+        if (calls === 1) {
+          return HttpResponse.json({
+            plan_type: "plus",
+            credits: { unlimited: false, balance: "12" },
+            rate_limit_reset_credits: { available_count: 0 },
+          });
+        }
+        if (calls === 2) {
+          return new HttpResponse(null, { status: 503 });
+        }
+        if (calls === 4) {
+          return HttpResponse.json({
+            rate_limit_reset_credits: { available_count: 1 },
+          });
+        }
+        return HttpResponse.json({
+          rate_limit: {
+            primary_window: { used_percent: 40, limit_window_seconds: 18_000 },
+          },
+        });
+      }),
+    );
+    const credits = {
+      planType: "plus",
+      subscriptionCredits: { balance: 12 },
+      subscriptionResetCredits: 0,
+    };
+    const missing = {
+      ...credits,
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+    };
+    await expect(firstProvider()).resolves.toMatchObject(missing);
+    mockNow(start + 60_000);
+    await expect(firstProvider()).resolves.toMatchObject(missing);
+    await expect(firstProvider()).resolves.toMatchObject({
+      ...credits,
+      subscriptionUsage: { fiveHour: { remainingPercent: 60 } },
+      subscriptionUsageCachedAt: new Date(start + 60_000).toISOString(),
+    });
+    mockNow(start + CACHE_TTL_MS);
+    const cached = await firstSubscription();
+    expect(cached).toMatchObject({
+      subscriptionUsage: { fiveHour: { remainingPercent: 60 } },
+      subscriptionUsageCachedAt: new Date(start + 60_000).toISOString(),
+      subscriptionCredits: null,
+    });
+    expect(cached?.subscriptionResetCredits).toBeUndefined();
+    expect(calls).toBe(3);
+    const quotaExpiry = start + 60_000 + CACHE_TTL_MS;
+    mockNow(quotaExpiry);
+    // A new reset count must not renew the expired balance or quota.
+    await expect(firstProvider()).resolves.toMatchObject({
+      subscriptionCredits: null,
+      subscriptionResetCredits: 1,
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+    });
+    await expect(firstProvider()).resolves.toMatchObject({
+      subscriptionCredits: null,
+      subscriptionResetCredits: 1,
+      subscriptionUsageCachedAt: new Date(quotaExpiry).toISOString(),
+    });
+    expect(calls).toBe(5);
+  });
+
+  it("persists a tier and zero credits independently of usage, and rejects a result after its deadline", async () => {
+    const start = Date.UTC(2030, 0, 4);
+    mockNow(start);
+    const actor = createBddApi(context).user();
+    const id = await connectCodexAccount(actor, randomUUID());
+    let calls = 0;
+    server.use(
+      http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+        calls += 1;
+        if (calls === 2) {
+          return HttpResponse.json({
+            plan_type: "pro",
+            rate_limit_reset_credits: { available_count: 0 },
+          });
+        }
+        if (calls === 3) {
+          mockNow(start + 61_000);
+        }
+        return HttpResponse.json({
+          plan_type: "plus",
+          rate_limit_reset_credits: { available_count: 2 },
+          rate_limit: {
+            primary_window: {
+              used_percent: calls === 1 ? 100 : 0,
+              limit_window_seconds: 18_000,
+            },
+          },
+        });
+      }),
+    );
+    const detail = async () => {
+      const response = await accept(
+        app()(personalSubscriptionsContract).get({ headers, params: { id } }),
+        [200],
+      );
+      return response.body;
+    };
+    await expect(firstProvider()).resolves.toMatchObject({
+      planType: "plus",
+      subscriptionResetCredits: 2,
+    });
+    mockNow(start + 1000);
+    const expected = {
+      planType: "pro",
+      subscriptionResetCredits: 0,
+      subscriptionResetCreditsNextExpiresAt: null,
+      subscriptionUsageCachedAt: new Date(start).toISOString(),
+      subscriptionUsage: { fiveHour: { remainingPercent: 0 } },
+    };
+    await expect(detail()).resolves.toMatchObject(expected);
+    await expect(firstProvider()).resolves.toMatchObject(expected);
+    await expect(detail()).resolves.toMatchObject(expected);
+    await expect(firstProvider()).resolves.toMatchObject(expected);
+    expect(calls).toBe(3);
+  });
+
   it("does not refresh a Codex token on usage 401 and surfaces reconnect state set by scheduled refresh", async () => {
     mockEnv("CRON_SECRET", "usage-cache-cron-secret");
     const start = Date.UTC(2030, 0, 3, 12, 0, 0);
@@ -548,6 +2201,7 @@ describe("DB-backed subscription usage cache", () => {
     expect(during401.body.subscriptions[0]).toMatchObject({
       id: codexId,
       needsReconnect: false,
+      subscriptionCredits: null,
       subscriptionUsageCachedAt: null,
     });
 
@@ -570,6 +2224,7 @@ describe("DB-backed subscription usage cache", () => {
     expect(terminal.body.subscriptions[0]).toMatchObject({
       id: codexId,
       needsReconnect: true,
+      subscriptionCredits: null,
       lastRefreshErrorCode: "refresh_token_reused",
     });
   });

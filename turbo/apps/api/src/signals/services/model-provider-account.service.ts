@@ -8,7 +8,6 @@ import {
   getSecretNamesForAuthMethod,
 } from "../../lib/model-provider-config";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
-import type { ModelProviderSubscriptionUsageCache } from "@okouai/db/jsonb-contracts/model-provider-account";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { modelProviderAuthSessions } from "@okouai/db/schema/model-provider-auth-session";
 import { modelProviders } from "@okouai/db/schema/model-provider";
@@ -136,15 +135,11 @@ function normalizedEmail(value: string | null | undefined): string | null {
   return normalizedText(value)?.toLowerCase() ?? null;
 }
 
-export function accountResponse(args: {
-  readonly account: AccountRow;
-  readonly provider: ProviderRow;
-}): ModelProviderResponse {
-  const { account, provider } = args;
+export function accountResponse(account: AccountRow): ModelProviderResponse {
   const type = account.type as PersonalSubscriptionProviderType;
   return {
     id: account.id,
-    modelProviderId: provider.id,
+    modelProviderId: account.modelProviderId,
     isActive: account.isActive,
     type,
     framework: getFrameworkForType(type),
@@ -183,68 +178,27 @@ async function encryptAccountSecrets(
   return encrypted;
 }
 
-export interface StoredSubscriptionUsageCache {
-  readonly snapshot: ModelProviderSubscriptionUsageCache;
-  readonly cachedAt: Date | null;
-}
-
-export interface PersonalModelProviderAccountsWithUsageCache {
-  readonly result: ModelProviderListResponse;
-  readonly usageCacheByAccountId: ReadonlyMap<
-    string,
-    StoredSubscriptionUsageCache
-  >;
-}
-
-export function personalModelProviderAccountsWithUsageCache(
-  scope$: Computed<{
-    readonly orgId: string;
-    readonly userId: string;
-  }>,
+export function connectedPersonalAccounts(
+  member: { readonly orgId: string; readonly userId: string },
+  accountId?: string,
 ) {
-  return computed(
-    async (get): Promise<PersonalModelProviderAccountsWithUsageCache> => {
-      const scope = get(scope$);
-      const db = get(db$);
-      const rows = await db
-        .select({ account: modelProviderAccounts, provider: providerColumns })
-        .from(modelProviderAccounts)
-        .innerJoin(
-          modelProviders,
-          eq(modelProviderAccounts.modelProviderId, modelProviders.id),
-        )
-        .where(
-          and(
-            eq(modelProviderAccounts.orgId, scope.orgId),
-            eq(modelProviderAccounts.userId, scope.userId),
-            isNull(modelProviderAccounts.disconnectedAt),
-          ),
-        )
-        .orderBy(
-          modelProviderAccounts.type,
-          desc(modelProviderAccounts.isActive),
-          asc(modelProviderAccounts.createdAt),
-          asc(modelProviderAccounts.id),
-        );
-      const usageCacheByAccountId = new Map<
-        string,
-        StoredSubscriptionUsageCache
-      >();
-      const modelProvidersList = rows.map((row) => {
-        if (row.account.subscriptionUsageCache !== null) {
-          usageCacheByAccountId.set(row.account.id, {
-            snapshot: row.account.subscriptionUsageCache,
-            cachedAt: row.account.subscriptionUsageCachedAt,
-          });
-        }
-        return accountResponse(row);
-      });
-      return {
-        result: { modelProviders: modelProvidersList },
-        usageCacheByAccountId,
-      };
-    },
+  return and(
+    eq(modelProviderAccounts.orgId, member.orgId),
+    eq(modelProviderAccounts.userId, member.userId),
+    isNull(modelProviderAccounts.disconnectedAt),
+    accountId === undefined
+      ? undefined
+      : eq(modelProviderAccounts.id, accountId),
   );
+}
+
+export function personalModelProviderAccountOrder() {
+  return [
+    modelProviderAccounts.type,
+    desc(modelProviderAccounts.isActive),
+    asc(modelProviderAccounts.createdAt),
+    asc(modelProviderAccounts.id),
+  ] as const;
 }
 
 export function personalModelProviderAccounts(
@@ -253,10 +207,13 @@ export function personalModelProviderAccounts(
     readonly userId: string;
   }>,
 ) {
-  const accountsWithCache$ =
-    personalModelProviderAccountsWithUsageCache(scope$);
   return computed(async (get): Promise<ModelProviderListResponse> => {
-    return (await get(accountsWithCache$)).result;
+    const accounts = await get(db$)
+      .select()
+      .from(modelProviderAccounts)
+      .where(connectedPersonalAccounts(get(scope$)))
+      .orderBy(...personalModelProviderAccountOrder());
+    return { modelProviders: accounts.map(accountResponse) };
   });
 }
 
@@ -812,10 +769,7 @@ function personalAccountPublicationResult(
     throw new Error("Expected subscription account mutation to return");
   }
   return {
-    provider: accountResponse({
-      account,
-      provider: { id: account.modelProviderId },
-    }),
+    provider: accountResponse(account),
     created,
   };
 }
@@ -1114,19 +1068,6 @@ const prepareClaudeAccountIdentities$ = command(
   },
 );
 
-function exactConnectedPersonalAccountCondition(args: {
-  readonly orgId: string;
-  readonly userId: string;
-  readonly id: string;
-}) {
-  return and(
-    eq(modelProviderAccounts.id, args.id),
-    isNull(modelProviderAccounts.disconnectedAt),
-    eq(modelProviderAccounts.orgId, args.orgId),
-    eq(modelProviderAccounts.userId, args.userId),
-  );
-}
-
 export const activatePersonalModelProviderAccount$ = command(
   async (
     { set },
@@ -1143,7 +1084,7 @@ export const activatePersonalModelProviderAccount$ = command(
   > => {
     const db = set(writeDb$);
     const eligibleAccount = and(
-      exactConnectedPersonalAccountCondition(args),
+      connectedPersonalAccounts(args, args.id),
       inArray(modelProviderAccounts.type, [
         CODEX_TYPE,
         CLAUDE_CODE_TYPE,
@@ -1225,10 +1166,7 @@ export const activatePersonalModelProviderAccount$ = command(
     if (!account) {
       return conflict(ACCOUNT_CONFLICT_MESSAGE);
     }
-    const result = accountResponse({
-      account,
-      provider: { id: row.activation_target.modelProviderId },
-    });
+    const result = accountResponse(account);
     await publishPersonalModelProvidersChangedSafely(args.userId);
     signal.throwIfAborted();
     return result;
@@ -1296,6 +1234,21 @@ interface PreparedPersonalAccountDisconnection {
   readonly promoteReplacement: boolean;
 }
 
+function retainedAccountValues(
+  input: PreparedPersonalAccountDisconnection,
+  disconnectedAt: Date,
+) {
+  // Live Runs may still need the grant. Settings usage reads end at disconnect.
+  return {
+    ...disconnectionIdentityValues(input.accounts, input.identities),
+    subscriptionUsageCache: null,
+    subscriptionUsageCachedAt: null,
+    isActive: false,
+    disconnectedAt,
+    updatedAt: disconnectedAt,
+  };
+}
+
 const commitPersonalAccountDisconnection$ = command(
   async (
     { set },
@@ -1303,7 +1256,7 @@ const commitPersonalAccountDisconnection$ = command(
     signal: AbortSignal,
   ) => {
     const db = set(writeDb$);
-    const { accounts, identities, providerId } = input;
+    const { accounts, providerId } = input;
     const ids = accounts.map((account) => {
       return account.id;
     });
@@ -1311,12 +1264,7 @@ const commitPersonalAccountDisconnection$ = command(
     const retained = db.$with("retained_accounts").as(
       db
         .update(modelProviderAccounts)
-        .set({
-          ...disconnectionIdentityValues(accounts, identities),
-          isActive: false,
-          disconnectedAt,
-          updatedAt: disconnectedAt,
-        })
+        .set(retainedAccountValues(input, disconnectedAt))
         .where(
           and(
             inArray(modelProviderAccounts.id, ids),
@@ -1483,38 +1431,6 @@ export const disconnectPersonalModelProviderAccounts$ = command(
     return result;
   },
 );
-
-/** Exact management reads never enumerate, seed, or substitute a sibling. */
-export function personalModelProviderAccountResponseById(
-  scope$: Computed<{
-    readonly orgId: string;
-    readonly userId: string;
-    readonly id: string;
-  }>,
-) {
-  return computed(async (get): Promise<ModelProviderResponse | null> => {
-    const args = get(scope$);
-    const [row] = await get(db$)
-      .select({ account: modelProviderAccounts, provider: providerColumns })
-      .from(modelProviderAccounts)
-      .innerJoin(
-        modelProviders,
-        eq(modelProviderAccounts.modelProviderId, modelProviders.id),
-      )
-      .where(
-        exactConnectedPersonalAccountCondition({
-          id: args.id,
-          orgId: args.orgId,
-          userId: args.userId,
-        }),
-      )
-      .limit(1);
-    const current = row ?? null;
-    return current && isPersonalSubscriptionProviderType(current.account.type)
-      ? accountResponse(current)
-      : null;
-  });
-}
 
 /** Settings never receive retired credentials. Runtime retention requires the
  * exact owner, org and live run binding, including queued work. */
