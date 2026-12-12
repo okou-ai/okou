@@ -34,6 +34,7 @@ import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -261,6 +262,37 @@ internal class OkouLiveTransitionEffectsTest {
         compose.runOnIdle { showingDetail = false }
         homeAction.performTouchInput { click() }
         compose.runOnIdle { assertEquals(1, clicks) }
+    }
+
+    @Test
+    fun returningPageHandlesNewPressWhilePredictiveExitIsStillDrawing() {
+        val actions = mutableListOf<String>()
+        renderUnderlay(Modifier.clickable { actions += "detail" }) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Button(
+                    onClick = { actions += "home" },
+                    modifier = Modifier.testTag("home-action"),
+                ) {
+                    Text("Home action")
+                }
+            }
+        }
+        compose.onNodeWithTag("detail").performTouchInput { click() }
+        drag()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { input.backCompleted() }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(48)
+            compose.waitForIdle()
+            compose.onNodeWithTag("detail").assertDoesNotExist()
+            compose.onNodeWithTag("detail", useUnmergedTree = true).assertExists()
+            compose.onNodeWithTag("home-action").performTouchInput { click() }
+            compose.runOnIdle { assertEquals(listOf("detail", "home"), actions) }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 
     @Test
@@ -889,7 +921,10 @@ internal class OkouLiveTransitionEffectsTest {
         }
     }
 
-    private fun renderUnderlay(underlay: @androidx.compose.runtime.Composable () -> Unit) {
+    private fun renderUnderlay(
+        detailModifier: Modifier = Modifier,
+        underlay: @androidx.compose.runtime.Composable () -> Unit,
+    ) {
         compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
         compose.setContent {
             MaterialTheme {
@@ -908,7 +943,7 @@ internal class OkouLiveTransitionEffectsTest {
                     },
                 ) { detail ->
                     if (detail) {
-                        Box(Modifier.fillMaxSize().background(Color.Blue).testTag("detail"))
+                        Box(detailModifier.fillMaxSize().background(Color.Blue).testTag("detail"))
                     } else {
                         underlay()
                     }

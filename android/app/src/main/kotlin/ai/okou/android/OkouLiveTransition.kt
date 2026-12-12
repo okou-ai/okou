@@ -15,6 +15,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -27,15 +28,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
@@ -161,6 +164,33 @@ private class FocusPresence {
     var hasFocus = false
 }
 
+private data class LiveLayerInput(val owner: Any?) : ModifierNodeElement<LiveLayerInputNode>() {
+    override fun create() = LiveLayerInputNode(owner)
+
+    override fun update(node: LiveLayerInputNode) {
+        node.owner = owner
+    }
+}
+
+private class LiveLayerInputNode(var owner: Any?) : Modifier.Node(), PointerInputModifierNode {
+    private var pressOwner: Any? = null
+
+    // A predictive or image exit draws above its destination. Let new hits reach that sibling.
+    override fun sharePointerInputWithSiblings() = owner == null
+
+    override fun onPointerEvent(event: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
+        if (pass != PointerEventPass.Initial) return
+        // The hit path is fixed on down. Retire presses owned by the old page even on reversal,
+        // but never consume a new press shared with the destination underneath.
+        if (event.changes.none { it.previousPressed }) pressOwner = owner
+        if (pressOwner != null && pressOwner !== owner) event.changes.forEach { it.consume() }
+    }
+
+    override fun onCancelPointerInput() {
+        pressOwner = null
+    }
+}
+
 @Composable
 private fun LiveTransitionLayer(
     active: Boolean,
@@ -178,22 +208,9 @@ private fun LiveTransitionLayer(
     val semantics =
         if (interactive) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() }
     val inputOwner = remember(interactive) { if (interactive) Any() else null }
-    val currentInputOwner by rememberUpdatedState(inputOwner)
     Box(
         modifier
-            // The pointer hit path is fixed on down. Keep this node attached so a press
-            // that began before navigation cannot finish on a departing or restored page.
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    var pressOwner: Any? = null
-                    while (true) {
-                        val changes = awaitPointerEvent(PointerEventPass.Initial).changes
-                        val owner = currentInputOwner
-                        if (changes.none { it.previousPressed }) pressOwner = owner
-                        if (owner == null || pressOwner !== owner) changes.forEach { it.consume() }
-                    }
-                }
-            }
+            .then(LiveLayerInput(inputOwner))
             .then(semantics)
             .onFocusChanged { focusPresence.hasFocus = it.hasFocus }
             .focusProperties {
@@ -209,6 +226,8 @@ private fun LiveTransitionLayer(
                 content = content,
             )
         }
+        // Stop hit testing at this layer's surface, before its controls, without consuming the hit.
+        if (!interactive) Spacer(Modifier.matchParentSize().pointerInput(Unit) {})
     }
 }
 
@@ -311,22 +330,16 @@ internal fun LiveTransitionContent(
 ) {
     val layer = if (fillMaxSize) Modifier.fillMaxSize() else Modifier
     val animate = !rememberReducedMotion() && enabled
-    // The larger departing footer must not keep a shorter destination at its old height.
-    val sizeTransform = if (fillMaxSize) null else SizeTransform(clip = false) { _, _ -> snap() }
-    transition.AnimatedContent(
-        if (enabled) modifier.clipToBounds() else modifier,
-        transitionSpec = {
-            // Keep the editor mounted when sharing becomes available after the first send.
-            val enter =
-                if (animate) fadeIn(tween(enterMillis, enterDelayMillis, OkouMotion.Enter))
-                else EnterTransition.None
-            val exit =
-                if (animate) fadeOut(tween(exitMillis, easing = OkouMotion.Exit))
-                else ExitTransition.None
-            (enter togetherWith exit).using(sizeTransform)
-        },
-        contentAlignment = contentAlignment,
-    ) { state ->
+    // Keep the editor mounted when sharing becomes available after the first send.
+    val enter =
+        if (animate) fadeIn(tween(enterMillis, enterDelayMillis, OkouMotion.Enter))
+        else EnterTransition.None
+    val exit =
+        if (animate) fadeOut(tween(exitMillis, easing = OkouMotion.Exit)) else ExitTransition.None
+    val container = if (enabled) modifier.clipToBounds() else modifier
+
+    @Composable
+    fun Layer(state: Boolean) {
         val active = state == liveState
         val maxLifecycle =
             when {
@@ -335,6 +348,34 @@ internal fun LiveTransitionContent(
                 else -> Lifecycle.State.CREATED
             }
         LiveTransitionLayer(active, maxLifecycle, layer, contentAlignment) { content(state) }
+    }
+
+    if (fillMaxSize) {
+        // A Back seek or rewind can target a preview. Keep the live wrapper on top for hit
+        // testing until ownership actually changes, including the first frame after release.
+        Box(container, contentAlignment = contentAlignment) {
+            for (state in listOf(false, true)) {
+                transition.AnimatedVisibility(
+                    visible = { it == state },
+                    modifier = Modifier.zIndex(if (state == liveState) 1f else 0f),
+                    enter = enter,
+                    exit = exit,
+                ) {
+                    Layer(state)
+                }
+            }
+        }
+    } else {
+        // The larger departing footer must not keep a shorter destination at its old height.
+        transition.AnimatedContent(
+            container,
+            transitionSpec = {
+                (enter togetherWith exit).using(SizeTransform(clip = false) { _, _ -> snap() })
+            },
+            contentAlignment = contentAlignment,
+        ) {
+            Layer(it)
+        }
     }
 }
 

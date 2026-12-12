@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Transition
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -31,8 +32,10 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -40,6 +43,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.IntSize
@@ -74,6 +78,7 @@ internal class WorkspaceSearchPredictiveBackTest {
     private var covered by mutableStateOf(false)
     private var viewport by mutableStateOf(IntSize(400, 320))
     private var closes = 0
+    private var homePresses = 0
     private var otherBacks = 0
     private var latestTransition: Transition<Boolean>? = null
     private val query
@@ -123,6 +128,25 @@ internal class WorkspaceSearchPredictiveBackTest {
     }
 
     @Test
+    fun cancellingBackKeepsTheSearchFieldTouchableDuringRewind() {
+        render()
+        open()
+        query.assertIsNotFocused()
+        compose.mainClock.autoAdvance = false
+        try {
+            drag(0.26f)
+            compose.runOnIdle { input.backCancelled() }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            compose.onNodeWithTag("entry", useUnmergedTree = true).assertExists()
+            query.performTouchInput { click() }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        query.assertIsFocused()
+    }
+
+    @Test
     fun releaseCompletesTheInFlightSearchTransitionWithoutResettingItsWidth() {
         render()
         open()
@@ -133,6 +157,8 @@ internal class WorkspaceSearchPredictiveBackTest {
         val home = awaitHomeAfterRelease()
         assertTrue("Release $release moved to $home", home.width <= release.width + 1.dp)
         assertEquals(1, closes)
+        compose.onNodeWithTag("entry").performTouchInput { click() }
+        compose.runOnIdle { assertEquals(1, homePresses) }
         compose.mainClock.advanceTimeBy(280)
         assertEquals(Color.Red, bodyPixel())
         query.assertDoesNotExist()
@@ -394,7 +420,14 @@ internal class WorkspaceSearchPredictiveBackTest {
                                     if (live) {
                                         val text = remember { TextFieldState() }
                                         BasicTextField(text, modifier.testTag("query"))
-                                    } else Box(modifier.height(24.dp).testTag("entry"))
+                                    } else {
+                                        Box(
+                                            modifier
+                                                .height(24.dp)
+                                                .clickable { homePresses++ }
+                                                .testTag("entry"),
+                                        )
+                                    }
                                 },
                                 actions = {},
                                 liveSearch = searching,
