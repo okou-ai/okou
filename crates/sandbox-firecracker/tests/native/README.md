@@ -63,6 +63,10 @@ describe the host fixture; the binary targets and test ownership belong to this
 crate. Run each command from the repository root after obtaining its exact native
 test artifact through the existing
 [CI transport](../../../../.github/scripts/runner/runner-native-test-artifact.sh).
+Both drivers use the [native test owner](../../../../.github/scripts/runner/run-native-test.py)
+on Linux with pidfds, procfs, child subreaper support and Python 3.11+.
+It retries verified uploads, runs the consumer once and requests removal of
+the binary on failure or cancellation.
 
 Crates CI supplies an executable `TEST_BIN`, `METAL_USER`, `HOST`, safe `JOB_REF`,
 numeric run/attempt identity and pinned `DEFAULT_ROOTFS_HASH`; guest RPC also needs

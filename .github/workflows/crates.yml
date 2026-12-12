@@ -1199,8 +1199,8 @@ jobs:
           HOST=$(.github/scripts/runner/runner-host-architecture-groups.sh select-host "$RUNNER_HOST_GROUP_ID" "$JOB_REF" "$HOSTS")
           REMOTE="${METAL_USER}@${HOST}"
           REMOTE_BIN="/tmp/runner-rootfs-process-test-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${RUNNER_HOST_GROUP_ID}"
-          bash .github/scripts/runner/stage-native-test-binary.sh "$TEST_BIN" "$REMOTE" "$REMOTE_BIN"
-          ssh "$REMOTE" sh -s -- "$REMOTE_BIN" <<'REMOTE_TEST'
+          exec python3 .github/scripts/runner/run-native-test.py "$TEST_BIN" "$REMOTE" "$REMOTE_BIN" \
+            ssh "$REMOTE" sh -s -- "$REMOTE_BIN" <<'REMOTE_TEST'
           set -eu
           trap 'rm -f -- "$1"' EXIT
           # An outer PID namespace also contains the test's deliberately stopped
@@ -1571,7 +1571,7 @@ jobs:
           cf-access-client-secret: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
 
       - name: Verify host CPU placement and cleanup with real Firecracker Guests
-        run: crates/sandbox-firecracker/tests/native/runner-behavior-host-cpu-fairness.sh
+        run: exec crates/sandbox-firecracker/tests/native/runner-behavior-host-cpu-fairness.sh
 
   guest-rpc-firecracker-build:
     runs-on: ubuntu-latest
@@ -1726,7 +1726,7 @@ jobs:
           HOST: ${{ steps.selected-host.outputs.host }}
           DEFAULT_ROOTFS_HASH: ${{ steps.manifest.outputs.selected-rootfs-hash }}
           DEFAULT_SNAPSHOT_HASH: ${{ steps.manifest.outputs.selected-snapshot-hash }}
-        run: bash crates/sandbox-firecracker/tests/native/runner-behavior-guest-rpc.sh
+        run: exec bash crates/sandbox-firecracker/tests/native/runner-behavior-guest-rpc.sh
 
   ci-gate-crates:
     runs-on: ubuntu-latest

@@ -334,7 +334,6 @@ jobs:
             .github/scripts/checks/crates-coverage-needed.sh \
             .github/scripts/tests/crates-coverage-workflow-test.sh \
             .github/scripts/runner/start-stripe-listener.sh \
-            .github/scripts/runner/stage-native-test-binary.sh \
             .github/scripts/tests/stage-native-test-binary-test.sh \
             .github/scripts/tests/runner-image-operation-test.sh \
             .github/scripts/checks/codeql-overlay-cache.sh \
@@ -345,6 +344,7 @@ jobs:
             .github/scripts/runner/cloudflare-ssh-command.sh \
             .github/scripts/runner/cloudflare-ssh-diagnostics.sh \
             .github/scripts/runner/cloudflare-ssh-preconnect.sh \
+            .github/scripts/runner/cloudflare-ssh-setup.sh \
             .github/scripts/download-verified.sh \
             .github/scripts/deploy-pipe-worker.sh \
             .github/scripts/neon-preview-branch.sh \
