@@ -8,22 +8,11 @@ import { and, eq, exists, ne, or } from "drizzle-orm";
 
 import { optionalEnv } from "../../lib/env";
 import { command, computed } from "ccstate";
-import {
-  agentphoneDeliveryTargetSchema,
-  type AgentPhoneDeliveryTarget,
-} from "./agentphone-chat-callback-payload";
+import { agentphoneDeliveryTargetSchema } from "./agentphone-chat-callback-payload";
 import { buildAgentPhonePrompt } from "./agentphone-prompt";
+import type { ActivePromptSource } from "./active-input-prompt.service";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { resolveIntegrationNotePrompt } from "./integration-note-prompt.service";
-
-export interface AgentPhoneQueuedLaunchMaterial {
-  readonly prompt: string;
-  readonly appendSystemPrompt: string;
-  readonly agentphoneDelivery: AgentPhoneDeliveryTarget;
-  readonly userInfoExtras: {
-    readonly agentphoneHandle: string;
-  };
-}
 
 type AgentPhoneLaunchContextRow = Pick<
   typeof chatAgentphoneContext.$inferSelect,
@@ -203,26 +192,19 @@ export function createAgentPhoneQueuedDelivery(args: AgentPhoneLaunchSource) {
   });
 }
 
-export const loadAgentPhoneQueuedLaunchMaterial$ = command(
-  async (
-    { get },
-    args: AgentPhoneLaunchSource & {
-      readonly featureSwitchContext: FeatureSwitchContext;
-    },
-  ): Promise<AgentPhoneQueuedLaunchMaterial | null> => {
+export const loadAgentPhoneActivePrompt$ = command(
+  async ({ get }, args: ActivePromptSource) => {
     const context = await get(createAgentPhoneLaunchContext(args));
     if (!context) {
       return null;
     }
-    return {
-      prompt: context.messageText,
-      appendSystemPrompt: agentphoneSystemPromptFromContext(
-        context,
-        args.featureSwitchContext,
-      ),
-      agentphoneDelivery: agentphoneDeliveryFromContext(context),
-      userInfoExtras: { agentphoneHandle: context.phoneHandle },
-    };
+    const appendSystemPrompt = agentphoneSystemPromptFromContext(
+      context,
+      args.featureSwitchContext,
+    );
+    // An invalid reply target still disqualifies a follow-up.
+    agentphoneDeliveryFromContext(context);
+    return { prompt: context.messageText, appendSystemPrompt };
   },
 );
 

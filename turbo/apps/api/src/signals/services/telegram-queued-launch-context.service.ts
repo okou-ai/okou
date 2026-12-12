@@ -8,25 +8,11 @@ import { telegramOfficialUserLinks } from "@okouai/db/schema/telegram-official-u
 import { and, eq } from "drizzle-orm";
 
 import { getOfficialTelegramBotConfig } from "../external/telegram-official";
-import {
-  telegramDeliveryTargetSchema,
-  type TelegramDeliveryTarget,
-} from "./telegram-chat-callback-payload";
+import { telegramDeliveryTargetSchema } from "./telegram-chat-callback-payload";
+import type { ActivePromptSource } from "./active-input-prompt.service";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { resolveIntegrationNotePrompt } from "./integration-note-prompt.service";
 import { buildTelegramPrompt } from "./telegram-prompt";
-
-export interface TelegramQueuedLaunchMaterial {
-  readonly prompt: string;
-  readonly appendSystemPrompt: string;
-  readonly telegramDelivery: TelegramDeliveryTarget;
-  readonly userInfoExtras: {
-    readonly telegramDisplayName?: string;
-    readonly telegramUsername?: string;
-    readonly telegramUserId?: string;
-    readonly telegramLanguage?: string;
-  };
-}
 
 type TelegramLaunchContextRow = Pick<
   typeof chatTelegramContext.$inferSelect,
@@ -149,25 +135,6 @@ export function createTelegramLaunchContext(args: TelegramLaunchSource) {
   });
 }
 
-function telegramUserInfoExtras(
-  context: NonNullable<ReturnType<typeof requiredTelegramLaunchContext>>,
-): TelegramQueuedLaunchMaterial["userInfoExtras"] {
-  return {
-    ...(context.senderDisplayName !== null
-      ? { telegramDisplayName: context.senderDisplayName }
-      : {}),
-    ...(context.senderUsername !== null
-      ? { telegramUsername: context.senderUsername }
-      : {}),
-    ...(context.senderUserId !== null
-      ? { telegramUserId: context.senderUserId }
-      : {}),
-    ...(context.senderLanguage !== null
-      ? { telegramLanguage: context.senderLanguage }
-      : {}),
-  };
-}
-
 export function telegramDeliveryFromContext(
   context: NonNullable<TelegramThreadContext>,
 ) {
@@ -198,32 +165,24 @@ export function createTelegramQueuedDelivery(args: TelegramLaunchSource) {
   });
 }
 
-export const loadTelegramQueuedLaunchMaterial$ = command(
-  async (
-    { get },
-    args: TelegramLaunchSource & {
-      readonly featureSwitchContext: FeatureSwitchContext;
-    },
-  ): Promise<TelegramQueuedLaunchMaterial | null> => {
+export const loadTelegramActivePrompt$ = command(
+  async ({ get }, args: ActivePromptSource) => {
     const context = await get(createTelegramLaunchContext(args));
     if (!context) {
       return null;
     }
-    const officialBotConfig = getOfficialTelegramBotConfig();
-    const providerBotId = officialBotConfig.botId;
-    if (providerBotId === null) {
+    const { botId, botUsername } = getOfficialTelegramBotConfig();
+    if (botId === null) {
       return null;
     }
-    const botUsername = officialBotConfig.botUsername;
-    return {
-      ...telegramPromptFromContext(
-        context,
-        { botId: providerBotId, botUsername },
-        args.featureSwitchContext,
-      ),
-      telegramDelivery: telegramDeliveryFromContext(context),
-      userInfoExtras: telegramUserInfoExtras(context),
-    };
+    const prompt = telegramPromptFromContext(
+      context,
+      { botId, botUsername },
+      args.featureSwitchContext,
+    );
+    // An invalid reply target still disqualifies a follow-up.
+    telegramDeliveryFromContext(context);
+    return prompt;
   },
 );
 

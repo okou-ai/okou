@@ -14,23 +14,9 @@ import {
 } from "../../lib/slack-webhook-context";
 import type { SlackUserInfo } from "../external/slack-message-client";
 import { db$ } from "../external/db";
+import type { ActivePromptSource } from "./active-input-prompt.service";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { resolveIntegrationNotePrompt } from "./integration-note-prompt.service";
-
-export interface SlackQueuedLaunchMaterial {
-  readonly prompt: string;
-  readonly appendSystemPrompt: string;
-  readonly slackDelivery: {
-    readonly workspaceId?: string;
-    readonly channelId: string;
-    readonly threadTs: string;
-    readonly routeThreadTs?: string;
-  };
-  readonly userInfoExtras?: {
-    readonly slackDisplayName?: string;
-    readonly slackUserId?: string;
-  };
-}
 
 type SlackLaunchContextRow = Pick<
   typeof chatSlackContext.$inferSelect,
@@ -196,35 +182,13 @@ export function createSlackQueuedDelivery(args: SlackLaunchSource) {
   });
 }
 
-export const loadSlackQueuedLaunchMaterial$ = command(
-  async (
-    { get },
-    args: SlackLaunchSource & {
-      readonly featureSwitchContext: FeatureSwitchContext;
-    },
-  ): Promise<SlackQueuedLaunchMaterial | null> => {
+export const loadSlackActivePrompt$ = command(
+  async ({ get }, args: ActivePromptSource) => {
     const context = await get(createSlackLaunchContext(args));
-    if (!context) {
-      return null;
-    }
-    return {
-      ...slackPromptFromContext({
-        context,
-        featureSwitchContext: args.featureSwitchContext,
-      }),
-      slackDelivery: slackDeliveryFromContext(context),
-      userInfoExtras:
-        context.senderDisplayName || context.senderUserId
-          ? {
-              ...(context.senderDisplayName
-                ? { slackDisplayName: context.senderDisplayName }
-                : {}),
-              ...(context.senderUserId
-                ? { slackUserId: context.senderUserId }
-                : {}),
-            }
-          : undefined,
-    };
+    const { featureSwitchContext } = args;
+    return context
+      ? slackPromptFromContext({ context, featureSwitchContext })
+      : null;
   },
 );
 

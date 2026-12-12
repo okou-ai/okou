@@ -7,12 +7,9 @@ import {
 } from "@okouai/db/schema/email-integration";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { db$ } from "../external/db";
 import type { PickedThreadInputEvent } from "./thread-run-prompt/types";
 import type { EmailDeliveryTarget } from "./email-chat-callback-payload";
-import { buildEmailPrompt } from "./email-prompt";
-import { resolveIntegrationNotePrompt } from "./integration-note-prompt.service";
 
 interface EmailQueuedSource {
   readonly eventId: string;
@@ -93,13 +90,8 @@ export function createEmailQueuedDelivery(args: EmailQueuedSource) {
   });
 }
 
-export const loadEmailQueuedLaunchMaterial$ = command(
-  async (
-    { get },
-    args: EmailQueuedSource & {
-      readonly featureSwitchContext: FeatureSwitchContext;
-    },
-  ) => {
+export const loadEmailActivePrompt$ = command(
+  async ({ get }, args: EmailQueuedSource) => {
     const row = await get(createEmailQueuedContext(args));
     if (!row) {
       return null;
@@ -115,15 +107,6 @@ export const loadEmailQueuedLaunchMaterial$ = command(
         references: row.references,
         chatThreadId: row.chatThreadId,
       },
-      appendSystemPrompt: buildEmailPrompt(
-        row,
-        resolveIntegrationNotePrompt({
-          triggerSource: "email",
-          featureSwitchContext: args.featureSwitchContext,
-        }),
-      ),
-      emailDelivery: emailDeliveryFromContext(row),
-      userInfoExtras: {},
     };
   },
 );

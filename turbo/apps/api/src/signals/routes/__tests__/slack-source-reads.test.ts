@@ -194,13 +194,14 @@ async function sourceRun(privateChat = false, ownInstallation = false) {
     binaryRequests.push(id);
     return Promise.resolve(new Response(bytes));
   });
+  const threadTs = `${Math.floor(now() / 1000)}.000001`;
   const execution = await owner.run(async () => {
     await integrations.postSlackEvent(workspace.slackWorkspaceId, {
       type: privateChat ? "message" : "app_mention",
       user: slackUserId,
       channel: conversation,
       ...(privateChat ? { channel_type: "im" } : {}),
-      ts: `${Math.floor(now() / 1000)}.000001`,
+      ts: threadTs,
       text: `<@${workspace.botUserId}> Read the source history and report`,
     });
     await flushWaitUntilForTest();
@@ -215,6 +216,8 @@ async function sourceRun(privateChat = false, ownInstallation = false) {
   };
   return {
     owner,
+    threadTs,
+    execution,
     workspaces,
     workspace,
     slackUserId,
@@ -449,3 +452,29 @@ test(
     );
   },
 );
+
+test("steers a Slack reply into the running conversation with its channel and root thread", async () => {
+  const source = await sourceRun(false, true);
+  const { sandboxToken, runId } = source.execution;
+  const text = "Include the source citations in the report";
+  await source.integrations.postSlackEvent(source.workspace.slackWorkspaceId, {
+    type: "app_mention",
+    user: source.slackUserId,
+    channel,
+    ts: `${Math.floor(now() / 1000)}.000002`,
+    thread_ts: source.threadTs,
+    text: `<@${source.workspace.botUserId}> ${text}`,
+  });
+  await flushWaitUntilForTest();
+  const runs = createRunsApi(context);
+  const { input } = await runs.nextSteerableInput(sandboxToken, runId);
+  if (!input) {
+    throw new Error("Expected the Slack reply on the original Run");
+  }
+  expect(input.prompt).toContain(text);
+  expect(input.prompt).toContain(`Channel ID: ${channel}`);
+  expect(input.prompt).toContain(`Thread ID: ${source.threadTs}`);
+  await expect(
+    runs.declareSteeredInput(sandboxToken, runId, input.eventId),
+  ).resolves.toStrictEqual({ outcome: "steered" });
+});
