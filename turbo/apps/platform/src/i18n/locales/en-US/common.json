@@ -5595,6 +5595,7 @@
   "remoteDesktop": {
     "connect": "Connect",
     "connecting": "Connecting to the desktop…",
+    "connectionFailed": "Could not connect to the desktop. Try again.",
     "control": "Take control",
     "controlling": "In control",
     "denied": "Allow access in Remote Devices, then try again.",

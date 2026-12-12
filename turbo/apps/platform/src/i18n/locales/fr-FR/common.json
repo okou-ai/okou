@@ -5674,6 +5674,7 @@
   "remoteDesktop": {
     "connect": "Connexion",
     "connecting": "Connexion au bureau…",
+    "connectionFailed": "Impossible de se connecter au bureau. Réessayez.",
     "control": "Prendre la main",
     "controlling": "Contrôle actif",
     "denied": "Autorisez l’accès dans Appareils distants, puis réessayez.",

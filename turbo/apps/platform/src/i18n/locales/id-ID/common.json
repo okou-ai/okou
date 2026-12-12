@@ -5564,6 +5564,7 @@
   "remoteDesktop": {
     "connect": "Hubungkan",
     "connecting": "Menghubungkan ke desktop…",
+    "connectionFailed": "Tidak dapat terhubung ke desktop. Coba lagi.",
     "control": "Ambil alih",
     "controlling": "Mengontrol",
     "denied": "Izinkan akses di Perangkat jarak jauh, lalu coba lagi.",

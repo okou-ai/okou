@@ -5674,6 +5674,7 @@
   "remoteDesktop": {
     "connect": "Connetti",
     "connecting": "Connessione al desktop…",
+    "connectionFailed": "Impossibile connettersi al desktop. Riprova.",
     "control": "Prendi controllo",
     "controlling": "In controllo",
     "denied": "Consenti l’accesso in Dispositivi remoti e riprova.",

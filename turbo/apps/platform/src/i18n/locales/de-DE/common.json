@@ -5597,6 +5597,7 @@
   "remoteDesktop": {
     "connect": "Verbinden",
     "connecting": "Verbindung zum Desktop wird hergestellt…",
+    "connectionFailed": "Die Verbindung zum Desktop konnte nicht hergestellt werden. Versuche es erneut.",
     "control": "Übernehmen",
     "controlling": "Steuerung aktiv",
     "denied": "Erlaube den Zugriff unter „Remotegeräte“ und versuche es erneut.",

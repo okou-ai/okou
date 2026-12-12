@@ -252,6 +252,16 @@ describe("node tunnel routes", () => {
         pairingKey,
       },
     });
+
+    context.mocks.ably.publish.mockRejectedValue(new Error("Wake failed"));
+    const unavailable = await accept(
+      nodeTunnelApi.openDesktop({
+        headers,
+        body: { connectionId: nodeHost.hostId },
+      }),
+      [503],
+    );
+    expect(unavailable.body.error.code).toBe("DESKTOP_WAKE_FAILED");
   });
 
   it("hides connections the caller does not own, never outlives a time-limited approval, and reports a stopped host as offline", async () => {

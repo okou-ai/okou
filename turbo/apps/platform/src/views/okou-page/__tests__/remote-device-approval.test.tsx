@@ -538,6 +538,11 @@ test("opening an approved computer in Chat handles a lost grant and reconnects o
   const attempts: string[] = [];
   context.mocks.api(nodeTunnelContract.openDesktop, ({ respond, body }) => {
     attempts.push(body.connectionId);
+    if (attempts.length === 3) {
+      return respond(503, {
+        error: { code: "DESKTOP_WAKE_FAILED", message: "Wake failed" },
+      });
+    }
     return attempts.length === 1
       ? respond(403, {
           error: {
@@ -568,11 +573,15 @@ test("opening an approved computer in Chat handles a lost grant and reconnects o
   await expect(
     within(panel).findByText(/Device unavailable/),
   ).resolves.toBeInTheDocument();
+  click(await findFastControl("button", "Reconnect", panel));
+  await expect(
+    within(panel).findByText(/Could not connect to the desktop/),
+  ).resolves.toBeInTheDocument();
   click(await findFastControl("button", "Disconnect", panel));
   await waitFor(() => {
     expect(panel).not.toBeInTheDocument();
   });
-  expect(attempts).toStrictEqual([connectionId, connectionId]);
+  expect(attempts).toStrictEqual([connectionId, connectionId, connectionId]);
 });
 
 test("the chat device panel counts effective grants, filters devices and restores focus on return", async () => {

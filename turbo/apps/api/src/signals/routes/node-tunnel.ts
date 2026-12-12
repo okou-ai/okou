@@ -395,7 +395,15 @@ const wakePipe$ = command(
     );
     signal.throwIfAborted();
     if (desktop && !published) {
-      return hostOffline;
+      return {
+        status: 503 as const,
+        body: {
+          error: {
+            code: "DESKTOP_WAKE_FAILED",
+            message: "Could not notify the desktop node",
+          },
+        },
+      };
     }
     return {
       status: 200 as const,

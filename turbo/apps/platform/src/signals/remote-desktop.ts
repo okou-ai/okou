@@ -75,15 +75,17 @@ export function createDesktopSignals() {
         ]);
         signal.throwIfAborted();
         if (response.status === "rejected") {
-          update("offline");
+          update("connectionFailed");
           return;
         }
         const issued = response.value;
         if (issued.status !== 200) {
           if (issued.body.error.code === "HOST_UNSUPPORTED") {
             update("unsupported");
+          } else if (issued.body.error.code === "HOST_OFFLINE") {
+            update("offline");
           } else {
-            update(issued.status === 403 ? "denied" : "offline");
+            update(issued.status === 403 ? "denied" : "connectionFailed");
           }
           return;
         }

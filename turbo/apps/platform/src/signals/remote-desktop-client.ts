@@ -11,6 +11,7 @@ import type {
 
 export type DesktopPhase =
   | "connecting"
+  | "connectionFailed"
   | "login"
   | "password"
   | "watching"
@@ -94,7 +95,7 @@ export async function runDesktopClient(
   signal: AbortSignal,
   update: (phase: DesktopPhase, client?: DesktopClient) => void,
 ) {
-  let failure: DesktopPhase = "offline";
+  let failure: DesktopPhase = "connectionFailed";
   const resources: { close?: () => void; viewer?: RFB } = {};
   // noVNC retains the supplied object. Release its credential references as
   // soon as authentication completes or the connection closes.

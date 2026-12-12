@@ -5564,6 +5564,7 @@
   "remoteDesktop": {
     "connect": "接続",
     "connecting": "デスクトップに接続しています…",
+    "connectionFailed": "デスクトップに接続できませんでした。もう一度お試しください。",
     "control": "操作する",
     "controlling": "操作中",
     "denied": "リモートデバイスでアクセスを許可してから再試行してください。",
