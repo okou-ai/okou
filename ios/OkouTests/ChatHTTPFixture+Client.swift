@@ -18,7 +18,9 @@ extension ChatHTTPFixture {
   }
 
   @MainActor
-  func approvalConversation(threadID: String) -> ConversationStore {
+  func approvalConversation(
+    threadID: String, didFail: @escaping @MainActor (Error) -> Void = { _ in }
+  ) -> ConversationStore {
     let api = client
     let sync = ChatSync(client: api)
     let thread = ChatThread(
@@ -27,7 +29,7 @@ extension ChatHTTPFixture {
       thread: thread, sync: sync, commands: ChatCommands(client: api, sync: sync),
       graph: makeTestWorkspaceGraph(), webURL: baseURL,
       messageMarkdown: MessageMarkdownCache(baseURL: baseURL),
-      isVisible: { true }, didMarkRead: { _ in }, didSend: {}, didFail: { _ in }, didSettle: {})
+      isVisible: { true }, didMarkRead: { _ in }, didSend: {}, didFail: didFail, didSettle: {})
   }
 
   convenience init(

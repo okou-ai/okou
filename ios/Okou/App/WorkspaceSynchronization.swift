@@ -109,10 +109,9 @@ final class WorkspaceSynchronization {
     await withTaskCancellationHandler {
       let realtime = RealtimeService(
         userID: userID, workspaceID: workspaceID,
-        tokenProvider: { [client] in
-          let response: RealtimeTokenEnvelope = try await client.request("/api/realtime/token")
-          guard !response.token.isEmpty else { throw APIClientError.incompatibleData }
-          return response.token
+        tokenProvider: { [weak self] in
+          guard let self else { throw CancellationError() }
+          return try await self.realtimeToken(generation)
         },
         onChange: { [weak self] change in
           guard let self, !closed, !needsUpgrade else { return }
@@ -138,6 +137,20 @@ final class WorkspaceSynchronization {
         realtime = nil
         list.cancelRefresh()
       }
+    }
+  }
+
+  private func realtimeToken(_ generation: UUID) async throws -> String {
+    guard canContinueStartup(generation) else { throw CancellationError() }
+    do {
+      let response: RealtimeTokenEnvelope = try await client.request("/api/realtime/token")
+      guard canContinueStartup(generation) else { throw CancellationError() }
+      guard !response.token.isEmpty else { throw APIClientError.incompatibleData }
+      return response.token
+    } catch let error as APIClientError where error.statusCode == 426 {
+      // The SDK owns transport retries but cannot enforce the workspace version boundary.
+      if canContinueStartup(generation) { didFail(error) }
+      throw error
     }
   }
 

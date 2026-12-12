@@ -72,7 +72,7 @@ final class WorkspaceStore {
   let sidebarInteraction = SidebarInteraction()
   private var chatLinkThreadID: String? { navigation.openingThreadID }
   private let selectedThread = CCState.State<String?>(nil)
-  private let selectThread: Command<Void, String?>
+  private let selectThread: Command<Void, (String?, ConversationStore?)>
   /// The selected chat's ID, kept in the workspace session's Store. Views read it through
   /// CCStateSwiftUI; `selectedThreadID` serves owner logic, actions and tests.
   let selectedThreadValue: Computed<String?>
@@ -92,10 +92,10 @@ final class WorkspaceStore {
         sidebarInteraction.beginVisit()
       }
       let previous = selectedConversation
-      do { try resources.store.set(selectThread, newValue) } catch {
+      let next = newValue.flatMap { conversation(for: $0) }
+      do { try resources.store.set(selectThread, (newValue, next)) } catch {
         preconditionFailure("Cannot update workspace selection: \(error)")
       }
-      selectedConversation = newValue.flatMap { conversation(for: $0) }
       previous?.reconcileVisibility()
       selectedConversation?.reconcileVisibility()
     }
@@ -212,12 +212,13 @@ final class WorkspaceStore {
     let lifecycleTasks = LifecycleTasks()
     self.lifecycleTasks = lifecycleTasks
     let selectedThread = selectedThread
-    selectThread = Command { context, value in
-      guard try context.get(selectedThread) != value else { return }
-      try context.set(selectedThread, value)
+    let selectedConversation = selectedConversationState
+    // A deep link may select an ID before its row arrives. Never pair it with the old owner.
+    selectThread = Command { context, selection in
+      try context.set(selectedThread, selection.0)
+      try context.set(selectedConversation, selection.1)
     }
     selectedThreadValue = Computed { get in try get(selectedThread) }
-    let selectedConversation = selectedConversationState
     selectedConversationValue = Computed(
       equals: { $0 === $1 }, { get in try get(selectedConversation) })
     self.client = client
