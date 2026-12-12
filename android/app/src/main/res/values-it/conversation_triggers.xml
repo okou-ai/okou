@@ -19,4 +19,9 @@
     <string name="conversation_trigger_body_chat_completed">L’attività della chat di origine è terminata.</string>
     <string name="conversation_trigger_body_chat_failed">L’attività della chat di origine non è riuscita.</string>
     <string name="conversation_trigger_body_chat_cancelled">L’attività della chat di origine è stata annullata.</string>
+    <string name="conversation_fork_here">Crea un ramo da qui</string>
+    <string name="conversation_fork_title">Crea un ramo della chat</string>
+    <string name="conversation_fork_from">Ramo di %1$s</string>
+    <string name="conversation_fork_created">Nuova chat creata</string>
+    <string name="conversation_fork_open">Apri</string>
 </resources>

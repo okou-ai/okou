@@ -19,4 +19,9 @@
     <string name="conversation_trigger_body_chat_completed">Tugas di obrolan sumber selesai.</string>
     <string name="conversation_trigger_body_chat_failed">Tugas di obrolan sumber gagal.</string>
     <string name="conversation_trigger_body_chat_cancelled">Tugas di obrolan sumber dibatalkan.</string>
+    <string name="conversation_fork_here">Buat cabang dari sini</string>
+    <string name="conversation_fork_title">Buat cabang chat</string>
+    <string name="conversation_fork_from">Cabang dari %1$s</string>
+    <string name="conversation_fork_created">Chat baru dibuat</string>
+    <string name="conversation_fork_open">Buka</string>
 </resources>

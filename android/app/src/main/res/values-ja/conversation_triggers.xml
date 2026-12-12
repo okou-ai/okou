@@ -19,4 +19,9 @@
     <string name="conversation_trigger_body_chat_completed">元のチャットのタスクが完了しました。</string>
     <string name="conversation_trigger_body_chat_failed">元のチャットのタスクが失敗しました。</string>
     <string name="conversation_trigger_body_chat_cancelled">元のチャットのタスクがキャンセルされました。</string>
+    <string name="conversation_fork_here">ここから分岐</string>
+    <string name="conversation_fork_title">チャットを分岐</string>
+    <string name="conversation_fork_from">「%1$s」から分岐</string>
+    <string name="conversation_fork_created">新しいチャットを作成しました</string>
+    <string name="conversation_fork_open">開く</string>
 </resources>

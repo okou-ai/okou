@@ -19,4 +19,9 @@
     <string name="conversation_trigger_body_chat_completed">来源对话的任务已完成。</string>
     <string name="conversation_trigger_body_chat_failed">来源对话的任务失败。</string>
     <string name="conversation_trigger_body_chat_cancelled">来源对话的任务已取消。</string>
+    <string name="conversation_fork_here">从这里分支</string>
+    <string name="conversation_fork_title">创建分支</string>
+    <string name="conversation_fork_from">分支自「%1$s」</string>
+    <string name="conversation_fork_created">已创建新聊天</string>
+    <string name="conversation_fork_open">打开</string>
 </resources>

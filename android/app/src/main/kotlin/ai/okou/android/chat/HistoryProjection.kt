@@ -561,6 +561,9 @@ private fun userBlocks(value: JsonElement?, parts: JsonArray?): List<HistoryBloc
                     "additional_info",
                     "source",
                     "automation" -> null
+                    "chat_fork" ->
+                        if (objectPart.chatResourceOrigin() != null) null
+                        else HistoryBlock(HistoryBlockKind.Unsupported, part.toString())
                     "chat_thread" ->
                         objectPart.inlineReference("titleSnapshot").takeUnless {
                             objectPart.chatResourceOrigin() is ChatResourceOrigin.Forwarded

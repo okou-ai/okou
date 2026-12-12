@@ -79,7 +79,7 @@ class ComposerJournalStore(
 
     private data class FirstInputHandoff(
         val sessionId: String,
-        val entries: Map<String, PendingText>,
+        val entries: Map<String, ComposerEntry>,
     )
 
     private val owner = SupervisorJob()
@@ -119,19 +119,16 @@ class ComposerJournalStore(
     internal fun releaseEditor(identity: WorkspaceIdentity, editor: ChatComposerOwner) {
         val key = identity.workspaceStorageKey()
         if (!editors.remove(key, editor)) return
+        // The entry also owns the fork's model choice for editing after a rejection.
         val pending =
-            editor.uiState.value.journal
-                ?.entries
-                .orEmpty()
-                .mapNotNull { (target, entry) ->
-                    entry.pending?.takeIf { it.firstInput != null }?.let { target to it }
-                }
-                .toMap()
+            editor.uiState.value.journal?.entries.orEmpty().filterValues {
+                it.pending?.firstInput != null
+            }
         if (pending.isNotEmpty())
             detachedFirstInputs[key] = FirstInputHandoff(identity.sessionId, pending)
     }
 
-    internal fun takeFirstInputs(identity: WorkspaceIdentity): Map<String, PendingText> =
+    internal fun takeFirstInputs(identity: WorkspaceIdentity): Map<String, ComposerEntry> =
         detachedFirstInputs
             .remove(identity.workspaceStorageKey())
             ?.takeIf { it.sessionId == identity.sessionId }

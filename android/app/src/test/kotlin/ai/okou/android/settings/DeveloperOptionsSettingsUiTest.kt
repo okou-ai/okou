@@ -115,7 +115,7 @@ class DeveloperOptionsSettingsUiTest {
             // The cache read resumes on Android's main looper, outside the Compose test clock.
             shadowOf(Looper.getMainLooper()).idle()
             app.settings.featureSwitchReads.get() > 0 &&
-                model.uiState.value.debugOptions.value == false
+                model.uiState.value.conversationOptions.value?.debug == false
         }
         compose.waitForIdle()
         compose
@@ -147,7 +147,7 @@ class DeveloperOptionsSettingsUiTest {
             }
             compose.waitUntil("Debug option read enables Developer options", 10_000) {
                 shadowOf(Looper.getMainLooper()).idle()
-                model.uiState.value.debugOptions.value == true
+                model.uiState.value.conversationOptions.value?.debug == true
             }
             val developerRow = hasText(app.getString(R.string.settings_developer_options))
             compose.waitUntilExactlyOneExists(developerRow, 10_000)
@@ -178,7 +178,7 @@ class DeveloperOptionsSettingsUiTest {
             }
             compose.waitUntil("Revoked debug switch refreshes to disabled", 10_000) {
                 shadowOf(Looper.getMainLooper()).idle()
-                model.uiState.value.debugOptions.value == false
+                model.uiState.value.conversationOptions.value?.debug == false
             }
 
             compose.waitUntilExactlyOneExists(

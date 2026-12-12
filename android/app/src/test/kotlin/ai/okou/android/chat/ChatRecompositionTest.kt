@@ -1,7 +1,9 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CHAT_EVENT
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.HISTORY_RUN
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
@@ -109,6 +111,45 @@ internal class ChatRecompositionTest {
         }
         compose.onNodeWithText("Edited here").assertIsDisplayed()
         compose.runOnIdle { assertEquals(before + 1, compositions) }
+    }
+
+    @Test
+    fun forkEditorObservesItsOwnModelAndIgnoresNewChatModelChanges() {
+        val target = ComposerTarget(fork = ReplyFork(CHAT_PERSONAL, HISTORY_RUN, CHAT_EVENT))
+        val journal =
+            ComposerJournal(
+                format = 3,
+                drafts = mapOf(target.key to EditableComposerDraft()),
+                newChatModel = DraftModelSelection("ordinary"),
+            )
+        val composer = mutableStateOf(ComposerState(journal = journal))
+        var compositions = 0
+        compose.setContent {
+            val slice =
+                rememberComposerTargetSlice(
+                        composer,
+                        target,
+                        chooseDestination = false,
+                        showNewChatModel = true,
+                    )
+                    .value
+            Text(slice.newChatModel?.model ?: "Default")
+            SideEffect { compositions++ }
+        }
+        compose.onNodeWithText("Default").assertIsDisplayed()
+        val before = compose.runOnIdle { compositions }
+        compose.runOnIdle {
+            composer.value =
+                ComposerState(journal = journal.copy(newChatModel = DraftModelSelection("other")))
+        }
+        compose.runOnIdle {
+            assertEquals(before, compositions)
+            val current = checkNotNull(composer.value.journal)
+            val selection = ComposerEntry(forkModel = DraftModelSelection("branch"))
+            composer.value =
+                ComposerState(journal = current.copy(entries = mapOf(target.key to selection)))
+        }
+        compose.onNodeWithText("branch").assertIsDisplayed()
     }
 
     @Test

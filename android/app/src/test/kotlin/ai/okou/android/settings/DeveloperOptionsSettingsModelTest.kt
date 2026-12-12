@@ -76,14 +76,14 @@ class DeveloperOptionsSettingsModelTest {
                 val model = settings(store, api, cache = cache)
                 runCurrent()
                 assertEquals(0, fixture.featureSwitchReads.get())
-                assertNull(model.uiState.value.debugOptions.value)
+                assertNull(model.uiState.value.conversationOptions.value?.debug)
 
                 model.visible(SettingsDestination.ModelAccounts)
                 runCurrent()
                 model.visible(SettingsDestination.CreditBalance)
                 runCurrent()
                 assertEquals(0, fixture.featureSwitchReads.get())
-                assertNull(model.uiState.value.debugOptions.value)
+                assertNull(model.uiState.value.conversationOptions.value?.debug)
             }
         } finally {
             closeOwners(store)
@@ -98,14 +98,14 @@ class DeveloperOptionsSettingsModelTest {
         try {
             ChatListApiFixture().use { api ->
                 val fixture = SettingsApiFixture(api)
-                fixture.enabledFeatureSwitches = listOf("_debug")
+                fixture.enabledFeatureSwitches = listOf("_debug", "chatThreadFork")
                 val cacheFile = temporary.newFolder().resolve("settings.preferences_pb")
                 val cache = WorkspaceSettingsCache.create(backgroundScope) { cacheFile }
 
                 val first = settings(firstStore, api, cache = cache)
                 first.visible(SettingsDestination.Overview)
-                val firstState = first.uiState.first { it.debugOptions.value == true }
-                assertEquals(true, firstState.debugOptions.value)
+                val firstState = first.uiState.first { it.conversationOptions.value?.debug == true }
+                assertEquals(true, firstState.conversationOptions.value?.debug)
                 assertEquals(1, fixture.featureSwitchReads.get())
 
                 first.visible(SettingsDestination.DeveloperOptions)
@@ -132,13 +132,18 @@ class DeveloperOptionsSettingsModelTest {
                     }
                 val reopened = settings(secondStore, api, cache = cache, service = blockedService)
                 reopened.visible(SettingsDestination.Overview)
-                val restored = reopened.uiState.first { it.debugOptions.value == true }
-                assertEquals(true, restored.debugOptions.value)
-                assertFalse(restored.debugOptions.initialFailure)
+                val restored =
+                    reopened.uiState.first { it.conversationOptions.value?.debug == true }
+                assertEquals(
+                    ConversationSwitches(debug = true, fork = true),
+                    restored.conversationOptions.value,
+                )
+                assertFalse(restored.conversationOptions.initialFailure)
 
                 releaseReopenRead.complete(Unit)
-                val refreshed = reopened.uiState.first { it.debugOptions.value == false }
-                assertEquals(false, refreshed.debugOptions.value)
+                val refreshed =
+                    reopened.uiState.first { it.conversationOptions.value?.debug == false }
+                assertEquals(ConversationSwitches(), refreshed.conversationOptions.value)
                 assertEquals(2, fixture.featureSwitchReads.get())
             }
         } finally {
@@ -173,16 +178,20 @@ class DeveloperOptionsSettingsModelTest {
                 first.visible(SettingsDestination.Overview)
                 assertEquals(
                     true,
-                    first.uiState.first { it.debugOptions.value == true }.debugOptions.value,
+                    first.uiState
+                        .first { it.conversationOptions.value?.debug == true }
+                        .conversationOptions
+                        .value
+                        ?.debug,
                 )
 
                 first.visible(null)
                 failureStatus = 500
                 first.visible(SettingsDestination.DeveloperOptions)
-                val failed = first.uiState.first { it.debugOptions.unavailable }
-                assertEquals(true, failed.debugOptions.value)
-                assertFalse(failed.debugOptions.initialFailure)
-                assertNull(failed.debugOptions.refreshFailure)
+                val failed = first.uiState.first { it.conversationOptions.unavailable }
+                assertEquals(true, failed.conversationOptions.value?.debug)
+                assertFalse(failed.conversationOptions.initialFailure)
+                assertNull(failed.conversationOptions.refreshFailure)
                 val attemptsAfterFailure = attempts
                 first.visible(SettingsDestination.Overview)
                 runCurrent()
@@ -191,9 +200,9 @@ class DeveloperOptionsSettingsModelTest {
                 first.visible(null)
                 failureStatus = 403
                 first.visible(SettingsDestination.Overview)
-                val denied = first.uiState.first { it.debugOptions.initialFailure }
-                assertNull(denied.debugOptions.value)
-                assertTrue(denied.debugOptions.initialFailure)
+                val denied = first.uiState.first { it.conversationOptions.initialFailure }
+                assertNull(denied.conversationOptions.value?.debug)
+                assertTrue(denied.conversationOptions.initialFailure)
 
                 val readStarted = CompletableDeferred<Unit>()
                 val releaseRead = CompletableDeferred<Unit>()
@@ -208,11 +217,15 @@ class DeveloperOptionsSettingsModelTest {
                 val reopened = settings(secondStore, api, cache = cache, service = blockedService)
                 reopened.visible(SettingsDestination.Overview)
                 readStarted.await()
-                assertNull(reopened.uiState.value.debugOptions.value)
+                assertNull(reopened.uiState.value.conversationOptions.value?.debug)
                 releaseRead.complete(Unit)
                 assertEquals(
                     false,
-                    reopened.uiState.first { it.debugOptions.value == false }.debugOptions.value,
+                    reopened.uiState
+                        .first { it.conversationOptions.value?.debug == false }
+                        .conversationOptions
+                        .value
+                        ?.debug,
                 )
             }
         } finally {
@@ -236,7 +249,11 @@ class DeveloperOptionsSettingsModelTest {
                 first.visible(SettingsDestination.Overview)
                 assertEquals(
                     true,
-                    first.uiState.first { it.debugOptions.value == true }.debugOptions.value,
+                    first.uiState
+                        .first { it.conversationOptions.value?.debug == true }
+                        .conversationOptions
+                        .value
+                        ?.debug,
                 )
                 first.visible(null)
 
@@ -261,12 +278,16 @@ class DeveloperOptionsSettingsModelTest {
                     )
                 second.visible(SettingsDestination.Overview)
                 otherReadStarted.await()
-                assertNull(second.uiState.value.debugOptions.value)
+                assertNull(second.uiState.value.conversationOptions.value?.debug)
 
                 releaseOtherRead.complete(Unit)
                 assertEquals(
                     false,
-                    second.uiState.first { it.debugOptions.value == false }.debugOptions.value,
+                    second.uiState
+                        .first { it.conversationOptions.value?.debug == false }
+                        .conversationOptions
+                        .value
+                        ?.debug,
                 )
             }
         } finally {
@@ -290,7 +311,11 @@ class DeveloperOptionsSettingsModelTest {
                 first.showConversation(true)
                 assertEquals(
                     true,
-                    first.uiState.first { it.debugOptions.value == true }.debugOptions.value,
+                    first.uiState
+                        .first { it.conversationOptions.value?.debug == true }
+                        .conversationOptions
+                        .value
+                        ?.debug,
                 )
                 assertEquals(1, fixture.featureSwitchReads.get())
 
@@ -315,14 +340,19 @@ class DeveloperOptionsSettingsModelTest {
                     }
                 val reopened = settings(secondStore, api, cache = cache, service = blockedService)
                 reopened.showConversation(true)
-                val restored = reopened.uiState.first { it.debugOptions.value == true }
-                assertEquals(true, restored.debugOptions.value)
-                assertFalse(restored.debugOptions.initialFailure)
+                val restored =
+                    reopened.uiState.first { it.conversationOptions.value?.debug == true }
+                assertEquals(true, restored.conversationOptions.value?.debug)
+                assertFalse(restored.conversationOptions.initialFailure)
 
                 releaseReopenRead.complete(Unit)
                 assertEquals(
                     false,
-                    reopened.uiState.first { it.debugOptions.value == false }.debugOptions.value,
+                    reopened.uiState
+                        .first { it.conversationOptions.value?.debug == false }
+                        .conversationOptions
+                        .value
+                        ?.debug,
                 )
                 assertEquals(2, fixture.featureSwitchReads.get())
             }
@@ -344,9 +374,13 @@ class DeveloperOptionsSettingsModelTest {
                 model.showConversation(true)
                 assertEquals(
                     false,
-                    model.uiState.first { it.debugOptions.value == false }.debugOptions.value,
+                    model.uiState
+                        .first { it.conversationOptions.value?.debug == false }
+                        .conversationOptions
+                        .value
+                        ?.debug,
                 )
-                assertFalse(model.debugEnabled.first { !it })
+                assertFalse(model.conversationSwitches.first { !it.debug }.debug)
                 assertEquals(1, fixture.featureSwitchReads.get())
 
                 // OkouApp updates Settings visibility before conversation visibility on direct
@@ -356,9 +390,13 @@ class DeveloperOptionsSettingsModelTest {
                 model.showConversation(false)
                 assertEquals(
                     true,
-                    model.uiState.first { it.debugOptions.value == true }.debugOptions.value,
+                    model.uiState
+                        .first { it.conversationOptions.value?.debug == true }
+                        .conversationOptions
+                        .value
+                        ?.debug,
                 )
-                assertTrue(model.debugEnabled.first { it })
+                assertTrue(model.conversationSwitches.first { it.debug }.debug)
                 assertEquals(2, fixture.featureSwitchReads.get())
 
                 model.visible(SettingsDestination.DeveloperOptions)
@@ -408,8 +446,8 @@ class DeveloperOptionsSettingsModelTest {
                     model.showConversation(false)
                     readCancelled.await()
                     runCurrent()
-                    assertNull(model.uiState.value.debugOptions.value)
-                    assertFalse(model.debugEnabled.value)
+                    assertNull(model.uiState.value.conversationOptions.value?.debug)
+                    assertFalse(model.conversationSwitches.value.debug)
                     assertEquals(0, fixture.featureSwitchReads.get())
 
                     // Navigating from ModelAccounts to Overview still refreshes once for Settings.
@@ -417,9 +455,13 @@ class DeveloperOptionsSettingsModelTest {
                     model.visible(SettingsDestination.Overview)
                     assertEquals(
                         true,
-                        model.uiState.first { it.debugOptions.value == true }.debugOptions.value,
+                        model.uiState
+                            .first { it.conversationOptions.value?.debug == true }
+                            .conversationOptions
+                            .value
+                            ?.debug,
                     )
-                    assertTrue(model.debugEnabled.first { it })
+                    assertTrue(model.conversationSwitches.first { it.debug }.debug)
                     assertEquals(1, fixture.featureSwitchReads.get())
                 }
             } finally {

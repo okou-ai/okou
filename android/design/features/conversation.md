@@ -675,11 +675,11 @@ in a transparent `FlowRow` at the end of the display turn, after the reply,
 artifact cards, and any failure or stopped status. Keep the finish mark and
 follow-up below the actions. Present View run logs (only when the active
 workspace enables `_debug` and the turn has a non-blank run ID), Copy reply,
-Share reply, and Credit usage in that order. Hide the action row during Share
+Share reply, Fork from here, and Credit usage in that order. Hide the action row during Share
 conversation selection.
 
 Use Material 3 Extra Small `IconButton` controls for `monitoring`,
-`content_copy`, and `share` (`32 × 32dp` circular visual containers, `20dp`
+`content_copy`, `share`, and `fork_right` (`32 × 32dp` circular visual containers, `20dp`
 glyphs, `OnSurfaceVariant` resting color) and an Extra Small `TextButton` with
 `paid` and the total for Credit usage (`32dp` minimum visual height,
 full-pill `ButtonDefaults.textShape`, `6dp` start, `10dp` end, and `6dp`
@@ -729,6 +729,25 @@ for that turn. The preview uses a fixed selection. Closing it returns to the
 same draft and reading position, and restores keyboard focus to Share reply.
 Creation, uncertain write recovery, access and confirmed link actions follow
 [Share conversation](#share-conversation).
+
+### Fork from here
+
+When the active workspace enables `chatThreadFork`, show Fork from here on
+the last persisted text answer of each display turn. While the composer
+restores local drafts, hide Fork and keep other reply actions available.
+Exclude streaming answers, errors and status-only turns. A follow-up during
+a Run starts a separate turn. Keep the original output as the boundary even
+if more messages arrive. Open the [fork composer](composer.md#reply-forks).
+
+Show the verified source above the new chat's first message as
+`Forked from <chat title>` with `fork_right`, even with creation off. Use
+the existing trigger style and access rules. Open the exact output and
+highlight it. Keep an unavailable source as a label. Ordinary forwarded
+messages still link to the originating Run.
+
+Verify the action order and wrapping in both themes and at 320dp with 200%
+text. Check switching off, Share selection, multiple outputs, a stopped
+turn with a reply, and Back from the event link.
 
 ### Credit usage
 
