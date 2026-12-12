@@ -80,9 +80,13 @@ internal class ConnectorVisibilityLifecycleTest {
             ) -> Unit,
     ) {
         ConnectorApiFixture().use { fixture ->
-            val owner = compose.runOnIdle { Host().apply { lifecycle.currentState = initialState } }
+            val owner = compose.runOnUiThread {
+                Host().apply { lifecycle.currentState = initialState }
+            }
             val open = mutableStateOf(true)
-            val model = compose.runOnIdle { ConnectorModel(fixture.service, { true }) { throw it } }
+            val model = compose.runOnUiThread {
+                ConnectorModel(fixture.service, { true }) { throw it }
+            }
             val modelJob = model.viewModelScope.coroutineContext.job
             try {
                 compose.setContent {
