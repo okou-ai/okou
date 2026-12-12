@@ -1,19 +1,25 @@
 package ai.okou.android
 
+import ai.okou.android.auth.SessionModel
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.ViewModelProvider
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.time.TimeSource
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -234,11 +240,58 @@ internal class ArtifactMarkdownRootTest : ArtifactCatalogRootTestFixture() {
                     )
             } else respond(request)
         }
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
+        awaitSourceChat(fixture.sourceTitle)
         openArtifactsHub()
         awaitText(fixture.summary.title)
         compose.onNodeWithText(fixture.summary.title).performClick()
         return fixture
+    }
+
+    private fun awaitSourceChat(title: String) {
+        val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+        val api = app.fixture
+        val timings = ConcurrentHashMap<String, Long>()
+        val start = TimeSource.Monotonic.markNow()
+        fun mark(stage: String) {
+            timings.putIfAbsent(stage, start.elapsedNow().inWholeMilliseconds)
+        }
+        val respond = api.commandResponse
+        api.commandResponse = { request ->
+            when (val path = checkNotNull(request.requestUrl).encodedPath) {
+                "/api/projects/snapshot",
+                "/api/indicators",
+                "/api/chat-thread-drafts",
+                "/api/v2/models" -> mark(path)
+            }
+            respond(request)
+        }
+        val snapshot = api.snapshot
+        api.snapshot = { snapshot().also { mark("snapshot") } }
+        val events = api.events
+        api.events = { request ->
+            events(request).also {
+                if (request.requestUrl?.queryParameter("sinceSeqId") == null) mark("events")
+            }
+        }
+        app.responseGate.countDown()
+        try {
+            waitUntilMainIdle("Markdown source chat title", 10_000) {
+                mark("first poll")
+                val list = session.uiState.value.ready?.chats?.uiState?.value
+                if (list == null || list.threads.none { it.title == title })
+                    return@waitUntilMainIdle false
+                mark("source row")
+                compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty()
+            }
+            mark("title")
+        } catch (error: ComposeTimeoutException) {
+            val list = session.uiState.value.ready?.chats?.uiState?.value
+            throw AssertionError(
+                "Markdown source chat missing. Startup (ms) $timings, list=${list?.listPhase}, failure=${list?.listReadFailure}",
+                error,
+            )
+        } finally {
+            println("Markdown source chat startup (ms) $timings")
+        }
     }
 }
