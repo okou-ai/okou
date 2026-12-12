@@ -99,7 +99,9 @@ struct OkouApp: App {
     WindowGroup {
       Group {
         #if DEBUG || STAGING
-          if Self.isSSHAuthorizationPreview {
+          if ProcessInfo.processInfo.environment["OKOU_QA_CONDITIONS"] == "computation" {
+            DeviceBenchmark()
+          } else if Self.isSSHAuthorizationPreview {
             NavigationStack { SSHAuthorizationGallery() }
           } else if Self.isChatCardsPreview {
             NavigationStack { ChatCardsGallery() }
@@ -249,6 +251,13 @@ private struct WorkspaceRootView: View {
   var body: some View {
     // Every workspace view reads the session's graph from this one provider.
     StoreProvider(store.graph) { workspace }
+      #if STAGING
+        .overlay(alignment: .top) {
+          if ProcessInfo.processInfo.environment["OKOU_QA_CONDITIONS"] == "workspace" {
+            DeviceChecks(store: store).padding(.top, 58)
+          }
+        }
+      #endif
   }
 
   private var workspace: some View {

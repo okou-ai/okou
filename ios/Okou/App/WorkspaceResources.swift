@@ -62,7 +62,14 @@ final class WorkspaceResources {
     let service = ChatModelService(client: client)
     let userModels = WorkspaceRead(
       "user models", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
-      readiness: modelReadiness, read: service.userModels)
+      readiness: modelReadiness,
+      read: {
+        let result = try await service.userModels()
+        #if STAGING
+          try await DeviceModelWait.shared.holdIfRequested()
+        #endif
+        return result
+      })
     let featureSnapshot = WorkspaceFeatureSwitches(
       sync: sync, service: service, store: store, lifecycleTasks: lifecycleTasks)
     self.featureSnapshot = featureSnapshot

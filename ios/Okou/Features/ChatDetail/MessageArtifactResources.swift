@@ -54,6 +54,10 @@ final class MessageArtifactResources {
     cards.charge(read, bytes: bytes)
   }
 
+  #if STAGING
+    var qaCounts: String { "\(cards.qaCount),\(details.qaCount)" }
+  #endif
+
   func reduceMemory() {
     cards.releaseIdle()
     details.releaseIdle()
@@ -332,6 +336,10 @@ private final class ArtifactReadCache<Key: Hashable, Read: AnyObject> {
     }
   }
 
+  #if STAGING
+    var qaCount: Int { recent.count }
+  #endif
+
   func releaseIdle() {
     recent.removeAll()
     bytes = 0
@@ -346,3 +354,31 @@ private final class ArtifactReadCache<Key: Hashable, Read: AnyObject> {
     releaseIdle()
   }
 }
+
+#if DEBUG || STAGING
+  @MainActor
+  enum DeviceRetention {
+    private final class Payload {
+      let data: Data
+      init(_ bytes: Int) {
+        data = Data(repeating: 0x61, count: bytes)
+      }
+    }
+
+    static func counts(limit: Int, size: Int) -> String {
+      let cache = ArtifactReadCache<Int, Payload>(limit: limit, byteLimit: 16 * 1024 * 1024)
+      let active = Payload(2048)
+      cache.insert(active, for: -1)
+      cache.charge(active, bytes: active.data.count)
+      for i in 0..<100 {
+        let read = Payload(size)
+        cache.insert(read, for: i)
+        cache.charge(read, bytes: read.data.count)
+      }
+      let count = (0..<100).filter { cache.lookup($0) != nil }.count
+      cache.releaseIdle()
+      let after = (0..<100).filter { cache.lookup($0) != nil }.count
+      return "\(count)/\(after)/\(cache.lookup(-1) === active)"
+    }
+  }
+#endif

@@ -38,7 +38,7 @@ final class AppLifecycle {
 
   init(
     authentication: AuthenticationService, configuration: AppConfiguration,
-    session: URLSession = .shared, notifications: NotificationService
+    session: URLSession = DeviceCheckSession.make(), notifications: NotificationService
   ) {
     self.authentication = authentication
     self.configuration = configuration
