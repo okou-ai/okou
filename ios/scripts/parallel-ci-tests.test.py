@@ -263,24 +263,34 @@ else:
     sys.exit(99)
 sys.exit(7 if role == os.environ["FAIL_ROLE"] else 0)
 """
-        for failure in ("", "boot", "receive"):
+        for failure in ("", "boot", "receive", "unpack"):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 scripts = root / "ios/scripts"
                 scripts.mkdir(parents=True)
                 for name in ("preboot-simulator.py", "wait-ci-test-artifact.py"):
                     (scripts / name).write_text(fixture)
+                (scripts / "transfer-ci-test-products.sh").write_text(
+                    '[[ "$1" == unpack && -f "$RUNNER_TEMP/receive" && '
+                    '-f "$RUNNER_TEMP/boot" && -z "$GH_TOKEN" ]] || exit 98\n'
+                    'touch "$RUNNER_TEMP/unpack"\n'
+                    'if [[ "$FAIL_ROLE" == unpack ]]; then exit 7; fi\n'
+                )
                 run = subprocess.run(
                     ["bash", str(SCRIPTS / "prepare-parallel-simulator.sh")],
                     cwd=tmp,
                     check=False,
-                    env=os.environ | {"RUNNER_TEMP": tmp, "FAIL_ROLE": failure},
+                    env=os.environ
+                    | {"RUNNER_TEMP": tmp, "FAIL_ROLE": failure, "GH_TOKEN": "fixture"},
                     capture_output=True,
                     timeout=10,
                 )
                 self.assertEqual(run.returncode, 7 if failure else 0, run.stderr)
                 self.assertTrue(
                     all((root / role).exists() for role in ("boot", "receive"))
+                )
+                self.assertEqual(
+                    (root / "unpack").exists(), failure not in ("boot", "receive")
                 )
 
 
@@ -352,6 +362,11 @@ class ProductTests(unittest.TestCase):
         alias = products / "Debug-iphonesimulator/Okou.app/alias"
         self.assertTrue(alias.is_symlink())
         self.assertTrue(os.access(alias, os.X_OK))
+
+    def test_rejects_corrupt_compressed_products(self):
+        (self.dst / "ios-native-products/products.tar.zst").write_bytes(b"invalid zstd")
+        self.assertNotEqual(self.command("unpack", self.dst).returncode, 0)
+        self.assertFalse((self.dst / "okou-ios-ci/DerivedData").exists())
 
     def test_rejects_wrong_run_toolchain_and_package_lock_before_extraction(self):
         for env in [

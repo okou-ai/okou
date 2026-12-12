@@ -10,7 +10,7 @@ final class ChatDraftTests: XCTestCase {
   func testAtomicStorageReopensAndIsolatesOriginUserOrganizationAndThread() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
-    let origin = URL(string: "https://api.example.invalid")!
+    let origin = URL(string: "https://\(UUID().uuidString).example.invalid")!
     let scope = ChatCacheScope(apiBaseURL: origin, userID: "user", workspaceID: "org")
     var document = ChatDraftDocument()
     document.replaceText("Restored after restart")
@@ -39,27 +39,30 @@ final class ChatDraftTests: XCTestCase {
         try ChatDraftStorage(scope: other, directory: directory).load(
           workspace.key, as: ComposerDraft.self))
     }
+    try reopened.save(draft, key: thread.key)
     try reopened.save(ComposerDraft(), key: workspace.key)
+    let verified = ChatDraftStorage(scope: scope, directory: directory)
+    XCTAssertEqual(try verified.load(thread.key, as: ComposerDraft.self), draft)
     XCTAssertEqual(try reopened.load(workspace.key, as: ComposerDraft.self), ComposerDraft())
   }
 
-  func testIncompleteRemoteResponseFailsInsteadOfBecomingAnEmptyDraft() async throws {
-    let fixture = ChatHTTPFixture { request in
+  func testTruncatedRemoteDraftIsNotAnInstructionToClearLocalInput() async throws {
+    let fixture = ChatHTTPFixture.api { request in
       guard matchesChatRequest(request, method: "GET", path: "/api/chat-drafts/composer") else {
         throw URLError(.unsupportedURL)
       }
-      return ChatHTTPResponse(body: "{\"draftUserMessage\":null}")
+      return ChatHTTPResponse(body: #"{"draftUserMessage":null}"#)
     }
     do {
       _ = try await ChatDraftRepository(client: fixture.client).load(.workspace)
-      XCTFail("Missing required draft metadata must not silently clear local content")
+      XCTFail("An incomplete response cannot substitute for an empty draft")
     } catch APIClientError.incompatibleData {}
   }
 
   func testOnlyCanonicalThreadDraftMissesRetireTheParent() async throws {
     let threadID = UUID().uuidString
     let code = Mutex("CHAT_THREAD_NOT_FOUND")
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       switch (request.httpMethod, request.url?.path) {
       case ("GET", "/api/chat-drafts/composer"),
         ("GET", "/api/chat-threads/\(threadID)/composer-draft"),
@@ -100,7 +103,7 @@ final class ChatDraftTests: XCTestCase {
       from: Data(
         #"{"draftUserMessage":{"version":1,"parts":[{"type":"text","text":"Draft"},{"type":"chat_thread","threadId":"\#(threadID)","titleSnapshot":"Referenced"}]},"draftAttachments":null}"#
           .utf8))
-    let fixture = ChatHTTPFixture(
+    let fixture = ChatHTTPFixture.api(
       onHandledRequest: { request in
         paths.withLock { $0.append(request.httpMethod! + " " + request.url!.path) }
       },

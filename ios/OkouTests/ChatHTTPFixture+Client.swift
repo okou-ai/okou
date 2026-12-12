@@ -1,9 +1,35 @@
 import ChatData
 import ChatDataTestSupport
+import ChatDomain
 import Foundation
 import XCTest
 
+@testable import Okou
+
 extension ChatHTTPFixture {
+  var memberScope: ChatCacheScope {
+    ChatCacheScope(apiBaseURL: baseURL, userID: Self.userID, workspaceID: Self.workspaceID)
+  }
+
+  @MainActor
+  func workspace(draftsIn directory: CacheTestDirectory? = nil) -> WorkspaceStore {
+    let storage = directory.map { ChatDraftStorage(scope: memberScope, directory: $0.url) }
+    return WorkspaceStore(client: client, webURL: baseURL, draftStorage: storage)
+  }
+
+  @MainActor
+  func approvalConversation(threadID: String) -> ConversationStore {
+    let api = client
+    let sync = ChatSync(client: api)
+    let thread = ChatThread(
+      id: threadID, title: "Approval", createdAt: .now, updatedAt: .now, sortAt: .now)
+    return ConversationStore(
+      thread: thread, sync: sync, commands: ChatCommands(client: api, sync: sync),
+      graph: makeTestWorkspaceGraph(), webURL: baseURL,
+      messageMarkdown: MessageMarkdownCache(baseURL: baseURL),
+      isVisible: { true }, didMarkRead: { _ in }, didSend: {}, didFail: { _ in }, didSettle: {})
+  }
+
   convenience init(
     clientVersion: String = "1.2.3", file: StaticString = #filePath,
     line: UInt = #line, onHandledRequest: (@Sendable (URLRequest) -> Void)? = nil,
@@ -13,6 +39,21 @@ extension ChatHTTPFixture {
       clientVersion: clientVersion,
       onUnhandledRequest: { XCTFail($0, file: file, line: line) },
       onHandledRequest: onHandledRequest, handler: handler)
+  }
+
+  static func api(
+    issuer: AuthenticationHTTPFixture? = nil,
+    clientVersion: String = "1.2.3", file: StaticString = #filePath, line: UInt = #line,
+    onHandledRequest: (@Sendable (URLRequest) -> Void)? = nil, handler: @escaping Handler
+  ) -> ChatHTTPFixture {
+    ChatHTTPFixture(
+      clientVersion: clientVersion, file: file, line: line, onHandledRequest: onHandledRequest,
+      handler: scopedAPI(
+        version: clientVersion,
+        acceptsBearer: { header in
+          if let issuer { return issuer.recognizes(header) }
+          return header == "Bearer local-test-session"
+        }, handler: handler))
   }
 
   var client: APIClient {

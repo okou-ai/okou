@@ -98,6 +98,30 @@ class PackageSourceTests(unittest.TestCase):
                     self.git("-C", str(clone), "show", "1.0.0:source").strip(), "locked"
                 )
 
+    def test_restored_packages_require_the_entire_locked_graph(self):
+        self.resolved.write_text(json.dumps({"pins": self.pins}))
+        packages = self.build / "SourcePackages"
+        checkout = packages / "checkouts/Dependency"
+        checkout.parent.mkdir(parents=True)
+        command = [
+            "python3",
+            str(SCRIPT),
+            "--check-cache",
+            str(self.resolved),
+            str(self.build),
+        ]
+        self.git("clone", "-q", str(self.origin), str(checkout))
+        (packages / "workspace-state.json").write_text("{}")
+        self.assertEqual(subprocess.run(command, check=False).returncode, 1)
+        self.git("-C", str(checkout), "checkout", "-q", self.revision)
+        self.assertEqual(subprocess.run(command, check=False).returncode, 0)
+        (checkout / "source").write_text("changed")
+        self.assertEqual(subprocess.run(command, check=False).returncode, 1)
+        self.git("-C", str(checkout), "restore", "source")
+        self.pins.append(dict(self.pins[0], identity="missing"))
+        self.resolved.write_text(json.dumps({"pins": self.pins}))
+        self.assertEqual(subprocess.run(command, check=False).returncode, 1)
+
     def test_received_sources_must_match_every_locked_revision(self):
         result = self.prepare()
         self.assertEqual(result.returncode, 0, result.stderr)

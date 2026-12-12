@@ -15,7 +15,7 @@ import matching
 import registry
 import request_classification
 from logging_utils import log_proxy_entry
-from path_language import MAX_PATH_CHARACTERS
+from path_security import MAX_PATH_VALIDATION_CHARACTERS
 from request_authority import AuthorityValidationError
 from runtime_url_parsing import split_runtime_url, strip_url_query_and_fragment
 
@@ -28,7 +28,7 @@ _UPSTREAM_DESTINATION_UNBOUND_ERROR: Final = "upstream_destination_unbound"
 _HTTP_STATUS_CONFLICT = 409
 # Bound each rejected diagnostic, including its marker. Twice the matcher path
 # budget leaves room for an ordinary authority plus any within-budget path.
-_MAX_REJECTED_DIAGNOSTIC_CHARACTERS: Final = 2 * MAX_PATH_CHARACTERS
+_MAX_REJECTED_DIAGNOSTIC_CHARACTERS: Final = 2 * MAX_PATH_VALIDATION_CHARACTERS
 _DIAGNOSTIC_TRUNCATION_MARKER: Final = "...[truncated]"
 
 

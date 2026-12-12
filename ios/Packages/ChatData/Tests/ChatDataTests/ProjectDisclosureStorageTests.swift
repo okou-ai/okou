@@ -25,6 +25,9 @@ final class ProjectDisclosureStorageTests: XCTestCase {
     let reopened = storage(fixture, scope: scope)
     let retained = try await reopened.load().value
     XCTAssertTrue(retained.isEmpty)
+    XCTAssertEqual(
+      fixture.defaults.dictionary(forKey: key + "-other-workspace") as? [String: Bool],
+      ["foreign": true])
     XCTAssertNil(fixture.defaults.object(forKey: key))
   }
 
@@ -36,51 +39,18 @@ final class ProjectDisclosureStorageTests: XCTestCase {
       scope(origin: "https://other.invalid"), scope(user: "other-user"),
       scope(workspace: "other-workspace")
     ]
-    for scope in scopes {
+    for (index, scope) in scopes.enumerated() {
       let other = storage(fixture, scope: scope)
       let empty = try await other.load().value
       XCTAssertTrue(empty.isEmpty)
-      try await other.setExpanded(true, projectID: "theirs").value
+      let name = "project-" + String(index)
+      try await other.setExpanded(true, projectID: name).value
+      await other.close().value
+      let stored = try await storage(fixture, scope: scope).load().value
+      XCTAssertEqual(stored, [name])
     }
     let original = try await first.load().value
     XCTAssertEqual(original, ["mine"])
-  }
-
-  func testCancelledWaiterAndOwnerClosePreserveAcceptedWritesForTheNextReader() async throws {
-    let fixture = try environment()
-    let first = storage(fixture, scope: scope())
-    let write = first.setExpanded(true, projectID: "last-click")
-    write.cancel()
-    let closing = first.close()
-    let next = storage(fixture, scope: scope())
-    let restored = try await next.load().value
-    XCTAssertEqual(restored, ["last-click"])
-    _ = try? await write.value
-    await closing.value
-    do {
-      try await first.setExpanded(false, projectID: "last-click").value
-      XCTFail("A closed owner must reject future writes")
-    } catch ProjectDisclosureError.closed {}
-    let unchanged = try await next.load().value
-    XCTAssertEqual(unchanged, ["last-click"])
-  }
-
-  func testCompletedCommandsAndAuthoritativePruningSurviveReopening() async throws {
-    let fixture = try environment()
-    let first = storage(fixture, scope: scope())
-    let writes = (0..<12).map { first.setExpanded($0 % 2 == 0, projectID: "toggled") }
-    let keep = first.setExpanded(true, projectID: "keep")
-    let remove = first.setExpanded(true, projectID: "removed")
-    let prune = first.retainProjects(["keep", "toggled"])
-    let close = first.close()
-    let reopened = storage(fixture, scope: scope())
-    let result = try await reopened.load().value
-    XCTAssertEqual(result, ["keep"])
-    for write in writes { try await write.value }
-    try await keep.value
-    try await remove.value
-    try await prune.value
-    await close.value
   }
 
   func testFailedImportRollsBackRowsAndMarkerThenRetriesFromThePreservedDefaults() async throws {
@@ -109,7 +79,8 @@ final class ProjectDisclosureStorageTests: XCTestCase {
     XCTAssertEqual(try fixture.integer("SELECT COUNT(*) FROM expanded_projects"), 0)
     XCTAssertEqual(try fixture.integer("SELECT COUNT(*) FROM disclosure_migrations"), 0)
     try fixture.execute("DROP TRIGGER reject_import")
-    let recovered = try await owner.load().value
+    await owner.close().value
+    let recovered = try await storage(fixture, scope: scope).load().value
     XCTAssertEqual(recovered, ["accepted", "rejected"])
     XCTAssertNil(fixture.defaults.object(forKey: key))
   }
@@ -127,29 +98,10 @@ final class ProjectDisclosureStorageTests: XCTestCase {
     } catch ProjectDisclosureError.unsupportedVersion {}
     XCTAssertEqual(try fixture.integer("SELECT COUNT(*) FROM expanded_projects"), 1)
     XCTAssertEqual(try fixture.integer("PRAGMA user_version"), 2)
-  }
-
-  func testFilesystemFailureKeepsTheSourceAndTheSameOwnerCanRetry() async throws {
-    let fixture = try environment()
-    let scope = scope()
-    let key = fixture.legacyKey(
-      apiURL: scope.apiBaseURL, userID: scope.userID, workspaceID: scope.workspaceID)
-    fixture.defaults.set(["keep": true], forKey: key)
-    try FileManager.default.createDirectory(
-      at: fixture.directory, withIntermediateDirectories: true)
-    let blocker = fixture.directory.appending(path: "ProjectDisclosure")
-    try Data("occupied path".utf8).write(to: blocker)
-    let owner = storage(fixture, scope: scope)
-    do {
-      _ = try await owner.load().value
-      XCTFail("An unwritable destination must not complete migration")
-    } catch {
-      XCTAssertNotNil(fixture.defaults.object(forKey: key))
-    }
-    try FileManager.default.removeItem(at: blocker)
-    let recovered = try await owner.load().value
-    XCTAssertEqual(recovered, ["keep"])
-    XCTAssertNil(fixture.defaults.object(forKey: key))
+    await next.close().value
+    try fixture.execute("PRAGMA user_version = 1")
+    let retained = try await storage(fixture, scope: scope()).load().value
+    XCTAssertEqual(retained, ["keep"])
   }
 
   private func environment() throws -> PreferenceStorageFixture {

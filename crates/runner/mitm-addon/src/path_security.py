@@ -17,16 +17,18 @@ _MAX_CONSECUTIVE_NONSTARTERS = 30
 MAX_PATH_VALIDATION_CHARACTERS = 64 * 1024
 
 
-def has_unsafe_path(path: str) -> bool:
+def has_unsafe_path(path: str, *, reject_boundaries: bool = False) -> bool:
     """Return True when a URL path exceeds the validation budget or may hide unsafe syntax."""
     if len(path) > MAX_PATH_VALIDATION_CHARACTERS:
         return True
-    if "\\" in path:
+    if "\\" in path or (reject_boundaries and ("?" in path or "#" in path)):
         return True
     raw_segments = path.split("/")
     if path.isascii() and path.isprintable() and "%" not in path:
         return any(_path_part_is_dot_segment(segment) for segment in raw_segments)
-    return any(_segment_has_unsafe_path(raw_segment) for raw_segment in raw_segments)
+    return any(
+        _segment_has_unsafe_path(raw_segment, reject_boundaries) for raw_segment in raw_segments
+    )
 
 
 def has_unsafe_url_path(url: str) -> bool:
@@ -51,10 +53,10 @@ def has_unsafe_url_path(url: str) -> bool:
     return has_unsafe_path(path_and_after[:path_end])
 
 
-def _segment_has_unsafe_path(raw_segment: str) -> bool:
+def _segment_has_unsafe_path(raw_segment: str, reject_boundaries: bool) -> bool:
     segment = raw_segment
     for _ in range(_MAX_PERCENT_DECODE_PASSES):
-        if _segment_has_unsafe_syntax(segment):
+        if _segment_has_unsafe_syntax(segment, reject_boundaries):
             return True
 
         decoded = _percent_decode_segment(segment)
@@ -64,22 +66,22 @@ def _segment_has_unsafe_path(raw_segment: str) -> bool:
             return False
         segment = decoded
 
-    if _segment_has_unsafe_syntax(segment):
+    if _segment_has_unsafe_syntax(segment, reject_boundaries):
         return True
     # A still-changing nested encoding can hide unsafe syntax just past the bound.
     decoded = _percent_decode_segment(segment)
     return decoded is None or decoded != segment
 
 
-def _segment_has_unsafe_syntax(segment: str) -> bool:
-    if _segment_has_unsafe_syntax_parts(segment):
+def _segment_has_unsafe_syntax(segment: str, reject_boundaries: bool) -> bool:
+    if _segment_has_unsafe_syntax_parts(segment, reject_boundaries):
         return True
     if _segment_exceeds_normalization_budget(segment):
         return True
 
     normalized = unicodedata.normalize(_COMPATIBILITY_NORMALIZATION_FORM, segment)
     return normalized != segment and (
-        "%" in normalized or _segment_has_unsafe_syntax_parts(normalized)
+        "%" in normalized or _segment_has_unsafe_syntax_parts(normalized, reject_boundaries)
     )
 
 
@@ -102,8 +104,10 @@ def _segment_exceeds_normalization_budget(segment: str) -> bool:
     return False
 
 
-def _segment_has_unsafe_syntax_parts(segment: str) -> bool:
-    if has_unsafe_url_codepoint(segment):
+def _segment_has_unsafe_syntax_parts(segment: str, reject_boundaries: bool) -> bool:
+    if has_unsafe_url_codepoint(segment) or (
+        reject_boundaries and ("?" in segment or "#" in segment)
+    ):
         return True
     if "\\" in segment:
         return True

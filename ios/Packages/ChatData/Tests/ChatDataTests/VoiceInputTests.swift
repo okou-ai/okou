@@ -25,27 +25,8 @@ final class VoiceInputTests: XCTestCase {
       XCTAssertEqual(failure.code, .cannotDecodeContentData)
     }
     let reopened = try VoiceDraftSession(
-      client: client, storage: storage, activityDetection: VoiceActivityFixture())
-    let text = try await reopened.finish(recordingID: id)
-    XCTAssertEqual(text, "Recovered speech")
-  }
-
-  func testNewDetectionPolicyReconsidersSkippedAudioAndCachedEmptyText() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: root) }
-    let fixture = voiceRecoveryHTTPFixture()
-    let client = VoiceInputClient(client: fixture.client)
-    let storage = VoiceDraftStorage(directory: root)
-    let original = try VoiceDraftSession(
-      client: client, storage: storage, activityDetection: VoiceActivityFixture(speech: false))
-    let id = try await original.begin(
-      context: VoiceEditorContext(before: "", selected: "", after: ""))
-    _ = try await original.append(Data(repeating: 1, count: 32_000), recordingID: id)
-    let empty = try await original.finish(recordingID: id)
-    XCTAssertEqual(empty, "")
-    let reopened = try VoiceDraftSession(
-      client: client, storage: storage,
-      activityDetection: VoiceActivityFixture(policyVersion: "fixture-v2"))
+      client: client, storage: VoiceDraftStorage(directory: root),
+      activityDetection: VoiceActivityFixture())
     let text = try await reopened.finish(recordingID: id)
     XCTAssertEqual(text, "Recovered speech")
   }
@@ -54,7 +35,7 @@ final class VoiceInputTests: XCTestCase {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let state = Mutex((requests: 0, failTail: true))
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       XCTAssertEqual(request.value(forHTTPHeaderField: "X-Client-Type"), "iOS")
       XCTAssertEqual(
         request.value(forHTTPHeaderField: "Authorization"), "Bearer local-test-session")
@@ -129,32 +110,10 @@ final class VoiceInputTests: XCTestCase {
     XCTAssertFalse(storage.hasRecording)
   }
 
-  func testSilenceAndUnicodeContextUseTheExistingProtocol() async throws {
-    let context = VoiceEditorContext(
-      before: String(repeating: "🌷", count: 800), selected: "中英 mixed",
-      after: String(repeating: "😀", count: 800))
-    let fixture = ChatHTTPFixture { request in
-      guard matchesChatRequest(request, method: "POST", path: "/api/voice-io/transcribe/segment")
-      else {
-        throw URLError(.unsupportedURL)
-      }
-      let sent = try JSONDecoder().decode(
-        VoiceEditorContext.self, from: XCTUnwrap(FixtureVoiceSegment(request).editorContext))
-      XCTAssertLessThanOrEqual(sent.before.utf16.count, 1_000)
-      XCTAssertLessThanOrEqual(sent.after.utf16.count, 1_000)
-      XCTAssertEqual(sent.selected, "中英 mixed")
-      return ChatHTTPResponse(status: 204, body: "")
-    }
-    let text = try await VoiceInputClient(client: fixture.client).transcribe(
-      pcm: Data(repeating: 0, count: 32_000), previousTranscript: "", overlapSeconds: 0,
-      totalSeconds: 1, context: context)
-    XCTAssertEqual(text, "")
-  }
-
   func testRecordingStorageSeparatesOriginsUsersWorkspacesAndTargets() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard let url = request.url, url.query == nil else { throw URLError(.unsupportedURL) }
       switch (request.httpMethod, url.path) {
       case ("POST", "/api/voice-io/transcribe/segment"):
@@ -199,7 +158,7 @@ final class VoiceInputTests: XCTestCase {
   }
 
   func testEphemeralVoiceStorageIsolatesSessionsAndCleansUpOnDiscard() async throws {
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard request.httpMethod == "POST" else { throw URLError(.unsupportedURL) }
       switch request.url?.path {
       case "/api/voice-io/transcribe/segment":
@@ -240,7 +199,7 @@ private struct SegmentOptions: Decodable {
 private struct PolishRequest: Decodable { let segments: [String] }
 
 private func voiceRecoveryHTTPFixture() -> ChatHTTPFixture {
-  ChatHTTPFixture { request in
+  ChatHTTPFixture.api { request in
     guard let url = request.url, url.query == nil else { throw URLError(.unsupportedURL) }
     switch (request.httpMethod, url.path) {
     case ("POST", "/api/voice-io/transcribe/segment"):

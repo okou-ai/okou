@@ -172,6 +172,23 @@ class HistoryProjectionTest {
         assertEquals("Related chat", forwarded.blocks[1].title)
         assertEquals("release.txt", forwarded.blocks.last().attachment?.filename)
         assertNull(triggerMessage(mention, textPart(text), type = "input.prompt").trigger)
+        assertEquals(
+            ConversationLink.Chat(CHAT_IN_PROJECT, MessageLinkAnchor(originRun, true)),
+            expectedSource.destination(),
+        )
+        val output = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+        val fork =
+            """{"type":"chat_fork","threadId":"$CHAT_IN_PROJECT","runId":"$originRun","eventId":"$output","titleSnapshot":"Release planning"}"""
+        val branch = triggerMessage(textPart(text), fork, type = "input.prompt")
+        assertEquals(text, branch.blocks.single().text)
+        assertEquals(
+            ConversationLink.Chat(CHAT_IN_PROJECT, MessageLinkAnchor(output, false)),
+            branch.trigger?.origin?.destination(),
+        )
+        assertNull(
+            triggerMessage(fork.replace(output, "invalid"), textPart(text), type = "input.prompt")
+                .trigger,
+        )
     }
 
     @Test

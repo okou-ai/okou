@@ -675,11 +675,11 @@ in a transparent `FlowRow` at the end of the display turn, after the reply,
 artifact cards, and any failure or stopped status. Keep the finish mark and
 follow-up below the actions. Present View run logs (only when the active
 workspace enables `_debug` and the turn has a non-blank run ID), Copy reply,
-Share reply, and Credit usage in that order. Hide the action row during Share
+Share reply, Fork from here, and Credit usage in that order. Hide the action row during Share
 conversation selection.
 
 Use Material 3 Extra Small `IconButton` controls for `monitoring`,
-`content_copy`, and `share` (`32 × 32dp` circular visual containers, `20dp`
+`content_copy`, `share`, and `fork_right` (`32 × 32dp` circular visual containers, `20dp`
 glyphs, `OnSurfaceVariant` resting color) and an Extra Small `TextButton` with
 `paid` and the total for Credit usage (`32dp` minimum visual height,
 full-pill `ButtonDefaults.textShape`, `6dp` start, `10dp` end, and `6dp`
@@ -729,6 +729,25 @@ for that turn. The preview uses a fixed selection. Closing it returns to the
 same draft and reading position, and restores keyboard focus to Share reply.
 Creation, uncertain write recovery, access and confirmed link actions follow
 [Share conversation](#share-conversation).
+
+### Fork from here
+
+When the active workspace enables `chatThreadFork`, show Fork from here on
+the last persisted text answer of each display turn. While the composer
+restores local drafts, hide Fork and keep other reply actions available.
+Exclude streaming answers, errors and status-only turns. A follow-up during
+a Run starts a separate turn. Keep the original output as the boundary even
+if more messages arrive. Open the [fork composer](composer.md#reply-forks).
+
+Show the verified source above the new chat's first message as
+`Forked from <chat title>` with `fork_right`, even with creation off. Use
+the existing trigger style and access rules. Open the exact output and
+highlight it. Keep an unavailable source as a label. Ordinary forwarded
+messages still link to the originating Run.
+
+Verify the action order and wrapping in both themes and at 320dp with 200%
+text. Check switching off, Share selection, multiple outputs, a stopped
+turn with a reply, and Back from the event link.
 
 ### Credit usage
 
@@ -1252,6 +1271,20 @@ grant and an unsent follow-up, offer `Continue`. Confirm that the grant is
 still active before sending. If access expires while checking Continue, ask
 the user to approve again. When access changes during an Allow action,
 finish checking the current directory before approving or continuing.
+
+With a request visible, grant access and send the follow-up on another
+client. Check the original input receipt on a device change and when that
+input appears in the same chat. Whether the receipt or the grant arrives
+first, show `Follow-up sent` without requiring a tap. If the receipt check
+fails, show the check failure and withhold Continue until a successful
+check. If the local approval result is uncertain, check the receipt when
+access is confirmed, including after reopening or when the grant arrives
+before the local approval returns. Keep the approval pending until it
+returns. Refresh alone never grants access or starts a follow-up. Stop
+retrying receipt reads when the last copy of the card leaves the screen.
+Retry a directory read only for visible requests or an approval in
+progress. Check again on return.
+
 Retain the confirmed grant when
 delivery is unconfirmed. Check the original input receipt and resend safely
 under the shared automatic backoff while the card is active. Recheck the
@@ -1332,6 +1365,16 @@ confirmation disabled until the current decisions arrive. If a target is
 missing, close the review and show `Action unavailable` on the card. If all
 decisions already match and there is no follow-up to send, show the satisfied
 status and let the user close the review.
+
+Save a single or batch request without a follow-up. Show `Request saved`
+while all decisions still match. Recheck on permission changes, foreground
+return and reopening. Skip policy read retries while the card is hidden.
+At a timed grant's expiry, use the current default
+for that permission. If any decision no longer matches, restore `Review`
+and let the user choose a new duration for an allow request. Keep the other
+active grants. Only an explicit confirmation may save new decisions.
+If a partial save is later confirmed by a policy refresh, release its
+duration lock as well. A later revocation starts a new decision.
 
 Refresh the policy before acting. If any permission shown as already
 satisfied now needs a write, show the updated review and wait for another

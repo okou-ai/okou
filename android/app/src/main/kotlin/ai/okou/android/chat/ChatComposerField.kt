@@ -1225,7 +1225,7 @@ internal fun rememberComposerTargetSlice(
                 if (hasDraft) entry.text else state.openingText(target),
                 chooseDestination && state.firstInputPending,
                 state.canSend(target),
-                state.journal?.newChatModel.takeIf { showNewChatModel },
+                state.draftModel(target).takeIf { showNewChatModel },
                 showNewChatModel && state.canEditDraftModel(target),
             )
         }

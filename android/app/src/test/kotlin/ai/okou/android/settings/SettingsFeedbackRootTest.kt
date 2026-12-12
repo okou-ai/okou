@@ -383,7 +383,7 @@ class SettingsFeedbackRootTest {
             compose.waitUntil("Conversation debug switch read settles", 10_000) {
                 shadowOf(Looper.getMainLooper()).idle()
                 app.settings.featureSwitchReads.get() > 0 &&
-                    settingsModel.uiState.value.debugOptions.value == false
+                    settingsModel.uiState.value.conversationOptions.value?.debug == false
             }
             val readsBeforeModelAccounts = app.settings.featureSwitchReads.get()
             compose.onNodeWithTag("message_input").performTextInput("Draft to preserve")

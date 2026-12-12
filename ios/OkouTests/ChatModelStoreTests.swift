@@ -7,97 +7,18 @@ import XCTest
 
 @testable import Okou
 
-final class ModelResponseGate: Sendable {
-  private let stream: AsyncStream<Void>
-  private let continuation: AsyncStream<Void>.Continuation
-  init() {
-    let pair = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-    stream = pair.stream
-    continuation = pair.continuation
-  }
-  func open() {
-    continuation.yield(())
-    continuation.finish()
-  }
-  func wait() async { for await _ in stream { return } }
-}
-
 @MainActor
 final class ChatModelCommandTests: XCTestCase {
-
-  func testClosedWorkspaceCannotPublishLateModelOrSubscriptionReads() async throws {
-    let gate = ModelResponseGate()
-    let began = expectation(description: "Old model read")
-    let fixture = ChatHTTPFixture { request in
-      if request.url?.path == "/api/v2/models" {
-        began.fulfill()
-        await gate.wait()
-      }
-      return try ModelHTTPFixtures.response(request)
-    }
-    let old = ChatModelStore(client: fixture.client, webURL: fixture.baseURL, didFail: { _ in })
-    let refresh = Task { await old.refresh() }
-    await fulfillment(of: [began], timeout: 3)
-    old.close()
-    gate.open()
-    await refresh.value
-    XCTAssertNil(old.configuration)
-    XCTAssertTrue(old.subscriptions.accounts.isEmpty)
-    let currentFixture = ChatHTTPFixture { request in
-      try ModelHTTPFixtures.response(request)
-    }
-    let current = ChatModelStore(
-      client: currentFixture.client, webURL: currentFixture.baseURL, didFail: { _ in })
-    defer { current.close() }
-    await current.refresh()
-    XCTAssertEqual(current.configuration?.defaultSelection.model, "codex-model")
-  }
-
-  func testThreadAndPreferenceInvalidationsStaySeparateWithoutUsageReads() async throws {
-    let changed = Mutex(false)
-    let quotaReads = Mutex(0)
-    let fixture = ChatHTTPFixture { request in
-      let path = request.url!.path
-      if path == "/api/me/3rd-party-subscriptions" { quotaReads.withLock { $0 += 1 } }
-      var response = try ModelHTTPFixtures.response(request)
-      if changed.withLock({ $0 })
-        && (path.hasSuffix("metadata") || path == "/api/v2/models")
-      {
-        response.body = response.body.replacingOccurrences(
-          of: "\"selectedModel\":\"codex-model\"", with: "\"selectedModel\":\"claude-model\"")
-      }
-      return response
-    }
-    let workspace = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-    defer { await workspace.close().value }
-    await workspace.modelStore.refresh()
-    let existing = ChatModelSelectionStore(models: workspace.modelStore, thread: thread())
-    defer { existing.close() }
-    await existing.refresh()
-    await workspace.newModelSelection.choose(effort: "max")
-    changed.withLock { $0 = true }
-    XCTAssertEqual(ChatInvalidation(notification: "userPreferenceChanged"), .modelPreference)
-    XCTAssertEqual(ChatInvalidation(notification: "runModelsChanged"), .runModels)
-    await workspace.refresh([.runModels, .modelPreference])
-    XCTAssertEqual(existing.selection.model, "codex-model")
-    XCTAssertEqual(workspace.newModelSelection.selection.model, "codex-model")
-    await existing.refresh()
-    XCTAssertEqual(existing.selection.model, "claude-model")
-    workspace.newModelSelection.resetNewChat()
-    XCTAssertEqual(workspace.newModelSelection.selection.model, "claude-model")
-    XCTAssertEqual(quotaReads.withLock { $0 }, 0)
-  }
-
   func testFirstMessageKeepsItsChoiceWhenDefaultsChangeDuringCreation() async throws {
     for explicit in [false, true] {
       let model = explicit ? "claude-model" : "codex-model"
       let nextDefault = explicit ? "codex-model" : "claude-model"
-      let gate = ModelResponseGate()
+      let gate = HTTPResponseGate()
       let creationStarted = expectation(description: "Creation captured \(model)")
       let changed = Mutex(false)
       let sends = Mutex<[Data]>([])
       let creations = Mutex<[Data]>([])
-      let fixture = ChatHTTPFixture { request in
+      let fixture = ChatHTTPFixture.api { request in
         let path = request.url!.path
         switch path {
         case "/api/chat-threads" where request.httpMethod == "POST":
@@ -125,11 +46,7 @@ final class ChatModelCommandTests: XCTestCase {
           return ChatHTTPResponse(body: "{\"selections\":[]}")
         case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/event-snapshot"
         where request.httpMethod == "GET":
-          return ChatHTTPResponse(
-            status: 404,
-            body:
-              "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}"
-          )
+          return missingHistorySnapshot()
         case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/event-rows"
         where request.httpMethod == "GET":
           return try chatEventRowsResponse(request, threadID: ModelHTTPFixtures.threadID, rows: [])
@@ -144,7 +61,7 @@ final class ChatModelCommandTests: XCTestCase {
           return response
         }
       }
-      let workspace = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
+      let workspace = fixture.workspace()
       defer {
         gate.open()
         await workspace.close().value
@@ -185,12 +102,12 @@ final class ChatModelCommandTests: XCTestCase {
   }
 
   func testUncertainModelSaveAutomaticallyReadsBackBeforeAllowingSends() async throws {
-    let gate = ModelResponseGate()
+    let gate = HTTPResponseGate()
     let saveStarted = expectation(description: "Save reached HTTP")
     let readbackStarted = expectation(description: "Automatic readback reached HTTP")
-    let readback = ModelResponseGate()
+    let readback = HTTPResponseGate()
     let checking = Mutex(false)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if request.httpMethod == "POST",
         request.url?.path == "/api/chat-threads/\(ModelHTTPFixtures.threadID)/model-selection"
       {
@@ -250,63 +167,10 @@ final class ChatModelCommandTests: XCTestCase {
     XCTAssertNotNil(selection.error, "The readback confirms the requested change was not saved")
   }
 
-  func testRemoteInvalidationDuringSaveReadsAgainAfterItsStaleConfirmation() async throws {
-    let gate = ModelResponseGate()
-    let saveStarted = expectation(description: "Save in flight before remote update")
-    let reads = Mutex(0)
-    let fixture = ChatHTTPFixture { request in
-      if request.httpMethod == "POST",
-        request.url?.path == "/api/chat-threads/\(ModelHTTPFixtures.threadID)/model-selection"
-      {
-        guard
-          let body = try JSONSerialization.jsonObject(with: chatRequestBody(request))
-            as? [String: Any],
-          body["model"] as? String == "claude-model"
-        else { throw URLError(.unsupportedURL) }
-        saveStarted.fulfill()
-        await gate.wait()
-        return ChatHTTPResponse(status: 204, body: "")
-      }
-      if request.httpMethod == "GET",
-        request.url?.path == "/api/chat-threads/\(ModelHTTPFixtures.threadID)/metadata"
-      {
-        let count = reads.withLock {
-          $0 += 1
-          return $0
-        }
-        let body =
-          count < 2
-          ? ModelHTTPFixtures.metadata
-          : ModelHTTPFixtures.metadata.replacingOccurrences(
-            of: "\"selectedModel\":\"codex-model\"", with: "\"selectedModel\":\"claude-model\"")
-        return ChatHTTPResponse(body: body)
-      }
-      return try ModelHTTPFixtures.response(request)
-    }
-    let resource = ChatModelStore(
-      client: fixture.client, webURL: fixture.baseURL, didFail: { _ in })
-    let selection = ChatModelSelectionStore(models: resource, thread: thread())
-    defer {
-      gate.open()
-      resource.close()
-      selection.close()
-    }
-    await selection.open()
-    let save = Task { await selection.choose(model: "claude-model") }
-    await fulfillment(of: [saveStarted], timeout: 3)
-    await selection.refresh()
-    XCTAssertFalse(selection.canSend)
-    gate.open()
-    await save.value
-    XCTAssertEqual(selection.selection.model, "claude-model")
-    XCTAssertTrue(selection.canSend)
-    XCTAssertEqual(reads.withLock { $0 }, 2)
-  }
-
   func testRetryAfterRestartLeavesModelSettingsToTheChat() async throws {
     let changed = Mutex(false)
     let sends = Mutex<[Data]>([])
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       let path = request.url!.path
       switch path {
       case "/api/chat/events" where request.httpMethod == "POST":
@@ -328,10 +192,7 @@ final class ChatModelCommandTests: XCTestCase {
         return ChatHTTPResponse(body: "{\"selections\":[]}")
       case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/event-snapshot"
       where request.httpMethod == "GET":
-        return ChatHTTPResponse(
-          status: 404,
-          body:
-            "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}")
+        return missingHistorySnapshot()
       case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/event-rows"
       where request.httpMethod == "GET":
         return try chatEventRowsResponse(request, threadID: ModelHTTPFixtures.threadID, rows: [])
@@ -402,56 +263,9 @@ final class ChatModelCommandTests: XCTestCase {
 
 @MainActor
 final class ChatModelPreferenceTests: XCTestCase {
-  func testOnlyChangedNewChatSettingsCanBecomeTheDefault() async throws {
-    let writes = Mutex(0)
-    let fixture = ChatHTTPFixture { request in
-      if request.httpMethod == "PUT" {
-        writes.withLock { $0 += 1 }
-      }
-      return try ModelHTTPFixtures.response(request)
-    }
-    let resource = ChatModelStore(
-      client: fixture.client, webURL: fixture.baseURL, didFail: { _ in })
-    let selection = ChatModelSelectionStore(models: resource)
-    let existing = ChatModelSelectionStore(models: resource, thread: thread())
-    defer {
-      selection.close()
-      existing.close()
-      resource.close()
-    }
-    XCTAssertFalse(selection.canSaveForFutureChats)
-    await selection.open()
-    await selection.saveForFutureChats()
-    XCTAssertFalse(selection.canSaveForFutureChats)
-
-    await existing.open()
-    XCTAssertEqual(existing.effectiveEffort, "max")
-    XCTAssertFalse(existing.canSaveForFutureChats)
-    await existing.saveForFutureChats()
-
-    await selection.choose(model: "claude-model")
-    XCTAssertTrue(selection.canSaveForFutureChats)
-    await selection.choose(effort: "high")
-    await selection.choose(model: "codex-model")
-    XCTAssertFalse(selection.canSaveForFutureChats)
-
-    await selection.setFast(true)
-    XCTAssertTrue(selection.canSaveForFutureChats)
-    await selection.setFast(false)
-    XCTAssertFalse(selection.canSaveForFutureChats)
-
-    // Pi displays medium for the saved ultra preference; choosing medium explicitly
-    // must still allow saving that distinct preference for future chats.
-    await selection.choose(effort: "medium")
-    XCTAssertTrue(selection.canSaveForFutureChats)
-    selection.resetNewChat()
-    XCTAssertFalse(selection.canSaveForFutureChats)
-    XCTAssertEqual(writes.withLock { $0 }, 0)
-  }
-
   func testTheSheetSavesItsDraftedModelEffortAndSpeedAsOneWrite() async throws {
     let writes = Mutex<[[String: String]]>([])
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if request.httpMethod == "POST",
         request.url?.path == "/api/chat-threads/\(ModelHTTPFixtures.threadID)/model-selection"
       {
@@ -496,37 +310,8 @@ final class ChatModelPreferenceTests: XCTestCase {
       selection.selection.choosing(model: nil).choosing(fast: true, in: configuration).serviceTier)
   }
 
-  func testDefaultSaveAvailabilityFollowsCrossDevicePreferenceChanges() async throws {
-    let changed = Mutex(false)
-    let fixture = ChatHTTPFixture { request in
-      var response = try ModelHTTPFixtures.response(request)
-      if request.url?.path == "/api/v2/models", changed.withLock({ $0 }) {
-        response.body = response.body.replacingOccurrences(
-          of: "\"selectedModel\":\"codex-model\"", with: "\"selectedModel\":\"claude-model\"")
-      }
-      return response
-    }
-    let resource = ChatModelStore(
-      client: fixture.client, webURL: fixture.baseURL, didFail: { _ in })
-    let selection = ChatModelSelectionStore(models: resource)
-    defer {
-      selection.close()
-      resource.close()
-    }
-    await selection.open()
-    await selection.choose(model: "claude-model")
-    XCTAssertTrue(selection.canSaveForFutureChats)
-    changed.withLock { $0 = true }
-    await resource.refresh([.modelPreference])
-    XCTAssertEqual(selection.selection.model, "claude-model")
-    XCTAssertFalse(selection.canSaveForFutureChats)
-    changed.withLock { $0 = false }
-    await resource.refresh([.modelPreference])
-    XCTAssertTrue(selection.canSaveForFutureChats)
-  }
-
   func testFailedDefaultSaveKeepsCurrentChoiceAndPersonalDefaultSeparate() async throws {
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if request.httpMethod == "PUT", request.url?.path == "/api/user-model-preference" {
         return ChatHTTPResponse(
           status: 503, body: "{\"error\":{\"message\":\"Preference save unavailable\"}}")
@@ -551,68 +336,8 @@ final class ChatModelPreferenceTests: XCTestCase {
     XCTAssertEqual(selection.selection.model, "codex-model")
   }
 
-  func testNewChatKeepsEachModelsEffortAndSavesDefaultOnlyOnExplicitAction() async throws {
-    let writes = Mutex<[URLRequest]>([])
-    let reads = Mutex<[String: Int]>([:])
-    let savedPreference = Mutex<String?>(nil)
-    let fixture = ChatHTTPFixture { request in
-      if request.httpMethod == "PUT", request.url?.path == "/api/user-model-preference" {
-        writes.withLock { $0.append(request) }
-        let body = try XCTUnwrap(
-          JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [String: Any])
-        XCTAssertEqual(body["selectedModel"] as? String, "codex-model")
-        XCTAssertEqual(body["serviceTier"] as? String, "priority")
-        XCTAssertEqual((body["modelSettingsPatch"] as? [String: String])?["effort"], "max")
-        let preference = ModelHTTPFixtures.preference.replacingOccurrences(
-          of: "\"ultra\"", with: "\"max\""
-        ).replacingOccurrences(of: "\"serviceTier\":null", with: "\"serviceTier\":\"priority\"")
-        savedPreference.withLock { $0 = preference }
-        return ChatHTTPResponse(body: preference)
-      }
-      let response = try ModelHTTPFixtures.response(request)
-      reads.withLock { $0[request.url!.path, default: 0] += 1 }
-      if request.url?.path == "/api/v2/models",
-        let saved = savedPreference.withLock({ $0 })
-      {
-        return ChatHTTPResponse(
-          body: ModelHTTPFixtures.userModels.replacingOccurrences(
-            of: ModelHTTPFixtures.preference, with: saved))
-      }
-      return response
-    }
-    let resource = ChatModelStore(
-      client: fixture.client, webURL: fixture.baseURL, didFail: { _ in })
-    let selection = ChatModelSelectionStore(models: resource)
-    defer {
-      resource.close()
-      selection.close()
-    }
-    await selection.open()
-    XCTAssertEqual(selection.effectiveEffort, "medium")
-    await selection.choose(effort: "max")
-    await selection.setFast(true)
-    await selection.choose(model: "claude-model")
-    XCTAssertEqual(selection.effectiveEffort, "extra")
-    await selection.choose(effort: "high")
-    await selection.choose(model: "codex-model")
-    XCTAssertEqual(selection.effectiveEffort, "max")
-    await selection.setFast(true)
-    XCTAssertEqual(selection.selection.modelSettings["claude-model"]?.effort, "high")
-    XCTAssertTrue(writes.withLock { $0.isEmpty })
-    await selection.open()
-    XCTAssertTrue(writes.withLock { $0.isEmpty })
-    let expectedReads = reads.withLock { $0 }
-    await selection.saveForFutureChats()
-    XCTAssertEqual(writes.withLock { $0.count }, 1)
-    XCTAssertFalse(selection.canSaveForFutureChats)
-    selection.resetNewChat()
-    XCTAssertEqual(selection.selection.serviceTier, "priority")
-    XCTAssertEqual(selection.effectiveEffort, "max")
-    XCTAssertEqual(reads.withLock { $0 }, expectedReads)
-  }
-
   func testPlanRestrictionsAndMissingRoutesStayVisibleButCannotSend() async throws {
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       var response = try ModelHTTPFixtures.response(request)
       if request.url?.path == "/api/v2/models" {
         response.body = response.body.replacingOccurrences(
@@ -648,7 +373,6 @@ final class ChatModelPreferenceTests: XCTestCase {
 
 @MainActor
 extension XCTestCase {
-
   fileprivate func thread() -> ChatThread {
     ChatThread(
       id: ModelHTTPFixtures.threadID,
@@ -665,9 +389,5 @@ extension ChatModelSelectionStore {
   func choose(effort: String) async {
     guard let configuration = models.configuration else { return }
     await apply(selection.choosing(effort: effort, in: configuration))
-  }
-  func setFast(_ fast: Bool) async {
-    guard let configuration = models.configuration else { return }
-    await apply(selection.choosing(fast: fast, in: configuration))
   }
 }

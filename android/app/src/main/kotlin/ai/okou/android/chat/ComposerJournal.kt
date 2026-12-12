@@ -138,6 +138,8 @@ data class ComposerEntry(
     val suggestionDraftThreadId: String? = null,
     val sendDestination: DraftSendDestination? = null,
     val destinationUnavailable: Boolean = false,
+    @Transient val forkModel: DraftModelSelection? = null,
+    @Transient val forkRejected: Boolean = false,
 )
 
 @Serializable
@@ -179,8 +181,15 @@ internal fun ComposerJournal.withoutProcessPending(): ComposerJournal {
                 if (entry.pending == null && durable === attempt) entry
                 else entry.copy(pending = null, recovery = durable)
             }
-            .filterValues { it != ComposerEntry() }
-    return copy(format = storedFormat, entries = storedEntries)
+            .filter { (key, entry) -> !key.startsWith(ForkDraftPrefix) && entry != ComposerEntry() }
+    return copy(
+        format = storedFormat,
+        entries = storedEntries,
+        drafts =
+            if (drafts.keys.any { it.startsWith(ForkDraftPrefix) })
+                drafts.filterKeys { !it.startsWith(ForkDraftPrefix) }
+            else drafts,
+    )
 }
 
 internal fun ComposerJournal.acceptedNewChats(): List<ProvisionalChat> =
@@ -194,21 +203,34 @@ internal fun ComposerJournal.acceptedNewChats(): List<ProvisionalChat> =
         ProvisionalChat(id, projectId)
     }
 
+internal const val ForkDraftPrefix = "fork:"
+
+/** A fresh key keeps late picker results from entering a later fork of the same output. */
+class ReplyFork
+internal constructor(
+    val threadId: String,
+    val runId: String,
+    val eventId: String,
+    internal val key: String = ForkDraftPrefix + java.util.UUID.randomUUID(),
+)
+
 internal const val SuggestionDraftPrefix = "suggestion:"
 
 data class ComposerTarget(
     val threadId: String? = null,
     val projectId: String? = null,
     val suggestionId: String? = null,
+    val fork: ReplyFork? = null,
 ) {
     val key: String
         get() =
-            suggestionId?.let { "$SuggestionDraftPrefix$it" }
+            fork?.key
+                ?: suggestionId?.let { "$SuggestionDraftPrefix$it" }
                 ?: threadId?.let { "thread:$it" }
                 ?: "new:${projectId.orEmpty()}"
 
     internal fun draftKey(journal: ComposerJournal?): String {
-        if (suggestionId != null) return key
+        if (suggestionId != null || fork != null) return key
         val thread = journal?.entries?.get(key)?.createdThreadId ?: threadId
         return thread?.let { "thread:$it" } ?: "new:"
     }
@@ -310,15 +332,21 @@ internal constructor(
             .takeIf { it.isNotEmpty() }
             ?.let { AttachmentSkip(target.key, draftKey(target), it) }
 
+    internal fun draftModel(target: ComposerTarget) =
+        if (target.fork != null) entry(target).forkModel else journal?.newChatModel
+
     internal fun canEditDraftModel(target: ComposerTarget) =
         journal != null &&
             target.threadId == null &&
-            draftKey(target) == "new:" &&
             entry(target).pending == null &&
-            !firstInputPending
+            (if (target.fork != null) target.key in journal.drafts
+            else draftKey(target) == "new:" && !firstInputPending)
 
     internal val firstInputPending: Boolean
-        get() = journal?.entries?.values?.any { it.pending?.firstInput != null } == true
+        get() =
+            journal?.entries?.any { (key, entry) ->
+                key.startsWith("new:") && entry.pending?.firstInput != null
+            } == true
 
     internal val canReceiveShare: Boolean
         get() {
@@ -358,25 +386,36 @@ internal constructor(
                 ?.canReplayExistingSend() == true
     }
 
+    // The list can expose a new thread before its first input is acknowledged.
+    private fun pendingFirstInputKey(threadId: String): String? =
+        journal
+            ?.entries
+            ?.entries
+            ?.firstOrNull { (_, entry) ->
+                entry.pending?.threadId == threadId && entry.pending.firstInput != null
+            }
+            ?.key
+
+    // Only ordinary first inputs route back to the shared New Chat editor.
     internal fun pendingNewChat(threadId: String): ComposerTarget? =
-        journal?.entries?.entries?.firstNotNullOfOrNull { (key, entry) ->
-            if (key.startsWith(SuggestionDraftPrefix)) return@firstNotNullOfOrNull null
-            entry.pending
-                ?.takeIf { it.threadId == threadId }
-                ?.takeIf { it.createsChat }
-                ?.let { ComposerTarget(projectId = key.removePrefix("new:").ifEmpty { null }) }
-        }
+        pendingFirstInputKey(threadId)
+            ?.takeIf { it.startsWith("new:") }
+            ?.let { ComposerTarget(projectId = it.removePrefix("new:").ifEmpty { null }) }
 
     fun canSend(target: ComposerTarget): Boolean {
         val entry = entry(target)
         val draftKey = draftKey(target)
         val attachments = journal?.drafts?.get(draftKey)?.attachments.orEmpty()
         return journal != null &&
+            (target.fork == null || target.key in journal.drafts) &&
             (target.key !in busy || target.key in checking) &&
             entry.pending == null &&
             !entry.destinationUnavailable &&
-            (target.threadId != null || target.suggestionId != null || !firstInputPending) &&
-            target.threadId?.let(::pendingNewChat) == null &&
+            (target.threadId != null ||
+                target.suggestionId != null ||
+                target.fork != null ||
+                !firstInputPending) &&
+            target.threadId?.let(::pendingFirstInputKey) == null &&
             (entry.createdThreadId == null || target.suggestionId != null) &&
             readingAttachmentSelections.none { it.destination(journal) == draftKey } &&
             attachments.all { it.reference != null || it.failure != null } &&

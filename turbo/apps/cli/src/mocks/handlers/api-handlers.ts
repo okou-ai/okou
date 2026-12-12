@@ -271,19 +271,6 @@ export const apiHandlers = [
       },
     );
   }),
-  // Default device: a Desktop/Gateway release without the node tunnel, so
-  // `okou remote` keeps the legacy pipe path unless a test overrides this.
-  http.post("http://localhost:3000/api/node-tunnel/tickets", () => {
-    return HttpResponse.json(
-      {
-        error: {
-          code: "NODE_TUNNEL_UNSUPPORTED",
-          message: "This device does not support the node tunnel yet",
-        },
-      },
-      { status: 409 },
-    );
-  }),
   http.post(
     "http://localhost:3000/api/connectors/:connectorSlug/manual-grant",
     async ({ params, request }) => {

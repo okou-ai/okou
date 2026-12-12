@@ -39,7 +39,6 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.builtins.serializer
 
 internal enum class ModelAccountProvider {
     ChatGPT,
@@ -80,7 +79,11 @@ internal fun SettingsRead<*>.isStale(nowMillis: Long): Boolean {
     return confirmedAt > nowMillis || contentReadCacheIsStale(confirmedAt, nowMillis)
 }
 
-private const val OKOU_DEBUG_FEATURE_SWITCH = "_debug"
+@Serializable
+internal data class ConversationSwitches(val debug: Boolean = false, val fork: Boolean = false)
+
+private fun conversationSwitches(enabled: Set<String>) =
+    ConversationSwitches(debug = "_debug" in enabled, fork = "chatThreadFork" in enabled)
 
 private val debugVisibleDestinations =
     setOf(
@@ -96,7 +99,7 @@ private enum class WorkspaceSettingsResource(val cacheKey: String) {
     Accounts("accounts"),
     UsagePack("usage-pack"),
     WorkspaceCredits("workspace-credits"),
-    DebugOptions("debug-options"),
+    ConversationSwitches("conversation-switches"),
 }
 
 @Serializable
@@ -127,7 +130,7 @@ internal data class WorkspaceSettingsState(
     val accounts: SettingsRead<List<RecoverySubscriptionsSubscriptionsItem>> = SettingsRead(),
     val usagePack: SettingsRead<UsagePackCredits> = SettingsRead(),
     val workspaceCredits: SettingsRead<WorkspaceCreditSummary> = SettingsRead(),
-    val debugOptions: SettingsRead<Boolean> = SettingsRead(),
+    val conversationOptions: SettingsRead<ConversationSwitches> = SettingsRead(),
     val creditRefreshFailure: SettingsRefreshFailure? = null,
     val showWorkspaceCredits: Boolean = false,
     val switching: Map<ModelAccountProvider, String> = emptyMap(),
@@ -153,10 +156,10 @@ internal constructor(
     private val mutable =
         MutableStateFlow(WorkspaceSettingsState(showWorkspaceCredits = initialWorkspaceAdmin))
     internal val uiState = mutable.asStateFlow()
-    internal val debugEnabled: StateFlow<Boolean> =
+    internal val conversationSwitches: StateFlow<ConversationSwitches> =
         uiState
-            .map { it.debugOptions.value == true }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+            .map { it.conversationOptions.value ?: ConversationSwitches() }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, ConversationSwitches())
     internal val emailSubscription =
         EmailSubscriptionSettings(
             viewModelScope,
@@ -230,21 +233,22 @@ internal constructor(
 
     private fun applyFeatureSwitchStates(effective: Map<String, Boolean>) {
         if (!authorized()) return
-        debugOptionsRead?.cancel()
-        debugOptionsRead = null
+        conversationOptionsRead?.cancel()
+        conversationOptionsRead = null
         debugRestore?.cancel()
         debugRestore = null
         debugRestored = true
         if (visible != null) settingsDebugRefreshedForVisit = true
         if (conversationVisible) conversationDebugRefreshedForVisit = true
-        val confirmed = ConfirmedSetting(effective[OKOU_DEBUG_FEATURE_SWITCH] == true, nowMillis())
+        val confirmed =
+            ConfirmedSetting(conversationSwitches(effective.filterValues { it }.keys), nowMillis())
         mutable.update {
-            it.copy(debugOptions = SettingsRead(confirmed.value, readAt = confirmed.readAt))
+            it.copy(conversationOptions = SettingsRead(confirmed.value, readAt = confirmed.readAt))
         }
         cache?.save(
             identity,
-            WorkspaceSettingsResource.DebugOptions.cacheKey,
-            Boolean.serializer(),
+            WorkspaceSettingsResource.ConversationSwitches.cacheKey,
+            ConversationSwitches.serializer(),
             confirmed,
         )
     }
@@ -257,7 +261,7 @@ internal constructor(
     private var accountsRefreshRequested = false
     private var usagePackRead: Job? = null
     private var workspaceCreditsRead: Job? = null
-    private var debugOptionsRead: Job? = null
+    private var conversationOptionsRead: Job? = null
     private var settingsDebugRefreshedForVisit = false
     private var conversationDebugRefreshedForVisit = false
     private var creditFailureReported = false
@@ -326,17 +330,17 @@ internal constructor(
             restore = job
             job.start()
         }
-        synchronizeDebugOptions()
+        synchronizeConversationSwitches()
         refresh()
     }
 
     internal fun showConversation(visible: Boolean) {
         if (conversationVisible == visible) return
         conversationVisible = visible
-        synchronizeDebugOptions()
+        synchronizeConversationSwitches()
     }
 
-    private fun synchronizeDebugOptions() {
+    private fun synchronizeConversationSwitches() {
         if (visible == null) {
             settingsDebugRefreshedForVisit = false
         }
@@ -344,19 +348,22 @@ internal constructor(
             conversationDebugRefreshedForVisit = false
         }
         if (!debugObserved || visible == SettingsDestination.FeatureSwitches) {
-            debugOptionsRead?.cancel()
-            debugOptionsRead = null
+            conversationOptionsRead?.cancel()
+            conversationOptionsRead = null
         }
         if (!debugRestored && debugRestore == null && debugObserved) {
             val job =
                 viewModelScope.launch(start = CoroutineStart.LAZY) {
                     try {
-                        val debugOptions =
-                            restore(WorkspaceSettingsResource.DebugOptions, Boolean.serializer())
+                        val conversationOptions =
+                            restore(
+                                WorkspaceSettingsResource.ConversationSwitches,
+                                ConversationSwitches.serializer(),
+                            )
                         if (!authorized()) return@launch
-                        mutable.update { it.copy(debugOptions = debugOptions) }
+                        mutable.update { it.copy(conversationOptions = conversationOptions) }
                         debugRestored = true
-                        refreshDebugOptions()
+                        refreshConversationSwitches()
                     } finally {
                         if (debugRestore === currentCoroutineContext()[Job]) debugRestore = null
                     }
@@ -364,7 +371,7 @@ internal constructor(
             debugRestore = job
             job.start()
         }
-        refreshDebugOptions()
+        refreshConversationSwitches()
     }
 
     private fun reportActionFailure(notice: SettingsNotice) {
@@ -401,24 +408,24 @@ internal constructor(
 
     private fun canReadDebug() = debugRestored && authorized()
 
-    private fun refreshDebugOptions() {
+    private fun refreshConversationSwitches() {
         if (!canReadDebug()) return
         if (visible == SettingsDestination.FeatureSwitches) return
         val settingsNeedsRefresh = settingsDebugObserved && !settingsDebugRefreshedForVisit
         val conversationNeedsRefresh = conversationVisible && !conversationDebugRefreshedForVisit
         if (!settingsNeedsRefresh && !conversationNeedsRefresh) return
-        if (debugOptionsRead?.isActive == true) return
+        if (conversationOptionsRead?.isActive == true) return
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 try {
                     read(
-                        WorkspaceSettingsResource.DebugOptions,
-                        Boolean.serializer(),
-                        { OKOU_DEBUG_FEATURE_SWITCH in service.featureSwitches().enabled },
-                        { mutable.value.debugOptions },
+                        WorkspaceSettingsResource.ConversationSwitches,
+                        ConversationSwitches.serializer(),
+                        { conversationSwitches(service.featureSwitches().enabled.toSet()) },
+                        { mutable.value.conversationOptions },
                         canContinue = ::canReadDebug,
                     ) { data ->
-                        mutable.update { it.copy(debugOptions = data) }
+                        mutable.update { it.copy(conversationOptions = data) }
                     }
                     currentCoroutineContext().ensureActive()
                     if (authorized()) {
@@ -426,10 +433,11 @@ internal constructor(
                         if (conversationVisible) conversationDebugRefreshedForVisit = true
                     }
                 } finally {
-                    if (debugOptionsRead === currentCoroutineContext()[Job]) debugOptionsRead = null
+                    if (conversationOptionsRead === currentCoroutineContext()[Job])
+                        conversationOptionsRead = null
                 }
             }
-        debugOptionsRead = job
+        conversationOptionsRead = job
         job.start()
     }
 
@@ -887,8 +895,8 @@ internal constructor(
         usagePackRead = null
         val retiringCredits = workspaceCreditsRead
         workspaceCreditsRead = null
-        val retiringDebugOptions = debugOptionsRead
-        debugOptionsRead = null
+        val retiringConversationSwitches = conversationOptionsRead
+        conversationOptionsRead = null
         val retiringSwitches = switchingJobs.values.toList()
         switchingJobs.clear()
         val retiringResets = resettingJobs.values.toList()
@@ -898,12 +906,12 @@ internal constructor(
             val accounts = current.accounts.withoutActiveRead()
             val usagePack = current.usagePack.withoutActiveRead()
             val workspaceCredits = current.workspaceCredits.withoutActiveRead()
-            val debugOptions = current.debugOptions.withoutActiveRead()
+            val conversationOptions = current.conversationOptions.withoutActiveRead()
             if (
                 accounts == current.accounts &&
                     usagePack == current.usagePack &&
                     workspaceCredits == current.workspaceCredits &&
-                    debugOptions == current.debugOptions &&
+                    conversationOptions == current.conversationOptions &&
                     current.switching.isEmpty() &&
                     current.resetting.isEmpty()
             ) {
@@ -913,7 +921,7 @@ internal constructor(
                     accounts = accounts,
                     usagePack = usagePack,
                     workspaceCredits = workspaceCredits,
-                    debugOptions = debugOptions,
+                    conversationOptions = conversationOptions,
                     switching = emptyMap(),
                     resetting = emptySet(),
                 )
@@ -924,7 +932,7 @@ internal constructor(
         retiringAccounts?.cancel()
         retiringUsagePack?.cancel()
         retiringCredits?.cancel()
-        retiringDebugOptions?.cancel()
+        retiringConversationSwitches?.cancel()
         retiringSwitches.forEach(Job::cancel)
         retiringResets.forEach(Job::cancel)
         emailSubscription.synchronizeAfterSessionFailure()

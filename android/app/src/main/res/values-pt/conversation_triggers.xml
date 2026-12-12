@@ -19,4 +19,9 @@
     <string name="conversation_trigger_body_chat_completed">A tarefa da conversa de origem foi concluída.</string>
     <string name="conversation_trigger_body_chat_failed">A tarefa da conversa de origem falhou.</string>
     <string name="conversation_trigger_body_chat_cancelled">A tarefa da conversa de origem foi cancelada.</string>
+    <string name="conversation_fork_here">Ramificar daqui</string>
+    <string name="conversation_fork_title">Ramificar conversa</string>
+    <string name="conversation_fork_from">Ramificação de %1$s</string>
+    <string name="conversation_fork_created">Nova conversa criada</string>
+    <string name="conversation_fork_open">Abrir</string>
 </resources>

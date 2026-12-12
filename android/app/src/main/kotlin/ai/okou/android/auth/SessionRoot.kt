@@ -196,8 +196,8 @@ internal fun SessionRoot(
                             }
                         } else null
                     val settingsModel = ready?.settings ?: entries?.settings
-                    val debugRunLinksEnabled =
-                        settingsModel?.debugEnabled?.collectAsStateWithLifecycle()?.value == true
+                    val switches =
+                        settingsModel?.conversationSwitches?.collectAsStateWithLifecycle()?.value
                     val pendingNotification = notificationTaps?.let { inbox ->
                         val destination =
                             inbox.pending.collectAsStateWithLifecycle().value?.takeIf {
@@ -274,7 +274,8 @@ internal fun SessionRoot(
                                 }
                             }
                         },
-                        debugRunLinksEnabled = debugRunLinksEnabled,
+                        debugRunLinksEnabled = switches?.debug == true,
+                        replyForkEnabled = switches?.fork == true,
                         conversationDebugVisibility = { visible ->
                             ConversationDebugVisibility(settingsModel, visible)
                         },
@@ -503,10 +504,11 @@ private fun WorkspaceSettingsContent(
     val entries = state.ready?.entries ?: state.opening.entryModels()
     val settings = entries?.settings
     val settingsState = settings?.uiState?.collectAsStateWithLifecycle()?.value
-    val showDeveloperOptions = settingsState?.debugOptions?.value == true
+    val showDeveloperOptions = settingsState?.conversationOptions?.value?.debug == true
     val developerOptionsUnavailable =
         settingsState != null &&
-            (settingsState.debugOptions.value == false || settingsState.debugOptions.initialFailure)
+            (settingsState.conversationOptions.value?.debug == false ||
+                settingsState.conversationOptions.initialFailure)
     val tools = settings?.builtInTools
     val showBuiltInTools = settings == null || tools != null
     val proactive = settings?.proactive

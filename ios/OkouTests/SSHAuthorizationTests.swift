@@ -9,133 +9,70 @@ import XCTest
 
 @MainActor
 final class SSHAuthorizationTests: XCTestCase {
-  func testApprovalContinuesOnTheServerAndRevocationClosesOnlyThisHost() async throws {
-    let fixture = SSHAuthorizationFixture()
-    let card = try fixture.card()
-    card.activate()
-    defer { card.close() }
-    await card.decide(.approve)
-    await card.decide(.approve)
-    fixture.state.withLock { $0.expired = true }
-    await card.refresh()
-    let approved = try await card.read()
-    XCTAssertEqual(approved.effectiveStatus(at: .now), .approved)
-    XCTAssertEqual(approved.status, .approved)
-    XCTAssertFalse(approved.continuationPending)
-    XCTAssertEqual(approved.target, "staging@mac.example.com:22")
-    XCTAssertEqual(fixture.state.withLock { $0.grants }, 1)
-    XCTAssertEqual(fixture.state.withLock { $0.continuations }, 1)
-    await card.decide(.revoke)
-    let revoked = try await card.read()
-    XCTAssertEqual(revoked.status, .revoked)
-    XCTAssertFalse(revoked.enabled)
+  func testSSHAccessAndContinuationReconcileSeparatelyBeforeRevocation() async throws {
+    enum Outcome: CaseIterable { case accepted, responseLost, continuationFailed }
+    for outcome in Outcome.allCases {
+      let server = SSHAuthorizationFixture()
+      server.state.withLock {
+        $0.loseResponse = outcome == .responseLost
+        $0.failContinuation = outcome == .continuationFailed
+      }
+      let card = try server.card()
+      defer { card.close() }
+      card.activate()
+      await card.decide(.approve)
+      let grant = try await card.read()
+      XCTAssertEqual(grant.status, .approved)
+      XCTAssertEqual(grant.continuationPending, outcome == .continuationFailed)
+      if outcome == .continuationFailed {
+        XCTAssertNotNil(card.error)
+        server.state.withLock { $0.failContinuation = false }
+      }
+      await card.decide(.approve)
+      server.state.withLock { $0.expired = true }
+      await card.refresh()
+      let settled = try await card.read()
+      XCTAssertEqual(settled.status, .approved)
+      XCTAssertEqual(settled.effectiveStatus(at: .now), .approved)
+      XCTAssertFalse(settled.continuationPending)
+      XCTAssertEqual(settled.target, "staging@mac.example.com:22")
+      XCTAssertEqual(server.state.withLock { $0.grants }, 1)
+      XCTAssertEqual(server.state.withLock { $0.continuations }, 1)
+      await card.decide(.revoke)
+      let revoked = try await card.read()
+      XCTAssertEqual(revoked.status, .revoked)
+      XCTAssertFalse(revoked.enabled)
+    }
   }
 
-  func testContinuationFailurePreservesTheGrantAndExplicitRetryUsesTheSameRequest() async throws {
-    let fixture = SSHAuthorizationFixture()
-    fixture.state.withLock { $0.failContinuation = true }
-    let card = try fixture.card()
-    card.activate()
-    defer { card.close() }
-    await card.decide(.approve)
-    let granted = try await card.read()
-    XCTAssertEqual(granted.status, .approved)
-    XCTAssertTrue(granted.continuationPending)
-    XCTAssertNotNil(card.error)
-    fixture.state.withLock { $0.failContinuation = false }
-    await card.decide(.approve)
-    let continued = try await card.read()
-    XCTAssertFalse(continued.continuationPending)
-    XCTAssertEqual(fixture.state.withLock { $0.grants }, 1)
-    XCTAssertEqual(fixture.state.withLock { $0.continuations }, 1)
-  }
-
-  func testLostApprovalResponseIsReadBackWithoutReplayingTheWrite() async throws {
-    let fixture = SSHAuthorizationFixture()
-    fixture.state.withLock { $0.loseResponse = true }
-    let card = try fixture.card()
-    card.activate()
-    defer { card.close() }
-    await card.decide(.approve)
-    let confirmed = try await card.read()
-    XCTAssertEqual(confirmed.status, .approved)
-    XCTAssertFalse(confirmed.continuationPending)
-    await card.decide(.approve)
-    XCTAssertEqual(fixture.state.withLock { $0.grants }, 1)
-    XCTAssertEqual(fixture.state.withLock { $0.continuations }, 1)
-  }
-
-  func testExpiredChangedAndPermissionBlockedRequestsCannotBeApproved() async throws {
-    for scenario in ["expired", "stale", "permissions_required", "run_active"] {
-      let fixture = SSHAuthorizationFixture()
-      fixture.state.withLock {
-        if scenario == "expired" {
-          $0.expired = true
-        } else if scenario == "stale" {
-          $0.status = scenario
-        } else {
-          $0.blocker = scenario
+  func testBlockedOrForeignSSHRequestsCannotGrantOrResume() async throws {
+    for blocker in ["wrong chat", "expired", "stale", "permissions_required", "run_active"] {
+      let server = SSHAuthorizationFixture()
+      server.state.withLock {
+        switch blocker {
+        case "wrong chat": $0.threadID = UUID().uuidString
+        case "expired": $0.expired = true
+        case "stale": $0.status = blocker
+        default: $0.blocker = blocker
         }
       }
-      let card = try fixture.card()
-      card.activate()
+      let card = try server.card()
       defer { card.close() }
+      card.activate()
       await card.decide(.approve)
-      XCTAssertNotNil(card.error)
-      XCTAssertEqual(fixture.state.withLock { $0.grants }, 0)
+      XCTAssertNotNil(card.error, blocker)
+      XCTAssertEqual(server.state.withLock { $0.grants }, 0, blocker)
+      XCTAssertEqual(server.state.withLock { $0.continuations }, 0, blocker)
     }
-  }
-
-  func testCrossChatReadbackCannotGrantAccess() async throws {
-    let fixture = SSHAuthorizationFixture()
-    fixture.state.withLock { $0.threadID = UUID().uuidString }
-    let card = try fixture.card()
-    card.activate()
-    defer { card.close() }
-    await card.decide(.approve)
-    XCTAssertNotNil(card.error)
-    XCTAssertEqual(fixture.state.withLock { $0.grants }, 0)
-  }
-
-  func testConcurrentTapsShareOneExplicitApprovalAttempt() async throws {
-    let gate = ModelResponseGate()
-    let began = expectation(description: "Approval reached the API")
-    let fixture = SSHAuthorizationFixture { request in
-      if request.httpMethod == "POST" {
-        began.fulfill()
-        await gate.wait()
-      }
-    }
-    let card = try fixture.card()
-    card.activate()
-    let attempt = Task { await card.decide(.approve) }
-    addTeardownBlock { @MainActor in
-      card.close()
-      gate.open()
-      await attempt.value
-    }
-    await fulfillment(of: [began], timeout: 3)
-    await card.decide(.approve)
-    gate.open()
-    await attempt.value
-    let approved = try await card.read()
-    XCTAssertEqual(approved.status, .approved)
-    XCTAssertEqual(fixture.state.withLock { $0.grants }, 1)
-    XCTAssertEqual(fixture.state.withLock { $0.continuations }, 1)
   }
 
   func testRetiringTheConversationCancelsItsOriginalRead() async throws {
-    let gate = ModelResponseGate()
+    let gate = HTTPResponseGate()
     let began = expectation(description: "Read reached the API")
     let cancelled = expectation(description: "Original read cancelled")
     let fixture = SSHAuthorizationFixture { request in
       if request.httpMethod == "GET" {
-        await withTaskCancellationHandler {
-          began.fulfill()
-          await gate.wait()
-        } onCancel: {
-          cancelled.fulfill()
-        }
+        await gate.wait(started: began, cancelled: cancelled)
       }
     }
     let card = try fixture.card()
@@ -154,29 +91,6 @@ final class SSHAuthorizationTests: XCTestCase {
       return XCTFail("A retired conversation cannot publish authorization data")
     }
     XCTAssertTrue(error is CancellationError)
-  }
-
-  func testReopeningTheRegistryRevalidatesAnExternallyRevokedHost() async throws {
-    let fixture = SSHAuthorizationFixture()
-    let client = fixture.http.client
-    let sync = ChatSync(client: client)
-    let commands = ChatCommands(client: client, sync: sync)
-    let thread = ChatThread(
-      id: SSHAuthorizationFixture.threadID,
-      title: "SSH", createdAt: .now, updatedAt: .now, sortAt: .now, pinnedAt: nil, pinOrder: nil)
-    let registry = ApprovalCardRegistry(
-      thread: thread, commands: commands, sync: sync, graph: makeTestWorkspaceGraph(),
-      didFail: { _ in }, didContinue: {})
-    defer { registry.close() }
-    let action = try fixture.action()
-    registry.activate()
-    await registry.ssh(action).decide(.approve)
-    registry.deactivate()
-    fixture.state.withLock { $0.status = "revoked" }
-    registry.activate()
-    let fresh = try await registry.ssh(action).read()
-    XCTAssertEqual(fresh.status, .revoked)
-    XCTAssertEqual(fixture.state.withLock { $0.grants }, 1)
   }
 }
 
@@ -207,7 +121,7 @@ private final class SSHAuthorizationFixture: Sendable {
   init(beforeRequest: @escaping @Sendable (URLRequest) async -> Void = { _ in }) {
     let state = state
     let base = "/api/ssh/authorizations/\(Self.requestID)"
-    http = ChatHTTPFixture { request in
+    http = ChatHTTPFixture.api { request in
       let path = request.url?.path ?? ""
       guard
         (request.httpMethod == "GET" && path == base)

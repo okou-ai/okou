@@ -11,10 +11,17 @@ import Testing
     "\(web)/chats/\(thread)?remoteDeviceApproval=\(device)&reason=Check+build+%2B+test+logs&actionId=\(actionID)&callbackPrompt=Continue+checking+logs&threadId=\(thread)"
   let action = try #require(
     ChatRemoteDeviceApprovalAction.parse(url, webURL: web, threadID: thread))
+  #expect(action.id.uuidString.lowercased() == actionID)
+  #expect(action.threadID.uuidString.lowercased() == thread)
   #expect(action.deviceID.uuidString.lowercased() == device)
   #expect(action.reason == "Check build + test logs")
   #expect(action.callbackPrompt == "Continue checking logs")
   #expect(ChatRemoteDeviceApprovalAction.parse(url, webURL: web, threadID: actionID) == nil)
-  let foreign = url.replacingOccurrences(of: "app.okou.ai", with: "example.com")
-  #expect(ChatRemoteDeviceApprovalAction.parse(foreign, webURL: web, threadID: thread) == nil)
+  for (source, replacement) in [
+    ("app.okou.ai", "example.invalid"), ("threadId=" + thread, "threadId=" + device),
+    ("actionId=", "missing="), ("reason=", "untrusted=")
+  ] {
+    let invalid = url.replacingOccurrences(of: source, with: replacement)
+    #expect(ChatRemoteDeviceApprovalAction.parse(invalid, webURL: web, threadID: thread) == nil)
+  }
 }

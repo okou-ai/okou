@@ -38,6 +38,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -685,6 +686,70 @@ class ConnectorConversationCardTest {
                 ),
             ),
         )
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun savedBatchOffersAnEditableReviewAfterRevocation() {
+        val api = PermissionApi()
+        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+        val batch = batchRequest()
+        val block = batch.copy(request = batch.request.copy(prompt = null))
+        withPermissions(api) { service ->
+            renderConversation(service, send = { error("No callback") }, invalidations = changes) {
+                ConnectorConversationCard(block, "assistant-message", "focus", null, Modifier)
+            }
+            val review = hasText("Review") and hasClickAction() and isEnabled()
+            compose.waitUntilAtLeastOneExists(review, 5_000)
+            compose.onNode(review).performClick()
+            compose.onNodeWithText("Allow").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Request saved"), 5_000)
+
+            api.setGrant("slack", null)
+            compose.runOnIdle {
+                check(changes.tryEmit(ChatChanges(connectorSlugs = setOf("slack"))))
+            }
+            compose.waitUntilAtLeastOneExists(review, 5_000)
+            compose.onNode(review).performClick()
+            compose.onNodeWithText("Currently allowed").assertIsDisplayed()
+            compose.onNodeWithText("Access duration").assertIsEnabled().performClick()
+            compose.onNodeWithText("7 days").performClick()
+            assertEquals(listOf("github:24h", "slack:24h"), api.writes.toList())
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun aNewDecisionAllowsChoosingAnotherDurationAfterPartialSaveRecovery() {
+        val api = PermissionApi(failFirstSlackWrite = true)
+        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+        val batch = batchRequest()
+        val block = batch.copy(request = batch.request.copy(prompt = null))
+        withPermissions(api) { service ->
+            renderConversation(service, send = { error("No callback") }, invalidations = changes) {
+                ConnectorConversationCard(block, "assistant-message", "focus", null, Modifier)
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Review") and isEnabled(), 5_000)
+            compose.onNodeWithText("Review").performClick()
+            compose.onNodeWithText("Allow").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Couldn’t save the request."), 5_000)
+            compose.onNodeWithText("Access duration").assertIsNotEnabled()
+
+            api.setGrant("slack", "messages:read")
+            compose.runOnIdle { check(changes.tryEmit(ChatChanges(connectorPermissions = true))) }
+            compose.waitUntilAtLeastOneExists(hasText("Already allowed"), 5_000)
+            compose.onNodeWithText("Access duration").assertDoesNotExist()
+
+            api.setGrant("github", null)
+            compose.runOnIdle { check(changes.tryEmit(ChatChanges(connectorPermissions = true))) }
+            compose.waitUntilAtLeastOneExists(hasText("Allow") and isEnabled(), 5_000)
+            compose.onNodeWithText("Access duration").assertIsEnabled().performClick()
+            compose.onNodeWithText("7 days").performClick()
+            assertEquals(listOf("github:24h", "slack:24h"), api.writes.toList())
+            compose.onNodeWithText("Allow").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Request saved"), 5_000)
+            assertEquals(listOf("github:24h", "slack:24h", "github:7d"), api.writes.toList())
+        }
+    }
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")

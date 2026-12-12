@@ -14,7 +14,7 @@ use crate::activity_log::{
 use crate::node::context::{NodeContext, Workspace};
 use crate::node::http::{self, BodyReader, Request};
 use crate::node::ticket::{SCOPE_EXEC, SCOPE_FS, SCOPE_META, TicketClaims};
-use crate::node::{exec, legacy, link_ws};
+use crate::node::{exec, link_ws};
 
 const MAX_JSON_BODY_BYTES: usize = 1024 * 1024;
 const READ_CHUNK_BYTES: usize = 64 * 1024;
@@ -31,12 +31,6 @@ where
     if path == "/v2/tunnel" {
         return link_ws::accept(io, request, ctx).await;
     }
-    // N2: remove — legacy Swift loopback endpoints. Clients and removal
-    // gates are stated in `legacy.rs`.
-    if matches!(path.as_str(), "/ping" | "/directories" | "/files/search") {
-        return legacy::serve(io, &request, &ctx).await;
-    }
-
     route(io, ctx, None, request, rest).await
 }
 

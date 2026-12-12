@@ -32,8 +32,8 @@ _HOST = "s3.example.com"
 async def test_mixed_aws_rules_respect_raw_inspection_bounds(tmp_path: Path, case: str) -> None:
     api = dict(aws_api_entry(base=f"https://{_HOST}"))
     api["permissions"] = [
-        firewall_permission("ordinary", "GET /files/a"),
-        firewall_permission("restricted", "GET /files/%61 AWS sigv4=s3"),
+        firewall_permission("ordinary", "GET /files/{key}"),
+        firewall_permission("restricted", "GET /files/a AWS sigv4=s3"),
     ]
     registry_path = _write_registry(
         tmp_path,
@@ -119,11 +119,11 @@ async def test_mixed_aws_rules_respect_raw_inspection_bounds(tmp_path: Path, cas
                     await context.master.addons.invoke_addon(mitm_addon, command)
                     pending.extend(native.handle_event(events.HookCompleted(command)))
             if available:
-                # A matching denied alias must still reject the ordinary route.
+                # A matching denied selector must still reject the ordinary route.
                 assert any(isinstance(command, HttpRequestHook) for command in history)
                 assert flow.response is not None
                 assert flow.response.status_code == 403
-                assert flow.response.json()["reason"] == "unsafe_path"
+                assert flow.response.json()["reason"] == "permission_denied"
             else:
                 assert selector_parse.call_count == 0
         auth_fetch.assert_not_awaited()

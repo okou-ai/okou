@@ -2,7 +2,6 @@ import { command } from "ccstate";
 import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type {
   HostWorkspaceTarget,
-  WorkspaceLocalConnection,
   WorkspaceSkill,
   WorkspaceSummary,
 } from "@okouai/api-contracts/contracts/workspaces";
@@ -434,49 +433,6 @@ export const getWorkspaceSkills$ = command(
       revision: result.revision,
       skills: result.skills,
     };
-  },
-);
-
-export const listLocalHostConnections$ = command(
-  async (
-    { get },
-    params: {
-      readonly orgId: string;
-      readonly userId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<readonly WorkspaceLocalConnection[]> => {
-    signal.throwIfAborted();
-    const rows = await get(db$)
-      .select({
-        hostId: computerUseHosts.id,
-        localPort: computerUseHosts.localPort,
-        localToken: computerUseHosts.localToken,
-      })
-      .from(computerUseHosts)
-      .where(
-        and(
-          eq(computerUseHosts.orgId, params.orgId),
-          eq(computerUseHosts.userId, params.userId),
-          eq(computerUseHosts.status, "online"),
-          isNull(computerUseHosts.revokedAt),
-          isNotNull(computerUseHosts.localPort),
-          isNotNull(computerUseHosts.localToken),
-        ),
-      );
-    signal.throwIfAborted();
-    return rows.flatMap((row) => {
-      if (row.localPort === null || row.localToken === null) {
-        return [];
-      }
-      return [
-        {
-          hostId: row.hostId,
-          localPort: row.localPort,
-          localToken: row.localToken,
-        },
-      ];
-    });
   },
 );
 

@@ -6,7 +6,7 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function bridge(
+export function bridge(
   socket: Socket,
   stream: NodeTunnelStream,
   log: (message: string) => void,
@@ -28,8 +28,18 @@ function bridge(
       const { value, done } = await reader.read();
       if (done) break;
       if (!socket.write(value)) {
-        await new Promise<void>((resolve) => {
-          socket.once("drain", resolve);
+        await new Promise<void>((resolve, reject) => {
+          const closed = () => {
+            socket.off("drain", drained);
+            reject(new Error("Local connection closed during write"));
+          };
+          const drained = () => {
+            socket.off("close", closed);
+            resolve();
+          };
+          socket.once("close", closed);
+          socket.once("drain", drained);
+          if (socket.destroyed) closed();
         });
       }
     }
@@ -52,10 +62,14 @@ function bridge(
 export async function serveTunnelForward(
   tunnel: CliTunnel,
   localPort: number,
-  remotePort: number,
+  remotePort: number | string,
   log: (message: string) => void,
   reason: string,
 ): Promise<Server> {
+  const target =
+    typeof remotePort === "number"
+      ? "tcp://127.0.0.1:" + remotePort
+      : remotePort;
   // Half-close is forwarded as FIN, so keep each direction open until its
   // own side ends.
   const server = createServer({ allowHalfOpen: true }, (socket) => {
@@ -65,22 +79,20 @@ export async function serveTunnelForward(
       stream?.reset("cancelled", "The local connection failed");
       socket.destroy();
     });
-    tunnel.session
-      .openStream(`tcp://127.0.0.1:${remotePort}`, { reason, ...tunnel.thread })
-      .then(
-        (opened) => {
-          if (socket.destroyed) {
-            opened.reset("cancelled", "The local connection closed");
-            return;
-          }
-          stream = opened;
-          bridge(socket, opened, log);
-        },
-        (error: unknown) => {
-          log(`could not open remote port ${remotePort}: ${messageOf(error)}`);
-          socket.destroy();
-        },
-      );
+    tunnel.session.openStream(target, { reason, ...tunnel.thread }).then(
+      (opened) => {
+        if (socket.destroyed) {
+          opened.reset("cancelled", "The local connection closed");
+          return;
+        }
+        stream = opened;
+        bridge(socket, opened, log);
+      },
+      (error: unknown) => {
+        log(`could not open ${target}: ${messageOf(error)}`);
+        socket.destroy();
+      },
+    );
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

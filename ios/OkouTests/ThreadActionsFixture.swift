@@ -7,19 +7,6 @@ import XCTest
 
 @testable import Okou
 
-final class ThreadActionGate: Sendable {
-  private let stream: AsyncStream<Void>
-  private let continuation: AsyncStream<Void>.Continuation
-  init() {
-    (stream, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-  }
-  func open() {
-    continuation.yield(())
-    continuation.finish()
-  }
-  func wait() async { for await _ in stream { return } }
-}
-
 final class ThreadActionsFixture: Sendable {
   static let thread = "78000000-0000-4000-8000-000000000001"
   static let createdThread = "78000000-0000-4000-8000-000000000004"
@@ -37,9 +24,8 @@ final class ThreadActionsFixture: Sendable {
     var archived = false
     var title = "Planning a useful week"
     var parentStatus = 200
-    var snapshotIncludesThread = true
     var failNext: [String: Int] = [:]
-    var nextGate: ThreadActionGate?
+    var nextGate: HTTPResponseGate?
     var nextWriteRequested: (@Sendable () -> Void)?
     var writes: [Write] = []
     var events: [String] = []
@@ -49,13 +35,53 @@ final class ThreadActionsFixture: Sendable {
   let http: ChatHTTPFixture
   var writes: [Write] { state.value.withLock { $0.writes } }
   @MainActor
-  func workspace() -> WorkspaceStore { WorkspaceStore(client: http.client, webURL: http.baseURL) }
+  func open(prepareComposer: Bool = false) async -> WorkspaceStore {
+    let store = http.workspace()
+    if prepareComposer { await store.prepareWorkspaceComposer() }
+    await store.refresh()
+    return store
+  }
+
+  func reject(_ action: String, status: Int = 503) {
+    state.value.withLock { $0.failNext[action] = status }
+  }
+
+  func assertRetried(_ action: String, file: StaticString = #filePath, line: UInt = #line) throws {
+    let attempts = writes.filter { $0.action == action }
+    let id = try XCTUnwrap(attempts.first?.eventID, file: file, line: line)
+    XCTAssertNotNil(UUID(uuidString: id), file: file, line: line)
+    XCTAssertEqual(attempts.map(\.eventID), [id, id], file: file, line: line)
+  }
+
+  /// Check the visible optimistic result while the production write awaits HTTP confirmation.
+  @MainActor
+  func intercept<Value: Sendable>(
+    in test: XCTestCase, write: @escaping @MainActor () async -> Value,
+    whilePending: @MainActor () async -> Void
+  ) async -> Value {
+    let gate = HTTPResponseGate()
+    let sent = test.expectation(description: "Thread mutation reached the server")
+    state.value.withLock {
+      $0.nextGate = gate
+      $0.nextWriteRequested = { sent.fulfill() }
+    }
+    let task = Task { await write() }
+    defer {
+      gate.open()
+      task.cancel()
+      _ = await task.value
+    }
+    await test.fulfillment(of: [sent], timeout: 3)
+    await whilePending()
+    gate.open()
+    return await task.value
+  }
 
   init(muted: Bool = false) {
     let state = StateBox()
     state.value.withLock { $0.muted = muted }
     self.state = state
-    http = ChatHTTPFixture { request in
+    http = ChatHTTPFixture.api { request in
       let path = request.url?.path ?? ""
       if request.httpMethod == "PUT", path == "/api/chat-threads/\(Self.thread)/project" {
         struct Membership: Decodable {
@@ -215,9 +241,10 @@ final class ThreadActionsFixture: Sendable {
           "{\"id\":\"\(Self.thread)\",\"selectedModel\":null,\"modelSettings\":{},\"serviceTier\":null,\"computerUseHostId\":null,\"cloudBrowserEnabled\":false}"
       )
     case "/api/chat-threads/\(Self.thread)/event-snapshot":
-      return state.value.withLock { $0.parentStatus == 404 } ? missingThread : missingSnapshot
+      return state.value.withLock { $0.parentStatus == 404 }
+        ? missingThread : missingHistorySnapshot()
     case "/api/chat-threads/\(Self.createdThread)/event-snapshot":
-      return missingSnapshot
+      return missingHistorySnapshot()
     case "/api/chat-threads/\(Self.createdThread)/event-rows":
       return try chatEventRowsResponse(request, threadID: Self.createdThread, rows: [])
     case "/api/chat-threads/\(Self.createdThread)":
@@ -246,10 +273,6 @@ final class ThreadActionsFixture: Sendable {
     case "/api/feature-switches/enabled":
       return ChatHTTPResponse(body: "{\"enabled\":[]}")
     case "/api/chat-threads/snapshot":
-      if !state.value.withLock({ $0.snapshotIncludesThread }) {
-        return ChatHTTPResponse(
-          body: #"{"chatThreads":[],"latestEventId":null,"latestSeqId":null}"#)
-      }
       return ChatHTTPResponse(
         body:
           "{\"chatThreads\":[{\"id\":\"\(Self.thread)\",\"title\":\"Planning a useful week\",\"muted\":\(muted),\"createdAt\":\"\(Self.date)\",\"updatedAt\":\"\(Self.date)\",\"sortAt\":\"\(Self.date)\"}],\"latestEventId\":null,\"latestSeqId\":null}"
@@ -301,12 +324,6 @@ final class ThreadActionsFixture: Sendable {
       return ChatHTTPResponse(status: status, body: #"{"error":{"message":"Unavailable"}}"#)
     }
     return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
-  }
-
-  private static var missingSnapshot: ChatHTTPResponse {
-    ChatHTTPResponse(
-      status: 404,
-      body: #"{"error":{"code":"CHAT_EVENT_SNAPSHOT_NOT_FOUND","message":"No snapshot"}}"#)
   }
 
   private static var missingThread: ChatHTTPResponse {

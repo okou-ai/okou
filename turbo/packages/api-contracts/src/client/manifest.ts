@@ -304,10 +304,6 @@ export const clientDescriptorManifest = [
     contracts: ["desktopShellAuthorizationContract"],
   },
   {
-    module: "desktop-shell",
-    contracts: ["desktopShellContract"],
-  },
-  {
     module: "desktop-updates",
     contracts: ["desktopUpdatesContract"],
   },

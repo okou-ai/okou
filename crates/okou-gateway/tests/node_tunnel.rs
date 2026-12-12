@@ -26,7 +26,6 @@ use tokio_util::compat::{Compat, FuturesAsyncReadCompatExt, TokioAsyncReadCompat
 const NODE_ID: &str = "6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d";
 /// RFC 8032 test vector 1; the same key signs `fixtures/node-tunnel/tickets.json`.
 const SEED_HEX: &str = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
-const LOCAL_TOKEN: &str = "legacy-local-token";
 
 fn hex(input: &str) -> Vec<u8> {
     (0..input.len())
@@ -98,7 +97,6 @@ async fn start_node_with(keys: Arc<TicketKeys>) -> Node {
         node_id: Some(NODE_ID.to_string()),
     });
     ctx.update_state(|state| {
-        state.local_token = Some(LOCAL_TOKEN.to_string());
         state.workspaces = vec![Workspace {
             id: "ws_1".to_string(),
             path: env!("CARGO_MANIFEST_DIR").to_string(),
@@ -1028,47 +1026,6 @@ async fn direct_http(port: u16, request: &str) -> String {
     let mut response = String::new();
     socket.read_to_string(&mut response).await.unwrap();
     response
-}
-
-#[tokio::test]
-async fn legacy_endpoints_keep_origin_and_local_token_rules() {
-    let node = start_node().await;
-    let ok = direct_http(
-        node.port,
-        &format!("GET /ping HTTP/1.1\r\nOrigin: https://app.okou.ai\r\nAuthorization: Bearer {LOCAL_TOKEN}\r\n\r\n"),
-    )
-    .await;
-    assert!(ok.starts_with("HTTP/1.1 200 OK"), "{ok}");
-    assert!(ok.contains("Access-Control-Allow-Origin: https://app.okou.ai"));
-    assert!(ok.contains(&format!("\"hostId\":\"{NODE_ID}\"")));
-    assert!(ok.contains("\"appVersion\":\"9.9.9\""));
-
-    let no_origin = direct_http(
-        node.port,
-        &format!("GET /ping HTTP/1.1\r\nAuthorization: Bearer {LOCAL_TOKEN}\r\n\r\n"),
-    )
-    .await;
-    assert!(no_origin.starts_with("HTTP/1.1 403"), "{no_origin}");
-    let bad_token = direct_http(
-        node.port,
-        "GET /ping HTTP/1.1\r\nOrigin: https://app.okou.ai\r\nAuthorization: Bearer nope\r\n\r\n",
-    )
-    .await;
-    assert!(bad_token.starts_with("HTTP/1.1 401"), "{bad_token}");
-    let preflight = direct_http(
-        node.port,
-        "OPTIONS /files/search HTTP/1.1\r\nOrigin: http://localhost:3000\r\n\r\n",
-    )
-    .await;
-    assert!(preflight.starts_with("HTTP/1.1 204"), "{preflight}");
-    assert!(preflight.contains("Access-Control-Allow-Private-Network: true"));
-
-    let search = direct_http(
-        node.port,
-        &format!("GET /files/search?workspaceId=ws_1&q=cargo.toml HTTP/1.1\r\nOrigin: https://app.okou.ai\r\nAuthorization: Bearer {LOCAL_TOKEN}\r\n\r\n"),
-    )
-    .await;
-    assert!(search.contains("\"path\":\"Cargo.toml\""), "{search}");
 }
 
 #[tokio::test]

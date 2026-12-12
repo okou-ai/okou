@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.11.0](https://github.com/okou-ai/okou/compare/cli-v11.10.2...cli-v11.11.0) (2026-12-12)
+
+
+### Features
+
+* unify node tunnels and publish sandbox services ([#55809](https://github.com/okou-ai/okou/issues/55809)) ([816fe57](https://github.com/okou-ai/okou/commit/816fe57a55e84dbe1c191de8484815197c4270d9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.22.0
+    * @okouai/core bumped to 8.947.0
+    * @okouai/pi-agent-runtime bumped to 1.54.38
+
 ## [11.10.2](https://github.com/okou-ai/okou/compare/cli-v11.10.1...cli-v11.10.2) (2026-12-12)
 
 

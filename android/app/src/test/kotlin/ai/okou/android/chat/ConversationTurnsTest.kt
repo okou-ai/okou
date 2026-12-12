@@ -355,6 +355,26 @@ class ConversationTurnsTest {
         assertEquals(TextRange(existing.length + 1, first.text.length), repeated.selection)
     }
 
+    @Test
+    fun branchUsesLastSavedOutputInEachSteeredTurnAndNeverTheStatus() {
+        val timeline =
+            content(
+                row(1, "input.prompt"),
+                row(2),
+                row(3),
+                row(4, "input.prompt"),
+                row(5),
+                row(6, "run.failed"),
+            )
+        val forks = timeline.messages.mapNotNull { it.replyTarget?.forkMessage }
+        assertEquals(setOf("event-3", "event-5"), forks.map { it.id }.toSet())
+        val reply = forks.first()
+        assertFalse(reply.copy(streaming = true).canFork())
+        assertFalse(reply.copy(sourceSeqId = null).canFork())
+        assertFalse(reply.copy(runId = null).canFork())
+        assertFalse(reply.copy(status = "run.completed").canFork())
+    }
+
     private fun row(
         sequence: Long,
         type: String = "output.message",

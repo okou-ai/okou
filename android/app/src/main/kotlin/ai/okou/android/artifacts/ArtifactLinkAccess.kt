@@ -2,10 +2,13 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.api.generated.ArtifactVisibility
+import ai.okou.android.api.generated.ArtifactVisibilityAudienceRole
 import ai.okou.android.api.generated.ArtifactVisibilityUpdate
+import ai.okou.android.api.generated.ArtifactVisibilityUpdateAudienceRole
+import ai.okou.android.api.generated.ArtifactVisibilityUpdateExpectedVisibility
 import ai.okou.android.api.generated.ArtifactVisibilityUpdateVisibility
-import ai.okou.android.api.retryUnexecutedWrite
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,6 +51,25 @@ internal data class ArtifactLink(
     val canManage: Boolean = false,
     val siteId: String? = null,
     val artifactId: String? = null,
+    val audienceRole: ArtifactVisibilityAudienceRole? = null,
+) {
+    // A private response can signal role support, but has no audience-wide grant.
+    fun draftFor(scope: ArtifactAudience = audience): ArtifactAccessDraft {
+        val role =
+            when {
+                audienceRole == null || scope == ArtifactAudience.PRIVATE -> null
+                scope == audience -> audienceRole
+                scope == ArtifactAudience.PUBLIC -> ArtifactVisibilityAudienceRole.VIEWER
+                // The previous workspace role is hidden and may still grant editing.
+                else -> null
+            }
+        return ArtifactAccessDraft(scope, role)
+    }
+}
+
+internal data class ArtifactAccessDraft(
+    val audience: ArtifactAudience,
+    val role: ArtifactVisibilityAudienceRole?,
 )
 
 internal class ArtifactLinkAccess(private val api: ApiClient) {
@@ -71,17 +93,17 @@ internal class ArtifactLinkAccess(private val api: ApiClient) {
     suspend fun update(
         source: ArtifactLinkSource,
         confirmed: ArtifactLink,
-        audience: ArtifactAudience,
+        draft: ArtifactAccessDraft,
     ): ArtifactLink =
         when (source) {
             is ArtifactLinkSource.File ->
                 withPolicy("file:${source.id}") {
-                    writeAudience(checkNotNull(confirmed.artifactId), audience).fileLink()
+                    writeAudience(confirmed, draft).fileLink()
                 }
             is ArtifactLinkSource.Website -> {
                 val siteId = checkNotNull(confirmed.siteId)
                 withPolicy("site:$siteId") {
-                    val status = writeAudience(checkNotNull(confirmed.artifactId), audience)
+                    val status = writeAudience(confirmed, draft)
                     status.siteLink(
                         siteId,
                         confirmed.address,
@@ -91,22 +113,43 @@ internal class ArtifactLinkAccess(private val api: ApiClient) {
                 }
             }
             is ArtifactLinkSource.LegacyDeployment -> error("Legacy deployments are read-only")
-        }.also {
-            if (it.audience != audience) throw ApiFailure.IncompatibleResponse()
         }
 
-    private suspend fun writeAudience(artifactId: String, audience: ArtifactAudience) =
-        retryUnexecutedWrite {
-            api.write {
-                updateArtifactVisibility(
-                    it,
-                    artifactId,
-                    ArtifactVisibilityUpdate(
-                        ArtifactVisibilityUpdateVisibility.valueOf(audience.name),
-                    ),
+    private suspend fun writeAudience(
+        confirmed: ArtifactLink,
+        draft: ArtifactAccessDraft,
+    ): ArtifactVisibility {
+        val artifactId = checkNotNull(confirmed.artifactId)
+        val update =
+            ArtifactVisibilityUpdate(
+                ArtifactVisibilityUpdateVisibility.valueOf(draft.audience.name),
+                audienceRole =
+                    draft.role?.let { ArtifactVisibilityUpdateAudienceRole.valueOf(it.name) },
+                expectedVisibility =
+                    confirmed.audienceRole?.let {
+                        ArtifactVisibilityUpdateExpectedVisibility.valueOf(confirmed.audience.name)
+                    },
+            )
+        var safeToRetry = true
+        return retryArtifactOperation(canRetry = { safeToRetry }) {
+            if (draft.audience == confirmed.audience) {
+                // PATCH also sets visibility and the service doesn't enforce expectedVisibility.
+                // A role-only retry must not reopen a scope restricted during backoff.
+                val latest = api.read { artifactVisibility(it, artifactId) }
+                if (
+                    latest.visibility.name != confirmed.audience.name ||
+                        latest.audienceRole != confirmed.audienceRole
                 )
+                    return@retryArtifactOperation latest
+            }
+            try {
+                api.write { updateArtifactVisibility(it, artifactId, update) }
+            } catch (error: Exception) {
+                safeToRetry = error.canRetryUnexecutedWrite()
+                throw error
             }
         }
+    }
 
     // Catalog and chat can operate on the same policy. Wait for that policy's
     // in-flight operation without blocking requests for other artifacts.
@@ -190,6 +233,7 @@ private fun ArtifactVisibility.fileLink(): ArtifactLink {
         version = null,
         canManage = true,
         artifactId = artifactId,
+        audienceRole = audienceRole,
     )
 }
 
@@ -222,6 +266,7 @@ private fun ArtifactVisibility.siteLink(
         canManage = true,
         siteId = siteId,
         artifactId = artifactId,
+        audienceRole = audienceRole,
     )
 
 internal enum class ArtifactLinkPhase {
@@ -232,26 +277,41 @@ internal enum class ArtifactLinkPhase {
     Unavailable,
     ReadFailed,
     SaveFailed,
+    AccessChanged,
 }
 
 internal data class ArtifactLinkState(
     val phase: ArtifactLinkPhase = ArtifactLinkPhase.Idle,
     val confirmed: ArtifactLink? = null,
-    val draft: ArtifactAudience? = null,
+    val draft: ArtifactAccessDraft? = confirmed?.draftFor(),
 ) {
     val busy: Boolean
         get() = phase == ArtifactLinkPhase.Saving
 
     val usable: ArtifactLink?
         get() = confirmed.takeIf {
-            phase == ArtifactLinkPhase.Ready || phase == ArtifactLinkPhase.SaveFailed
+            phase == ArtifactLinkPhase.Ready ||
+                phase == ArtifactLinkPhase.SaveFailed ||
+                phase == ArtifactLinkPhase.AccessChanged
         }
 
     val canEdit: Boolean
         get() = usable?.canManage == true
 
+    val offersRoles: Boolean
+        get() =
+            confirmed?.audienceRole != null &&
+                confirmed.canManage &&
+                (draft?.audience == ArtifactAudience.ORGANIZATION ||
+                    (draft?.audience == ArtifactAudience.PUBLIC &&
+                        confirmed.audience == ArtifactAudience.PUBLIC))
+
     val canSave: Boolean
-        get() = canEdit && draft != null && draft != confirmed?.audience
+        get() =
+            canEdit &&
+                draft != null &&
+                draft != confirmed?.draftFor() &&
+                (!offersRoles || draft.role != null)
 }
 
 internal class ArtifactLinkEditor(
@@ -270,7 +330,7 @@ internal class ArtifactLinkEditor(
         scope.launch {
             try {
                 val link = retryArtifactOperation { access.read(source) }
-                mutable.value = ArtifactLinkState(ArtifactLinkPhase.Ready, link, link.audience)
+                mutable.value = ArtifactLinkState(ArtifactLinkPhase.Ready, link)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -284,7 +344,19 @@ internal class ArtifactLinkEditor(
 
     fun select(audience: ArtifactAudience) {
         val current = mutable.value
-        if (current.canEdit) mutable.value = current.copy(draft = audience)
+        if (!current.canEdit || current.draft?.audience == audience) return
+        mutable.value =
+            current.copy(
+                phase = ArtifactLinkPhase.Ready,
+                draft = current.confirmed?.draftFor(audience),
+            )
+    }
+
+    fun selectRole(role: ArtifactVisibilityAudienceRole) {
+        val current = mutable.value
+        if (!current.canEdit || !current.offersRoles) return
+        mutable.value =
+            current.copy(phase = ArtifactLinkPhase.Ready, draft = current.draft?.copy(role = role))
     }
 
     fun save() {
@@ -296,7 +368,14 @@ internal class ArtifactLinkEditor(
         scope.launch {
             try {
                 val saved = access.update(source, confirmed, draft)
-                mutable.value = ArtifactLinkState(ArtifactLinkPhase.Ready, saved, saved.audience)
+                val phase =
+                    if (
+                        saved.audience != draft.audience ||
+                            (draft.role != null && saved.audienceRole != draft.role)
+                    )
+                        ArtifactLinkPhase.AccessChanged
+                    else ArtifactLinkPhase.Ready
+                mutable.value = ArtifactLinkState(phase, saved)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {

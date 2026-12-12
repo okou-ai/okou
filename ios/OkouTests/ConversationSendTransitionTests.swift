@@ -18,10 +18,13 @@ final class ConversationSendTransitionTests: XCTestCase {
     input.setMarkedText("待确认", selectedRange: NSRange(location: 3, length: 0))
     try await eventually { input.markedTextRange != nil }
     await fixture.conversation.send()
-    let data = try XCTUnwrap(fixture.remote.requests.sentMessages.withLock { $0.first })
+    let sent = fixture.remote.requests.sentMessages.withLock { $0 }
+    XCTAssertEqual(sent.count, 1)
+    let data = try XCTUnwrap(sent.first)
     let message = try JSONDecoder().decode(CapturedSend.self, from: data)
     XCTAssertTrue(message.userMessage.text.contains("A multiline message"))
-    XCTAssertTrue(message.userMessage.text.contains("待确认"))
+    XCTAssertTrue(message.userMessage.text.contains("with a second line"))
+    XCTAssertEqual(message.userMessage.text.components(separatedBy: "待确认").count, 2)
     try await eventually {
       fixture.inputs.first?.text.isEmpty == true
         && !fixture.inputs.contains(where: \.isFirstResponder)
@@ -29,7 +32,6 @@ final class ConversationSendTransitionTests: XCTestCase {
   }
 
   private struct CapturedSend: Decodable { let userMessage: ChatDraftDocument }
-
 }
 
 @MainActor

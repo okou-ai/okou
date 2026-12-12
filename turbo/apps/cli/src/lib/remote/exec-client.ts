@@ -6,7 +6,7 @@ import {
   DEFAULT_EXEC_WAIT_SECONDS,
   DEFAULT_TRANSFER_MAX_BYTES,
   type RemoteJobStatus,
-} from "../pipe/remote-protocol";
+} from "./job";
 import { executeSsh } from "../../commands/ssh/rpc";
 import { printSshDiagnostics } from "../ssh-diagnostics";
 import {

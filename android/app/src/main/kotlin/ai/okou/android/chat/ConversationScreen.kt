@@ -170,6 +170,8 @@ internal fun ConversationRoute(
     actionUserId: String? = null,
     shareVisit: ConversationShareVisit? = null,
     onShareReply: ((String) -> Boolean)? = null,
+    onForkReply: ((HistoryMessage) -> Boolean)? = null,
+    forkReplyId: String? = null,
     shareReplyId: String? = null,
     usageAuthorized: Boolean = true,
     debugRunLinksEnabled: Boolean = false,
@@ -663,6 +665,7 @@ internal fun ConversationRoute(
                     return hasVisibleReplyActions(
                         reply = entry.replyTarget?.message,
                         canShare = shareReplyAction(entry) != null,
+                        canFork = onForkReply != null && entry.replyTarget?.forkMessage != null,
                         usageRunId = usageRun,
                         usageResult = usageResults[usageRun],
                         debugRunId = debugRunId(entry),
@@ -1354,6 +1357,10 @@ internal fun ConversationRoute(
                                                         hasVisibleReplyActions(
                                                             reply = entry.replyTarget?.message,
                                                             canShare = shareAction != null,
+                                                            canFork =
+                                                                onForkReply != null &&
+                                                                    entry.replyTarget
+                                                                        ?.forkMessage != null,
                                                             usageRunId = usageRun,
                                                             usageResult = usageResults[usageRun],
                                                             debugRunId = entryDebugRunId,
@@ -1422,6 +1429,16 @@ internal fun ConversationRoute(
                                                                 onCopyFeedback?.invoke(it)
                                                             },
                                                             onShare = shareAction,
+                                                            onFork =
+                                                                reply?.forkMessage?.let { output ->
+                                                                    onForkReply?.let { open ->
+                                                                        { open(output) }
+                                                                    }
+                                                                },
+                                                            forkOpened =
+                                                                forkReplyId != null &&
+                                                                    forkReplyId ==
+                                                                        reply?.forkMessage?.id,
                                                             shareOpened =
                                                                 shareReplyId != null &&
                                                                     shareReplyId ==

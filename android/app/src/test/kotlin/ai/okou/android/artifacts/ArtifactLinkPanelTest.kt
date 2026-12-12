@@ -18,6 +18,9 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -25,6 +28,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
@@ -40,12 +44,82 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [32, 35], qualifiers = "en-rUS-w400dp-h800dp")
 class ArtifactLinkPanelTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun model(api: ChatListApiFixture) = compose.runOnIdle {
+        ViewModelProvider(
+            compose.activity,
+            viewModelFactory {
+                initializer {
+                    ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
+                }
+            },
+        )[ArtifactCatalogModel::class.java]
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "en-rUS-w320dp-h800dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun largeTextRevealsTheWorkspaceChoiceWithoutMovingSaveOffScreen() {
+        val scale = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            compose.activityRule.scenario.recreate()
+            assertEquals(2f, compose.activity.resources.configuration.fontScale, 0f)
+            ChatListApiFixture().use { api ->
+                val id = "10000000-1000-4000-8000-000000000006"
+                val address = "https://app.okou.ai/artifacts/launch.md"
+                val previous = api.commandResponse
+                api.commandResponse = { request ->
+                    if (request.path == "/api/artifacts/$id/visibility")
+                        jsonResponse(
+                            """{"artifactId":"$id","kind":"file","visibility":"organization","audienceRole":"viewer","ownerUrl":"$address","shareUrl":"$address","shortUrl":"$address","organization":{"id":"${api.identity.workspaceId}","name":"Launch team"}}""",
+                        )
+                    else previous(request)
+                }
+                val model = model(api)
+                compose.setContent {
+                    OkouTheme(dark = false) {
+                        ArtifactLinkControls(
+                            id,
+                            ArtifactLinkSource.File(id),
+                            "Release checklist",
+                            model,
+                            {},
+                        ) {
+                            ArtifactOverflowMenu(R.string.artifact_more_actions, it)
+                        }
+                    }
+                }
+                compose.onNodeWithContentDescription("More actions").performClick()
+                compose.waitUntil(5_000) {
+                    compose.onAllNodes(hasText("Manage access")).fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithText("Manage access").performClick()
+                compose
+                    .onNodeWithText("Workspace members and invited people")
+                    .assertIsSelected()
+                    .assertIsDisplayed()
+                val save = compose.onNodeWithText("Save")
+                save.assertIsDisplayed().assertIsNotEnabled()
+                compose
+                    .onNodeWithText("Editor")
+                    .performScrollTo()
+                    .assertIsDisplayed()
+                    .performClick()
+                save.assertIsDisplayed().assertIsEnabled()
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(scale)
+        }
+    }
 
     @Test
     fun privateWebsiteCopyDismissesTheSharePanelOnlyOnSuccess() {
@@ -69,16 +143,7 @@ class ArtifactLinkPanelTest {
                     else -> previous(request)
                 }
             }
-            val model = compose.runOnIdle {
-                ViewModelProvider(
-                    compose.activity,
-                    viewModelFactory {
-                        initializer {
-                            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
-                        }
-                    },
-                )[ArtifactCatalogModel::class.java]
-            }
+            val model = model(api)
             val clipboard = ConversationTestClipboard()
             val source = ArtifactLinkSource.Website(siteAddress.toHttpUrl(), id, artifactId = id)
             compose.setContent {
@@ -150,16 +215,7 @@ class ArtifactLinkPanelTest {
     fun linkCopyFailureRetiresQueuedCopyConfirmationBehindAnActiveError() {
         ChatListApiFixture().use { api ->
             val id = "10000000-1000-4000-8000-000000000004"
-            val model = compose.runOnIdle {
-                ViewModelProvider(
-                    compose.activity,
-                    viewModelFactory {
-                        initializer {
-                            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
-                        }
-                    },
-                )[ArtifactCatalogModel::class.java]
-            }
+            val model = model(api)
             lateinit var export: ArtifactExportControls
             compose.setContent {
                 OkouTheme(dark = false) {
@@ -224,16 +280,7 @@ class ArtifactLinkPanelTest {
                     else -> previous(request)
                 }
             }
-            val model = compose.runOnIdle {
-                ViewModelProvider(
-                    compose.activity,
-                    viewModelFactory {
-                        initializer {
-                            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
-                        }
-                    },
-                )[ArtifactCatalogModel::class.java]
-            }
+            val model = model(api)
             val started = CompletableDeferred<Unit>()
             val cancelled = CompletableDeferred<Unit>()
             val clipboard =

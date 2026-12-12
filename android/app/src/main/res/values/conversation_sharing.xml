@@ -10,6 +10,10 @@
     <string name="conversation_share_create">Create link</string>
     <string name="conversation_share_creating">Creating link…</string>
     <string name="conversation_share_link_ready">Link created</string>
+    <string name="conversation_share_private">Only me</string>
+    <string name="conversation_share_workspace">Workspace members</string>
+    <string name="conversation_share_who_can_view">Who can view</string>
+    <string name="conversation_share_named_workspace_hint">Members of %1$s can open this link.</string>
     <string name="conversation_share_private_hint">Only you can open this link.</string>
     <string name="conversation_share_workspace_hint">Members of the original workspace can open this link.</string>
     <string name="conversation_share_selection_changed">Some messages are no longer available. Review your selection.</string>

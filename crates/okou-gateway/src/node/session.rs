@@ -19,8 +19,9 @@ use crate::activity_log::{
 };
 use crate::node::context::NodeContext;
 use crate::node::frame::{ClientInfo, Control, Limits, OpenPayload, read_json, write_json};
+use crate::node::registry::{Target, parse_target, target_policy};
 use crate::node::services;
-use crate::node::ticket::{SCOPE_EXEC, SCOPE_FS, SCOPE_META, SCOPE_TCP, TicketClaims, now_unix};
+use crate::node::ticket::{TicketClaims, now_unix};
 
 pub const PROTOCOL_VERSION: u32 = 2;
 pub const MAX_STREAMS: usize = 128;
@@ -73,41 +74,6 @@ impl Drop for ForwardActivity {
             append_activity_record(&record);
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Target {
-    Service(&'static str),
-    Tcp(u16),
-}
-
-fn parse_target(raw: &str) -> Option<Target> {
-    match raw {
-        "svc:meta" => Some(Target::Service(SCOPE_META)),
-        "svc:fs" => Some(Target::Service(SCOPE_FS)),
-        "svc:exec" => Some(Target::Service(SCOPE_EXEC)),
-        _ => {
-            let rest = raw.strip_prefix("tcp://127.0.0.1:")?;
-            let port = rest.parse::<u16>().ok().filter(|p| *p > 0)?;
-            Some(Target::Tcp(port))
-        }
-    }
-}
-
-fn target_policy(target: Target, claims: &TicketClaims, client: &ClientInfo) -> Result<(), String> {
-    let scope = match target {
-        Target::Service(scope) => scope,
-        Target::Tcp(_) => SCOPE_TCP,
-    };
-    if !claims.allows(scope) {
-        return Err(format!("Ticket scope does not allow {scope}"));
-    }
-    // `svc:exec` and `tcp` are CLI-only targets.
-    let cli_only = matches!(target, Target::Tcp(_) | Target::Service(SCOPE_EXEC));
-    if cli_only && client.kind == "web" {
-        return Err("Browser clients cannot open this target".to_string());
-    }
-    Ok(())
 }
 
 type TunnelStream = Compat<Stream>;
@@ -407,22 +373,4 @@ async fn serve_stream(
         }
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_only_supported_targets() {
-        assert_eq!(parse_target("svc:fs"), Some(Target::Service(SCOPE_FS)));
-        assert_eq!(
-            parse_target("tcp://127.0.0.1:5432"),
-            Some(Target::Tcp(5432))
-        );
-        assert_eq!(parse_target("tcp://127.0.0.1:0"), None);
-        assert_eq!(parse_target("tcp://10.0.0.1:22"), None);
-        assert_eq!(parse_target("tcp://localhost:22"), None);
-        assert_eq!(parse_target("svc:vnc"), None);
-    }
 }

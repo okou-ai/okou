@@ -10,6 +10,10 @@
     <string name="conversation_share_create">लिंक बनाएँ</string>
     <string name="conversation_share_creating">लिंक बनाया जा रहा है…</string>
     <string name="conversation_share_link_ready">लिंक बन गया</string>
+    <string name="conversation_share_private">सिर्फ़ मैं</string>
+    <string name="conversation_share_workspace">वर्कस्पेस के सदस्य</string>
+    <string name="conversation_share_who_can_view">कौन देख सकता है</string>
+    <string name="conversation_share_named_workspace_hint">%1$s के सदस्य यह लिंक खोल सकते हैं।</string>
     <string name="conversation_share_private_hint">सिर्फ़ आप यह लिंक खोल सकते हैं।</string>
     <string name="conversation_share_workspace_hint">मूल वर्कस्पेस के सदस्य यह लिंक खोल सकते हैं।</string>
     <string name="conversation_share_selection_changed">कुछ मैसेज अब उपलब्ध नहीं हैं। अपनी पसंद की समीक्षा करें।</string>

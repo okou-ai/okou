@@ -8,6 +8,7 @@ import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetScroll
+import ai.okou.android.ShareLinkChoice
 import ai.okou.android.ShareLinkCurrentAccess
 import ai.okou.android.ShareLinkNote
 import ai.okou.android.ShareLinkPanelActions
@@ -505,13 +506,33 @@ private fun ShareAudienceOptions(
     content: @Composable (scopeChoices: @Composable () -> Unit) -> Unit = { it() },
 ) {
     ShareLinkScopeChoices(
-        onlyMe = ConversationShareVisibilityAudience.PRIVATE,
-        workspaceMembers = ConversationShareVisibilityAudience.ORGANIZATION,
-        anyoneWithLink = ConversationShareVisibilityAudience.PUBLIC,
+        heading = R.string.conversation_share_who_can_view,
+        choices =
+            listOf(
+                ShareLinkChoice(
+                    ConversationShareVisibilityAudience.PRIVATE,
+                    R.string.conversation_share_private,
+                    stringResource(R.string.conversation_share_private_hint),
+                ),
+                ShareLinkChoice(
+                    ConversationShareVisibilityAudience.ORGANIZATION,
+                    R.string.conversation_share_workspace,
+                    if (workspaceName.isNullOrBlank())
+                        stringResource(R.string.conversation_share_workspace_hint)
+                    else
+                        stringResource(
+                            R.string.conversation_share_named_workspace_hint,
+                            workspaceName,
+                        ),
+                ),
+                ShareLinkChoice(
+                    ConversationShareVisibilityAudience.PUBLIC,
+                    R.string.artifact_link_public,
+                    stringResource(R.string.artifact_public_link_hint),
+                ),
+            ),
         selected = audience,
         enabled = enabled,
-        workspaceName = workspaceName,
-        privateHint = R.string.conversation_share_private_hint,
         onSelect = select,
         content = content,
     )
@@ -596,8 +617,9 @@ private fun ConversationShareResult(
 private fun ConversationShareLink.scopeLabel(workspaceName: String?): String {
     val label =
         when (audience) {
-            ConversationShareVisibilityAudience.PRIVATE -> R.string.artifact_link_private
-            ConversationShareVisibilityAudience.ORGANIZATION -> R.string.artifact_link_workspace
+            ConversationShareVisibilityAudience.PRIVATE -> R.string.conversation_share_private
+            ConversationShareVisibilityAudience.ORGANIZATION ->
+                R.string.conversation_share_workspace
             ConversationShareVisibilityAudience.PUBLIC -> R.string.artifact_link_public
         }
     return shareLinkScopeLabel(

@@ -79,28 +79,15 @@ describe("local-folder projects, skills sync, and local connections", () => {
         body: {
           installationId: randomUUID(),
           hostName: "Ethan's MacBook Pro",
-          appVersion: "1.6.0",
+          appVersion: "1.9.1",
           osVersion: "macOS 15.0",
-          supportedCapabilities: ["directories.pipe"],
+          supportedCapabilities: ["node.tunnel.v2"],
           permissions: { accessibility: false, screenRecording: false },
           localPort: 43_127,
-          localToken: "secret-loopback-token-1",
         },
       }),
       [200],
     );
-
-    const localBeforeStop = await accept(
-      projectsApi.localConnections({ headers }),
-      [200],
-    );
-    expect(localBeforeStop.body.connections).toStrictEqual([
-      {
-        hostId: registered.body.hostId,
-        localPort: 43_127,
-        localToken: "secret-loopback-token-1",
-      },
-    ]);
 
     const projectId = operationId();
     const created = await accept(
@@ -290,12 +277,6 @@ describe("local-folder projects, skills sync, and local connections", () => {
       }),
       [200],
     );
-
-    const localAfterStop = await accept(
-      projectsApi.localConnections({ headers }),
-      [200],
-    );
-    expect(localAfterStop.body.connections).toStrictEqual([]);
   });
 
   it("hides archived local-folder projects from Desktop host sync targets", async () => {
@@ -308,9 +289,9 @@ describe("local-folder projects, skills sync, and local connections", () => {
         body: {
           installationId: randomUUID(),
           hostName: "Ethan's MacBook Pro",
-          appVersion: "1.6.0",
+          appVersion: "1.9.1",
           osVersion: "macOS 15.0",
-          supportedCapabilities: ["directories.pipe"],
+          supportedCapabilities: ["node.tunnel.v2"],
           permissions: { accessibility: false, screenRecording: false },
         },
       }),

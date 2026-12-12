@@ -576,7 +576,10 @@ fn platform_environment_claim_filters_reserved_keys_and_applies_trusted_last() {
     ]));
     ctx.platform_environment = HashMap::from([
         ("DUPLICATE".into(), "trusted".into()),
-        ("OKOU_TOKEN".into(), "trusted-token".into()),
+        (
+            "OKOU_TOKEN".into(),
+            "vm0_sandbox_header.claims.signature".into(),
+        ),
         ("OKOU_PLATFORM_ONLY".into(), "trusted-platform".into()),
         (
             guest_contracts::env::USE_MOCK_CODEX_ENV.into(),
@@ -590,7 +593,10 @@ fn platform_environment_claim_filters_reserved_keys_and_applies_trusted_last() {
             ("CUSTOM_ENV".into(), "kept".into()),
             ("DUPLICATE".into(), "trusted".into()),
             ("CUSTOM_USER_KEY".into(), "untrusted".into()),
-            ("OKOU_TOKEN".into(), "trusted-token".into()),
+            (
+                "OKOU_TOKEN".into(),
+                "vm0_sandbox_header.claims.proxy".into()
+            ),
             ("OKOU_PLATFORM_ONLY".into(), "trusted-platform".into()),
             (
                 guest_contracts::env::USE_MOCK_CODEX_ENV.into(),

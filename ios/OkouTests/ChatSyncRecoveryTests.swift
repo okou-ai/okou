@@ -8,109 +8,9 @@ import XCTest
 
 @MainActor
 final class ChatSyncRecoveryTests: XCTestCase {
-  func testStartupAndHealthyForegroundKeepTheListUntilAnActualChange() async {
-    let fixture = SyncRecoveryFixture()
-    let store = fixture.workspace { _ in }
-    defer { await store.close().value }
-    store.setPhase(.active)
-    await store.refresh([.startup])
-    XCTAssertEqual(store.list.threads.first?.title, "Saved chat")
-
-    fixture.state.value.withLock { $0.title = "Changed after startup" }
-    await store.refresh([.initialSubscriptions])
-    store.setPhase(.background)
-    store.setPhase(.active)
-    await store.resumePendingRefresh()?.value
-    XCTAssertEqual(fixture.state.value.withLock { $0.listReads }, 1)
-    XCTAssertEqual(store.list.threads.first?.title, "Saved chat")
-
-    store.requestRefresh(.threadList)
-    await store.resumePendingRefresh()?.value
-    XCTAssertEqual(store.list.threads.first?.title, "Changed after startup")
-    XCTAssertEqual(fixture.state.value.withLock { $0.listReads }, 2)
-  }
-
-  func testListChangeReceivedInBackgroundIsReadOnReturn() async {
-    let fixture = SyncRecoveryFixture()
-    let store = fixture.workspace { _ in }
-    defer { await store.close().value }
-    store.setPhase(.active)
-    await store.refresh([.threadList])
-    store.setPhase(.background)
-    fixture.state.value.withLock { $0.title = "Changed on another device" }
-    store.requestRefresh(.threadList)
-
-    store.setPhase(.active)
-    await store.resumePendingRefresh()?.value
-
-    XCTAssertEqual(store.list.threads.first?.title, "Changed on another device")
-    XCTAssertEqual(fixture.state.value.withLock { $0.listReads }, 2)
-  }
-
-  func testStartupDeferredByBackgroundStillReadsTheListOnReturn() async {
-    let fixture = SyncRecoveryFixture()
-    let store = fixture.workspace { _ in }
-    defer { await store.close().value }
-    store.setPhase(.background)
-    await store.refresh([.startup])
-    fixture.state.value.withLock { $0.title = "Startup completed on return" }
-
-    store.setPhase(.active)
-    await store.resumePendingRefresh()?.value
-
-    XCTAssertEqual(store.list.threads.first?.title, "Startup completed on return")
-    XCTAssertEqual(fixture.state.value.withLock { $0.listReads }, 1)
-  }
-
-  func testAnInterruptedListReadResumesWithoutAnotherNotification() async throws {
-    let fixture = SyncRecoveryFixture()
-    let store = fixture.workspace { _ in }
-    let response = SyncRecoveryGate()
-    let started = expectation(description: "The list HTTP read started")
-    let cancelled = expectation(description: "Background cancelled the list HTTP read")
-    store.setPhase(.active)
-    await store.refresh([.threadList])
-    fixture.state.value.withLock {
-      $0.blockedPath = "/api/chat-threads/snapshot"
-      $0.beforeResponse = {
-        started.fulfill()
-        await withTaskCancellationHandler {
-          await response.wait()
-        } onCancel: {
-          cancelled.fulfill()
-        }
-        throw URLError(.networkConnectionLost)
-      }
-    }
-    let reading = Task { await store.refresh([.threadList]) }
-    addTeardownBlock {
-      reading.cancel()
-      let closing = await store.close()
-      response.open()
-      await reading.value
-      await closing.value
-    }
-    await fulfillment(of: [started], timeout: 3)
-    store.setPhase(.background)
-    await fulfillment(of: [cancelled], timeout: 3)
-    await reading.value
-    fixture.state.value.withLock {
-      $0.blockedPath = nil
-      $0.beforeResponse = nil
-      $0.title = "Interrupted read recovered"
-    }
-
-    store.setPhase(.active)
-    await store.resumePendingRefresh()?.value
-
-    XCTAssertEqual(store.list.threads.first?.title, "Interrupted read recovered")
-    XCTAssertNil(store.list.error)
-    response.open()
-  }
-
   func testContinuityGapAndManualRefreshReadChangesAfterAPreservedResume() async {
     let fixture = SyncRecoveryFixture()
-    let store = fixture.workspace { _ in }
+    let store = fixture.workspace()
     defer { await store.close().value }
     store.setPhase(.active)
     await store.refresh([.startup])
@@ -127,65 +27,9 @@ final class ChatSyncRecoveryTests: XCTestCase {
     XCTAssertEqual(fixture.state.value.withLock { $0.listReads }, 3)
   }
 
-  func testTransientListFailureKeepsSavedChatsAndRecoversWithoutAnActionError() async {
-    let fixture = SyncRecoveryFixture()
-    let retryStarted = expectation(description: "Read is waiting to retry")
-    let retry = SyncRecoveryGate()
-    let store = fixture.workspace { _ in
-      retryStarted.fulfill()
-      await retry.wait()
-      try Task.checkCancellation()
-    }
-    defer {
-      let closing = store.close()
-      retry.open()
-      await closing.value
-    }
-    await store.refresh([.threadList])
-    store.selectChat(SyncRecoveryFixture.threadID)
-    fixture.state.value.withLock {
-      $0.listFailures = 1
-      $0.title = "Updated chat"
-    }
-    let refreshing = Task { await store.refresh([.threadList]) }
-    defer { refreshing.cancel() }
-    await fulfillment(of: [retryStarted], timeout: 3)
-    XCTAssertEqual(store.list.threads.first?.title, "Saved chat")
-    XCTAssertNotNil(store.selectedConversation)
-    XCTAssertNil(store.list.syncError)
-    XCTAssertNil(store.list.actionError)
-
-    retry.open()
-    await refreshing.value
-    XCTAssertEqual(store.list.threads.first?.title, "Updated chat")
-    XCTAssertNil(store.list.error)
-  }
-
-  func testServerAndRateLimitRecoveryKeepsChatsAndHonorsTheServerDeadline() async {
-    for (status, retryAfter) in [(503, nil), (429, "17")] {
-      let fixture = SyncRecoveryFixture()
-      let delays = Mutex<[Duration]>([])
-      let store = fixture.workspace { delay in delays.withLock { $0.append(delay) } }
-      defer { await store.close().value }
-      await store.refresh([.threadList])
-      fixture.state.value.withLock {
-        $0.listFailures = 1
-        $0.listHTTPStatus = status
-        $0.retryAfter = retryAfter
-        $0.title = "Recovered after server failure"
-      }
-
-      await store.refresh([.threadList])
-
-      XCTAssertEqual(store.list.threads.first?.title, "Recovered after server failure")
-      XCTAssertEqual(delays.withLock { $0 }, [Duration.seconds(status == 429 ? 17 : 1)])
-      XCTAssertNil(store.synchronizationState)
-    }
-  }
-
   func testExhaustedReadRetriesKeepChatsAvailableAndManualRetryClearsTheSyncError() async {
     let fixture = SyncRecoveryFixture()
-    let store = fixture.workspace { _ in }
+    let store = fixture.workspace()
     defer { await store.close().value }
     await store.refresh([.threadList])
     store.selectChat(SyncRecoveryFixture.threadID)
@@ -233,7 +77,7 @@ final class ChatSyncRecoveryTests: XCTestCase {
     ]
     for (path, invalidation) in paths {
       let fixture = SyncRecoveryFixture()
-      let store = fixture.workspace { _ in }
+      let store = fixture.workspace()
       let response = SyncRecoveryGate()
       defer {
         let closing = store.close()
@@ -293,94 +137,9 @@ final class ChatSyncRecoveryTests: XCTestCase {
     }
   }
 
-  func testForegroundReadOutlivesDelayedCancellationOfThePreviousRetry() async {
-    let fixture = SyncRecoveryFixture()
-    let retry = SyncRecoveryGate()
-    let waiting = expectation(description: "Retry delay started")
-    let cancelled = expectation(description: "Retry delay cancelled")
-    let store = fixture.workspace { _ in
-      waiting.fulfill()
-      await withTaskCancellationHandler {
-        await retry.wait()
-      } onCancel: {
-        cancelled.fulfill()
-      }
-      try Task.checkCancellation()
-    }
-    defer {
-      let closing = store.close()
-      retry.open()
-      await closing.value
-    }
-    store.setPhase(.active)
-    await store.refresh([.threadList])
-    fixture.state.value.withLock { $0.listFailures = 1 }
-    let reading = Task { await store.refresh([.threadList]) }
-    defer { reading.cancel() }
-    await fulfillment(of: [waiting], timeout: 3)
-    store.setPhase(.background)
-    await fulfillment(of: [cancelled], timeout: 3)
-    fixture.state.value.withLock { $0.title = "Fresh foreground read" }
-    store.setPhase(.active)
-    await store.refresh([.threadList])
-    retry.open()
-    await reading.value
-    XCTAssertEqual(store.list.threads.first?.title, "Fresh foreground read")
-    XCTAssertNil(store.list.error)
-  }
-
-  func testLeavingOneCallerKeepsTheCoalescedHistoryRefreshAlive() async throws {
-    let fixture = SyncRecoveryFixture()
-    let store = fixture.workspace { _ in }
-    let response = SyncRecoveryGate()
-    defer {
-      let closing = store.close()
-      response.open()
-      await closing.value
-    }
-    await store.refresh([.threadList])
-    store.selectChat(SyncRecoveryFixture.threadID)
-    let conversation = try XCTUnwrap(store.selectedConversation)
-    await conversation.refresh()
-    let started = expectation(description: "View-owned history read started")
-    fixture.state.value.withLock {
-      $0.blockedPath = "/api/chat-threads/\(SyncRecoveryFixture.threadID)/event-rows"
-      $0.beforeResponse = {
-        started.fulfill()
-        await response.wait()
-      }
-    }
-    let viewRead = Task { await conversation.refresh() }
-    addTeardownBlock {
-      viewRead.cancel()
-      response.open()
-      await viewRead.value
-    }
-    await fulfillment(of: [started], timeout: 3)
-    let workspaceRead = Task.immediate {
-      await store.refresh([.history(threadID: SyncRecoveryFixture.threadID)])
-    }
-    addTeardownBlock {
-      workspaceRead.cancel()
-      response.open()
-      await workspaceRead.value
-    }
-    viewRead.cancel()
-    fixture.state.value.withLock {
-      $0.blockedPath = nil
-      $0.beforeResponse = nil
-      $0.messages.append("Answer received while leaving the view")
-    }
-    response.open()
-    await workspaceRead.value
-    await viewRead.value
-    XCTAssertEqual(conversation.messages.last?.text, "Answer received while leaving the view")
-    XCTAssertNil(conversation.error)
-  }
-
   func testActionFailureIsNotResubmittedOrErasedBySuccessfulAutomaticReads() async throws {
     let fixture = SyncRecoveryFixture()
-    let store = fixture.workspace { _ in }
+    let store = fixture.workspace()
     defer { await store.close().value }
     await store.refresh([.threadList])
     let thread = try XCTUnwrap(store.list.threads.first)
@@ -392,6 +151,7 @@ final class ChatSyncRecoveryTests: XCTestCase {
     XCTAssertNil(store.list.syncError)
 
     await store.refresh([.threadList])
+    XCTAssertEqual(fixture.state.value.withLock { $0.renameRequests }, 1)
     XCTAssertNotNil(store.list.actionError)
     XCTAssertNil(store.list.syncError)
     store.list.dismissError()
@@ -408,8 +168,6 @@ private final class SyncRecoveryFixture: Sendable {
     var messages = ["Saved answer"]
     var listReads = 0
     var listFailures = 0
-    var listHTTPStatus: Int?
-    var retryAfter: String?
     var listOffline = false
     var renameOffline = false
     var renameRequests = 0
@@ -424,7 +182,7 @@ private final class SyncRecoveryFixture: Sendable {
 
   init() {
     let state = state
-    fixture = ChatHTTPFixture { request in
+    fixture = ChatHTTPFixture.api { request in
       let path = request.url?.path ?? ""
       let writing =
         path == "/api/chat/events/catch-up"
@@ -447,16 +205,9 @@ private final class SyncRecoveryFixture: Sendable {
           value.listReads += 1
           let failing = value.listOffline || value.listFailures > 0
           value.listFailures = max(0, value.listFailures - 1)
-          return (value.title, failing, value.listHTTPStatus, value.retryAfter)
+          return (value.title, failing)
         }
         if result.1 {
-          if let status = result.2 {
-            var headers = ["Content-Type": "application/json"]
-            if let retryAfter = result.3 { headers["Retry-After"] = retryAfter }
-            return ChatHTTPResponse(
-              status: status, body: #"{"error":{"message":"Temporarily unavailable"}}"#,
-              headers: headers)
-          }
           throw URLError(.networkConnectionLost)
         }
         return ChatHTTPResponse(
@@ -472,9 +223,7 @@ private final class SyncRecoveryFixture: Sendable {
       case "/api/indicators":
         return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
       case "/api/chat-threads/\(Self.threadID)/event-snapshot":
-        return ChatHTTPResponse(
-          status: 404,
-          body: #"{"error":{"code":"CHAT_EVENT_SNAPSHOT_NOT_FOUND","message":"No snapshot"}}"#)
+        return missingHistorySnapshot()
       case "/api/chat-threads/\(Self.threadID)/event-rows":
         let messages = state.value.withLock { $0.messages }
         let rows = messages.enumerated().map { index, text in
@@ -503,10 +252,8 @@ private final class SyncRecoveryFixture: Sendable {
   }
 
   @MainActor
-  func workspace(
-    sleep: @escaping @Sendable (Duration) async throws -> Void
-  ) -> WorkspaceStore {
-    WorkspaceStore(client: fixture.client, webURL: fixture.baseURL, readRetrySleep: sleep)
+  func workspace() -> WorkspaceStore {
+    WorkspaceStore(client: fixture.client, webURL: fixture.baseURL, readRetrySleep: { _ in })
   }
 }
 

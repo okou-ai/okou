@@ -2,16 +2,21 @@ import ChatDataTestSupport
 import Foundation
 import XCTest
 
+func canonicalRequests() throws -> [[String: Any]] {
+  let resource = try XCTUnwrap(
+    Bundle.module.url(forResource: "FixtureRouteRequests", withExtension: "json"))
+  let examples = try XCTUnwrap(
+    JSONSerialization.jsonObject(with: Data(contentsOf: resource)) as? [[String: Any]])
+  XCTAssertFalse(examples.isEmpty)
+  return examples
+}
+
 final class RegisteredFixtureRouteTests: XCTestCase {
   /// The TypeScript contracts suite validates these same examples against the original input schemas.
   func testEveryRegisteredOperationAcceptsItsCanonicalRequestAndRejectsWrongMethodsAndQueries()
     throws
   {
-    let fixture = try XCTUnwrap(
-      Bundle.module.url(forResource: "FixtureRouteRequests", withExtension: "json"))
-    let rows = try XCTUnwrap(
-      JSONSerialization.jsonObject(with: Data(contentsOf: fixture)) as? [[String: Any]])
-    for row in rows {
+    for row in try canonicalRequests() {
       let method = try XCTUnwrap(row["method"] as? String)
       let route = try XCTUnwrap(row["route"] as? String)
       let target = row["target"] as? String ?? route

@@ -49,6 +49,20 @@ function isAllowedRelayUrl(url: URL): boolean {
 
 /** Builds the `role=client` relay URL for a tunnel pipe grant. */
 export function buildRelayClientUrl(grant: NodeTunnelPipeGrant): string {
+  return buildRelayUrl(grant, "client", grant.clientSig);
+}
+
+export function buildRelayHostUrl(
+  grant: Omit<NodeTunnelPipeGrant, "clientSig"> & { readonly hostSig: string },
+): string {
+  return buildRelayUrl(grant, "host", grant.hostSig);
+}
+
+function buildRelayUrl(
+  grant: Omit<NodeTunnelPipeGrant, "clientSig">,
+  role: "host" | "client",
+  signature: string,
+): string {
   const url = new URL(
     `${grant.relayUrl.replace(/\/+$/, "")}/v1/pipes/${grant.pipeId}`,
   );
@@ -57,12 +71,12 @@ export function buildRelayClientUrl(grant: NodeTunnelPipeGrant): string {
       "Pipe relay URL must use wss:// (or loopback plain WebSocket)",
     );
   }
-  url.searchParams.set("role", "client");
+  url.searchParams.set("role", role);
   url.searchParams.set("mode", "tunnel");
   url.searchParams.set("sub", grant.sub);
   url.searchParams.set("port", String(grant.port));
   url.searchParams.set("exp", String(grant.exp));
-  url.searchParams.set("sig", grant.clientSig);
+  url.searchParams.set("sig", signature);
   return url.toString();
 }
 

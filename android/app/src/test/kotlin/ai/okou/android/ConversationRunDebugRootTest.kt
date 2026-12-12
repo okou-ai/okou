@@ -73,6 +73,7 @@ class ConversationRunDebugRootTest {
         waitForDebugState(expected = false)
 
         compose.onNodeWithContentDescription("Copy reply").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Fork from here").assertDoesNotExist()
         compose.onNodeWithContentDescription("View run logs").assertDoesNotExist()
     }
 
@@ -316,7 +317,7 @@ class ConversationRunDebugRootTest {
         compose.onNodeWithText("Turn off").performClick()
         compose.waitUntil("Disabling _debug settles", 10_000) {
             shadowOf(Looper.getMainLooper()).idle()
-            settingsModel().uiState.value.debugOptions.value == false
+            settingsModel().uiState.value.conversationOptions.value?.debug == false
         }
         compose.waitUntilExactlyOneExists(hasText("Default model"), 10_000)
         compose.onNodeWithContentDescription("Back").performClick()
@@ -345,7 +346,7 @@ class ConversationRunDebugRootTest {
         compose.waitUntil("Debug feature switch settles to $expected", 10_000) {
             shadowOf(Looper.getMainLooper()).idle()
             app.settings.featureSwitchReads.get() > 0 &&
-                model.uiState.value.debugOptions.value == expected
+                model.uiState.value.conversationOptions.value?.debug == expected
         }
         compose.waitForIdle()
     }

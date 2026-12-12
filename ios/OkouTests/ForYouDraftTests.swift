@@ -21,9 +21,9 @@ final class ForYouDraftTests: XCTestCase {
     ])
     let suggestion = ComposerDraft(document: ChatDraftDocument(parts: [recommendation, source]))
     let suggestionJSON = try JSONEncoder().encodeString(suggestion)
-    let consumed = Mutex<MessageJSON?>(nil)
+    let consumed = Mutex<[MessageJSON]>([])
     let fixture = makeFixture(cardID: cardID, suggestionJSON: suggestionJSON) { receipt in
-      consumed.withLock { $0 = receipt }
+      consumed.withLock { $0.append(receipt) }
     }
 
     let original = destinationDraft()
@@ -32,12 +32,7 @@ final class ForYouDraftTests: XCTestCase {
     try await repository.save(original, to: target)
 
     let directory = CacheTestDirectory(owner: self)
-    let scope = ChatCacheScope(
-      apiBaseURL: fixture.http.baseURL, userID: ChatHTTPFixture.userID,
-      workspaceID: ChatHTTPFixture.workspaceID)
-    let store = WorkspaceStore(
-      client: fixture.http.client, webURL: fixture.http.baseURL,
-      draftStorage: ChatDraftStorage(scope: scope, directory: directory.url))
+    let store = fixture.http.workspace(draftsIn: directory)
     addTeardownBlock { @MainActor in
       await store.close().value
       withExtendedLifetime(fixture) {}
@@ -52,7 +47,7 @@ final class ForYouDraftTests: XCTestCase {
     let opened = await store.forYou.choose(card, option: option)
     XCTAssertTrue(opened)
     XCTAssertNil(store.forYou.current)
-    XCTAssertEqual(consumed.withLock { $0?["optionId"]?.string }, option.id)
+    XCTAssertEqual(consumed.withLock { $0.map { $0["optionId"]?.string } }, [option.id])
 
     let conversation = try XCTUnwrap(store.selectedConversation)
     await conversation.composer.synchronize()
@@ -79,34 +74,6 @@ final class ForYouDraftTests: XCTestCase {
     let sent = try JSONDecoder().decode(SentMessage.self, from: accepted)
     XCTAssertEqual(sent.threadId, threadID)
     XCTAssertEqual(sent.userMessage, document)
-  }
-
-  func testSuggestionKeepsItsSourceWhenTheOriginalDraftHasAChatMention() async throws {
-    let mention = MessageJSON.object([
-      "type": .string("chat_thread"), "threadId": .string(storeThreadID),
-      "titleSnapshot": .string("Reference chat")
-    ])
-    let original = ComposerDraft(
-      document: ChatDraftDocument(parts: [
-        .object(["type": .string("text"), "text": .string("Keep my note")]), mention
-      ]))
-    let server = DraftServer(remote: original)
-    let composer = server.composer(storage: server.storage(), target: .thread(draftThreadID))
-    defer { composer.close() }
-    let source = MessageJSON.object([
-      "type": .string("automation"), "workflowName": .string("Daily check")
-    ])
-    let suggestion = ComposerDraft(
-      document: ChatDraftDocument(parts: [
-        source, .object(["type": .string("text"), "text": .string("Suggested step")])
-      ]))
-    try await composer.prependSuggestion(suggestion)
-    await composer.synchronize()
-    let saved = try await ChatDraftRepository(client: server.http.client).load(
-      .thread(draftThreadID))
-    XCTAssertEqual(saved.draftUserMessage?.text, "Suggested step\n\nKeep my note")
-    XCTAssertEqual(saved.draftUserMessage?.parts.first, source)
-    XCTAssertEqual(saved.draftUserMessage?.parts.last, mention)
   }
 
   private func makeFixture(

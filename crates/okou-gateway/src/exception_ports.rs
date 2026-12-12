@@ -1,6 +1,6 @@
 //! Drop the Mach exception handler inherited from Okou Desktop.
 //!
-//! Okou Desktop launches `okou-gateway pipe-host` as a child process. The
+//! Okou Desktop launches `okou-gateway node` as a child process. The
 //! Sentry crash reporter inside the app registers task-level Mach exception
 //! ports, and those survive `fork`/`exec`, so the gateway and every command it
 //! spawns would report `EXC_BAD_ACCESS` and similar faults to the app instead

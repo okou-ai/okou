@@ -17,7 +17,6 @@ import { createComputerUseGuideSignals } from "./computer-use-setup.ts";
 import { featureSwitches$ } from "./external/feature-switch.ts";
 import { setAblyInvalidationLoop$ } from "./realtime.ts";
 import { searchParams$, updateSearchParams$ } from "./route.ts";
-import { invalidateLocalDesktopTransport$ } from "./desktop-local-transport.ts";
 import { invalidateNodeTunnels$ } from "./node-tunnel-transport.ts";
 import { subscribeProjectSkillsRealtime$ } from "./projects/project-skills.ts";
 import { onRef } from "./utils.ts";
@@ -262,7 +261,6 @@ export const mountRemoteDeviceDirectory$ = onRef(
         topic: "computerUseHostsChanged",
         invalidations: [
           invalidateRemoteDeviceDirectory$,
-          invalidateLocalDesktopTransport$,
           invalidateNodeTunnels$,
         ],
       },

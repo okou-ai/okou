@@ -8,7 +8,9 @@ final class StagingPreviewAccessTests: XCTestCase {
     let storage = try XCTUnwrap(URLSessionConfiguration.ephemeral.httpCookieStorage)
     let api = try XCTUnwrap(URL(string: "https://staging-api.vm6.ai"))
     StagingPreviewAccess.configure(apiURL: api, bypass: "qa-fixture", storage: storage)
+    let isolated = try XCTUnwrap(URLSessionConfiguration.ephemeral.httpCookieStorage)
     let endpoint = api.appendingPathComponent("api/projects")
+    XCTAssertTrue(isolated.cookies(for: endpoint)?.isEmpty ?? true)
     let headers = HTTPCookie.requestHeaderFields(with: storage.cookies(for: endpoint) ?? [])
     XCTAssertEqual(headers["Cookie"], "x-vercel-protection-bypass=qa-fixture")
 

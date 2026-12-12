@@ -10,17 +10,13 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio_util::sync::CancellationToken;
 
 use crate::directories::DirectoryBrowser;
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind, Permissions, Workspace};
 use crate::node::session::PROTOCOL_VERSION;
 use crate::node::ticket::TicketKeys;
 use crate::node::{link_relay, server};
-use crate::pipe_host::{
-    PipeHostConfig, PipeHostMode, parse_pipe_wake_payload, run_pipe_host_with_config,
-};
-
+use crate::pipe_host::parse_pipe_wake_payload;
 const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 /// Lets cancelled exec streams finish SIGTERM → SIGKILL before the process exits.
 const EXEC_TERMINATION_GRACE: Duration = Duration::from_millis(2500);
@@ -42,7 +38,6 @@ enum ControlMessage {
     #[serde(rename_all = "camelCase")]
     Configure {
         host_id: Option<String>,
-        local_token: String,
         workspaces: Vec<Workspace>,
         permissions: Permissions,
     },
@@ -88,7 +83,6 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         .map_err(|err| format!("Could not report readiness: {err}"))?;
     stdout.flush().await.map_err(|err| err.to_string())?;
 
-    let mut legacy_cancel = ctx.shutdown_token().child_token();
     let mut seen_pipes: HashSet<String> = HashSet::new();
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Ok(Some(line)) = lines.next_line().await {
@@ -105,7 +99,6 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         match message {
             ControlMessage::Configure {
                 host_id,
-                local_token,
                 workspaces,
                 permissions,
             } => {
@@ -113,19 +106,16 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                     if options.dev_node_id.is_none() {
                         state.node_id = host_id;
                     }
-                    state.local_token = Some(local_token);
                     state.workspaces = workspaces;
                     state.permissions = Some(permissions);
                 });
             }
             ControlMessage::PipeWake { payload } => {
-                start_pipe(&ctx, &payload, &legacy_cancel, &mut seen_pipes);
+                start_pipe(&ctx, &payload, &mut seen_pipes);
             }
             ControlMessage::AccessRevoked => {
                 tracing::warn!("Access revoked; closing tunnel sessions and pipes");
                 ctx.revoke_all();
-                legacy_cancel.cancel();
-                legacy_cancel = ctx.shutdown_token().child_token();
             }
             ControlMessage::Goaway { reason } => ctx.send_goaway(&reason),
         }
@@ -140,13 +130,8 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     Ok(())
 }
 
-/// Starts a relay tunnel (mode `tunnel`) or a legacy in-process pipe host.
-pub fn start_pipe(
-    ctx: &Arc<NodeContext>,
-    payload: &serde_json::Value,
-    legacy_cancel: &CancellationToken,
-    seen: &mut HashSet<String>,
-) {
+/// Starts a relay tunnel.
+pub fn start_pipe(ctx: &Arc<NodeContext>, payload: &serde_json::Value, seen: &mut HashSet<String>) {
     let request = match parse_pipe_wake_payload(payload) {
         Ok(request) => request,
         Err(err) => {
@@ -161,33 +146,10 @@ pub fn start_pipe(
         seen.clear();
         seen.insert(request.pipe_id.clone());
     }
-    let mode = request.mode;
-    if mode == PipeHostMode::Tunnel {
-        let ctx = ctx.clone();
-        let cancel = ctx.session_token();
-        tokio::spawn(async move {
-            let reason = link_relay::run_relay_tunnel(&request.host_url, ctx, cancel).await;
-            tracing::info!(%reason, "Relay tunnel session closed");
-        });
-        return;
-    }
-    // N2: remove — legacy forward/remote/directories pipe modes.
-    //
-    // Serves clients on the legacy transports: web tabs and CLIs from before
-    // the node tunnel, and current ones while the `nodeTunnel` switch is off
-    // for their account. Gates (docs/fallback.md section 7): the `nodeTunnel`
-    // switch is on for everyone and removed; old app -> API: the web client
-    // floor excludes pre-tunnel builds; old runner/sandbox: pre-tunnel CLI
-    // instances have drained.
-    let config = PipeHostConfig {
-        mode,
-        directories: Some(ctx.directories.clone()),
-        cancel: legacy_cancel.child_token(),
-        register_pid: false,
-    };
+    let ctx = ctx.clone();
+    let cancel = ctx.session_token();
     tokio::spawn(async move {
-        if let Err(err) = run_pipe_host_with_config(&request.host_url, config).await {
-            tracing::warn!(?mode, error = %err, "Pipe host exited with error");
-        }
+        let reason = link_relay::run_relay_tunnel(&request.host_url, ctx, cancel).await;
+        tracing::info!(%reason, "Relay tunnel session closed");
     });
 }

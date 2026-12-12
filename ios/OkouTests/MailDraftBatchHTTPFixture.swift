@@ -31,7 +31,6 @@ final class MailDraftBatchHTTPFixture: Sendable {
     var provider = "gmail"
     var status = "draft"
     var readStatus = 200
-    var readErrorCode: String?
     var sendResult = "sent"
     var sendErrorOnce: Int?
     var sendErrorCodeOnce: String?
@@ -89,7 +88,7 @@ final class MailDraftBatchHTTPFixture: Sendable {
           value.requests.append(request)
           return draft.readStatus == 200
             ? Self.response(id: id, draft: draft)
-            : Self.failure(draft.readStatus, code: draft.readErrorCode)
+            : Self.failure(draft.readStatus)
         }
         if matchesChatRequest(request, method: "POST", path: Self.path(id) + "/send") {
           value.requests.append(request)

@@ -7,42 +7,59 @@ import XCTest
 
 @MainActor
 final class ChatIndicatorCacheTests: XCTestCase {
-  func testUnreadCacheReopensOfflineWithoutRunningIndicatorsOrCrossingScopes() async throws {
-    let offline = Mutex(false)
-    let fixture = ChatHTTPFixture { request in
-      if offline.withLock({ $0 }) { throw URLError(.notConnectedToInternet) }
-      if matchesChatRequest(request, method: "GET", path: "/api/indicators") {
-        return unreadResponse(running: true)
+  func testNewerReadWinsAcrossAppAndExtensionAndOnlyUnreadSurvivesRestart() async throws {
+    let started = expectation(description: "First device read reached the server")
+    let gate = HTTPResponseGate()
+    let reads = Mutex(0)
+    let fixture = ChatHTTPFixture.api { request in
+      guard matchesChatRequest(request, method: "GET", path: "/api/indicators") else {
+        return try indicatorMetadata(request)
       }
-      return try indicatorMetadata(request)
+      let first = reads.withLock {
+        $0 += 1
+        return $0 == 1
+      }
+      if first {
+        started.fulfill()
+        await gate.wait()
+      }
+      return unreadResponse(later: !first, running: true)
     }
     let directory = CacheTestDirectory(owner: self)
     let scope = indicatorScope(fixture)
-    let sync = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
-    try await sync.prefetchThreadList()
-    let live = try await sync.indicators()
-    XCTAssertEqual(live.threads[indicatorOtherThread], .active)
-
-    offline.withLock { $0 = true }
-    let reopened = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
-    let restored = await reopened.cachedIndicators()
-    let saved = try XCTUnwrap(restored)
-    XCTAssertEqual(saved.indicators.threads, [indicatorThread: .unread])
-    XCTAssertEqual(saved.unreadAt[indicatorThread], indicatorDate)
-    let other = ChatSync(
-      client: fixture.client,
-      cache: directory.cache(
-        scope: ChatCacheScope(
-          apiBaseURL: fixture.baseURL, userID: "another-user", workspaceID: "workspace")))
-    let foreign = await other.cachedIndicators()
+    func open(_ identity: ChatCacheScope) -> ChatSync {
+      ChatSync(client: fixture.client, cache: directory.cache(scope: identity))
+    }
+    let app = open(scope)
+    try await app.prefetchThreadList()
+    let slow = Task { try await app.indicators() }
+    defer {
+      gate.open()
+      slow.cancel()
+      _ = await slow.result
+    }
+    await fulfillment(of: [started], timeout: 2)
+    let current = try await open(scope).indicators()
+    XCTAssertEqual(current.threads[indicatorOtherThread], .active)
+    XCTAssertEqual(current.unreadAt[indicatorThread], indicatorLaterDate)
+    gate.open()
+    let late = try await slow.value
+    XCTAssertEqual(late.unreadAt[indicatorThread], indicatorLaterDate)
+    let saved = await open(scope).cachedIndicators()
+    XCTAssertEqual(saved?.indicators.threads, [indicatorThread: .unread])
+    XCTAssertEqual(saved?.unreadAt[indicatorThread], indicatorLaterDate)
+    let other = ChatCacheScope(
+      apiBaseURL: fixture.baseURL, userID: "another-user", workspaceID: scope.workspaceID)
+    let foreign = await open(other).cachedIndicators()
     XCTAssertNil(foreign)
+    XCTAssertEqual(reads.withLock { $0 }, 2)
   }
 
   func testLateExtensionResponseCannotRestoreAConfirmedReadAndANewerReplyCan() async throws {
     let started = expectation(description: "Old extension unread response held")
-    let gate = IndicatorResponseGate()
+    let gate = HTTPResponseGate()
     let reads = Mutex(0)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       switch (request.httpMethod, request.url?.path) {
       case ("GET", "/api/indicators"):
         let count = reads.withLock {
@@ -87,50 +104,11 @@ final class ChatIndicatorCacheTests: XCTestCase {
     XCTAssertEqual(savedReply?.unreadAt[indicatorThread], indicatorLaterDate)
   }
 
-  func testLaterRequestWinsAcrossIndependentCacheConnections() async throws {
-    let started = expectation(description: "First indicators request held")
-    let gate = IndicatorResponseGate()
-    let requests = Mutex(0)
-    let fixture = ChatHTTPFixture { request in
-      guard matchesChatRequest(request, method: "GET", path: "/api/indicators") else {
-        return try indicatorMetadata(request)
-      }
-      let first = requests.withLock {
-        $0 += 1
-        return $0 == 1
-      }
-      if first {
-        started.fulfill()
-        await gate.wait()
-      }
-      return unreadResponse(later: !first)
-    }
-    let directory = CacheTestDirectory(owner: self)
-    let scope = indicatorScope(fixture)
-    let app = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
-    let nse = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
-    let old = Task { try await app.indicators() }
-    addTeardownBlock {
-      old.cancel()
-      gate.open()
-      _ = await old.result
-    }
-    await fulfillment(of: [started], timeout: 2)
-    let newer = try await nse.indicators()
-    XCTAssertEqual(newer.unreadAt[indicatorThread], indicatorLaterDate)
-    gate.open()
-    let older = try await old.value
-    XCTAssertEqual(older.unreadAt[indicatorThread], indicatorLaterDate)
-    let reopened = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
-    let saved = await reopened.cachedIndicators()
-    XCTAssertEqual(saved?.unreadAt[indicatorThread], indicatorLaterDate)
-  }
-
   func testBulkReadRetainsAReplyNewerThanItsStartingSnapshot() async throws {
     let started = expectation(description: "Bulk read is in flight")
-    let gate = IndicatorResponseGate()
+    let gate = HTTPResponseGate()
     let later = Mutex(false)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       switch (request.httpMethod, request.url?.path) {
       case ("GET", "/api/indicators"): return unreadResponse(later: later.withLock { $0 })
       case ("POST", "/api/chat-thread-unreads/mark-read"):
@@ -169,9 +147,9 @@ final class ChatIndicatorCacheTests: XCTestCase {
 
   func testManualUnreadRejectsAnEarlierEmptyResponse() async throws {
     let started = expectation(description: "Old read response is in flight")
-    let gate = IndicatorResponseGate()
+    let gate = HTTPResponseGate()
     let reads = Mutex(0)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       switch (request.httpMethod, request.url?.path) {
       case ("GET", "/api/indicators"):
         let first = reads.withLock {
@@ -239,25 +217,5 @@ private func indicatorMetadata(_ request: URLRequest) throws -> ChatHTTPResponse
   case "/api/chat-threads/events":
     return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
   default: throw URLError(.unsupportedURL)
-  }
-}
-
-private final class IndicatorResponseGate: Sendable {
-  private let stream: AsyncStream<Void>
-  private let continuation: AsyncStream<Void>.Continuation
-
-  init() {
-    let pair = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-    stream = pair.stream
-    continuation = pair.continuation
-  }
-
-  func open() {
-    continuation.yield(())
-    continuation.finish()
-  }
-
-  func wait() async {
-    for await _ in stream { return }
   }
 }

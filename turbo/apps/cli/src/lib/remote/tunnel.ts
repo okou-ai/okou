@@ -1,10 +1,16 @@
 import {
   openLoopbackTunnel,
+  openRelayTunnel,
   openWokenRelayTunnel,
 } from "@okouai/core/node-tunnel/index";
 import type { NodeTunnelSession } from "@okouai/core/node-tunnel/session";
-import type { NodeTunnelService } from "@okouai/api-contracts/contracts/node-tunnel";
+import type {
+  NodeTunnelService,
+  NodeTunnelTicket,
+} from "@okouai/api-contracts/contracts/node-tunnel";
 import {
+  connectSandbox,
+  renewSandbox,
   createNodeTunnelPipe,
   createNodeTunnelTicket,
 } from "../api/domains/node-tunnel";
@@ -39,22 +45,32 @@ export interface CliTunnel {
 /**
  * Opens a node tunnel to a Desktop/Gateway connection: the local node first
  * when the device reports a loopback port, otherwise through the relay.
- * Returns null when the node or the API predates the tunnel (callers use the
- * legacy pipe path).
  */
-export async function openCliTunnel(options: {
-  readonly connectionId: string;
-  readonly services: NodeTunnelService[];
-  readonly log?: (message: string) => void;
-  /** Window of each relay attempt; `RELAY_WINDOWS_MS` unless given. */
-  readonly relayWindowsMs?: readonly number[];
-}): Promise<CliTunnel | null> {
+export async function openCliTunnel(
+  options:
+    | {
+        readonly connectionId: string;
+        readonly services: NodeTunnelService[];
+        readonly log?: (message: string) => void;
+        /** Window of each relay attempt; `RELAY_WINDOWS_MS` unless given. */
+        readonly relayWindowsMs?: readonly number[];
+      }
+    | {
+        readonly sandbox: { readonly runId: string; readonly target: string };
+        readonly log: (message: string) => void;
+      },
+): Promise<CliTunnel> {
+  if ("sandbox" in options)
+    return openSandboxTunnel(
+      options.sandbox.runId,
+      options.sandbox.target,
+      options.log,
+    );
   const issued = await createNodeTunnelTicket({
     connectionId: options.connectionId,
     services: options.services,
   });
-  if (!issued) return null;
-  let ticket = issued.ticket;
+  const ticket = issued.ticket;
   const base = {
     expectedNodeId: issued.nodeId,
     client: CLIENT,
@@ -91,7 +107,52 @@ export async function openCliTunnel(options: {
     },
   });
 
-  const opened = session;
+  return manageTunnel(
+    session,
+    issued,
+    () => {
+      return createNodeTunnelTicket({
+        connectionId: options.connectionId,
+        services: options.services,
+      });
+    },
+    options.log,
+  );
+}
+
+async function openSandboxTunnel(
+  runId: string,
+  target: string,
+  log: (message: string) => void,
+): Promise<CliTunnel> {
+  const { grant, authorization, instanceId } = await connectSandbox(
+    runId,
+    target,
+  );
+  const session = await openRelayTunnel({
+    grant,
+    ticket: authorization.ticket,
+    expectedNodeId: authorization.nodeId,
+    client: CLIENT,
+    signal: AbortSignal.timeout(15000),
+  });
+  return manageTunnel(
+    session,
+    authorization,
+    () => {
+      return renewSandbox(runId, instanceId, target);
+    },
+    log,
+  );
+}
+
+function manageTunnel(
+  opened: NodeTunnelSession,
+  issued: NodeTunnelTicket,
+  renew: () => Promise<NodeTunnelTicket>,
+  log?: (message: string) => void,
+): CliTunnel {
+  let ticket = issued.ticket;
   let renewal: ReturnType<typeof setTimeout> | null = null;
   let renewing = true;
   const scheduleRenewal = (delayMs: number) => {
@@ -108,22 +169,15 @@ export async function openCliTunnel(options: {
     );
   };
   function renewTicket() {
-    void createNodeTunnelTicket({
-      connectionId: options.connectionId,
-      services: options.services,
-    })
+    void renew()
       .then(async (next) => {
-        if (!next) {
-          scheduleRenewal(RENEW_RETRY_MS);
-          return;
-        }
         await opened.reauth(next.ticket);
         ticket = next.ticket;
         scheduleFromExpiry(next.ticketExp);
       })
       .catch((error: unknown) => {
-        options.log?.(
-          `could not renew the device tunnel ticket: ${error instanceof Error ? error.message : String(error)}`,
+        log?.(
+          `could not renew the node tunnel ticket: ${error instanceof Error ? error.message : String(error)}`,
         );
         scheduleRenewal(RENEW_RETRY_MS);
       });

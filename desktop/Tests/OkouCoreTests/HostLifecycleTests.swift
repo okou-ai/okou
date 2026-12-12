@@ -1432,13 +1432,10 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
 
     // Registration carries the ready node's loopback endpoint and tunnel capability.
     let registered = try XCTUnwrap(registration.value)
-    let localToken = try XCTUnwrap(first.messages.first?["localToken"].string)
     XCTAssertEqual(registered["localPort"].number, 43_127)
-    XCTAssertEqual(registered["localToken"].string, localToken)
     XCTAssertEqual(
       registered["supportedCapabilities"],
       .strings([
-        NodeProcessManager.directoriesPipeCapability, NodeProcessManager.pipeDirectCapability,
         NodeProcessManager.nodeTunnelCapability,
       ]))
     // Tunnel clients compare `welcome.nodeId` with the registered host ID.
@@ -1454,7 +1451,6 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     recorder.processes[1].ready(port: 50_123)
     await fulfillment(of: [readvertised], timeout: 3)
     let restarted = try XCTUnwrap(restartedState.value)
-    XCTAssertEqual(restarted["localToken"].string, localToken)
 
     await runtime.stop()
   }

@@ -37,6 +37,30 @@ public final class ChatHTTPFixture: Sendable {
   public let clientVersion: String
   public let session: URLSession
 
+  /// Enforce the credential boundary before a route can mutate or return server state.
+  /// Signed downloads share the session but must not receive first-party headers.
+  public static func scopedAPI(
+    version: String,
+    acceptsBearer: @escaping @Sendable (String) -> Bool = { $0 == "Bearer local-test-session" },
+    handler: @escaping Handler
+  ) -> Handler {
+    { request in
+      let authorization = request.value(forHTTPHeaderField: "Authorization")
+      let client = request.value(forHTTPHeaderField: "X-Client-Type")
+      let build = request.value(forHTTPHeaderField: "X-Client-Version")
+      guard let url = request.url else { throw URLError(.unsupportedURL) }
+      if url.path.hasPrefix("/api/") {
+        guard let authorization, acceptsBearer(authorization), client == "iOS", build == version
+        else { throw URLError(.unsupportedURL) }
+      } else {
+        guard authorization == nil, client == nil, build == nil,
+          request.value(forHTTPHeaderField: "X-Client-Session-Id") == nil
+        else { throw URLError(.unsupportedURL) }
+      }
+      return try await handler(request)
+    }
+  }
+
   public init(
     clientVersion: String = "1.2.3",
     onUnhandledRequest: @escaping @Sendable (String) -> Void,
@@ -320,4 +344,17 @@ public func userModelsResponse(
   return ChatHTTPResponse(
     body: "{\"preference\":\(preference),\"models\":[\(([auto] + rows).joined(separator: ","))]}"
   )
+}
+
+/// Holds one HTTP response until the caller releases it or the request is cancelled.
+/// Finishing the stream before wait starts also releases the waiter.
+public final class HTTPResponseGate: Sendable {
+  private let signal = AsyncStream<Void>.makeStream()
+  public init() {}
+
+  public func open() { signal.continuation.finish() }
+
+  public func wait() async {
+    for await _ in signal.stream { return }
+  }
 }
