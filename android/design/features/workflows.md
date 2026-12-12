@@ -115,6 +115,8 @@ rule for themselves. System-managed rules are read-only.
   with the same label share a title, include their IDs alongside the title.
   Keep Gmail thread or label, message filters, GitHub repositories and
   filters, and calendar IDs visible under their event headings.
+- For `Webhook received`, show the full rule ID. Multiple webhooks can
+  deliver to the same chat. Keep the webhook URL and signing details private.
 - Save with the [shared form fields](../shared/components.md#outlined-fields-and-form-actions).
   New rules start paused. Enable, pause, and action-required status
   update the same row after server confirmation. Return focus to its
@@ -196,8 +198,9 @@ display the next run supplied by the server.
   text and verify that content wraps and the actions stay reachable.
 - Compare chat rules with different watched IDs and outcomes, including
   rules without an output pattern. Compare named and untitled Notion
-  sources, both update scopes, and same-name forms. At 320dp and 200%
-  text, scroll to the correct Pause or Enable action. Verify system-managed
+  sources, both update scopes, and same-name forms. Distinguish two enabled
+  webhooks that deliver to the same chat by their rule IDs. At 320dp and
+  200% text, scroll to the correct Pause or Enable action. Verify system-managed
   rules still show their details and status without editing or toggling.
 - Create a weekly rule with no selection, then one day and several
   nonconsecutive days. Read back single and multiple days. Switch to

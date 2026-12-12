@@ -121,6 +121,7 @@
     <string name="workflow_use_in_chat">Gunakan di chat</string>
     <string name="workflow_view_connection">Lihat koneksi</string>
     <string name="workflow_webhook">Webhook diterima</string>
+    <string name="workflow_rule_id">ID aturan</string>
     <string name="workflow_weekday_schedule">Hari kerja pukul %1$s</string>
     <string name="workflow_weekdays">Hari kerja</string>
     <string name="workflow_write_failed">Tidak dapat menyimpan. Perubahan Anda masih tersimpan di formulir.</string>

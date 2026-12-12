@@ -12,6 +12,7 @@ import ai.okou.android.api.generated.WorkflowAutomationVariant17
 import ai.okou.android.api.generated.WorkflowAutomationVariant18
 import ai.okou.android.api.generated.WorkflowAutomationVariant18EventConfigScopeVariant1
 import ai.okou.android.api.generated.WorkflowAutomationVariant18EventConfigScopeVariant2
+import ai.okou.android.api.generated.WorkflowAutomationVariant19
 import ai.okou.android.api.generated.WorkflowAutomationVariant2
 import ai.okou.android.api.generated.WorkflowAutomationVariant2EventConfigRunStatusesItem as RunStatus
 import ai.okou.android.api.generated.WorkflowAutomationVariant3
@@ -98,6 +99,7 @@ internal fun WorkflowEventDetails(rule: WorkflowAutomation, namedSource: Workflo
             WorkflowSecondary(rule.eventConfig.calendarId, small = true)
         is WorkflowAutomationVariant13 ->
             WorkflowSecondary(rule.eventConfig.calendarId, small = true)
+        is WorkflowAutomationVariant19 -> WorkflowCondition(R.string.workflow_rule_id, rule.id)
         else ->
             if (rule.source == RuleSource.Github) WorkflowGithubConditions(rule)
             else WorkflowSecondary(stringResource(rule.source.label), small = true)

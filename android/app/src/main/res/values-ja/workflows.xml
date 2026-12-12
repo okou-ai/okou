@@ -121,6 +121,7 @@
     <string name="workflow_use_in_chat">チャットで使う</string>
     <string name="workflow_view_connection">接続を表示</string>
     <string name="workflow_webhook">Webhook を受信</string>
+    <string name="workflow_rule_id">ルール ID</string>
     <string name="workflow_weekday_schedule">平日 %1$s</string>
     <string name="workflow_weekdays">平日</string>
     <string name="workflow_write_failed">保存できませんでした。変更内容は保持されています。</string>

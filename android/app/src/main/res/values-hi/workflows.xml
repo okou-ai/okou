@@ -121,6 +121,7 @@
     <string name="workflow_use_in_chat">चैट में इस्तेमाल करें</string>
     <string name="workflow_view_connection">कनेक्शन देखें</string>
     <string name="workflow_webhook">वेबहुक मिला</string>
+    <string name="workflow_rule_id">नियम आईडी</string>
     <string name="workflow_weekday_schedule">कामकाजी दिनों में %1$s बजे</string>
     <string name="workflow_weekdays">कामकाजी दिन</string>
     <string name="workflow_write_failed">सेव नहीं हो सका। आपके बदलाव सुरक्षित हैं।</string>

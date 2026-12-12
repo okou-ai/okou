@@ -118,6 +118,19 @@ internal class WorkflowEventRuleRootTest : WorkflowRootTestFixture() {
         reveal("updates", "Notion page updated", "Data source · Releases")
     }
 
+    @Test
+    fun webhooksSharingADestinationShowTheirOwnRuleIds() {
+        val first = "1623c299-f614-4177-9044-6f9deab58714"
+        val second = "1623c299-f614-4177-9044-6f9deab58715"
+        fun webhook(id: String) =
+            """{"id":"$id","ownerUserId":"user-a","enabled":true,"chatThreadId":"$CHAT_PERSONAL","nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"webhook-received","eventConfig":{"provider":"webhook","event":"received","auth":{"mode":"hmac-sha256"}},"schedule":null,"scheduleSummary":null,"secretLastFour":"abcd","lastReceivedAt":null}"""
+        openRules(webhook(first), webhook(second))
+        for (id in listOf(first, second)) {
+            reveal(id, "Webhook received", "Rule ID · $id", "Enabled")
+            inRule(id, "Pause").performScrollTo().assertIsDisplayed().assertIsEnabled()
+        }
+    }
+
     private fun event(
         id: String,
         type: String,

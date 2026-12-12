@@ -121,6 +121,7 @@
     <string name="workflow_use_in_chat">在聊天中使用</string>
     <string name="workflow_view_connection">查看连接</string>
     <string name="workflow_webhook">收到 Webhook</string>
+    <string name="workflow_rule_id">规则 ID</string>
     <string name="workflow_weekday_schedule">工作日 %1$s</string>
     <string name="workflow_weekdays">工作日</string>
     <string name="workflow_write_failed">未能保存，修改已保留。</string>

@@ -121,6 +121,7 @@
     <string name="workflow_use_in_chat">Use in chat</string>
     <string name="workflow_view_connection">View connections</string>
     <string name="workflow_webhook">Webhook received</string>
+    <string name="workflow_rule_id">Rule ID</string>
     <string name="workflow_weekday_schedule">Weekdays at %1$s</string>
     <string name="workflow_weekdays">Weekdays</string>
     <string name="workflow_write_failed">Couldn’t save. Your changes are kept.</string>
