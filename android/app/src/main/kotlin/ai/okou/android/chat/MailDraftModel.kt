@@ -534,6 +534,7 @@ internal constructor(
     private fun syncBatchMember(id: String, draft: MailDraft) {
         val target = MailDraftBatchDraftsItemStatus.valueOf(draft.status.name)
         val hasBounce = !draft.bounces.isNullOrEmpty()
+        var missingBounce = false
         batchEntries.value =
             batchEntries.value.mapValues { (_, entry) ->
                 val batch = entry.batch ?: return@mapValues entry
@@ -542,6 +543,7 @@ internal constructor(
                     batch.drafts.map { item ->
                         val stored = item.status
                         if (item.mailDraftId != id || stored == null) return@map item
+                        if (item.bounced == true && !hasBounce) missingBounce = true
                         val status = if (!stored.isTerminal || target.isTerminal) target else stored
                         val bounced =
                             if (status == MailDraftBatchDraftsItemStatus.SENT && hasBounce) true
@@ -555,6 +557,9 @@ internal constructor(
                     }
                 if (changed) entry.copy(batch = batch.copy(drafts = drafts)) else entry
             }
+        // acceptBatch can refresh a loaded draft, but the first read may still be in flight
+        // when the batch learns about a bounce. Recheck once if that read missed it.
+        if (missingBounce && mutable.value[id]?.draft == null) pending.add(id)
     }
 
     private fun readProviderMark(provider: MailDraftProvider) {

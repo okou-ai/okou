@@ -1113,7 +1113,9 @@ the row only. For multiple emails, show the affected email count (e.g.
 `2 bounced`) in `Error` after sent and queued progress on both the card and
 the batch panel. Wrap as needed. Count each affected email once, including
 it in the sent total. Omit zero bounce counts. When opened from a bounced
-batch row, show `Bounced` while the email details load.
+batch row, show `Bounced` while the email details load. If the first
+detail response lacks the failure already reported by the batch, keep
+that status and refresh the affected email once.
 Keep sent email details read-only and offer the provider link when available.
 If the first bounce status check fails, keep sent email review available.
 Check again when review opens, even if the card is still visible. Show
@@ -1258,6 +1260,10 @@ matching realtime change, following the [shared read rules](../shared/state-and-
   `1 bounced`. Only the affected row shows `Bounced`. Open it before the
   details refresh and verify the failed Cc and Bcc and their reasons appear
   when available. Back returns to the batch.
+- Hold the first detail reads for two emails. Let the batch report that
+  both bounced. Return details with a failure for only one email. Verify
+  that only the other email refreshes and shows its failed address and reason
+  without another notification.
 - Expand and collapse long partial and complete lists by keyboard. Check
   long addresses and progress at 320dp and 200% in both themes. Missing
   headers never produce an all-recipient summary. Disabling bounce status

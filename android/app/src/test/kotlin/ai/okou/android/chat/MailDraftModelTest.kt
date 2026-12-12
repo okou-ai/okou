@@ -708,6 +708,36 @@ class MailDraftModelTest {
 @OptIn(ExperimentalCoroutinesApi::class)
 class MailDraftBounceModelTest {
     @Test
+    fun batchBounceArrivingDuringFirstReadsRefreshesOnlyTheStaleDetail() = runTest {
+        withFixture { fixture ->
+            val sent = mailDraft().copy(status = MailDraftStatus.SENT)
+            val bounced = sent.copy(bounces = listOf(mailBounce))
+            val release = CompletableDeferred<Unit>()
+            fixture.drafts[firstMailId] = sent
+            fixture.drafts[secondMailId] = bounced
+            fixture.beforeRead = { release.await() }
+            val model = fixture.model
+            model.activate(listOf(firstMailId, secondMailId))
+            runCurrent()
+            assertEquals(listOf(firstMailId, secondMailId), fixture.reads)
+
+            // Only the batch has seen the new failure. Both detail responses are still in flight.
+            fixture.drafts[firstMailId] = bounced
+            model.activateBatch(mailBatchId)
+            runCurrent()
+            val members = checkNotNull(model.batches.value[mailBatchId]?.batch?.drafts)
+            assertEquals(listOf(true, true), members.map { it.bounced })
+
+            release.complete(Unit)
+            advanceUntilIdle()
+            for (id in listOf(firstMailId, secondMailId)) {
+                assertEquals(listOf(mailBounce), model.state.value[id]?.draft?.bounces)
+            }
+            assertEquals(listOf(firstMailId, secondMailId, firstMailId), fixture.reads)
+        }
+    }
+
+    @Test
     fun summaryBounceRefreshesAnAlreadySentDraft() = runTest {
         withFixture { fixture ->
             val sent = mailDraft().copy(status = MailDraftStatus.SENT)
