@@ -381,6 +381,46 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    fun roleRetryDoesNotRestoreWorkspaceAccessRestrictedAfterRateLimiting() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        val id = fixture.checklist.id
+        val previous = app.fixture.commandResponse
+        val writes = CopyOnWriteArrayList<String>()
+        val failNextRead = AtomicBoolean()
+        app.fixture.commandResponse = { request ->
+            when {
+                request.path != "/api/artifacts/$id/visibility" -> previous(request)
+                request.method == "PATCH" -> {
+                    writes += request.body.readUtf8()
+                    // Another client restricts the file before the retry.
+                    MockResponse().setResponseCode(429).setHeader("Retry-After", "0")
+                }
+                writes.isNotEmpty() -> policy(id, "private", "viewer")
+                failNextRead.getAndSet(false) ->
+                    MockResponse().setResponseCode(502).setHeader("Retry-After", "0")
+                else -> policy(id, "organization", "viewer")
+            }
+        }
+        openAccess(
+            fixture,
+            "Current access · Workspace members and invited people · Launch team · Workspace role · Viewer",
+        )
+        compose.onNodeWithText("Editor").performScrollTo().performClick()
+        failNextRead.set(true)
+        compose.onNodeWithText("Save").performClick()
+        awaitText("Access changed. Review the current settings.")
+        compose.onNodeWithText("Current access · Invited people").assertExists()
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        assertEquals(
+            parse(
+                """{"visibility":"organization","expectedVisibility":"organization","audienceRole":"editor"}""",
+            ),
+            parse(writes.single()),
+        )
+    }
+
+    @Test
     fun unknownAccessSaveKeepsTheDraftAndReenablesSave() {
         val fixture = ArtifactApiFixture(app.fixture)
         fixture.install()

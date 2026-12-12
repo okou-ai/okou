@@ -2,13 +2,13 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.api.generated.ArtifactVisibility
 import ai.okou.android.api.generated.ArtifactVisibilityAudienceRole
 import ai.okou.android.api.generated.ArtifactVisibilityUpdate
 import ai.okou.android.api.generated.ArtifactVisibilityUpdateAudienceRole
 import ai.okou.android.api.generated.ArtifactVisibilityUpdateExpectedVisibility
 import ai.okou.android.api.generated.ArtifactVisibilityUpdateVisibility
-import ai.okou.android.api.retryUnexecutedWrite
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -120,35 +120,33 @@ internal class ArtifactLinkAccess(private val api: ApiClient) {
         draft: ArtifactAccessDraft,
     ): ArtifactVisibility {
         val artifactId = checkNotNull(confirmed.artifactId)
-        if (draft.audience == confirmed.audience) {
-            // PATCH also sets visibility. The service accepts expectedVisibility but
-            // doesn't enforce it, so avoid re-opening a scope changed since the read.
-            val latest = api.read { artifactVisibility(it, artifactId) }
-            if (
-                latest.visibility.name != confirmed.audience.name ||
-                    latest.audienceRole != confirmed.audienceRole
+        val update =
+            ArtifactVisibilityUpdate(
+                ArtifactVisibilityUpdateVisibility.valueOf(draft.audience.name),
+                audienceRole =
+                    draft.role?.let { ArtifactVisibilityUpdateAudienceRole.valueOf(it.name) },
+                expectedVisibility =
+                    confirmed.audienceRole?.let {
+                        ArtifactVisibilityUpdateExpectedVisibility.valueOf(confirmed.audience.name)
+                    },
             )
-                return latest
-        }
-        return retryUnexecutedWrite {
-            api.write {
-                updateArtifactVisibility(
-                    it,
-                    artifactId,
-                    ArtifactVisibilityUpdate(
-                        ArtifactVisibilityUpdateVisibility.valueOf(draft.audience.name),
-                        audienceRole =
-                            draft.role?.let {
-                                ArtifactVisibilityUpdateAudienceRole.valueOf(it.name)
-                            },
-                        expectedVisibility =
-                            confirmed.audienceRole?.let {
-                                ArtifactVisibilityUpdateExpectedVisibility.valueOf(
-                                    confirmed.audience.name,
-                                )
-                            },
-                    ),
+        var safeToRetry = true
+        return retryArtifactOperation(canRetry = { safeToRetry }) {
+            if (draft.audience == confirmed.audience) {
+                // PATCH also sets visibility and the service doesn't enforce expectedVisibility.
+                // A role-only retry must not reopen a scope restricted during backoff.
+                val latest = api.read { artifactVisibility(it, artifactId) }
+                if (
+                    latest.visibility.name != confirmed.audience.name ||
+                        latest.audienceRole != confirmed.audienceRole
                 )
+                    return@retryArtifactOperation latest
+            }
+            try {
+                api.write { updateArtifactVisibility(it, artifactId, update) }
+            } catch (error: Exception) {
+                safeToRetry = error.canRetryUnexecutedWrite()
+                throw error
             }
         }
     }

@@ -378,8 +378,9 @@ the audience. Viewer allows viewing and Editor allows changes to the original.
   Viewer. Offer role selection only after public access is confirmed.
 - Never carry a draft role across audiences. Returning to the current scope
   restores its confirmed role. Private access has no audience role.
-- A role change alone enables Save. Recheck the scope before a role-only
-  write. If it changed, show the refreshed access for review without writing.
+- A role change alone enables Save. Recheck the scope and role before each
+  role-only write, including automatic retries. If either changed, show the
+  refreshed access without writing.
   While saving, disable both groups and keep Current access unchanged.
   A failed or unknown save retains the draft and restores Save under the
   shared write rules.
@@ -462,7 +463,8 @@ cancelling system UI restores item, zoom, scroll and focus.
   change only the role to Editor. Verify selected and disabled radio semantics,
   wrapping, keyboard reachability, and the confirmed summary before and after
   Save. Reject a save and retry. Change scope elsewhere before a role save and
-  verify it cannot reopen the old scope on detecting the change.
+  verify it cannot reopen the old scope on detecting the change. Repeat
+  with access restricted while a rate-limited role change waits to retry.
 - Compare a role-less owner response, a legacy read-only deployment, and a
   private conversation. Check available actions, absence of guessed roles,
   and the owner-only conversation default.
