@@ -19,12 +19,12 @@ import {
   type GoogleDrivePickerConfig,
   type PickedGoogleDriveFile,
 } from "../../lib/google-drive-picker.ts";
-import { apiClient$ } from "../api-client.ts";
+import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { authenticatedSessionKey$, clerk$ } from "../auth.ts";
 import { localStorageSignals } from "../external/local-storage.ts";
 import { locale$ } from "../locale.ts";
 import { rootSignal$ } from "../root-signal.ts";
-import { detach, isAbortError, Reason, resetSignal } from "../utils.ts";
+import { isAbortError, resetSignal } from "../utils.ts";
 import type { DraftSignals } from "./chat-draft.ts";
 
 interface PickerOptions {
@@ -94,14 +94,13 @@ const pickerPreference$ = computed(async (get) => {
   );
 });
 
-const loadPickerAccounts$ = command(async ({ get }, signal: AbortSignal) => {
+async function loadPickerAccounts(client: ApiClientFactory) {
   const result = await accept(
-    get(apiClient$)(chatConnectorAccessContract).memberOverviewTarget({
+    client(chatConnectorAccessContract).memberOverviewTarget({
       query: { kind: "builtin", connectorSlug: "google-drive" },
-      fetchOptions: { signal },
     }),
     [200],
-    signal,
+    undefined,
     { showErrorToast: false },
   );
   return (result.body[0]?.accounts ?? []).filter(
@@ -109,19 +108,7 @@ const loadPickerAccounts$ = command(async ({ get }, signal: AbortSignal) => {
       return account.enabled && Boolean(account.externalEmail);
     },
   );
-});
-
-const loadPickerConfig$ = command(async ({ get }, signal: AbortSignal) => {
-  const config = await accept(
-    get(apiClient$)(googleDrivePickerContract).getConfig({
-      fetchOptions: { signal },
-    }),
-    [200],
-    signal,
-    { showErrorToast: false },
-  );
-  return (await loadGoogleDrivePicker(signal)) ? config.body : null;
-});
+}
 
 function createUploadPickedDriveFiles(options: PickerOptions) {
   return command(
@@ -331,69 +318,105 @@ interface PickerAccountSelection {
   readonly selectedId: string | undefined;
 }
 
-function createPickerPreparation() {
-  const accounts$ = state<readonly PickerAccount[] | null>(null);
-  const preference$ = state<ReturnType<typeof localStorageSignals> | null>(
-    null,
-  );
-  const config$ = state<GoogleDrivePickerConfig | null | undefined>(undefined);
-  const owner$ = state<string | null>(null);
-  const pending$ = state<Promise<void> | null>(null);
-  const resetPreparation$ = resetSignal();
-  const resetIdentity$ = resetSignal();
-  const identityPending$ = state<Promise<boolean> | null>(null);
-  const loadIdentity$ = command(async ({ set }, signal: AbortSignal) => {
-    const loaded = await loadGoogleDriveIdentity(signal);
-    if (!signal.aborted) {
-      set(identityPending$, null);
-    }
+/**
+ * A Google SDK is a page resource bound to the owner that loads it, so it
+ * cannot be a computed. Opening the Add menu starts each load early enough for
+ * a click to keep its user activation; a selection waits for the same load,
+ * and a failed load starts over on the next request.
+ */
+function createSdkLoad(load: (signal: AbortSignal) => Promise<boolean>) {
+  const pending$ = state<Promise<boolean> | null>(null);
+  const reset$ = resetSignal();
+  const run$ = command(async ({ set }, signal: AbortSignal) => {
+    const loaded = await load(signal);
+    signal.throwIfAborted();
+    set(pending$, null);
     return loaded;
   });
-  const prepareIdentity$ = command(({ get, set }, signal: AbortSignal) => {
-    const pending = get(identityPending$);
+  const load$ = command(({ get, set }, parent: AbortSignal) => {
+    const pending = get(pending$);
     if (pending) {
       return pending;
     }
-    const loading = set(loadIdentity$, set(resetIdentity$, signal));
-    set(identityPending$, loading);
+    const loading = set(run$, set(reset$, parent));
+    set(pending$, loading);
     return loading;
   });
-  const loadAccounts$ = command(async ({ get, set }, signal: AbortSignal) => {
-    const [accounts, preference] = await Promise.all([
-      set(loadPickerAccounts$, signal),
-      get(pickerPreference$),
-    ]);
-    signal.throwIfAborted();
-    set(accounts$, accounts);
-    set(preference$, preference);
-  });
-  const loadConfig$ = command(async ({ set }, signal: AbortSignal) => {
-    const [config] = await Promise.allSettled([set(loadPickerConfig$, signal)]);
-    signal.throwIfAborted();
-    set(config$, config.status === "fulfilled" ? config.value : null);
-  });
-  const load$ = command(async ({ get, set }, signal: AbortSignal) => {
-    await Promise.allSettled([
-      set(loadAccounts$, signal),
-      get(config$) ?? set(loadConfig$, signal),
-    ]);
-    signal.throwIfAborted();
-    set(pending$, null);
-  });
   const clear$ = command(({ set }) => {
-    set(resetPreparation$);
-    set(resetIdentity$);
-    set(identityPending$, null);
+    set(reset$);
     set(pending$, null);
-    set(accounts$, null);
-    set(preference$, null);
-    set(config$, undefined);
-    set(owner$, null);
   });
-  const prepare$ = command(({ get, set }, parent: AbortSignal) => {
+  return { load$, clear$ };
+}
+
+/**
+ * Drive data loads when the Add menu asks for it, never when a composer
+ * mounts. Each opening refreshes the accounts while the menu keeps the last
+ * resolved list.
+ */
+function createPickerData() {
+  const requests$ = state(0);
+  const accounts$ = computed(async (get) => {
+    if (get(requests$) === 0 || !get(authenticatedSessionKey$)) {
+      return null;
+    }
+    return await loadPickerAccounts(get(apiClient$));
+  });
+  const configAttempt$ = state(0);
+  const config$ = computed(async (get) => {
+    get(configAttempt$);
+    get(authenticatedSessionKey$);
+    const result = await accept(
+      get(apiClient$)(googleDrivePickerContract).getConfig({}),
+      [200],
+      undefined,
+      { showErrorToast: false },
+    );
+    return result.body;
+  });
+  const accountChoice$ = computed(
+    async (get): Promise<PickerAccountSelection> => {
+      const temporary = get(temporaryDriveAccounts$);
+      const [accounts, preference] = await Promise.all([
+        get(accounts$),
+        get(pickerPreference$),
+      ]);
+      const remembered = preference ? get(preference.get$) : null;
+      const temporaryAccounts =
+        temporary?.accounts.filter(usableTemporaryAuthorization) ?? [];
+      const selectedTemporary = temporaryAccounts.find((account) => {
+        return account.id === temporary?.selectedId;
+      });
+      // Both sources get their email from Google. Reuse the saved connection
+      // once the same account appears there, keeping the user's selection.
+      const savedByEmail = new Map(
+        accounts?.map((account) => {
+          return [account.externalEmail.toLowerCase(), account] as const;
+        }),
+      );
+      const savedForTemporary = selectedTemporary
+        ? savedByEmail.get(selectedTemporary.email.toLowerCase())
+        : undefined;
+      const selectedSaved =
+        accounts?.find((account) => {
+          return account.connectionId === remembered;
+        }) ?? (accounts?.length === 1 && !remembered ? accounts[0] : undefined);
+      return {
+        accounts,
+        temporaryAccounts: temporaryAccounts.filter((account) => {
+          return !savedByEmail.has(account.email.toLowerCase());
+        }),
+        selectedId:
+          savedForTemporary?.connectionId ??
+          selectedTemporary?.id ??
+          selectedSaved?.connectionId,
+      };
+    },
+  );
+  const refresh$ = command(({ get, set }) => {
     const owner = get(authenticatedSessionKey$);
     const temporary = get(temporaryDriveSelection$);
-    if (temporary?.owner === owner && temporary) {
+    if (temporary?.owner === owner) {
       const accounts = temporary.accounts.filter(usableTemporaryAuthorization);
       if (accounts.length < temporary.accounts.length) {
         set(temporaryDriveSelection$, { ...temporary, accounts });
@@ -401,63 +424,24 @@ function createPickerPreparation() {
     } else if (temporary) {
       set(temporaryDriveSelection$, null);
     }
-    if (get(owner$) !== owner) {
-      set(clear$);
-      set(owner$, owner);
-    }
-    const pending = get(pending$);
-    if (pending) {
-      return pending;
-    }
-    const signal = set(resetPreparation$, parent);
-    const preparation = set(load$, signal);
-    set(pending$, preparation);
-    return preparation;
-  });
-  const accountChoice$ = computed((get): PickerAccountSelection => {
-    const ownerMatches = get(owner$) === get(authenticatedSessionKey$);
-    const accounts = ownerMatches ? get(accounts$) : null;
-    const preference = ownerMatches ? get(preference$) : null;
-    const remembered = preference ? get(preference.get$) : null;
-    const temporary = get(temporaryDriveAccounts$);
-    const temporaryAccounts =
-      temporary?.accounts.filter(usableTemporaryAuthorization) ?? [];
-    const selectedTemporary = temporaryAccounts.find((account) => {
-      return account.id === temporary?.selectedId;
+    set(requests$, (requests) => {
+      return requests + 1;
     });
-    // Both sources get their email from Google. Reuse the saved connection
-    // once the same account appears there, keeping the user's selection.
-    const savedByEmail = new Map(
-      accounts?.map((account) => {
-        return [account.externalEmail.toLowerCase(), account] as const;
-      }),
-    );
-    const savedForTemporary = selectedTemporary
-      ? savedByEmail.get(selectedTemporary.email.toLowerCase())
-      : undefined;
-    const selectedSaved =
-      accounts?.find((account) => {
-        return account.connectionId === remembered;
-      }) ?? (accounts?.length === 1 && !remembered ? accounts[0] : undefined);
-    return {
-      accounts,
-      temporaryAccounts: temporaryAccounts.filter((account) => {
-        return !savedByEmail.has(account.email.toLowerCase());
-      }),
-      selectedId:
-        savedForTemporary?.connectionId ??
-        selectedTemporary?.id ??
-        selectedSaved?.connectionId,
-    };
   });
-  return {
-    prepare$,
-    prepareIdentity$,
-    clear$,
-    config$,
-    pending$,
-    accountChoice$,
-  };
+  // The configuration is read once per session; a failed read is retried by
+  // the next request instead of being remembered.
+  const readConfig$ = command(async ({ get, set }, signal: AbortSignal) => {
+    const [config] = await Promise.allSettled([get(config$)]);
+    signal.throwIfAborted();
+    if (config.status === "rejected") {
+      set(configAttempt$, (attempt) => {
+        return attempt + 1;
+      });
+      throw config.reason;
+    }
+    return config.value;
+  });
+  return { readConfig$, accountChoice$, refresh$ };
 }
 
 function resolvePickerChoice(
@@ -482,20 +466,65 @@ function resolvePickerChoice(
 
 export function createGoogleDrivePickerSignals(options: PickerOptions) {
   const uploadFiles$ = createUploadPickedDriveFiles(options);
-  const preparation = createPickerPreparation();
+  const data = createPickerData();
+  const pickerSdk = createSdkLoad(loadGoogleDrivePicker);
+  const identitySdk = createSdkLoad(loadGoogleDriveIdentity);
   const resetPicker$ = resetSignal();
-  const preload$ = command(async ({ set }, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    const ready = set(preparation.prepare$, signal);
-    if (!hasGoogleDriveIdentity()) {
-      detach(set(preparation.prepareIdentity$, signal), Reason.DomCallback);
-    }
-    await ready;
+  const open$ = command(async ({ set }, signal: AbortSignal) => {
+    set(data.refresh$);
+    // Warm what a selection waits for; the selection reports its failures.
+    await Promise.allSettled([
+      set(data.readConfig$, signal),
+      set(pickerSdk.load$, signal),
+      set(identitySdk.load$, signal),
+    ]);
   });
   const close$ = command(({ set }) => {
     set(resetPicker$);
-    set(preparation.clear$);
+    set(pickerSdk.clear$);
+    set(identitySdk.clear$);
   });
+  // What a selection opens, or null when Google cannot open for it.
+  const readySelection$ = command(
+    async (
+      { get, set },
+      id: string | null | undefined,
+      owner: string | null,
+      signal: AbortSignal,
+    ) => {
+      const [selection, config, sdkLoaded] = await Promise.allSettled([
+        id === null ? null : get(data.accountChoice$),
+        set(data.readConfig$, signal),
+        set(pickerSdk.load$, signal),
+      ]);
+      signal.throwIfAborted();
+      const choice =
+        selection.status !== "fulfilled"
+          ? undefined
+          : selection.value
+            ? resolvePickerChoice(selection.value, id)
+            : ({ kind: "other" } as const);
+      if (
+        config.status !== "fulfilled" ||
+        sdkLoaded.status !== "fulfilled" ||
+        !sdkLoaded.value ||
+        !choice ||
+        !owner ||
+        owner !== get(authenticatedSessionKey$)
+      ) {
+        return null;
+      }
+      if (choice.kind === "other") {
+        const identity =
+          hasGoogleDriveIdentity() || (await set(identitySdk.load$, signal));
+        signal.throwIfAborted();
+        if (!identity || navigator.userActivation?.isActive === false) {
+          return null;
+        }
+      }
+      return { choice, config: config.value };
+    },
+  );
   const choose$ = command(
     async (
       { get, set },
@@ -504,57 +533,37 @@ export function createGoogleDrivePickerSignals(options: PickerOptions) {
     ) => {
       const signal = set(resetPicker$, parent);
       const owner = get(authenticatedSessionKey$);
-      if (get(preparation.config$) === undefined) {
-        await (get(preparation.pending$) ?? set(preparation.prepare$, parent));
-      }
+      const ready = await set(readySelection$, id, owner, parent);
       signal.throwIfAborted();
-      const config = get(preparation.config$);
-      const choice = resolvePickerChoice(get(preparation.accountChoice$), id);
-      if (
-        !config ||
-        !choice ||
-        !owner ||
-        owner !== get(authenticatedSessionKey$) ||
-        (choice.kind === "other" &&
-          navigator.userActivation?.isActive === false)
-      ) {
+      if (!ready || !owner) {
         reportSelectionFailure();
         return;
       }
-      if (choice.kind === "other" && !hasGoogleDriveIdentity()) {
-        const loaded = await set(preparation.prepareIdentity$, parent);
-        signal.throwIfAborted();
-        if (!loaded || navigator.userActivation?.isActive === false) {
-          reportSelectionFailure();
-          return;
-        }
-      }
-      const [selection] = await Promise.allSettled([
-        set(pickDriveFiles$, options, choice, config, signal),
+      const [picked] = await Promise.allSettled([
+        set(pickDriveFiles$, options, ready.choice, ready.config, signal),
       ]);
       signal.throwIfAborted();
-      if (selection.status === "rejected") {
+      if (picked.status === "rejected") {
         reportSelectionFailure();
-        throw selection.reason;
+        throw picked.reason;
       }
       if (
-        selection.value?.files.length &&
+        picked.value?.files.length &&
         owner === get(authenticatedSessionKey$)
       ) {
         await set(
           uploadFiles$,
-          selection.value.files,
-          selection.value.accessToken,
+          picked.value.files,
+          picked.value.accessToken,
           parent,
         );
       }
     },
   );
   return {
-    preload$,
-    prepare$: preparation.prepare$,
+    open$,
     close$,
-    accountChoice$: preparation.accountChoice$,
+    accountChoice$: data.accountChoice$,
     choose$,
   };
 }

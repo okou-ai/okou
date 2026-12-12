@@ -7,7 +7,7 @@ import {
   DropdownMenuRadioItemIndicator,
   DropdownMenuSeparator,
 } from "@okouai/ui";
-import { useGet, useSet } from "ccstate-react";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { Plus, UserRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
@@ -21,7 +21,11 @@ export function useGoogleDrivePickerMenuItem(
 ): ComposerAddMenuItem {
   const { t } = useTranslation();
   const accountLabel = useConnectorAccountLabel();
-  const choice = useGet(signals.googleDrivePicker.accountChoice$);
+  const choice = useLastResolved(signals.googleDrivePicker.accountChoice$) ?? {
+    accounts: null,
+    temporaryAccounts: [],
+    selectedId: undefined,
+  };
   const choose = useSet(signals.googleDrivePicker.choose$);
   const signal = useGet(pageSignal$);
   const row = {
