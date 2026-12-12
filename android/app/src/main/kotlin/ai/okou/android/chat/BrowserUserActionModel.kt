@@ -19,6 +19,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -54,6 +55,9 @@ internal enum class BrowserActionWrite(val settled: ActionState) {
 internal enum class BrowserFollowup {
     Ready,
     NeedsProof,
+    Refused,
+    Rejected,
+    Revoked,
     Sent,
 }
 
@@ -68,6 +72,21 @@ internal data class BrowserActionEditor(
     val problem: BrowserEditorProblem? = null,
 )
 
+private data class Callback(val clientEventId: String, val sortEventId: String)
+
+private fun BrowserUserActionResponse.callback(): Callback? =
+    when (state) {
+        ActionState.SUCCEEDED ->
+            callbackIds.success.let {
+                Callback(it.clientEventId, it.chatThreadSortEventId)
+            }
+        ActionState.CANCELLED ->
+            callbackIds.cancellation.let {
+                Callback(it.clientEventId, it.chatThreadSortEventId)
+            }
+        else -> null
+    }
+
 internal data class BrowserActionEntry(
     val request: BrowserUserActionRequest,
     val action: BrowserUserActionResponse? = null,
@@ -77,6 +96,9 @@ internal data class BrowserActionEntry(
     val pendingWrite: BrowserActionWrite? = null,
     val followup: BrowserFollowup = BrowserFollowup.Ready,
 ) {
+    val followupEventId: String?
+        get() = action?.callback()?.clientEventId
+
     val pending: Boolean
         get() = action?.state == ActionState.PENDING
 
@@ -117,8 +139,9 @@ internal constructor(
     private val onAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
     recovered: Map<String, BrowserActionRecovery> = emptyMap(),
+    history: StateFlow<ConversationUiState>? = null,
 ) : ViewModel() {
-    private val continuation = ChatActionContinuation(composer)
+    private val continuation = ChatActionContinuation(composer, history)
     private val mounted = VisibleConversationCards<BrowserUserActionRequest>()
     private val visible = VisibleConversationCards<BrowserUserActionRequest>()
     private val entries = MutableStateFlow<Map<String, BrowserActionEntry>>(emptyMap())
@@ -488,7 +511,8 @@ internal constructor(
                 val write = publishAction(request, action, settlePending = explicit)
                 val proofNeeded = current(request)?.followup == BrowserFollowup.NeedsProof
                 if (write?.settled == action.state && !proofNeeded) deliver(request, action)
-                else if (proofNeeded) checkFollowup(request, action, explicit)
+                else if (proofNeeded && action.callbackDelivered != true)
+                    checkFollowup(request, action, explicit)
             } catch (error: ApiFailure) {
                 currentCoroutineContext().ensureActive()
                 if (!surfaceAccessFailure(request, error))
@@ -500,15 +524,22 @@ internal constructor(
         }
     }
 
-    private fun publishAction(
+    private suspend fun publishAction(
         request: BrowserUserActionRequest,
         action: BrowserUserActionResponse,
         settlePending: Boolean = false,
     ): BrowserActionWrite? {
         val previous = current(request)
         val write = previous?.pendingWrite
-        val settleFollowup =
-            action.state == ActionState.SUCCEEDED || action.state == ActionState.CANCELLED
+        val callback = action.callback()
+        // The delivery flag only proves an input exists. A queued input can still change,
+        // but rechecking a final receipt would turn it back into an uncertain send.
+        val finalReceipt =
+            callback != null &&
+                previous?.followupEventId == callback.clientEventId &&
+                (previous.followup == BrowserFollowup.Rejected ||
+                    previous.followup == BrowserFollowup.Revoked)
+        val checkDelivery = callback != null && action.callbackDelivered == true && !finalReceipt
         update(request) {
             it.copy(
                 action = action,
@@ -521,18 +552,19 @@ internal constructor(
                     },
                 followup =
                     when {
-                        !settleFollowup -> BrowserFollowup.Ready
-                        action.callbackDelivered == true -> BrowserFollowup.Sent
+                        callback == null -> BrowserFollowup.Ready
+                        checkDelivery -> BrowserFollowup.NeedsProof
                         else -> it.followup
                     },
             )
         }
-        if (
-            settleFollowup &&
-                action.callbackDelivered == true &&
-                (write != null || previous?.followup == BrowserFollowup.NeedsProof)
-        ) {
-            onAccepted(request.threadId)
+        if (checkDelivery) {
+            checkFollowup(
+                request,
+                action,
+                explicit = false,
+                notify = write != null || previous?.followup == BrowserFollowup.NeedsProof,
+            )
         }
         return write
     }
@@ -595,30 +627,21 @@ internal constructor(
         if (action.state == kind.settled) deliver(request, action)
     }
 
-    private data class Callback(val clientEventId: String, val sortEventId: String)
-
-    private fun callback(action: BrowserUserActionResponse): Callback? =
-        when (action.state) {
-            ActionState.SUCCEEDED ->
-                action.callbackIds.success.let {
-                    Callback(it.clientEventId, it.chatThreadSortEventId)
-                }
-            ActionState.CANCELLED ->
-                action.callbackIds.cancellation.let {
-                    Callback(it.clientEventId, it.chatThreadSortEventId)
-                }
-            else -> null
-        }
-
     private suspend fun checkFollowup(
         request: BrowserUserActionRequest,
         action: BrowserUserActionResponse,
         explicit: Boolean,
+        notify: Boolean = true,
     ) {
-        val callback = callback(action) ?: return
+        val callback = action.callback() ?: return
         try {
-            if (continuation.isRecorded(request.threadId, callback.clientEventId)) markSent(request)
-            else if (explicit) update(request) { it.copy(followup = BrowserFollowup.Ready) }
+            val receipt = continuation.receipt(request.threadId, callback.clientEventId)
+            when {
+                receipt != null -> settleFollowup(request, receipt, notify)
+                action.callbackDelivered == true ->
+                    settleFollowup(request, FollowupDelivery.Sent, notify)
+                explicit -> update(request) { it.copy(followup = BrowserFollowup.Ready) }
+            }
         } catch (error: ApiFailure) {
             currentCoroutineContext().ensureActive()
             if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
@@ -630,7 +653,7 @@ internal constructor(
         request: BrowserUserActionRequest,
         action: BrowserUserActionResponse,
     ) {
-        val callback = callback(action) ?: return
+        val callback = action.callback() ?: return
         if (current(request)?.followup != BrowserFollowup.Ready) return
         update(request) {
             it.copy(operation = BrowserActionOperation.FollowingUp, problem = null)
@@ -655,12 +678,12 @@ internal constructor(
                     },
                 )
             currentCoroutineContext().ensureActive()
-            // The prerequisite read can also confirm that the callback was delivered.
-            if (
-                result == FollowupDelivery.Sent ||
-                    current(request)?.followup == BrowserFollowup.Sent
-            )
-                markSent(request)
+            // The prerequisite read can itself observe a receipt, or change the callback.
+            val checked = current(request) ?: return
+            if (checked.followupEventId != callback.clientEventId) return
+            if (result == FollowupDelivery.PrerequisiteLost) {
+                if (checked.followup == BrowserFollowup.Sent) onAccepted(request.threadId)
+            } else settleFollowup(request, result, notify = true)
         } catch (error: ApiFailure) {
             currentCoroutineContext().ensureActive()
             if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
@@ -679,7 +702,7 @@ internal constructor(
             currentCoroutineContext().ensureActive()
             publishAction(request, checked)
             checked.state == action.state &&
-                callback(checked) == original &&
+                checked.callback() == original &&
                 checked.callbackDelivered != true
         } catch (error: ApiFailure) {
             currentCoroutineContext().ensureActive()
@@ -692,9 +715,25 @@ internal constructor(
             false
         }
 
-    private fun markSent(request: BrowserUserActionRequest) {
-        update(request) { it.copy(followup = BrowserFollowup.Sent) }
-        onAccepted(request.threadId)
+    private fun settleFollowup(
+        request: BrowserUserActionRequest,
+        result: FollowupDelivery,
+        notify: Boolean,
+    ) {
+        val phase =
+            when (result) {
+                FollowupDelivery.Sent -> BrowserFollowup.Sent
+                FollowupDelivery.Refused -> BrowserFollowup.Refused
+                FollowupDelivery.Rejected -> BrowserFollowup.Rejected
+                FollowupDelivery.Revoked -> BrowserFollowup.Revoked
+                FollowupDelivery.Unconfirmed -> BrowserFollowup.NeedsProof
+                FollowupDelivery.PrerequisiteLost -> return
+            }
+        val previous = current(request)?.followup ?: return
+        val settled =
+            previous.reconcileFollowup(phase, BrowserFollowup.Rejected, BrowserFollowup.Revoked)
+        update(request) { it.copy(followup = settled) }
+        if (notify && settled == BrowserFollowup.Sent) onAccepted(request.threadId)
     }
 
     private fun surfaceAccessFailure(

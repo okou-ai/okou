@@ -2,6 +2,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { Computed } from "ccstate";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { isTextPreviewKind } from "../../signals/text-preview.ts";
+import { useCardReceipt } from "./use-card-receipt.ts";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../i18n/index.ts";
 import { now } from "../../lib/time.ts";
@@ -589,6 +590,7 @@ function CatalogConnectorActionCard({
   const completeLoadable = useLoadable(signals.complete$);
   const complete =
     completeLoadable.state === "hasData" && completeLoadable.data;
+  const receipt = useCardReceipt(signals, complete);
   const [activateLoadable, activate] = useLoadableSet(signals.activate$);
   const loading =
     completeLoadable.state === "loading" ||
@@ -608,6 +610,7 @@ function CatalogConnectorActionCard({
       )}
       icon={<ConnectorIcon icon={catalogItem.icon} size={22} />}
       label={catalogItem.label}
+      receipt={receipt}
       description={catalogItem.description}
       connected={connected}
       complete={complete}
@@ -628,6 +631,7 @@ function ExactReconnectConnectorActionCard({
 }: {
   signals: ExactReconnectConnectorSignals | CustomReconnectConnectorSignals;
 }) {
+  const receipt = useCardReceipt(signals);
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
   const status$: Computed<Promise<ReconnectConnectorStatus>> = signals.status$;
@@ -694,6 +698,7 @@ function ExactReconnectConnectorActionCard({
           ? `${connectionState} · ${connector.description}`
           : connectionState
       }
+      receipt={receipt}
       connected={status.account.connectionStatus === "connected"}
       complete={false}
       reconnectRequired
@@ -1339,6 +1344,10 @@ function PermissionActionCardContent({
   onClick: () => void;
 }) {
   const { t } = useTranslation();
+  const receipt = useCardReceipt(
+    signals,
+    status.kind === "saved" || status.kind === "already-applied",
+  );
   const expiryText = permissionActionExpiryText(expiresAt, expirationAvailable);
   const connectorTitle = t(
     ($) => {
@@ -1357,7 +1366,7 @@ function PermissionActionCardContent({
     (status.kind === "ready" || status.kind === "saving");
   const showInlineStatus =
     status.kind === "load-error" ||
-    status.kind === "save-error" ||
+    (status.kind === "save-error" && !receipt) ||
     status.kind === "missing-target" ||
     status.kind === "missing-permission";
   return (
@@ -1388,30 +1397,36 @@ function PermissionActionCardContent({
           )}
         </div>
       </div>
-      {permissionActionHasControls(status) && (
-        <div
-          data-testid="permission-action-card-controls"
-          className="flex min-h-9 w-full shrink-0 flex-row items-center gap-2 @[640px]:w-auto"
-        >
-          {status.kind === "loading" && (
-            <PermissionActionInlineStatus status={status} />
-          )}
-          {showDurationSelect && (
-            <PermissionGrantDurationSelect
-              value={expiresIn}
-              onValueChange={onExpiresInChange}
-              disabled={status.kind === "saving"}
-              ariaLabel={t(($) => {
-                return $.chat.permissions.duration;
-              })}
+      {receipt ? (
+        <span role="status" className="shrink-0 text-sm text-muted-foreground">
+          {receipt}
+        </span>
+      ) : (
+        permissionActionHasControls(status) && (
+          <div
+            data-testid="permission-action-card-controls"
+            className="flex min-h-9 w-full shrink-0 flex-row items-center gap-2 @[640px]:w-auto"
+          >
+            {status.kind === "loading" && (
+              <PermissionActionInlineStatus status={status} />
+            )}
+            {showDurationSelect && (
+              <PermissionGrantDurationSelect
+                value={expiresIn}
+                onValueChange={onExpiresInChange}
+                disabled={status.kind === "saving"}
+                ariaLabel={t(($) => {
+                  return $.chat.permissions.duration;
+                })}
+              />
+            )}
+            <PermissionActionTerminalStatus
+              status={status}
+              action={signals.action}
             />
-          )}
-          <PermissionActionTerminalStatus
-            status={status}
-            action={signals.action}
-          />
-          <PermissionActionButton status={status} onClick={onClick} />
-        </div>
+            <PermissionActionButton status={status} onClick={onClick} />
+          </div>
+        )
       )}
     </div>
   );
@@ -1432,7 +1447,9 @@ function PermissionActionCardForTarget({
   const targetLoadableState = targetLoadable.state;
   const pageSignal = useGet(pageSignal$);
   const expirationAvailable = signals.action === "allow";
-  const durationScope = `${signals.href}\u0000${signals.expiresIn ?? ""}`;
+  const durationScope =
+    signals.callbackIds?.clientEventId ??
+    `${signals.href}\u0000${signals.expiresIn ?? ""}`;
   const expiresInByScope = useGet(permissionGrantExpiresInByScope$);
   const setExpiresInForScope = useSet(setPermissionGrantExpiresIn$);
   const expiresIn =

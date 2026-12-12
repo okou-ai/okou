@@ -45,7 +45,7 @@ internal fun BankingAccessSheet(
     fun selectedAccounts() = draft.orEmpty().filterTo(linkedSetOf()) { state.choices[it.id] === it }
     val ids = selectedAccounts()
     val enabled = !state.busy && state.unconfirmed == null && !state.disabled
-    val continuation = state.continuations[key.clientEventId]
+    val continuation = state.followup(key)
     val needsCheck =
         state.unconfirmed != null ||
             (!showEditor && continuation == BankingContinuation.Unconfirmed)
@@ -74,7 +74,7 @@ internal fun BankingAccessSheet(
                             state.busy -> stringResource(R.string.settings_saving)
                             needsCheck -> stringResource(R.string.banking_check)
                             showEditor -> stringResource(R.string.banking_allow)
-                            continuation == BankingContinuation.Sent -> null
+                            continuation?.settled == true -> null
                             else -> stringResource(R.string.banking_continue)
                         },
                     cancel = dismiss,
@@ -91,8 +91,7 @@ internal fun BankingAccessSheet(
                             !state.disabled &&
                             (if (needsCheck) !state.reading
                             else if (showEditor) ids.isNotEmpty()
-                            else
-                                state.matches(request) && continuation != BankingContinuation.Sent),
+                            else state.matches(request) && continuation?.settled != true),
                     cancelEnabled = !state.busy,
                     confirmLayoutLabels =
                         listOf(
@@ -233,6 +232,8 @@ private val bankingFormStatusLabels =
         R.string.banking_write_failed,
         R.string.banking_read_failed,
         R.string.chat_remote_followup_sent,
+        R.string.chat_followup_rejected,
+        R.string.chat_followup_revoked,
         R.string.banking_pending,
         R.string.banking_connect_failed,
         R.string.connector_access_expired,

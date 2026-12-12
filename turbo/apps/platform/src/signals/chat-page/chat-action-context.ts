@@ -2,6 +2,7 @@ import { uuid } from "zod";
 
 export interface ChatActionContext {
   readonly threadId: string;
+  readonly eventId?: string;
 }
 
 export type ChatActionParseResult<T> =

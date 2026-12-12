@@ -16,6 +16,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
@@ -59,6 +60,7 @@ internal constructor(
     invalidations: Flow<ChatChanges> = emptyFlow(),
     onPlanChanged: () -> Unit = {},
     resetInvalidations: Flow<Unit> = emptyFlow(),
+    history: StateFlow<ConversationUiState>? = null,
 ) : ViewModel() {
     internal enum class Phase {
         Reading,
@@ -72,6 +74,9 @@ internal constructor(
         Sending,
         FollowupUnconfirmed,
         Authorized,
+        FollowupRefused,
+        FollowupRejected,
+        FollowupRevoked,
         Sent,
         ResetDone,
         Canceled,
@@ -91,7 +96,7 @@ internal constructor(
         val handoffs: Map<ConversationHandoff, ConversationHandoffModel.Entry> = emptyMap(),
     )
 
-    private val continuation = ChatActionContinuation(composer)
+    private val continuation = ChatActionContinuation(composer, history)
     internal val handoffs =
         ConversationHandoffModel(
             viewModelScope,
@@ -147,6 +152,9 @@ internal constructor(
                     Phase.RetryApply,
                     Phase.FollowupUnconfirmed,
                     Phase.Authorized,
+                    Phase.FollowupRefused,
+                    Phase.FollowupRejected,
+                    Phase.FollowupRevoked,
                     Phase.Sent,
                     Phase.ResetDone,
                     Phase.Canceled -> entry.phase
@@ -393,13 +401,7 @@ internal constructor(
                         it.completedAt != null && it.cloudBrowserEnabled
                     } == true
                 }
-            val phase =
-                when (delivery) {
-                    FollowupDelivery.Sent -> Phase.Sent
-                    FollowupDelivery.Unconfirmed -> Phase.FollowupUnconfirmed
-                    FollowupDelivery.PrerequisiteLost -> Phase.Unavailable
-                }
-            put(request, entry.copy(phase = phase))
+            put(request, entry.copy(phase = delivery.phase()))
             if (delivery == FollowupDelivery.Sent) onAccepted(request.threadId)
         } catch (error: ApiFailure) {
             fail(request, entry, error, Phase.FollowupUnconfirmed)
@@ -481,17 +483,29 @@ internal constructor(
                 (expected == null || it.id == expected)
         }
 
+    private fun FollowupDelivery.phase() =
+        when (this) {
+            FollowupDelivery.Sent -> Phase.Sent
+            FollowupDelivery.Refused -> Phase.FollowupRefused
+            FollowupDelivery.Rejected -> Phase.FollowupRejected
+            FollowupDelivery.Revoked -> Phase.FollowupRevoked
+            FollowupDelivery.Unconfirmed -> Phase.FollowupUnconfirmed
+            FollowupDelivery.PrerequisiteLost -> Phase.Unavailable
+        }
+
     private suspend fun readBrowserEntry(
         request: ConversationWorkspaceRequest.Browser,
         previous: Entry?,
     ): Entry? {
         val current = readBrowser(request, previous?.browserId) ?: return null
         val done = current.completedAt != null
+        val receipt =
+            if (done && request.prompt != null) continuation.receipt(request.threadId, current.id)
+            else null
         val phase =
             when {
                 !done -> Phase.Ready
-                request.prompt != null && continuation.isRecorded(request.threadId, current.id) ->
-                    Phase.Sent
+                receipt != null -> receipt.phase()
                 !current.cloudBrowserEnabled -> return null
                 request.prompt == null -> Phase.Authorized
                 previous?.phase == Phase.BrowserApprovalUnconfirmed -> Phase.FollowupUnconfirmed
@@ -550,6 +564,9 @@ internal constructor(
                 Phase.Sending,
                 Phase.FollowupUnconfirmed -> return
                 Phase.Authorized,
+                Phase.FollowupRefused,
+                Phase.FollowupRejected,
+                Phase.FollowupRevoked,
                 Phase.Sent,
                 Phase.ResetDone,
                 Phase.Canceled,

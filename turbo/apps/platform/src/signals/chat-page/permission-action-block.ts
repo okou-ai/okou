@@ -1,3 +1,4 @@
+import { cardCallbackIds } from "./card-callback-ids.ts";
 import { CONNECTOR_PERMISSION_PATHS } from "@okouai/core/integration-routes";
 import {
   memberPermissionOwner,
@@ -17,7 +18,7 @@ import { parseTrustedPlatformUrl } from "./trusted-platform-url.ts";
 
 type PermissionAction = "allow" | "deny";
 
-export interface PermissionActionDescriptor {
+export interface PermissionActionDescriptor extends ChatActionCallback {
   owner: PermissionActionOwner;
   connectorSlug: string;
   permission: string;
@@ -28,8 +29,6 @@ export interface PermissionActionDescriptor {
   expiresIn: UserPermissionGrantExpiresIn | null;
   search: string;
   originalUrl: string;
-  callbackPrompt: ChatActionCallback["callbackPrompt"];
-  threadId: ChatActionCallback["threadId"];
 }
 
 export function permissionActionResourceKey(
@@ -96,6 +95,9 @@ export function parsePermissionActionUrl(
       search: url.searchParams.toString(),
       originalUrl: value,
       ...actionCallback,
+      callbackIds: actionCallback.callbackPrompt
+        ? cardCallbackIds(context, value, "connector")
+        : undefined,
     },
   };
 }

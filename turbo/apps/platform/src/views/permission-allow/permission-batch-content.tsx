@@ -30,6 +30,7 @@ import {
 import { detach, Reason } from "../../signals/utils.ts";
 import { PermissionGrantDurationSelect } from "../components/permission-grant-duration-select.tsx";
 import { ConnectorIcon } from "../okou-page/components/settings/connector-icons.tsx";
+import { useCardReceipt } from "../okou-page/use-card-receipt.ts";
 import { AvatarFromUrl } from "../okou-page/sidebar-shared.tsx";
 
 function useBatchResources(signals: PermissionBatchSignals) {
@@ -47,7 +48,9 @@ function useBatchResources(signals: PermissionBatchSignals) {
   const [confirmState, confirm] = useLoadableSet(signals.confirm$);
   const descriptor = signals.descriptor;
   const busy = confirmState.state === "loading";
+  const receipt = useCardReceipt(signals);
   const continued =
+    !receipt &&
     Boolean(descriptor.threadId && descriptor.callbackPrompt) &&
     confirmState.state === "hasData" &&
     confirmState.data === true;
@@ -64,12 +67,13 @@ function useBatchResources(signals: PermissionBatchSignals) {
       target.state === "hasError" ||
       currentGrants.state === "hasError" ||
       currentMetadata.state === "hasError",
+    receipt,
     continued,
     dismissed,
     expiresIn,
     setExpiresIn,
     dismiss,
-    saveFailed: confirmState.state === "hasError",
+    saveFailed: !receipt && confirmState.state === "hasError",
     confirm,
     descriptor,
     busy,
@@ -113,7 +117,7 @@ function getBatchPolicy(
   { groups, complete }: ReturnType<typeof getBatchMetadata>,
   loadFailed: boolean,
 ) {
-  const { grants, descriptor, saveFailed, continued } = resources;
+  const { grants, descriptor, saveFailed } = resources;
   const chosenGrants = grants;
   const allowedCount =
     complete && !loadFailed
@@ -133,7 +137,7 @@ function getBatchPolicy(
       : 0;
   const allowed =
     complete && !loadFailed && allowedCount === descriptor.items.length;
-  const callbackFailed = allowed && !continued && saveFailed;
+  const callbackFailed = allowed && saveFailed;
 
   return { allowedCount, allowed, callbackFailed, chosenGrants };
 }
@@ -381,6 +385,13 @@ function BatchFeedback({ batch }: BatchViewProps) {
     saveFailed,
     callbackFailed,
   } = batch;
+  if (batch.receipt) {
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        {batch.receipt}
+      </p>
+    );
+  }
   return (
     <>
       {!allowed && (loadFailed || (ready && !complete)) && (
@@ -456,7 +467,7 @@ function BatchActions({
   }
   return (
     <>
-      {!allowed && (
+      {!allowed && !batch.receipt && (
         <Button
           type="button"
           disabled={busy || loadFailed || !complete || saveFailed}
@@ -578,7 +589,9 @@ function BatchCardStatus({ batch }: BatchViewProps) {
   return (
     <>
       <div className="truncate text-[0.9375rem] font-medium leading-5 text-foreground">
-        {!ready ? (
+        {batch.receipt ? (
+          <span role="status">{batch.receipt}</span>
+        ) : !ready ? (
           <LoadingSkeleton
             variant="text"
             label={t(($) => {
@@ -628,20 +641,8 @@ function BatchCardStatus({ batch }: BatchViewProps) {
 
 function BatchCardSummary({ batch }: BatchViewProps) {
   const { t } = useTranslation();
-  const {
-    allowed,
-    busy,
-    callbackFailed,
-    complete,
-    loadFailed,
-    ready,
-    saveFailed,
-  } = batch;
-  const failed =
-    loadFailed ||
-    (ready && !complete) ||
-    (!allowed && saveFailed) ||
-    callbackFailed;
+  const { allowed, busy, complete, loadFailed, ready, saveFailed } = batch;
+  const failed = loadFailed || (ready && !complete) || saveFailed;
   return (
     <div className="flex h-full w-full flex-col justify-between gap-3 px-4 py-3 text-left @[640px]:flex-row @[640px]:items-center">
       <div className="flex min-w-0 items-center gap-3 @[640px]:flex-1">
@@ -674,7 +675,7 @@ function BatchCardSummary({ batch }: BatchViewProps) {
           />
         }
       >
-        {allowed
+        {allowed || batch.receipt
           ? t(($) => {
               return $.authorization.permissionBatch.details;
             })

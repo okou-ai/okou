@@ -17,6 +17,7 @@ import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorService
+import ai.okou.android.historyEventWire
 import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
@@ -404,15 +405,7 @@ class ConnectorConversationCardTest {
             compose.waitUntilAtLeastOneExists(allow, 5_000)
             compose.onNodeWithText(scope).assertIsDisplayed()
 
-            val input =
-                HistoryMessage(requestId, null, HistoryRole.User, emptyList(), sourceSeqId = 1)
-            val transcript =
-                HistoryTranscript(
-                    listOf(input),
-                    HistoryExecution.Idle,
-                    0,
-                    persistedIds = setOf(requestId),
-                )
+            val transcript = memberApprovalTranscript(requestId)
             compose.runOnIdle {
                 history.value =
                     ConversationUiState(thread = chat.copy(id = account), transcript = transcript)
@@ -422,10 +415,7 @@ class ConnectorConversationCardTest {
                 history.value =
                     ConversationUiState(
                         thread = chat,
-                        transcript =
-                            transcript.copy(
-                                messages = listOf(input.copy(role = HistoryRole.Assistant)),
-                            ),
+                        transcript = memberApprovalTranscript(requestId, HistoryRole.Assistant),
                     )
             }
             compose.onNode(allow).assertIsDisplayed()
@@ -472,19 +462,11 @@ class ConnectorConversationCardTest {
             }
             compose.onNode(continueButton).performClick()
             compose.waitUntil(5_000) { observations.get() == 2 }
-            val input =
-                HistoryMessage(requestId, null, HistoryRole.User, emptyList(), sourceSeqId = 1)
             compose.runOnIdle {
                 history.value =
                     ConversationUiState(
                         thread = chat,
-                        transcript =
-                            HistoryTranscript(
-                                listOf(input),
-                                HistoryExecution.Idle,
-                                0,
-                                persistedIds = setOf(requestId),
-                            ),
+                        transcript = memberApprovalTranscript(requestId),
                     )
             }
             compose.runOnIdle { releaseConfirmation.complete(Unit) }
@@ -493,6 +475,33 @@ class ConnectorConversationCardTest {
             compose.onNode(hasText("Allow for 1 hour") and hasClickAction()).assertDoesNotExist()
             assertEquals(emptyList<String>(), fixture.memberApprovals.toList())
         }
+    }
+
+    private fun memberApprovalTranscript(
+        requestId: String,
+        role: HistoryRole = HistoryRole.User,
+    ): HistoryTranscript {
+        val wire =
+            if (role == HistoryRole.Assistant) {
+                historyEventWire(requestId, 1, threadId, type = "output.message")
+            } else {
+                historyEventWire(
+                    requestId,
+                    1,
+                    threadId,
+                    type = "input.prompt",
+                    run = null,
+                    payload =
+                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Calendar"}]}}""",
+                )
+            }
+        return projectHistory(
+            HistoryCheckpoint(
+                threadId,
+                listOf(HistoryEvent.decode(wire)),
+                HistoryCursor(requestId, 1),
+            ),
+        )
     }
 
     private fun memberApprovalBlock(requestId: String) =

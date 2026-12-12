@@ -1175,10 +1175,40 @@ Use the [failure feedback card](#failed-replies-and-recovery) container
 padding. Use `titleMedium` for the title and wrapping `bodyMedium` for
 descriptions and status. Follow the [shared color roles](../shared/components.md#theme-and-color)
 and [write reconciliation rules](../shared/state-and-feedback.md#write-results-and-reconciliation).
-If an action-card follow-up is rejected because its workspace credential
-expired, check the original input receipt with an authorized read. A recorded
-input settles delivery. If the receipt confirms the input is missing and the
-action is still allowed, resend once with the same input identity.
+An action-card follow-up belongs to one request in one chat. Use its issued
+IDs when available. For banking, built-in connections and permissions, Web
+and Android share the same IDs for the same link in the same assistant event.
+A later event with identical text starts a separate request.
+
+Check the original input receipt before sending and after an uncertain write.
+Show `Follow-up sent` for queued or accepted inputs. Show `Follow-up rejected`
+or `Follow-up revoked` for those recorded outcomes. Neither can be resubmitted.
+If the chat later records a rejection or revocation of a queued input,
+replace the sent label on that request, including in its open review sheet.
+Match the persisted replacement to the original input in the same chat.
+Keep the confirmed access state and ignore optimistic messages.
+A recorded outcome also settles an uncertain send, even if the status check
+is temporarily unavailable. Replace the pending message and remove follow-up
+controls on the card and in any open sheet. Keep separate access management
+and unconfirmed grant checks available. If the receipt arrives while checking
+the device list, skip both the access grant and the follow-up.
+If the receipt arrives while a permission batch is being applied, keep the
+acknowledged changes and skip any remaining writes for that request.
+A definitive refusal of the send itself also shows `Follow-up rejected`.
+Keep the confirmed grant and stop automatic sends. If another client later
+records that same input, show its persisted status without repeating the
+grant or the send. An older queued input cannot override a recorded
+rejection or revocation. Apply the same decision to the card, the retained
+action state and the chat refresh after a successful send. A receipt
+arriving during a prerequisite check or a send takes precedence over that
+attempt's result. Keep that receipt even if the user switches chats before
+the response arrives. A receipt during retry backoff ends the wait. A queued
+input can be displayed immediately while an in-flight status read finishes.
+Keep its final rejection or revocation if the read returns one.
+If a workspace credential expired, check the
+receipt with an authorized read and resend at most once when missing and
+still allowed. Keep transient failures on the existing backoff and recheck
+prerequisites before retrying.
 Use `OnSurfaceVariant` for descriptions, temporary read failures, pending or
 unconfirmed outcomes, and expired or stale requests. Use `Error` for confirmed
 write failures or rejections and for actionable account or authorization errors.
@@ -1493,7 +1523,7 @@ Retain the confirmed grant when
 delivery is unconfirmed. Check the original input receipt and resend safely
 under the shared automatic backoff while the card is active. Recheck the
 grant and its expiry before resending. On reopening or returning to the
-foreground, reconcile the same input and show `Follow-up sent` when recorded.
+foreground, reconcile the same input and show its delivery outcome.
 Keep the card's outcome when the app reauthorizes the same workspace and
 membership scope. If the grant result itself is uncertain, show
 that it could not be confirmed and ask for a new request. Preserve valid action
@@ -1518,6 +1548,10 @@ Show native connect and reconnect [conversation action
 cards](#conversation-action-cards) for builtin connectors. A connect card can
 continue with the healthy default account shown on the card.
 Show `Connected` without a Continue action when the request has no follow-up.
+If a queued input appears before or during the card's status check, show it
+as sent until a final rejection or revocation arrives. A matching receipt
+during the account check settles the request without opening a connect or
+reconnect panel.
 Refresh mounted cards on return to the foreground, on a matching account
 change, and when realtime reconnects and needs to catch up.
 When a default account needs attention, authorize that account in
@@ -1662,8 +1696,8 @@ Local expiry cannot confirm a pending write.
 After verified matching access, `Continue` explicitly sends the requested
 follow-up; allowing access never sends it automatically. Recheck access and
 the existing event receipt before sending. The same card reuses its event
-identities across reopening and process recreation. Show `Follow-up sent`
-after a receipt and `Check status` for an uncertain send.
+identities across reopening and process recreation. Show the recorded
+outcome or `Check status` for an uncertain send.
 
 Acceptance: exercise connect/pending, healthy selection and duration, repair,
 active access/change/revoke, load failure, feature unavailable, response loss,
@@ -1719,15 +1753,25 @@ request before allowing another action. Show Applying while the website is
 processing the request and distinguish applied, cancelled, changed, uncertain,
 expired and unavailable outcomes. Refresh visible requests on return to the
 foreground and on remote changes. A settled request with a missing follow-up
-can continue the conversation using the original event identity.
+can continue the conversation using the original event identity. Keep a confirmed
+rejection or revocation for that input on foreground and remote refreshes.
+The delivery flag alone cannot turn either outcome into a sent or unconfirmed
+follow-up. A queued input can still be rejected or revoked later. If a local
+send was refused before any input was recorded, check a newly reported
+input from another client without sending again.
 
 Acceptance: exercise pending, failed reads, validation rejection and refresh,
 applying, success, cancel, changed target, uncertain delivery and expired
-links. Check keyboard focus return, all field types, secure entry, and
-keep/replace/clear through the system picker. Check that an empty required
-field is quiet until Apply and that the selected color remains recognizable
-against light and dark fills. Verify light and dark appearance, 320dp at
-200% font scale, and compact height with footer feedback and actions reachable.
+links. After a queued follow-up is revoked, return to the foreground with the
+receipt service unavailable. Test both a revocation already confirmed by a
+status check and one first seen in the chat history. Verify the card still
+shows `Follow-up revoked` without Continue or Check status. Check keyboard
+focus return, all field types, secure entry, and keep/replace/clear through
+the system picker. Check that
+an empty required field is quiet until Apply and that the selected color
+remains recognizable against light and dark fills. Verify light and dark
+appearance, 320dp at 200% font scale, and compact height with footer
+feedback and actions reachable.
 
 ### MCP form elicitation requests
 
@@ -1844,6 +1888,18 @@ again. Keep the original follow-up text when retrying the same input.
 - Review a permission batch containing repeated pairs. Verify each pair is
   listed once in order. Add a malformed duplicate and verify the action
   becomes unavailable.
+- Open the same request across clients, then a second message with the same
+  link. Verify one input per request. After a refusal, hide, refresh and reopen
+  the card. Verify no automatic send or repeated grant. Check rejected and
+  revoked outcomes in light and dark themes and at 320dp with 200% text.
+  While the card is visible, replace a queued input with a rejection or
+  revocation. Verify its label changes, the other request stays independent
+  and neither the grant nor the follow-up is sent again.
+- Revoke a queued follow-up before its send response returns. The card
+  displays the revocation immediately and keeps it on return. The late
+  response does not refresh the chat as a successful send would.
+  Repeat while switching chats and during a retry wait. Check that another
+  request in the same chat stays independent.
 - Expire the workspace credential during a follow-up. If the action is still
   allowed and the receipt confirms it is missing, verify it sends once after
   renewal with the same input identity. If the receipt records delivery or the

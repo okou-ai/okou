@@ -15,6 +15,7 @@ import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.chat.ConnectorConversationModel.Phase
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorService
+import ai.okou.android.historyEventWire
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -800,8 +801,118 @@ class ConnectorConversationModelTest {
             }
         }
 
+    private fun calendarChat(threadId: String) =
+        ConfirmedChat(
+            threadId,
+            title = "Calendar",
+            sortAt = CHAT_DATE,
+            createdAt = CHAT_DATE,
+            updatedAt = CHAT_DATE,
+            pinnedAt = null,
+            archived = false,
+            renamedAt = null,
+        )
+
+    private fun revokedInput(threadId: String, requestId: String) =
+        HistoryEvent.decode(
+            historyEventWire(
+                seq = 2,
+                thread = threadId,
+                type = "control.revoke",
+                run = null,
+                payload = "null",
+                revoke = requestId,
+            ),
+        )
+
+    private fun withHistory(chat: ConfirmedChat, vararg events: HistoryEvent): ConversationUiState {
+        val last = events.last()
+        return ConversationUiState(
+            thread = chat,
+            transcript =
+                projectHistory(
+                    HistoryCheckpoint(
+                        chat.id,
+                        events.toList(),
+                        HistoryCursor(last.id, last.seqId),
+                    ),
+                ),
+        )
+    }
+
     @Test
-    fun historyReceiptSettlesMemberFollowupDuringBackoff() =
+    fun receiptDuringBatchApplyStopsRemainingPermissionWritesAndFollowup() =
+        runTest(timeout = 5.seconds) {
+            for (leaveChat in listOf(false, true)) {
+                ConnectorApiFixture().use { fixture ->
+                    fixture.authorizeGmail()
+                    val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
+                    val id = "30000000-0000-4000-8000-000000000005"
+                    val chat = calendarChat(threadId)
+                    val history = MutableStateFlow(ConversationUiState(thread = chat))
+                    val revoked = withHistory(chat, revokedInput(threadId, id))
+                    val firstWrite = CompletableDeferred<Unit>()
+                    val reply = CountDownLatch(1)
+                    fixture.firewallWriteStatusForSlug = { slug ->
+                        if (slug == CONNECTOR_CALENDAR) {
+                            firstWrite.complete(Unit)
+                            check(reply.await(5, TimeUnit.SECONDS))
+                        }
+                        null
+                    }
+                    val request =
+                        ConnectorConversationRequest(
+                            threadId,
+                            "Check meetings and mail",
+                            ConnectorConversationAction.Permissions(
+                                listOf(
+                                    Permission(CONNECTOR_CALENDAR, "读取日历与日程"),
+                                    Permission("gmail", "读取邮件"),
+                                ),
+                                allow = true,
+                                duration = PermissionDuration.Hour,
+                                batch = true,
+                            ),
+                        )
+                    val composer =
+                        object : ChatComposerService by TestChatComposerService() {
+                            override suspend fun observeInput(threadId: String, eventId: String) =
+                                InputObservation(threadId, eventId, null)
+                        }
+                    withModel(fixture.service, composer, Clock.System, history = history) { model ->
+                        model.activate(id, request)
+                        val ready = model.state.first { it.entries[id]?.phase == Phase.Ready }
+                        val review = ready.entries.getValue(id)
+                        assertEquals(2, review.permissionsNeedingChange.size)
+                        model.confirmPolicy(id, review, PermissionDuration.Hour)
+                        try {
+                            firstWrite.await()
+                            history.value = revoked
+                            if (leaveChat) {
+                                runCurrent()
+                                model.deactivate(id)
+                                history.value = ConversationUiState()
+                                runCurrent()
+                            }
+                        } finally {
+                            reply.countDown()
+                        }
+                        val settled = model.state.first { it.entries[id]?.phase != Phase.Applying }
+                        assertEquals(Phase.FollowupRevoked, settled.entries.getValue(id).phase)
+                        assertEquals(true, settled.entries.getValue(id).permissions.first().allowed)
+                        assertEquals(1, fixture.firewallWrites.size)
+                    }
+                }
+            }
+        }
+
+    @Test
+    fun historyReceiptSettlesMemberFollowupDuringBackoff() = checkMemberReceipt(refused = false)
+
+    @Test
+    fun historyReceiptAfterMemberFollowupRefusalKeepsTheGrant() = checkMemberReceipt(refused = true)
+
+    private fun checkMemberReceipt(refused: Boolean) =
         runTest(timeout = 5.seconds) {
             ConnectorApiFixture().use { fixture ->
                 val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
@@ -818,17 +929,7 @@ class ConnectorConversationModelTest {
                             requestId,
                         ),
                     )
-                val chat =
-                    ConfirmedChat(
-                        threadId,
-                        title = "Calendar",
-                        sortAt = CHAT_DATE,
-                        createdAt = CHAT_DATE,
-                        updatedAt = CHAT_DATE,
-                        pinnedAt = null,
-                        archived = false,
-                        renamedAt = null,
-                    )
+                val chat = calendarChat(threadId)
                 val history = MutableStateFlow(ConversationUiState(thread = chat))
                 val checkedAfterSend = CompletableDeferred<Unit>()
                 val sentInputs = mutableListOf<String?>()
@@ -844,6 +945,7 @@ class ConnectorConversationModelTest {
 
                         override suspend fun sendInput(request: SendRequestVariant1): Nothing {
                             sentInputs += request.clientEventId
+                            if (refused) throw ApiFailure.Http(403, null, null, null)
                             throw ApiFailure.Http(503, null, null, retryAfterSeconds = 30)
                         }
                     }
@@ -881,33 +983,38 @@ class ConnectorConversationModelTest {
                             .getValue(requestId)
                     assertEquals(Phase.Ready, review.phase)
                     model.confirmPolicy(requestId, review)
-                    checkedAfterSend.await()
+                    if (refused) {
+                        model.state.first { it.entries[requestId]?.phase == Phase.FollowupRefused }
+                    } else checkedAfterSend.await()
                     val submitted = model.state.value.entries.getValue(requestId)
-                    assertEquals(Phase.Continuing, submitted.phase)
+                    assertEquals(
+                        if (refused) Phase.FollowupRefused else Phase.Continuing,
+                        submitted.phase,
+                    )
                     assertEquals(true, submitted.member?.enabled)
                     assertEquals(listOf(requestId), sentInputs)
 
                     val input =
-                        HistoryMessage(
-                            requestId,
-                            null,
-                            HistoryRole.User,
-                            emptyList(),
-                            sourceSeqId = 1,
+                        HistoryEvent.decode(
+                            historyEventWire(
+                                id = requestId,
+                                seq = 1,
+                                thread = threadId,
+                                type = "input.prompt",
+                                run = null,
+                                payload =
+                                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Calendar"}]}}""",
+                            ),
                         )
-                    history.value =
-                        ConversationUiState(
-                            thread = chat,
-                            transcript =
-                                HistoryTranscript(
-                                    listOf(input),
-                                    HistoryExecution.Idle,
-                                    0,
-                                    persistedIds = setOf(requestId),
-                                ),
-                        )
+                    history.value = withHistory(chat, input)
                     runCurrent()
                     assertEquals(Phase.Sent, model.state.value.entries.getValue(requestId).phase)
+                    history.value = withHistory(chat, input, revokedInput(threadId, requestId))
+                    runCurrent()
+                    assertEquals(
+                        Phase.FollowupRevoked,
+                        model.state.value.entries.getValue(requestId).phase,
+                    )
                     advanceTimeBy(30_000)
                     runCurrent()
                     assertEquals(listOf(requestId), sentInputs)
@@ -920,6 +1027,115 @@ class ConnectorConversationModelTest {
 
     private fun json(body: String) =
         MockResponse().setHeader("Content-Type", "application/json").setBody(body)
+
+    @Test
+    fun queuedInputDuringConnectorReadDoesNotHideTheFinalReceipt() =
+        checkQueuedConnectorReceipt(alreadyQueued = false)
+
+    @Test
+    fun cachedQueuedConnectorInputDoesNotHideTheFinalReceipt() =
+        checkQueuedConnectorReceipt(alreadyQueued = true)
+
+    @Test
+    fun queuedInputDuringFollowupRecoveryCannotCancelTheFinalStatusRead() =
+        checkQueuedConnectorReceipt(alreadyQueued = false, recovering = true)
+
+    @Test
+    fun queuedInputBeforeFollowupRecoveryStillChecksTheFinalStatus() =
+        checkQueuedConnectorReceipt(alreadyQueued = true, recovering = true)
+
+    private fun checkQueuedConnectorReceipt(alreadyQueued: Boolean, recovering: Boolean = false) =
+        runTest {
+            ConnectorApiFixture().use { fixture ->
+                val chat = calendarChat("01a24a49-3810-796a-a869-67ff8a19c3ee")
+                val id = "30000000-0000-4000-8000-000000000018"
+                val request =
+                    ConnectorConversationRequest(
+                        chat.id,
+                        "Continue",
+                        ConnectorConversationAction.Authorize("gmail", null),
+                    )
+                val history = MutableStateFlow(ConversationUiState(thread = chat))
+                val status = CompletableDeferred<TextDisposition>()
+                val composer =
+                    object : ChatComposerService by TestChatComposerService() {
+                        override suspend fun observeInput(threadId: String, eventId: String) =
+                            InputObservation(threadId, eventId, status.await())
+                    }
+                val recovered =
+                    if (recovering)
+                        mapOf(
+                            id to
+                                ConnectorConversationModel.Entry(
+                                    request,
+                                    Phase.FollowupUnconfirmed,
+                                ),
+                        )
+                    else emptyMap()
+                withModel(fixture.service, composer, Clock.System, recovered, history = history) {
+                    model ->
+                    val queued =
+                        HistoryEvent.decode(
+                            historyEventWire(
+                                id = id,
+                                seq = 1,
+                                thread = chat.id,
+                                type = "input.prompt",
+                                run = null,
+                                payload =
+                                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Continue"}]}}""",
+                            ),
+                        )
+                    if (alreadyQueued) history.value = withHistory(chat, queued)
+                    model.activate(id, request)
+                    runCurrent()
+                    if (!alreadyQueued) history.value = withHistory(chat, queued)
+                    runCurrent()
+                    assertEquals(Phase.Sent, model.state.value.entries[id]?.phase)
+                    status.complete(TextDisposition.Revoked)
+                    runCurrent()
+                    assertEquals(Phase.FollowupRevoked, model.state.value.entries[id]?.phase)
+                    model.deactivate(id)
+                    model.activate(id, request)
+                    runCurrent()
+                    assertEquals(Phase.FollowupRevoked, model.state.value.entries[id]?.phase)
+                }
+            }
+        }
+
+    @Test
+    fun receiptDuringConnectorAccountReadPreventsOpeningAuthorization() =
+        runTest(timeout = 5.seconds) {
+            ConnectorApiFixture().use { fixture ->
+                val chat = calendarChat("01a24a49-3810-796a-a869-67ff8a19c3ee")
+                val id = "30000000-0000-4000-8000-000000000019"
+                val request =
+                    ConnectorConversationRequest(
+                        chat.id,
+                        "Continue",
+                        ConnectorConversationAction.Authorize("gmail", null),
+                    )
+                val history = MutableStateFlow(ConversationUiState(thread = chat))
+                val composer =
+                    object : ChatComposerService by TestChatComposerService() {
+                        override suspend fun observeInput(threadId: String, eventId: String) =
+                            InputObservation(threadId, eventId, null)
+                    }
+                withModel(fixture.service, composer, Clock.System, history = history) { model ->
+                    model.activate(id, request)
+                    val ready = model.state.first { it.entries[id]?.phase == Phase.Ready }
+                    val revoked = withHistory(chat, revokedInput(chat.id, id))
+                    fixture.onAccountListReply = { history.value = revoked }
+                    model.openAuthorization(id, ready.entries.getValue(id).account)
+                    // Scroll the card offscreen so only completion of the account read can
+                    // publish the receipt. An explicit action outlives the card collector.
+                    model.deactivate(id)
+                    model.state.first { it.entries[id]?.phase == Phase.FollowupRevoked }
+                    assertEquals(null, model.state.value.authorizing)
+                    assertEquals(0, fixture.manualRequests.get())
+                }
+            }
+        }
 
     @Test
     fun connectorPreflightFinishingAfterNavigationDoesNotOpenTheOldSheet() =
@@ -961,6 +1177,7 @@ class ConnectorConversationModelTest {
         clock: Clock,
         recoveredEntries: Map<String, ConnectorConversationModel.Entry> = emptyMap(),
         invalidations: Flow<ChatChanges> = emptyFlow(),
+        history: MutableStateFlow<ConversationUiState>? = null,
         verify: suspend (ConnectorConversationModel) -> Unit,
     ) {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
@@ -977,6 +1194,7 @@ class ConnectorConversationModelTest {
                     { throw it },
                     recoveredEntries = recoveredEntries,
                     invalidations = invalidations,
+                    history = history,
                     clock = clock,
                 )
             store.put("conversation", model)

@@ -1,3 +1,4 @@
+import { cardCallbackIds } from "./card-callback-ids.ts";
 import { CONNECTOR_PERMISSION_PATHS } from "@okouai/core/integration-routes";
 import {
   memberPermissionOwner,
@@ -177,6 +178,9 @@ export function parsePermissionBatchActionUrl(
     expiresIn,
     originalUrl: value,
     ...callback,
+    callbackIds: callback.callbackPrompt
+      ? cardCallbackIds(context, value, "connector")
+      : undefined,
   } as const;
   return {
     status: "valid",
