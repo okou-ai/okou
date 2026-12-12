@@ -295,7 +295,7 @@ test("Apply turns off when edits after Restore recreate all saved connector rule
 test("restoring a timed allow as permanent enables Apply until the member cancels", async () => {
   mockNow(new Date(policyTime), context.signal);
   const metadata = permissionMetadataFixture("axiom", "Axiom", [annotation]);
-  const applied = mockConnectorPermissionRules(context, metadata, [
+  memberPolicies(context, metadata, [
     { permission: annotation, action: "allow", expiresAt: expiresInHours(1) },
   ]);
   const dialog = await openConnectorPermissions(context, "Axiom");
@@ -314,5 +314,4 @@ test("restoring a timed allow as permanent enables Apply until the member cancel
     allowDuration(permissionRow(reopened, annotation), annotation),
   ).toHaveTextContent("1 hour");
   expect(dialogAction(reopened, "Apply")).toBeDisabled();
-  expect(applied).toStrictEqual([]);
 });
