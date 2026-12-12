@@ -59,6 +59,10 @@
     <string name="conversation_code_copy">複製程式碼</string>
     <string name="conversation_code_copied">已複製程式碼</string>
     <string name="conversation_code_copy_failed">複製失敗</string>
+    <string name="conversation_table">表格</string>
+    <string name="conversation_table_copy">複製表格</string>
+    <string name="conversation_table_copied">已複製表格</string>
+    <string name="conversation_table_copy_failed">無法複製表格</string>
     <string name="conversation_mermaid_show_source">查看原始碼</string>
     <string name="conversation_mermaid_hide_source">收起原始碼</string>
     <string name="conversation_mermaid_unavailable">暫時無法顯示此圖表</string>

@@ -1,7 +1,10 @@
 package ai.okou.android.chat
 
+import ai.okou.android.api.generated.UserPreferencesColorTheme
+import ai.okou.android.resolvePalette
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -9,6 +12,81 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConversationCodeSourceTest {
+    @Test
+    fun indentedBlocksPreserveContentAndRealSeparatorsAfterRemovingContainers() {
+        val markdown = "- Output\n\n  >     value\r\n  >\r\n  >       nested\r  >     last"
+        val code = checkNotNull(conversationMarkdownCode(markdown, "0/0/1/0"))
+        assertNull(code.language)
+        assertEquals("value\r\n\r\n  nested\rlast", code.text)
+        assertEquals(4, code.lineCount)
+        assertEquals("first\tvalue", conversationMarkdownCode("\tfirst\tvalue", "0")?.text)
+        assertNull(conversationMarkdownCode("prose\n    continuation", "0"))
+    }
+
+    @Test
+    fun languageTokensKeepTheirTextAndContrastOnCardAndReaderSurfaces() {
+        val samples =
+            listOf(
+                "jsx" to "<Badge active />",
+                "tsx" to "<Label title=\"1\" />",
+                "java" to "public class App {}",
+                "rust" to "fn read<'a>(s: &'a str) {}",
+                "go" to "func main() {}",
+                "SQL" to "sElEcT 'from' -- where",
+                "html" to "<h1>Title</h1>",
+                "xml" to "<node id=\"7\"/>",
+                "css" to "color: #abc;",
+                "bash" to "echo \"ok\"",
+                "sh" to "export PATH",
+                "shell" to "if true",
+                "yaml" to "display-name: OK",
+                "toml" to "retries = 3",
+                "markdown" to "# Heading",
+                "swift" to "let value = 4",
+                "c" to "#include <stdio.h>",
+                "cpp" to "namespace app {}",
+                "diff" to "+added\n-removed\n unchanged",
+            )
+        val palettes =
+            UserPreferencesColorTheme.entries.flatMap {
+                listOf(resolvePalette(it, false), resolvePalette(it, true))
+            }
+        for (palette in palettes) {
+            for (surface in listOf(palette.surface, palette.surfaceContainerLow)) {
+                for ((language, sample) in samples) {
+                    val result = codeHighlight(sample, language, palette, surface)
+                    assertEquals(sample, result.text)
+                    assertEquals(language, 0, result.spanStyles.first().start)
+                    for (span in result.spanStyles) {
+                        val a = span.item.color.luminance()
+                        val b = surface.luminance()
+                        assertTrue(language, (maxOf(a, b) + 0.05f) / (minOf(a, b) + 0.05f) >= 4.5f)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun sqlStringsAndCommentsAndChangedDiffLinesHaveDistinctRoles() {
+        val colors = lightColorScheme()
+        val sql = codeHighlight("select '--from' -- limit", "sql", colors, colors.surface)
+        assertEquals(
+            listOf("select", "'--from'", "-- limit"),
+            sql.spanStyles.map {
+                sql.text.substring(it.start, it.end)
+            },
+        )
+        val diff = codeHighlight("@@ range\n unchanged\n-old\n+new", "diff", colors, colors.surface)
+        assertEquals(
+            listOf("@@ range", "-old", "+new"),
+            diff.spanStyles.map {
+                diff.text.substring(it.start, it.end)
+            },
+        )
+        assertEquals(3, diff.spanStyles.map { it.item.color }.distinct().size)
+    }
+
     @Test
     fun unclosedFencePreservesTerminatorsAndCountsBlankAndPartialLines() {
         val preview =

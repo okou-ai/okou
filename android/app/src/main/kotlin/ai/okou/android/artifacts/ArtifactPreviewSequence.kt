@@ -4,6 +4,7 @@ import ai.okou.android.R
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ChatDiagramViewer
 import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.MermaidDiagramVisit
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ArtifactPreviewPageHistory
 import ai.okou.android.state.rememberArtifactPageState
@@ -28,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -54,7 +56,7 @@ internal data class ArtifactPreviewEntry(
     val description: String,
     val localFile: File? = null,
     val item: ArtifactItem? = null,
-    val localBitmap: Bitmap? = null,
+    val diagram: MermaidDiagramVisit? = null,
 ) {
     val isVideo: Boolean
         get() = item?.kind == ArtifactKind.Video || isExternalVideoSource(source)
@@ -183,10 +185,13 @@ internal fun ChatArtifactSequence(
     handleSystemBack: Boolean = true,
 ) {
     BackHandler(enabled = handleSystemBack, onBack = onBack)
-    val diagram = visit.entries.singleOrNull()
-    val bitmap = diagram?.localBitmap
-    if (bitmap != null) {
-        ChatDiagramViewer(bitmap, diagram.description, wide, onBack)
+    val entry = visit.entries.singleOrNull()
+    if (entry?.diagram != null) {
+        key(entry.diagram) {
+            ChatDiagramViewer(entry.diagram, entry.description, wide, onBack) {
+                model.previewVisit === visit && visit.edge != ArtifactPreviewEdge.Denied
+            }
+        }
         return
     }
     val page = rememberArtifactPageState()

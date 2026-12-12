@@ -59,6 +59,10 @@
     <string name="conversation_code_copy">Salin kode</string>
     <string name="conversation_code_copied">Kode disalin</string>
     <string name="conversation_code_copy_failed">Kode tidak dapat disalin</string>
+    <string name="conversation_table">Tabel</string>
+    <string name="conversation_table_copy">Salin tabel</string>
+    <string name="conversation_table_copied">Tabel disalin</string>
+    <string name="conversation_table_copy_failed">Tabel tidak dapat disalin</string>
     <string name="conversation_mermaid_show_source">Lihat kode sumber</string>
     <string name="conversation_mermaid_hide_source">Sembunyikan kode sumber</string>
     <string name="conversation_mermaid_unavailable">Diagram ini tidak dapat ditampilkan</string>

@@ -357,25 +357,31 @@ private suspend fun HistoryMessage.copyText(
     imageLabel: String,
     artifacts: ChatArtifactActions?,
     timeFormat: MarkdownTimeFormat?,
-): String {
+): String =
+    withCurrentCopyImages(artifacts) { authorized ->
+        blocks
+            .filter { it.kind == HistoryBlockKind.Text }
+            .joinToString("\n\n") { block ->
+                conversationMarkdownForCopy(
+                    block.text,
+                    imageLabel,
+                    authorized,
+                    timeFormat?.takeIf { block.text.mayContainMarkdownTime() },
+                )
+            }
+    }
+
+internal suspend fun <T> withCurrentCopyImages(
+    artifacts: ChatArtifactActions?,
+    format: (Map<String, String>) -> T,
+): T {
     fun authorizedImages() = artifacts?.images?.authorizedNames(artifacts.threadId).orEmpty()
 
-    val text = blocks.filter { it.kind == HistoryBlockKind.Text }
     var authorized: Map<String, String>
-    var copy: String
+    var copy: T
     do {
         authorized = authorizedImages()
-        copy =
-            withContext(Dispatchers.Default) {
-                text.joinToString("\n\n") {
-                    conversationMarkdownForCopy(
-                        it.text,
-                        imageLabel,
-                        authorized,
-                        timeFormat?.takeIf { _ -> it.text.mayContainMarkdownTime() },
-                    )
-                }
-            }
+        copy = withContext(Dispatchers.Default) { format(authorized) }
         // An image can lose access while the reply is formatted off the main thread.
     } while (authorized != authorizedImages())
     return copy
