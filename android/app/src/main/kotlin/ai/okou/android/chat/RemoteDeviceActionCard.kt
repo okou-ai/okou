@@ -32,7 +32,16 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
         onPauseOrDispose { model.deactivate(request) }
     }
     val snapshot by model.state.collectAsStateWithLifecycle()
-    val phase = snapshot.phase(request)
+    val current = snapshot.phase(request)
+    val phase =
+        if (current == Phase.Unavailable || request.callbackPrompt == null) current
+        else
+            current.withRecordedFollowup(
+                request.actionId,
+                Phase.Continued,
+                Phase.FollowupRejected,
+                Phase.FollowupRevoked,
+            )
     val deviceName = snapshot.devices[request.deviceId]?.displayName
     if (
         phase == Phase.Unavailable ||
@@ -60,8 +69,8 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
                 else R.string.chat_remote_allowed
             Phase.Continuing -> R.string.chat_remote_sending_followup
             Phase.FollowupUnconfirmed -> R.string.chat_remote_followup_unconfirmed
-            Phase.Continued -> followupStatus(request.actionId)
-            Phase.FollowupRefused -> followupStatus(request.actionId, refused = true)
+            Phase.Continued -> R.string.chat_remote_followup_sent
+            Phase.FollowupRefused,
             Phase.FollowupRejected -> R.string.chat_followup_rejected
             Phase.FollowupRevoked -> R.string.chat_followup_revoked
             Phase.Cancelled -> R.string.chat_remote_cancelled

@@ -57,10 +57,19 @@ private fun BrowserAuthorizationCard(
     entry: Entry,
     modifier: Modifier,
 ) {
-    val ready = entry.phase == Phase.Ready
-    val checkingApproval = entry.phase == Phase.CheckingBrowserApproval
+    val phase =
+        if (!entry.browserCompleted || request.prompt == null) entry.phase
+        else
+            entry.phase.withRecordedFollowup(
+                entry.browserId,
+                Phase.Sent,
+                Phase.FollowupRejected,
+                Phase.FollowupRevoked,
+            )
+    val ready = phase == Phase.Ready
+    val checkingApproval = phase == Phase.CheckingBrowserApproval
     val status =
-        when (entry.phase) {
+        when (phase) {
             Phase.Ready ->
                 if (entry.browserCompleted) R.string.conversation_browser_allowed else null
             Phase.ReadFailed -> R.string.conversation_browser_read_failed
@@ -71,8 +80,8 @@ private fun BrowserAuthorizationCard(
             Phase.Sending -> R.string.chat_remote_sending_followup
             Phase.FollowupUnconfirmed -> R.string.chat_remote_followup_unconfirmed
             Phase.Authorized -> R.string.conversation_browser_allowed
-            Phase.Sent -> followupStatus(entry.browserId)
-            Phase.FollowupRefused -> followupStatus(entry.browserId, refused = true)
+            Phase.Sent -> R.string.chat_remote_followup_sent
+            Phase.FollowupRefused,
             Phase.FollowupRejected -> R.string.chat_followup_rejected
             Phase.FollowupRevoked -> R.string.chat_followup_revoked
             Phase.Canceled -> R.string.chat_remote_cancelled
@@ -84,20 +93,20 @@ private fun BrowserAuthorizationCard(
         R.string.conversation_browser_description.takeIf { ready && !entry.browserCompleted },
         testTag = "conversation_browser_authorization",
     ) {
-        if (entry.phase == Phase.Reading) {
+        if (phase == Phase.Reading) {
             ConversationActionSkeleton(request, "conversation_browser_skeleton")
         }
         status?.let {
             RecoveryNote(
                 stringResource(it),
                 error =
-                    entry.phase == Phase.RetryApply ||
+                    phase == Phase.RetryApply ||
                         it == R.string.chat_followup_rejected ||
                         it == R.string.chat_followup_revoked,
                 announced = true,
             )
         }
-        if (checkingApproval || entry.phase == Phase.BrowserApprovalUnconfirmed) {
+        if (checkingApproval || phase == Phase.BrowserApprovalUnconfirmed) {
             ConversationActionButtons {
                 Button(
                     onClick = { model.checkBrowserApproval(request) },
@@ -106,7 +115,7 @@ private fun BrowserAuthorizationCard(
                     Text(stringResource(R.string.conversation_browser_check_status))
                 }
             }
-        } else if (ready || entry.phase == Phase.RetryApply) {
+        } else if (ready || phase == Phase.RetryApply) {
             ConversationActionButtons {
                 Button(onClick = { model.allow(request) }) {
                     Text(

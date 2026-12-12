@@ -29,16 +29,22 @@ internal val LocalConversationCardModelsPending = compositionLocalOf { false }
 internal val LocalConversationInputReceipts =
     compositionLocalOf<Map<String, FollowupDelivery>> { emptyMap() }
 
-/** A recorded input can supersede a local refusal or a queue acknowledgement. */
+/** Derive the controls and label together. A queued row cannot undo a final receipt. */
 @Composable
-@StringRes
-internal fun followupStatus(eventId: String?, refused: Boolean = false): Int =
-    when (LocalConversationInputReceipts.current[eventId]) {
-        FollowupDelivery.Rejected -> R.string.chat_followup_rejected
-        FollowupDelivery.Revoked -> R.string.chat_followup_revoked
-        FollowupDelivery.Sent -> R.string.chat_remote_followup_sent
-        else -> if (refused) R.string.chat_followup_rejected else R.string.chat_remote_followup_sent
+internal fun <T> T.withRecordedFollowup(
+    eventId: String?,
+    sent: T,
+    rejected: T,
+    revoked: T,
+): T {
+    if (eventId == null || this == rejected || this == revoked) return this
+    return when (LocalConversationInputReceipts.current[eventId]) {
+        FollowupDelivery.Rejected -> rejected
+        FollowupDelivery.Revoked -> revoked
+        FollowupDelivery.Sent -> sent
+        else -> this
     }
+}
 
 @Composable
 internal fun ConversationActionWithoutModel(modifier: Modifier) {

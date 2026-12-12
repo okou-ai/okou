@@ -7,6 +7,7 @@ import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -159,6 +160,7 @@ class BankingActionCardTest {
         store: ViewModelStore,
         changes: kotlinx.coroutines.flow.Flow<Unit> = emptyFlow(),
         recovered: Map<String, BankingRecovery> = emptyMap(),
+        receipts: () -> Map<String, FollowupDelivery> = { emptyMap() },
         unavailable: () -> Unit = {},
     ) {
         val owner =
@@ -180,6 +182,7 @@ class BankingActionCardTest {
             OkouTheme(dark = false) {
                 CompositionLocalProvider(
                     LocalBankingActions provides model,
+                    LocalConversationInputReceipts provides receipts(),
                     LocalConversationBrowserUnavailable provides unavailable,
                 ) {
                     BankingActionCard(bankingBlock, "message")
@@ -476,6 +479,39 @@ class BankingActionCardTest {
                 compose.onAllNodesWithText("Follow-up rejected").onLast().assertIsDisplayed()
                 compose.onNodeWithText("Continue").assertDoesNotExist()
                 compose.onNodeWithText("Check status").assertDoesNotExist()
+                assertEquals(1, api.composer.requests.count { it.method == "POST" })
+                assertTrue(api.requests.all { it.method == "GET" })
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
+
+    @Test
+    fun transcriptRejectionSettlesUnconfirmedSendInCardAndOpenSheet() {
+        BankingApiFixture().use { api ->
+            api.status = bankingStatusFixture(granted = true)
+            api.failFollowupWithUnavailable()
+            val store = ViewModelStore()
+            val receipts = mutableStateOf<Map<String, FollowupDelivery>>(emptyMap())
+            val key = BankingCardKey.forCard(bankingRequest, "message", bankingBlock.originalUrl)
+            try {
+                render(api, store, receipts = { receipts.value })
+                compose.waitUntilAtLeastOneExists(hasText("Continue"), 5_000)
+                compose.onNodeWithText("Continue").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Check status"), 5_000)
+                compose.onNodeWithText("Manage").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Revoke"), 5_000)
+                compose.runOnIdle {
+                    receipts.value = mapOf(key.clientEventId to FollowupDelivery.Rejected)
+                }
+                assertEquals(
+                    2,
+                    compose.onAllNodesWithText("Follow-up rejected").fetchSemanticsNodes().size,
+                )
+                compose.onNodeWithText("Check status").assertDoesNotExist()
+                compose.onNodeWithText("Continue").assertDoesNotExist()
+                compose.onNodeWithText("Revoke").assertIsEnabled()
                 assertEquals(1, api.composer.requests.count { it.method == "POST" })
                 assertTrue(api.requests.all { it.method == "GET" })
             } finally {

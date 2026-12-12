@@ -49,7 +49,7 @@ internal fun BrowserUserActionCard(
     }
     val entry by
         remember(model, request) { model.observe(request) }.collectAsStateWithLifecycle(null)
-    val current = entry
+    val current = entry?.withRecordedFollowup()
     val editor = current?.editor?.takeIf { it.source == source }
     val focus = remember(model, request) { FocusRequester() }
     val inputMode = LocalInputModeManager.current
@@ -101,6 +101,23 @@ internal fun BrowserUserActionCard(
 }
 
 @Composable
+private fun BrowserActionEntry.withRecordedFollowup(): BrowserActionEntry {
+    if (terminalProblem || followupEventId == null) return this
+    val recorded =
+        followup.withRecordedFollowup(
+            followupEventId,
+            BrowserFollowup.Sent,
+            BrowserFollowup.Rejected,
+            BrowserFollowup.Revoked,
+        )
+    if (recorded == followup) return this
+    return copy(
+        followup = recorded,
+        problem = problem?.takeUnless { it == BrowserActionProblem.ReadFailed },
+    )
+}
+
+@Composable
 private fun BrowserActionStatus(entry: BrowserActionEntry) {
     val status =
         when {
@@ -115,11 +132,10 @@ private fun BrowserActionStatus(entry: BrowserActionEntry) {
             entry.pendingWrite != null -> R.string.browser_input_write_unconfirmed
             entry.followup == BrowserFollowup.NeedsProof ->
                 R.string.browser_input_followup_unconfirmed
-            entry.followup == BrowserFollowup.Refused ->
-                followupStatus(entry.followupEventId, refused = true)
-            entry.followup == BrowserFollowup.Rejected -> R.string.chat_followup_rejected
+            entry.followup == BrowserFollowup.Refused ||
+                entry.followup == BrowserFollowup.Rejected -> R.string.chat_followup_rejected
             entry.followup == BrowserFollowup.Revoked -> R.string.chat_followup_revoked
-            entry.followup == BrowserFollowup.Sent -> followupStatus(entry.followupEventId)
+            entry.followup == BrowserFollowup.Sent -> R.string.chat_remote_followup_sent
             else ->
                 when (entry.action?.state) {
                     ActionState.SUCCEEDED -> R.string.browser_input_succeeded

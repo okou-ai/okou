@@ -41,7 +41,7 @@ internal fun BankingAccessSheet(
         (selected ?: state.activeGrant?.accountIds?.toSet() ?: healthy.map { it.id }.toSet())
             .intersect(healthy.map { it.id }.toSet())
     val enabled = !state.busy && state.unconfirmed == null && !state.disabled
-    val continuation = state.continuations[key.clientEventId]
+    val continuation = state.followup(key)
     val needsCheck =
         state.unconfirmed != null ||
             (!showEditor && continuation == BankingContinuation.Unconfirmed)

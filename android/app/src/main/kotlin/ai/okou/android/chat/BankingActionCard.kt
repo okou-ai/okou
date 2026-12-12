@@ -98,7 +98,7 @@ internal fun BankingActionCard(
         else {
             BankingStatusNote(state, key, block.request)
             val ready = !state.busy && state.unconfirmed == null
-            val continuation = state.continuations[key.clientEventId]
+            val continuation = state.followup(key)
             val needsCheck =
                 state.unconfirmed != null || continuation == BankingContinuation.Unconfirmed
             val settled = continuation?.settled == true
@@ -184,31 +184,34 @@ internal fun BankingActionCard(
 }
 
 @Composable
+internal fun BankingState.followup(key: BankingCardKey): BankingContinuation? =
+    continuations[key.clientEventId].withRecordedFollowup(
+        key.clientEventId,
+        BankingContinuation.Sent,
+        BankingContinuation.Rejected,
+        BankingContinuation.Revoked,
+    )
+
+@Composable
 internal fun BankingStatusNote(
     state: BankingState,
     key: BankingCardKey,
     request: BankingAccessRequest,
     includeGrantSummary: Boolean = true,
 ) {
-    val continuation = state.continuations[key.clientEventId]
+    val continuation = state.followup(key)
     val note =
         when {
             state.unconfirmed != null -> R.string.banking_unconfirmed to false
             continuation == BankingContinuation.Unconfirmed ->
                 R.string.banking_followup_unconfirmed to false
             state.writeFailed -> R.string.banking_write_failed to true
-            state.failed -> R.string.banking_read_failed to false
-            continuation == BankingContinuation.Rejected -> R.string.chat_followup_rejected to true
+            continuation == BankingContinuation.Rejected ||
+                continuation == BankingContinuation.Refused ->
+                R.string.chat_followup_rejected to true
             continuation == BankingContinuation.Revoked -> R.string.chat_followup_revoked to true
-            continuation == BankingContinuation.Sent ||
-                continuation == BankingContinuation.Refused -> {
-                val status =
-                    followupStatus(
-                        key.clientEventId,
-                        refused = continuation == BankingContinuation.Refused,
-                    )
-                status to (status != R.string.chat_remote_followup_sent)
-            }
+            continuation == BankingContinuation.Sent -> R.string.chat_remote_followup_sent to false
+            state.failed -> R.string.banking_read_failed to false
             state.pendingConnection -> R.string.banking_pending to false
             state.status?.session?.status == BankingWorkspaceStatusSessionStatus.FAILED ->
                 R.string.banking_connect_failed to true

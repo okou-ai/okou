@@ -1147,6 +1147,11 @@ If the chat later records a rejection or revocation of a queued input,
 replace the sent label on that request, including in its open review sheet.
 Match the persisted replacement to the original input in the same chat.
 Keep the confirmed access state and ignore optimistic messages.
+A recorded outcome also settles an uncertain send, even if the status check
+is temporarily unavailable. Replace the pending message and remove follow-up
+controls on the card and in any open sheet. Keep separate access management
+and unconfirmed grant checks available. If the receipt arrives while checking
+the device list, skip both the access grant and the follow-up.
 If the receipt arrives while a permission batch is being applied, keep the
 acknowledged changes and skip any remaining writes for that request.
 A definitive refusal of the send itself also shows `Follow-up rejected`.
@@ -1681,9 +1686,11 @@ input from another client without sending again.
 Acceptance: exercise pending, failed reads, validation rejection and refresh,
 applying, success, cancel, changed target, uncertain delivery and expired
 links. After a queued follow-up is revoked, return to the foreground with the
-receipt service unavailable. Verify the card still shows `Follow-up revoked`
-without Continue or Check status. Check keyboard focus return, all field types,
-secure entry, and keep/replace/clear through the system picker. Check that
+receipt service unavailable. Test both a revocation already confirmed by a
+status check and one first seen in the chat history. Verify the card still
+shows `Follow-up revoked` without Continue or Check status. Check keyboard
+focus return, all field types, secure entry, and keep/replace/clear through
+the system picker. Check that
 an empty required field is quiet until Apply and that the selected color
 remains recognizable against light and dark fills. Verify light and dark
 appearance, 320dp at 200% font scale, and compact height with footer

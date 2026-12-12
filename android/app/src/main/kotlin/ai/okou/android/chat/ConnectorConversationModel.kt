@@ -143,7 +143,7 @@ internal constructor(
     private val mutable = MutableStateFlow(Snapshot(entries = recoveredEntries))
     internal val state = mutable.asStateFlow()
     private val actions: ConnectorConversationService = service.conversation
-    private val continuation = ChatActionContinuation(composer)
+    private val continuation = ChatActionContinuation(composer, history)
     private val visible = VisibleConversationCards<String>()
     private val refreshAgain = mutableSetOf<String>()
     private val followups = mutableMapOf<String, Job>()
@@ -392,9 +392,7 @@ internal constructor(
 
     private fun historyReceipt(id: String, request: ConnectorConversationRequest): Phase? {
         if (request.prompt == null) return null
-        val state = history?.value ?: return null
-        if (state.thread?.id != request.threadId) return null
-        return state.transcript?.inputReceipts?.get(id)?.phase()
+        return continuation.recorded(request.threadId, id)?.phase()
     }
 
     private suspend fun loadPermissions(items: List<Permission>): List<PermissionRow>? =

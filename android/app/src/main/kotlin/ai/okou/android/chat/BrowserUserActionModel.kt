@@ -19,6 +19,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -138,8 +139,9 @@ internal constructor(
     private val onAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
     recovered: Map<String, BrowserActionRecovery> = emptyMap(),
+    history: StateFlow<ConversationUiState>? = null,
 ) : ViewModel() {
-    private val continuation = ChatActionContinuation(composer)
+    private val continuation = ChatActionContinuation(composer, history)
     private val mounted = VisibleConversationCards<BrowserUserActionRequest>()
     private val visible = VisibleConversationCards<BrowserUserActionRequest>()
     private val entries = MutableStateFlow<Map<String, BrowserActionEntry>>(emptyMap())

@@ -675,7 +675,104 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
         }
     }
 
-    private fun historyWithInput(threadId: String, eventId: String) =
+    @Test
+    fun finalStatusTakesPriorityOverAnOlderQueuedRow() = runTest {
+        withFixture { fixture ->
+            fixture.history.value =
+                historyWithInput(request.threadId, request.actionId, FollowupDelivery.Sent)
+            fixture.recorded += request.actionId
+            fixture.disposition = TextDisposition.Rejected
+            fixture.model.activate(request)
+            runCurrent()
+            assertEquals(Phase.FollowupRejected, fixture.phase(request))
+            assertTrue(fixture.grants.isEmpty())
+            assertTrue(fixture.sends.isEmpty())
+            assertTrue(fixture.refreshedChats.isEmpty())
+        }
+    }
+
+    @Test
+    fun receiptDuringTheGrantCheckPreventsAnotherSend() = runTest {
+        withFixture { fixture ->
+            fixture.readDirectory = { fixture.directory("Desktop", granted = true) }
+            fixture.model.activate(request)
+            runCurrent()
+            assertEquals(Phase.Allowed, fixture.phase(request))
+            fixture.readDirectory = {
+                fixture.history.value =
+                    historyWithInput(request.threadId, request.actionId, FollowupDelivery.Rejected)
+                fixture.directory("Desktop", granted = true)
+            }
+            fixture.model.continueAccess(request)
+            runCurrent()
+            assertEquals(Phase.FollowupRejected, fixture.phase(request))
+            assertTrue(fixture.grants.isEmpty())
+            assertTrue(fixture.sends.isEmpty())
+            assertTrue(fixture.refreshedChats.isEmpty())
+        }
+    }
+
+    @Test
+    fun receiptWhileWaitingForTheDirectoryPreventsGrantAndSend() = runTest {
+        withFixture { fixture ->
+            fixture.model.activate(request)
+            runCurrent()
+            val observation = CompletableDeferred<Unit>()
+            fixture.beforeObservation = { observation.await() }
+            fixture.model.allow(request)
+            runCurrent()
+            val directory = CompletableDeferred<RemoteDeviceDirectory>()
+            fixture.readDirectory = { directory.await() }
+            fixture.directoryChanges.emit(Unit)
+            observation.complete(Unit)
+            runCurrent()
+            assertEquals(Phase.CheckingBeforeApproval, fixture.phase(request))
+            fixture.history.value =
+                historyWithInput(request.threadId, request.actionId, FollowupDelivery.Revoked)
+            directory.complete(fixture.directory("Desktop", granted = false))
+            runCurrent()
+            assertEquals(Phase.FollowupRevoked, fixture.phase(request))
+            assertTrue(fixture.grants.isEmpty())
+            assertTrue(fixture.sends.isEmpty())
+        }
+    }
+
+    @Test
+    fun matchingRevocationDuringBackoffStopsReplayWhileStatusIsUnavailable() = runTest {
+        withFixture { fixture ->
+            fixture.beforeSend = { throw ApiFailure.Http(503, null, null, retryAfterSeconds = 5) }
+            fixture.model.activate(request)
+            runCurrent()
+            fixture.model.allow(request)
+            runCurrent()
+            assertEquals(Phase.Continuing, fixture.phase(request))
+            fixture.beforeObservation = { throw ApiFailure.Http(503, null, null, null) }
+            fixture.history.value =
+                historyWithInput("other-chat", request.actionId, FollowupDelivery.Revoked)
+            advanceTimeBy(5_000)
+            runCurrent()
+            assertEquals(Phase.Continuing, fixture.phase(request))
+            fixture.history.value =
+                historyWithInput(request.threadId, request.actionId, FollowupDelivery.Revoked)
+            advanceTimeBy(3_000)
+            runCurrent()
+            assertEquals(Phase.FollowupRevoked, fixture.phase(request))
+            fixture.model.deactivate(request)
+            fixture.beforeObservation = {}
+            fixture.model.activate(request)
+            runCurrent()
+            assertEquals(Phase.FollowupRevoked, fixture.phase(request))
+            assertEquals(1, fixture.grants.size)
+            assertEquals(request.actionId, fixture.sends.single().clientEventId)
+            assertTrue(fixture.refreshedChats.isEmpty())
+        }
+    }
+
+    private fun historyWithInput(
+        threadId: String,
+        eventId: String,
+        outcome: FollowupDelivery? = null,
+    ) =
         ConversationUiState(
             thread =
                 ConfirmedChat(
@@ -702,6 +799,7 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
                     HistoryExecution.Idle,
                     0,
                     persistedIds = setOf(eventId),
+                    inputReceipts = outcome?.let { mapOf(eventId to it) }.orEmpty(),
                 ),
         )
 

@@ -13,6 +13,7 @@ import ai.okou.android.api.nextContinuousRetryIndex
 import ai.okou.android.api.retryAfterSeconds
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal enum class FollowupDelivery {
@@ -25,23 +26,43 @@ internal enum class FollowupDelivery {
     PrerequisiteLost,
 }
 
-internal class ChatActionContinuation(private val composer: ChatComposerService) {
+internal class ChatActionContinuation(
+    private val composer: ChatComposerService,
+    private val history: StateFlow<ConversationUiState>? = null,
+) {
     private sealed interface Submission {
         data class Settled(val delivery: FollowupDelivery) : Submission
 
         data class Failed(val failure: ApiFailure) : Submission
     }
 
+    fun recorded(threadId: String, actionId: String): FollowupDelivery? {
+        val state = history?.value ?: return null
+        if (state.thread?.id != threadId) return null
+        return state.transcript?.inputReceipts?.get(actionId)
+    }
+
     suspend fun receipt(threadId: String, actionId: String): FollowupDelivery? {
-        val observation = composer.observeInput(threadId, actionId)
+        // Only a queued input can still acquire a different disposition.
+        val known = recorded(threadId, actionId)
+        if (known == FollowupDelivery.Rejected || known == FollowupDelivery.Revoked) return known
+        val observation =
+            try {
+                composer.observeInput(threadId, actionId)
+            } catch (error: ApiFailure) {
+                if (!error.isTransientApiFailure()) throw error
+                return recorded(threadId, actionId) ?: known ?: throw error
+            }
         if (observation.threadId != threadId || observation.eventId != actionId) {
             throw ApiFailure.IncompatibleResponse()
         }
         return when (observation.disposition) {
-            null -> null
             TextDisposition.Rejected -> FollowupDelivery.Rejected
             TextDisposition.Revoked -> FollowupDelivery.Revoked
-            else -> FollowupDelivery.Sent
+            else ->
+                recorded(threadId, actionId)
+                    ?: known
+                    ?: observation.disposition?.let { FollowupDelivery.Sent }
         }
     }
 
@@ -164,6 +185,10 @@ internal class ChatActionContinuation(private val composer: ChatComposerService)
         var retriedUnauthorized = false
         while (true) {
             currentCoroutineContext().ensureActive()
+            // A receipt can land during prerequisite verification or credential renewal.
+            recorded(threadId, actionId)?.let {
+                return Submission.Settled(it)
+            }
             val failure =
                 try {
                     sendOnce(threadId, actionId, prompt, sortEventId)

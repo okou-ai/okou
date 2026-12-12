@@ -1037,6 +1037,7 @@ class SessionModel(
                                         ?: WorkspaceConversationActionModel.Recovery(),
                                 invalidations = chats.actionCardInvalidations,
                                 resetInvalidations = chats.modelInvalidations,
+                                history = chats.history.uiState,
                                 onPlanChanged = {
                                     recovery.refresh()
                                     entries.settings.defaultModel.evictCatalogOptions()
@@ -1089,6 +1090,7 @@ class SessionModel(
                                 chats::refreshAfterSend,
                                 { workspaceFailure(ticket, snapshot, it) },
                                 recoveredActions?.bankingEntries.orEmpty(),
+                                history = chats.history.uiState,
                             )
                         }
                     }
@@ -1113,6 +1115,7 @@ class SessionModel(
                                 chats::refreshAfterSend,
                                 { workspaceFailure(ticket, snapshot, it) },
                                 recoveredActions?.browserUserActionEntries.orEmpty(),
+                                history = chats.history.uiState,
                             )
                         }
                     }

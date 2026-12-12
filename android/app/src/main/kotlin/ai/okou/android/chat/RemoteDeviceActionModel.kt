@@ -16,8 +16,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -49,7 +49,7 @@ internal constructor(
     private val onSessionFailure: (ApiFailure) -> Unit,
     recoveredEntries: List<Entry> = emptyList(),
     private val clock: Clock = Clock.System,
-    history: Flow<ConversationUiState> = emptyFlow(),
+    history: StateFlow<ConversationUiState>? = null,
 ) : ViewModel() {
     internal enum class Phase {
         Initial,
@@ -108,7 +108,7 @@ internal constructor(
         }
     }
 
-    private val continuation = ChatActionContinuation(composer)
+    private val continuation = ChatActionContinuation(composer, history)
     private val mutable =
         MutableStateFlow(Snapshot(entries = recoveredEntries.associateBy { it.request.key }))
     private var directoryInvalidated = false
@@ -153,7 +153,7 @@ internal constructor(
         viewModelScope.launch {
             // A callback can be persisted after the grant's only directory notification.
             var matches = emptySet<RemoteDeviceRequest>()
-            history.collect { state ->
+            history?.collect { state ->
                 if (visible.keys.isEmpty()) {
                     matches = emptySet()
                     return@collect
@@ -422,6 +422,12 @@ internal constructor(
                 }
             }
             val beforeGrant = state.first { it.directoryStatus != DirectoryStatus.Loading }
+            if (prompt != null) {
+                continuation.recorded(request.threadId, request.actionId)?.let {
+                    setPhase(request, it.phase())
+                    return@launch
+                }
+            }
             val device = beforeGrant.devices[request.deviceId]
             if (beforeGrant.directoryStatus != DirectoryStatus.Ready || device == null) {
                 setPhase(request, phase)

@@ -16,6 +16,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
@@ -59,6 +60,7 @@ internal constructor(
     invalidations: Flow<ChatChanges> = emptyFlow(),
     onPlanChanged: () -> Unit = {},
     resetInvalidations: Flow<Unit> = emptyFlow(),
+    history: StateFlow<ConversationUiState>? = null,
 ) : ViewModel() {
     internal enum class Phase {
         Reading,
@@ -94,7 +96,7 @@ internal constructor(
         val handoffs: Map<ConversationHandoff, ConversationHandoffModel.Entry> = emptyMap(),
     )
 
-    private val continuation = ChatActionContinuation(composer)
+    private val continuation = ChatActionContinuation(composer, history)
     internal val handoffs =
         ConversationHandoffModel(
             viewModelScope,

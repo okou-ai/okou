@@ -385,6 +385,44 @@ class BrowserUserActionCardTest {
     }
 
     @Test
+    fun transcriptRevocationSettlesBrowserFollowupWhenStatusReadFails() {
+        BrowserUserActionFixture().use { api ->
+            val action =
+                browserInputResponse(state = BrowserUserActionResponseState.SUCCEEDED)
+                    .copy(callbackDelivered = true)
+            api.response = action
+            val handler = api.composer.chats.commandResponse
+            api.composer.chats.commandResponse = { call ->
+                if (call.requestUrl?.encodedPath.orEmpty().endsWith("/status"))
+                    MockResponse().setResponseCode(503)
+                else handler(call)
+            }
+            val receipts = mutableStateOf<Map<String, FollowupDelivery>>(emptyMap())
+            render(api) {
+                CompositionLocalProvider(LocalConversationInputReceipts provides receipts.value) {
+                    BrowserUserActionCard(browserInputRequest, "card")
+                }
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Couldn’t check this request."), 5_000)
+            compose.onNodeWithText("Check status").assertIsDisplayed()
+            compose.runOnIdle {
+                receipts.value =
+                    mapOf(action.callbackIds.cancellation.clientEventId to FollowupDelivery.Revoked)
+            }
+            compose.onNodeWithText("Check status").assertIsDisplayed()
+            compose.runOnIdle {
+                receipts.value =
+                    mapOf(action.callbackIds.success.clientEventId to FollowupDelivery.Revoked)
+            }
+            compose.onNodeWithText("Follow-up revoked").assertIsDisplayed()
+            compose.onNodeWithText("Check status").assertDoesNotExist()
+            compose.onNodeWithText("Continue").assertDoesNotExist()
+            assertTrue(api.composer.requests.none { it.method == "POST" })
+            assertTrue(api.requests.all { it.method == "GET" })
+        }
+    }
+
+    @Test
     fun ordinaryReadFailureHasNoManualRetryAndRetainsActionsWhenKnown() {
         val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         BrowserUserActionFixture().use { api ->
