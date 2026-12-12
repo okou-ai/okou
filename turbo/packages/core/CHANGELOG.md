@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.946.0](https://github.com/okou-ai/okou/compare/core-v8.945.1...core-v8.946.0) (2026-12-12)
+
+
+### Features
+
+* **core:** enable the node tunnel by default for everyone ([#55814](https://github.com/okou-ai/okou/issues/55814)) ([781a047](https://github.com/okou-ai/okou/commit/781a0471477a5a542dd73752fd28fb3a0baf6b3e))
+
 ## [8.945.1](https://github.com/okou-ai/okou/compare/core-v8.945.0...core-v8.945.1) (2026-12-12)
 
 
