@@ -132,13 +132,15 @@ internal constructor(
         val batch = service.historyCatchUp(cursors)
         withContext(dispatcher) { batch.validate(cursors) }
         currentCoroutineContext().ensureActive()
-        if (closed || !authorized() || selected() == threadId) return
+        if (closed || !authorized()) return
+        // Selection stops further requests. The cache still needs a completed result to
+        // supersede older denials, even when it skips writing the selected conversation.
         cache.appendWarmedHistories(cached, batch.events, System.currentTimeMillis(), selected)
-        if (threadId !in batch.notFoundThreads) return
+        if (threadId !in batch.notFoundThreads || selected() == threadId) return
         try {
             val checkpoint = history.synchronize(threadId, null)
             currentCoroutineContext().ensureActive()
-            if (closed || !authorized() || selected() == threadId) return
+            if (closed || !authorized()) return
             cache.saveWarmedHistory(checkpoint, System.currentTimeMillis(), baseline, selected)
         } catch (cancelled: CancellationException) {
             throw cancelled
