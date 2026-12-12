@@ -120,6 +120,12 @@ class ChatRunningWaveTest {
             val row = layer.compositeOver(background).luminance()
             val ratio = (maxOf(dot, row) + 0.05f) / (minOf(dot, row) + 0.05f)
             assertTrue("$context layer=$alpha contrast=$ratio", ratio >= 3f)
+            val ringContrast =
+                (52..61).maxOf {
+                    val ring = layer.compositeOver(pixels[it, 32]).luminance()
+                    (maxOf(ring, row) + 0.05f) / (minOf(ring, row) + 0.05f)
+                }
+            assertTrue("$context layer=$alpha ring contrast=$ringContrast", ringContrast >= 3f)
         }
     }
 
