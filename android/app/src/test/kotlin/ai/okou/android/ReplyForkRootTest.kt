@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
+import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -33,19 +34,32 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 class ReplyForkTestApplication : TestOkouApplication() {
     internal val fixture = ComposerApiFixture(simulateHistory = false)
     val readDrafts = CountDownLatch(1)
+    val returnSwitches = CountDownLatch(1)
 
     override fun onCreate() {
         val disk = Dispatchers.IO.limitedParallelism(1)
         disk.dispatch(EmptyCoroutineContext) { readDrafts.await() }
         journalStore = ComposerJournalStore(this, dispatcher = disk)
         DefaultModelApiFixture(fixture.chats)
-        SettingsApiFixture(fixture.chats).enabledFeatureSwitches = listOf("chatThreadFork")
+        val settings = SettingsApiFixture(fixture.chats)
+        settings.enabledFeatureSwitches = listOf("chatThreadFork")
+        val respond = fixture.chats.commandResponse
+        fixture.chats.commandResponse = { request ->
+            val response = respond(request)
+            if (request.requestUrl?.encodedPath == "/api/feature-switches/enabled") {
+                println("Switch fixture reads=${settings.featureSwitchReads.get()}")
+                returnSwitches.await()
+                println("Returning enabled fork switch")
+            }
+            response
+        }
         chatService = fixture.service
         recoveryService = fixture.service
         composerService = fixture.service
@@ -69,6 +83,7 @@ class ReplyForkRootTest {
 
     @After
     fun close() {
+        app.returnSwitches.countDown()
         app.readDrafts.countDown()
         val api = app.fixture
         compose.activityRule.scenario.close()
@@ -84,7 +99,16 @@ class ReplyForkRootTest {
         compose.onNodeWithText("Personal chat").performClick()
         val fork = hasContentDescription("Fork from here")
         compose.waitUntilExactlyOneExists(hasContentDescription("Copy reply"), 10_000)
-        compose.waitUntil(10_000) {
+        val application = app
+        val settings = checkNotNull(session.uiState.value.ready).settings
+        println("Copy visible, releasing switch response")
+        application.returnSwitches.countDown()
+        compose.waitUntil("Reply fork switch enabled while drafts are loading", 10_000) {
+            val before = settings.conversationSwitches.value.fork
+            shadowOf(Looper.getMainLooper()).idle()
+            if (settings.conversationSwitches.value.fork) {
+                println("Fork $before -> true on idle, draftGate=${application.readDrafts.count}")
+            }
             session.uiState.value.ready?.settings?.conversationSwitches?.value?.fork == true
         }
         compose.onNode(fork).assertDoesNotExist()
