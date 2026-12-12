@@ -1148,6 +1148,14 @@ class ChatListModel(
                     return@launch
                 val rollback = rowMutations.discardRejected(submission)
                 val rolledBack = rollback != null
+                // Once DELETE succeeds, a slow list read or workspace retirement must not
+                // keep the old transcript available. A 404 or lost response still needs proof.
+                val verifyDeletion =
+                    action == ChatRowAction.Delete &&
+                        (rollback == ChatRowMutationOwner.Rollback.CheckMissingDelete ||
+                            submission.uncertainEdit != null)
+                if (action == ChatRowAction.Delete && !rolledBack && !verifyDeletion)
+                    history.forgetDeletedHistory(threadId)
                 val releaseLocksNow = submission.uncertainEdit == null
                 if (rolledBack) {
                     val state = mutable.value
@@ -1209,15 +1217,7 @@ class ChatListModel(
                             feedbackInSearch,
                         )
                     val failure = confirmation.failure
-                    // A successful DELETE stands even if the list readback failed. A 404
-                    // needs a confirmed absence. Neither outcome needs an Undo receipt.
-                    if (
-                        action == ChatRowAction.Delete &&
-                            failure == null &&
-                            (!rolledBack ||
-                                rollback == ChatRowMutationOwner.Rollback.CheckMissingDelete)
-                    )
-                        history.forgetDeletedHistory(threadId)
+                    if (verifyDeletion && failure == null) history.forgetDeletedHistory(threadId)
                     if (undoRequest == null) {
                         if (failure != null) {
                             if (mayPublishFailure()) {

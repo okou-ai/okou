@@ -36,6 +36,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -90,7 +91,7 @@ internal class HistoryWarmBaseline(
     val cursor: HistoryCursor?,
     val request: Request,
 ) {
-    class Request
+    class Request(val order: Long)
 }
 
 /** The message can start past the reading edge when a status row is partially visible below it. */
@@ -318,6 +319,7 @@ internal constructor(
         private val reads = mutableMapOf<Dataset, SnapshotReads>()
         // Each request owns its registration. Invalidating a chat touches one set per
         // live batch, without scanning the other chats or retaining past requests.
+        private var warmRequestOrder = 0L
         private val warmReads = WeakHashMap<HistoryWarmBaseline.Request, MutableSet<String>>()
         // Receipts own their tokens; the lease must not retain every history it has visited.
         // Replacing a prefix at the same cursor invalidates only that chat's live tokens.
@@ -521,7 +523,7 @@ internal constructor(
         private var readingAnchors: LinkedHashMap<String, ConversationAnchor>? = null
 
         // Access order is persisted on the next change, without writing on every read.
-        private fun anchors(): LinkedHashMap<String, ConversationAnchor> {
+        private fun anchors(): LinkedHashMap<String, ConversationAnchor>? {
             readingAnchors?.let {
                 return it
             }
@@ -539,9 +541,10 @@ internal constructor(
                     positions.keys.first(),
                 )
             } catch (_: FileNotFoundException) {
-                // No positions recorded for this workspace yet.
+                if (readingFile.baseFile.exists()) return null
             } catch (_: IOException) {
                 Log.w("ChatCacheStore", "Could not read conversation positions")
+                return null
             } catch (_: SerializationException) {
                 Log.w("ChatCacheStore", "Could not decode conversation positions")
             }
@@ -553,36 +556,41 @@ internal constructor(
             withContext(dispatcher) {
                 readingLock.withLock {
                     checkCurrent()
-                    val anchor = anchors()[threadId].takeIf { removal(threadId) == null }
+                    val anchor = if (removal(threadId) == null) anchors()?.get(threadId) else null
                     checkCurrent()
                     anchor
                 }
             }
 
-        internal suspend fun deleteReadingAnchor(threadId: String) =
+        private suspend fun deleteReadingAnchor(threadId: String) =
             saveReadingAnchor(threadId, null)
 
-        internal suspend fun saveReadingAnchor(threadId: String, anchor: ConversationAnchor?) =
+        internal suspend fun saveReadingAnchor(
+            threadId: String,
+            anchor: ConversationAnchor?,
+        ): Boolean =
             withContext(dispatcher) {
                 readingLock.withLock {
                     checkCurrent()
-                    val positions = anchors()
+                    val positions = anchors() ?: return@withLock false
                     if (anchor == null) {
-                        if (positions.remove(threadId) == null) return@withLock
+                        if (positions.remove(threadId) == null) return@withLock true
                     } else {
                         positions[threadId] = anchor
                         if (positions.size > MAX_READING_ANCHORS)
                             positions.remove(positions.keys.first())
                     }
+                    // A failed rewrite must not make a later removal look complete in memory.
+                    readingAnchors = null
                     try {
                         ensureDirectory()
+                        val bytes =
+                            json
+                                .encodeToString<Map<String, ConversationAnchor>>(positions)
+                                .encodeToByteArray()
                         val output = readingFile.startWrite()
                         try {
-                            output.write(
-                                json
-                                    .encodeToString<Map<String, ConversationAnchor>>(positions)
-                                    .encodeToByteArray(),
-                            )
+                            output.write(bytes)
                             currentCoroutineContext().ensureActive()
                             checkCurrent()
                             readingFile.finishWrite(output)
@@ -590,8 +598,15 @@ internal constructor(
                             readingFile.failWrite(output)
                             throw error
                         }
+                        // AtomicFile can log a failed rename without throwing. Verify an
+                        // actual removal before lifting the history barrier.
+                        if (anchor == null && !readingFile.readFully().contentEquals(bytes))
+                            throw IOException("Could not remove conversation position")
+                        readingAnchors = positions
+                        true
                     } catch (_: IOException) {
                         Log.w("ChatCacheStore", "Could not save conversation positions")
+                        false
                     }
                 }
             }
@@ -653,11 +668,16 @@ internal constructor(
                 expected.threadId == threadId && threadId in warmReads[expected.request].orEmpty()
             }
 
-        // Called under leaseGuard. A new confirmation expires earlier warming requests
-        // even when it reuses the entire decoded prefix.
-        private fun retireWarmReads(threadId: String) {
-            warmReads.values.forEach { it.remove(threadId) }
-        }
+        // Decide on the network result, not on the order in which SQLite finishes writes.
+        // A warm success supersedes only older requests. A foreground confirmation or
+        // accepted removal retires every outstanding request for this chat.
+        private fun retireWarmReads(threadId: String, before: HistoryWarmBaseline? = null) =
+            synchronized(leaseGuard) {
+                if (before != null && !acceptsWarmRead(threadId, before)) return@synchronized
+                for ((request, ids) in warmReads) {
+                    if (before == null || request.order < before.request.order) ids.remove(threadId)
+                }
+            }
 
         private fun removal(threadId: String) = removals.current(key, threadId)
 
@@ -696,7 +716,7 @@ internal constructor(
             baseline: CachedHistory? = null,
         ): CachedHistory? {
             // The server has confirmed access even if the disk write later fails.
-            synchronized(leaseGuard) { retireWarmReads(checkpoint.threadId) }
+            retireWarmReads(checkpoint.threadId)
             return writeHistory(checkpoint, confirmedAt, baseline) { true }
         }
 
@@ -706,6 +726,7 @@ internal constructor(
             expected: HistoryWarmBaseline,
             selected: () -> String?,
         ) {
+            retireWarmReads(checkpoint.threadId, expected)
             writeHistory(checkpoint, confirmedAt) { stored ->
                 selected() != checkpoint.threadId &&
                     acceptsWarmRead(checkpoint.threadId, expected) &&
@@ -731,12 +752,14 @@ internal constructor(
         ): Map<String, HistoryWarmBaseline> =
             withContext(dispatcher) {
                 // Register before pinning the WAL snapshot, including on a cold database.
-                val request = HistoryWarmBaseline.Request()
                 val activeIds = threadIds.toMutableSet()
-                synchronized(leaseGuard) {
-                    activeIds.removeAll { removals.running(key, it) }
-                    warmReads[request] = activeIds
-                }
+                val request =
+                    synchronized(leaseGuard) {
+                        activeIds.removeAll { removals.running(key, it) }
+                        HistoryWarmBaseline.Request(++warmRequestOrder).also {
+                            warmReads[it] = activeIds
+                        }
+                    }
                 val cursors =
                     readSnapshot(this@Lease) { dao ->
                         threadIds.associateWith { warmCursor(dao.historyScope(key, it)) }
@@ -753,6 +776,11 @@ internal constructor(
         ): Unit =
             withContext(dispatcher) {
                 require(confirmedAt > 0)
+                checkCurrent()
+                // A validated empty tail also confirms access. Missing threads are in a
+                // separate partition and still need their individual snapshot response.
+                for (id in events.keys) retireWarmReads(id, expected.getValue(id))
+                if (events.values.all { it.isEmpty() }) return@withContext
                 val written = hashSetOf<String>()
                 val replaced = hashSetOf<String>()
                 val repairs = mutableMapOf<String, CompletableDeferred<Unit>>()
@@ -761,10 +789,7 @@ internal constructor(
                     saved = {
                         if (replaced.isNotEmpty())
                             historyRevisions.removeAll { it.threadId in replaced }
-                        written.forEach {
-                            retireWarmReads(it)
-                            reads.remove(Dataset.History(it))
-                        }
+                        written.forEach { reads.remove(Dataset.History(it)) }
                     },
                 ) { dao ->
                     written.clear()
@@ -805,8 +830,8 @@ internal constructor(
 
         private suspend fun finishRepair(threadId: String, repair: CompletableDeferred<Unit>) {
             // An interrupted cleanup may have recorded the denial before removing the position.
-            deleteReadingAnchor(threadId)
-            removals.clear(HistoryRemovals.id(key, threadId), repair)
+            if (deleteReadingAnchor(threadId))
+                removals.clear(HistoryRemovals.id(key, threadId), repair)
         }
 
         private suspend fun writeHistory(
@@ -828,7 +853,6 @@ internal constructor(
                     clear = { it.deleteHistory(key, threadId) },
                     saved = {
                         if (replacesPrefix) historyRevisions.removeAll { it.threadId == threadId }
-                        retireWarmReads(threadId)
                         reads.remove(Dataset.History(threadId))
                         if (canReuseRows)
                             committedRevision = historyRevision(threadId, baseline?.cacheRevision)
@@ -924,6 +948,7 @@ internal constructor(
         internal suspend fun deleteHistory(
             threadId: String,
             expected: HistoryWarmBaseline? = null,
+            precedingPositionWrite: Job? = null,
             onAccepted: () -> Unit = {},
         ) {
             checkCurrent()
@@ -941,7 +966,9 @@ internal constructor(
                     previous?.await()
                     removals.record(id)
                 }
-                deleteReadingAnchor(threadId)
+                // A queued scroll save must not recreate the old position after cleanup.
+                precedingPositionWrite?.join()
+                val positionCleared = deleteReadingAnchor(threadId)
                 withContext(dispatcher) {
                     persist(
                         clear = { it.deleteHistory(key, threadId) },
@@ -953,7 +980,7 @@ internal constructor(
                         dao.deleteHistory(key, threadId)
                         true
                     }
-                    removals.clear(id, removal)
+                    if (positionCleared) removals.clear(id, removal)
                 }
             } finally {
                 // Keep failed removals blocked until fresh rows replace them.

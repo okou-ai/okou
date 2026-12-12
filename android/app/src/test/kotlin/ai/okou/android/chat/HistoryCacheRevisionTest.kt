@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.historyEventWire
 import android.database.SQLException
 import androidx.room.Room
@@ -305,6 +306,86 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             model.close()
             lease.close()
         }
+    }
+
+    @Test
+    fun anOlderWarmingCommitCannotDismissADenialFromANewerRequest() = runTest {
+        val lease = cache().open(identity) { true }
+        val model = ConversationHistoryModel(Service(), lease, backgroundScope, { true }, {}, {})
+        val entered = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        try {
+            val original = checkpoint()
+            lease.saveHistory(original, 1234)
+            val earlier = lease.warmBaselineFor(CHAT_PERSONAL)
+            val writer = async {
+                lease.saveWarmedHistory(original.copy(replaced = true), 2345, earlier) {
+                    entered.complete(Unit)
+                    check(release.await(5, TimeUnit.SECONDS))
+                    null
+                }
+            }
+            entered.await()
+            val later = lease.warmBaselineFor(CHAT_PERSONAL)
+            release.countDown()
+            writer.await()
+            assertEquals(2345L, lease.loadHistory(CHAT_PERSONAL)?.confirmedAt)
+            model.denyWarmRead(later)
+            assertNull(lease.loadHistory(CHAT_PERSONAL))
+        } finally {
+            release.countDown()
+            model.close()
+            lease.close()
+        }
+    }
+
+    @Test
+    fun aNewerCatchUpWithNoChangesProtectsThePositionFromAnOlderDenial() = runTest {
+        val lease = cache().open(identity) { true }
+        val model = ConversationHistoryModel(Service(), lease, backgroundScope, { true }, {}, {})
+        try {
+            val original = checkpoint()
+            val anchor = ConversationAnchor(original.rows.single().id, 28f)
+            lease.saveHistory(original, 1234)
+            lease.saveReadingAnchor(CHAT_PERSONAL, anchor)
+            val earlier = lease.warmBaselineFor(CHAT_PERSONAL)
+            val later = lease.historyBaselines(listOf(CHAT_PERSONAL))
+            lease.appendWarmedHistories(later, mapOf(CHAT_PERSONAL to emptyList()), 2345) { null }
+            model.denyWarmRead(earlier)
+            assertEquals(anchor, model.restoreReadingAnchor(CHAT_PERSONAL))
+            assertEquals(original, lease.loadHistory(CHAT_PERSONAL)?.checkpoint)
+        } finally {
+            model.close()
+            lease.close()
+        }
+    }
+
+    @Test
+    fun aFailedPositionRewriteCannotRestoreADeletedChatsPositionAfterReopening() = runTest {
+        val directory = temporary.newFolder()
+        val store = cache(directory)
+        val lease = store.open(identity) { true }
+        val position = ConversationAnchor("old", 15f)
+        lease.saveHistory(checkpoint(), 1234)
+        lease.saveReadingAnchor(CHAT_PERSONAL, position)
+        lease.saveReadingAnchor(CHAT_IN_PROJECT, position)
+        val staging = directory.resolve("reading-${identity.workspaceStorageKey()}.json.new")
+        assertTrue(staging.mkdir())
+        lease.deleteHistory(CHAT_PERSONAL)
+        store.close()
+        assertTrue(staging.delete())
+
+        val reopened = cache(directory)
+        val next = reopened.open(identity) { true }
+        assertNull(next.loadReadingAnchor(CHAT_PERSONAL))
+        assertEquals(position, next.loadReadingAnchor(CHAT_IN_PROJECT))
+        next.saveHistory(checkpoint(), 2345)
+        reopened.close()
+
+        val restored = cache(directory).open(identity) { true }
+        assertNull(restored.loadReadingAnchor(CHAT_PERSONAL))
+        assertEquals(position, restored.loadReadingAnchor(CHAT_IN_PROJECT))
+        assertEquals(checkpoint(), restored.loadHistory(CHAT_PERSONAL)?.checkpoint)
     }
 
     @Test

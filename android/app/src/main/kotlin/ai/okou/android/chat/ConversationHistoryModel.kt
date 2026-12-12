@@ -140,8 +140,7 @@ class ConversationHistoryModel(
         if (reading.containsKey(threadId)) return reading[threadId]
         val stored = cache.loadReadingAnchor(threadId)
         if (reading.containsKey(threadId)) return reading[threadId]
-        reading[threadId] = stored
-        if (reading.size > 4) reading.remove(reading.keys.first())
+        cacheReadingAnchor(threadId, stored)
         return stored
     }
 
@@ -153,20 +152,19 @@ class ConversationHistoryModel(
         )
             return
         if (reading.containsKey(threadId) && reading[threadId] == anchor) return
-        updateReadingAnchor(threadId, anchor)
-    }
-
-    private fun updateReadingAnchor(threadId: String, anchor: ConversationAnchor?) {
-        reading.remove(threadId)
-        reading[threadId] = anchor
-        if (reading.size > 4) reading.remove(reading.keys.first())
+        cacheReadingAnchor(threadId, anchor)
         val previousWrite = readingWrite
         readingWrite = scope.launch {
             // Preserve the order of the UI actions across the IO dispatcher.
             previousWrite?.join()
-            if (anchor == null) cache.deleteReadingAnchor(threadId)
-            else cache.saveReadingAnchor(threadId, anchor)
+            cache.saveReadingAnchor(threadId, anchor)
         }
+    }
+
+    private fun cacheReadingAnchor(threadId: String, anchor: ConversationAnchor?) {
+        reading.remove(threadId)
+        reading[threadId] = anchor
+        if (reading.size > 4) reading.remove(reading.keys.first())
     }
 
     internal fun checkpoint(threadId: String): HistoryCheckpoint? =
@@ -654,12 +652,12 @@ class ConversationHistoryModel(
     ): Deferred<Result<Unit>> =
         scope.async(start = CoroutineStart.UNDISPATCHED) {
             try {
-                cache.deleteHistory(threadId, baseline) {
+                cache.deleteHistory(threadId, baseline, readingWrite) {
                     followups.remove(threadId)
                     runUsage?.forget(threadId)
                     recent.remove(threadId)
                     dirty.remove(threadId)
-                    updateReadingAnchor(threadId, null)
+                    cacheReadingAnchor(threadId, null)
                     if (mutable.value.thread?.id == threadId) showMissing(threadId, error)
                 }
                 Result.success(Unit)

@@ -282,8 +282,12 @@ Clear the marker without moving the anchor.
 
 Show matching local history immediately. After confirmed deletion or loss of access,
 withhold the old history and reading position even if local removal fails.
-Start the next sync from the beginning. A late background result cannot undo
-a newer access decision, even when there are no new messages.
+Clear both as soon as the server acknowledges deletion, even while the list
+is refreshing. If deletion returns 404 or the response is lost, wait for
+the list to confirm the chat is gone. Start the next sync from the beginning.
+A late background result cannot undo a newer access decision, even when
+there are no new messages. A pending local save cannot override a later
+denial.
 Open, foreground sync, explicit target load and older-page reads use the
 current chat. Persist confirmed
 events with it. First no-cache wait uses the common two-turn skeleton.

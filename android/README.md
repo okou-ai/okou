@@ -212,20 +212,24 @@ If Room may hold a different prefix or a newer cursor, the reader reloads it
 before publication. A failed write keeps
 the confirmed network result available and retries it on refresh.
 
-Warming requests capture a per-chat revision before reading the cache, even
-for a chat with no stored rows. A foreground network confirmation retires
-older requests even if the cursor and timestamp stay the same or the save
-fails. A local read failure only invalidates the incremental cursor.
+Warming requests register each chat before reading the cache, even for a
+chat with no stored rows. A successful catch-up retires older requests for
+that chat even when it returns no events. A foreground network confirmation
+retires all outstanding warming requests for the chat even if the cursor and
+timestamp stay the same or the save fails. Finishing a local save cannot
+override a later denial. A local read failure only invalidates the incremental cursor.
 Selecting a chat does not reconfirm access.
 
 Confirmed deletion and thread-local 403/404 retire earlier requests and
-clear the timeline and reading position together. The cache blocks reads
-before queuing the delete. It records an empty file under `history-removals/`
-in private storage before the database transaction. An interrupted or
-rolled-back delete leaves the marker for the next lease or process. A
-successful delete or a fresh sync from the beginning removes it. If neither
-the marker nor the delete can be written, protection lasts for the current
-process. Older app builds ignore these markers.
+clear the timeline and reading position together. A successful DELETE takes
+effect before list readback. A DELETE that returns 404 or loses its response
+requires confirmation from the list. The cache blocks reads before queuing
+the delete. It records an empty file under `history-removals/` in private
+storage before the database transaction. The marker stays until the old
+position is cleared and Room has deleted or fully replaced the history.
+Reopening the store after either step fails keeps old data hidden. If the
+marker cannot be written, protection for any remaining data lasts for the
+current process. Older app builds ignore these markers.
 
 History cache reads page by sequence within one transaction. Write-ahead logging
 lets readers see committed data during a background write. Writes serialize
@@ -946,22 +950,19 @@ written. The selected conversation reads independently of those slots. A
 recoverable snapshot failure preserves successful siblings. Authorization and
 update failures cancel the batch.
 Warming never marks content read or drives list loading. Warming writes skip
-the selected conversation. The workspace accepts a warming 403/404 only while
-the conversation is unselected. Once accepted, cleanup survives STOP and a
-subsequent selection. Room checks the original cursor before deleting, preserving
-newer foreground history and its reading position. Opening the conversation
-during cleanup skips the cached transcript and reading position. The fresh
-read starts immediately and its commit waits for cleanup, even at the same
-cursor. If deletion fails, the history owner withholds cached content until a
-successful network read or workspace retirement. Other conversations still use
-the cache. Every conversation remains fully readable on demand regardless of
-warming eligibility; the cohort is not a row, content or history-size limit.
+the selected conversation. A current warming 403/404 clears the cached
+conversation even if the user selected it while the request was in flight.
+A newer foreground confirmation invalidates that request. Accepted cleanup
+survives STOP. Opening the conversation during cleanup starts a fresh read
+immediately. Only its commit waits for cleanup. Other conversations still
+use the cache. Every conversation remains fully readable on demand regardless
+of warming eligibility.
 
 `HistoryWarmingTest` exercises actual batch HTTPS/tuple codecs, cursor reuse,
 large Unicode rows and disk reopen, bounded snapshot recovery and missing threads,
 held-background independence, stale foreground/background publication and
 stop/restart/retirement. STOP or retirement cancels active and queued recovery
-requests. `HistoryCacheRevisionTest` covers opening a denied chat during cleanup,
+requests. `HistoryAccessTest` covers opening a denied chat during cleanup,
 offline retries, stopping prefetch, deletion rollback and renewed access.
 
 The native conversation uses canonical history to show reading progress. Once

@@ -2240,15 +2240,27 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
         for (status in listOf(204, 400, 404, null)) {
             var deletion: String? = null
             var readbackUnavailable = false
+            val readbackStarted = CompletableDeferred<Unit>()
+            val releaseReadback = CompletableDeferred<Unit>()
             val source =
                 object : Service() {
-                    override suspend fun chatEvents(since: Long?) =
-                        when {
+                    override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
+
+                    override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
+                        HistoryPage(emptyList(), cursor, false)
+
+                    override suspend fun chatEvents(since: Long?): ChatEvents {
+                        if (deletion != null) {
+                            readbackStarted.complete(Unit)
+                            releaseReadback.await()
+                        }
+                        return when {
                             readbackUnavailable -> throw IOException("List readback unavailable")
                             since == null -> page()
                             since < 18 -> page(listOfNotNull(deletion))
                             else -> page(emptyList())
                         }
+                    }
 
                     override suspend fun deleteThread(threadId: String, eventId: String) {
                         if (status != 400) {
@@ -2286,10 +2298,25 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
             withCatchUpModel(source, chatCache = cache) { model ->
                 model.refresh()
                 advanceUntilIdle()
+                model.history.open(model.uiState.value.threads.single())
+                model.history.uiState.first { it.phase == HistoryPhase.Ready }
                 assertEquals(position, model.history.restoreReadingAnchor(CHAT_PERSONAL))
                 model.performRowAction(CHAT_PERSONAL, ChatRowAction.Delete)
+                if (status != 400) {
+                    readbackStarted.await()
+                    try {
+                        assertEquals(
+                            if (status == 204) null else position,
+                            model.history.restoreReadingAnchor(CHAT_PERSONAL),
+                        )
+                        assertEquals(status == 204, model.history.uiState.value.transcript == null)
+                    } finally {
+                        releaseReadback.complete(Unit)
+                    }
+                }
                 advanceUntilIdle()
                 val state = model.uiState.value
+                assertEquals(status == 400, model.history.uiState.value.transcript != null)
                 if (status == 204) {
                     assertEquals(ChatReadPhase.Failed, state.listPhase)
                     readbackUnavailable = false
