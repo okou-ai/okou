@@ -380,6 +380,8 @@ class StructuredUserMessageTest {
                 "hTtPs://app.okou.ai$path" to true,
                 "https://example.org/files[1](v2)-draft$path" to false,
                 "https://example.org/O'Reilly$path" to false,
+                "https://example.org/docs)二$path" to false,
+                "https://example.org/docs)𠀀$path" to true,
                 "[docs](https://example.org/files(v2(draft))$path)" to false,
                 "[docs](https://example.org/v2\\)$path)" to false,
                 "$external[report]($path)" to true,

@@ -68,14 +68,18 @@ private fun String.endsLink(index: Int, local: Boolean, before: Char, parenthese
     when (val char = this[index]) {
         '\'' ->
             local || before == '\'' && parentheses == 0 && !continuation.matchesAt(this, index + 1)
-        ')' -> local || before == '(' || !afterCloser.matchesAt(this, index + 1)
-        ']' -> local || before == '[' || !afterCloser.matchesAt(this, index + 1)
+        ')' -> local || before == '(' || !continuesAfterCloser(index)
+        ']' -> local || before == '[' || !continuesAfterCloser(index)
         '<',
         '>',
         '"',
         '`' -> true
         else -> char.isWebWhitespace()
     }
+
+// The publisher tests charAt(index + 1), a single UTF-16 code unit (#55923).
+private fun String.continuesAfterCloser(index: Int): Boolean =
+    index + 1 < length && afterCloser.matches(this[index + 1].toString())
 
 // Distinguish an adjacent Markdown link from a path like files[1](v2)-draft/.
 // Limit lookahead to one destination so nested input cannot rescan the same suffix.
