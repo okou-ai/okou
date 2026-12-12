@@ -395,8 +395,10 @@ locked resolution before compilation.
 
 On an initial or full run of an iOS pull request or a merge group with source
 changes, the package runner compiles the App for testing while the simulator
-runner boots the iPhone. The package runner uploads the complete Xcode products
-and runs the standalone ChatDomain and ChatData suites. The simulator runner
+runner boots the iPhone. The package runner transfers the test specification
+and linked products, then runs the standalone ChatDomain and ChatData suites.
+Top-level object files and Swift modules stay on the build runner. The transfer
+preserves complete bundles, frameworks and debug symbols. The simulator runner
 verifies the artifact digest, run, checkout, package lock and toolchain, then
 uses the transferred `.xctestrun` to execute the full App suite. Both test
 results are required. The simulator runner downloads during boot and waits
