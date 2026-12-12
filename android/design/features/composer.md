@@ -301,7 +301,10 @@ Typing or deleting changes the query and filters the latest available data,
 including when returning to an earlier query. A new query starts at top;
 closing and reopening the suggestions also uses the latest data. Scrolling,
 keyboard highlight and IME composition-range changes alone do not adopt a
-background response. With no snapshot, allow the first usable response to
+background response. A popup suppressed by a Snackbar or without enough
+space has no retained presentation. Its first visible frame uses the latest
+available cache; retention starts only when the candidate surface is shown.
+With no snapshot, allow the first usable response to
 replace loading; a confirmed-empty snapshot is usable data. Apply the same
 rule to the shared Workflow reference picker and compact full-screen fallback,
 preserving committed-query behavior during uncommitted search composition.
@@ -667,6 +670,9 @@ position throughout.
   the previous query, then close and reopen; each uses the latest cache.
   Repeat in the full-screen picker, including composition-range changes,
   unknown initial data, confirmed-empty data and access denial.
+  Type a slash while a Snackbar suppresses candidates, update the cache,
+  then dismiss the Snackbar without editing. Verify that the first visible
+  candidates use the latest directory and recent-use data.
   Repeat selection and inside/outside-touch dismissal in For You, including
   a large-text app bar and the hidden-bar low-space layout. Lock a direction
   during submission/confirmation: retain the leading target and text start,

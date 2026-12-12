@@ -56,6 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -399,13 +400,13 @@ internal fun ChatComposerField(
     val workflowOwner = remember(target.key) { Any() }
     var composerBounds by remember(target.key) { mutableStateOf(Rect.Zero) }
     val workflowQuery = workflowToken?.query.orEmpty()
-    val displayedWorkflowState =
-        if (workflowToken == null || input.value.sameDraftPosition(dismissedSuggestionInput))
-            workflowState
+    val workflowPresentation =
+        if (workflowToken == null || input.value.sameDraftPosition(dismissedSuggestionInput)) null
         else
-            key(workflowCatalog, target.key, workflowToken) {
-                retainWorkflowSuggestions(workflowState)
+            remember(workflowCatalog, target.key, workflowToken) {
+                WorkflowSuggestionPresentation()
             }
+    val displayedWorkflowState = workflowPresentation?.display(workflowState) ?: workflowState
     val workflowCandidates =
         remember(displayedWorkflowState.snapshot, workflowQuery, workflowToken != null) {
             if (workflowToken == null) WorkflowCandidates()
@@ -433,6 +434,8 @@ internal fun ChatComposerField(
     val mentionHeight =
         if (mentionToken != null) mentionPanelHeight(workflowAnchor, appBarHeight) else null
     val workflowOpen = suggestionsAvailable && workflowToken != null && workflowHeight != null
+    if (workflowPresentation != null)
+        SideEffect { workflowPresentation.commit(displayedWorkflowState, visible = workflowOpen) }
     val mentionOpen = suggestionsAvailable && mentionToken != null && mentionHeight != null
     val suggestionOpen = workflowOpen || mentionOpen
     val compactToken = workflowToken.takeIf {

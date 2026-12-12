@@ -32,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -256,10 +257,12 @@ internal fun ComposerWorkflowPickerContent(
     val committedQuery = pickerState.committedQuery
     if (refreshOnOpen) LaunchedEffect(catalog) { catalog.refresh() }
     val state = key(catalog) { catalog.state.collectAsStateWithLifecycle().value }
-    val displayedState =
-        key(catalog, pickerState, committedQuery) {
-            retainWorkflowSuggestions(state, pickerState.hasPendingInput)
+    val presentation =
+        remember(catalog, pickerState, committedQuery) {
+            WorkflowSuggestionPresentation()
         }
+    val displayedState = presentation.display(state, pickerState.hasPendingInput)
+    SideEffect { presentation.commit(displayedState, visible = true) }
     val candidates =
         remember(displayedState.snapshot, committedQuery) {
             displayedState.snapshot?.candidates(committedQuery) ?: WorkflowCandidates()
