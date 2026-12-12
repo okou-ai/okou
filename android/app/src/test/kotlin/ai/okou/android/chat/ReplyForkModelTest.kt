@@ -98,6 +98,44 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
         }
 
     @Test
+    fun rejectedForkKeepsExplicitAutoOnRetryAfterOwnerReplacement() = check { service, _, create ->
+        val first = create(false, identity)
+        runCurrent()
+        assertTrue(first.startFork(thread, reply))
+        val target = checkNotNull(first.replyFork)
+        first.edit(target, "Try this instead")
+        first.editDraftModel(target, DraftModelSelection(null))
+        service.firstWrite = { throw ApiFailure.Network(IOException("lost response")) }
+        first.send(target)
+        runCurrent()
+        val original = service.firstInputs.single()
+        assertEquals(CanonicalOptional.Present(null), original.model)
+
+        val rejection = service.gate()
+        service.firstWrite = {
+            rejection.await()
+            throw ApiFailure.Http(422, null, null, null)
+        }
+        val second = create(true, identity)
+        runCurrent()
+        assertTrue(second.startFork(thread, reply))
+        val resumed = checkNotNull(second.replyFork)
+        assertFalse(second.uiState.value.canSend(resumed))
+        rejection.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(original, original), service.firstInputs)
+        assertTrue(second.uiState.value.entry(resumed).forkRejected)
+
+        service.firstWrite = { AcceptedInput(it.clientThreadId) }
+        second.send(resumed)
+        advanceUntilIdle()
+        val retry = service.firstInputs.drop(2).single()
+        assertEquals(original.prompt, retry.prompt)
+        assertEquals(original.sourceEventId, retry.sourceEventId)
+        assertEquals(original.model, retry.model)
+    }
+
+    @Test
     fun lostResponseReplaysTheSameOutsideRequestAndDoubleTapIsIgnored() =
         check { service, _, create ->
             val model = create(false, identity)

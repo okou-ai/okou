@@ -345,14 +345,7 @@ internal class ChatComposerOwner(
             val firstInputs = store.takeFirstInputs(identity)
             val hydrated =
                 if (firstInputs.isEmpty()) restored
-                else
-                    restored.copy(
-                        entries =
-                            restored.entries +
-                                firstInputs.mapValues { (key, input) ->
-                                    (restored.entries[key] ?: ComposerEntry()).copy(pending = input)
-                                },
-                    )
+                else restored.copy(entries = restored.entries + firstInputs)
             val journal =
                 opening.fold(hydrated) { value, action ->
                     when (action) {
@@ -387,7 +380,7 @@ internal class ChatComposerOwner(
                 store.pruneAttachmentCache(
                     identity,
                     (restored.drafts.values +
-                            firstInputs.values.mapNotNull { it.firstInput?.draft })
+                            firstInputs.values.mapNotNull { it.pending?.firstInput?.draft })
                         .flatMap { draft -> draft.attachments.map { it.key } }
                         .toSet(),
                 )
