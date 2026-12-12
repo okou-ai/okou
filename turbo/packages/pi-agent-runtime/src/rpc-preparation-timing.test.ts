@@ -40,6 +40,8 @@ describe("Pi sandbox RPC preparation observability", () => {
       MemoryPiSession.create({ cwd, id: SESSION_ID }).toJsonl(),
     );
     const observed: PiPreparationObservation[] = [];
+    const stopContext = vi.fn();
+    let contextWindow: number | undefined;
 
     await expect(
       runPiOfficialRpcMode({
@@ -57,12 +59,18 @@ describe("Pi sandbox RPC preparation observability", () => {
           apiKey: "synthetic-key",
           baseUrl: "http://127.0.0.1:1",
         },
+        onContextReady(read) {
+          contextWindow = read()?.contextWindow;
+          return stopContext;
+        },
         onPreparationTiming(observation) {
           observed.push(observation);
         },
       }),
     ).rejects.toThrow(RPC_MODE_REACHED);
 
+    expect(contextWindow).toBeGreaterThan(0);
+    expect(stopContext).toHaveBeenCalledOnce();
     expect(
       observed.map((observation) => {
         return observation.phase;

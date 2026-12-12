@@ -1,5 +1,8 @@
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import { command } from "ccstate";
-import { and, eq, gt, lte } from "drizzle-orm";
+import { and, eq, exists, gt, lte } from "drizzle-orm";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { activeAgentRuns as runs } from "@okouai/db/schema/active-agent-run";
 import { sandboxNodes as nodes } from "@okouai/db/schema/sandbox-node";
@@ -11,8 +14,12 @@ import { setResHeader$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import { writeDb$ } from "../external/db";
 import type { RouteEntry } from "../route-entry";
-import { nodeTicketPublicKeys } from "../services/node-ticket";
-import { createHostPipeGrant, pipeRelayUrl } from "../services/pipe-grant";
+import { nodeTicketPublicKeys, signNodeTicket } from "../services/node-ticket";
+import {
+  contextClientGrant,
+  createHostPipeGrant,
+  pipeRelayUrl,
+} from "../services/pipe-grant";
 
 const LEASE_SECONDS = 60;
 const offerBody$ = bodyResultOf(nodeTunnelContract.offerSandbox);
@@ -67,7 +74,11 @@ const offer$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!assignment?.runnerId || assignment.generation === null) {
     return unavailable();
   }
+  const contextOnly =
+    targets.length === 1 && targets[0] === "svc:agent:context";
   const grant = createHostPipeGrant({
+    // Bound existing streams as well as new opens. The relay closes at expiry.
+    ...(contextOnly ? { maxTtlSeconds: 300 } : {}),
     orgId: auth.orgId,
     userId: auth.userId,
   });
@@ -151,12 +162,108 @@ const release$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: { ok: true as const } };
 });
 
+const contextBody$ = bodyResultOf(nodeTunnelContract.openAgentContext);
+const openContext$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const auth = get(organizationAuthContext$);
+  const body = await get(contextBody$);
+  signal.throwIfAborted();
+  if (!body.ok) {
+    return body.response;
+  }
+  const switches = await set(
+    loadUserFeatureSwitchContext$,
+    auth.orgId,
+    auth.userId,
+    signal,
+  );
+  signal.throwIfAborted();
+  if (
+    !isFeatureEnabled(FeatureSwitchKey.LiveAgentContext, switches) ||
+    !isFeatureEnabled(FeatureSwitchKey.SandboxNode, switches)
+  ) {
+    return unavailable();
+  }
+  const { runId } = body.data;
+  const db = set(writeDb$);
+  const instant = now();
+  // Consume only the built-in context offer. Keep claimed=true across API versions.
+  const [offer] = await db
+    .update(nodes)
+    .set({ targets: [] })
+    .where(
+      and(
+        eq(nodes.runId, runId),
+        eq(nodes.targets, ["svc:agent:context"]),
+        gt(nodes.leaseUntil, new Date(instant)),
+        gt(nodes.pipeExp, Math.floor(instant / 1000)),
+        exists(
+          db
+            .select({ id: runs.runId })
+            .from(runs)
+            .where(
+              and(
+                ownedRun(auth, runId),
+                eq(runs.runnerId, nodes.runnerId),
+                eq(runs.runnerHeartbeatGeneration, nodes.runnerGeneration),
+              ),
+            ),
+        ),
+      ),
+    )
+    .returning({
+      nodeId: nodes.nodeId,
+      pipeId: nodes.pipeId,
+      exp: nodes.pipeExp,
+    });
+  signal.throwIfAborted();
+  const issuedAt = Math.floor(now() / 1000);
+  if (!offer || offer.exp <= issuedAt) {
+    return unavailable();
+  }
+  const nodeId = `context:${runId}:${offer.nodeId}:${offer.pipeId}`;
+  const ticket = signNodeTicket(
+    {
+      nodeId,
+      orgId: auth.orgId,
+      userId: auth.userId,
+      maxTtlSeconds: offer.exp - issuedAt,
+      scope: ["svc:agent"],
+      loopbackOnly: false,
+    },
+    issuedAt,
+  );
+  return {
+    status: 200 as const,
+    body: {
+      authorization: { ...ticket, nodeId, localPort: null },
+      grant: contextClientGrant(
+        auth.orgId,
+        auth.userId,
+        offer.pipeId,
+        offer.exp,
+      ),
+    },
+  };
+});
+
 const hostAuth = {
   requireOrganization: true,
   accept: ["agent"],
   requiredCapability: "sandbox-node:publish",
 } as const;
 export const sandboxNodeRoutes: readonly RouteEntry[] = [
+  {
+    route: nodeTunnelContract.openAgentContext,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        accept: ["session"],
+      },
+      openContext$,
+    ),
+  },
   {
     route: nodeTunnelContract.offerSandbox,
     handler: authRoute(hostAuth, offer$),

@@ -314,6 +314,22 @@
       "timeout": "Timeout"
     }
   },
+  "agentContext": {
+    "assistant": "Pesan asisten",
+    "breakdown": "Komposisi teks",
+    "calls": "Panggilan alat",
+    "connecting": "Menghubungkan…",
+    "ended": "Proses selesai",
+    "inputTokens": "{{input}} token",
+    "instructions": "Instruksi",
+    "live": "Langsung",
+    "results": "Hasil alat",
+    "retry": "Coba lagi",
+    "title": "Konteks",
+    "tokens": "{{input}} / {{limit}} token",
+    "unavailable": "Konteks langsung tidak tersedia",
+    "user": "Pesan pengguna"
+  },
   "appShell": {
     "pwaNavigation": {
       "back": "Kembali",

@@ -1,0 +1,351 @@
+import { CANONICAL_WORKING_DIR } from "@okouai/api-contracts/contracts/runners";
+import { createInterface } from "node:readline";
+import type { Readable } from "node:stream";
+import { contextSnapshotSchema } from "@okouai/core/node-tunnel/agent-context";
+import { glob, open } from "node:fs/promises";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import type { NodeService } from "@okouai/core/node-tunnel/host";
+import type { ContextSnapshot } from "@okouai/core/node-tunnel/agent-context";
+import { uuid } from "zod";
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function textSize(value: unknown): number {
+  if (typeof value === "string") return Buffer.byteLength(value);
+  if (Array.isArray(value))
+    return value.reduce<number>((total, item: unknown) => {
+      return total + textSize(item);
+    }, 0);
+  return record(value) ? textSize(value.text) : 0;
+}
+function emptyBytes() {
+  return { instructions: 0, user: 0, assistant: 0, calls: 0, results: 0 };
+}
+
+// Count visible UTF-8 text only. Never serialize an input event or opaque reasoning.
+class Rollout {
+  bytes = emptyBytes();
+  snapshot?: ContextSnapshot;
+  base = 0;
+  item(item: unknown) {
+    if (!record(item)) return;
+    if (item.type === "message") {
+      const role = item.role;
+      const key =
+        role === "user" || role === "assistant" ? role : "instructions";
+      this.bytes[key] += textSize(item.content);
+    } else if (
+      item.type === "function_call" ||
+      item.type === "custom_tool_call"
+    ) {
+      this.bytes.calls += textSize(item.arguments ?? item.input);
+    } else if (
+      item.type === "function_call_output" ||
+      item.type === "custom_tool_call_output"
+    ) {
+      this.bytes.results += textSize(item.output);
+    }
+  }
+  ingest(line: string) {
+    const event: unknown = JSON.parse(line);
+    if (!record(event) || !record(event.payload)) return;
+    const p = event.payload;
+    if (event.type === "session_meta") {
+      this.base = textSize(p.base_instructions);
+      this.bytes.instructions = this.base;
+    } else if (event.type === "compacted") {
+      this.bytes = emptyBytes();
+      this.bytes.instructions = this.base;
+      if (Array.isArray(p.replacement_history)) {
+        for (const item of p.replacement_history) this.item(item);
+      } else this.bytes.instructions += textSize(p.message);
+      this.snapshot = {
+        runtime: "codex",
+        input: null,
+        window: this.snapshot?.window ?? null,
+        bytes: { ...this.bytes },
+      };
+    } else if (event.type === "response_item") this.item(p);
+    else if (
+      event.type === "event_msg" &&
+      p.type === "token_count" &&
+      record(p.info)
+    ) {
+      const usage = p.info.last_token_usage;
+      const window = p.info.model_context_window;
+      if (
+        record(usage) &&
+        typeof usage.input_tokens === "number" &&
+        typeof window === "number" &&
+        window > 0
+      ) {
+        this.snapshot = {
+          runtime: "codex",
+          input: usage.input_tokens,
+          window,
+          bytes: { ...this.bytes },
+        };
+      }
+    }
+  }
+}
+
+async function findRollout(home: string, thread: string, signal: AbortSignal) {
+  const sessions = join(home, "sessions");
+  const id = uuid().parse(thread);
+  for (let attempt = 0; attempt < 10; attempt++) {
+    for await (const path of glob(
+      `????/??/??/rollout-*-{${id},${id.replaceAll("-", "")}}.jsonl`,
+      { cwd: sessions },
+    )) {
+      return join(sessions, path);
+    }
+    await delay(500, undefined, { signal });
+  }
+  throw new Error("Codex session unavailable");
+}
+
+async function streamContext(
+  path: string,
+  rollout: Rollout | ClaudeSession,
+  signal: AbortSignal,
+  writer: WritableStreamDefaultWriter<Uint8Array>,
+) {
+  const file = await open(path, "r");
+  try {
+    const buffer = Buffer.alloc(65536);
+    const decoder = new TextDecoder();
+    let tail = "";
+    let last = "";
+    while (!signal.aborted) {
+      const { bytesRead } = await file.read(buffer, 0, buffer.length, null);
+      if (bytesRead) {
+        const lines = (
+          tail + decoder.decode(buffer.subarray(0, bytesRead), { stream: true })
+        ).split("\n");
+        tail = lines.pop() ?? "";
+        if (tail.length > 16 * 1024 * 1024)
+          throw new Error("Oversized session event");
+        for (const line of lines) if (line) rollout.ingest(line);
+        continue;
+      }
+      if (rollout.snapshot) {
+        const next = JSON.stringify(rollout.snapshot);
+        if (last !== next) {
+          await writer.write(Buffer.from(next + "\n"));
+          last = next;
+        }
+      }
+      await delay(750, undefined, { signal });
+    }
+  } finally {
+    await file.close();
+  }
+}
+
+function publisher(
+  pump: (
+    signal: AbortSignal,
+    writer: WritableStreamDefaultWriter<Uint8Array>,
+  ) => Promise<void>,
+): NodeService {
+  return (signal) => {
+    return Promise.resolve({
+      serve(stream) {
+        const writer = stream.writable.getWriter();
+        void pump(signal, writer).catch(() => {
+          if (!signal.aborted) stream.reset("internal", "Context unavailable");
+        });
+      },
+      close() {
+        /* The host aborts the stream signal on close. */
+      },
+    });
+  };
+}
+
+type Bytes = ContextSnapshot["bytes"];
+
+function countMessage(bytes: Bytes, message: unknown) {
+  if (!record(message)) return;
+  const key =
+    message.role === "assistant"
+      ? "assistant"
+      : message.role === "user"
+        ? "user"
+        : message.role === "toolResult"
+          ? "results"
+          : "instructions";
+  const blocks = Array.isArray(message.content)
+    ? message.content
+    : [message.content];
+  for (const block of blocks) {
+    if (
+      record(block) &&
+      (block.type === "tool_use" || block.type === "toolCall")
+    ) {
+      bytes.calls += Buffer.byteLength(
+        JSON.stringify(block.input ?? block.arguments ?? {}),
+      );
+    } else if (record(block) && block.type === "tool_result") {
+      bytes.results += textSize(block.content);
+    } else if (
+      typeof block === "string" ||
+      (record(block) && block.type === "text")
+    ) {
+      bytes[key] += textSize(block);
+    }
+  }
+}
+
+function tokens(value: unknown) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : 0;
+}
+
+class ClaudeSession {
+  bytes = emptyBytes();
+  snapshot?: ContextSnapshot;
+  ingest(line: string) {
+    const event: unknown = JSON.parse(line);
+    if (!record(event) || event.isSidechain === true) return;
+    if (event.type === "system" && event.subtype === "compact_boundary") {
+      this.bytes = { ...emptyBytes(), instructions: this.bytes.instructions };
+      this.snapshot = {
+        runtime: "claude-code",
+        input: null,
+        window: null,
+        bytes: { ...this.bytes },
+      };
+      return;
+    }
+    // Request blobs duplicate transcript messages. Only the shape contributes system text.
+    if (event.type === "api-request-shape" && record(event.shape)) {
+      this.bytes.instructions = textSize(event.shape.system);
+      return;
+    }
+    if (event.type !== "user" && event.type !== "assistant") return;
+    const msg = event.message;
+    if (!record(msg)) return;
+    countMessage(this.bytes, msg);
+    let input = this.snapshot?.input ?? null;
+    const usage = msg.usage;
+    if (
+      msg.role === "assistant" &&
+      record(usage) &&
+      typeof usage.input_tokens === "number"
+    ) {
+      const total =
+        tokens(usage.input_tokens) +
+        tokens(usage.cache_read_input_tokens) +
+        tokens(usage.cache_creation_input_tokens);
+      if (total > 0) input = total;
+    }
+    this.snapshot = {
+      runtime: "claude-code",
+      input,
+      // Claude Code supplies modelUsage.contextWindow on the terminal result only.
+      window: null,
+      bytes: { ...this.bytes },
+    };
+  }
+}
+
+export function contextService(
+  home: string,
+  thread: string,
+  claude = false,
+): NodeService {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(thread))
+    throw new Error("Invalid session ID");
+  return publisher(async (signal, writer) => {
+    if (claude) {
+      const project = CANONICAL_WORKING_DIR.replaceAll("/", "-");
+      const path = join(home, "projects", project, thread + ".jsonl");
+      await streamContext(path, new ClaudeSession(), signal, writer);
+    } else {
+      await streamContext(
+        await findRollout(home, thread, signal),
+        new Rollout(),
+        signal,
+        writer,
+      );
+    }
+  });
+}
+
+function snapshotService(read: () => ContextSnapshot | undefined) {
+  return publisher(async (signal, writer) => {
+    let last = "";
+    while (!signal.aborted) {
+      const snapshot = read();
+      if (snapshot) {
+        const next = JSON.stringify(snapshot);
+        if (last !== next) {
+          await writer.write(Buffer.from(next + "\n"));
+          last = next;
+        }
+      }
+      await delay(750, undefined, { signal });
+    }
+  });
+}
+
+export function acpContextService(
+  input: Readable,
+  stop: () => void,
+  signal: AbortSignal,
+) {
+  let current: ContextSnapshot | undefined;
+  const lines = createInterface({ input, signal });
+  lines.on("line", (line) => {
+    try {
+      const data = contextSnapshotSchema.parse(JSON.parse(line));
+      if (data.runtime === "antigravity") current = data;
+    } catch {
+      stop();
+    }
+  });
+  lines.on("close", () => {
+    return stop();
+  });
+  return snapshotService(() => {
+    return current;
+  });
+}
+
+export function piContextService(
+  read: () =>
+    | {
+        tokens: number | null;
+        contextWindow: number;
+        systemPrompt: string;
+        messages: readonly unknown[];
+      }
+    | undefined,
+) {
+  return snapshotService(() => {
+    const data = read();
+    if (!data) return undefined;
+    const bytes = emptyBytes();
+    bytes.instructions = textSize(data.systemPrompt);
+    for (const message of data.messages) {
+      if (
+        record(message) &&
+        (message.role === "compactionSummary" ||
+          message.role === "branchSummary")
+      ) {
+        bytes.instructions += textSize(message.summary);
+      } else countMessage(bytes, message);
+    }
+    return {
+      runtime: "pi",
+      input: data.tokens,
+      window: data.contextWindow,
+      bytes,
+    };
+  });
+}

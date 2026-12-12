@@ -314,6 +314,22 @@
       "timeout": "超時"
     }
   },
+  "agentContext": {
+    "assistant": "助理訊息",
+    "breakdown": "文字組成",
+    "calls": "工具呼叫",
+    "connecting": "正在連線…",
+    "ended": "執行已結束",
+    "inputTokens": "{{input}} tokens",
+    "instructions": "指令",
+    "live": "即時更新中",
+    "results": "工具結果",
+    "retry": "重試",
+    "title": "上下文",
+    "tokens": "{{input}} / {{limit}} tokens",
+    "unavailable": "暫時無法查看即時上下文",
+    "user": "使用者訊息"
+  },
   "appShell": {
     "pwaNavigation": {
       "back": "返回",

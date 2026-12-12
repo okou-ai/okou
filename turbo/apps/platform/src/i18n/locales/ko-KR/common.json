@@ -314,6 +314,22 @@
       "timeout": "시간 초과"
     }
   },
+  "agentContext": {
+    "assistant": "어시스턴트 메시지",
+    "breakdown": "텍스트 구성",
+    "calls": "도구 호출",
+    "connecting": "연결 중…",
+    "ended": "실행 종료",
+    "inputTokens": "{{input}} 토큰",
+    "instructions": "지침",
+    "live": "실시간",
+    "results": "도구 결과",
+    "retry": "다시 시도",
+    "title": "컨텍스트",
+    "tokens": "{{input}} / {{limit}} 토큰",
+    "unavailable": "실시간 컨텍스트를 사용할 수 없습니다",
+    "user": "사용자 메시지"
+  },
   "appShell": {
     "pwaNavigation": {
       "back": "뒤로",

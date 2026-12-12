@@ -328,6 +328,22 @@
       "timeout": "Timeout"
     }
   },
+  "agentContext": {
+    "assistant": "Messaggi assistente",
+    "breakdown": "Composizione del testo",
+    "calls": "Chiamate agli strumenti",
+    "connecting": "Connessione…",
+    "ended": "Esecuzione terminata",
+    "inputTokens": "{{input}} token",
+    "instructions": "Istruzioni",
+    "live": "In tempo reale",
+    "results": "Risultati degli strumenti",
+    "retry": "Riprova",
+    "title": "Contesto",
+    "tokens": "{{input}} / {{limit}} token",
+    "unavailable": "Contesto in tempo reale non disponibile",
+    "user": "Messaggi utente"
+  },
   "appShell": {
     "pwaNavigation": {
       "back": "Indietro",

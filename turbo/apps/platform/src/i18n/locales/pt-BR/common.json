@@ -328,6 +328,22 @@
       "timeout": "Tempo esgotado"
     }
   },
+  "agentContext": {
+    "assistant": "Mensagens do assistente",
+    "breakdown": "Composição do texto",
+    "calls": "Chamadas de ferramentas",
+    "connecting": "Conectando…",
+    "ended": "Execução encerrada",
+    "inputTokens": "{{input}} tokens",
+    "instructions": "Instruções",
+    "live": "Ao vivo",
+    "results": "Resultados das ferramentas",
+    "retry": "Tentar novamente",
+    "title": "Contexto",
+    "tokens": "{{input}} / {{limit}} tokens",
+    "unavailable": "Contexto ao vivo indisponível",
+    "user": "Mensagens do usuário"
+  },
   "appShell": {
     "pwaNavigation": {
       "back": "Voltar",

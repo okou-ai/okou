@@ -68,18 +68,23 @@ function base64UrlJson(value: unknown): string {
  * Signs a compact EdDSA JWS node ticket (see docs/node-tunnel-protocol.md).
  * `maxTtlSeconds` caps the lifetime so a ticket never outlives its approval.
  */
-export function signNodeTicket(params: {
-  readonly nodeId: string;
-  readonly orgId: string;
-  readonly userId: string;
-  readonly scope: readonly NodeTunnelService[] | readonly ["svc:vnc"];
-  readonly ticketId?: string;
-  readonly maxTtlSeconds?: number;
-  /** Restricts the ticket to the node's loopback link (`link: "loopback"`). */
-  readonly loopbackOnly: boolean;
-}): { readonly ticket: string; readonly ticketExp: number } {
+export function signNodeTicket(
+  params: {
+    readonly nodeId: string;
+    readonly orgId: string;
+    readonly userId: string;
+    readonly scope:
+      | readonly NodeTunnelService[]
+      | readonly ["svc:vnc"]
+      | readonly ["svc:agent"];
+    readonly ticketId?: string;
+    readonly maxTtlSeconds?: number;
+    /** Restricts the ticket to the node's loopback link (`link: "loopback"`). */
+    readonly loopbackOnly: boolean;
+  },
+  iat = Math.floor(now() / 1000),
+): { readonly ticket: string; readonly ticketExp: number } {
   const key = getNodeTicketKey();
-  const iat = Math.floor(now() / 1000);
   const lifetime =
     params.scope[0] === "svc:vnc" ? 15 * 60 : NODE_TICKET_TTL_SECONDS;
   const ttlSeconds = Math.max(

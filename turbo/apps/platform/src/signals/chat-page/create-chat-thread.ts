@@ -1,3 +1,4 @@
+import { createAgentContext } from "../agent-context.ts";
 import { isChatRunReference } from "@okouai/api-contracts/contracts/chat-run-reference";
 import { userMessageDocumentSchema } from "@okouai/api-contracts/validators/chat-threads";
 import { createMessageArtifactDetails } from "./chat-artifact-preview.ts";
@@ -3613,6 +3614,11 @@ function createThinkingIndicatorSignals() {
 
 function publicChatThreadEventSignals(events: MessageListSignals) {
   return {
+    liveRunId$: events.liveRunId$,
+    agentContext$: computed((get) => {
+      const runId = get(events.liveRunId$);
+      return runId ? createAgentContext(runId) : null;
+    }),
     latestRunFinishCreatedAt$: events.latestRunFinishCreatedAt$,
     latestAssistantTextCreatedAt$: events.latestAssistantTextCreatedAt$,
     visibleRows$: events.visibleRows$,

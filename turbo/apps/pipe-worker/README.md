@@ -49,6 +49,14 @@ pairing timeout and a maximum session lifetime of one hour.
 | `test`               | `okou-pipe-test`       | `workers.dev`                    |
 | `production`         | `okou-pipe-production` | `pipe.okou.site` (custom domain) |
 
+The API preview job deploys the checked-out relay with the `test` configuration
+and a distinct Worker name for each PR (`okou-pipe-preview-pr-<number>`) and
+for staging (`okou-pipe-preview-staging`). Each Worker owns its Durable Objects.
+The job derives the relay signing key from the same preview secret as the API,
+checks `/healthz`, then sets `OKOU_PIPE_RELAY_URL` before API validation.
+Closing or merging a PR removes its relay under the API deployment lock.
+Pushes to main refresh the staging Worker, which survives PR cleanup.
+
 Production deploys run automatically through `.github/workflows/release-please.yml`
 (`deploy-pipe-worker-production`) via `.github/scripts/deploy-pipe-worker.sh`
 when a `chore: release main` PR releases `turbo/apps/pipe-worker`, after API and

@@ -328,6 +328,22 @@
       "timeout": "Délai d'attente"
     }
   },
+  "agentContext": {
+    "assistant": "Messages de l’assistant",
+    "breakdown": "Répartition du texte",
+    "calls": "Appels d’outils",
+    "connecting": "Connexion…",
+    "ended": "Exécution terminée",
+    "inputTokens": "{{input}} jetons",
+    "instructions": "Instructions",
+    "live": "En direct",
+    "results": "Résultats des outils",
+    "retry": "Réessayer",
+    "title": "Contexte",
+    "tokens": "{{input}} / {{limit}} jetons",
+    "unavailable": "Contexte en direct indisponible",
+    "user": "Messages utilisateur"
+  },
   "appShell": {
     "pwaNavigation": {
       "back": "Retour",

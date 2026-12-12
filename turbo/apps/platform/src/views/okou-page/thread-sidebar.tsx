@@ -1,3 +1,4 @@
+import { AgentContextPanel } from "./agent-context.tsx";
 import { RemoteDesktop } from "./remote-desktop.tsx";
 import type { UIEvent as ReactUIEvent } from "react";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -614,6 +615,15 @@ export function ThreadSidebarSlot({
       return (
         <ThreadMailBatchPanel
           key={target.signals.batchId}
+          thread={thread}
+          signals={target.signals}
+        />
+      );
+    }
+    case "context": {
+      return (
+        <AgentContextPanel
+          key={target.signals.runId}
           thread={thread}
           signals={target.signals}
         />

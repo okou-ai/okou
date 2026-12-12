@@ -45,6 +45,7 @@ mod exec_boundary;
 mod heartbeat_monitor;
 mod jsonl_result;
 mod line_reader;
+mod live_context;
 mod message_event_delivery;
 mod native_child;
 mod native_execution;
@@ -1122,6 +1123,7 @@ async fn execute_cli_inner(
         timing.before_spawn();
     }
     let mut child = cmd.spawn()?;
+    let mut claude_publisher = None;
     if let Some(timing) = pi_startup {
         timing.after_spawn();
     }
@@ -1523,6 +1525,20 @@ async fn execute_cli_inner(
                                         continue;
                                     }
                                 }
+                            }
+                            if runtime.framework == env::Framework::ClaudeCode
+                                && claude_publisher.is_none()
+                                && event.get("type").and_then(serde_json::Value::as_str) == Some("system")
+                                && event.get("subtype").and_then(serde_json::Value::as_str) == Some("init")
+                                && let Some(id) = event.get("session_id").and_then(serde_json::Value::as_str)
+                                && guest_contracts::cli_agent_session_id::is_valid_cli_agent_session_id(id)
+                            {
+                                claude_publisher = live_context::start(
+                                    runtime,
+                                    workload_containment,
+                                    &["publish-context", runtime.claude_config_dir.as_ref(), id, "--claude"],
+                                    Stdio::null(),
+                                );
                             }
                             if replay_user_messages {
                                 match active_input_controller.replay_user_event_action(&event) {

@@ -56,6 +56,7 @@ const nodeTunnelPipeGrantSchema = object({
 
 /** Canonical, exact targets only. A TCP wildcard is never a sandbox grant. */
 const sandboxTargetSchema = union([
+  literal("svc:agent:context"),
   literal("svc:agent"),
   string()
     .regex(/^tcp:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/)
@@ -83,6 +84,20 @@ const sandboxOfferSchema = object({
 export type SandboxOffer = zInfer<typeof sandboxOfferSchema>;
 
 export const nodeTunnelContract = initContract().router({
+  openAgentContext: {
+    method: "POST",
+    path: "/api/node-tunnel/sandbox/context",
+    headers: authHeadersSchema,
+    body: object({ runId: uuid() }).strict(),
+    responses: {
+      200: object({
+        authorization: nodeTunnelTicketSchema,
+        grant: nodeTunnelPipeGrantSchema,
+      }),
+      ...sandboxErrors,
+    },
+    summary: "Claim a one-use agent context stream for your running Sandbox",
+  },
   offerSandbox: {
     method: "POST",
     path: "/api/node-tunnel/sandbox/offer",

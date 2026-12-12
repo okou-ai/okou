@@ -314,6 +314,22 @@
       "timeout": "Time-out"
     }
   },
+  "agentContext": {
+    "assistant": "Assistentenantworten",
+    "breakdown": "Textanteile",
+    "calls": "Toolaufrufe",
+    "connecting": "Verbindung wird hergestellt…",
+    "ended": "Lauf beendet",
+    "inputTokens": "{{input}} Tokens",
+    "instructions": "Anweisungen",
+    "live": "Live",
+    "results": "Toolergebnisse",
+    "retry": "Erneut versuchen",
+    "title": "Kontext",
+    "tokens": "{{input}} / {{limit}} Tokens",
+    "unavailable": "Live-Kontext nicht verfügbar",
+    "user": "Nutzernachrichten"
+  },
   "appShell": {
     "pwaNavigation": {
       "back": "Zurück",

@@ -57,6 +57,7 @@ export enum FeatureSwitchKey {
   UsageSubscriptionTokens = "usageSubscriptionTokens",
   StrictModelProviderFirewall = "strictModelProviderFirewall",
   BrowserRemoteDesktop = "browserRemoteDesktop",
+  LiveAgentContext = "liveAgentContext",
   SandboxNode = "sandboxNode",
   MarkdownTableReader = "markdownTableReader",
 }

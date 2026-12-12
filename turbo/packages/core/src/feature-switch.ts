@@ -93,6 +93,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "View and control the desktop of an approved computer from the browser.",
     enabled: false,
   },
+  [FeatureSwitchKey.LiveAgentContext]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Show live agent context size and text composition in the chat sidebar. Requires Sandbox nodes.",
+    enabled: false,
+  },
   [FeatureSwitchKey.SandboxNode]: {
     maintainer: "ethan@okou.ai",
     description:

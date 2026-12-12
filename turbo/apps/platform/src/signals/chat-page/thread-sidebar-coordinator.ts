@@ -471,6 +471,16 @@ export const openThreadMailDraft$ = command(
   },
 );
 
+export const openAgentContext$ = command(
+  ({ get, set }, thread: ChatPanelSignals, runId: string) => {
+    const signals = get(thread.agentContext$);
+    if (signals?.runId !== runId) {
+      return;
+    }
+    set(openOnThread$, thread, { type: "context", signals }, get(pageSignal$));
+  },
+);
+
 export const openThreadDesktop$ = command(
   ({ get, set }, threadId: string, connectionId: string, name: string) => {
     const thread = [get(currentLeftThread$), get(currentRightThread$)].find(
