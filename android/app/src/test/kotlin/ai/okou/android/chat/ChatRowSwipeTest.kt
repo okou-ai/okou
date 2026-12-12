@@ -113,6 +113,7 @@ class ChatRowSwipeTest {
 
     @Test
     @Config(qualifiers = "de-rDE-w320dp-h640dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun oversizedEndLabelKeepsTheChatTitleStyleAndOuterIconSpaceInBothDirections() {
         val direction = mutableStateOf(LayoutDirection.Ltr)
         compose.setContent {
@@ -140,7 +141,7 @@ class ChatRowSwipeTest {
             }
             val bounds = row.getUnclippedBoundsInRoot()
             val text = label.getUnclippedBoundsInRoot()
-            assertTrue(text.width > bounds.width)
+            assertTrue("$layout label $text should exceed row $bounds", text.width > bounds.width)
             assertEquals(42.dp, if (ltr) bounds.right - text.right else text.left - bounds.left)
             val layouts = mutableListOf<TextLayoutResult>()
             label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
