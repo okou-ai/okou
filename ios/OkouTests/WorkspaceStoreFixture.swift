@@ -36,7 +36,7 @@ let storeDate = "2026-09-17T10:00:00.000Z"
 func workspaceStoreFixture(
   file: StaticString = #filePath, line: UInt = #line, handler: @escaping ChatHTTPFixture.Handler
 ) -> ChatHTTPFixture {
-  ChatHTTPFixture(file: file, line: line) { request in
+  ChatHTTPFixture.api(file: file, line: line) { request in
     let path = request.url?.path ?? ""
     switch path {
     case "/api/chat-threads/snapshot":

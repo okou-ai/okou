@@ -105,4 +105,60 @@ final class DocumentContractTests: XCTestCase {
       ChatFeedbackSelection(
         message: message(.assistant), range: NSRange(location: 1, length: 1), visibleText: visible))
   }
+
+  func testFeedbackKeepsItsSourceWhileCopyExposesOnlyReadableContent() throws {
+    let catalog = "40000000-0000-4000-8000-000000000072"
+    let request = """
+      {"type":"additional_info","text":"Internal brief"},
+      {"type":"artifact","artifactId":"\(catalog)","titleSnapshot":"**Notes**"},
+      {"type":"feedback","quote":"Budget","source":{"type":"mail","id":"draft-1","status":"sent","sentId":"message-1"},
+       "note":[{"type":"artifact","artifactId":"\(catalog)","titleSnapshot":"Saved plan"}]},
+      {"type":"feedback","quote":"Timeline","source":{"type":"artifact","fileId":"file-1","filenameSnapshot":"Plan.md","artifactId":"\(catalog)"},"note":[]}
+      """
+    let saved = try JSONDecoder().decode(ChatDraftDocument.self, from: data(request))
+    let reopened = try JSONDecoder().decode(
+      ChatDraftDocument.self, from: JSONEncoder().encode(saved))
+    XCTAssertEqual(reopened, saved)
+    let sent = try XCTUnwrap(transcript(request).messages.first)
+    let parts = try XCTUnwrap(sent.userMessage?.bodyParts)
+    XCTAssertEqual(parts.map(\.type), ["artifact", "feedback", "feedback"])
+    let mail = try XCTUnwrap(parts.first { $0.quote == "Budget" })
+    XCTAssertEqual(mail.note?.first?.artifactId, catalog)
+    XCTAssertEqual(mail.source, .mail(id: "draft-1", status: .sent, sentId: "message-1"))
+    XCTAssertEqual(
+      parts.last?.source,
+      .artifact(fileId: "file-1", filenameSnapshot: "Plan.md", artifactId: catalog))
+    for visible in ["**Notes**", "Budget", "Saved plan", "Timeline"] {
+      XCTAssertTrue(sent.copyText.contains(visible))
+    }
+    for hidden in ["Internal brief", catalog, "file-1", "message-1", "draft-1"] {
+      XCTAssertFalse(sent.copyText.contains(hidden))
+    }
+    XCTAssertTrue(
+      try transcript(#"{"type":"additional_info","text":"Internal brief"}"#).messages.isEmpty)
+  }
+
+  func testInvalidKnownReferencesFailInBothMessagesAndNestedNotes() throws {
+    let catalog = "40000000-0000-4000-8000-000000000072"
+    for invalid in [
+      #"{"type":"artifact","artifactId":"bad","titleSnapshot":"Plan"}"#,
+      #"{"type":"artifact","artifactId":"\#(catalog)","titleSnapshot":""}"#,
+      #"{"type":"artifact","artifactId":"\#(catalog)","titleSnapshot":"Plan","href":"https://example.invalid"}"#,
+      #"{"type":"artifact","titleSnapshot":"Plan"}"#
+    ] {
+      XCTAssertThrowsError(try transcript(invalid), invalid)
+      XCTAssertThrowsError(
+        try transcript(#"{"type":"feedback","quote":"Plan","note":[\#(invalid)]}"#), invalid)
+    }
+    for source in [
+      #"{"type":"artifact","filenameSnapshot":"Plan.md"}"#,
+      #"{"type":"mail","id":"message","status":"future"}"#,
+      #"{"type":"mail","id":"","status":"draft"}"#,
+      #"{"type":"mail","id":"draft","status":"sent","sentId":""}"#
+    ] {
+      XCTAssertThrowsError(
+        try transcript(#"{"type":"feedback","quote":"Note","note":[],"source":\#(source)}"#), source
+      )
+    }
+  }
 }

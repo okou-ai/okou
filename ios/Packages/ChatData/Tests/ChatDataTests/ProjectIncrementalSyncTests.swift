@@ -9,7 +9,7 @@ import XCTest
 @MainActor
 final class ProjectIncrementalSyncTests: XCTestCase {
   func testSnapshotArchiveUsesCredentialFreeTransportAndChecksItsFrontier() async throws {
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       switch request.url?.path {
       case "/api/projects/snapshot":
@@ -36,7 +36,7 @@ final class ProjectIncrementalSyncTests: XCTestCase {
 
   func testExpiredPersistedCursorRebuildsOnceAndKeepsLaterChanges() async throws {
     let expired = Mutex(false)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       switch request.url?.path {
       case "/api/projects/snapshot":
@@ -62,7 +62,7 @@ final class ProjectIncrementalSyncTests: XCTestCase {
 
   func testAPartialTailFailureDoesNotAdvanceTheDurableCursor() async throws {
     let phase = Mutex(0)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       switch request.url?.path {
       case "/api/projects/snapshot": return projectBaseline()
@@ -101,7 +101,7 @@ final class ProjectIncrementalSyncTests: XCTestCase {
     let gate = ProjectEventResponseGate()
     let started = expectation(description: "The request reached the event endpoint")
     let returned = expectation(description: "The held HTTP handler returned")
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       switch request.url?.path {
       case "/api/projects/snapshot": return projectBaseline()

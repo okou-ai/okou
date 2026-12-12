@@ -10,18 +10,40 @@ import XCTest
 
 @MainActor
 final class ComposerVoiceInputTests: XCTestCase {
+  private func recordPendingQuota(
+    _ composer: ComposerDraftStore, capture: VoiceCaptureFixture, gate: VoiceResponseGate,
+    seconds: Int
+  ) async throws -> Task<Void, Never> {
+    let voice = try XCTUnwrap(composer.voice)
+    let starting = Task { await voice.start() }
+    addTeardownBlock { @MainActor in
+      gate.release()
+      starting.cancel()
+      await voice.discard()
+      await starting.value
+    }
+    await fulfillment(of: [gate.started], timeout: 3)
+    try await waitForBusinessResult(watching: voice.value, in: composer.store) {
+      voice.phase == .recording
+    }
+    capture.speak(seconds: seconds)
+    try await waitForBusinessResult(watching: voice.value, in: composer.store) {
+      voice.duration == Double(seconds)
+    }
+    XCTAssertEqual(voice.phase, .recording)
+    return starting
+  }
+
   func testFailedPolishRestoresRecordingAndReusesTranscriptsAfterRelaunch() async throws {
     let fixture = VoiceComposerFixture()
-    let root = temporaryRoot()
-    defer { try? FileManager.default.removeItem(at: root) }
+    let root = temporaryRootWithTeardown()
     let capture = VoiceCaptureFixture()
     let composer = fixture.composer(root: root, capture: capture)
     defer { composer.close() }
     composer.text = "Notes: "
-    let host = UIHostingController(rootView: MentionComposerHarness(state: composer))
-    let window = try await mountMentionHost(host)
+    let window = try await mountVoiceEditor(composer)
     defer { unmount(window) }
-    let input = try XCTUnwrap(mentionInputs(in: host.view).first)
+    let input = try XCTUnwrap(mentionInputs(in: window).first)
     try await focusMentionInput(input)
     input.selectedRange = NSRange(location: input.text.utf16.count, length: 0)
     let voice = try XCTUnwrap(composer.voice)
@@ -37,8 +59,7 @@ final class ComposerVoiceInputTests: XCTestCase {
     fixture.state.value.withLock { $0.failPolish = false }
     let restored = fixture.composer(root: root, capture: VoiceCaptureFixture())
     defer { restored.close() }
-    let restoredHost = UIHostingController(rootView: MentionComposerHarness(state: restored))
-    let restoredWindow = try await mountMentionHost(restoredHost)
+    let restoredWindow = try await mountVoiceEditor(restored)
     defer { unmount(restoredWindow) }
     await restored.voice?.finish()
     XCTAssertEqual(restored.text, "Notes: spoken words")
@@ -52,14 +73,12 @@ final class ComposerVoiceInputTests: XCTestCase {
 
   func testClosingDraftDuringTranscriptionKeepsRecordingOutOfReplacementDraft() async throws {
     let fixture = VoiceComposerFixture()
-    let root = temporaryRoot()
-    defer { try? FileManager.default.removeItem(at: root) }
+    let root = temporaryRootWithTeardown()
     let capture = VoiceCaptureFixture()
     let composer = fixture.composer(root: root, capture: capture)
     defer { composer.close() }
     composer.text = "Original draft"
-    let host = UIHostingController(rootView: MentionComposerHarness(state: composer))
-    let window = try await mountMentionHost(host)
+    let window = try await mountVoiceEditor(composer)
     defer { unmount(window) }
     let gate = VoiceResponseGate(started: expectation(description: "Polish requested"))
     fixture.state.value.withLock { $0.gate = gate }
@@ -94,8 +113,7 @@ final class ComposerVoiceInputTests: XCTestCase {
     capture.finalSeconds = 1
     let composer = fixture.composer(root: root, capture: capture)
     defer { composer.close() }
-    let host = UIHostingController(rootView: MentionComposerHarness(state: composer))
-    let window = try await mountMentionHost(host)
+    let window = try await mountVoiceEditor(composer)
     defer { unmount(window) }
     let gate = VoiceResponseGate(started: expectation(description: "Quota requested"))
     fixture.state.value.withLock {
@@ -103,21 +121,8 @@ final class ComposerVoiceInputTests: XCTestCase {
       $0.quotaAllowed = false
     }
     let voice = try XCTUnwrap(composer.voice)
-    let starting = Task { await voice.start() }
-    addTeardownBlock { @MainActor in
-      gate.release()
-      starting.cancel()
-      await voice.discard()
-      await starting.value
-    }
-    await fulfillment(of: [gate.started], timeout: 3)
-    try await waitForBusinessResult(watching: voice.value, in: composer.store) {
-      voice.phase == .recording
-    }
-    capture.speak(seconds: 15)
-    try await waitForBusinessResult(watching: voice.value, in: composer.store) {
-      voice.duration == 15
-    }
+    let starting = try await recordPendingQuota(
+      composer, capture: capture, gate: gate, seconds: 15)
     gate.release()
     await starting.value
     XCTAssertEqual(voice.phase, .saved)
@@ -141,8 +146,7 @@ final class ComposerVoiceInputTests: XCTestCase {
     let composer = fixture.composer(root: root, capture: capture)
     defer { composer.close() }
     composer.text = "Notes: "
-    let host = UIHostingController(rootView: MentionComposerHarness(state: composer))
-    let window = try await mountMentionHost(host)
+    let window = try await mountVoiceEditor(composer)
     defer { unmount(window) }
     let gate = VoiceResponseGate(started: expectation(description: "Quota requested"))
     fixture.state.value.withLock {
@@ -150,21 +154,8 @@ final class ComposerVoiceInputTests: XCTestCase {
       $0.quotaError = URLError(.notConnectedToInternet)
     }
     let voice = try XCTUnwrap(composer.voice)
-    let starting = Task { await voice.start() }
-    addTeardownBlock { @MainActor in
-      gate.release()
-      starting.cancel()
-      await voice.discard()
-      await starting.value
-    }
-    await fulfillment(of: [gate.started], timeout: 3)
-    try await waitForBusinessResult(watching: voice.value, in: composer.store) {
-      voice.phase == .recording
-    }
-    capture.speak(seconds: 1)
-    try await waitForBusinessResult(watching: voice.value, in: composer.store) {
-      voice.duration == 1
-    }
+    let starting = try await recordPendingQuota(
+      composer, capture: capture, gate: gate, seconds: 1)
     let finish = Task { await voice.finish() }
     addTeardownBlock { @MainActor in
       gate.release()
@@ -195,8 +186,7 @@ final class ComposerVoiceInputTests: XCTestCase {
     let restored = fixture.composer(root: root, capture: VoiceCaptureFixture())
     defer { restored.close() }
     addTeardownBlock { @MainActor in await restored.voice?.discard() }
-    let restoredHost = UIHostingController(rootView: MentionComposerHarness(state: restored))
-    let restoredWindow = try await mountMentionHost(restoredHost)
+    let restoredWindow = try await mountVoiceEditor(restored)
     defer { unmount(restoredWindow) }
     XCTAssertEqual(restored.voice?.duration, 1)
     await restored.voice?.finish()
@@ -211,27 +201,13 @@ final class ComposerVoiceInputTests: XCTestCase {
     let capture = VoiceCaptureFixture()
     let composer = fixture.composer(root: root, capture: capture)
     defer { composer.close() }
-    let host = UIHostingController(rootView: MentionComposerHarness(state: composer))
-    let window = try await mountMentionHost(host)
+    let window = try await mountVoiceEditor(composer)
     defer { unmount(window) }
     let gate = VoiceResponseGate(started: expectation(description: "Quota requested"))
     fixture.state.value.withLock { $0.quotaGate = gate }
     let voice = try XCTUnwrap(composer.voice)
-    let starting = Task { await voice.start() }
-    addTeardownBlock { @MainActor in
-      gate.release()
-      starting.cancel()
-      await voice.discard()
-      await starting.value
-    }
-    await fulfillment(of: [gate.started], timeout: 3)
-    try await waitForBusinessResult(watching: voice.value, in: composer.store) {
-      voice.phase == .recording
-    }
-    capture.speak(seconds: 16)
-    try await waitForBusinessResult(watching: voice.value, in: composer.store) {
-      voice.duration == 16
-    }
+    let starting = try await recordPendingQuota(
+      composer, capture: capture, gate: gate, seconds: 16)
     await voice.discard()
     await starting.value
     XCTAssertEqual(voice.phase, .idle)
@@ -255,8 +231,7 @@ final class ComposerVoiceInputTests: XCTestCase {
     let original = fixture.composer(root: root, capture: capture)
     defer { original.close() }
     original.text = "Original notes"
-    let host = UIHostingController(rootView: MentionComposerHarness(state: original))
-    let window = try await mountMentionHost(host)
+    let window = try await mountVoiceEditor(original)
     defer { unmount(window) }
     let starting = Task { await original.voice?.start() }
     addTeardownBlock { @MainActor in
@@ -271,8 +246,7 @@ final class ComposerVoiceInputTests: XCTestCase {
     let replacement = fixture.composer(
       root: root, capture: replacementCapture, target: .thread("other"))
     defer { replacement.close() }
-    let replacementHost = UIHostingController(rootView: MentionComposerHarness(state: replacement))
-    let replacementWindow = try await mountMentionHost(replacementHost)
+    let replacementWindow = try await mountVoiceEditor(replacement)
     defer { unmount(replacementWindow) }
     await replacement.voice?.start()
     replacementCapture.speak(seconds: 1)
@@ -293,14 +267,12 @@ final class ComposerVoiceInputTests: XCTestCase {
 final class VoiceAudioCaptureTests: XCTestCase {
   func testConfirmedSilenceLeavesDraftUnchangedWithoutVoiceRequests() async throws {
     let fixture = VoiceComposerFixture()
-    let root = temporaryRoot()
-    defer { try? FileManager.default.removeItem(at: root) }
+    let root = temporaryRootWithTeardown()
     let capture = VoiceCaptureFixture()
     let composer = fixture.composer(root: root, capture: capture)
     defer { composer.close() }
     composer.text = "Keep these notes"
-    let host = UIHostingController(rootView: MentionComposerHarness(state: composer))
-    let window = try await mountMentionHost(host)
+    let window = try await mountVoiceEditor(composer)
     defer { unmount(window) }
     let voice = try XCTUnwrap(composer.voice)
     await voice.start()
@@ -328,24 +300,26 @@ final class VoiceAudioCaptureTests: XCTestCase {
       channels[0][index] = value
       channels[1][index] = value
     }
+    // Feed consecutive buffers to exercise resampling across buffer boundaries.
     let encoder = try VoicePCMEncoder(format: format)
     let body = try encoder.convert(input)
+    let second = try encoder.convert(input)
     let tail = try encoder.convert(nil)
-    let bytes = body.pcm.count + tail.pcm.count
-    XCTAssertEqual(Double(bytes) / 32_000, 1, accuracy: 0.02)
+    let bytes = body.pcm.count + second.pcm.count + tail.pcm.count
+    XCTAssertEqual(Double(body.pcm.count) / 32_000, 1, accuracy: 0.02)
+    XCTAssertEqual(Double(bytes) / 32_000, 2, accuracy: 0.02)
+    XCTAssertGreaterThan(second.level, 0.1)
     XCTAssertGreaterThan(body.level, 0.1)
   }
 
   func testSuspensionDrainsFinalAudioBeforeTheSavedRecordingCanBeUsed() async throws {
     let fixture = VoiceComposerFixture()
-    let root = temporaryRoot()
-    defer { try? FileManager.default.removeItem(at: root) }
+    let root = temporaryRootWithTeardown()
     let capture = VoiceCaptureFixture()
     capture.finalSeconds = 1
     let composer = fixture.composer(root: root, capture: capture)
     defer { composer.close() }
-    let host = UIHostingController(rootView: MentionComposerHarness(state: composer))
-    let window = try await mountMentionHost(host)
+    let window = try await mountVoiceEditor(composer)
     defer { unmount(window) }
     let voice = try XCTUnwrap(composer.voice)
     await voice.start()
@@ -362,12 +336,8 @@ final class VoiceAudioCaptureTests: XCTestCase {
 
 @MainActor
 extension XCTestCase {
-  fileprivate func temporaryRoot() -> URL {
-    FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-  }
-
   fileprivate func temporaryRootWithTeardown() -> URL {
-    let root = temporaryRoot()
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     // XCTest runs this after the async teardown blocks registered by the caller.
     addTeardownBlock {
       if FileManager.default.fileExists(atPath: root.path) {
@@ -376,4 +346,10 @@ extension XCTestCase {
     }
     return root
   }
+}
+
+@MainActor
+func mountVoiceEditor(_ composer: ComposerDraftStore) async throws -> UIWindow {
+  // Voice insertion takes its destination from the mounted native editor.
+  try await mountMentionHost(UIHostingController(rootView: MentionComposerHarness(state: composer)))
 }

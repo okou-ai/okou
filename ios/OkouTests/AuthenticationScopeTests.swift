@@ -12,8 +12,7 @@ final class AuthenticationScopeTests: XCTestCase {
       let (provider, service) = try await session()
       let old = try XCTUnwrap(service.presentationScopeID)
       let reads = provider.clientReads
-      await reads.hold()
-      let refresh = try await refreshUntilRequest(service, at: reads)
+      let refresh = try await pausedRefresh(service, at: reads)
       let token = Task.immediate {
         try await service.accessToken(workspaceID: "org_one", scopeID: old)
       }
@@ -45,11 +44,9 @@ final class AuthenticationScopeTests: XCTestCase {
   }
 
   func testSigningOutRejectsOldTokensAfterALateMembershipResponse() async throws {
-    let (provider, authentication) = try await session()
-    await authentication.refresh()
+    let (provider, authentication) = try await verifiedSession()
     let scope = try XCTUnwrap(authentication.scopeID)
-    await provider.memberships.hold()
-    let refresh = try await refreshUntilRequest(authentication, at: provider.memberships)
+    let refresh = try await pausedRefresh(authentication, at: provider.memberships)
     try await authentication.signOut()
     await provider.memberships.releaseAll()
     await refresh.task.value
@@ -62,9 +59,9 @@ final class AuthenticationScopeTests: XCTestCase {
     let presentation = try XCTUnwrap(authentication.presentationScopeID)
     XCTAssertEqual(authentication.presentationWorkspaceID, "org_one")
     XCTAssertNil(authentication.scopeID)
-    await provider.clientReads.hold()
     await provider.memberships.hold()
-    let refresh = try await refreshUntilRequest(authentication, at: provider.clientReads)
+    addTeardownBlock { await provider.memberships.releaseAll() }
+    let refresh = try await pausedRefresh(authentication, at: provider.clientReads)
     let authorized = expectation(description: "Scoped request resumes after identity verification")
     let token = Task.immediate {
       let value = try await authentication.accessToken(
@@ -114,13 +111,15 @@ final class AuthenticationScopeTests: XCTestCase {
     await authentication.refresh()
     try await assertToken(authentication)
     XCTAssertEqual(authentication.scopeID, presentation)
+    await assertRejected(authentication, workspace: "org_two", scope: presentation)
   }
 
   func testRevokedSessionRemovesTheRestoredHomeScope() async throws {
     let (provider, authentication) = try await session()
-    XCTAssertNotNil(authentication.presentationScopeID)
+    let scope = try XCTUnwrap(authentication.presentationScopeID)
     provider.state.withLock { $0.signedOut = true }
     await authentication.refresh()
+    await assertRejected(authentication, workspace: "org_one", scope: scope)
     XCTAssertNil(authentication.presentationScopeID)
     XCTAssertNil(authentication.scopeID)
   }
@@ -133,8 +132,7 @@ final class AuthenticationMembershipTests: XCTestCase {
       $0.activeWorkspaceID = nil
       $0.pending = true
     }
-    await provider.activation.hold()
-    let refresh = try await refreshUntilRequest(authentication, at: provider.activation)
+    let refresh = try await pausedRefresh(authentication, at: provider.activation)
     XCTAssertNil(authentication.scopeID)
     XCTAssertNil(authentication.presentationScopeID)
     await provider.activation.releaseAll()
@@ -156,6 +154,7 @@ final class AuthenticationMembershipTests: XCTestCase {
     try await assertToken(authentication)
     await authentication.refresh()
     XCTAssertEqual(authentication.scopeID, scope)
+    await assertRejected(authentication, workspace: "org_one", scope: scope)
     try await assertToken(authentication)
   }
 
@@ -170,6 +169,7 @@ final class AuthenticationMembershipTests: XCTestCase {
       await authentication.refresh()
       XCTAssertNil(authentication.scopeID)
       XCTAssertNotNil(authentication.errorMessage)
+      await assertRejected(authentication, workspace: "org_one", scope: "unverified")
       provider.state.withLock {
         $0.failMemberships = false
         $0.failActivation = false
@@ -180,8 +180,7 @@ final class AuthenticationMembershipTests: XCTestCase {
   }
 
   func testRemovedMembershipRevokesTheOldScopeBeforeAnotherWorkspaceIsSelected() async throws {
-    let (provider, authentication) = try await session { $0.workspaceIDs = ["org_one", "org_two"] }
-    await authentication.refresh()
+    let (provider, authentication) = try await verifiedSession(["org_one", "org_two"])
     let oldScope = try XCTUnwrap(authentication.scopeID)
     provider.state.withLock { $0.workspaceIDs = ["org_two"] }
     await authentication.refresh()
@@ -192,8 +191,7 @@ final class AuthenticationMembershipTests: XCTestCase {
 
   func testCancelledMembershipVerificationCanRetryWithoutReusingItsOldRead() async throws {
     let (provider, authentication) = try await session()
-    await provider.memberships.hold()
-    let cancelled = try await refreshUntilRequest(authentication, at: provider.memberships)
+    let cancelled = try await pausedRefresh(authentication, at: provider.memberships)
     cancelled.task.cancel()
     await provider.memberships.releaseAll()
     await cancelled.task.value
@@ -234,19 +232,17 @@ final class AuthenticationMembershipTests: XCTestCase {
 
     XCTAssertEqual(authentication.workspaces.map(\.id), expected)
     XCTAssertEqual(queries.withLock { $0.compactMap(\.offset) }, ["0", "100", "200"])
-    XCTAssertTrue(
-      queries.withLock {
-        $0.allSatisfy { $0.sessionID == provider.state.withLock { $0.sessionID } }
-      })
+    let sessionID = provider.state.withLock { $0.sessionID }
+    XCTAssertEqual(queries.withLock { $0.map(\.sessionID) }, [sessionID, sessionID, sessionID])
     try await assertToken(authentication)
   }
 
   func testLateSingleMembershipSnapshotCannotReplaceANewerSDKWorkspaceChoice() async throws {
-    let (provider, authentication) = try await session { $0.workspaceIDs = ["org_one", "org_two"] }
-    await authentication.refresh()
+    let (provider, authentication) = try await verifiedSession(["org_one", "org_two"])
+    let oldScope = try XCTUnwrap(authentication.scopeID)
     provider.state.withLock { $0.workspaceIDs = ["org_one"] }
-    await provider.memberships.hold()
-    let refresh = try await membershipReadUntilRequest(authentication, provider: provider)
+    let refresh = try await pausedRefresh(
+      authentication, at: provider.memberships, workspacesOnly: true)
     // The provider re-adds the membership before confirming the user's selection,
     // while its earlier membership response is still pending on the wire.
     provider.state.withLock { $0.workspaceIDs = ["org_one", "org_two"] }
@@ -276,6 +272,7 @@ final class AuthenticationMembershipTests: XCTestCase {
     try await assertToken(authentication)
     await provider.memberships.release(fresh)
     await refresh.task.value
+    await assertRejected(authentication, workspace: "org_one", scope: oldScope)
 
     XCTAssertEqual(authentication.activeWorkspaceID, "org_two")
     XCTAssertEqual(authentication.workspaces.map(\.id), ["org_one", "org_two"])
@@ -283,11 +280,10 @@ final class AuthenticationMembershipTests: XCTestCase {
   }
 
   func testSignOutCancelsOriginalMembershipHTTPBeforeItsServerReply() async throws {
-    let (provider, authentication) = try await session()
-    await authentication.refresh()
+    let (provider, authentication) = try await verifiedSession()
     let oldScope = try XCTUnwrap(authentication.scopeID)
-    await provider.memberships.hold()
-    let refresh = try await membershipReadUntilRequest(authentication, provider: provider)
+    let refresh = try await pausedRefresh(
+      authentication, at: provider.memberships, workspacesOnly: true)
     let cancelled = expectation(description: "The original SDK membership HTTP disconnects")
     let disconnected = Mutex(false)
     provider.pendingRequestDisconnected.withLock {
@@ -302,7 +298,7 @@ final class AuthenticationMembershipTests: XCTestCase {
     try await authentication.signOut()
 
     await fulfillment(of: [cancelled], timeout: 3)
-    guard disconnected.withLock({ $0 }) else { return }
+    guard disconnected.withLock({ $0 }) else { return XCTFail("SDK remained connected") }
     await refresh.task.value
     XCTAssertTrue(authentication.workspaces.isEmpty)
     XCTAssertNil(authentication.scopeID)
@@ -311,14 +307,14 @@ final class AuthenticationMembershipTests: XCTestCase {
   }
 
   func testReplacementAccountResolvesBeforeRetiredMembershipServerReplies() async throws {
-    let (provider, authentication) = try await session()
-    await authentication.refresh()
+    let (provider, authentication) = try await verifiedSession()
     let oldScope = try XCTUnwrap(authentication.scopeID)
-    await provider.memberships.hold()
-    let old = try await membershipReadUntilRequest(authentication, provider: provider)
+    let old = try await pausedRefresh(
+      authentication, at: provider.memberships, workspacesOnly: true)
     provider.replaceAccount()
     try await authentication.clerk?.refreshClient()
-    let current = try await membershipReadUntilRequest(authentication, provider: provider)
+    let current = try await pausedRefresh(
+      authentication, at: provider.memberships, workspacesOnly: true)
     let settled = expectation(description: "The new account resolves and the retired read ends")
     let completed = Mutex(false)
     let resolution = Task {
@@ -334,7 +330,7 @@ final class AuthenticationMembershipTests: XCTestCase {
     }
     await provider.memberships.release(current.request)
     await fulfillment(of: [settled], timeout: 3)
-    guard completed.withLock({ $0 }) else { return }
+    guard completed.withLock({ $0 }) else { return XCTFail("New account was blocked") }
     await resolution.value
 
     XCTAssertEqual(authentication.workspaces.map(\.id), ["org_two"])
@@ -347,38 +343,50 @@ final class AuthenticationMembershipTests: XCTestCase {
 
 @MainActor
 extension XCTestCase {
-  fileprivate func membershipReadUntilRequest(
-    _ authentication: AuthenticationService, provider: AuthenticationHTTPFixture
+  /// The gate observes the SDK transport. It can never be satisfied by cached account data.
+  fileprivate func pausedRefresh(
+    _ service: AuthenticationService, at gate: AuthenticationRequestGate,
+    workspacesOnly: Bool = false, file: StaticString = #filePath, line: UInt = #line
   ) async throws -> (task: Task<Void, Never>, request: Int) {
-    let observation = await provider.memberships.observeRequests()
-    let began = expectation(description: "Membership read begins its original SDK HTTP")
-    let request = Mutex<Int?>(nil)
-    let observer = Task {
-      for await arrival in observation.arrivals {
-        request.withLock { $0 = arrival }
-        began.fulfill()
-        return
+    await gate.hold()
+    let reads = await gate.observeRequests()
+    let started = expectation(description: "Authenticated SDK request")
+    let observer = Task<Int?, Never> {
+      for await id in reads.arrivals {
+        started.fulfill()
+        return id
       }
+      return nil
     }
-    let reading = Task {
-      await authentication.refreshWorkspaces()
-      await provider.memberships.stopObserving(observation.id)
+    let refresh = Task {
+      if workspacesOnly { await service.refreshWorkspaces() } else { await service.refresh() }
+      await gate.stopObserving(reads.id)
     }
     addTeardownBlock {
-      reading.cancel()
-      await provider.memberships.releaseAll()
-      await reading.value
-      await provider.memberships.stopObserving(observation.id)
+      refresh.cancel()
+      await gate.releaseAll()
+      await gate.stopObserving(reads.id)
       observer.cancel()
-      await observer.value
+      _ = await observer.value
+      await refresh.value
     }
-    await fulfillment(of: [began], timeout: 3)
-    await provider.memberships.stopObserving(observation.id)
-    await observer.value
+    await fulfillment(of: [started], timeout: 3)
+    await gate.stopObserving(reads.id)
+    let id = await observer.value
+    try Task.checkCancellation()
     return (
-      reading,
-      try XCTUnwrap(request.withLock { $0 }, "Membership read ended before its HTTP request")
+      refresh,
+      try XCTUnwrap(id, service.errorMessage ?? "Missing SDK request", file: file, line: line)
     )
+  }
+
+  fileprivate func verifiedSession(_ workspaces: [String] = ["org_one"]) async throws
+    -> (AuthenticationHTTPFixture, AuthenticationService)
+  {
+    let (provider, service) = try await session { $0.workspaceIDs = workspaces }
+    await service.refresh()
+    try await assertToken(service)
+    return (provider, service)
   }
 
   func session(_ configure: (inout AuthenticationHTTPFixture.State) -> Void = { _ in })
@@ -411,36 +419,6 @@ extension XCTestCase {
         file: file, line: line)
       throw error
     }
-  }
-
-  fileprivate func refreshUntilRequest(
-    _ authentication: AuthenticationService, at gate: AuthenticationRequestGate,
-    file: StaticString = #filePath, line: UInt = #line
-  ) async throws -> (task: Task<Void, Never>, request: Int) {
-    let observation = await gate.observeRequests()
-    let refresh = Task {
-      await authentication.refresh()
-      await gate.stopObserving(observation.id)
-    }
-    addTeardownBlock {
-      refresh.cancel()
-      await gate.releaseAll()
-      await refresh.value
-      await gate.stopObserving(observation.id)
-    }
-    var request: Int?
-    for await arrival in observation.arrivals {
-      request = arrival
-      break
-    }
-    await gate.stopObserving(observation.id)
-    try Task.checkCancellation()
-    let observedRequest = try XCTUnwrap(
-      request,
-      "Refresh completed without the expected fixture request: "
-        + (authentication.errorMessage ?? "no authentication error"),
-      file: file, line: line)
-    return (refresh, observedRequest)
   }
 
   func assertToken(_ authentication: AuthenticationService) async throws {

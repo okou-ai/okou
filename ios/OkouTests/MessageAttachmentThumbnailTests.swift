@@ -16,7 +16,7 @@ final class MessageAttachmentThumbnailTests: XCTestCase {
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
     let denied = Mutex(false)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard
         matchesChatRequest(
           request, method: "GET", path: "/api/web/file-url", query: ["file_id": "image"])

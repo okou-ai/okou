@@ -30,7 +30,7 @@ final class SnapshotTransferTests: XCTestCase {
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
     let api = Mutex<[URLRequest]>([])
-    let fixture = ChatHTTPFixture(clientVersion: "4.5.6") { request in
+    let fixture = ChatHTTPFixture.api(clientVersion: "4.5.6") { request in
       guard request.httpMethod == "GET", let path = request.url?.path else {
         throw URLError(.unsupportedURL)
       }
@@ -81,7 +81,14 @@ final class SnapshotTransferTests: XCTestCase {
     XCTAssertEqual(history.persistedEventIDs.count, 2)
     XCTAssertEqual(downloads.withLock { $0 }, ["/list.gz", "/rows.gz"])
     let requests = api.withLock { $0 }
-    XCTAssertEqual(requests.count, 5)
+    // The server can append a row while the archive is being transferred. A fresh
+    // history confirms its tail once even when the first page reported no more rows.
+    XCTAssertEqual(
+      requests.compactMap { $0.url?.path },
+      [
+        "/api/chat-threads/snapshot", "/api/chat-threads/events", "/api/indicators",
+        historyPath + "/event-snapshot", historyPath + "/event-rows", historyPath + "/event-rows"
+      ])
     let session = try XCTUnwrap(requests.first?.value(forHTTPHeaderField: "X-Client-Session-Id"))
     XCTAssertNotNil(UUID(uuidString: session))
     XCTAssertEqual(session, session.lowercased())

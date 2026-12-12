@@ -75,7 +75,7 @@ final class RecommendedFollowupTests: XCTestCase {
     let cancelled = expectation(description: "Closing cancelled the follow-up request")
     let thread = ConversationHistoryFixture.threadID
     let input = ConversationHistoryFixture.id(1)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard try followupRequestEventID(request, threadID: thread) == input else {
         throw URLError(.unsupportedURL)
       }

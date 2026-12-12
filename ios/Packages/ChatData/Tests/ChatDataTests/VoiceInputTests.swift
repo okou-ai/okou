@@ -34,7 +34,7 @@ final class VoiceInputTests: XCTestCase {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let state = Mutex((requests: 0, failTail: true))
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       XCTAssertEqual(request.value(forHTTPHeaderField: "X-Client-Type"), "iOS")
       XCTAssertEqual(
         request.value(forHTTPHeaderField: "Authorization"), "Bearer local-test-session")
@@ -112,7 +112,7 @@ final class VoiceInputTests: XCTestCase {
   func testRecordingStorageSeparatesOriginsUsersWorkspacesAndTargets() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard let url = request.url, url.query == nil else { throw URLError(.unsupportedURL) }
       switch (request.httpMethod, url.path) {
       case ("POST", "/api/voice-io/transcribe/segment"):
@@ -157,7 +157,7 @@ final class VoiceInputTests: XCTestCase {
   }
 
   func testEphemeralVoiceStorageIsolatesSessionsAndCleansUpOnDiscard() async throws {
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard request.httpMethod == "POST" else { throw URLError(.unsupportedURL) }
       switch request.url?.path {
       case "/api/voice-io/transcribe/segment":
@@ -198,7 +198,7 @@ private struct SegmentOptions: Decodable {
 private struct PolishRequest: Decodable { let segments: [String] }
 
 private func voiceRecoveryHTTPFixture() -> ChatHTTPFixture {
-  ChatHTTPFixture { request in
+  ChatHTTPFixture.api { request in
     guard let url = request.url, url.query == nil else { throw URLError(.unsupportedURL) }
     switch (request.httpMethod, url.path) {
     case ("POST", "/api/voice-io/transcribe/segment"):

@@ -244,7 +244,7 @@ private final class ComputerAuthorizationFixture: Sendable {
     }
     let approvalPath = authorizationPath + (kind == .shell ? "/approve" : "/apply")
     let threadPath = "/api/chat-threads/\(Self.threadID)"
-    http = ChatHTTPFixture { request in
+    http = ChatHTTPFixture.api { request in
       let path = request.url?.path ?? ""
       let isAuthorizationRead = request.httpMethod == "GET" && path == authorizationPath
       let isAuthorizationWrite =

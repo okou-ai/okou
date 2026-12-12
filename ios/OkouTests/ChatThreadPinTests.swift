@@ -71,7 +71,7 @@ private final class PinOrderFixture: Sendable {
   init() {
     let state = ServerBox()
     server = state
-    http = ChatHTTPFixture { request in
+    http = ChatHTTPFixture.api { request in
       if request.httpMethod == "GET", request.url?.path == "/api/projects/events" {
         return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
       }

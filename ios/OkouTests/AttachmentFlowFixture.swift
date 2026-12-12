@@ -42,7 +42,7 @@ final class AttachmentFlowFixture: Sendable {
     feed: ChatHTTPFixture.Handler? = nil
   ) {
     let state = self.state
-    http = ChatHTTPFixture { request in
+    http = ChatHTTPFixture.api { request in
       let path = request.url?.path ?? ""
       if path == "/api/chat-drafts/composer" {
         return try Self.composerDraftResponse(request, path: path, state: state)

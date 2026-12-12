@@ -10,10 +10,9 @@ import XCTest
 final class ChatThreadActionsTests: XCTestCase {
   func testFailedProjectMoveRetriesItsIdentityAndSettlesEarlierFailedMoves() async throws {
     let fixture = ThreadActionsFixture()
-    let store = fixture.workspace()
+    let store = await fixture.open()
     defer { await store.close().value }
-    await store.refresh()
-    fixture.state.value.withLock { $0.failNext["project"] = 503 }
+    fixture.reject("project")
     let failed = await store.moveToProject(
       ThreadActionsFixture.thread, projectID: ThreadActionsFixture.project)
     XCTAssertFalse(failed)
@@ -21,13 +20,12 @@ final class ChatThreadActionsTests: XCTestCase {
     await store.refresh()
     XCTAssertEqual(store.list.threads.first?.projectId, ThreadActionsFixture.project)
     await (try XCTUnwrap(store.threadFeedback)).action()
-    let ids = fixture.writes.compactMap(\.eventID)
-    XCTAssertEqual(ids.count, 2)
-    XCTAssertEqual(ids.first, ids.last)
-    XCTAssertEqual(try XCTUnwrap(ids.first).split(separator: "-")[2].first, "7")
+    try fixture.assertRetried("project")
+    let id = try XCTUnwrap(fixture.writes.first?.eventID)
+    XCTAssertEqual(id.split(separator: "-")[2].first, "7")
     XCTAssertNil(store.threadFeedback)
 
-    fixture.state.value.withLock { $0.failNext["project"] = 503 }
+    fixture.reject("project")
     await store.moveToProject(
       ThreadActionsFixture.thread, projectID: ThreadActionsFixture.otherProject)
     let moved = await store.moveToProject(ThreadActionsFixture.thread, projectID: nil)
@@ -42,49 +40,33 @@ final class ChatThreadActionsTests: XCTestCase {
 
   func testRenameUpdatesListAndOpenChatBeforeSavingAndReconcilesWithRemoteTitles() async throws {
     let fixture = ThreadActionsFixture()
-    let store = fixture.workspace()
+    let store = await fixture.open()
     defer { await store.close().value }
-    await store.refresh()
     store.selectChat(ThreadActionsFixture.thread)
     store.list.beginRename(ThreadActionsFixture.thread)
     store.list.renameTitle = "  Focus for this week  "
-    let gate = HTTPResponseGate()
-    defer { gate.open() }
-    let requested = expectation(description: "Write reached the HTTP boundary")
-    fixture.state.value.withLock {
-      $0.nextGate = gate
-      $0.nextWriteRequested = { requested.fulfill() }
+    func assertTitle(_ expected: String) {
+      XCTAssertEqual(store.list.threads.first?.displayTitle, expected)
+      XCTAssertEqual(store.selectedConversation?.thread.displayTitle, expected)
     }
-    let saving = Task { await store.list.saveRename() }
-    addTeardownBlock { @MainActor in
-      saving.cancel()
-      gate.open()
-      await saving.value
+    await fixture.intercept(in: self) {
+      await store.list.saveRename()
+    } whilePending: {
+      XCTAssertNil(store.list.renameRequest)
+      assertTitle("Focus for this week")
+      await store.refresh()
+      assertTitle("Focus for this week")
     }
-    await fulfillment(of: [requested], timeout: 3)
-    XCTAssertNil(store.list.renameRequest)
-    XCTAssertEqual(store.list.threads.first?.displayTitle, "Focus for this week")
-    XCTAssertEqual(store.selectedConversation?.thread.displayTitle, "Focus for this week")
-
-    // An old server snapshot must not replace the title while its write is pending.
-    await store.refresh()
-    XCTAssertEqual(store.list.threads.first?.displayTitle, "Focus for this week")
-    XCTAssertEqual(store.selectedConversation?.thread.displayTitle, "Focus for this week")
-    gate.open()
-    await saving.value
     fixture.remote(kind: "renamed", extra: ",\"title\":\"Updated from another device\"")
     await store.refresh()
-    XCTAssertEqual(store.list.threads.first?.displayTitle, "Updated from another device")
-    XCTAssertEqual(store.selectedConversation?.thread.displayTitle, "Updated from another device")
+    assertTitle("Updated from another device")
   }
 
   func testMuteDenialAndUnmuteFailureKeepRecoverableState() async throws {
     let fixture = ThreadActionsFixture()
-    let store = fixture.workspace()
+    let store = await fixture.open(prepareComposer: true)
     defer { await store.close().value }
-    await store.prepareWorkspaceComposer()
-    await store.refresh()
-    fixture.state.value.withLock { $0.failNext["mute"] = 404 }
+    fixture.reject("mute", status: 404)
     await store.setMuted(ThreadActionsFixture.thread, muted: true)
     XCTAssertFalse(try XCTUnwrap(store.list.threads.first).isMuted)
     XCTAssertTrue(try XCTUnwrap(store.list.threads.first).isUnread)
@@ -95,7 +77,7 @@ final class ChatThreadActionsTests: XCTestCase {
     XCTAssertEqual(fixture.writes.map(\.action), ["mute", "mute", "unmute"])
     XCTAssertTrue(try XCTUnwrap(store.list.threads.first).isUnread)
     await store.setMuted(ThreadActionsFixture.thread, muted: true)
-    fixture.state.value.withLock { $0.failNext["unmute"] = 403 }
+    fixture.reject("unmute", status: 403)
     await store.setMuted(ThreadActionsFixture.thread, muted: false)
     XCTAssertTrue(try XCTUnwrap(store.list.threads.first).isMuted)
     XCTAssertEqual(store.threadFeedback?.actionTitle, "Retry")
@@ -107,19 +89,11 @@ final class ChatThreadActionsTests: XCTestCase {
   func testClosingWorkspaceCancelsMutationsAndDiscardsEditorsFeedbackAndUndo() async throws {
     for operation in ["archive", "mute", "rename"] {
       let fixture = ThreadActionsFixture()
-      let store = fixture.workspace()
+      let store = await fixture.open(prepareComposer: true)
       defer { await store.close().value }
-      await store.prepareWorkspaceComposer()
-      await store.refresh()
       store.selectChat(ThreadActionsFixture.thread)
-      let gate = HTTPResponseGate()
-      defer { gate.open() }
-      let requested = expectation(description: "Write reached the HTTP boundary")
-      fixture.state.value.withLock {
-        $0.nextGate = gate
-        $0.nextWriteRequested = { requested.fulfill() }
-      }
-      let pending = Task {
+      var closing: Task<Void, Never>?
+      await fixture.intercept(in: self) {
         switch operation {
         case "archive":
           await store.setArchived(ThreadActionsFixture.thread, archived: true, leaveDetail: true)
@@ -129,23 +103,15 @@ final class ChatThreadActionsTests: XCTestCase {
           store.list.renameTitle = "Old workspace edit"
           await store.list.saveRename()
         }
+      } whilePending: {
+        closing = store.close()
       }
-      addTeardownBlock { @MainActor in
-        pending.cancel()
-        gate.open()
-        await pending.value
-      }
-      await fulfillment(of: [requested], timeout: 3)
-      let closing = store.close()
-      gate.open()
-      await pending.value
-      await closing.value
+      await closing?.value
       XCTAssertNil(store.threadFeedback)
       XCTAssertNil(store.list.renameRequest)
       let freshFixture = ThreadActionsFixture()
-      let fresh = freshFixture.workspace()
+      let fresh = await freshFixture.open()
       defer { await fresh.close().value }
-      await fresh.refresh()
       XCTAssertEqual(fresh.list.threads.first?.title, "Planning a useful week")
       XCTAssertFalse(try XCTUnwrap(fresh.list.threads.first).isMuted)
       XCTAssertFalse(try XCTUnwrap(fresh.list.threads.first).isArchived)
@@ -158,10 +124,8 @@ final class ChatThreadActionsTests: XCTestCase {
 final class ChatThreadArchiveTests: XCTestCase {
   func testArchiveDismissesAttentionWhilePreservingUnreadStateAndUndo() async throws {
     let fixture = ThreadActionsFixture()
-    let store = fixture.workspace()
+    let store = await fixture.open(prepareComposer: true)
     defer { await store.close().value }
-    await store.prepareWorkspaceComposer()
-    await store.refresh()
     store.sidebar.select(.unread)
     let before = try XCTUnwrap(store.list.threads.first)
     XCTAssertTrue(before.isUnread)
@@ -194,34 +158,19 @@ final class ChatThreadArchiveTests: XCTestCase {
     async throws
   {
     let fixture = ThreadActionsFixture(muted: true)
-    let store = fixture.workspace()
+    let store = await fixture.open(prepareComposer: true)
     defer { await store.close().value }
-    await store.prepareWorkspaceComposer()
-    await store.refresh()
     store.selectChat(ThreadActionsFixture.thread)
     store.sidebarInteraction.setOpen(false)
-    let gate = HTTPResponseGate()
-    defer { gate.open() }
-    let requested = expectation(description: "Archive reached HTTP")
-    fixture.state.value.withLock {
-      $0.failNext["archive"] = 503
-      $0.nextGate = gate
-      $0.nextWriteRequested = { requested.fulfill() }
-    }
-    let archiving = Task {
+    fixture.reject("archive")
+    let archived = await fixture.intercept(in: self) {
       await store.setArchived(ThreadActionsFixture.thread, archived: true, leaveDetail: true)
+    } whilePending: {
+      XCTAssertTrue(store.sidebarInteraction.isOpen)
+      store.startNewChat()
+      store.sidebarInteraction.setOpen(false)
+      store.newChatDraft = "A separate task"
     }
-    addTeardownBlock {
-      gate.open()
-      _ = await archiving.value
-    }
-    await fulfillment(of: [requested], timeout: 3)
-    XCTAssertTrue(store.sidebarInteraction.isOpen)
-    store.startNewChat()
-    store.sidebarInteraction.setOpen(false)
-    store.newChatDraft = "A separate task"
-    gate.open()
-    let archived = await archiving.value
     XCTAssertFalse(archived)
     XCTAssertNil(store.threadFeedback)
 
@@ -230,20 +179,18 @@ final class ChatThreadArchiveTests: XCTestCase {
     XCTAssertEqual(retry.actionTitle, "Retry")
     XCTAssertTrue(retry.message.contains("Planning a useful week"))
     await store.navigationActions.performThreadFeedback(retry.id)
-    let archiveIDs = fixture.writes.filter { $0.action == "archive" }.compactMap(\.eventID)
-    XCTAssertEqual(archiveIDs, Array(repeating: try XCTUnwrap(archiveIDs.first), count: 2))
+    try fixture.assertRetried("archive")
     let undo = try XCTUnwrap(store.threadFeedback)
     XCTAssertEqual(undo.actionTitle, "Undo")
     XCTAssertFalse(undo.requiresNavigation)
 
-    fixture.state.value.withLock { $0.failNext["unarchive"] = 503 }
+    fixture.reject("unarchive")
     await store.navigationActions.performThreadFeedback(undo.id)
     let retryUndo = try XCTUnwrap(store.threadFeedback)
     XCTAssertEqual(retryUndo.actionTitle, "Retry")
     XCTAssertTrue(retryUndo.persists)
     await store.navigationActions.performThreadFeedback(retryUndo.id)
-    let undoIDs = fixture.writes.filter { $0.action == "unarchive" }.compactMap(\.eventID)
-    XCTAssertEqual(undoIDs, Array(repeating: try XCTUnwrap(undoIDs.first), count: 2))
+    try fixture.assertRetried("unarchive")
     XCTAssertNil(store.threadFeedback?.actionTitle)
     XCTAssertEqual(store.threadFeedback?.message, "Undone")
     XCTAssertTrue(store.sidebarInteraction.isOpen)
@@ -255,13 +202,12 @@ final class ChatThreadArchiveTests: XCTestCase {
 
   func testRetryReconcilesALostArchiveResponseBeforeSendingAnotherWrite() async throws {
     let fixture = ThreadActionsFixture()
-    let store = fixture.workspace()
+    let store = await fixture.open()
     defer { await store.close().value }
-    await store.refresh()
     let id = ThreadActionsFixture.thread
     store.selectChat(id)
     store.sidebarInteraction.setOpen(false)
-    fixture.state.value.withLock { $0.failNext["archive"] = 503 }
+    fixture.reject("archive")
     await store.setArchived(id, archived: true, leaveDetail: true)
     let retry = try XCTUnwrap(store.threadFeedback)
     XCTAssertEqual(retry.actionTitle, "Retry")
@@ -273,7 +219,7 @@ final class ChatThreadArchiveTests: XCTestCase {
     XCTAssertEqual(undo.actionTitle, "Undo")
     XCTAssertTrue(undo.requiresNavigation)
 
-    fixture.state.value.withLock { $0.failNext["unarchive"] = 503 }
+    fixture.reject("unarchive")
     await store.navigationActions.performThreadFeedback(undo.id)
     let retryUndo = try XCTUnwrap(store.threadFeedback)
     fixture.remote(kind: "unarchived", eventID: try XCTUnwrap(fixture.writes.last?.eventID))

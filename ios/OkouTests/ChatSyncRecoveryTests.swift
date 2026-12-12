@@ -183,7 +183,7 @@ private final class SyncRecoveryFixture: Sendable {
 
   init() {
     let state = state
-    fixture = ChatHTTPFixture { request in
+    fixture = ChatHTTPFixture.api { request in
       let path = request.url?.path ?? ""
       let writing =
         path == "/api/chat/events/catch-up"

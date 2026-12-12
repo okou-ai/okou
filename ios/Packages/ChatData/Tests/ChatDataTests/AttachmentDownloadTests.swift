@@ -25,7 +25,7 @@ final class AttachmentDownloadTests: XCTestCase {
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
     let lookups = Mutex(0)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       XCTAssertEqual(request.url?.path, "/api/web/file-url")
       XCTAssertEqual(
         URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first?.value,
@@ -58,7 +58,7 @@ final class AttachmentDownloadTests: XCTestCase {
     let server = try ChatFileHTTPServer(paths: ["/file"]) { _ in .init(body: Data("file".utf8)) }
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard
         matchesChatRequest(
           request, method: "GET", path: "/api/web/file-url", query: ["file_id": "private-file"])
@@ -87,7 +87,7 @@ final class AttachmentDownloadTests: XCTestCase {
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
     let insecure = Mutex(false)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard
         matchesChatRequest(
           request, method: "GET", path: "/api/web/file-url", query: ["file_id": "private-file"])
@@ -114,7 +114,7 @@ final class AttachmentDownloadTests: XCTestCase {
     }
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard
         matchesChatRequest(
           request, method: "GET", path: "/api/web/file-url", query: ["file_id": "image"])

@@ -37,7 +37,7 @@ final class MentionNavigationFixture: Sendable {
   init(workflows: (@Sendable (URLRequest) async throws -> ChatHTTPResponse)? = nil) {
     let paths = MentionRequestLog()
     self.paths = paths
-    http = ChatHTTPFixture(
+    http = ChatHTTPFixture.api(
       onHandledRequest: { request in
         paths.value.withLock { $0.append(request.url!.path) }
       },

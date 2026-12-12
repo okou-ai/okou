@@ -151,7 +151,7 @@ private struct ArtifactReadFixture {
     let references: Set<String> = [
       "image00001.png", "image00002.png", "image00003.png", "image00003"
     ]
-    let http = ChatHTTPFixture { request in
+    let http = ChatHTTPFixture.api { request in
       guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       if request.url?.path == "/api/artifacts/by-url",
         let link = request.url.flatMap({ URLComponents(url: $0, resolvingAgainstBaseURL: false) })?

@@ -22,7 +22,7 @@ final class ChatConnectorManagementTests: XCTestCase {
 
   func testRenameResetAndDisconnectUseExactAccountTargetAndImpact() async throws {
     let requests = Mutex<[URLRequest]>([])
-    let fixture = ChatHTTPFixture(
+    let fixture = ChatHTTPFixture.api(
       onHandledRequest: { request in
         requests.withLock { $0.append(request) }
       },
@@ -63,7 +63,7 @@ final class ChatConnectorManagementTests: XCTestCase {
   private func managementFixture(kind: String = "available", slug: String = "slack")
     -> ChatHTTPFixture
   {
-    ChatHTTPFixture { request in
+    ChatHTTPFixture.api { request in
       switch request.url?.path {
       case "/api/connector-account-access" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: Fixture.managedOverview)

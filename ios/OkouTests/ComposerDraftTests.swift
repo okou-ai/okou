@@ -32,14 +32,15 @@ final class ComposerDraftTests: XCTestCase {
     var remote = try richDraft()
     let file = try XCTUnwrap(remote.draftAttachments?.first?.attachment)
     remote.draftAttachments = [.init(attachment: file, url: source.absoluteString)]
-    server.state.value.withLock { $0.remote = remote }
+    server.remote = remote
     let composer = server.composer()
+    defer { composer.close() }
     await composer.synchronize()
     XCTAssertFalse(composer.canSend)
     XCTAssertNotNil(composer.attachments.error)
     composer.clear()
     composer.close()
-    XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
+    XCTAssertEqual(try Data(contentsOf: source), Data("Keep provider-owned bytes".utf8))
   }
 
   func testRestartRestoresTextUploadedFilesAndRichDocumentWithoutCreatingAThread() async throws {
@@ -53,12 +54,12 @@ final class ComposerDraftTests: XCTestCase {
     XCTAssertEqual(first.contextLabels, ["Plan"])
     first.text = "Review this carefully"
     await first.synchronize()
-    let saved = server.state.value.withLock { $0.remote }
+    let saved = try await server.readBack()
     XCTAssertEqual(
       saved.draftUserMessage?.parts.filter { $0["type"]?.string != "text" },
       try richDraft().draftUserMessage?.parts.filter { $0["type"]?.string != "text" })
     first.close()
-    let reopened = server.composer(storage: storage)
+    let reopened = server.composer(storage: server.storage())
     defer { reopened.close() }
     XCTAssertEqual(reopened.text, "Review this carefully")
     try await waitForBusinessResult(watching: reopened) { reopened.attachments.isReady }
@@ -67,105 +68,81 @@ final class ComposerDraftTests: XCTestCase {
     XCTAssertTrue(server.state.value.withLock { $0.paths.allSatisfy { !$0.contains("POST") } })
   }
 
-  func testTypingDuringLateRemoteLoadKeepsLocalInputAndClearCannotResurrectRemote() async throws {
-    for clear in [false, true] {
-      let gate = HTTPResponseGate()
-      let started = expectation(description: "Draft request started")
+  func testLatestEditWinsAcrossDelayedReadsAndWrites() async throws {
+    enum Race: CaseIterable { case initialRead, clearDuringRead, previousWrite }
+    for race in Race.allCases {
+      let pending = DraftRequest(expectation(description: "Pending draft request"))
       let server = DraftServer(
-        remote: textDraft("Remote"),
-        onRead: {
-          started.fulfill()
-          await gate.wait()
-        })
+        remote: textDraft("Other device"),
+        onRead: { if race != .previousWrite { await pending.intercept() } },
+        onWrite: { _ in if race == .previousWrite { await pending.intercept() } })
       let composer = server.composer()
+      defer { composer.close() }
+      if race == .previousWrite {
+        await composer.synchronize()
+        composer.text = "First save"
+      }
+
+      let syncing = Task { await composer.synchronize() }
       defer {
-        composer.close()
-        gate.open()
+        pending.release()
+        syncing.cancel()
+        await syncing.value
       }
-      let loading = Task { await composer.synchronize() }
-      await fulfillment(of: [started], timeout: 2)
-      composer.text = "Local typing"
-      if clear { composer.clear() }
-      gate.open()
-      await loading.value
-      XCTAssertEqual(composer.text, clear ? "" : "Local typing")
+      await fulfillment(of: [pending.sent], timeout: 2)
+      composer.text = "New input"
+      if race != .initialRead { composer.clear() }
+      if race == .previousWrite { composer.text = "Final input" }
+      let expected = composer.text
       XCTAssertEqual(
-        server.state.value.withLock { $0.remote.draftUserMessage?.text ?? "" }, composer.text)
-    }
-  }
-
-  func testOldSaveResponseCannotReplaceNewInputAndClearsAreSerializedAfterWrites() async throws {
-    let saving = expectation(description: "Save is in flight")
-    let gate = HTTPResponseGate()
-    let server = DraftServer(onWrite: { index in
-      if index == 1 {
-        saving.fulfill()
-        await gate.wait()
+        expected, race == .initialRead ? "New input" : race == .previousWrite ? "Final input" : "")
+      pending.release()
+      await syncing.value
+      XCTAssertEqual(composer.text, expected)
+      let saved = try await server.readBack()
+      XCTAssertEqual(saved.draftUserMessage?.text ?? "", expected)
+      if race == .previousWrite {
+        composer.clear()
+        await composer.synchronize()
+        let empty = try await server.readBack()
+        XCTAssertEqual(empty, ComposerDraft())
       }
-    })
-    let composer = server.composer()
-    defer {
-      composer.close()
-      gate.open()
     }
-    await composer.synchronize()
-    composer.text = "Older save"
-    let task = Task { await composer.synchronize() }
-    await fulfillment(of: [saving], timeout: 2)
-    composer.text = "New input"
-    composer.clear()
-    composer.text = "Final input"
-    gate.open()
-    await task.value
-    XCTAssertEqual(composer.text, "Final input")
-    XCTAssertEqual(server.state.value.withLock { $0.remote.draftUserMessage?.text }, "Final input")
-    composer.clear()
-    await composer.synchronize()
-    XCTAssertEqual(server.state.value.withLock { $0.remote }, ComposerDraft())
   }
 
-  func testOfflineReopenSynchronizesLocalDraftAndDetectsOtherDeviceChanges() async throws {
-    let server = DraftServer()
-    let storage = server.storage()
-    let composer = server.composer(storage: storage)
-    await composer.synchronize()
-    server.state.value.withLock { $0.networkError = .notConnectedToInternet }
-    composer.text = "Local offline draft"
-    await composer.synchronize()
-    XCTAssertNil(composer.error)
-    composer.close()
-    let reopened = server.composer(storage: storage)
-    defer { reopened.close() }
-    XCTAssertEqual(reopened.text, "Local offline draft")
-    server.state.value.withLock { $0.networkError = nil }
-    await reopened.synchronize()
-    XCTAssertEqual(
-      server.state.value.withLock { $0.remote.draftUserMessage?.text }, "Local offline draft")
-    reopened.text = "New local work"
-    server.state.value.withLock { $0.remote = textDraft("Other device") }
-    await reopened.synchronize()
-    XCTAssertNotNil(reopened.conflictingRemote)
-    XCTAssertEqual(reopened.text, "New local work")
-    XCTAssertEqual(server.state.value.withLock { $0.remote.draftUserMessage?.text }, "Other device")
-    reopened.useRemote()
-    XCTAssertEqual(reopened.text, "Other device")
-  }
+  func testOfflineEditsAndClearsPersistUntilConfirmedAfterRestart() async throws {
+    for clearing in [true, false] {
+      let initial = clearing ? textDraft("Already sent") : ComposerDraft()
+      let server = DraftServer(remote: initial)
+      let first = server.composer(storage: server.storage())
+      await first.synchronize()
+      server.setOffline(true)
+      if clearing { first.clear() } else { first.text = "Local edit" }
+      await first.synchronize()
+      XCTAssertNil(first.error)
+      first.close()
+      XCTAssertEqual(server.remote, initial)
 
-  func testOfflineClearSurvivesRestartAndCannotResurrectTheSentDraft() async throws {
-    let server = DraftServer(remote: textDraft("Send me"))
-    let storage = server.storage()
-    let composer = server.composer(storage: storage)
-    await composer.synchronize()
-    server.state.value.withLock { $0.networkError = .notConnectedToInternet }
-    composer.clear()
-    await composer.synchronize()
-    composer.close()
-    let reopened = server.composer(storage: storage)
-    defer { reopened.close() }
-    XCTAssertEqual(reopened.text, "")
-    server.state.value.withLock { $0.networkError = nil }
-    await reopened.synchronize()
-    XCTAssertEqual(server.state.value.withLock { $0.remote }, ComposerDraft())
+      let recovered = server.composer(storage: server.storage())
+      defer { recovered.close() }
+      XCTAssertEqual(recovered.text, clearing ? "" : "Local edit")
+      server.setOffline(false)
+      await recovered.synchronize()
+      let saved = try await server.readBack()
+      if clearing {
+        XCTAssertEqual(saved, ComposerDraft())
+      } else {
+        XCTAssertEqual(saved.draftUserMessage?.text, "Local edit")
+        recovered.text = "New local work"
+        server.remote = textDraft("Other device")
+        await recovered.synchronize()
+        XCTAssertNotNil(recovered.conflictingRemote)
+        XCTAssertEqual(recovered.text, "New local work")
+        XCTAssertEqual(server.remote.draftUserMessage?.text, "Other device")
+        recovered.useRemote()
+        XCTAssertEqual(recovered.text, "Other device")
+      }
+    }
   }
 
   func testCloudRejectionsRetainInputAndRecoverOnExplicitRetry() async {
@@ -185,48 +162,39 @@ final class ComposerDraftTests: XCTestCase {
       await composer.synchronize()
       XCTAssertNil(composer.syncWarning)
       XCTAssertEqual(
-        server.state.value.withLock { $0.remote.draftUserMessage?.text },
+        server.remote.draftUserMessage?.text,
         "Retain the rejected draft")
     }
   }
 
   func testBackgroundCancellationPreservesEditsAndResumesWithoutTheOldResponse() async throws {
-    let gate = HTTPResponseGate()
-    let started = expectation(description: "Draft hydration started before backgrounding")
-    let count = DraftReadCount()
-    let server = DraftServer(onRead: {
-      let index = count.value.withLock {
-        $0 += 1
-        return $0
-      }
-      if index == 1 {
-        started.fulfill()
-        await gate.wait()
-      }
-    })
+    let pending = DraftRequest(expectation(description: "Draft hydration"))
+    let server = DraftServer(onRead: { await pending.intercept() })
     let storage = server.storage()
     let composer = server.composer(storage: storage)
-    defer {
-      composer.close()
-      gate.open()
-    }
+    defer { composer.close() }
     let opening = Task { await composer.synchronize() }
-    await fulfillment(of: [started], timeout: 2)
+    defer {
+      pending.release()
+      opening.cancel()
+      await opening.value
+    }
+    await fulfillment(of: [pending.sent], timeout: 2)
     composer.setScenePhase(.background)
     composer.text = "Edit retained while synchronization is paused"
     await composer.synchronize()
-    XCTAssertEqual(server.state.value.withLock { $0.remote }, ComposerDraft())
+    XCTAssertEqual(server.remote, ComposerDraft())
 
     composer.setScenePhase(.active)
     await composer.synchronize()
-    gate.open()
+    pending.release()
     await opening.value
     XCTAssertNil(composer.error)
     XCTAssertEqual(
-      server.state.value.withLock { $0.remote.draftUserMessage?.text },
+      server.remote.draftUserMessage?.text,
       "Edit retained while synchronization is paused")
     composer.close()
-    let reopened = server.composer(storage: storage)
+    let reopened = server.composer(storage: server.storage())
     defer { reopened.close() }
     XCTAssertEqual(reopened.text, "Edit retained while synchronization is paused")
   }
@@ -247,11 +215,10 @@ final class ComposerRichDraftTests: XCTestCase {
     let current = try XCTUnwrap(composer.editorBlocks.first)
     composer.editBlock(current.id, text: "Replacement draft")
     await composer.synchronize()
-    let saved = try await ChatDraftRepository(client: server.http.client).load(
-      .workspace)
+    let saved = try await server.readBack()
     XCTAssertEqual(saved.draftUserMessage?.text, "Replacement draft")
     composer.close()
-    let reopened = server.composer(storage: storage)
+    let reopened = server.composer(storage: server.storage())
     defer { reopened.close() }
     XCTAssertEqual(reopened.text, "Replacement draft")
   }
@@ -277,7 +244,8 @@ final class ComposerRichDraftTests: XCTestCase {
     composer.editBlock(note.id, document: content)
     await composer.synchronize()
     let saved = composer.value
-    XCTAssertEqual(server.state.value.withLock { $0.remote }, saved)
+    let confirmed = try await server.readBack()
+    XCTAssertEqual(confirmed, saved)
     XCTAssertEqual(saved.draftAttachments, remote.draftAttachments)
     XCTAssertEqual(saved.draftUserMessage?.parts.first, remote.draftUserMessage?.parts.first)
     XCTAssertEqual(
@@ -286,13 +254,13 @@ final class ComposerRichDraftTests: XCTestCase {
       saved.draftUserMessage?.parts.last?["range"], remote.draftUserMessage?.parts.last?["range"])
     composer.close()
 
-    let reopened = server.composer(storage: storage)
+    let reopened = server.composer(storage: server.storage())
     defer { reopened.close() }
     XCTAssertEqual(reopened.value, saved)
     let restored = try XCTUnwrap(reopened.editorBlocks.first(where: \.isFeedback))
     XCTAssertEqual(restored.content, content)
     reopened.editBlock(restored.id, text: "Local change")
-    server.state.value.withLock { $0.remote = remote }
+    server.remote = remote
     await reopened.synchronize()
     XCTAssertNotNil(reopened.conflictingRemote)
     reopened.useRemote()
@@ -309,20 +277,21 @@ final class ComposerRichDraftTests: XCTestCase {
     try await waitForBusinessResult(watching: composer) { composer.attachments.isReady }
     composer.text += "\nCompare the alternatives"
     let local = composer.value
-    server.state.value.withLock { $0.remote = textDraft("Edited on another device") }
+    server.remote = textDraft("Edited on another device")
     await composer.synchronize()
     XCTAssertNotNil(composer.conflictingRemote)
     XCTAssertEqual(composer.value, local)
     composer.keepLocal()
     await composer.synchronize()
     XCTAssertNil(composer.conflictingRemote)
-    XCTAssertEqual(server.state.value.withLock { $0.remote }, local)
+    let confirmed = try await server.readBack()
+    XCTAssertEqual(confirmed, local)
     XCTAssertEqual(local.draftAttachments, remote.draftAttachments)
     XCTAssertEqual(
       local.draftUserMessage?.parts.filter { $0["type"]?.string != "text" },
       remote.draftUserMessage?.parts.filter { $0["type"]?.string != "text" })
     composer.close()
-    let reopened = server.composer(storage: storage)
+    let reopened = server.composer(storage: server.storage())
     defer { reopened.close() }
     XCTAssertEqual(reopened.value, local)
   }

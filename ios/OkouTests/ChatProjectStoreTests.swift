@@ -20,7 +20,7 @@ final class ChatProjectStoreTests: XCTestCase {
     }
     let server = Mutex(Server())
     let projectID = Self.project
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if request.httpMethod == "GET", request.url?.path == "/api/projects/events" {
         return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
       }
@@ -90,7 +90,7 @@ final class ChatProjectStoreTests: XCTestCase {
     let gate = HTTPResponseGate()
     let began = expectation(description: "The older Project read is pending")
     let returned = expectation(description: "The older HTTP handler completed")
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if request.httpMethod == "GET", request.url?.path == "/api/projects/events" {
         let response = server.withLock { ($0.name, $0.holdRead) }
         if response.1 {
@@ -142,7 +142,7 @@ final class ChatProjectStoreTests: XCTestCase {
     let gate = HTTPResponseGate()
     let began = expectation(description: "Project HTTP read started")
     let cancelled = expectation(description: "Original Project HTTP read was cancelled")
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if request.httpMethod == "GET", request.url?.path == "/api/projects/events" {
         return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
       }
@@ -184,7 +184,7 @@ final class ChatProjectStoreTests: XCTestCase {
     let deleted = Mutex(Set<String>())
     let gate = HTTPResponseGate()
     let began = expectation(description: "The first deletion is pending")
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if request.httpMethod == "GET", request.url?.path == "/api/projects/events" {
         return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
       }
@@ -248,7 +248,7 @@ final class ChatProjectStoreTests: XCTestCase {
   func testDeniedProjectReadsRemainFailuresAndUpgradeRetiresWorkspaceReads() async throws {
     for status in [401, 403, 426] {
       let denied = Mutex(false)
-      let fixture = ChatHTTPFixture { request in
+      let fixture = ChatHTTPFixture.api { request in
         if request.httpMethod == "GET", request.url?.path == "/api/projects/events" {
           return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
         }

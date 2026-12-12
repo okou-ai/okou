@@ -29,7 +29,7 @@ final class DeliveryContractTests: XCTestCase {
       }
     for choice in choices {
       let writes = Mutex<[Data]>([])
-      let fixture = ChatHTTPFixture { request in
+      let fixture = ChatHTTPFixture.api { request in
         if matchesChatRequest(request, method: "GET", path: "/api/v2/models") {
           let subscriptions =
             choice.available.map {
@@ -76,7 +76,7 @@ final class DeliveryContractTests: XCTestCase {
 
   func testLostReceiptRequiresExplicitRetryWithSameIdentityAndNoImplicitOverrides() async throws {
     let sent = Mutex<[Data]>([])
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard matchesChatRequest(request, method: "POST", path: "/api/chat/events"),
         request.value(forHTTPHeaderField: "Authorization") == "Bearer local-test-session"
       else { throw URLError(.unsupportedURL) }

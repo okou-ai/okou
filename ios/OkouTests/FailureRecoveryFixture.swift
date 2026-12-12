@@ -74,7 +74,7 @@ final class FailureRecoveryFixture: Sendable {
     initial.draft = draft
     let state = FailureRecoveryState(initial)
     self.state = state
-    http = ChatHTTPFixture { request in
+    http = ChatHTTPFixture.api { request in
       let path = request.url!.path
       let threadID = ModelHTTPFixtures.threadID
       let threadPath = "/api/chat-threads/\(threadID)"

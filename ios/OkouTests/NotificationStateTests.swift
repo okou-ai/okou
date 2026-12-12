@@ -25,7 +25,7 @@ final class NotificationStateTests: XCTestCase {
     let gate = AuthenticationRequestGate()
     await gate.hold()
     addTeardownBlock { await gate.releaseAll() }
-    let previous = ChatHTTPFixture { request in
+    let previous = ChatHTTPFixture.api { request in
       guard request.url?.path == "/api/ios-notifications/reconcile", request.httpMethod == "POST"
       else { throw URLError(.unsupportedURL) }
       started.fulfill()
@@ -33,7 +33,7 @@ final class NotificationStateTests: XCTestCase {
       return ChatHTTPResponse(
         body: #"{"unreadCount":99,"badgeCount":99,"removeIdentifiers":["old"]}"#)
     }
-    let current = ChatHTTPFixture { request in
+    let current = ChatHTTPFixture.api { request in
       guard request.url?.path == "/api/ios-notifications/reconcile", request.httpMethod == "POST"
       else { throw URLError(.unsupportedURL) }
       return ChatHTTPResponse(body: #"{"unreadCount":12,"badgeCount":2,"removeIdentifiers":[]}"#)
@@ -62,7 +62,7 @@ final class NotificationStateTests: XCTestCase {
     system.status = .authorized
     let firstCursor = expectation(description: "Foreground badge cursor is sent")
     let cursors = NotificationBadgeCursorFixture()
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if matchesChatRequest(request, method: "POST", path: "/api/ios-push-registrations") {
         return ChatHTTPResponse(body: "{}")
       }
@@ -90,7 +90,7 @@ final class NotificationStateTests: XCTestCase {
     await fulfillment(of: [firstCursor], timeout: 3)
 
     let restoredCursor = expectation(description: "Background launch reuses the badge cursor")
-    let backgroundFixture = ChatHTTPFixture { request in
+    let backgroundFixture = ChatHTTPFixture.api { request in
       if matchesChatRequest(request, method: "POST", path: "/api/ios-push-registrations") {
         return ChatHTTPResponse(body: "{}")
       }

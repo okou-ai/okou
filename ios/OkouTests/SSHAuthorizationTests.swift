@@ -138,7 +138,7 @@ private final class SSHAuthorizationFixture: Sendable {
   init(beforeRequest: @escaping @Sendable (URLRequest) async -> Void = { _ in }) {
     let state = state
     let base = "/api/ssh/authorizations/\(Self.requestID)"
-    http = ChatHTTPFixture { request in
+    http = ChatHTTPFixture.api { request in
       let path = request.url?.path ?? ""
       guard
         (request.httpMethod == "GET" && path == base)

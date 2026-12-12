@@ -17,8 +17,7 @@ final class ComposerVoiceOutputTests: XCTestCase {
     let composer = fixture.composer(root: root, capture: capture)
     defer { composer.close() }
     composer.text = "Existing draft"
-    let host = UIHostingController(rootView: MentionComposerHarness(state: composer))
-    let window = try await mountMentionHost(host)
+    let window = try await mountVoiceEditor(composer)
     defer { unmount(window) }
 
     let voice = try XCTUnwrap(composer.voice)

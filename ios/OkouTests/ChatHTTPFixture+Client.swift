@@ -31,6 +31,15 @@ extension ChatHTTPFixture {
       onHandledRequest: onHandledRequest, handler: handler)
   }
 
+  static func api(
+    clientVersion: String = "1.2.3", file: StaticString = #filePath, line: UInt = #line,
+    onHandledRequest: (@Sendable (URLRequest) -> Void)? = nil, handler: @escaping Handler
+  ) -> ChatHTTPFixture {
+    ChatHTTPFixture(
+      clientVersion: clientVersion, file: file, line: line, onHandledRequest: onHandledRequest,
+      handler: scopedAPI(version: clientVersion, handler: handler))
+  }
+
   var client: APIClient {
     // The returned client owns its HTTP route and session for its complete lifetime.
     APIClient(

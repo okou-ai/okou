@@ -10,7 +10,7 @@ final class ChatSharingTests: XCTestCase {
   func testSharingUsesTheExistingWebVisibilityContract() async throws {
     let shareID = UUID().uuidString
     let requests = Mutex<[URLRequest]>([])
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       let response: ChatHTTPResponse
       switch (request.httpMethod, request.url?.path) {
       case ("POST", "/api/chat-threads/\(fixtureThread)/shared-threads/visibility"):

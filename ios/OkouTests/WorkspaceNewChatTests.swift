@@ -10,7 +10,7 @@ import XCTest
 final class WorkspaceNewChatTests: XCTestCase {
   func testNewChatDoesNotCreateUntilSendAndKeepsDraftIfCreationFails() async {
     let requests = Mutex<[String]>([])
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if request.httpMethod == "GET", request.url?.path == "/api/v2/models" {
         return userModelsResponse()
       }
@@ -43,7 +43,7 @@ final class WorkspaceNewChatTests: XCTestCase {
   func testDelayedCreateResponsePreservesOneLatestThreadFromList() async throws {
     let createStarted = expectation(description: "Create has committed but its response is delayed")
     let releaseCreateResponse = HTTPResponseGate()
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       switch request.url?.path {
       case "/api/v2/models" where request.httpMethod == "GET": return userModelsResponse()
       case "/api/chat-threads":

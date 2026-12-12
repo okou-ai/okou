@@ -22,7 +22,7 @@ final class ChatProjectsTests: XCTestCase {
     }
     let writes = Mutex<[Write]>([])
     let record = Self.record
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       writes.withLock {
         $0.append(
           Write(
@@ -67,7 +67,7 @@ final class ChatProjectsTests: XCTestCase {
   func testTheFirstChatRequestCarriesProjectMembership() async throws {
     let bodies = Mutex<[Data]>([])
     let thread = Self.thread
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       switch request.url?.path {
       case "/api/chat-threads" where request.httpMethod == "POST":
         bodies.withLock { $0.append(chatRequestBody(request)) }

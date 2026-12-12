@@ -86,7 +86,7 @@ final class ChatConnectorTests: XCTestCase {
       FixtureData.account(id: FixtureData.siblingID),
       FixtureData.account().replacingOccurrences(of: "slack", with: "github")
     ] {
-      let fixture = ChatHTTPFixture { request in
+      let fixture = ChatHTTPFixture.api { request in
         guard
           FixtureData.matchesBuiltinRead(
             request, path: "/api/connector-accounts/\(FixtureData.accountID)", slug: "slack")
@@ -106,7 +106,7 @@ final class ChatConnectorTests: XCTestCase {
       "{\"connections\":[],\"defaultConnection\":null}"
     ]
     for body in responses {
-      let fixture = ChatHTTPFixture { request in
+      let fixture = ChatHTTPFixture.api { request in
         if request.url?.path == "/api/connector-accounts/connections" {
           return ChatHTTPResponse(body: body)
         }
@@ -125,7 +125,7 @@ final class ChatConnectorTests: XCTestCase {
       "{\"connections\":[\(FixtureData.account(custom: true))],\"nextCursor\":null,\"defaultConnection\":null}"
     ]
     for body in responses {
-      let fixture = ChatHTTPFixture { request in
+      let fixture = ChatHTTPFixture.api { request in
         if request.url?.path == "/api/connector-accounts/connections" {
           return ChatHTTPResponse(body: body)
         }
@@ -138,7 +138,7 @@ final class ChatConnectorTests: XCTestCase {
     }
   }
   func testMismatchedThreadRejectsAnOldActionBeforeConnectorReads() async throws {
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard request.httpMethod == "GET",
         request.url?.path == "/api/chat-threads/\(FixtureData.threadID)/metadata"
       else { throw URLError(.unsupportedURL) }
@@ -150,7 +150,7 @@ final class ChatConnectorTests: XCTestCase {
     XCTAssertNil(status)
   }
   func testOAuthCompletionAndOperationReceiptDoNotBorrowDefaultIdentity() async throws {
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       XCTAssertEqual(
         request.url!.path, "/api/connector-accounts/oauth-completions/\(FixtureData.attemptID)")
       XCTAssertEqual(connectorQuery("kind", in: request), "custom")

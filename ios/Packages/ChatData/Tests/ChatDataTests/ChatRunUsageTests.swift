@@ -8,7 +8,7 @@ final class ChatRunUsageTests: XCTestCase {
   func testReadsBoundedDeduplicatedRunsThroughAuthenticatedThreadEndpoint() async throws {
     let firstRun = eventIdentity(8)
     let secondRun = eventIdentity(9)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       XCTAssertEqual(request.url?.path, "/api/chat-threads/\(fixtureThread)/usage")
       XCTAssertEqual(request.httpMethod, "POST")
       XCTAssertEqual(
@@ -37,7 +37,7 @@ final class ChatRunUsageTests: XCTestCase {
       "{\"runs\":[{\"runId\":\"\(fixtureRun)\",\"usage\":\(receipt.replacingOccurrences(of: "\"totalCredits\":0", with: "\"totalCredits\":-1"))}]}",
       "{\"runs\":[{\"runId\":\"\(fixtureRun)\",\"usage\":\(receipt)},{\"runId\":\"\(fixtureRun)\",\"usage\":\(receipt)}]}"
     ] {
-      let fixture = ChatHTTPFixture { request in
+      let fixture = ChatHTTPFixture.api { request in
         try requireRunUsageRequest(request, threadID: fixtureThread, runIDs: [fixtureRun])
         return ChatHTTPResponse(body: body)
       }

@@ -11,7 +11,7 @@ import XCTest
 final class ComposerConnectorStoreTests: XCTestCase {
   func testNewChatOffersOnlineComputersAndRetainsItsSelectionWhenItGoesOffline() async throws {
     let status = Mutex("online")
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if request.url!.path == "/api/remotes/overview" {
         return ChatHTTPResponse(
           body: """
@@ -46,7 +46,7 @@ final class ComposerConnectorWritebackTests: XCTestCase {
     let holdOld = Mutex(false)
     let oldReading = expectation(description: "Old read captured before rejection")
     let oldResponse = HTTPResponseGate()
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if try matchesSSHOverride(request, enabled: true) {
         writes.withLock { $0 += 1 }
         return ChatHTTPResponse(
@@ -109,7 +109,7 @@ final class ComposerConnectorWritebackTests: XCTestCase {
     let blocked = Mutex(false)
     let reading = expectation(description: "Settings readback started")
     let response = HTTPResponseGate()
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if matchesChatRequest(request, method: "GET", path: "/api/remotes/overview"),
         blocked.withLock({ $0 })
       {
@@ -172,7 +172,7 @@ final class ComposerConnectorWritebackTests: XCTestCase {
       var writes = 0
     }
     let server = Mutex(Server())
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if try matchesSSHOverride(request, enabled: false) {
         server.withLock {
           $0.enabled = false

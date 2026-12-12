@@ -36,13 +36,53 @@ final class ThreadActionsFixture: Sendable {
   let http: ChatHTTPFixture
   var writes: [Write] { state.value.withLock { $0.writes } }
   @MainActor
-  func workspace() -> WorkspaceStore { WorkspaceStore(client: http.client, webURL: http.baseURL) }
+  func open(prepareComposer: Bool = false) async -> WorkspaceStore {
+    let store = WorkspaceStore(client: http.client, webURL: http.baseURL)
+    if prepareComposer { await store.prepareWorkspaceComposer() }
+    await store.refresh()
+    return store
+  }
+
+  func reject(_ action: String, status: Int = 503) {
+    state.value.withLock { $0.failNext[action] = status }
+  }
+
+  func assertRetried(_ action: String, file: StaticString = #filePath, line: UInt = #line) throws {
+    let attempts = writes.filter { $0.action == action }
+    let id = try XCTUnwrap(attempts.first?.eventID, file: file, line: line)
+    XCTAssertNotNil(UUID(uuidString: id), file: file, line: line)
+    XCTAssertEqual(attempts.map(\.eventID), [id, id], file: file, line: line)
+  }
+
+  /// Check the visible optimistic result while the production write awaits HTTP confirmation.
+  @MainActor
+  func intercept<Value: Sendable>(
+    in test: XCTestCase, write: @escaping @MainActor () async -> Value,
+    whilePending: @MainActor () async -> Void
+  ) async -> Value {
+    let gate = HTTPResponseGate()
+    let sent = test.expectation(description: "Thread mutation reached the server")
+    state.value.withLock {
+      $0.nextGate = gate
+      $0.nextWriteRequested = { sent.fulfill() }
+    }
+    let task = Task { await write() }
+    defer {
+      gate.open()
+      task.cancel()
+      _ = await task.value
+    }
+    await test.fulfillment(of: [sent], timeout: 3)
+    await whilePending()
+    gate.open()
+    return await task.value
+  }
 
   init(muted: Bool = false) {
     let state = StateBox()
     state.value.withLock { $0.muted = muted }
     self.state = state
-    http = ChatHTTPFixture { request in
+    http = ChatHTTPFixture.api { request in
       let path = request.url?.path ?? ""
       if request.httpMethod == "PUT", path == "/api/chat-threads/\(Self.thread)/project" {
         struct Membership: Decodable {

@@ -15,7 +15,7 @@ final class StructuredMessageTests: XCTestCase {
       let userMessage: ChatDraftDocument
     }
     let sent = Mutex<SentMessage?>(nil)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard matchesChatRequest(request, method: "POST", path: "/api/chat/events"),
         let message = try? JSONDecoder().decode(SentMessage.self, from: chatRequestBody(request)),
         message.threadId == threadID
@@ -75,7 +75,7 @@ final class StructuredMessageTests: XCTestCase {
         """
     }
     let online = Mutex(true)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       guard online.withLock({ $0 }) else { throw URLError(.notConnectedToInternet) }
       switch request.url?.path {

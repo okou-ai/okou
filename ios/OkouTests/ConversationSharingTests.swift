@@ -23,7 +23,7 @@ final class ConversationSharingTests: XCTestCase {
     let creationPath = "/api/chat-threads/\(threadID)/shared-threads/visibility"
     let questionID = "fa000000-0000-4000-8000-000000000001"
     let answerID = "fa000000-0000-4000-8000-000000000002"
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if request.httpMethod == "POST", request.url?.path == creationPath {
         let body = try XCTUnwrap(
           JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [String: Any])
@@ -113,7 +113,7 @@ final class ConversationSharingTests: XCTestCase {
     let threadID = UUID().uuidString
     let questionID = UUID().uuidString
     let shareID = Mutex<String?>(nil)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if request.httpMethod == "POST",
         request.url?.path == "/api/chat-threads/\(threadID)/shared-threads/visibility"
       {

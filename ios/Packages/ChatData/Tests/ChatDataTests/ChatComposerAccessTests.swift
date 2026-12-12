@@ -12,7 +12,7 @@ final class ChatComposerAccessTests: XCTestCase {
 
   func testBrowserSelectionExplicitlyClearsComputerAndIsReadBack() async throws {
     let selected = Mutex<ChatComputerAccess?>(nil)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if matchesChatRequest(
         request, method: "POST", path: "/api/chat-threads/\(FixtureData.threadID)/computer-use-host"
       ) {
@@ -57,7 +57,7 @@ final class ChatComposerAccessTests: XCTestCase {
   }
 
   func testDirectoryConnectionBeforeFirstMessageAddsAnAccountWithoutCreatingAChat() async throws {
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       switch request.url!.path {
       case "/api/connectors/slack/no-auth":
         struct Account: Decodable {
@@ -92,7 +92,7 @@ final class ChatComposerAccessTests: XCTestCase {
     options.initialRemoteAccessOverrides = [
       ChatRemoteOverride(protocol: .vnc, connectionId: FixtureData.siblingID, enabled: true)
     ]
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if request.url!.path == "/api/chat-threads" {
         struct Body: Decodable {
           let initialRemoteAccessOverrides: [ChatRemoteOverride]

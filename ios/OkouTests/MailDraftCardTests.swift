@@ -192,7 +192,7 @@ private final class MailDraftHTTPFixture: Sendable {
   ) {
     let state = ServerState()
     self.state = state
-    http = ChatHTTPFixture(
+    http = ChatHTTPFixture.api(
       onHandledRequest: { request in
         state.withLock { $0.requests.append(request) }
       },

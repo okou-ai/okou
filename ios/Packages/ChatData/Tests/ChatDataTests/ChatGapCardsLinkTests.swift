@@ -75,7 +75,7 @@ final class ChatGapCardsLinkTests: XCTestCase {
       ChatVNCAuthorizationAction.parse(
         "https://app.okou.ai/vnc/authorize/75000000-0000-4000-8000-000000000002",
         webURL: webURL, threadID: threadID))
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard request.httpMethod == "GET", request.url?.path == "/api/vnc/authorizations/\(action.id)"
       else { throw URLError(.unsupportedURL) }
       return ChatHTTPResponse(

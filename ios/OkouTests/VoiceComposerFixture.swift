@@ -90,7 +90,7 @@ final class VoiceComposerFixture: Sendable {
     self.state = state
     let recording = Bundle(for: VoiceComposerFixture.self).url(
       forResource: "voice-speech", withExtension: "wav")
-    http = ChatHTTPFixture { request in
+    http = ChatHTTPFixture.api { request in
       switch (request.httpMethod, request.url?.path, request.url?.query) {
       case ("PATCH", "/api/chat-drafts/composer", nil):
         let remote = try JSONDecoder().decode(ComposerDraft.self, from: chatRequestBody(request))

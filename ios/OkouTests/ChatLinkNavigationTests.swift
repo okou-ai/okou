@@ -127,7 +127,7 @@ final class ChatLinkFixture: Sendable {
     eventCount: @escaping @Sendable () -> Int = { 60 }
   ) {
     let requests = requests
-    http = ChatHTTPFixture(
+    http = ChatHTTPFixture.api(
       onHandledRequest: { request in
         requests.values.withLock { $0.append("GET " + request.url!.path) }
       },

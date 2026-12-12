@@ -39,7 +39,7 @@ final class MessageAttachmentTests: XCTestCase {
       oldGate.continuation.finish()
       nextGate.continuation.finish()
     }
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard request.httpMethod == "GET", let url = request.url,
         url.path == "/api/web/file-url"
       else { throw URLError(.unsupportedURL) }

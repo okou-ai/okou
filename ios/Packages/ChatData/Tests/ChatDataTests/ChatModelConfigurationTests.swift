@@ -10,7 +10,7 @@ import XCTest
 final class ChatModelConfigurationTests: XCTestCase {
   func testAutoSelectionWritesExplicitNull() async throws {
     let requests = Mutex<[URLRequest]>([])
-    let fixture = ChatHTTPFixture(
+    let fixture = ChatHTTPFixture.api(
       onHandledRequest: { request in
         requests.withLock { $0.append(request) }
       },
@@ -35,7 +35,7 @@ final class ChatModelConfigurationTests: XCTestCase {
   func testSubscriptionWindowsAndAccountMutationsUseConcreteOwnedIdentity() async throws {
     let requests = Mutex<[URLRequest]>([])
     let accountPath = "/api/me/model-provider-accounts/\(ModelHTTPFixtures.accountID)"
-    let fixture = ChatHTTPFixture(
+    let fixture = ChatHTTPFixture.api(
       onHandledRequest: { request in
         requests.withLock { $0.append(request) }
       },

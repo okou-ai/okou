@@ -9,34 +9,52 @@ import XCTest
 
 @MainActor
 final class SubscriptionAuthorizationTests: XCTestCase {
-  func testUsageResetRetriesOneIdempotencyKeyAfterAnUncertainResponse() async throws {
-    let keys = Mutex<[String]>([])
-    let fixture = ChatHTTPFixture { request in
-      if request.httpMethod == "POST",
-        request.url?.path
-          == "/api/me/model-provider-accounts/\(ModelHTTPFixtures.accountID)/subscription-reset"
-      {
-        let key = try XCTUnwrap(authBody(request)["idempotencyKey"])
-        let count = keys.withLock {
-          $0.append(key)
-          return $0.count
+  func testUsageResetRetriesOnlyTheUnconfirmedStep() async throws {
+    enum Failure: CaseIterable { case receipt, readback }
+    for failure in Failure.allCases {
+      let keys = Mutex<[String]>([])
+      let stale = Mutex(false)
+      let unavailable = ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Unavailable"}}"#)
+      let fixture = ChatHTTPFixture.api { request in
+        let path =
+          "/api/me/model-provider-accounts/\(ModelHTTPFixtures.accountID)/subscription-reset"
+        if matchesChatRequest(request, method: "POST", path: path) {
+          let key = try XCTUnwrap(authBody(request)["idempotencyKey"])
+          let attempt = keys.withLock {
+            $0.append(key)
+            return $0.count
+          }
+          if failure == .receipt {
+            return attempt == 1
+              ? unavailable : ChatHTTPResponse(body: #"{"outcome":"alreadyRedeemed"}"#)
+          }
+          stale.withLock { $0 = true }
+          return ChatHTTPResponse(body: #"{"outcome":"reset"}"#)
         }
-        return count == 1
-          ? ChatHTTPResponse(status: 503, body: "{\"error\":{\"message\":\"Connection lost\"}}")
-          : ChatHTTPResponse(body: "{\"outcome\":\"alreadyRedeemed\"}")
+        if matchesChatRequest(request, method: "GET", path: "/api/me/3rd-party-subscriptions"),
+          stale.withLock({ $0 })
+        {
+          return unavailable
+        }
+        return try ModelHTTPFixtures.response(request)
       }
-      return try ModelHTTPFixtures.response(request)
+
+      let store = PersonalSubscriptionStore(client: fixture.client, didFail: { _ in })
+      defer { store.close() }
+      await store.refresh()
+      let account = try XCTUnwrap(store.accounts.first)
+      let first = await store.reset(account)
+      XCTAssertFalse(first)
+      XCTAssertNotNil(store.error)
+      let key = try XCTUnwrap(keys.withLock { $0.first })
+      XCTAssertFalse(key.isEmpty)
+      stale.withLock { $0 = false }
+      let recovered = await store.reset(account)
+      XCTAssertTrue(recovered)
+      XCTAssertNil(store.error)
+      XCTAssertEqual(store.notice, "Usage reset.")
+      XCTAssertEqual(keys.withLock { $0 }, failure == .receipt ? [key, key] : [key])
     }
-    let store = PersonalSubscriptionStore(client: fixture.client, didFail: { _ in })
-    defer { store.close() }
-    await store.refresh()
-    let account = try XCTUnwrap(store.accounts.first)
-    await store.reset(account)
-    XCTAssertNotNil(store.error)
-    await store.reset(account)
-    XCTAssertNil(store.error)
-    XCTAssertEqual(keys.withLock { $0.count }, 2)
-    XCTAssertEqual(Set(keys.withLock { $0 }).count, 1)
   }
 
   func testCodexPollsWithSessionTokenAndRefreshesAfterSuccess() async throws {
@@ -44,7 +62,7 @@ final class SubscriptionAuthorizationTests: XCTestCase {
     let clock = SubscriptionAuthorizationClock(didSchedule: { scheduled.fulfill() })
     let completed = expectation(description: "Codex token completion")
     let sessionsPath = "/api/model-providers/codex/device-auth/sessions"
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       let path = request.url!.path
       if request.httpMethod == "POST", path == sessionsPath { return authSession(code: true) }
       if request.httpMethod == "POST", path == sessionsPath + "/complete" {
@@ -74,7 +92,7 @@ final class SubscriptionAuthorizationTests: XCTestCase {
     let started = Mutex<[String: String]>([:])
     let submitted = Mutex<[String: String]>([:])
     let sessionsPath = "/api/model-providers/claude-code/device-auth/sessions"
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if request.httpMethod == "POST", request.url?.path == sessionsPath {
         started.withLock { $0 = (try? authBody(request)) ?? [:] }
         return authSession(code: false)
@@ -108,7 +126,7 @@ final class SubscriptionAuthorizationTests: XCTestCase {
     let secondStarted = expectation(description: "Replacement authorization start")
     let starts = Mutex(0)
     let cancellations = Mutex<Set<String>>([])
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard request.httpMethod == "POST" else { throw URLError(.unsupportedURL) }
       let path = request.url?.path
       if path == "/api/model-providers/codex/device-auth/sessions"
@@ -173,7 +191,7 @@ final class SubscriptionAuthorizationTests: XCTestCase {
     let completing = expectation(description: "Claude completion in flight")
     let cancelled = expectation(description: "Expired session cancelled")
     let sessionsPath = "/api/model-providers/claude-code/device-auth/sessions"
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if request.httpMethod == "POST", request.url?.path == sessionsPath {
         return authSession(code: false, expires: 1)
       }
@@ -224,7 +242,7 @@ final class SubscriptionAuthorizationTests: XCTestCase {
     let expired = expectation(description: "Expired session cancelled")
     let closed = expectation(description: "The retried session is cancelled during cleanup")
     let sessionsPath = "/api/model-providers/claude-code/device-auth/sessions"
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if request.httpMethod == "POST", request.url?.path == sessionsPath {
         let body = try authBody(request)
         let count = sessions.withLock {

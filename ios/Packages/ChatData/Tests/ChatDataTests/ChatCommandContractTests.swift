@@ -15,7 +15,7 @@ final class ChatCommandContractTests: XCTestCase {
       eventJSON(seq: 2, type: "input.prompt", run: nil, payload: userPayload("Follow-up")),
       eventJSON(seq: 3, type: "input.automation", run: nil)
     ]
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       switch request.url?.path {
       case "/api/chat-threads/\(fixtureThread)/event-snapshot"
       where request.httpMethod == "GET" && request.url?.query == nil:

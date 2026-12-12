@@ -46,7 +46,7 @@ final class ChatDraftTests: XCTestCase {
   func testOnlyCanonicalThreadDraftMissesRetireTheParent() async throws {
     let threadID = UUID().uuidString
     let code = Mutex("CHAT_THREAD_NOT_FOUND")
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       switch (request.httpMethod, request.url?.path) {
       case ("GET", "/api/chat-drafts/composer"),
         ("GET", "/api/chat-threads/\(threadID)/composer-draft"),
@@ -87,7 +87,7 @@ final class ChatDraftTests: XCTestCase {
       from: Data(
         #"{"draftUserMessage":{"version":1,"parts":[{"type":"text","text":"Draft"},{"type":"chat_thread","threadId":"\#(threadID)","titleSnapshot":"Referenced"}]},"draftAttachments":null}"#
           .utf8))
-    let fixture = ChatHTTPFixture(
+    let fixture = ChatHTTPFixture.api(
       onHandledRequest: { request in
         paths.withLock { $0.append(request.httpMethod! + " " + request.url!.path) }
       },

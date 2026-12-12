@@ -9,7 +9,7 @@ private typealias FixtureData = ConnectorHTTPFixtures
 @MainActor
 final class ChatConnectorInputTests: XCTestCase {
   func testStripeStartsWithTheAppCallbackAndAddIntent() async throws {
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       switch request.url?.path {
       case "/api/connector-catalog/stripe" where request.httpMethod == "GET":
         return ChatHTTPResponse(
@@ -42,7 +42,7 @@ final class ChatConnectorInputTests: XCTestCase {
   }
 
   func testCustomReconnectSendsOnlyEditedFieldsAndPreservesVariableSpaces() async throws {
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       switch request.url?.path {
       case "/api/custom-connectors/\(FixtureData.customID)" where request.httpMethod == "GET":
         let fields = """

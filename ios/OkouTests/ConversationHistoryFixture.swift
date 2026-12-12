@@ -51,7 +51,7 @@ final class ConversationHistoryFixture: Sendable {
     let requests = requests
     let path = "/api/chat-threads/\(Self.threadID)"
     let methods = Self.expectedMethods(for: path)
-    http = ChatHTTPFixture(
+    http = ChatHTTPFixture.api(
       onHandledRequest: { request in
         requests.values.withLock {
           $0.append("\(request.httpMethod ?? "GET") \(request.url!.path)")

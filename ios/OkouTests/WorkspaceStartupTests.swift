@@ -13,7 +13,7 @@ final class WorkspaceStartupTests: XCTestCase {
   {
     let realtime = expectation(description: "Realtime starts independently of navigation")
     let requestedRealtime = Mutex(false)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
         try requireListSnapshotRead(request)
@@ -62,7 +62,7 @@ final class WorkspaceStartupTests: XCTestCase {
     let releaseCatchUp = HTTPResponseGate()
     defer { releaseCatchUp.open() }
     let holdCatchUp = Mutex(false)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       switch request.url?.path {
       case "/api/chat-threads/snapshot": return snapshot
@@ -163,7 +163,7 @@ final class WorkspaceStartupTests: XCTestCase {
         description: "Thread catch-up starts after cached chats")
       let cachePrimed = Mutex(false)
       let releaseCatchUp = HTTPResponseGate()
-      let fixture = ChatHTTPFixture { request in
+      let fixture = ChatHTTPFixture.api { request in
         switch request.url?.path {
         case "/api/chat-threads/snapshot":
           try requireListSnapshotRead(request)

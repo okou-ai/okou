@@ -11,7 +11,7 @@ final class ChatIndicatorCacheTests: XCTestCase {
     let started = expectation(description: "Old extension unread response held")
     let gate = IndicatorResponseGate()
     let reads = Mutex(0)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       switch (request.httpMethod, request.url?.path) {
       case ("GET", "/api/indicators"):
         let count = reads.withLock {
@@ -60,7 +60,7 @@ final class ChatIndicatorCacheTests: XCTestCase {
     let started = expectation(description: "Bulk read is in flight")
     let gate = IndicatorResponseGate()
     let later = Mutex(false)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       switch (request.httpMethod, request.url?.path) {
       case ("GET", "/api/indicators"): return unreadResponse(later: later.withLock { $0 })
       case ("POST", "/api/chat-thread-unreads/mark-read"):
@@ -101,7 +101,7 @@ final class ChatIndicatorCacheTests: XCTestCase {
     let started = expectation(description: "Old read response is in flight")
     let gate = IndicatorResponseGate()
     let reads = Mutex(0)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       switch (request.httpMethod, request.url?.path) {
       case ("GET", "/api/indicators"):
         let first = reads.withLock {

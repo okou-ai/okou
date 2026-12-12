@@ -26,7 +26,7 @@ final class ChatClientTests: XCTestCase {
       )
     ]
     for (path, code, message, expected) in cases {
-      let fixture = ChatHTTPFixture { request in
+      let fixture = ChatHTTPFixture.api { request in
         guard request.httpMethod == "POST", request.url?.path == path else {
           throw URLError(.unsupportedURL)
         }
@@ -48,7 +48,7 @@ final class ChatClientTests: XCTestCase {
   }
 
   func testUpgradeRequiredBlocksHistory() async throws {
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard
         matchesChatRequest(
           request, method: "GET", path: "/api/chat-threads/\(fixtureThread)/event-snapshot")
@@ -66,7 +66,7 @@ final class ChatClientTests: XCTestCase {
   }
 
   func testListReplaysRenameDeletionAndNewThreadAfterSnapshot() async throws {
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
         try requireListSnapshotRead(request)
@@ -101,7 +101,7 @@ final class ChatClientTests: XCTestCase {
     let directory = try temporaryChatCacheDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let requests = Mutex<[String]>([])
-    let fixture = ChatHTTPFixture(
+    let fixture = ChatHTTPFixture.api(
       onHandledRequest: { request in
         let since = chatQueryValue("sinceSeqId", in: request)
         requests.withLock { $0.append("\(request.url!.path)?\(since ?? "")") }
@@ -189,7 +189,7 @@ final class ChatCursorRecoveryTests: XCTestCase {
     defer { try? FileManager.default.removeItem(at: directory) }
     let generation = Mutex(1)
     let requests = Mutex<[String]>([])
-    let fixture = ChatHTTPFixture(
+    let fixture = ChatHTTPFixture.api(
       onHandledRequest: { request in
         let since = chatQueryValue("sinceSeqId", in: request)
         requests.withLock { $0.append("\(request.url!.path)?\(since ?? "")") }
@@ -291,7 +291,7 @@ final class ChatCursorRecoveryTests: XCTestCase {
       var snapshotAuthorization: String?
     }
     let state = Mutex(State())
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       switch request.url?.path {
       case "/api/chat-threads/\(fixtureThread)/event-snapshot":
         let count = state.withLock {

@@ -13,7 +13,7 @@ private typealias FixtureData = ConnectorHTTPFixtures
 final class ConnectorActionTests: XCTestCase {
   func testExactReconnectRejectsASiblingReceiptAndAllowsRetry() async throws {
     let starts = Mutex(0)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if request.url!.path == "/api/connectors/slack/no-auth" {
         starts.withLock { $0 += 1 }
         return ChatHTTPResponse(body: "{\"connectionId\":\"\(FixtureData.siblingID)\"}")
@@ -35,7 +35,7 @@ final class ConnectorActionTests: XCTestCase {
   func testUncertainContinuationRetriesTheSameEventWithoutAnotherReconnect() async throws {
     let starts = Mutex(0)
     let eventIDs = Mutex<[String]>([])
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if request.url!.path == "/api/connectors/slack/no-auth" {
         starts.withLock { $0 += 1 }
         return ChatHTTPResponse(body: "{\"connectionId\":\"\(FixtureData.accountID)\"}")
@@ -74,7 +74,7 @@ final class ConnectorActionTests: XCTestCase {
     let allowed = Mutex(true)
     let approvals = Mutex(0)
     let callbacks = Mutex(0)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       let method = request.httpMethod
       let path = request.url!.path
       let inputPath = "/api/chat-threads/\(FixtureData.threadID)/inputs"
@@ -171,7 +171,7 @@ final class ConnectorAuthorizationSessionTests: XCTestCase {
       defer { gate.open() }
       let linked = Mutex(false)
       let prompts = Mutex<[String]>([])
-      let fixture = ChatHTTPFixture { request in
+      let fixture = ChatHTTPFixture.api { request in
         if request.url!.path == "/api/connectors/slack/no-auth" {
           started.fulfill()
           await gate.wait()
@@ -220,7 +220,7 @@ final class ConnectorAuthorizationSessionTests: XCTestCase {
   func testExternalCodeKeepsExactAccountAndCanRetryAFailedCode() async throws {
     let linked = Mutex(false)
     let submissions = Mutex(0)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if try FixtureData.startsSession(
         request, route: "external-code", connectionID: FixtureData.accountID)
       {
@@ -264,7 +264,7 @@ final class ConnectorAuthorizationSessionTests: XCTestCase {
     let clock = ConnectorPollingClock(didSchedule: { _ in scheduled.fulfill() })
     let connected = Mutex(false)
     let callbacks = Mutex(0)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if request.url!.path == "/api/connectors/slack/oauth/start" {
         return ChatHTTPResponse(
           body:
@@ -308,7 +308,7 @@ final class ConnectorAuthorizationSessionTests: XCTestCase {
     })
     let connected = Mutex(false)
     let polls = Mutex(0)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if try FixtureData.startsSession(request, route: "oauth/device") {
         return ChatHTTPResponse(
           body:
@@ -356,7 +356,7 @@ final class ConnectorStatusReadTests: XCTestCase {
     let cancelled = expectation(description: "Original status HTTP was cancelled")
     let gate = HTTPResponseGate()
     let metadataReads = Mutex(0)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       if request.url?.path == "/api/chat-threads/\(FixtureData.threadID)/metadata" {
         let count = metadataReads.withLock { value in

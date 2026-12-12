@@ -21,7 +21,7 @@ final class ChatThreadDeleteTests: XCTestCase {
     store.selectChat(id)
     let chat = try XCTUnwrap(store.selectedConversation)
     chat.composer.text = "Edited before the chat was removed"
-    fixture.state.value.withLock { $0.failNext["draft-save"] = 404 }
+    fixture.reject("draft-save", status: 404)
     store.setPhase(.active)
     await chat.composer.synchronize()
     XCTAssertNil(store.selectedThreadID)
@@ -33,30 +33,15 @@ final class ChatThreadDeleteTests: XCTestCase {
 
   func testDeleteRemovesTheChatAtOnceAndLeavesItsOpenDetail() async throws {
     let fixture = ThreadActionsFixture()
-    let store = fixture.workspace()
+    let store = await fixture.open(prepareComposer: true)
     defer { await store.close().value }
-    await store.prepareWorkspaceComposer()
-    await store.refresh()
     store.selectChat(ThreadActionsFixture.thread)
-    let gate = HTTPResponseGate()
-    defer { gate.open() }
-    let requested = expectation(description: "Delete reached the HTTP boundary")
-    fixture.state.value.withLock {
-      $0.nextGate = gate
-      $0.nextWriteRequested = { requested.fulfill() }
+    let deleted = await fixture.intercept(in: self) {
+      await store.deleteThread(ThreadActionsFixture.thread)
+    } whilePending: {
+      XCTAssertTrue(store.list.threads.isEmpty)
+      XCTAssertNil(store.selectedThreadID)
     }
-    let deleting = Task { await store.deleteThread(ThreadActionsFixture.thread) }
-    addTeardownBlock {
-      deleting.cancel()
-      gate.open()
-      _ = await deleting.value
-    }
-    await fulfillment(of: [requested], timeout: 3)
-
-    XCTAssertTrue(store.list.threads.isEmpty)
-    XCTAssertNil(store.selectedThreadID)
-    gate.open()
-    let deleted = await deleting.value
 
     XCTAssertTrue(deleted)
     XCTAssertNil(store.threadFeedback)
@@ -67,13 +52,11 @@ final class ChatThreadDeleteTests: XCTestCase {
 
   func testUnconfirmedDeleteKeepsTheChatHiddenAndRetriesTheSameEvent() async throws {
     let fixture = ThreadActionsFixture()
-    let store = fixture.workspace()
+    let store = await fixture.open(prepareComposer: true)
     defer { await store.close().value }
-    await store.prepareWorkspaceComposer()
-    await store.refresh()
     let chat = try XCTUnwrap(store.conversation(for: ThreadActionsFixture.thread))
     chat.composer.text = "Keep until the deletion is confirmed"
-    fixture.state.value.withLock { $0.failNext["delete"] = 503 }
+    fixture.reject("delete")
 
     let deleted = await store.deleteThread(ThreadActionsFixture.thread)
 
@@ -91,8 +74,6 @@ final class ChatThreadDeleteTests: XCTestCase {
     await store.refresh()
     XCTAssertTrue(store.list.threads.isEmpty)
     XCTAssertEqual(fixture.writes.map(\.action), ["delete", "delete"])
-    let eventIDs = fixture.writes.compactMap(\.eventID)
-    XCTAssertEqual(eventIDs.count, 2)
-    XCTAssertEqual(Set(eventIDs).count, 1)
+    try fixture.assertRetried("delete")
   }
 }

@@ -26,7 +26,7 @@ final class ChatSyncTests: XCTestCase {
     let outputError = """
       {"id":"\(syncEventID(2))","chatThreadId":"\(syncThreadID)","runId":"\(syncRunID)","seqId":2,"createdAt":"2026-10-20T00:00:00Z","eventType":"output.error","payload":{"error":"Ordinary output error"}}
       """
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard request.httpMethod == "GET", let path = request.url?.path,
         [syncPath + "/event-snapshot", syncPath + "/event-rows"].contains(path)
       else { throw URLError(.unsupportedURL) }
@@ -64,7 +64,7 @@ final class ChatSyncTests: XCTestCase {
     let directory = CacheTestDirectory(owner: self)
     let later = Mutex(false)
     let offline = Mutex(false)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if offline.withLock({ $0 }) { throw URLError(.notConnectedToInternet) }
       switch request.url?.path {
       case syncPath + "/event-snapshot": return syncMissingSnapshot()
@@ -93,7 +93,7 @@ final class ChatSyncTests: XCTestCase {
   func testPreviousSchemaCacheRebuildsFromHeaderFreeSnapshotAndTail() async throws {
     let directory = CacheTestDirectory(owner: self)
     let requests = Mutex<[URLRequest]>([])
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       switch request.url?.path {
       case syncPath + "/event-snapshot":
         requests.withLock { $0.append(request) }
@@ -151,7 +151,7 @@ final class ChatSyncTests: XCTestCase {
     let blocker = directory.url.appendingPathComponent("ChatCache")
     try Data("A file prevents creating the cache directory".utf8).write(to: blocker)
     let hasNewTail = Mutex(false)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       switch request.url?.path {
       case syncPath + "/event-snapshot": return syncMissingSnapshot()
       case syncPath + "/event-rows":
@@ -197,7 +197,7 @@ final class ChatSyncTests: XCTestCase {
     let tailReads = Mutex(0)
     let initialRows = [syncRow(1, text: "Initial answer"), syncRow(2)]
     let laterRows = syncSecondAnswer("Latest answer")
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       switch request.url?.path {
       case syncPath + "/event-snapshot":
         requests.withLock { $0.append(request) }
@@ -299,7 +299,7 @@ final class ChatSyncTests: XCTestCase {
 
   func testWarmingRejectsAnIncompleteBatchWithoutPublishingHistory() async throws {
     let directory = CacheTestDirectory(owner: self)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard matchesChatRequest(request, method: "POST", path: "/api/chat/events/catch-up") else {
         throw URLError(.unsupportedURL)
       }

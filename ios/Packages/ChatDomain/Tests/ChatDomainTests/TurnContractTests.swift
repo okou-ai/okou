@@ -178,4 +178,42 @@ final class TurnContractTests: XCTestCase {
       }
     }
   }
+
+  func testInterleavedAnswersKeepTheirOwnUsageAcrossIndependentDeliveries() throws {
+    let history = try ChatEventProjection.history(rows: [
+      row("ask", .inputPrompt, at: 0), row("draft", .outputMessage, at: 1),
+      row("other", .outputMessage, run: "background", at: 2),
+      row("delivery", .outputMessage, run: nil, at: 3), row("answer", .outputMessage, at: 4)
+    ])
+    XCTAssertEqual(history.workSections.map(\.anchorMessageID), ["draft", "other", "answer"])
+    XCTAssertTrue(history.workSections.allSatisfy { $0.hiddenMessageIDs.isEmpty })
+    XCTAssertEqual(history.runUsageAnchors, ["run": "answer", "background": "other"])
+    XCTAssertTrue(history.messages.contains { $0.id == "delivery" })
+  }
+
+  func testCapturedModelChangesApplyOncePerRunAndNormalizeAutoAliases() throws {
+    func capture(_ model: String, in run: String, tier: String? = nil) -> ChatEvent {
+      let document = ChatUserMessage(parts: [
+        .init(type: "text", text: "Continue"),
+        .init(type: "model", selectedModel: model, serviceTier: tier)
+      ])
+      return ChatEvent(
+        id: UUID().uuidString, runId: run, createdAt: .now, eventType: .inputPrompt,
+        payload: .init(userMessage: document))
+    }
+    let rows = [
+      capture("auto", in: "first"), capture("okou-1.0", in: "second"),
+      capture("deep", in: "third"), capture("another", in: "third"),
+      capture("deep", in: "fourth", tier: "priority"), capture("deep", in: "fifth")
+    ]
+    let messages = try ChatEventProjection.history(rows: rows).messages
+    XCTAssertEqual(messages.map(\.text), Array(repeating: "Continue", count: 6))
+    let changes = messages.compactMap(\.modelChange)
+    XCTAssertEqual(changes.count, 3)
+    guard case .model(let switchTo) = changes.first else {
+      return XCTFail("Expected a single change away from automatic selection")
+    }
+    XCTAssertEqual(switchTo.id, "deep")
+    XCTAssertEqual(changes.dropFirst().map { $0 }, [.fastMode(true), .fastMode(false)])
+  }
 }

@@ -15,7 +15,7 @@ final class ChatSearchResourceTests: XCTestCase {
     let gate = HTTPResponseGate()
     defer { gate.open() }
     let seen = Mutex<[String]>([])
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if let empty = try emptySearchResources(request) { return empty }
       XCTAssertEqual(
         request.value(forHTTPHeaderField: "Authorization"), "Bearer local-test-session")
@@ -73,7 +73,7 @@ final class ChatSearchResourceTests: XCTestCase {
 
   func testEmptyDeniedFailedAndRetriedMessageSearch() async throws {
     let attempt = Mutex(0)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if let empty = try emptySearchResources(request) { return empty }
       switch query(request, "keyword") {
       case "empty": return ChatHTTPResponse(body: "{\"results\":[]}")
@@ -120,7 +120,7 @@ final class ChatSearchResourceTests: XCTestCase {
     pending.expectedFulfillmentCount = 3
     let cancelled = expectation(description: "Every original HTTP request observed cancellation")
     cancelled.expectedFulfillmentCount = 3
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       let response: ChatHTTPResponse
       if let empty = try emptySearchResources(request) {
         response = empty

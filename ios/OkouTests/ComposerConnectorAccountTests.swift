@@ -124,7 +124,7 @@ final class AccountPageFixture: Sendable {
     let backend = ConnectorAccessHTTPFixture(initial: initial, onUnhandledRequest: { XCTFail($0) })
     self.backend = backend
     let state = state
-    http = ChatHTTPFixture { request in
+    http = ChatHTTPFixture.api { request in
       var request = request
       request.httpBody = chatRequestBody(request)
       let path = request.url!.path

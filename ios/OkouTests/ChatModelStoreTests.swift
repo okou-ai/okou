@@ -18,7 +18,7 @@ final class ChatModelCommandTests: XCTestCase {
       let changed = Mutex(false)
       let sends = Mutex<[Data]>([])
       let creations = Mutex<[Data]>([])
-      let fixture = ChatHTTPFixture { request in
+      let fixture = ChatHTTPFixture.api { request in
         let path = request.url!.path
         switch path {
         case "/api/chat-threads" where request.httpMethod == "POST":
@@ -111,7 +111,7 @@ final class ChatModelCommandTests: XCTestCase {
     let readbackStarted = expectation(description: "Automatic readback reached HTTP")
     let readback = HTTPResponseGate()
     let checking = Mutex(false)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if request.httpMethod == "POST",
         request.url?.path == "/api/chat-threads/\(ModelHTTPFixtures.threadID)/model-selection"
       {
@@ -174,7 +174,7 @@ final class ChatModelCommandTests: XCTestCase {
   func testRetryAfterRestartLeavesModelSettingsToTheChat() async throws {
     let changed = Mutex(false)
     let sends = Mutex<[Data]>([])
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       let path = request.url!.path
       switch path {
       case "/api/chat/events" where request.httpMethod == "POST":
@@ -272,7 +272,7 @@ final class ChatModelCommandTests: XCTestCase {
 final class ChatModelPreferenceTests: XCTestCase {
   func testTheSheetSavesItsDraftedModelEffortAndSpeedAsOneWrite() async throws {
     let writes = Mutex<[[String: String]]>([])
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if request.httpMethod == "POST",
         request.url?.path == "/api/chat-threads/\(ModelHTTPFixtures.threadID)/model-selection"
       {
@@ -318,7 +318,7 @@ final class ChatModelPreferenceTests: XCTestCase {
   }
 
   func testFailedDefaultSaveKeepsCurrentChoiceAndPersonalDefaultSeparate() async throws {
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if request.httpMethod == "PUT", request.url?.path == "/api/user-model-preference" {
         return ChatHTTPResponse(
           status: 503, body: "{\"error\":{\"message\":\"Preference save unavailable\"}}")
@@ -344,7 +344,7 @@ final class ChatModelPreferenceTests: XCTestCase {
   }
 
   func testPlanRestrictionsAndMissingRoutesStayVisibleButCannotSend() async throws {
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       var response = try ModelHTTPFixtures.response(request)
       if request.url?.path == "/api/v2/models" {
         response.body = response.body.replacingOccurrences(

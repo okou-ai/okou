@@ -14,7 +14,7 @@ final class ChatModelSelectionResourceTests: XCTestCase {
     let began = expectation(description: "The old metadata response is held")
     let cancelled = expectation(description: "The original metadata HTTP request was cancelled")
     let reads = Mutex(0)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       let response = try ModelHTTPFixtures.response(request)
       if request.url?.path == metadataPath {
         let count = reads.withLock {
@@ -57,7 +57,7 @@ final class ChatModelSelectionResourceTests: XCTestCase {
 
   func testSavingAppliesConfirmedSelectionWithoutRedundantMetadataReadback() async throws {
     let reads = Mutex(0)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if request.httpMethod == "POST",
         request.url?.path == "/api/chat-threads/\(ModelHTTPFixtures.threadID)/model-selection"
       {

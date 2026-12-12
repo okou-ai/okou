@@ -210,7 +210,7 @@ final class PermissionEditorFixture: Sendable {
     self.state = state
     let metadata = try! JSONDecoder().decode(
       [String: ChatPermissionMetadata].self, from: Data(Self.metadata.utf8))["permissions"]!
-    http = ChatHTTPFixture { request in
+    http = ChatHTTPFixture.api { request in
       let path = request.url!.path
       let write: Write?
       if matchesChatRequest(request, method: "PUT", path: "/api/connector-permissions") {
