@@ -83,7 +83,8 @@ impl<'a> CodexInputs<'a> {
             .prefix("okou-voice-")
             .permissions(std::fs::Permissions::from_mode(0o700))
             .tempdir()?;
-        let mut clips = stream::iter(voice.file_ids.iter().enumerate())
+        // Give each buffered download its own ID so the spawned run remains Send.
+        let mut clips = stream::iter(voice.file_ids.iter().cloned().enumerate())
             .map(|(index, id)| self.download(id, directory.path().join(index.to_string())))
             .buffered(4);
         let mut paths = Vec::new();
@@ -112,13 +113,13 @@ impl<'a> CodexInputs<'a> {
         Ok(cmd)
     }
 
-    async fn download(&self, id: &str, raw: PathBuf) -> io::Result<PathBuf> {
+    async fn download(&self, id: String, raw: PathBuf) -> io::Result<PathBuf> {
         #[derive(Deserialize)]
         struct Download {
             mimetype: String,
         }
 
-        let id = Uuid::parse_str(id).map_err(io::Error::other)?;
+        let id = Uuid::parse_str(&id).map_err(io::Error::other)?;
         let mut cmd = self.command(self.launcher)?;
         child_env::apply_values_to_tokio_command(
             &mut cmd,
