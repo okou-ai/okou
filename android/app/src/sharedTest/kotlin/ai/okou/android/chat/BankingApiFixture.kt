@@ -8,6 +8,7 @@ import java.io.Closeable
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.RecordedRequest
@@ -134,6 +135,13 @@ internal class BankingApiFixture(simulateHistory: Boolean = true) : Closeable {
                             json.decodeFromString<SaveBankingGrantRequest>(
                                 request.body.clone().readUtf8(),
                             )
+                        val lifetime =
+                            when (body.duration) {
+                                SaveBankingGrantRequestDuration.VALUE_1H -> 1.hours
+                                SaveBankingGrantRequestDuration.VALUE_24H -> 24.hours
+                                SaveBankingGrantRequestDuration.VALUE_7D -> 7.days
+                                SaveBankingGrantRequestDuration.VALUE_30D -> 30.days
+                            }
                         status =
                             status.copy(
                                 grant =
@@ -141,7 +149,7 @@ internal class BankingApiFixture(simulateHistory: Boolean = true) : Closeable {
                                         BankingWorkspaceStatusGrantStatus.ACTIVE,
                                         body.accountIds,
                                         body.purpose,
-                                        (Clock.System.now() + 7.days).toString(),
+                                        (Clock.System.now() + lifetime).toString(),
                                     ),
                             )
                     }

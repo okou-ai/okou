@@ -40,7 +40,7 @@ internal fun BankingAccessSheet(
     var confirmingRevoke by remember(model, key, state.activeGrant) { mutableStateOf(false) }
     val showEditor = draft != null || !matches
     val healthy = state.healthyAccounts
-    val selection = draft.orEmpty().filterTo(linkedSetOf()) { state.choices[it.id] === it }
+    val ids = draft.orEmpty().filterTo(linkedSetOf()) { state.choices[it.id] === it }
     val enabled = !state.busy && state.unconfirmed == null && !state.disabled
     val continuation = state.continuations[key.clientEventId]
     val needsCheck =
@@ -78,7 +78,7 @@ internal fun BankingAccessSheet(
                     confirm = {
                         when {
                             needsCheck -> model.refresh()
-                            showEditor -> model.saveGrant(key, request, selection, duration)
+                            showEditor -> model.saveGrant(key, request, ids, duration)
                             else -> model.continueRequest(key, request)
                         }
                     },
@@ -86,8 +86,9 @@ internal fun BankingAccessSheet(
                         !state.busy &&
                             !state.disabled &&
                             (if (needsCheck) !state.reading
-                            else if (showEditor) selection.isNotEmpty()
-                            else matches && continuation != BankingContinuation.Sent),
+                            else if (showEditor) ids.isNotEmpty()
+                            else
+                                state.matches(request) && continuation != BankingContinuation.Sent),
                     cancelEnabled = !state.busy,
                     confirmLayoutLabels =
                         listOf(
@@ -154,11 +155,11 @@ internal fun BankingAccessSheet(
                         account.name?.takeIf { it.isNotBlank() }
                             ?: account.institutionName?.takeIf { it.isNotBlank() }
                             ?: stringResource(R.string.settings_account),
-                    checked = choice in selection,
+                    checked = choice in ids,
                     enabled = enabled,
                     supportingText = details.takeIf { it.isNotEmpty() },
                 ) { next ->
-                    draft = if (next) selection + choice else selection - choice
+                    draft = if (next) ids + choice else ids - choice
                 }
             }
             ConnectorPolicyMenuRow(

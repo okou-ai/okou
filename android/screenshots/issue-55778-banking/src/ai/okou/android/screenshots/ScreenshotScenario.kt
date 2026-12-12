@@ -2,6 +2,7 @@ package ai.okou.android.screenshots
 
 import ai.okou.android.*
 import ai.okou.android.api.generated.SaveBankingGrantRequest
+import ai.okou.android.api.generated.SaveBankingGrantRequestDuration
 import ai.okou.android.api.generated.UserPreferencesTheme
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.*
@@ -50,6 +51,7 @@ class ScreenshotScenario {
         val post = fixture.requests.last { it.path == "/api/banking/workspace/grant" }
         val grant = Json.decodeFromString<SaveBankingGrantRequest>(post.body.clone().readUtf8())
         check(grant.accountIds == listOf(BANK_ACCOUNT))
+        check(grant.duration == SaveBankingGrantRequestDuration.VALUE_24H)
         check(fixture.composer.inputs.isEmpty())
     }
 
