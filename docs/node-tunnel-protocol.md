@@ -178,7 +178,7 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 - A `link: "loopback"` ticket opens a session only on the loopback link. The
   node rejects it with `ticket_invalid` in a relay `hello` and in a `reauth` on
   a relay session.
-- Browser sessions may request only `svc:meta` and `svc:fs`. With Remote Device
+- On the generic ticket route, browser sessions may request only `svc:meta` and `svc:fs`. With Remote Device
   access approval the API issues a normal ticket. Without approval it issues a
   `link: "loopback"` ticket for the user's own online host that reports a
   loopback port, since only a browser on the same machine can reach that link;
@@ -192,6 +192,7 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 | ------------------------ | ---------- | ------------------------ |
 | `svc:meta`               | `svc:meta` | web, cli                 |
 | `svc:fs`                 | `svc:fs`   | web, cli                 |
+| `svc:vnc`                | `svc:vnc`  | paired web session only  |
 | `svc:exec`               | `svc:exec` | cli                      |
 | `tcp://127.0.0.1:<port>` | `tcp`      | cli (`okou remote pipe`) |
 
@@ -212,10 +213,39 @@ A reset terminates the stream. The client and node use these error codes.
 | `going_away`       | Session is draining after GOAWAY                      |
 | `internal`         | Unexpected node failure                               |
 
-`svc:*` streams carry exactly one HTTP/1.1 request and its response; the node
+Except for `svc:vnc`, device service streams carry exactly one HTTP/1.1 request and its response; the node
 sends FIN after the response. `tcp://` streams carry raw bytes.
 
-## L5 Services
+### Paired screen sharing
+
+`POST /api/node-tunnel/desktop` accepts a web session and a single
+`connectionId`. Both loopback and relay require current Remote Device approval.
+The no-store response includes a dedicated `svc:vnc` ticket, client relay
+grant and a fresh 32-byte base64url pairing key. Only the corresponding private
+host wake carries `desktop: {ticketId, pairingKey}`. The key never appears in a
+JWS, relay URL or control frame. The node consumes the pairing by ticket
+`jti` within 45 seconds and clears pending pairings on revocation. The open
+stream ends on revocation, link loss, or ticket expiry (at most 15 minutes).
+Reconnect requires a fresh grant. Unsupported nodes have no fallback.
+
+After `opened`, the browser and node exchange ephemeral uncompressed P-256
+public keys (65 bytes each, client first). HKDF-SHA256 takes the ECDH secret
+as input, the decoded pairing key as salt and the concatenation of ASCII
+`okou-vnc-v1`, client public key and node public key as info. Split its 64
+output bytes into client-to-node and node-to-client AES-256-GCM keys in order.
+Each direction starts at sequence zero. A record has a big-endian u16 byte
+length followed by ciphertext and a 16-byte tag. Use at most 16 KiB plaintext,
+empty AAD and a big-endian 96-bit counter nonce. Reject invalid records and
+close on EOF. Each side first sends an authenticated empty record, client
+first. Only after verifying the client does the node dial `127.0.0.1:5900`
+and confirm readiness. Subsequent records carry RFB directly.
+
+The endpoints trust the HTTPS API and authenticated host wake for pairing.
+The pipe relay sees routing metadata, sizes and timing. The browser runs
+noVNC and prompts for credentials locally. The API never receives the login
+form. The view-only toggle governs browser input and grants no authorization.
+
+## L5 HTTP Services
 
 Every request needs `Authorization: Bearer <ticket>` whose scope covers the
 service, also on tunnel streams. `X-Okou-Reason`, `X-Okou-Thread-Id` and

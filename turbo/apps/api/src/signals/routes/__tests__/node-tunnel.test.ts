@@ -7,7 +7,7 @@ import { computerUsePipeWakeEvent } from "@okouai/api-contracts/contracts/realti
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
-import { number, object } from "zod";
+import { number, object, string } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -89,6 +89,13 @@ describe("node tunnel routes", () => {
       link: "loopback",
     });
     // Reaching it over the network still needs approval.
+    await accept(
+      nodeTunnelApi.openDesktop({
+        headers,
+        body: { connectionId: nodeHost.hostId },
+      }),
+      [403],
+    );
     const unapprovedPipe = await accept(
       nodeTunnelApi.createPipe({
         headers,
@@ -218,6 +225,43 @@ describe("node tunnel routes", () => {
       mode: "tunnel",
       relayUrl: pipe.body.relayUrl,
     });
+    const {
+      body: { authorization, grant, pairingKey },
+    } = await accept(
+      nodeTunnelApi.openDesktop({
+        headers,
+        body: { connectionId: nodeHost.hostId },
+      }),
+      [200],
+    );
+    const desktopClaims = decodeSegment(authorization.ticket.split(".")[1]);
+    expect(desktopClaims).toMatchObject({
+      aud: nodeHost.hostId,
+      scope: ["svc:vnc"],
+    });
+    expect(
+      JSON.stringify({ authorization, grant, desktopClaims }),
+    ).not.toContain(pairingKey);
+    expect(
+      publishedChannelMessages(context.mocks, computerUsePipeWakeEvent).at(-1)
+        ?.payload,
+    ).toMatchObject({
+      pipeId: grant.pipeId,
+      desktop: {
+        ticketId: object({ jti: string() }).parse(desktopClaims).jti,
+        pairingKey,
+      },
+    });
+
+    context.mocks.ably.publish.mockRejectedValue(new Error("Wake failed"));
+    const unavailable = await accept(
+      nodeTunnelApi.openDesktop({
+        headers,
+        body: { connectionId: nodeHost.hostId },
+      }),
+      [503],
+    );
+    expect(unavailable.body.error.code).toBe("DESKTOP_WAKE_FAILED");
   });
 
   it("hides connections the caller does not own, never outlives a time-limited approval, and reports a stopped host as offline", async () => {
@@ -253,7 +297,11 @@ describe("node tunnel routes", () => {
         nodeTunnelApi.createPipe({ headers, body: { connectionId } }),
         [status],
       );
-      return { ticket, pipe };
+      const desktop = await accept(
+        nodeTunnelApi.openDesktop({ headers, body: { connectionId } }),
+        [status],
+      );
+      return { ticket, pipe, desktop };
     };
 
     // A teammate's connection answers exactly like one that does not exist.
@@ -291,6 +339,9 @@ describe("node tunnel routes", () => {
       return requestBoth(host.hostId, 200);
     });
     expect(capped.ticket.body.ticketExp).toBe(
+      Math.floor(approvedAt / 1000) + 120,
+    );
+    expect(capped.desktop.body.authorization.ticketExp).toBe(
       Math.floor(approvedAt / 1000) + 120,
     );
     expect(capped.pipe.body.exp).toBe(Math.floor(approvedAt / 1000) + 120);

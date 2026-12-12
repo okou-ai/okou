@@ -17,6 +17,7 @@ const KEY_REFETCH_INTERVAL: Duration = Duration::from_secs(60);
 pub const SCOPE_META: &str = "svc:meta";
 pub const SCOPE_FS: &str = "svc:fs";
 pub const SCOPE_EXEC: &str = "svc:exec";
+pub const SCOPE_VNC: &str = "svc:vnc";
 pub const SCOPE_TCP: &str = "tcp";
 
 #[derive(Debug, Clone, PartialEq, Eq)]

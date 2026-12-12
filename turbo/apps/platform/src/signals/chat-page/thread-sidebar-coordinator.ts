@@ -1,3 +1,4 @@
+import { createDesktopSignals } from "../remote-desktop.ts";
 import { command, computed } from "ccstate";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../external/feature-switch.ts";
@@ -463,6 +464,29 @@ export const openThreadMailDraft$ = command(
           ...(batch?.mailDraftIds.includes(signals.mailDraftId)
             ? { fromBatch: batch }
             : {}),
+        },
+        get(pageSignal$),
+      );
+    }
+  },
+);
+
+export const openThreadDesktop$ = command(
+  ({ get, set }, threadId: string, connectionId: string, name: string) => {
+    const thread = [get(currentLeftThread$), get(currentRightThread$)].find(
+      (candidate) => {
+        return candidate?.threadId === threadId;
+      },
+    );
+    if (thread) {
+      set(
+        openOnThread$,
+        thread,
+        {
+          type: "desktop",
+          connectionId,
+          name,
+          signals: createDesktopSignals(),
         },
         get(pageSignal$),
       );

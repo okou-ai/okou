@@ -87,6 +87,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.BrowserRemoteDesktop]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "View and control the desktop of an approved computer from the browser.",
+    enabled: false,
+  },
   [FeatureSwitchKey.SandboxNode]: {
     maintainer: "ethan@okou.ai",
     description:

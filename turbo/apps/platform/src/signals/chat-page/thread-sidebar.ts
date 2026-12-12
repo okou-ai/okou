@@ -1,3 +1,4 @@
+import type { DesktopSignals } from "../remote-desktop.ts";
 import type { ChatThreadWorkflowAutomation } from "@okouai/api-contracts/contracts/workflows";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../external/feature-switch.ts";
@@ -250,6 +251,12 @@ export type ThreadSidebarArtifactSource =
     };
 
 export type ThreadSidebarTarget =
+  | {
+      readonly type: "desktop";
+      readonly connectionId: string;
+      readonly name: string;
+      readonly signals: DesktopSignals;
+    }
   | { readonly type: "artifacts" }
   | { readonly type: "artifact"; readonly source: ThreadSidebarArtifactSource }
   | {

@@ -366,6 +366,27 @@ async fn serve_stream(
             };
             tokio::io::copy_bidirectional(&mut forward, &mut socket).await?;
         }
+        Target::Service(super::ticket::SCOPE_VNC) => {
+            let remaining = Duration::from_secs(claims.exp.saturating_sub(now_unix()));
+            let _ = timeout(remaining, async {
+                let Some(secret) = ctx.desktops.take(&claims.jti).await else {
+                    reject(&mut stream, "unauthorized", "Missing desktop pairing").await;
+                    return Ok::<(), io::Error>(());
+                };
+                write_json(&mut stream, &Control::Opened).await?;
+                super::desktop::serve(stream, secret, || {
+                    forwards
+                        .lock()
+                        .unwrap_or_else(|err| err.into_inner())
+                        .opened(
+                            5900,
+                            ActivityLabels::new(Some("Remote desktop"), None, None),
+                        );
+                })
+                .await
+            })
+            .await;
+        }
         Target::Service(scope) => {
             write_json(&mut stream, &Control::Opened).await?;
             services::serve_tunnel(&mut stream, ctx, scope).await?;
