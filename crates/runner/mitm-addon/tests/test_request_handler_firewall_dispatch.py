@@ -31,22 +31,15 @@ _MAX_CONNECTOR_INTENT_BYTES = 64
 @pytest.mark.parametrize(
     "path",
     [
-        "/v2/registries/%64elegations",
-        "/v2/registries/%2564elegations",
-        "/v2/pods/pod-id%2Flogs",
-        "/v2/files/%64elegations%2Ffoo",
-        "/v2/files/a",
-        "/v2/files/abx",
         "/v%32/registries/id%3Fignored",
         "/v%32/registries/id%23ignored",
         "/v%2532/registries/id%3Fignored",
         "/v%2532/registries/id%23ignored",
         "/v%2532/registries/id%FF",
         "/v%2532/registries/id%ZZ",
-        "/v2/files/管理员",
     ],
 )
-async def test_encoded_routes_are_denied_before_connector_credentials(
+async def test_invalid_encodings_are_denied_before_connector_credentials(
     tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers, path
 ):
     reg_path = _write_registry(
@@ -57,34 +50,9 @@ async def test_encoded_routes_are_denied_before_connector_credentials(
             api_entry={
                 "base": "https://api.example.com/v2",
                 "auth": {"headers": {"Authorization": "Bearer ${{ secrets.API_TOKEN }}"}},
-                "permissions": [
-                    {"name": "registry-read", "rules": ["GET /registries/{id}"]},
-                    {"name": "delegations-read", "rules": ["GET /registries/delegations"]},
-                    {"name": "pods-read", "rules": ["GET /pods/{id}"]},
-                    {"name": "files-read", "rules": ["GET /files/{key+}"]},
-                    {"name": "files-restricted", "rules": ["GET /files/delegations%2Ffoo"]},
-                    {"name": "files-any", "rules": ["ANY /files/a"]},
-                    {"name": "files-a-restricted", "rules": ["GET /files/%61"]},
-                    {"name": "files-mixed", "rules": ["GET /files/a{id}x"]},
-                    {"name": "files-prefix-restricted", "rules": ["GET /files/%61{id}"]},
-                    {
-                        "name": "files-unicode-restricted",
-                        "rules": ["GET /files/%E7%AE%A1%E7%90%86%E5%91%98"],
-                    },
-                ],
+                "permissions": [{"name": "registry-read", "rules": ["GET /registries/{id}"]}],
             },
-            network_policy={
-                "allow": ["registry-read", "pods-read", "files-read", "files-any", "files-mixed"],
-                "deny": [
-                    "delegations-read",
-                    "files-restricted",
-                    "files-a-restricted",
-                    "files-prefix-restricted",
-                    "files-unicode-restricted",
-                ],
-                "ask": [],
-                "unknownPolicy": "deny",
-            },
+            network_policy={"allow": ["registry-read"], "deny": [], "unknownPolicy": "deny"},
         ),
     )
     flow = real_flow(
@@ -111,8 +79,15 @@ async def test_encoded_routes_are_denied_before_connector_credentials(
     auth_fetch.assert_not_awaited()
 
 
-async def test_unambiguous_encoded_resource_keeps_raw_forwarding(
-    tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/v2/registries/acme%20%E4%B8%AD?filter=%2F%23",
+        "/v2/registries/https%3A%2F%2Fexample.com%2F",
+    ],
+)
+async def test_encoded_resource_keeps_raw_forwarding(
+    tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers, path
 ):
     reg_path = _write_registry(
         tmp_path,
@@ -127,7 +102,6 @@ async def test_unambiguous_encoded_resource_keeps_raw_forwarding(
             network_policy={"allow": ["registry-read"], "deny": [], "unknownPolicy": "deny"},
         ),
     )
-    path = "/v2/registries/acme%20%E4%B8%AD?filter=%2F%23"
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",

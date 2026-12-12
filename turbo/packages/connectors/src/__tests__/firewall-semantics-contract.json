@@ -1017,7 +1017,7 @@
   ],
   "finalDecisionCases": [
     {
-      "name": "raw Unicode scalar widths cannot hide an escaped UTF-8 literal declaration",
+      "name": "raw Unicode matches a greedy key distinct from an encoded literal",
       "firewalls": [
         {
           "name": "example",
@@ -1058,16 +1058,16 @@
         "url": "https://api.example.com/v2/files/café管理员😀"
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/files/café管理员😀",
-        "reason": "unsafe_path",
-        "permissions": []
+        "permission": "read",
+        "rule": "GET /files/{key+}"
       }
     },
     {
-      "name": "mixed Unicode and unreserved escapes preserve UTF-8 literal ownership",
+      "name": "mixed raw and escaped characters stay in the key",
       "firewalls": [
         {
           "name": "example",
@@ -1106,16 +1106,16 @@
         "url": "https://api.example.com/v2/files/管%61理"
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/files/管%61理",
-        "reason": "unsafe_path",
-        "permissions": []
+        "permission": "read",
+        "rule": "GET /files/{key+}"
       }
     },
     {
-      "name": "UTF-8 normalization retains reserved ASCII escape structure",
+      "name": "raw Unicode and a reserved escape stay in the key",
       "firewalls": [
         {
           "name": "example",
@@ -1154,12 +1154,12 @@
         "url": "https://api.example.com/v2/files/管%2Fsecret"
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/files/管%2Fsecret",
-        "reason": "unsafe_path",
-        "permissions": []
+        "permission": "read",
+        "rule": "GET /files/{key+}"
       }
     },
     {
@@ -1240,9 +1240,7 @@
         "url": "https://api.example.com/v2/管/files/id"
       },
       "expected": {
-        "kind": "invalid_input",
-        "method": "GET",
-        "path": "/v2/管/files/id"
+        "kind": "no_match"
       }
     },
     {
@@ -1912,7 +1910,7 @@
       }
     },
     {
-      "name": "URI alias cannot hide an unknown-endpoint boundary under a lower specificity API",
+      "name": "raw parameterized base selects its own unknown policy",
       "firewalls": [
         {
           "name": "example",
@@ -1956,16 +1954,16 @@
         "url": "https://api.example.com/v2/abx/files/id"
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2/a{tenant}x",
         "relativePath": "/files/id",
-        "reason": "unsafe_path",
-        "permissions": []
+        "permission": "files.read",
+        "rule": "GET /files/{key+}"
       }
     },
     {
-      "name": "URI alias cannot hide a lower specificity denied mixed rule",
+      "name": "mixed segment matches only the literal prefix on the wire",
       "firewalls": [
         {
           "name": "example",
@@ -2004,16 +2002,16 @@
         "url": "https://api.example.com/v2/files/abx"
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/files/abx",
-        "reason": "unsafe_path",
-        "permissions": []
+        "permission": "files.read",
+        "rule": "GET /files/a{id}x"
       }
     },
     {
-      "name": "URI alias cannot hide a denied route under a lower specificity API base",
+      "name": "raw parameterized base selects its own permissions",
       "firewalls": [
         {
           "name": "example",
@@ -2062,16 +2060,16 @@
         "url": "https://api.example.com/v2/abx/files/id"
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2/a{tenant}x",
         "relativePath": "/files/id",
-        "reason": "unsafe_path",
-        "permissions": []
+        "permission": "files.read",
+        "rule": "GET /files/{key+}"
       }
     },
     {
-      "name": "URI alias cannot hide a denied GET rule behind an allowed ANY rule",
+      "name": "ANY matches when an escaped GET literal differs",
       "firewalls": [
         {
           "name": "example",
@@ -2110,16 +2108,16 @@
         "url": "https://api.example.com/v2/files/a"
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/files/a",
-        "reason": "unsafe_path",
-        "permissions": []
+        "permission": "files.read",
+        "rule": "ANY /files/a"
       }
     },
     {
-      "name": "URI alias cannot hide a denied ANY rule behind an allowed GET rule",
+      "name": "GET matches when an escaped ANY literal differs",
       "firewalls": [
         {
           "name": "example",
@@ -2158,16 +2156,16 @@
         "url": "https://api.example.com/v2/files/a"
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/files/a",
-        "reason": "unsafe_path",
-        "permissions": []
+        "permission": "files.read",
+        "rule": "GET /files/a"
       }
     },
     {
-      "name": "changed winning rule set is ambiguous even when overlapping methods are both granted",
+      "name": "only the raw method rule applies when both permissions are granted",
       "firewalls": [
         {
           "name": "example",
@@ -2206,16 +2204,16 @@
         "url": "https://api.example.com/v2/files/a"
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/files/a",
-        "reason": "unsafe_path",
-        "permissions": []
+        "permission": "files.read",
+        "rule": "ANY /files/a"
       }
     },
     {
-      "name": "overlapping method URI aliases in different API entries remain denied",
+      "name": "escaped literal in another API does not compete",
       "firewalls": [
         {
           "name": "example",
@@ -2264,16 +2262,16 @@
         "url": "https://api.example.com/v2/files/a"
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/files/a",
-        "reason": "unsafe_path",
-        "permissions": []
+        "permission": "files.read",
+        "rule": "ANY /files/a"
       }
     },
     {
-      "name": "URI alias cannot bypass an asked GET permission through ANY",
+      "name": "unmatched escaped GET rule does not trigger ask",
       "firewalls": [
         {
           "name": "example",
@@ -2312,12 +2310,12 @@
         "url": "https://api.example.com/v2/files/a"
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/files/a",
-        "reason": "unsafe_path",
-        "permissions": []
+        "permission": "files.read",
+        "rule": "ANY /files/a"
       }
     },
     {
@@ -2665,13 +2663,11 @@
         "url": "https://api.example.com/v2/acme/files/id"
       },
       "expected": {
-        "kind": "invalid_input",
-        "method": "GET",
-        "path": "/v2/acme/files/id"
+        "kind": "no_match"
       }
     },
     {
-      "name": "newly equivalent API base declarations fail closed",
+      "name": "API base uses literal unreserved characters",
       "firewalls": [
         {
           "name": "example",
@@ -2720,16 +2716,16 @@
         "url": "https://api.example.com/v2/files/id"
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/files/id",
-        "reason": "unsafe_path",
-        "permissions": []
+        "permission": "files.read",
+        "rule": "GET /files/{key+}"
       }
     },
     {
-      "name": "unreserved alias cannot hide a protected literal retaining a reserved escape",
+      "name": "greedy key retains unreserved and reserved escapes",
       "firewalls": [
         {
           "name": "example",
@@ -2768,16 +2764,16 @@
         "url": "https://api.example.com/v2/files/%64elegations%2Ffoo"
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/files/%64elegations%2Ffoo",
-        "reason": "unsafe_path",
-        "permissions": []
+        "permission": "files.read",
+        "rule": "GET /files/{key+}"
       }
     },
     {
-      "name": "reserved escape hex case cannot hide a protected literal",
+      "name": "escape hex case matters for a literal rule",
       "firewalls": [
         {
           "name": "example",
@@ -2816,16 +2812,16 @@
         "url": "https://api.example.com/v2/files/delegations%2Ffoo"
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/files/delegations%2Ffoo",
-        "reason": "unsafe_path",
-        "permissions": []
+        "permission": "files.read",
+        "rule": "GET /files/{key+}"
       }
     },
     {
-      "name": "unescaped request cannot bypass an encoded unreserved literal declaration",
+      "name": "unescaped key is distinct from an escaped literal",
       "firewalls": [
         {
           "name": "example",
@@ -2864,16 +2860,16 @@
         "url": "https://api.example.com/v2/files/a"
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/files/a",
-        "reason": "unsafe_path",
-        "permissions": []
+        "permission": "files.read",
+        "rule": "GET /files/{key+}"
       }
     },
     {
-      "name": "newly equivalent URI rule declarations fail closed",
+      "name": "literal rule wins over distinct encoded spelling",
       "firewalls": [
         {
           "name": "example",
@@ -2912,16 +2908,16 @@
         "url": "https://api.example.com/v2/files/a"
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/files/a",
-        "reason": "unsafe_path",
-        "permissions": []
+        "permission": "files.read",
+        "rule": "GET /files/a"
       }
     },
     {
-      "name": "URI rule aliases cannot be hidden in separate API entries",
+      "name": "literal rule wins across API entries",
       "firewalls": [
         {
           "name": "example",
@@ -2984,12 +2980,12 @@
         "url": "https://api.example.com/v2/files/a"
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/files/a",
-        "reason": "unsafe_path",
-        "permissions": []
+        "permission": "files.read",
+        "rule": "GET /files/a"
       }
     },
     {
@@ -3143,7 +3139,7 @@
       }
     },
     {
-      "name": "encoded literal cannot fall through to an allowed resource ID",
+      "name": "escaped registry ID stays a single parameter",
       "firewalls": [
         {
           "name": "example",
@@ -3182,16 +3178,16 @@
         "url": "https://api.example.com/v2/registries/%64elegations"
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/registries/%64elegations",
-        "reason": "unsafe_path",
-        "permissions": []
+        "permission": "registry.read",
+        "rule": "GET /registries/{id}"
       }
     },
     {
-      "name": "nested encoded literal cannot select a weaker rule",
+      "name": "nested escapes stay in the registry ID",
       "firewalls": [
         {
           "name": "example",
@@ -3230,16 +3226,16 @@
         "url": "https://api.example.com/v2/registries/%2564elegations"
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/registries/%2564elegations",
-        "reason": "unsafe_path",
-        "permissions": []
+        "permission": "registry.read",
+        "rule": "GET /registries/{id}"
       }
     },
     {
-      "name": "encoded literal cannot bypass an ask permission",
+      "name": "ask applies only to the literal rule",
       "firewalls": [
         {
           "name": "example",
@@ -3278,16 +3274,16 @@
         "url": "https://api.example.com/v2/registries/%64elegations"
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/registries/%64elegations",
-        "reason": "unsafe_path",
-        "permissions": []
+        "permission": "registry.read",
+        "rule": "GET /registries/{id}"
       }
     },
     {
-      "name": "different decoded rules remain ambiguous even when both permissions are allowed",
+      "name": "only the wire spelling selects a granted rule",
       "firewalls": [
         {
           "name": "example",
@@ -3326,16 +3322,16 @@
         "url": "https://api.example.com/v2/registries/%64elegations"
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/registries/%64elegations",
-        "reason": "unsafe_path",
-        "permissions": []
+        "permission": "registry.read",
+        "rule": "GET /registries/{id}"
       }
     },
     {
-      "name": "encoded separator cannot hide an unsupported nested resource",
+      "name": "encoded slash stays inside the resource ID",
       "firewalls": [
         {
           "name": "example",
@@ -3370,12 +3366,12 @@
         "url": "https://api.example.com/v2/pods/pod-id%2Flogs"
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/pods/pod-id%2Flogs",
-        "reason": "unsafe_path",
-        "permissions": []
+        "permission": "pods.read",
+        "rule": "GET /pods/{id}"
       }
     },
     {
@@ -3603,13 +3599,11 @@
         "url": "https://api.example.com/v%32/registries/id"
       },
       "expected": {
-        "kind": "invalid_input",
-        "method": "GET",
-        "path": "/v%32/registries/id"
+        "kind": "no_match"
       }
     },
     {
-      "name": "encoded Unicode cannot hide a protected literal",
+      "name": "encoded Unicode stays in the ID",
       "firewalls": [
         {
           "name": "example",
@@ -3648,12 +3642,12 @@
         "url": "https://api.example.com/v2/registries/%E7%AE%A1%E7%90%86%E5%91%98"
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/registries/%E7%AE%A1%E7%90%86%E5%91%98",
-        "reason": "unsafe_path",
-        "permissions": []
+        "permission": "registry.read",
+        "rule": "GET /registries/{id}"
       }
     },
     {
@@ -6466,7 +6460,7 @@
       }
     },
     {
-      "name": "independent nested decoding preserves denial at letter depth 1 and slash depth 1",
+      "name": "greedy key retains encoded data at letter depth 1 and slash depth 1",
       "firewalls": [
         {
           "name": "example",
@@ -6503,16 +6497,16 @@
         }
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/files/%64elegations%2Ffoo",
-        "reason": "unsafe_path",
-        "permissions": []
+        "permission": "grant",
+        "rule": "GET /files/{key+}"
       }
     },
     {
-      "name": "independent nested decoding preserves denial at letter depth 1 and slash depth 2",
+      "name": "greedy key retains encoded data at letter depth 1 and slash depth 2",
       "firewalls": [
         {
           "name": "example",
@@ -6549,798 +6543,16 @@
         }
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/files/%64elegations%252Ffoo",
-        "reason": "unsafe_path",
-        "permissions": []
+        "permission": "grant",
+        "rule": "GET /files/{key+}"
       }
     },
     {
-      "name": "independent nested decoding preserves denial at letter depth 1 and slash depth 3",
-      "firewalls": [
-        {
-          "name": "example",
-          "apis": [
-            {
-              "base": "https://api.example.com/v2",
-              "auth": {
-                "headers": {}
-              },
-              "permissions": [
-                {
-                  "name": "grant",
-                  "rules": ["GET /files/{key+}"]
-                },
-                {
-                  "name": "deny",
-                  "rules": ["GET /files/delegations%2Ffoo"]
-                }
-              ]
-            }
-          ]
-        }
-      ],
-      "request": {
-        "method": "GET",
-        "url": "https://api.example.com/v2/files/%64elegations%25252Ffoo"
-      },
-      "networkPolicies": {
-        "example": {
-          "allow": ["grant"],
-          "deny": ["deny"],
-          "ask": [],
-          "unknownPolicy": "deny"
-        }
-      },
-      "expected": {
-        "kind": "block",
-        "firewallName": "example",
-        "base": "https://api.example.com/v2",
-        "relativePath": "/files/%64elegations%25252Ffoo",
-        "reason": "unsafe_path",
-        "permissions": []
-      }
-    },
-    {
-      "name": "independent nested decoding preserves denial at letter depth 1 and slash depth 4",
-      "firewalls": [
-        {
-          "name": "example",
-          "apis": [
-            {
-              "base": "https://api.example.com/v2",
-              "auth": {
-                "headers": {}
-              },
-              "permissions": [
-                {
-                  "name": "grant",
-                  "rules": ["GET /files/{key+}"]
-                },
-                {
-                  "name": "deny",
-                  "rules": ["GET /files/delegations%2Ffoo"]
-                }
-              ]
-            }
-          ]
-        }
-      ],
-      "request": {
-        "method": "GET",
-        "url": "https://api.example.com/v2/files/%64elegations%2525252Ffoo"
-      },
-      "networkPolicies": {
-        "example": {
-          "allow": ["grant"],
-          "deny": ["deny"],
-          "ask": [],
-          "unknownPolicy": "deny"
-        }
-      },
-      "expected": {
-        "kind": "block",
-        "firewallName": "example",
-        "base": "https://api.example.com/v2",
-        "relativePath": "/files/%64elegations%2525252Ffoo",
-        "reason": "unsafe_path",
-        "permissions": []
-      }
-    },
-    {
-      "name": "independent nested decoding preserves denial at letter depth 2 and slash depth 1",
-      "firewalls": [
-        {
-          "name": "example",
-          "apis": [
-            {
-              "base": "https://api.example.com/v2",
-              "auth": {
-                "headers": {}
-              },
-              "permissions": [
-                {
-                  "name": "grant",
-                  "rules": ["GET /files/{key+}"]
-                },
-                {
-                  "name": "deny",
-                  "rules": ["GET /files/delegations%2Ffoo"]
-                }
-              ]
-            }
-          ]
-        }
-      ],
-      "request": {
-        "method": "GET",
-        "url": "https://api.example.com/v2/files/%2564elegations%2Ffoo"
-      },
-      "networkPolicies": {
-        "example": {
-          "allow": ["grant"],
-          "deny": ["deny"],
-          "ask": [],
-          "unknownPolicy": "deny"
-        }
-      },
-      "expected": {
-        "kind": "block",
-        "firewallName": "example",
-        "base": "https://api.example.com/v2",
-        "relativePath": "/files/%2564elegations%2Ffoo",
-        "reason": "unsafe_path",
-        "permissions": []
-      }
-    },
-    {
-      "name": "independent nested decoding preserves denial at letter depth 2 and slash depth 2",
-      "firewalls": [
-        {
-          "name": "example",
-          "apis": [
-            {
-              "base": "https://api.example.com/v2",
-              "auth": {
-                "headers": {}
-              },
-              "permissions": [
-                {
-                  "name": "grant",
-                  "rules": ["GET /files/{key+}"]
-                },
-                {
-                  "name": "deny",
-                  "rules": ["GET /files/delegations%2Ffoo"]
-                }
-              ]
-            }
-          ]
-        }
-      ],
-      "request": {
-        "method": "GET",
-        "url": "https://api.example.com/v2/files/%2564elegations%252Ffoo"
-      },
-      "networkPolicies": {
-        "example": {
-          "allow": ["grant"],
-          "deny": ["deny"],
-          "ask": [],
-          "unknownPolicy": "deny"
-        }
-      },
-      "expected": {
-        "kind": "block",
-        "firewallName": "example",
-        "base": "https://api.example.com/v2",
-        "relativePath": "/files/%2564elegations%252Ffoo",
-        "reason": "unsafe_path",
-        "permissions": []
-      }
-    },
-    {
-      "name": "independent nested decoding preserves denial at letter depth 2 and slash depth 3",
-      "firewalls": [
-        {
-          "name": "example",
-          "apis": [
-            {
-              "base": "https://api.example.com/v2",
-              "auth": {
-                "headers": {}
-              },
-              "permissions": [
-                {
-                  "name": "grant",
-                  "rules": ["GET /files/{key+}"]
-                },
-                {
-                  "name": "deny",
-                  "rules": ["GET /files/delegations%2Ffoo"]
-                }
-              ]
-            }
-          ]
-        }
-      ],
-      "request": {
-        "method": "GET",
-        "url": "https://api.example.com/v2/files/%2564elegations%25252Ffoo"
-      },
-      "networkPolicies": {
-        "example": {
-          "allow": ["grant"],
-          "deny": ["deny"],
-          "ask": [],
-          "unknownPolicy": "deny"
-        }
-      },
-      "expected": {
-        "kind": "block",
-        "firewallName": "example",
-        "base": "https://api.example.com/v2",
-        "relativePath": "/files/%2564elegations%25252Ffoo",
-        "reason": "unsafe_path",
-        "permissions": []
-      }
-    },
-    {
-      "name": "independent nested decoding preserves denial at letter depth 2 and slash depth 4",
-      "firewalls": [
-        {
-          "name": "example",
-          "apis": [
-            {
-              "base": "https://api.example.com/v2",
-              "auth": {
-                "headers": {}
-              },
-              "permissions": [
-                {
-                  "name": "grant",
-                  "rules": ["GET /files/{key+}"]
-                },
-                {
-                  "name": "deny",
-                  "rules": ["GET /files/delegations%2Ffoo"]
-                }
-              ]
-            }
-          ]
-        }
-      ],
-      "request": {
-        "method": "GET",
-        "url": "https://api.example.com/v2/files/%2564elegations%2525252Ffoo"
-      },
-      "networkPolicies": {
-        "example": {
-          "allow": ["grant"],
-          "deny": ["deny"],
-          "ask": [],
-          "unknownPolicy": "deny"
-        }
-      },
-      "expected": {
-        "kind": "block",
-        "firewallName": "example",
-        "base": "https://api.example.com/v2",
-        "relativePath": "/files/%2564elegations%2525252Ffoo",
-        "reason": "unsafe_path",
-        "permissions": []
-      }
-    },
-    {
-      "name": "independent nested decoding preserves denial at letter depth 3 and slash depth 1",
-      "firewalls": [
-        {
-          "name": "example",
-          "apis": [
-            {
-              "base": "https://api.example.com/v2",
-              "auth": {
-                "headers": {}
-              },
-              "permissions": [
-                {
-                  "name": "grant",
-                  "rules": ["GET /files/{key+}"]
-                },
-                {
-                  "name": "deny",
-                  "rules": ["GET /files/delegations%2Ffoo"]
-                }
-              ]
-            }
-          ]
-        }
-      ],
-      "request": {
-        "method": "GET",
-        "url": "https://api.example.com/v2/files/%252564elegations%2Ffoo"
-      },
-      "networkPolicies": {
-        "example": {
-          "allow": ["grant"],
-          "deny": ["deny"],
-          "ask": [],
-          "unknownPolicy": "deny"
-        }
-      },
-      "expected": {
-        "kind": "block",
-        "firewallName": "example",
-        "base": "https://api.example.com/v2",
-        "relativePath": "/files/%252564elegations%2Ffoo",
-        "reason": "unsafe_path",
-        "permissions": []
-      }
-    },
-    {
-      "name": "independent nested decoding preserves denial at letter depth 3 and slash depth 2",
-      "firewalls": [
-        {
-          "name": "example",
-          "apis": [
-            {
-              "base": "https://api.example.com/v2",
-              "auth": {
-                "headers": {}
-              },
-              "permissions": [
-                {
-                  "name": "grant",
-                  "rules": ["GET /files/{key+}"]
-                },
-                {
-                  "name": "deny",
-                  "rules": ["GET /files/delegations%2Ffoo"]
-                }
-              ]
-            }
-          ]
-        }
-      ],
-      "request": {
-        "method": "GET",
-        "url": "https://api.example.com/v2/files/%252564elegations%252Ffoo"
-      },
-      "networkPolicies": {
-        "example": {
-          "allow": ["grant"],
-          "deny": ["deny"],
-          "ask": [],
-          "unknownPolicy": "deny"
-        }
-      },
-      "expected": {
-        "kind": "block",
-        "firewallName": "example",
-        "base": "https://api.example.com/v2",
-        "relativePath": "/files/%252564elegations%252Ffoo",
-        "reason": "unsafe_path",
-        "permissions": []
-      }
-    },
-    {
-      "name": "independent nested decoding preserves denial at letter depth 3 and slash depth 3",
-      "firewalls": [
-        {
-          "name": "example",
-          "apis": [
-            {
-              "base": "https://api.example.com/v2",
-              "auth": {
-                "headers": {}
-              },
-              "permissions": [
-                {
-                  "name": "grant",
-                  "rules": ["GET /files/{key+}"]
-                },
-                {
-                  "name": "deny",
-                  "rules": ["GET /files/delegations%2Ffoo"]
-                }
-              ]
-            }
-          ]
-        }
-      ],
-      "request": {
-        "method": "GET",
-        "url": "https://api.example.com/v2/files/%252564elegations%25252Ffoo"
-      },
-      "networkPolicies": {
-        "example": {
-          "allow": ["grant"],
-          "deny": ["deny"],
-          "ask": [],
-          "unknownPolicy": "deny"
-        }
-      },
-      "expected": {
-        "kind": "block",
-        "firewallName": "example",
-        "base": "https://api.example.com/v2",
-        "relativePath": "/files/%252564elegations%25252Ffoo",
-        "reason": "unsafe_path",
-        "permissions": []
-      }
-    },
-    {
-      "name": "independent nested decoding preserves denial at letter depth 3 and slash depth 4",
-      "firewalls": [
-        {
-          "name": "example",
-          "apis": [
-            {
-              "base": "https://api.example.com/v2",
-              "auth": {
-                "headers": {}
-              },
-              "permissions": [
-                {
-                  "name": "grant",
-                  "rules": ["GET /files/{key+}"]
-                },
-                {
-                  "name": "deny",
-                  "rules": ["GET /files/delegations%2Ffoo"]
-                }
-              ]
-            }
-          ]
-        }
-      ],
-      "request": {
-        "method": "GET",
-        "url": "https://api.example.com/v2/files/%252564elegations%2525252Ffoo"
-      },
-      "networkPolicies": {
-        "example": {
-          "allow": ["grant"],
-          "deny": ["deny"],
-          "ask": [],
-          "unknownPolicy": "deny"
-        }
-      },
-      "expected": {
-        "kind": "block",
-        "firewallName": "example",
-        "base": "https://api.example.com/v2",
-        "relativePath": "/files/%252564elegations%2525252Ffoo",
-        "reason": "unsafe_path",
-        "permissions": []
-      }
-    },
-    {
-      "name": "independent nested decoding preserves denial at letter depth 4 and slash depth 1",
-      "firewalls": [
-        {
-          "name": "example",
-          "apis": [
-            {
-              "base": "https://api.example.com/v2",
-              "auth": {
-                "headers": {}
-              },
-              "permissions": [
-                {
-                  "name": "grant",
-                  "rules": ["GET /files/{key+}"]
-                },
-                {
-                  "name": "deny",
-                  "rules": ["GET /files/delegations%2Ffoo"]
-                }
-              ]
-            }
-          ]
-        }
-      ],
-      "request": {
-        "method": "GET",
-        "url": "https://api.example.com/v2/files/%25252564elegations%2Ffoo"
-      },
-      "networkPolicies": {
-        "example": {
-          "allow": ["grant"],
-          "deny": ["deny"],
-          "ask": [],
-          "unknownPolicy": "deny"
-        }
-      },
-      "expected": {
-        "kind": "block",
-        "firewallName": "example",
-        "base": "https://api.example.com/v2",
-        "relativePath": "/files/%25252564elegations%2Ffoo",
-        "reason": "unsafe_path",
-        "permissions": []
-      }
-    },
-    {
-      "name": "independent nested decoding preserves denial at letter depth 4 and slash depth 2",
-      "firewalls": [
-        {
-          "name": "example",
-          "apis": [
-            {
-              "base": "https://api.example.com/v2",
-              "auth": {
-                "headers": {}
-              },
-              "permissions": [
-                {
-                  "name": "grant",
-                  "rules": ["GET /files/{key+}"]
-                },
-                {
-                  "name": "deny",
-                  "rules": ["GET /files/delegations%2Ffoo"]
-                }
-              ]
-            }
-          ]
-        }
-      ],
-      "request": {
-        "method": "GET",
-        "url": "https://api.example.com/v2/files/%25252564elegations%252Ffoo"
-      },
-      "networkPolicies": {
-        "example": {
-          "allow": ["grant"],
-          "deny": ["deny"],
-          "ask": [],
-          "unknownPolicy": "deny"
-        }
-      },
-      "expected": {
-        "kind": "block",
-        "firewallName": "example",
-        "base": "https://api.example.com/v2",
-        "relativePath": "/files/%25252564elegations%252Ffoo",
-        "reason": "unsafe_path",
-        "permissions": []
-      }
-    },
-    {
-      "name": "independent nested decoding preserves denial at letter depth 4 and slash depth 3",
-      "firewalls": [
-        {
-          "name": "example",
-          "apis": [
-            {
-              "base": "https://api.example.com/v2",
-              "auth": {
-                "headers": {}
-              },
-              "permissions": [
-                {
-                  "name": "grant",
-                  "rules": ["GET /files/{key+}"]
-                },
-                {
-                  "name": "deny",
-                  "rules": ["GET /files/delegations%2Ffoo"]
-                }
-              ]
-            }
-          ]
-        }
-      ],
-      "request": {
-        "method": "GET",
-        "url": "https://api.example.com/v2/files/%25252564elegations%25252Ffoo"
-      },
-      "networkPolicies": {
-        "example": {
-          "allow": ["grant"],
-          "deny": ["deny"],
-          "ask": [],
-          "unknownPolicy": "deny"
-        }
-      },
-      "expected": {
-        "kind": "block",
-        "firewallName": "example",
-        "base": "https://api.example.com/v2",
-        "relativePath": "/files/%25252564elegations%25252Ffoo",
-        "reason": "unsafe_path",
-        "permissions": []
-      }
-    },
-    {
-      "name": "independent nested decoding preserves denial at letter depth 4 and slash depth 4",
-      "firewalls": [
-        {
-          "name": "example",
-          "apis": [
-            {
-              "base": "https://api.example.com/v2",
-              "auth": {
-                "headers": {}
-              },
-              "permissions": [
-                {
-                  "name": "grant",
-                  "rules": ["GET /files/{key+}"]
-                },
-                {
-                  "name": "deny",
-                  "rules": ["GET /files/delegations%2Ffoo"]
-                }
-              ]
-            }
-          ]
-        }
-      ],
-      "request": {
-        "method": "GET",
-        "url": "https://api.example.com/v2/files/%25252564elegations%2525252Ffoo"
-      },
-      "networkPolicies": {
-        "example": {
-          "allow": ["grant"],
-          "deny": ["deny"],
-          "ask": [],
-          "unknownPolicy": "deny"
-        }
-      },
-      "expected": {
-        "kind": "block",
-        "firewallName": "example",
-        "base": "https://api.example.com/v2",
-        "relativePath": "/files/%25252564elegations%2525252Ffoo",
-        "reason": "unsafe_path",
-        "permissions": []
-      }
-    },
-    {
-      "name": "independent nested decoding preserves denial at letter depth 5 and slash depth 1",
-      "firewalls": [
-        {
-          "name": "example",
-          "apis": [
-            {
-              "base": "https://api.example.com/v2",
-              "auth": {
-                "headers": {}
-              },
-              "permissions": [
-                {
-                  "name": "grant",
-                  "rules": ["GET /files/{key+}"]
-                },
-                {
-                  "name": "deny",
-                  "rules": ["GET /files/delegations%2Ffoo"]
-                }
-              ]
-            }
-          ]
-        }
-      ],
-      "request": {
-        "method": "GET",
-        "url": "https://api.example.com/v2/files/%2525252564elegations%2Ffoo"
-      },
-      "networkPolicies": {
-        "example": {
-          "allow": ["grant"],
-          "deny": ["deny"],
-          "ask": [],
-          "unknownPolicy": "deny"
-        }
-      },
-      "expected": {
-        "kind": "block",
-        "firewallName": "example",
-        "base": "https://api.example.com/v2",
-        "relativePath": "/files/%2525252564elegations%2Ffoo",
-        "reason": "unsafe_path",
-        "permissions": []
-      }
-    },
-    {
-      "name": "independent nested decoding preserves denial at letter depth 5 and slash depth 2",
-      "firewalls": [
-        {
-          "name": "example",
-          "apis": [
-            {
-              "base": "https://api.example.com/v2",
-              "auth": {
-                "headers": {}
-              },
-              "permissions": [
-                {
-                  "name": "grant",
-                  "rules": ["GET /files/{key+}"]
-                },
-                {
-                  "name": "deny",
-                  "rules": ["GET /files/delegations%2Ffoo"]
-                }
-              ]
-            }
-          ]
-        }
-      ],
-      "request": {
-        "method": "GET",
-        "url": "https://api.example.com/v2/files/%2525252564elegations%252Ffoo"
-      },
-      "networkPolicies": {
-        "example": {
-          "allow": ["grant"],
-          "deny": ["deny"],
-          "ask": [],
-          "unknownPolicy": "deny"
-        }
-      },
-      "expected": {
-        "kind": "block",
-        "firewallName": "example",
-        "base": "https://api.example.com/v2",
-        "relativePath": "/files/%2525252564elegations%252Ffoo",
-        "reason": "unsafe_path",
-        "permissions": []
-      }
-    },
-    {
-      "name": "independent nested decoding preserves denial at letter depth 5 and slash depth 3",
-      "firewalls": [
-        {
-          "name": "example",
-          "apis": [
-            {
-              "base": "https://api.example.com/v2",
-              "auth": {
-                "headers": {}
-              },
-              "permissions": [
-                {
-                  "name": "grant",
-                  "rules": ["GET /files/{key+}"]
-                },
-                {
-                  "name": "deny",
-                  "rules": ["GET /files/delegations%2Ffoo"]
-                }
-              ]
-            }
-          ]
-        }
-      ],
-      "request": {
-        "method": "GET",
-        "url": "https://api.example.com/v2/files/%2525252564elegations%25252Ffoo"
-      },
-      "networkPolicies": {
-        "example": {
-          "allow": ["grant"],
-          "deny": ["deny"],
-          "ask": [],
-          "unknownPolicy": "deny"
-        }
-      },
-      "expected": {
-        "kind": "block",
-        "firewallName": "example",
-        "base": "https://api.example.com/v2",
-        "relativePath": "/files/%2525252564elegations%25252Ffoo",
-        "reason": "unsafe_path",
-        "permissions": []
-      }
-    },
-    {
-      "name": "independent nested decoding preserves denial at letter depth 5 and slash depth 4",
+      "name": "greedy key retains encoded data at letter depth 5 and slash depth 4",
       "firewalls": [
         {
           "name": "example",
@@ -7377,16 +6589,16 @@
         }
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/files/%2525252564elegations%2525252Ffoo",
-        "reason": "unsafe_path",
-        "permissions": []
+        "permission": "grant",
+        "rule": "GET /files/{key+}"
       }
     },
     {
-      "name": "independent decoding exposes a single-segment rule without escaped declarations",
+      "name": "greedy key keeps escaped segments intact",
       "firewalls": [
         {
           "name": "example",
@@ -7423,16 +6635,16 @@
         }
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/%2566iles/a%2Fb",
-        "reason": "unsafe_path",
-        "permissions": []
+        "permission": "grant",
+        "rule": "GET /{key+}"
       }
     },
     {
-      "name": "leading U+FEFF cannot hide a newly tied source rule",
+      "name": "leading U+FEFF is preserved when selecting a literal suffix",
       "firewalls": [
         {
           "name": "example",
@@ -7449,7 +6661,7 @@
                 },
                 {
                   "name": "deny",
-                  "rules": ["GET /files/\uFEFF{id}"]
+                  "rules": ["GET /files/﻿{id}"]
                 }
               ]
             }
@@ -7458,7 +6670,7 @@
       ],
       "request": {
         "method": "GET",
-        "url": "https://api.example.com/v2/files/\uFEFFx%61"
+        "url": "https://api.example.com/v2/files/﻿x%61"
       },
       "networkPolicies": {
         "example": {
@@ -7469,16 +6681,16 @@
         }
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
-        "relativePath": "/files/\uFEFFx%61",
-        "reason": "unsafe_path",
-        "permissions": []
+        "relativePath": "/files/﻿x%61",
+        "permission": "grant",
+        "rule": "GET /files/{id}%61"
       }
     },
     {
-      "name": "stable applicability still rejects a derived specificity flip",
+      "name": "specificity is computed on raw literal lengths",
       "firewalls": [
         {
           "name": "example",
@@ -7515,12 +6727,261 @@
         }
       },
       "expected": {
-        "kind": "block",
+        "kind": "allow",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/files/prefixx%61%62%63",
-        "reason": "unsafe_path",
+        "permission": "grant",
+        "rule": "GET /files/{id}%61%62%63"
+      }
+    },
+    {
+      "name": "searchAnalytics/query accepts an encoded site URL as one parameter",
+      "firewalls": [
+        {
+          "name": "example",
+          "apis": [
+            {
+              "base": "https://api.example.com",
+              "auth": {},
+              "permissions": [
+                {
+                  "name": "search-analytics.query",
+                  "rules": [
+                    "POST /webmasters/v3/sites/{siteUrl}/searchAnalytics/query"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "networkPolicies": {
+        "example": {
+          "allow": ["search-analytics.query"],
+          "deny": [],
+          "ask": [],
+          "unknownPolicy": "deny"
+        }
+      },
+      "request": {
+        "method": "POST",
+        "url": "https://api.example.com/webmasters/v3/sites/https%3A%2F%2Fexample.com%2F/searchAnalytics/query"
+      },
+      "expected": {
+        "kind": "allow",
+        "firewallName": "example",
+        "base": "https://api.example.com",
+        "relativePath": "/webmasters/v3/sites/https%3A%2F%2Fexample.com%2F/searchAnalytics/query",
+        "permission": "search-analytics.query",
+        "rule": "POST /webmasters/v3/sites/{siteUrl}/searchAnalytics/query"
+      }
+    },
+    {
+      "name": "encoded site URL still requires the matching permission",
+      "firewalls": [
+        {
+          "name": "example",
+          "apis": [
+            {
+              "base": "https://api.example.com",
+              "auth": {},
+              "permissions": [
+                {
+                  "name": "search-analytics.query",
+                  "rules": [
+                    "POST /webmasters/v3/sites/{siteUrl}/searchAnalytics/query"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "networkPolicies": {
+        "example": {
+          "allow": [],
+          "deny": ["search-analytics.query"],
+          "ask": [],
+          "unknownPolicy": "deny"
+        }
+      },
+      "request": {
+        "method": "POST",
+        "url": "https://api.example.com/webmasters/v3/sites/https%3A%2F%2Fexample.com%2F/searchAnalytics/query"
+      },
+      "expected": {
+        "kind": "block",
+        "firewallName": "example",
+        "base": "https://api.example.com",
+        "relativePath": "/webmasters/v3/sites/https%3A%2F%2Fexample.com%2F/searchAnalytics/query",
+        "reason": "permission_denied",
+        "permissions": ["search-analytics.query"]
+      }
+    },
+    {
+      "name": "literal separator ends the site parameter",
+      "firewalls": [
+        {
+          "name": "example",
+          "apis": [
+            {
+              "base": "https://api.example.com",
+              "auth": {},
+              "permissions": [
+                {
+                  "name": "search-analytics.query",
+                  "rules": [
+                    "POST /webmasters/v3/sites/{siteUrl}/searchAnalytics/query"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "networkPolicies": {
+        "example": {
+          "allow": ["search-analytics.query"],
+          "deny": [],
+          "ask": [],
+          "unknownPolicy": "deny"
+        }
+      },
+      "request": {
+        "method": "POST",
+        "url": "https://api.example.com/webmasters/v3/sites/https%3A%2F%2Fexample.com/extra/searchAnalytics/query"
+      },
+      "expected": {
+        "kind": "block",
+        "firewallName": "example",
+        "base": "https://api.example.com",
+        "relativePath": "/webmasters/v3/sites/https%3A%2F%2Fexample.com/extra/searchAnalytics/query",
+        "reason": "unknown_endpoint",
         "permissions": []
+      }
+    },
+    {
+      "name": "sitemaps accepts an encoded site URL as one parameter",
+      "firewalls": [
+        {
+          "name": "example",
+          "apis": [
+            {
+              "base": "https://api.example.com",
+              "auth": {},
+              "permissions": [
+                {
+                  "name": "sitemaps.read",
+                  "rules": ["GET /webmasters/v3/sites/{siteUrl}/sitemaps"]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "networkPolicies": {
+        "example": {
+          "allow": ["sitemaps.read"],
+          "deny": [],
+          "ask": [],
+          "unknownPolicy": "deny"
+        }
+      },
+      "request": {
+        "method": "GET",
+        "url": "https://api.example.com/webmasters/v3/sites/https%3A%2F%2Fexample.com%2F/sitemaps"
+      },
+      "expected": {
+        "kind": "allow",
+        "firewallName": "example",
+        "base": "https://api.example.com",
+        "relativePath": "/webmasters/v3/sites/https%3A%2F%2Fexample.com%2F/sitemaps",
+        "permission": "sitemaps.read",
+        "rule": "GET /webmasters/v3/sites/{siteUrl}/sitemaps"
+      }
+    },
+    {
+      "name": "sitemap detail keeps both URL parameters in separate segments",
+      "firewalls": [
+        {
+          "name": "example",
+          "apis": [
+            {
+              "base": "https://api.example.com",
+              "auth": {},
+              "permissions": [
+                {
+                  "name": "sitemaps.read",
+                  "rules": [
+                    "GET /webmasters/v3/sites/{siteUrl}/sitemaps",
+                    "GET /webmasters/v3/sites/{siteUrl}/sitemaps/{feedpath}"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "networkPolicies": {
+        "example": {
+          "allow": ["sitemaps.read"],
+          "deny": [],
+          "ask": [],
+          "unknownPolicy": "deny"
+        }
+      },
+      "request": {
+        "method": "GET",
+        "url": "https://api.example.com/webmasters/v3/sites/https%3A%2F%2Fexample.com%2F/sitemaps/https%3A%2F%2Fexample.com%2Fsitemap.xml"
+      },
+      "expected": {
+        "kind": "allow",
+        "firewallName": "example",
+        "base": "https://api.example.com",
+        "relativePath": "/webmasters/v3/sites/https%3A%2F%2Fexample.com%2F/sitemaps/https%3A%2F%2Fexample.com%2Fsitemap.xml",
+        "permission": "sitemaps.read",
+        "rule": "GET /webmasters/v3/sites/{siteUrl}/sitemaps/{feedpath}"
+      }
+    },
+    {
+      "name": "malformed declaration encoding rejects before prefix selection",
+      "firewalls": [
+        {
+          "name": "example",
+          "apis": [
+            {
+              "base": "https://api.example.com",
+              "auth": {},
+              "permissions": [
+                {
+                  "name": "sitemaps.read",
+                  "rules": [
+                    "GET /webmasters/v3/sites/{siteUrl}/sitemaps",
+                    "GET /invalid/%ZZ"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "networkPolicies": {
+        "example": {
+          "allow": ["sitemaps.read"],
+          "deny": [],
+          "ask": [],
+          "unknownPolicy": "deny"
+        }
+      },
+      "request": {
+        "method": "GET",
+        "url": "https://api.example.com/other"
+      },
+      "expected": {
+        "kind": "invalid_input",
+        "method": "GET",
+        "path": "/other"
       }
     }
   ]

@@ -93,7 +93,7 @@ def test_uri_normalized_base_retains_original_api_and_encoded_captures():
     assert result.rel_path == "/files/key%20x"
 
 
-def test_compiled_parameterized_base_rejects_encoded_slash_changing_scope():
+def test_compiled_parameterized_base_keeps_encoded_slash_in_parameter():
     fws = wrap_firewalls(
         [
             {
@@ -115,12 +115,12 @@ def test_compiled_parameterized_base_rejects_encoded_slash_changing_scope():
         policies,
     )
 
-    assert isinstance(result, matching.FirewallBlock)
-    assert result.reason == "unsafe_path"
-    assert result.path == "/projects/123"
+    assert isinstance(result, matching.FirewallAllow)
+    assert result.params == {"org": "acme%2Fteam", "id": "123"}
+    assert result.rel_path == "/projects/123"
 
 
-def test_compiled_rule_rejects_encoded_slash_changing_resource_structure():
+def test_compiled_rule_keeps_encoded_slash_in_parameter():
     fws = wrap_firewalls(
         [
             {
@@ -142,9 +142,9 @@ def test_compiled_rule_rejects_encoded_slash_changing_resource_structure():
         policies,
     )
 
-    assert isinstance(result, matching.FirewallBlock)
-    assert result.reason == "unsafe_path"
-    assert result.path == "/repos/acme%2Fteam/project"
+    assert isinstance(result, matching.FirewallAllow)
+    assert result.params == {"owner": "acme%2Fteam", "repo": "project"}
+    assert result.rel_path == "/repos/acme%2Fteam/project"
 
 
 @pytest.mark.parametrize(

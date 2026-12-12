@@ -963,7 +963,7 @@ def test_indexed_matches_linear_for_repeated_slash_static_base():
     assert result.params == {"path": "/report"}
 
 
-def test_indexed_matches_linear_when_encoded_slash_changes_resource_structure():
+def test_indexed_matches_linear_when_encoded_slash_is_parameter_data():
     firewalls = wrap_firewalls(
         [
             firewall_api(
@@ -982,12 +982,12 @@ def test_indexed_matches_linear_when_encoded_slash_changes_resource_structure():
         policies,
     )
 
-    assert isinstance(result, matching.FirewallBlock)
-    assert result.reason == "unsafe_path"
-    assert result.path == "/repos/acme%2Fteam/project"
+    assert isinstance(result, matching.FirewallAllow)
+    assert result.params == {"owner": "acme%2Fteam", "repo": "project"}
+    assert result.rel_path == "/repos/acme%2Fteam/project"
 
 
-def test_indexed_keeps_same_authority_bases_outside_the_raw_path_prefix():
+def test_indexed_ignores_bases_outside_the_raw_path_prefix():
     firewalls = wrap_firewalls(
         [
             firewall_api(
@@ -1004,7 +1004,7 @@ def test_indexed_keeps_same_authority_bases_outside_the_raw_path_prefix():
     url = "https://api.example.com/v%32/items/123"
     result = _assert_indexed_matches_linear(url, "GET", firewalls, policies)
 
-    assert result == matching.FirewallInvalidInput("GET", "/v%32/items/123")
+    assert result is None
 
 
 def test_indexed_matching_long_path_bounds_rule_candidate_segment_work(monkeypatch):

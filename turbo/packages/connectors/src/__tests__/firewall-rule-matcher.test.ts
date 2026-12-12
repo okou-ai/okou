@@ -1868,11 +1868,24 @@ describe("findMatchingPermissions", () => {
   });
 
   it.each([
-    { service: "s3", expected: { kind: "block", reason: "unsafe_path" } },
-    { service: "ec2", expected: { kind: "allow", permission: "ordinary" } },
+    {
+      service: "s3",
+      path: "/files/%61",
+      expected: { kind: "block", reason: "permission_denied" },
+    },
+    {
+      service: "s3",
+      path: "/files/a",
+      expected: { kind: "allow", permission: "ordinary" },
+    },
+    {
+      service: "ec2",
+      path: "/files/a",
+      expected: { kind: "allow", permission: "ordinary" },
+    },
   ])(
-    "compares applicable URI alias routes with $service selectors",
-    ({ service, expected }) => {
+    "matches raw $path with $service selectors",
+    ({ service, path, expected }) => {
       const firewalls = [
         {
           name: "aws",
@@ -1893,7 +1906,7 @@ describe("findMatchingPermissions", () => {
         matchFirewallRequestDecision(
           firewalls,
           "GET",
-          "https://s3.example.com/files/a",
+          `https://s3.example.com${path}`,
           {
             aws: {
               allow: ["ordinary"],

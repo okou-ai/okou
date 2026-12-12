@@ -16,23 +16,6 @@ import {
 } from "./firewall-expander";
 import { hasRawWhitespace, hasUnsafeUrlCodepoint } from "./firewall-url-utils";
 import { parseSegment, splitPathSegments } from "./segment-parser";
-import {
-  PathAnalysis,
-  PathCompiler,
-  certifiesSelection,
-  type CompiledPathForm,
-  type PathApplicability,
-  type SelectionCandidate,
-} from "./path-automaton";
-import {
-  AnalysisLimitError,
-  InvalidPathError,
-  MAX_REQUEST_WORK,
-  MAX_PATH_CHARACTERS,
-  encodePathLiteral,
-  requestLanguage,
-} from "./path-language";
-
 type SegmentParseResult = ReturnType<typeof parseSegment>;
 type MatchableSegment = Exclude<SegmentParseResult, { kind: "error" }>;
 type SegmentMatchParser = (
@@ -197,12 +180,6 @@ interface DecisionRule {
 
 interface DecisionApi {
   readonly rawBase: string;
-  readonly paths?: {
-    readonly base: readonly CompiledPathForm[];
-    readonly rules: readonly (readonly CompiledPathForm[])[];
-  };
-  readonly rawBaseScore: number;
-  readonly rawPathScore: number;
   readonly baseMalformed: boolean;
   readonly authMalformed: boolean;
   readonly hasMalformedRules: boolean;
@@ -217,7 +194,7 @@ interface DecisionFirewall {
   readonly intentIdentity: string;
   readonly nameMalformed: boolean;
   readonly apis: readonly DecisionApi[];
-  readonly pathAnalysisIncomplete: boolean;
+  readonly invalidPath: boolean;
 }
 
 interface DecisionBaseMatch {
@@ -262,19 +239,6 @@ interface FirewallMatchCollection {
   bestRuleSpecificity: PathSpecificity | null;
   apiMatches: CollectedApiMatch[];
   ruleMatches: CollectedRuleMatch[];
-}
-
-interface FirewallRequestInterpretation {
-  readonly explicitOwner?: boolean;
-  readonly decision: FirewallRequestDecision;
-  /** Selected-owner API and rule matches before specificity can hide an alias. */
-  readonly authorizationRoutes: ReadonlySet<string>;
-}
-
-function authorizationRouteIdentity(
-  route: readonly ["api", number] | readonly ["rule", number, number],
-): string {
-  return JSON.stringify(route);
 }
 
 const VALID_RULE_METHODS = new Set([
@@ -1201,7 +1165,6 @@ function compileDecisionApi(
 
   return {
     rawBase: api.base,
-    ...decisionBasePriority(api.base),
     baseMalformed,
     authMalformed,
     hasMalformedRules,
@@ -1230,8 +1193,6 @@ function compileDecisionFirewall(
   if (!Array.isArray(rawApis)) return null;
 
   const apis: DecisionApi[] = [];
-  const pathCompiler = new PathCompiler();
-  let pathAnalysisIncomplete = false;
   for (const rawApi of rawApis) {
     if (!isObjectRecord(rawApi)) continue;
     const api = compileDecisionApi(
@@ -1240,103 +1201,19 @@ function compileDecisionFirewall(
       nameMalformed,
       awsDiagnosticEnabled,
     );
-    if (api !== null) {
-      if (!pathAnalysisIncomplete) {
-        try {
-          const rawPath = rawBasePathFromUrl(api.rawBase);
-          const parameterized = hasBaseUrlParams(api.rawBase);
-          const typedBase = baseAnalysisTokens(api.rawBase);
-          const base = pathCompiler.compileApi(
-            rawPath,
-            parameterized,
-            undefined,
-            typedBase,
-          );
-          const rules = api.rules.map((rule) => {
-            return pathCompiler.compileApi(
-              rawPath,
-              parameterized,
-              rule.path,
-              typedBase,
-            );
-          });
-          apis.push({ ...api, paths: { base, rules } });
-        } catch (error) {
-          if (
-            !(error instanceof AnalysisLimitError) &&
-            !(error instanceof InvalidPathError)
-          )
-            throw error;
-          pathAnalysisIncomplete = true;
-          apis.push(api);
-        }
-      } else apis.push(api);
-    }
+    if (api !== null) apis.push(api);
   }
 
   if (apis.length === 0) return null;
-  return { name, intentIdentity, nameMalformed, apis, pathAnalysisIncomplete };
-}
-
-function baseAnalysisTokens(base: string): readonly number[] | undefined {
-  if (!hasBaseUrlParams(base)) return undefined;
-  const path = rawBasePathFromUrl(stripTrailingSlash(base));
-  let length = 0;
-  for (const _char of path) {
-    length += 1;
-    if (length > MAX_PATH_CHARACTERS)
-      throw new AnalysisLimitError("source path character limit");
-  }
-  const tokens: number[] = path === "" ? [] : [47];
-  const segments = splitPathSegments(path);
-  for (const [index, value] of segments.entries()) {
-    if (index > 0) tokens.push(47);
-    const segment = parseMalformedTolerantBaseSegment(
-      value,
-      index,
-      segments.length - 1,
+  const invalidPath = apis.some((api) => {
+    return (
+      hasUnsafeFirewallPath(rawBasePathFromUrl(api.rawBase)) ||
+      api.rules.some((rule) => {
+        return hasUnsafeFirewallPath(rule.path);
+      })
     );
-    if (segment.kind === "literal") {
-      for (const byte of encodePathLiteral(segment.value)) tokens.push(byte);
-    } else {
-      for (const byte of encodePathLiteral(segment.prefix)) tokens.push(byte);
-      tokens.push(
-        segment.greedy === "+" ? -2 : segment.greedy === "*" ? -3 : -1,
-      );
-      for (const byte of encodePathLiteral(segment.suffix)) tokens.push(byte);
-    }
-  }
-  if (rawBasePathFromUrl(base).endsWith("/")) tokens.push(47);
-  return tokens;
-}
-
-function decisionBasePriority(base: string): {
-  rawBaseScore: number;
-  rawPathScore: number;
-} {
-  try {
-    const hasParams = hasBaseUrlParams(base);
-    const parsed = new URL(rawBaseForDecisionMatch(base) ?? base);
-    const authority = normalizedUrlAuthority(parsed, {
-      allowHostParams: hasParams,
-    });
-    if (authority === null) return { rawBaseScore: 0, rawPathScore: 0 };
-    const path = rawBasePathFromUrl(stripTrailingSlash(base));
-    return {
-      rawBaseScore: baseUrlSpecificityScore({
-        authority: hasParams ? authority.hostname : authority.authority,
-        path,
-        hasParams,
-        tolerateMalformedBaseParams: true,
-      }),
-      rawPathScore: scorePathPattern(
-        path,
-        hasParams ? parseMalformedTolerantBaseSegment : null,
-      ),
-    };
-  } catch {
-    return { rawBaseScore: 0, rawPathScore: 0 };
-  }
+  });
+  return { name, intentIdentity, nameMalformed, apis, invalidPath };
 }
 
 function compileDecisionFirewalls(
@@ -2088,20 +1965,6 @@ function resolveFirewallDecision(
   };
 }
 
-function unsafePathBlockDecision(
-  firewall: DecisionFirewall,
-  baseMatch: FirewallBaseUrlMatch,
-): FirewallRequestDecision {
-  return {
-    kind: "block",
-    firewallName: firewall.name,
-    base: baseMatch.displayBase,
-    relativePath: baseMatch.relativePath,
-    reason: "unsafe_path",
-    permissions: [],
-  };
-}
-
 function recordMalformedDecisionState(
   state: FirewallDecisionState,
   api: DecisionApi,
@@ -2191,10 +2054,8 @@ function collectDecisionRules(
   apiMatch: CollectedApiMatch,
   upperMethod: string,
   awsContext: FirewallAwsDiagnosticContext | undefined,
-  recordWinning: boolean,
-  authorizationRoutes: Set<string>,
 ): void {
-  for (const [ruleOrder, rule] of apiMatch.api.rules.entries()) {
+  for (const rule of apiMatch.api.rules) {
     if (rule.method !== "ANY" && rule.method !== upperMethod) continue;
     if (
       rule.awsPredicates !== undefined &&
@@ -2202,16 +2063,12 @@ function collectDecisionRules(
     ) {
       continue;
     }
-    // URI checks retain applicable rules even when they cannot win precedence.
     if (
       matchFirewallPath(apiMatch.baseMatch.relativePath, rule.path) === null
     ) {
       continue;
     }
-    authorizationRoutes.add(
-      authorizationRouteIdentity(["rule", apiMatch.order, ruleOrder]),
-    );
-    if (recordWinning) recordCollectedRule(collection, { apiMatch, rule });
+    recordCollectedRule(collection, { apiMatch, rule });
   }
 }
 
@@ -2508,8 +2365,7 @@ function matchRequestApiBases(
   decisionFirewalls: readonly DecisionFirewall[],
   url: string,
   requestPath: string,
-): CollectedApiMatch[] | FirewallRequestInterpretation {
-  const unsafePath = url.includes("\\") || hasUnsafeFirewallPath(requestPath);
+): CollectedApiMatch[] {
   const matchedApis: CollectedApiMatch[] = [];
   let apiOrder = 0;
 
@@ -2523,12 +2379,6 @@ function matchRequestApiBases(
         requestPath,
       );
       if (baseMatch === null) continue;
-      if (unsafePath)
-        return {
-          decision: unsafePathBlockDecision(firewall, baseMatch),
-          authorizationRoutes: new Set(),
-        };
-
       const decisionBaseMatch: DecisionBaseMatch = {
         firewallName: firewall.name,
         base: baseMatch.displayBase,
@@ -2548,7 +2398,7 @@ function matchRequestApiBases(
   return matchedApis;
 }
 
-function matchFirewallRequestInterpretation(
+function matchRawRequest(
   decisionFirewalls: readonly DecisionFirewall[],
   method: string,
   url: string,
@@ -2556,21 +2406,16 @@ function matchFirewallRequestInterpretation(
   connectorIntent: FirewallConnectorIntent,
   options: FirewallRequestDecisionOptions,
   requestPath: string,
-): FirewallRequestInterpretation {
+): FirewallRequestDecision {
   const matchedApis = matchRequestApiBases(decisionFirewalls, url, requestPath);
-  if (!Array.isArray(matchedApis)) return matchedApis;
   const upperMethod = method.toUpperCase();
   const earlySelection =
     options.ownerSelection === "intent-before-specificity"
       ? selectOwner(matchedApis, connectorIntent, upperMethod, requestPath)
       : undefined;
-  if (earlySelection?.kind === "ambiguous")
-    return {
-      decision: earlySelection.decision,
-      authorizationRoutes: new Set(),
-    };
+  if (earlySelection?.kind === "ambiguous") return earlySelection.decision;
   const awsContext = validAwsDiagnosticContext(options);
-  const { collection, applicableRoutes } = collectInterpretationMatches(
+  const collection = collectRawMatches(
     matchedApis,
     upperMethod,
     awsContext,
@@ -2585,73 +2430,42 @@ function matchFirewallRequestInterpretation(
       upperMethod,
       requestPath,
     );
-  if (selection.kind === "ambiguous")
-    return { decision: selection.decision, authorizationRoutes: new Set() };
+  if (selection.kind === "ambiguous") return selection.decision;
   const decision = reduceSelectedOwner(
     collection,
     selection.name,
     compiledNetworkPolicies,
   );
-  return {
-    ...(earlySelection?.explicitOwner === true ? { explicitOwner: true } : {}),
-    decision: annotateIncompleteAwsContext(
-      decision,
-      collection,
-      selection.name,
-      upperMethod,
-      awsContext,
-      options.awsDiagnostic !== undefined,
-    ),
-    authorizationRoutes:
-      selection.name === null
-        ? new Set()
-        : (applicableRoutes.get(selection.name) ?? new Set()),
-  };
+  return annotateIncompleteAwsContext(
+    decision,
+    collection,
+    selection.name,
+    upperMethod,
+    awsContext,
+    options.awsDiagnostic !== undefined,
+  );
 }
 
-function collectInterpretationMatches(
+function collectRawMatches(
   matchedApis: readonly CollectedApiMatch[],
   upperMethod: string,
   awsContext: FirewallAwsDiagnosticContext | undefined,
   earlySelection: Extract<OwnerSelection, { kind: "selected" }> | undefined,
-): {
-  collection: FirewallMatchCollection;
-  applicableRoutes: ReadonlyMap<string, Set<string>>;
-} {
+): FirewallMatchCollection {
   const collection = createMatchCollection();
-  const applicableRoutes = new Map<string, Set<string>>();
   const earlyOwnerName = earlySelection?.name ?? null;
   for (const apiMatch of matchedApis) {
-    const { firewall, order } = apiMatch;
+    const { firewall } = apiMatch;
     if (
       earlyOwnerName !== null &&
       firewall.name !== earlyOwnerName &&
       (earlySelection?.explicitOwner || !firewall.nameMalformed)
     )
       continue;
-    let routes = applicableRoutes.get(firewall.name);
-    if (routes === undefined) {
-      routes = new Set();
-      applicableRoutes.set(firewall.name, routes);
-    }
-    routes.add(authorizationRouteIdentity(["api", order]));
-    const recordWinning = acceptCollectedApi(collection, apiMatch);
-    collectDecisionRules(
-      collection,
-      apiMatch,
-      upperMethod,
-      awsContext,
-      recordWinning,
-      routes,
-    );
+    if (acceptCollectedApi(collection, apiMatch))
+      collectDecisionRules(collection, apiMatch, upperMethod, awsContext);
   }
-  return { collection, applicableRoutes };
-}
-
-interface AuthorityApi {
-  readonly firewall: DecisionFirewall;
-  readonly api: DecisionApi;
-  readonly order: number;
+  return collection;
 }
 
 function apiAuthorityBase(base: string): string {
@@ -2674,212 +2488,6 @@ export function matchFirewallBaseAuthority(url: string, base: string): boolean {
   );
 }
 
-function authorityApis(
-  compiled: readonly DecisionFirewall[],
-  url: string,
-): AuthorityApi[] {
-  const requestAuthority = rawAuthorityFromUrl(url);
-  const schemeEnd = url.indexOf("://");
-  if (requestAuthority === null || schemeEnd < 0) return [];
-  const authorityUrl = url.slice(0, schemeEnd + 3) + requestAuthority;
-  const matches: AuthorityApi[] = [];
-  let order = 0;
-  for (const firewall of compiled)
-    for (const api of firewall.apis) {
-      if (matchFirewallBaseAuthority(authorityUrl, api.rawBase))
-        matches.push({ firewall, api, order });
-      order += 1;
-    }
-  return matches;
-}
-
-function semanticPriority(
-  proof: PathApplicability,
-  api: DecisionApi,
-  rule: boolean,
-): PathApplicability {
-  const priority = (
-    value: readonly number[] | null,
-  ): readonly number[] | null => {
-    if (value === null) return null;
-    const base =
-      api.rawBaseScore + (value[0]! - api.rawPathScore) * PATH_SCORE_MULTIPLIER;
-    return [base, ...(rule ? value.slice(1) : [-1, 0, 0, 0, 0, 0, 0])];
-  };
-  return {
-    possible: proof.possible,
-    certain: proof.certain,
-    minimum: priority(proof.minimum),
-    maximum: priority(proof.maximum),
-  };
-}
-
-function certificateApiCanGrant(
-  firewall: DecisionFirewall,
-  api: DecisionApi,
-  policies: CompiledNetworkPolicies,
-): boolean {
-  const policy = policies.policies.get(firewall.name);
-  return (
-    !firewall.nameMalformed &&
-    !api.baseMalformed &&
-    !api.authMalformed &&
-    api.routingIdentity !== null &&
-    !policies.topLevelMalformed &&
-    policy?.permissionMalformed !== true
-  );
-}
-
-function certificateRuleContextMatches(
-  rule: DecisionRule,
-  method: string,
-  context: FirewallAwsDiagnosticContext | undefined,
-): boolean {
-  if (rule.method !== "ANY" && rule.method !== method) return false;
-  return (
-    rule.awsPredicates === undefined ||
-    (context !== undefined && awsRuleMatches(rule, context))
-  );
-}
-
-function isOriginalGrantedRule(
-  original: Extract<FirewallRequestDecision, { kind: "allow" }>,
-  candidate: AuthorityApi,
-  rule: DecisionRule,
-  identity: string,
-  routes: ReadonlySet<string>,
-  allowed: boolean,
-): boolean {
-  return (
-    allowed &&
-    candidate.firewall.name === original.firewallName &&
-    candidate.api.rawBase === original.base &&
-    routes.has(identity) &&
-    rule.permission === original.permission &&
-    rule.raw === original.rule
-  );
-}
-
-function certificateBaseProof(
-  analysis: PathAnalysis,
-  base: readonly CompiledPathForm[],
-  firewall: DecisionFirewall,
-  ownerName: string,
-  resolveOwnerFirst: boolean,
-  explicitOwner: boolean,
-): PathApplicability | "unsafe" | null {
-  analysis.graph.budget.charge();
-  const otherOwner = firewall.name !== ownerName;
-  if (explicitOwner && otherOwner) return null;
-  const proof = analysis.applicability(base);
-  if (resolveOwnerFirst && otherOwner && !firewall.nameMalformed)
-    return proof.possible ? "unsafe" : null;
-  return proof;
-}
-
-function certifiesRawAllow(
-  original: Extract<FirewallRequestDecision, { kind: "allow" }>,
-  originalRoutes: ReadonlySet<string>,
-  authorities: readonly AuthorityApi[],
-  analysis: PathAnalysis,
-  method: string,
-  policies: CompiledNetworkPolicies,
-  intent: FirewallConnectorIntent,
-  options: FirewallRequestDecisionOptions,
-  explicitOwner: boolean,
-): boolean {
-  const resolveOwnerFirst =
-    options.ownerSelection === "intent-before-specificity";
-  const awsContext = validAwsDiagnosticContext(options);
-  const facts = new Map<string, SelectionCandidate>();
-  let selected: string | undefined;
-  let sourceOrder = 0;
-  const fallback = [-1, 0, 0, 0, 0, 0, 0];
-  const unknownCandidates = authorities.filter(({ firewall, api }) => {
-    return (
-      firewall.name === original.firewallName && api.rawBase === original.base
-    );
-  });
-  const unknownApi =
-    unknownCandidates.find(({ api }) => {
-      return api.permissionless;
-    }) ?? unknownCandidates[0];
-  for (const candidate of authorities) {
-    const { firewall, api, order } = candidate;
-    const paths = api.paths;
-    if (paths === undefined) continue;
-    const baseProof = certificateBaseProof(
-      analysis,
-      paths.base,
-      firewall,
-      original.firewallName,
-      resolveOwnerFirst,
-      explicitOwner,
-    );
-    if (baseProof === "unsafe") return false;
-    if (baseProof === null) continue;
-    sourceOrder += 1;
-    const apiId = authorizationRouteIdentity(["api", order]);
-    facts.set(apiId, {
-      owner: firewall.name,
-      proof: semanticPriority(baseProof, api, false),
-      tieRank: (api.permissionless ? MAX_REQUEST_WORK : 0) - sourceOrder,
-      rawPriority: [api.rawBaseScore, ...fallback],
-    });
-    if (original.rule === undefined && unknownApi === candidate)
-      selected = apiId;
-    const policy = policies.policies.get(firewall.name);
-    const evaluable = certificateApiCanGrant(firewall, api, policies);
-    for (const [ruleOrder, rule] of api.rules.entries()) {
-      sourceOrder += 1;
-      analysis.graph.budget.charge();
-      if (!certificateRuleContextMatches(rule, method, awsContext)) continue;
-      const id = authorizationRouteIdentity(["rule", order, ruleOrder]);
-      const allowed =
-        evaluable && !policy?.blockedPermissions.has(rule.permission);
-      facts.set(id, {
-        owner: firewall.name,
-        proof: semanticPriority(
-          analysis.applicability(paths.rules[ruleOrder]!),
-          api,
-          true,
-        ),
-        tieRank: allowed ? -sourceOrder : -MAX_REQUEST_WORK - sourceOrder,
-        rawPriority: [api.rawBaseScore, ...rule.specificity],
-      });
-      if (
-        selected === undefined &&
-        isOriginalGrantedRule(
-          original,
-          candidate,
-          rule,
-          id,
-          originalRoutes,
-          allowed,
-        )
-      )
-        selected = id;
-    }
-  }
-  return (
-    selected !== undefined &&
-    certifiesSelection(
-      facts,
-      originalRoutes,
-      selected,
-      !resolveOwnerFirst &&
-        intent.status === "present" &&
-        authorities.some(({ firewall }) => {
-          return (
-            firewall.name === original.firewallName &&
-            firewall.intentIdentity === intent.value
-          );
-        }),
-      analysis.graph.budget,
-    )
-  );
-}
-
 export function matchFirewallRequestDecision(
   firewalls: unknown,
   method: string,
@@ -2894,76 +2502,33 @@ export function matchFirewallRequestDecision(
   );
   const policies = compileNetworkPolicies(networkPolicies);
   const path = rawPathFromUrl(url);
-  const authorities = authorityApis(compiled, url);
+  const authorities = compiled.filter(({ apis }) => {
+    return apis.some(({ rawBase }) => {
+      return matchFirewallBaseAuthority(url, rawBase);
+    });
+  });
   if (authorities.length === 0) return { kind: "no_match" };
-  const invalid: FirewallRequestDecision = {
-    kind: "invalid_input",
-    method: method.toUpperCase(),
-    path,
-  };
+  // Decoding checks syntax only. Ownership, permissions and captures use the wire path.
   if (
     url.includes("\\") ||
     hasUnsafeUrlCodepoint(url) ||
     hasRawWhitespace(url) ||
-    authorities.some(({ firewall }) => {
-      return firewall.pathAnalysisIncomplete;
-    })
-  )
-    return invalid;
-  try {
-    const analysis = new PathAnalysis(requestLanguage(path));
-    const raw = matchFirewallRequestInterpretation(
-      compiled,
-      method,
-      url,
-      policies,
-      connectorIntent,
-      options,
-      path,
-    );
-    const original = raw.decision;
-    if (original.kind !== "allow" && original.kind !== "no_match")
-      return original;
-    if (original.kind === "no_match") {
-      const possible = authorities.some(({ api }) => {
-        return (
-          api.paths !== undefined &&
-          analysis.applicability(api.paths.base).possible
-        );
-      });
-      return possible ? invalid : original;
-    }
-    if (
-      !certifiesRawAllow(
-        original,
-        raw.authorizationRoutes,
-        authorities,
-        analysis,
-        method.toUpperCase(),
-        policies,
-        connectorIntent,
-        options,
-        raw.explicitOwner === true,
-      )
-    ) {
-      return {
-        kind: "block",
-        firewallName: original.firewallName,
-        base: original.base,
-        relativePath: original.relativePath,
-        reason: "unsafe_path",
-        permissions: [],
-      };
-    }
-    return original;
-  } catch (error) {
-    if (
-      error instanceof AnalysisLimitError ||
-      error instanceof InvalidPathError
-    )
-      return invalid;
-    throw error;
+    authorities.some((firewall) => {
+      return firewall.invalidPath;
+    }) ||
+    hasUnsafeFirewallPath(path, "request")
+  ) {
+    return { kind: "invalid_input", method: method.toUpperCase(), path };
   }
+  return matchRawRequest(
+    compiled,
+    method,
+    url,
+    policies,
+    connectorIntent,
+    options,
+    path,
+  );
 }
 
 function matchFirewallHostWithParser(
