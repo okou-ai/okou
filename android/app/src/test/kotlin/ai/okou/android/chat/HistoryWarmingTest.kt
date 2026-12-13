@@ -650,6 +650,53 @@ class HistoryWarmingTest {
     }
 
     @Test
+    fun aLaterTailDenialClearsHistoryConfirmedBetweenSnapshotPages() = runTest {
+        val pageReady = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val id = CHAT_IN_PROJECT
+        withModel(
+            service = { api ->
+                val upstream = api.service
+                object : ChatListService by upstream {
+                    override suspend fun historyRows(
+                        threadId: String,
+                        cursor: HistoryCursor,
+                    ): HistoryPage {
+                        val page = upstream.historyRows(threadId, cursor)
+                        if (threadId == id && cursor.seqId == 55L && pageReady.complete(Unit))
+                            release.await()
+                        return page
+                    }
+                }
+            },
+        ) { ready ->
+            val (api, model) = ready
+            recoverSnapshots(api, 55, listOf(id))
+            val rows = api.historyRows
+            api.historyRows = { request ->
+                if (release.isCompleted && request.requestUrl!!.pathSegments[2] == id)
+                    MockResponse().setResponseCode(404).setBody("{}")
+                else rows(request)
+            }
+            val push = async { model.warming.warmThread(id) }
+            try {
+                pageReady.await()
+                warm(ready)
+                assertEquals(55L, model.cache.loadHistory(id)?.checkpoint?.cursor?.seqId)
+                assertTrue(model.cache.saveReadingAnchor(id, ConversationAnchor(id, 12f)))
+            } finally {
+                release.complete(Unit)
+            }
+            push.await()
+            ready.store.clear()
+            ready.cache.close()
+            val reopened = ready.cache.open(api.identity) { true }
+            assertNull(reopened.loadHistory(id))
+            assertNull(reopened.loadReadingAnchor(id))
+        }
+    }
+
+    @Test
     fun missingBatchCursorRebuildsFromSnapshotAndMissingThreadClearsOnlyItsCache() = runTest {
         withModel { ready ->
             val (api, model) = ready
@@ -1016,7 +1063,9 @@ class HistoryWarmingTest {
             assertNull(lease.loadHistory(CHAT_IN_PROJECT))
         }
     }
+}
 
+class HistoryCatchUpCodecTest {
     @Test
     fun canonicalTupleCodecRetainsArrayPositionsAndRejectsTruncatedOrExtendedArrays() {
         val wire = """[["$CHAT_IN_PROJECT",37]]"""

@@ -301,9 +301,10 @@ override a denial from the history endpoint. After removal, sync the
 entire history on the next visit.
 
 A late background result cannot undo a newer access decision, even when
-there are no new messages. When a batch requires a separate snapshot,
-order that check by the start of the individual request. A pending local
-save cannot override a later denial. If a later background sync confirms
+there are no new messages. During a background rebuild, order the snapshot
+and each subsequent page by when that request starts. A later page can
+confirm loss of access even if another refresh succeeded during the rebuild.
+A pending local save cannot override a later denial. If a later background sync confirms
 access and saves fresh history, show it on reopen even if the foreground
 refresh fails. Keep the previous reading position cleared.
 Open, foreground sync, explicit target load and older-page reads use the

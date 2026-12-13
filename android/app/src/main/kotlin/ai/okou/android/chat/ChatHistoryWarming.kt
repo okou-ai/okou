@@ -180,10 +180,14 @@ internal constructor(
     private suspend fun recoverSnapshot(batch: HistoryWarmBaseline, isCurrent: () -> Boolean) {
         val threadId = batch.threadId
         if (!isCurrent() || selected() == threadId) return
-        val baseline = cache.beginSnapshotRecovery(batch)
+        var baseline = batch
         val checkpoint =
             try {
-                history.synchronize(threadId, null)
+                history
+                    .read(threadId, null) { startsSnapshot ->
+                        baseline = cache.beginRecoveryRequest(baseline, startsSnapshot)
+                    }
+                    .checkpoint
             } catch (error: ApiFailure.Http) {
                 if (error.status != 403 && error.status != 404) throw error
                 withContext(Dispatchers.Main.immediate) {

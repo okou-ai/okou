@@ -93,6 +93,7 @@ internal class HistoryWarmBaseline(
     val threadId: String,
     val cursor: HistoryCursor?,
     val request: HistoryReadRequest,
+    val canPublish: Boolean = true,
 ) {
     // An absent history and a confirmed empty history both fetch from the beginning.
     val requestCursor = cursor ?: HistoryCursor()
@@ -712,14 +713,23 @@ internal constructor(
         internal fun beginDetailRead(threadId: String) =
             registerHistoryRead(listOf(threadId), detailOnly = true)
 
-        // Keep the batch cursor for checking overlapping writes. Access is decided by
-        // the new snapshot request, which may have waited behind other recoveries.
-        internal fun beginSnapshotRecovery(batch: HistoryWarmBaseline) =
-            HistoryWarmBaseline(
-                batch.threadId,
-                batch.cursor,
-                registerHistoryRead(listOf(batch.threadId), detailOnly = false),
-            )
+        // A later page makes a fresh access check. It cannot make an earlier, superseded
+        // prefix safe to publish again. Keep the original cursor for overlapping writes.
+        internal fun beginRecoveryRequest(
+            previous: HistoryWarmBaseline,
+            startsSnapshot: Boolean,
+        ) =
+            synchronized(leaseGuard) {
+                val id = previous.threadId
+                HistoryWarmBaseline(
+                    id,
+                    previous.cursor,
+                    registerHistoryRead(listOf(id), detailOnly = false),
+                    canPublish =
+                        startsSnapshot ||
+                            (previous.canPublish && acceptsHistoryRead(id, previous.request)),
+                )
+            }
 
         internal fun acceptsHistoryRead(threadId: String, request: HistoryReadRequest): Boolean =
             synchronized(leaseGuard) {
@@ -812,6 +822,7 @@ internal constructor(
         ) {
             require(expected.threadId == checkpoint.threadId)
             retireHistoryReads(checkpoint.threadId, expected.request)
+            if (!expected.canPublish) return
             writeHistory(checkpoint, confirmedAt, warming = setOf(checkpoint.threadId)) { stored ->
                 selected() != checkpoint.threadId &&
                     acceptsHistoryRead(checkpoint.threadId, expected.request) &&

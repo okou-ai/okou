@@ -536,6 +536,19 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
     }
 
     @Test
+    fun aNewSnapshotCanAdvancePastTheRefreshThatSupersededItsBatch() = runTest {
+        val lease = cache().open(identity) { true }
+        lease.saveHistory(history(CHAT_PERSONAL, 37..37), 100)
+        val batch = lease.warmBaselineFor(CHAT_PERSONAL)
+        lease.saveHistory(history(CHAT_PERSONAL, 37..38), 200)
+        val snapshot = lease.beginRecoveryRequest(batch, startsSnapshot = true)
+        val page = lease.beginRecoveryRequest(snapshot, startsSnapshot = false)
+        val latest = history(CHAT_PERSONAL, 36..39)
+        lease.saveWarmedHistory(latest.copy(replaced = true), 300, page) { null }
+        assertEquals(latest, lease.loadHistory(CHAT_PERSONAL)?.checkpoint)
+    }
+
+    @Test
     fun aNewerCatchUpWithNoChangesProtectsThePositionFromAnOlderDenial() = runTest {
         val lease = cache().open(identity) { true }
         val model = ConversationHistoryModel(Service(), lease, backgroundScope, { true }, {}, {})
@@ -760,6 +773,27 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
             model.close()
             reopened.close()
         }
+    }
+
+    @Test
+    fun aFreshPageConfirmsAccessWithoutReplacingANewerPrefixAtTheSameCursor() = runTest {
+        val root = temporary.newFolder()
+        val store = cache(root)
+        val lease = store.open(identity) { true }
+        val initial = history(CHAT_PERSONAL, 37..37)
+        val restored = history(CHAT_PERSONAL, 36..37)
+        lease.saveHistory(initial, 100)
+        val snapshot =
+            lease.beginRecoveryRequest(lease.warmBaselineFor(CHAT_PERSONAL), startsSnapshot = true)
+        lease.saveHistory(restored.copy(replaced = true), 200)
+        val earlier = lease.warmBaselineFor(CHAT_PERSONAL)
+        val page = lease.beginRecoveryRequest(snapshot, startsSnapshot = false)
+        lease.saveWarmedHistory(initial.copy(replaced = true), 300, page) { null }
+        lease.deleteHistory(CHAT_PERSONAL, earlier.request)
+        store.close()
+
+        val reopened = cache(root).open(identity) { true }
+        assertEquals(restored, reopened.loadHistory(CHAT_PERSONAL)?.checkpoint)
     }
 
     @Test
