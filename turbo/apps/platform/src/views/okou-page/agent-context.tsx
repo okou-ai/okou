@@ -197,9 +197,11 @@ export function ThinkingUsageRow({
     <Popover>
       <PopoverTrigger openOnHover delay={0} className={className}>
         {children}
-        <span className="ml-1 shrink-0 whitespace-nowrap text-sm tabular-nums text-muted-foreground/80 group-hover/thinking:text-foreground group-aria-expanded/thinking:text-foreground">
-          <Rate value={rate} />
-        </span>
+        {rate > 0 ? (
+          <span className="ml-1 shrink-0 whitespace-nowrap text-sm tabular-nums text-muted-foreground/80 group-hover/thinking:text-foreground group-aria-expanded/thinking:text-foreground">
+            <Rate value={rate} />
+          </span>
+        ) : null}
       </PopoverTrigger>
       <PopoverContent
         align="start"
