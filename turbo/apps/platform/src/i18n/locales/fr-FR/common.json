@@ -5372,6 +5372,7 @@
     "latencyHelp": "Temps aller-retour entre cet ordinateur et le service de messagerie d’Okou. Plus il est court, mieux c’est.",
     "latencyMs": "{{ms}} ms",
     "loadFailed": "Impossible de charger les appareils distants.",
+    "macAccessScope": "Dans toutes vos discussions, l’agent peut exécuter des commandes, accéder aux fichiers et au réseau, contrôler ce Mac et consulter l’utilisation des ressources.",
     "manage": "Gérer les appareils",
     "managedHelp": "Ces autorisations concernent votre agent dans toutes vos discussions. Les transferts exigent les commandes et les fichiers. Les commandes peuvent accéder aux données locales et au réseau.",
     "moreOptions": "Plus d’options pour {{name}}",

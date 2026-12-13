@@ -960,6 +960,7 @@ export const resolveGrantedNodeAccess$ = command(
       readonly runId: string | null;
       readonly targetHostId: string;
       readonly services: readonly RemoteService[];
+      readonly servicePermissions: boolean;
       readonly requiredCapability: string;
     },
     signal: AbortSignal,
@@ -1113,6 +1114,7 @@ export const resolveBrowserNodeAccess$ = command(
       readonly userId: string;
       readonly targetHostId: string;
       readonly services: readonly RemoteService[];
+      readonly servicePermissions: boolean;
       readonly requiredCapability: string;
       readonly remoteDesktop?: boolean;
       readonly ownerSession: boolean;
