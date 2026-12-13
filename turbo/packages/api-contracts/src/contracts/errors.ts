@@ -315,9 +315,6 @@ export const ACTIONABLE_RUN_ERROR_SNIPPETS = [
   ...Object.values(RUN_ERROR_GUIDANCE).flatMap((guidance) => {
     return [guidance.title, guidance.guidance];
   }),
-  // Stable prefix of COMPUTER_USE_AUTHORIZATION_REQUIRED guidance, so errors
-  // stored before the placeholder rename stay actionable.
-  "Start a new Run to get the Computer Use capability.",
   "Cannot continue session",
   "Invalid signature in thinking block",
   "Run cancelled",
