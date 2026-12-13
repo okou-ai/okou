@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
@@ -60,6 +61,28 @@ internal class ChatDraftAttachmentLayoutTest {
             val journal = ComposerJournalStore(compose.activity, temporary.root)
             val viewModels = ViewModelStore()
             try {
+                // Seed the tested attachment into the journal so ChatComposerOwner.restoreJournal()
+                // retains its cache file when pruning unreferenced attachment files.
+                assertEquals(
+                    ComposerCommit.Committed,
+                    runBlocking {
+                        journal
+                            .persist(
+                                fixture.identity,
+                                ComposerJournal(
+                                    format = CURRENT_COMPOSER_JOURNAL_FORMAT,
+                                    drafts =
+                                        mapOf(
+                                            ServerDraftTarget().key to
+                                                EditableComposerDraft(
+                                                    attachments = listOf(attachment),
+                                                ),
+                                        ),
+                                ),
+                            )
+                            .await()
+                    },
+                )
                 val model =
                     ViewModelProvider.create(
                             viewModels,
@@ -138,7 +161,34 @@ internal class ChatDraftAttachmentLayoutTest {
             try {
                 val file = compose.onNodeWithContentDescription(reference.filename)
                 file.performClick()
-                compose.waitUntilExactlyOneExists(hasText("Draft contents"), 5_000)
+                try {
+                    compose.waitUntilExactlyOneExists(hasText("Draft contents"), 5_000)
+                } catch (timeout: ComposeTimeoutException) {
+                    val diagnostics = runCatching {
+                        val draftTextNodes =
+                            compose.onAllNodes(hasText("Draft contents")).fetchSemanticsNodes().size
+                        val unavailableNodes =
+                            compose
+                                .onAllNodes(hasText("Preview unavailable"))
+                                .fetchSemanticsNodes()
+                                .size
+                        val closeNodes =
+                            compose.onAllNodes(hasText("Close")).fetchSemanticsNodes().size
+                        val openedSnapshot = compose.runOnIdle { opened.toList() }
+                        "localExists=${local.isFile}, localReadable=${local.canRead()}, " +
+                            "draftTextNodes=$draftTextNodes, " +
+                            "unavailableNodes=$unavailableNodes, " +
+                            "closeNodes=$closeNodes, opened=$openedSnapshot"
+                    }
+                        .getOrElse { error ->
+                            "localExists=${local.isFile}, localReadable=${local.canRead()}, " +
+                                "diagnosticError=${error.javaClass.simpleName}: ${error.message}"
+                        }
+                    throw AssertionError(
+                        "Local attachment preview did not appear ($diagnostics)",
+                        timeout,
+                    )
+                }
                 assertTrue(local.delete())
                 restoration.emulateSavedInstanceStateRestore()
                 compose.waitUntilExactlyOneExists(hasText("Preview unavailable"), 5_000)

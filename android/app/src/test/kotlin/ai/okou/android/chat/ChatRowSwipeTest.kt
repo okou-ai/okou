@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -220,20 +221,25 @@ class ChatRowSwipeTest {
         val actions = mutableListOf<ChatRowAction>()
         compose.setContent {
             OkouTheme(dark = true) {
-                val backdrop =
-                    if (isSelected.value) Color.Black else MaterialTheme.colorScheme.surface
-                Box(Modifier.width(300.dp).background(backdrop).testTag("swipe")) {
-                    ChatRowSwipe(
-                        ChatRowAction.MarkUnread,
-                        ChatRowAction.Archive,
-                        { actions.add(it) },
-                    ) { modifier ->
-                        ListItem(
-                            selected = isSelected.value,
-                            onClick = {},
-                            shapes = chatRowShapes(),
-                            modifier = modifier.fillMaxWidth().height(rowHeight.value),
-                        ) {}
+                // This test mounts a clickable ListItem directly in a non-scrollable Box, so
+                // down(center) emits a synchronous Material press ripple whose API 35 native
+                // RenderNodeAnimator advances on host wall-clock time under Robolectric.
+                CompositionLocalProvider(LocalRippleConfiguration provides null) {
+                    val backdrop =
+                        if (isSelected.value) Color.Black else MaterialTheme.colorScheme.surface
+                    Box(Modifier.width(300.dp).background(backdrop).testTag("swipe")) {
+                        ChatRowSwipe(
+                            ChatRowAction.MarkUnread,
+                            ChatRowAction.Archive,
+                            { actions.add(it) },
+                        ) { modifier ->
+                            ListItem(
+                                selected = isSelected.value,
+                                onClick = {},
+                                shapes = chatRowShapes(),
+                                modifier = modifier.fillMaxWidth().height(rowHeight.value),
+                            ) {}
+                        }
                     }
                 }
             }

@@ -9,6 +9,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -54,7 +55,7 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithContentDescription(fixture.second).performClick()
         awaitImage(fixture.second)
         compose.onNodeWithTag("artifact_preview_scope_title").assertDoesNotExist()
-        compose.waitUntil(10_000) { fixture.originalReads.contains(fixture.second) }
+        waitUntilMainIdle(10_000) { fixture.originalReads.contains(fixture.second) }
         assertEquals(listOf(fixture.second), fixture.originalReads.toList())
 
         compose.activityRule.scenario.recreate()
@@ -72,11 +73,17 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
                     (preview.content is ArtifactContent.OriginalImage ||
                         preview.content is ArtifactContent.Image)
             }
-        } catch (failure: Exception) {
-            val preview = compose.runOnIdle { ready.chatArtifacts.state.value.preview }
+        } catch (failure: ComposeTimeoutException) {
+            val previewSummary = runCatching {
+                val preview = compose.runOnIdle { ready.chatArtifacts.state.value.preview }
+                "${preview?.problem} ${preview?.content?.javaClass?.simpleName}"
+            }
+                .getOrElse { error ->
+                    "diagnosticError=${error.javaClass.simpleName}: ${error.message}"
+                }
             throw AssertionError(
                 "Requests: ${fixture.resolves}; originals: ${fixture.originalReads}; " +
-                    "preview: ${preview?.problem} ${preview?.content?.javaClass?.simpleName}",
+                    "preview: $previewSummary",
                 failure,
             )
         }
@@ -363,7 +370,7 @@ internal class ChatPendingImageViewerRootTest : ArtifactCatalogRootTestFixture()
             awaitText(gallery.draftText)
             val sendLabel = app.getString(R.string.composer_send)
             compose.onNodeWithContentDescription(sendLabel).assertIsEnabled().performClick()
-            compose.waitUntil(10_000) { pendingApp.pending.count == 0L }
+            waitUntilMainIdle(10_000) { pendingApp.pending.count == 0L }
             val tapped =
                 hasContentDescription(gallery.second) and
                     hasAnyAncestor(hasTestTag("chat-message-attachments"))

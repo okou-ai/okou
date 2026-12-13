@@ -708,7 +708,7 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
                 hasContentDescription("staging-baseline.png"),
             8_000,
         )
-        compose.waitUntil(8_000) { fixture.earlierReference in fixture.originals }
+        waitUntilMainIdle(8_000) { fixture.earlierReference in fixture.originals }
         assertEquals(listOf(fixture.earlierReference), fixture.originals.toList())
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitUntilExactlyOneExists(link and isFocused(), 8_000)
