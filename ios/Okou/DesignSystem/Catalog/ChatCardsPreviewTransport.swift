@@ -45,34 +45,20 @@
     }
 
     private func computerAuthorizationResponseJSON(segments: [String], host: String) -> String? {
-      guard segments.count >= 3, segments[1] == "authorization-requests",
-        segments[0] == "computer-use" || segments[0] == "browser"
+      guard segments.count >= 3, segments[0] == "browser", segments[1] == "authorization-requests"
       else { return nil }
-      let isBrowser = segments[0] == "browser"
-      let key = isBrowser ? "browser-auth" : "computer-auth"
+      let key = "browser-auth"
       let status = Self.states.withLock { map -> String in
         if request.httpMethod == "POST" {
-          map[host, default: [:]][key] =
-            segments.last == "deny"
-            ? "denied"
-            : segments.last == "revoke" ? "revoked" : "approved"
+          map[host, default: [:]][key] = "approved"
         }
         return map[host]?[key] ?? "pending"
       }
       let completion = status == "approved" ? "\"2026-12-01T08:00:00Z\"" : "null"
-      let hostID = "75000000-0000-4000-8000-000000000053"
-      if isBrowser {
-        return """
-          {"id":"75000000-0000-4000-8000-000000000062","chatThreadId":"\(Self.threadID)",
-          "expiresAt":"2099-01-01T00:00:00Z","completedAt":\(completion),
-          "cloudBrowserEnabled":\(status == "approved")}
-          """
-      }
       return """
-        {"id":"75000000-0000-4000-8000-000000000063","source":"chat",
-        "chatThreadId":"\(Self.threadID)","expiresAt":"2099-01-01T00:00:00Z",
-        "completedAt":\(completion),"computerUseHostId":"\(hostID)",
-        "hosts":[{"id":"\(hostID)","displayName":"Ethan’s MacBook Pro","status":"online"}]}
+        {"id":"75000000-0000-4000-8000-000000000062","chatThreadId":"\(Self.threadID)",
+        "expiresAt":"2099-01-01T00:00:00Z","completedAt":\(completion),
+        "cloudBrowserEnabled":\(status == "approved")}
         """
     }
 

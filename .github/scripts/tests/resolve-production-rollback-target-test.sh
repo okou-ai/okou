@@ -46,6 +46,7 @@ decoded_storage_reader_floor=$(<"${repo_root}/.github/rollback-floors/decoded-st
 run_events_columns_independent_api=$(<"${repo_root}/.github/rollback-floors/run-events-columns-independent-api")
 runner_firewall_catalog_get_floor=$(<"${repo_root}/.github/rollback-floors/runner-firewall-catalog-get")
 retired_remote_storage_floor=$(<"${repo_root}/.github/rollback-floors/retired-remote-storage")
+legacy_remote_auth_retired_api_floor=$(<"${repo_root}/.github/rollback-floors/legacy-remote-auth-retired-api")
 runner_browser_rpc_floor=$(<"${repo_root}/.github/rollback-floors/runner-browser-rpc")
 antigravity_guest_auth_floor=$(<"${repo_root}/.github/rollback-floors/antigravity-guest-auth-synthesis")
 run_events_floor=$(<"${repo_root}/.github/rollback-floors/run-events-release-1")
@@ -223,6 +224,12 @@ case "${1:-}" in
           origin/main) [ "${MOCK_RETIRED_REMOTE_STORAGE_ON_MAIN:-1}" = "1" ] ;;
           bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_RETIRED_REMOTE_STORAGE_RUNNER_VALID:-1}" = "1" ] ;;
           *) [ "${MOCK_RETIRED_REMOTE_STORAGE_API_VALID:-1}" = "1" ] ;;
+        esac
+        ;;
+      "$MOCK_LEGACY_REMOTE_AUTH_RETIRED_API_FLOOR")
+        case "${4:-}" in
+          origin/main) [ "${MOCK_LEGACY_REMOTE_AUTH_RETIRED_API_ON_MAIN:-1}" = "1" ] ;;
+          *) [ "${MOCK_LEGACY_REMOTE_AUTH_RETIRED_API_VALID:-1}" = "1" ] ;;
         esac
         ;;
       "$MOCK_RUNNER_BROWSER_RPC_FLOOR")
@@ -1063,6 +1070,10 @@ case "${1:-}" in
         [ "${MOCK_RETIRED_REMOTE_STORAGE_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_RETIRED_REMOTE_STORAGE_COMMIT-$MOCK_RETIRED_REMOTE_STORAGE_FLOOR}"
         ;;
+      "origin/main:.github/rollback-floors/legacy-remote-auth-retired-api")
+        [ "${MOCK_LEGACY_REMOTE_AUTH_RETIRED_API_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_LEGACY_REMOTE_AUTH_RETIRED_API_COMMIT-$MOCK_LEGACY_REMOTE_AUTH_RETIRED_API_FLOOR}"
+        ;;
       "origin/main:.github/rollback-floors/runner-browser-rpc")
         [ "${MOCK_RUNNER_BROWSER_RPC_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_RUNNER_BROWSER_RPC_COMMIT-$MOCK_RUNNER_BROWSER_RPC_FLOOR}"
@@ -1272,6 +1283,7 @@ run_resolver() {
     MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API="$run_events_columns_independent_api" \
     MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR="$runner_firewall_catalog_get_floor" \
     MOCK_RETIRED_REMOTE_STORAGE_FLOOR="$retired_remote_storage_floor" \
+    MOCK_LEGACY_REMOTE_AUTH_RETIRED_API_FLOOR="$legacy_remote_auth_retired_api_floor" \
     MOCK_RUNNER_BROWSER_RPC_FLOOR="$runner_browser_rpc_floor" \
     MOCK_ANTIGRAVITY_GUEST_AUTH_FLOOR="$antigravity_guest_auth_floor" \
     MOCK_RUN_EVENTS_FLOOR="$run_events_floor" \
@@ -1756,6 +1768,14 @@ queue_rejection "Rollback API target predates remote storage retirement preparat
   MOCK_RETIRED_REMOTE_STORAGE_API_VALID=0
 queue_rejection "Runner release runner-rs-v1.2.3 predates remote storage retirement preparation" '^curl .*releases/tags/|^ssh ' '' '' \
   MOCK_RETIRED_REMOTE_STORAGE_RUNNER_VALID=0
+queue_rejection "Cannot read the legacy remote authorization retirement rollback floor from main" '^(curl|ssh) ' '' '' \
+  MOCK_LEGACY_REMOTE_AUTH_RETIRED_API_AVAILABLE=0
+queue_rejection "Missing or invalid legacy remote authorization retirement rollback floor" '^(curl|ssh) ' '' '' \
+  MOCK_LEGACY_REMOTE_AUTH_RETIRED_API_COMMIT=not-a-commit
+queue_rejection "Legacy remote authorization retirement rollback floor is not on main" '^(curl|ssh) ' '' '' \
+  MOCK_LEGACY_REMOTE_AUTH_RETIRED_API_ON_MAIN=0
+queue_rejection "Rollback API target predates legacy remote authorization retirement" '^(curl|ssh) ' '' '' \
+  MOCK_LEGACY_REMOTE_AUTH_RETIRED_API_VALID=0
 queue_rejection "Cannot read the Runner Browser RPC rollback floor from main" '^(curl|ssh) ' '' '' \
   MOCK_RUNNER_BROWSER_RPC_AVAILABLE=0
 queue_rejection "Missing or invalid Runner Browser RPC rollback floor" '^(curl|ssh) ' '' '' \

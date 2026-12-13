@@ -176,6 +176,7 @@ readonly PI_CODEX_WRITER_RETIRED_PATH=.github/rollback-floors/pi-codex-writer-re
 readonly PI_ROUTE_CLASS_READER_RETIRED_PATH=.github/rollback-floors/pi-route-class-reader-retired
 readonly ANTIGRAVITY_MEMBER_PROFILES_INDEPENDENT_API_PATH=.github/rollback-floors/antigravity-member-profiles-independent-api
 readonly REMOTE_SHELL_COMMAND_TABLES_INDEPENDENT_API_PATH=.github/rollback-floors/remote-shell-command-tables-independent-api
+readonly LEGACY_REMOTE_AUTH_RETIRED_API_PATH=.github/rollback-floors/legacy-remote-auth-retired-api
 readonly ACTIVE_AGENT_RUNS_ONLY_API_PATH=.github/rollback-floors/active-agent-runs-only-api
 readonly RUN_HISTORY_TABLES_DROPPED_API_PATH=.github/rollback-floors/run-history-tables-dropped-api
 readonly ACTIVE_RUN_RETIRED_COLUMNS_DROPPED_API_PATH=.github/rollback-floors/active-run-retired-columns-dropped-api
@@ -1689,6 +1690,23 @@ if ! git merge-base --is-ancestor "$retired_remote_storage_floor" origin/main; t
 fi
 if ! git merge-base --is-ancestor "$retired_remote_storage_floor" "$TARGET_COMMIT"; then
   fail "Rollback API target predates remote storage retirement preparation: ${retired_remote_storage_floor}."
+fi
+
+# #55976 removed all API reads/writes to computer_use_authorization_requests
+# and phone_use_grants and retired FeatureSwitchKey.RemoteDevices. Migration
+# 1754 drops both tables and strips stale "remoteDevices" switch keys, so
+# earlier APIs would fail against the contracted schema.
+if ! legacy_remote_auth_retired_api_floor=$(git show "origin/main:${LEGACY_REMOTE_AUTH_RETIRED_API_PATH}"); then
+  fail "Cannot read the legacy remote authorization retirement rollback floor from main."
+fi
+if [[ ! "$legacy_remote_auth_retired_api_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid legacy remote authorization retirement rollback floor."
+fi
+if ! git merge-base --is-ancestor "$legacy_remote_auth_retired_api_floor" origin/main; then
+  fail "Legacy remote authorization retirement rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$legacy_remote_auth_retired_api_floor" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates legacy remote authorization retirement: ${legacy_remote_auth_retired_api_floor}."
 fi
 
 if ! runner_browser_rpc_floor=$(git show "origin/main:.github/rollback-floors/runner-browser-rpc"); then

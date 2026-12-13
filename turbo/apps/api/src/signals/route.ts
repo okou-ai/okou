@@ -55,7 +55,6 @@ import {
 import { cliAuthRoutes } from "./routes/cli-auth";
 import { computerUseRoutes } from "./routes/computer-use";
 import { nodeTunnelRoutes } from "./routes/node-tunnel";
-import { computerUseAuthorizationRoutes } from "./routes/computer-use-authorization";
 import { desktopShellAuthorizationRoutes } from "./routes/desktop-shell-authorization";
 import { connectorAccountRoutes } from "./routes/connector-accounts";
 import { chatConnectorAccessRoutes } from "./routes/chat-connector-access";
@@ -367,7 +366,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...chatThreadPdfFilenameRoutes,
   ...antigravityDeviceAuthRoutes,
   ...claudeCodeDeviceAuthRoutes,
-  ...computerUseAuthorizationRoutes,
   ...desktopShellAuthorizationRoutes,
   ...computerUseRoutes,
   ...nodeTunnelRoutes,

@@ -11,7 +11,6 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import type { PhoneUseObject } from "../jsonb-contracts/phone-use";
-import { chatThreads } from "./chat-thread";
 
 export const phoneUseDevices = pgTable(
   "phone_use_devices",
@@ -22,41 +21,6 @@ export const phoneUseDevices = pgTable(
         table.orgId,
         table.userId,
         table.installationId,
-      ),
-    ];
-  },
-);
-export const phoneUseGrants = pgTable(
-  "phone_use_grants",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    orgId: text("org_id").notNull(),
-    userId: text("user_id").notNull(),
-    threadId: uuid("thread_id")
-      .notNull()
-      .references(
-        () => {
-          return chatThreads.id;
-        },
-        { onDelete: "cascade" },
-      ),
-    deviceId: uuid("device_id")
-      .notNull()
-      .references(
-        () => {
-          return phoneUseDevices.id;
-        },
-        { onDelete: "cascade" },
-      ),
-    deviceGeneration: integer("device_generation").notNull(),
-    createdAt: timestamp("created_at").notNull().defaultNow(),
-  },
-  (table) => {
-    return [
-      uniqueIndex("phone_use_grant_chat_owner").on(
-        table.orgId,
-        table.userId,
-        table.threadId,
       ),
     ];
   },
