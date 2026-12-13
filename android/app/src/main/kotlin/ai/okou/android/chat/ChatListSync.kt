@@ -4,6 +4,8 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.SignedTransferHttpException
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.ChatEventsEventsItem
+import ai.okou.android.api.generated.ChatEventsEventsItemVariant1
+import ai.okou.android.api.generated.ChatEventsEventsItemVariant1Kind
 import ai.okou.android.api.generated.ChatSnapshot
 import ai.okou.android.api.generated.ChatSnapshotVariant1
 import ai.okou.android.api.generated.ChatSnapshotVariant2
@@ -25,6 +27,7 @@ class ChatListSync(
         val shouldRebase: Boolean = false,
         val eventIdsBeforeRebase: Set<String> = emptySet(),
         val replacedSnapshot: Boolean = false,
+        val deletedThreadIds: Set<String> = emptySet(),
     )
 
     suspend fun synchronize(cached: ChatCheckpoint?): Result =
@@ -32,15 +35,10 @@ class ChatListSync(
             // Like Web, an empty cursor needs a fresh snapshot: the server may have
             // compacted creations since an earlier empty cache was written.
             val useCache = cached != null && cached.cursor.seqId > 0
-            val confirmed =
-                tail(if (useCache) checkNotNull(cached) else snapshot(), fromSnapshot = !useCache)
-            Result(
-                confirmed.checkpoint,
-                confirmed.changed,
-                shouldRebase =
-                    !confirmed.replacement &&
-                        confirmed.checkpoint.events.size > CHAT_THREAD_SNAPSHOT_REBASE_THRESHOLD,
-                replacedSnapshot = confirmed.replacement,
+            tail(
+                if (useCache) checkNotNull(cached) else snapshot(),
+                fromSnapshot = !useCache,
+                confirmedSeqId = cached?.cursor?.seqId ?: 0,
             )
         }
 
@@ -64,16 +62,14 @@ class ChatListSync(
                     if (error.status >= 500) return@withContext null
                     throw error
                 }
-            val rebased = tail(snapshot, fromSnapshot = true).checkpoint
+            val rebased =
+                tail(snapshot, fromSnapshot = true, confirmedSeqId = confirmed.cursor.seqId)
             // A lagging snapshot must not roll back a tail already confirmed in this refresh.
-            if (rebased.cursor.seqId < confirmed.cursor.seqId) null
+            if (rebased.checkpoint.cursor.seqId < confirmed.cursor.seqId) null
             else
-                Result(
-                    rebased,
-                    changed = true,
+                rebased.copy(
                     eventIdsBeforeRebase =
                         confirmed.events.mapNotNullTo(hashSetOf()) { it.cursor().eventId },
-                    replacedSnapshot = true,
                 )
         }
 
@@ -97,17 +93,16 @@ class ChatListSync(
         return ChatCheckpoint(archive, cursor, emptyList(), cursor).also { it.validate() }
     }
 
-    private data class SynchronizedChats(
-        val checkpoint: ChatCheckpoint,
-        val replacement: Boolean,
-        val changed: Boolean,
-    )
-
-    private suspend fun tail(initial: ChatCheckpoint, fromSnapshot: Boolean): SynchronizedChats {
+    private suspend fun tail(
+        initial: ChatCheckpoint,
+        fromSnapshot: Boolean,
+        confirmedSeqId: Long,
+    ): Result {
         initial.validate()
         var state = initial
         var cursor = state.cursor
         var events: MutableList<ChatEventsEventsItem>? = null
+        val deleted = mutableSetOf<String>()
         var identities: HashSet<String>? = null
         var replacement = fromSnapshot
         var cursorFromSnapshot = fromSnapshot
@@ -119,6 +114,11 @@ class ChatListSync(
                 } catch (error: ApiFailure.Http) {
                     if (error.status != 410 || cursorFromSnapshot) throw error
                     state = snapshot()
+                    // A snapshot omits hidden chats. Keep explicit deletions from earlier
+                    // pages across compaction unless the snapshot contains the chat again.
+                    if (deleted.isNotEmpty()) {
+                        for (row in state.archive.chatThreads) deleted.remove(row.id)
+                    }
                     cursor = state.cursor
                     events = null
                     identities = null
@@ -140,6 +140,15 @@ class ChatListSync(
                         }
                 for (event in incoming) {
                     val next = validateChatEvent(event, cursor.seqId, seen)
+                    if (next.seqId > confirmedSeqId && event is ChatEventsEventsItemVariant1) {
+                        when (event.kind) {
+                            ChatEventsEventsItemVariant1Kind.DELETED ->
+                                deleted.add(event.chatThreadId)
+                            ChatEventsEventsItemVariant1Kind.CREATED ->
+                                deleted.remove(event.chatThreadId)
+                            else -> Unit
+                        }
+                    }
                     collected.add(event)
                     cursor = next
                 }
@@ -151,6 +160,13 @@ class ChatListSync(
         val changed = replacement || appended != null
         val checkpoint =
             if (appended != null) state.extendValidated(appended.toList(), cursor) else state
-        return SynchronizedChats(checkpoint, replacement, changed)
+        return Result(
+            checkpoint,
+            changed,
+            shouldRebase =
+                !replacement && checkpoint.events.size > CHAT_THREAD_SNAPSHOT_REBASE_THRESHOLD,
+            replacedSnapshot = replacement,
+            deletedThreadIds = deleted,
+        )
     }
 }

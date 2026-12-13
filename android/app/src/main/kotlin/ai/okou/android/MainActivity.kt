@@ -359,11 +359,13 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         session.foregroundChanged(false)
+        (application as OkouApplication).composerJournal.flush()
         super.onPause()
     }
 
     override fun onStop() {
         updates.windowStopped()
+        (application as OkouApplication).composerJournal.flush()
         super.onStop()
     }
 

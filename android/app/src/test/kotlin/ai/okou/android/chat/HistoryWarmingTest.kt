@@ -24,6 +24,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -408,22 +409,160 @@ class HistoryWarmingTest {
     }
 
     @Test
+    fun selectingACachedChatDoesNotOverrideADenialWhileTheForegroundReadIsPending() = runTest {
+        checkSelectionDuringDenial(PushResult.None)
+    }
+
+    @Test
+    fun anEmptyPushTailConfirmedDuringSelectionSupersedesAnOlderDenial() = runTest {
+        checkSelectionDuringDenial(PushResult.EmptyTail)
+    }
+
+    @Test
+    fun aPushRebuildConfirmedDuringSelectionSupersedesAnOlderDenial() = runTest {
+        checkSelectionDuringDenial(PushResult.Rebuild)
+    }
+
+    private enum class PushResult {
+        None,
+        EmptyTail,
+        Rebuild,
+    }
+
+    private suspend fun TestScope.checkSelectionDuringDenial(newer: PushResult) {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val foreground = CompletableDeferred<Unit>()
+        val pushBatchReady = CompletableDeferred<Unit>()
+        val pushStarted = CompletableDeferred<Unit>()
+        val releasePush = CompletableDeferred<Unit>()
+        suspend fun holdPush() {
+            pushStarted.complete(Unit)
+            releasePush.await()
+        }
+        withModel(
+            service = { api ->
+                val upstream = api.service
+                object : ChatListService by upstream {
+                    override suspend fun historyCatchUp(
+                        cursors: Map<String, HistoryCursor>,
+                    ): HistoryBatch {
+                        if (started.isCompleted && newer == PushResult.EmptyTail) {
+                            holdPush()
+                            return HistoryBatch(mapOf(CHAT_IN_PROJECT to emptyList()), emptyList())
+                        }
+                        val batch = upstream.historyCatchUp(cursors)
+                        if (
+                            newer == PushResult.Rebuild &&
+                                CHAT_IN_PROJECT in batch.notFoundThreads &&
+                                pushBatchReady.complete(Unit)
+                        )
+                            started.await()
+                        return batch
+                    }
+
+                    override suspend fun historySnapshot(threadId: String): HistorySnapshot {
+                        if (threadId != CHAT_IN_PROJECT) return upstream.historySnapshot(threadId)
+                        if (started.isCompleted && newer == PushResult.Rebuild) {
+                            holdPush()
+                            return upstream.historySnapshot(threadId)
+                        }
+                        started.complete(Unit)
+                        release.await()
+                        throw ApiFailure.Http(403, null, null, null)
+                    }
+
+                    override suspend fun historyRows(
+                        threadId: String,
+                        cursor: HistoryCursor,
+                    ): HistoryPage {
+                        if (threadId == CHAT_IN_PROJECT) {
+                            // Only the push recovery starts at zero. Keep the foreground
+                            // request at the cached cursor pending through both responses.
+                            if (cursor == HistoryCursor())
+                                return HistoryPage(emptyList(), cursor, false)
+                            foreground.await()
+                        }
+                        return upstream.historyRows(threadId, cursor)
+                    }
+                }
+            },
+        ) { ready ->
+            val (api, model, realtime) = ready
+            api.historyCatchUp = {
+                jsonResponse("""{"events":{},"notFoundThreads":["$CHAT_IN_PROJECT"]}""")
+            }
+            // The push batch starts first but its snapshot starts after the denied request.
+            val rebuilding =
+                if (newer == PushResult.Rebuild) {
+                    async { model.warming.warmThread(CHAT_IN_PROJECT) }
+                        .also { pushBatchReady.await() }
+                } else null
+            val revision = model.warming.state.value.revision
+            realtime.invalidate(ChatChanges(messageThreads = setOf(CHAT_IN_PROJECT)))
+            advanceTimeBy(1_000)
+            try {
+                started.await()
+                val push =
+                    if (newer == PushResult.EmptyTail)
+                        async { model.warming.warmThread(CHAT_IN_PROJECT) }
+                    else rebuilding
+                if (push != null) pushStarted.await()
+                model.history.open(model.uiState.value.threads.single { it.id == CHAT_IN_PROJECT })
+                val cached = model.history.uiState.first { it.transcript != null }
+                releasePush.complete(Unit)
+                push?.await()
+                release.complete(Unit)
+                model.warming.state.first { it.revision > revision }
+                if (push == null) {
+                    assertEquals(HistoryPhase.Missing, model.history.uiState.value.phase)
+                    assertNull(model.history.uiState.value.transcript)
+                } else {
+                    assertSame(cached.transcript, model.history.uiState.value.transcript)
+                    ready.store.clear()
+                    val lease = ready.cache.open(api.identity) { true }
+                    assertEquals(37L, lease.loadHistory(CHAT_IN_PROJECT)?.checkpoint?.cursor?.seqId)
+                }
+            } finally {
+                releasePush.complete(Unit)
+                release.complete(Unit)
+                foreground.complete(Unit)
+            }
+        }
+    }
+
+    @Test
     fun staleWarmResponseCannotReplaceAConversationReadInTheForeground() = runTest {
+        checkStaleWarmResponse(denied = false)
+    }
+
+    @Test
+    fun staleWarmDenialCannotForgetANewerForegroundReadingPosition() = runTest {
+        checkStaleWarmResponse(denied = true)
+    }
+
+    private suspend fun TestScope.checkStaleWarmResponse(denied: Boolean) {
         withModel { ready ->
             val (api, model, realtime) = ready
-            val entered = CountDownLatch(1)
+            val entered = CompletableDeferred<Unit>()
             val release = CountDownLatch(1)
-            api.historyCatchUp = {
-                entered.countDown()
-                release.await()
-                batch(41)
+            fun holdResponse(): MockResponse {
+                entered.complete(Unit)
+                check(release.await(5, TimeUnit.SECONDS))
+                return if (denied) MockResponse().setResponseCode(403).setBody("{}") else batch(41)
             }
+            if (denied) {
+                api.historyCatchUp = {
+                    jsonResponse("""{"events":{},"notFoundThreads":["$CHAT_IN_PROJECT"]}""")
+                }
+                api.historySnapshot = ::holdResponse
+            } else api.historyCatchUp = { holdResponse() }
             val revision = model.warming.state.value.revision
             realtime.invalidate(ChatChanges(messageThreads = setOf(CHAT_IN_PROJECT)))
             advanceTimeBy(1_000)
             runCurrent()
             try {
-                assertTrue(entered.await(10, TimeUnit.SECONDS))
+                entered.await()
                 api.historyRows = { request ->
                     if (request.requestUrl!!.pathSegments[2] == CHAT_IN_PROJECT) {
                         val fresh =
@@ -440,6 +579,8 @@ class HistoryWarmingTest {
                 model.history.uiState.first {
                     it.phase == HistoryPhase.Ready && it.confirmation?.cursor?.seqId == 52L
                 }
+                val anchor = ConversationAnchor("aaaaaaaa-aaaa-4aaa-8aaa-000000000052", 18f)
+                model.history.rememberReadingAnchor(CHAT_IN_PROJECT, anchor)
                 // A different selection removes the selected-thread exclusion: the cursor guard
                 // itself must still protect the newer persisted history.
                 model.history.open(model.uiState.value.threads.single { it.id == CHAT_PERSONAL })
@@ -448,8 +589,11 @@ class HistoryWarmingTest {
                 model.warming.state.first {
                     it.revision > revision && it.phase == ChatReadPhase.Ready
                 }
+                assertEquals(anchor, model.history.restoreReadingAnchor(CHAT_IN_PROJECT))
                 ready.store.clear()
-                val saved = ready.cache.open(api.identity) { true }.loadHistory(CHAT_IN_PROJECT)!!
+                val lease = ready.cache.open(api.identity) { true }
+                assertEquals(anchor, lease.loadReadingAnchor(CHAT_IN_PROJECT))
+                val saved = checkNotNull(lease.loadHistory(CHAT_IN_PROJECT))
                 assertEquals(52L, saved.checkpoint.cursor.seqId)
                 assertTrue(
                     projectHistory(saved.checkpoint).messages.any { row ->
@@ -459,6 +603,96 @@ class HistoryWarmingTest {
             } finally {
                 release.countDown()
             }
+        }
+    }
+
+    @Test
+    fun aSnapshotDenialAfterAnOverlappingRecoveryClearsTheNewlySavedHistory() = runTest {
+        val batchReady = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        withModel(
+            service = { api ->
+                val upstream = api.service
+                object : ChatListService by upstream {
+                    override suspend fun historyCatchUp(
+                        cursors: Map<String, HistoryCursor>,
+                    ): HistoryBatch {
+                        val batch = upstream.historyCatchUp(cursors)
+                        if (CHAT_IN_PROJECT in batch.notFoundThreads && batchReady.complete(Unit))
+                            release.await()
+                        return batch
+                    }
+                }
+            },
+        ) { ready ->
+            val (api, model) = ready
+            val id = CHAT_IN_PROJECT
+            recoverSnapshots(api, 55, listOf(id)) {
+                if (release.isCompleted) MockResponse().setResponseCode(403).setBody("{}") else null
+            }
+            val revision = model.warming.state.value.revision
+            model.warming.invalidate()
+            try {
+                batchReady.await()
+                model.warming.warmThread(id)
+                assertEquals(55L, model.cache.loadHistory(id)?.checkpoint?.cursor?.seqId)
+                assertTrue(model.cache.saveReadingAnchor(id, ConversationAnchor(id, 12f)))
+            } finally {
+                release.complete(Unit)
+            }
+            model.warming.state.first { it.revision > revision && it.phase == ChatReadPhase.Ready }
+            ready.store.clear()
+            ready.cache.close()
+            val reopened = ready.cache.open(api.identity) { true }
+            assertNull(reopened.loadHistory(id))
+            assertNull(reopened.loadReadingAnchor(id))
+        }
+    }
+
+    @Test
+    fun aLaterTailDenialClearsHistoryConfirmedBetweenSnapshotPages() = runTest {
+        val pageReady = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val id = CHAT_IN_PROJECT
+        withModel(
+            service = { api ->
+                val upstream = api.service
+                object : ChatListService by upstream {
+                    override suspend fun historyRows(
+                        threadId: String,
+                        cursor: HistoryCursor,
+                    ): HistoryPage {
+                        val page = upstream.historyRows(threadId, cursor)
+                        if (threadId == id && cursor.seqId == 55L && pageReady.complete(Unit))
+                            release.await()
+                        return page
+                    }
+                }
+            },
+        ) { ready ->
+            val (api, model) = ready
+            recoverSnapshots(api, 55, listOf(id))
+            val rows = api.historyRows
+            api.historyRows = { request ->
+                if (release.isCompleted && request.requestUrl!!.pathSegments[2] == id)
+                    MockResponse().setResponseCode(404).setBody("{}")
+                else rows(request)
+            }
+            val push = async { model.warming.warmThread(id) }
+            try {
+                pageReady.await()
+                warm(ready)
+                assertEquals(55L, model.cache.loadHistory(id)?.checkpoint?.cursor?.seqId)
+                assertTrue(model.cache.saveReadingAnchor(id, ConversationAnchor(id, 12f)))
+            } finally {
+                release.complete(Unit)
+            }
+            push.await()
+            ready.store.clear()
+            ready.cache.close()
+            val reopened = ready.cache.open(api.identity) { true }
+            assertNull(reopened.loadHistory(id))
+            assertNull(reopened.loadReadingAnchor(id))
         }
     }
 
@@ -722,14 +956,65 @@ class HistoryWarmingTest {
                         ),
                     replaced = true,
                 )
+            val stale = lease.warmBaselineFor(CHAT_IN_PROJECT)
             lease.saveHistory(checkpoint(52), 10)
-            lease.saveWarmedHistory(checkpoint(41), 20, original.cursor) { null }
+            lease.saveWarmedHistory(checkpoint(41), 20, stale) { null }
             assertEquals(52L, lease.loadHistory(CHAT_IN_PROJECT)!!.checkpoint.cursor.seqId)
-            val expected = checkpoint(52).cursor
+            val expected = lease.warmBaselineFor(CHAT_IN_PROJECT)
             lease.saveWarmedHistory(checkpoint(61), 30, expected) { CHAT_IN_PROJECT }
             assertEquals(52L, lease.loadHistory(CHAT_IN_PROJECT)!!.checkpoint.cursor.seqId)
             lease.saveWarmedHistory(checkpoint(61), 40, expected) { null }
             assertEquals(61L, lease.loadHistory(CHAT_IN_PROJECT)!!.checkpoint.cursor.seqId)
+        }
+    }
+
+    @Test
+    fun reopeningAfterAccessReturnsShowsWarmedHistoryEvenIfRefreshFails() = runTest {
+        withModel { ready ->
+            val (api, model) = ready
+            model.updates.foreground(false)
+            runCurrent()
+            val history = model.history
+            val project = model.uiState.value.threads.single { it.id == CHAT_IN_PROJECT }
+            val personal = model.uiState.value.threads.single { it.id == CHAT_PERSONAL }
+            val rows = api.historyRows
+            model.cache.saveReadingAnchor(project.id, ConversationAnchor(CHAT_EVENT, 18f))
+            api.historyRows = { MockResponse().setResponseCode(403).setBody("{}") }
+            history.open(project)
+            history.uiState.first { it.phase == HistoryPhase.Missing }
+            api.historyRows = rows
+            history.open(personal)
+            history.uiState.first { it.phase == HistoryPhase.Ready }
+            runCurrent()
+            assertNull(model.cache.loadHistory(project.id))
+            assertNull(model.cache.loadReadingAnchor(project.id))
+
+            api.historyCatchUp = { request ->
+                assertEquals(mapOf(project.id to 0L), cursors(request))
+                batch(55, "Restored reply")
+            }
+            model.warming.warmThread(project.id)
+            assertEquals(55L, model.cache.loadHistory(project.id)!!.checkpoint.cursor.seqId)
+
+            val requested = CompletableDeferred<Pair<Long, ConversationUiState>>()
+            api.historyRows = { request ->
+                val since = request.requestUrl!!.queryParameter("sinceSeqId")!!.toLong()
+                requested.complete(since to history.uiState.value)
+                MockResponse().setResponseCode(503)
+            }
+            history.open(project)
+            val (cursor, cached) = requested.await()
+            assertEquals(ChatListSource.Cache, cached.source)
+            assertEquals(HistoryPhase.Loading, cached.phase)
+            assertEquals(55L, cursor)
+            assertEquals(
+                "Restored reply",
+                cached.transcript!!.messages.single().blocks.single().text,
+            )
+            val failed = history.uiState.first { it.phase == HistoryPhase.Failed }
+            assertEquals(cached.transcript, failed.transcript)
+            assertNull(history.restoreReadingAnchor(project.id))
+            assertEquals(0, api.readRequests.get())
         }
     }
 
@@ -778,7 +1063,9 @@ class HistoryWarmingTest {
             assertNull(lease.loadHistory(CHAT_IN_PROJECT))
         }
     }
+}
 
+class HistoryCatchUpCodecTest {
     @Test
     fun canonicalTupleCodecRetainsArrayPositionsAndRejectsTruncatedOrExtendedArrays() {
         val wire = """[["$CHAT_IN_PROJECT",37]]"""

@@ -233,8 +233,7 @@ class AssistantRecoveryModel(
             },
         ) {
             requireCurrent(selected, generation)
-            val checkpoint =
-                sync.synchronize(selected.threadId, history.checkpoint(selected.threadId))
+            val checkpoint = history.readBackgroundHistory(selected.threadId, sync)
             requireWritable(selected, generation)
             resources(selected, checkpoint, generation).also {
                 requireWritable(selected, generation)

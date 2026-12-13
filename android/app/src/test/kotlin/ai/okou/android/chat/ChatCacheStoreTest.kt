@@ -1,8 +1,10 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_DATE
+import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
+import ai.okou.android.ChatCacheSnapshot
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.ApiHeaders
@@ -20,6 +22,7 @@ import ai.okou.android.artifacts.ConfirmedWorkflowResources
 import ai.okou.android.artifacts.RelatedChatResource
 import ai.okou.android.artifacts.WorkflowResource
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.chatEventWire
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
@@ -33,13 +36,16 @@ import androidx.sqlite.execSQL
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.*
@@ -72,6 +78,44 @@ class ChatCacheStoreTest {
             page.events,
             page.events.last().cursor(),
         )
+    }
+
+    @Test
+    fun restoringACacheSnapshotRestoresOnlyItsOwnUnfinishedRemovals() = runTest {
+        val root = temporary.newFolder()
+        val store = cache(root)
+        val position = ConversationAnchor("old", 15f)
+        suspend fun ChatCacheStore.Lease.interruptRemoval(id: String) {
+            // Fail the position rewrite, leaving a durable removal marker.
+            val staging = root.resolve("reading-${identity.workspaceStorageKey()}.json.new")
+            assertTrue(staging.mkdir())
+            deleteHistory(id)
+            assertTrue(staging.delete())
+        }
+        store
+            .open(identity) { true }
+            .use {
+                it.saveReadingAnchor(CHAT_PERSONAL, position)
+                it.saveReadingAnchor(CHAT_IN_PROJECT, position)
+                it.interruptRemoval(CHAT_PERSONAL)
+                assertNull(it.loadReadingAnchor(CHAT_PERSONAL))
+                assertEquals(position, it.loadReadingAnchor(CHAT_IN_PROJECT))
+            }
+        val snapshot = ChatCacheSnapshot(root, store)
+        store
+            .open(identity) { true }
+            .use {
+                it.deleteHistory(CHAT_PERSONAL)
+                it.interruptRemoval(CHAT_IN_PROJECT)
+                assertNull(it.loadReadingAnchor(CHAT_IN_PROJECT))
+            }
+        snapshot.restore()
+        store
+            .open(identity) { true }
+            .use {
+                assertNull(it.loadReadingAnchor(CHAT_PERSONAL))
+                assertEquals(position, it.loadReadingAnchor(CHAT_IN_PROJECT))
+            }
     }
 
     @Test
@@ -582,6 +626,40 @@ class ChatCacheStoreTest {
     }
 
     @Test
+    fun foregroundReadsSeeTheCommittedSnapshotWhileHistoryWarmingHoldsTheWriter() = runTest {
+        val store = cache(temporary.newFolder())
+        val lease = store.open(identity) { true }
+        val list = checkpoint()
+        lease.save(list, 1234)
+        val first = HistoryEvent.decode(historyEventWire(id = "first", seq = 1))
+        val initial = HistoryCheckpoint(CHAT_PERSONAL, listOf(first), HistoryCursor("first", 1))
+        lease.saveHistory(initial, 1234)
+        val next = HistoryEvent.decode(historyEventWire(id = "next", seq = 2))
+        val entered = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val writer = async {
+            lease.saveWarmedHistory(
+                HistoryCheckpoint(CHAT_PERSONAL, listOf(first, next), HistoryCursor("next", 2)),
+                2345,
+                lease.warmBaselineFor(CHAT_PERSONAL),
+            ) {
+                entered.complete(Unit)
+                check(release.await(5, TimeUnit.SECONDS))
+                null
+            }
+        }
+        try {
+            entered.await()
+            assertEquals(initial, lease.loadHistory(CHAT_PERSONAL)?.checkpoint)
+            assertEquals(list, lease.load()?.checkpoint)
+        } finally {
+            release.countDown()
+        }
+        writer.await()
+        assertEquals(listOf(first, next), lease.loadHistory(CHAT_PERSONAL)?.checkpoint?.rows)
+    }
+
+    @Test
     fun retirementDuringAWriteRollsBackWithoutDeletingThePreviousConfirmedCache() = runTest {
         val root = temporary.newFolder()
         val entered = CompletableDeferred<Unit>()
@@ -603,7 +681,7 @@ class ChatCacheStoreTest {
                                             holdInsert.compareAndSet(true, false)
                                     ) {
                                         entered.complete(Unit)
-                                        release.await()
+                                        check(release.await(5, TimeUnit.SECONDS))
                                     }
                                     return statement.step()
                                 }
@@ -650,9 +728,14 @@ class ChatCacheStoreTest {
             store
                 .open(identity.copy(sessionId = "replacement")) { true }
                 .use { replacement ->
-                    release.countDown()
-                    assertTrue(writer.await().exceptionOrNull() is CancellationException)
-                    assertEquals(original, checkNotNull(replacement.load()).checkpoint)
+                    withContext(Dispatchers.IO) {
+                        val reading =
+                            async(start = CoroutineStart.UNDISPATCHED) { replacement.load() }
+                        assertFalse(reading.isCompleted)
+                        release.countDown()
+                        assertTrue(writer.await().exceptionOrNull() is CancellationException)
+                        assertEquals(original, checkNotNull(reading.await()).checkpoint)
+                    }
                 }
         } finally {
             release.countDown()

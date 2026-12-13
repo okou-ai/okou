@@ -19,16 +19,23 @@ class ConversationHistorySync(
     private val service: ConversationHistoryService,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
-    suspend fun synchronize(threadId: String, cached: HistoryCheckpoint?): HistoryCheckpoint =
-        read(threadId, cached).checkpoint
+    suspend fun synchronize(
+        threadId: String,
+        cached: HistoryCheckpoint?,
+        onThreadRequest: (startsSnapshot: Boolean) -> Unit = {},
+    ): HistoryCheckpoint = read(threadId, cached, onThreadRequest).checkpoint
 
-    internal suspend fun read(threadId: String, cached: HistoryCheckpoint?): HistorySyncResult =
+    internal suspend fun read(
+        threadId: String,
+        cached: HistoryCheckpoint?,
+        onThreadRequest: (startsSnapshot: Boolean) -> Unit = {},
+    ): HistorySyncResult =
         withContext(dispatcher) {
             var state =
                 cached?.also {
                     it.validate()
                     requireChatWire(it.threadId == threadId)
-                } ?: snapshot(threadId)
+                } ?: snapshot(threadId, onThreadRequest)
             var fromSnapshot = cached == null
             var paginated = false
             var confirmColdTail = fromSnapshot
@@ -40,13 +47,14 @@ class ConversationHistorySync(
             while (more) {
                 val page =
                     try {
+                        onThreadRequest(false)
                         service.historyRows(threadId, cursor)
                     } catch (error: ApiFailure.Http) {
                         if (error.status != 410) throw error
                         // Match Web's rejection of immediately stale snapshots, with a bounded
                         // rebuild.
                         requireChatWire(!fromSnapshot && !rebuilt)
-                        state = snapshot(threadId)
+                        state = snapshot(threadId, onThreadRequest)
                         cursor = state.cursor
                         rows = null
                         ids = null
@@ -88,7 +96,11 @@ class ConversationHistorySync(
             )
         }
 
-    private suspend fun snapshot(threadId: String): HistoryCheckpoint {
+    private suspend fun snapshot(
+        threadId: String,
+        onThreadRequest: (startsSnapshot: Boolean) -> Unit,
+    ): HistoryCheckpoint {
+        onThreadRequest(true)
         val descriptor =
             try {
                 service.historySnapshot(threadId)

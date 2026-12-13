@@ -7,7 +7,6 @@ import ai.okou.android.auth.workspaceStorageKey
 import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
-import android.util.AtomicFile
 import java.io.File
 import java.io.IOException
 import kotlin.time.AbstractLongTimeSource
@@ -27,7 +26,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.encodeToStream
@@ -74,6 +75,7 @@ class ComposerJournalStore(
         }
 
     private class Write(val journal: ComposerJournal) {
+        val ready = CompletableDeferred<Unit>()
         val done = CompletableDeferred<ComposerCommit>()
     }
 
@@ -145,14 +147,23 @@ class ComposerJournalStore(
     internal fun persist(
         identity: WorkspaceIdentity,
         journal: ComposerJournal,
+        debounce: Boolean = false,
     ): Deferred<ComposerCommit> {
         val key = identity.workspaceStorageKey()
         val write = Write(journal)
         synchronized(guard) {
             check(!closed) { "Composer journal is closed" }
-            latest[key] = write
+            val previous = latest.put(key, write)
+            // A later edit includes any structural changes that have yet to reach disk.
+            if (
+                !debounce ||
+                    (previous != null && previous.ready.isCompleted && !previous.done.isCompleted)
+            )
+                write.ready.complete(Unit)
+            previous?.ready?.complete(Unit)
             scope.launch {
                 try {
+                    if (!write.ready.isCompleted) withTimeoutOrNull(250) { write.ready.await() }
                     val result = commit(key, write)
                     synchronized(guard) { if (latest[key] === write) latest.remove(key) }
                     write.done.complete(result)
@@ -166,6 +177,11 @@ class ComposerJournalStore(
             }
         }
         return write.done
+    }
+
+    /** Expedite accepted writes without blocking a lifecycle callback on disk IO. */
+    fun flush() {
+        synchronized(guard) { latest.values.toList() }.forEach { it.ready.complete(Unit) }
     }
 
     private suspend fun commit(key: String, write: Write): ComposerCommit {
@@ -191,6 +207,7 @@ class ComposerJournalStore(
         while (true) {
             val pending = synchronized(guard) { latest[key] }
             if (pending != null) {
+                pending.ready.complete(Unit)
                 try {
                     pending.done.await()
                 } catch (cancelled: CancellationException) {
@@ -201,18 +218,31 @@ class ComposerJournalStore(
                 }
                 continue
             }
-            val saved = io.withLock { withContext(dispatcher) { read(key) } }
-            if (synchronized(guard) { latest[key] == null }) return RestoredComposer(saved, true)
+            io.withLock {
+                val saved = withContext(dispatcher) { read(key) }
+                if (synchronized(guard) { latest[key] == null })
+                    return RestoredComposer(saved, true)
+            }
+        }
+    }
+
+    private fun read(key: String): ComposerJournal {
+        val file = directory.resolve("$key.json")
+        val backup = directory.resolve("$key.json.bak")
+        if (!file.exists()) return if (backup.exists()) decode(backup) else ComposerJournal()
+        // An interrupted cleanup after rename can leave both files. Prefer the new journal.
+        return try {
+            decode(file)
+        } catch (error: SerializationException) {
+            if (!backup.exists()) throw error
+            decode(backup)
         }
     }
 
     @OptIn(ExperimentalSerializationApi::class)
-    private fun read(key: String): ComposerJournal {
-        val file = AtomicFile(directory.resolve("$key.json"))
-        if (!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists())
-            return ComposerJournal()
-        return file
-            .openRead()
+    private fun decode(file: File): ComposerJournal =
+        file
+            .inputStream()
             .use { stream -> json.decodeFromStream<ComposerJournal>(stream) }
             .also {
                 if (
@@ -223,26 +253,28 @@ class ComposerJournalStore(
                 )
                     throw IOException("Unsupported composer journal format")
             }
-    }
 
     @OptIn(ExperimentalSerializationApi::class)
     private fun write(key: String, journal: ComposerJournal) {
         if (!directory.isDirectory && !directory.mkdirs())
             throw IOException("Cannot create composer journal")
-        val file = AtomicFile(directory.resolve("$key.json"))
-        val stream = file.startWrite()
+        val file = directory.resolve("$key.json")
+        val temp = directory.resolve("$key.json.new")
         try {
-            json.encodeToStream(journal, stream)
-            stream.fd.sync()
-            file.finishWrite(stream)
+            temp.outputStream().use { stream ->
+                json.encodeToStream(journal, stream)
+                stream.fd.sync()
+            }
+            if (!temp.renameTo(file)) throw IOException("Could not replace composer journal")
         } catch (error: Exception) {
-            file.failWrite(stream)
+            temp.delete()
             throw error
         }
-        if (read(key) != journal) throw IOException("Composer journal was not committed")
+        directory.resolve("$key.json.bak").delete()
     }
 
     suspend fun close() {
+        flush()
         while (true) {
             val pending = synchronized(guard) { openingWrites.toList() }
             if (pending.isEmpty()) break
@@ -252,6 +284,7 @@ class ComposerJournalStore(
             closed = true
             owner.complete()
         }
+        flush()
         owner.join()
     }
 }
