@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/okou-ai/okou/compare/runner-network-v0.11.3...runner-network-v0.12.0) (2026-12-13)
+
+
+### Features
+
+* show live output speed, 30-second history and average ttft ([#56008](https://github.com/okou-ai/okou/issues/56008)) ([6e37bab](https://github.com/okou-ai/okou/commit/6e37bab6ab4b6b6e14d57d8f7cdb5653e36c5232))
+
 ## [0.11.3](https://github.com/okou-ai/okou/compare/runner-network-v0.11.2...runner-network-v0.11.3) (2026-12-13)
 
 ## [0.11.2](https://github.com/okou-ai/okou/compare/runner-network-v0.11.1...runner-network-v0.11.2) (2026-12-13)

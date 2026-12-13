@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.0](https://github.com/okou-ai/okou/compare/runner-remote-v0.36.4...runner-remote-v0.37.0) (2026-12-13)
+
+
+### Features
+
+* show live output speed, 30-second history and average ttft ([#56008](https://github.com/okou-ai/okou/issues/56008)) ([6e37bab](https://github.com/okou-ai/okou/commit/6e37bab6ab4b6b6e14d57d8f7cdb5653e36c5232))
+
 ## [0.36.4](https://github.com/okou-ai/okou/compare/runner-remote-v0.36.3...runner-remote-v0.36.4) (2026-12-13)
 
 ## [0.36.3](https://github.com/okou-ai/okou/compare/runner-remote-v0.36.2...runner-remote-v0.36.3) (2026-12-13)

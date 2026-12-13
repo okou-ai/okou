@@ -2853,7 +2853,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.267.5"
+version = "0.268.0"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -2944,7 +2944,7 @@ dependencies = [
 
 [[package]]
 name = "runner-executor"
-version = "0.32.3"
+version = "0.32.4"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -3048,7 +3048,7 @@ dependencies = [
 
 [[package]]
 name = "runner-network"
-version = "0.11.3"
+version = "0.12.0"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -3081,7 +3081,7 @@ dependencies = [
 
 [[package]]
 name = "runner-provider"
-version = "0.28.3"
+version = "0.28.4"
 dependencies = [
  "ably-subscriber",
  "api-contracts",
@@ -3126,7 +3126,7 @@ dependencies = [
 
 [[package]]
 name = "runner-remote"
-version = "0.36.4"
+version = "0.37.0"
 dependencies = [
  "ably-subscriber",
  "api-contracts",
@@ -3234,7 +3234,7 @@ dependencies = [
 
 [[package]]
 name = "runner-supervisor"
-version = "0.33.12"
+version = "0.33.13"
 dependencies = [
  "api-contracts",
  "async-trait",
