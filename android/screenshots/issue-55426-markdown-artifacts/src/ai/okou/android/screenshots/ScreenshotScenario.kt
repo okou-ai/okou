@@ -69,7 +69,8 @@ class ScreenshotScenario {
             text("Show source")
             ScreenshotCapture.capture("diagram.png")
             action(By.pkg(app.packageName).desc("Mermaid diagram")).click()
-            navigation.await(By.pkg(app.packageName).desc("Back").clickable(true))
+            action(By.pkg(app.packageName).desc("Back"))
+            action(By.pkg(app.packageName).desc("Image actions"))
             navigation.await(By.pkg(app.packageName).desc("Mermaid diagram")) {
                 !it.visibleBounds.isEmpty
             }
