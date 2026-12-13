@@ -398,6 +398,52 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         awaitText(app.getString(R.string.conversation_link_unavailable))
     }
 
+    @Test
+    fun nestedPreviewsRestoreTheActivatedLinkInEachTextGroup() = withHardwareKeyboard {
+        fun openLink(label: String, index: Int) =
+            compose
+                .onAllNodes(
+                    SemanticsMatcher.keyIsDefined(SemanticsProperties.LinkTestMarker) and
+                        hasAnyAncestor(hasText(label, substring = true)),
+                    useUnmergedTree = true,
+                )[index]
+                .apply {
+                    performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+                    assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+                }
+
+        openDocument(
+            markdown =
+                "| Files |\n| --- |\n" +
+                    "| [Notes](https://example.org) and [Checklist](/artifacts/checklist1.md) |",
+        )
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/artifact-bytes/checklist") {
+                MockResponse()
+                    .setBody(
+                        "Notes\n\n".repeat(24) +
+                            "[Chat](/chats/$CHAT_PERSONAL) or [same chat](/chats/$CHAT_PERSONAL)",
+                    )
+            } else respond(request)
+        }
+        awaitText("Checklist", partial = true)
+        val checklist = openLink("Checklist", 1)
+        awaitText("same chat", partial = true)
+        val paragraph = compose.onNodeWithText("same chat", substring = true)
+        paragraph.performScrollTo()
+        val original = paragraph.getUnclippedBoundsInRoot()
+        val chat = openLink("same chat", 1)
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
+        compose.onNodeWithContentDescription("Back to artifact preview").performClick()
+        awaitText("same chat", partial = true)
+        chat.assertIsFocused()
+        assertEquals(original, paragraph.getUnclippedBoundsInRoot())
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        awaitText("Checklist", partial = true)
+        checklist.assertIsFocused()
+    }
+
     private fun withHardwareKeyboard(run: () -> Unit) {
         val input = InstrumentationRegistry.getInstrumentation()
         input.setInTouchMode(false)

@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
 import ai.okou.android.R
-import ai.okou.android.artifacts.messageArtifactLink
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.padding
@@ -21,6 +20,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -285,6 +286,9 @@ internal fun ConversationLinkText(
     }
 }
 
+internal fun inlineLinkFocusKey(textKey: String, index: Int): String =
+    if (index == 0) textKey else "$textKey/link/$index"
+
 @Composable
 private fun ConversationFormattedText(
     text: AnnotatedString,
@@ -319,7 +323,7 @@ private fun ConversationFormattedText(
     val latestActions = rememberUpdatedState(actions)
     val mathRanges = remember(math.keys) { math.keys.sortedBy { it.start } }
     val rendered =
-        remember(text, links, colors, mathRanges, onSurface, key, focus) {
+        remember(text, links, colors, mathRanges, onSurface, key) {
             buildAnnotatedString {
                 var start = 0
                 var swatch = 0
@@ -354,10 +358,10 @@ private fun ConversationFormattedText(
                     appendSlice(start, end)
                     start = end
                 }
-                for ((range, link) in links) {
+                for ((index, entry) in links.withIndex()) {
+                    val (range, link) = entry
                     appendSegments(range.start)
                     val chat = link is ConversationLink.Chat
-                    val opensInApp = chat || messageArtifactLink(range.item) != null
                     val struckThrough =
                         text.spanStyles.any { span ->
                             span.start <= range.start &&
@@ -382,12 +386,7 @@ private fun ConversationFormattedText(
                         ) {
                             latestActions.value
                                 ?.takeIf { it.canOpen(link) }
-                                ?.let { current ->
-                                    if (opensInApp || current.isNativeMail(link)) {
-                                        focus?.saveFocusedChild()
-                                    }
-                                    current.open(link, key)
-                                }
+                                ?.open(link, inlineLinkFocusKey(key, index))
                         },
                     ) {
                         if (chat) appendInlineContent(ChatLinkIcon, "\u2060")
@@ -437,11 +436,20 @@ private fun ConversationFormattedText(
         return
     }
     var layout by remember(rendered) { mutableStateOf<TextLayoutResult?>(null) }
+    val focusManager = LocalFocusManager.current
     LaunchedEffect(actions.restoreKey, key) {
-        if (actions.restoreKey == key) {
-            if (!focus.restoreFocusedChild()) focus.requestFocus()
-            actions.restored()
+        val restore = actions.restoreKey ?: return@LaunchedEffect
+        val index =
+            links.indices.firstOrNull { inlineLinkFocusKey(key, it) == restore }
+                ?: return@LaunchedEffect
+        // Text owns its link nodes. After a page is recreated, enter its focus group
+        // and follow native tab order to the link that opened the destination.
+        if (focus.requestFocus()) {
+            for (step in 0 until index) {
+                if (!focusManager.moveFocus(FocusDirection.Next)) break
+            }
         }
+        actions.restored()
     }
     Text(
         rendered,

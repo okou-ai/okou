@@ -1262,6 +1262,11 @@ private fun List<HistoryMarkdownBlock>.hasRenderedLinkFocusKey(
             content.renderedLinkKeys(focusPrefix, showImages, showCards).contains(targetKey)
         }
 
+private fun AnnotatedString.inlineLinkKeys(textKey: String): Sequence<String> =
+    getStringAnnotations(ConversationLinkAnnotation, 0, length).indices.asSequence().map {
+        inlineLinkFocusKey(textKey, it)
+    }
+
 private fun HistoryMarkdownContent.renderedLinkKeys(
     focusPrefix: String,
     showImages: Boolean,
@@ -1277,9 +1282,7 @@ private fun HistoryMarkdownContent.renderedLinkKeys(
             compareBy<MarkdownInsert>({ it.start }, { it.end }),
         )
     if (inserts.isEmpty()) {
-        if (text.getStringAnnotations(ConversationLinkAnnotation, 0, text.length).isNotEmpty()) {
-            yield("$focusPrefix/0")
-        }
+        yieldAll(text.inlineLinkKeys("$focusPrefix/0"))
         return@sequence
     }
     val omitStandaloneWrappers =
@@ -1295,23 +1298,11 @@ private fun HistoryMarkdownContent.renderedLinkKeys(
         val beforeEnd =
             if (insert is MarkdownAction && insert.retainsLabel) insert.end else insert.start
         val before = text.subSequence(start, beforeEnd)
-        if (
-            before.isNotBlank() &&
-                before
-                    .getStringAnnotations(ConversationLinkAnnotation, 0, before.length)
-                    .isNotEmpty()
-        ) {
-            yield("$focusPrefix/$start")
-        }
+        if (before.isNotBlank()) yieldAll(before.inlineLinkKeys("$focusPrefix/$start"))
         start = insert.end
     }
     val after = text.subSequence(start, text.length)
-    if (
-        after.isNotBlank() &&
-            after.getStringAnnotations(ConversationLinkAnnotation, 0, after.length).isNotEmpty()
-    ) {
-        yield("$focusPrefix/$start")
-    }
+    if (after.isNotBlank()) yieldAll(after.inlineLinkKeys("$focusPrefix/$start"))
 }
 
 private fun HistoryMarkdownBlock.findText(): String =

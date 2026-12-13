@@ -153,7 +153,9 @@ zoomable diagram viewer on tap.
 Browse inline images and videos together in document order, excluding
 media with an active outer link. Back from a reader, viewer or linked
 destination restores the document page, scroll position and keyboard
-focus at the opener. Discard child content when document access is lost.
+focus at the opener. When a paragraph or table cell contains several
+links, focus returns to the exact link that opened the destination.
+Discard child content when document access is lost.
 
 ### Loading neighboring results
 
