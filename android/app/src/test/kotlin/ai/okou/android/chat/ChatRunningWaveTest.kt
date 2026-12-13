@@ -94,7 +94,7 @@ class ChatRunningWaveTest {
                     for (frame in frames) {
                         val context = "$palette dark=$dark background=$background at ${frame}ns"
                         val pixels = render(frame, colors, background)
-                        assertEquals(context, colors.secondary, pixels[32, 32])
+                        assertEquals(context, colors.primary, pixels[32, 32])
                         assertDotContrast(pixels, background, content, context)
                     }
                 }

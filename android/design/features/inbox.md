@@ -105,10 +105,10 @@ text and state contrast on resting, selected and pressed colors.
 
 ### Running pulse
 
-Use `Secondary` for an opaque center and a complete surrounding ring.
+Use `Primary` for an opaque center and a complete surrounding ring.
 Keep the ring visible throughout the cycle so the running mark remains
-distinct from the solid 8dp unread dot. Maintain at least 3:1 center
-contrast against the adjacent row.
+distinct from the solid 8dp unread dot. Maintain at least 3:1 center and
+ring contrast against the adjacent row.
 
 - Over 1248ms, grow the center diameter from 5 to 6dp and the 1.5dp ring
   from 13 to 15dp outer diameter. Raise ring opacity from 80% to 100%.

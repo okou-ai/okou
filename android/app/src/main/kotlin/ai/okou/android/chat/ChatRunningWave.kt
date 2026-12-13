@@ -72,7 +72,7 @@ internal fun ChatRunningWave(frame: LongState, row: Int) {
 }
 
 internal fun DrawScope.drawRunningWave(colors: ColorScheme, frameNanos: Long, row: Int) {
-    val color = colors.secondary
+    val color = colors.primary
     val reducedMotion = frameNanos == STATIC_RUNNING_FRAME
     val amount =
         if (reducedMotion) 0.5f
