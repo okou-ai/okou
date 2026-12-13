@@ -18,7 +18,7 @@ import { replayChatThreadEvents } from "@okouai/core/chat-thread-event-replay";
 
 import { http, HttpResponse } from "msw";
 import { expect } from "vitest";
-import { boolean, literal, string, object as zObject } from "zod";
+import { boolean, literal, object as zObject } from "zod";
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import { createAppWithRoutes } from "../../../../app-factory-core";
@@ -62,26 +62,7 @@ const STAFF_ORG_ID = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
 export const CODEX_WEB_IMAGE_UPLOAD_PROMPT_SNIPPET =
   "okou web upload-file -f <path>";
 
-export const GPT_PI_BDD_MODELS = [
-  "gpt-6-luna",
-  "gpt-6-sol",
-  "gpt-6.1-sol",
-] as const;
-
-export type PiGptBddModel = (typeof GPT_PI_BDD_MODELS)[number];
-
-export const USER_OWNED_GPT_FAST_BDD_ROUTES = GPT_PI_BDD_MODELS.map(
-  (selectedModel) => {
-    return {
-      name: `subscription ${selectedModel}`,
-      selectedModel,
-      type: "codex-oauth-token",
-      endpoint: "https://chatgpt.com/backend-api/codex/responses",
-      runtimeModel: selectedModel,
-      wireTier: "priority",
-    } as const;
-  },
-);
+type CodexSubscriptionModel = "gpt-6-luna" | "gpt-6-sol" | "gpt-6.1-sol";
 
 type UserMessage = Extract<
   ChatEvent,
@@ -386,23 +367,7 @@ export function createChatEventsFixture(context: TestContext) {
     return { ...entitled, providerId };
   }
 
-  async function configureUserOwnedGptPiModel(
-    actor: ApiTestUser,
-    route: (typeof USER_OWNED_GPT_FAST_BDD_ROUTES)[number],
-  ) {
-    const accountId = "subscription-continuity-account";
-    const { oauth } = await configureSubscriptionPiModel(
-      actor,
-      { accountId },
-      route.selectedModel,
-    );
-    return {
-      secret: string().parse(oauth.oauthTokenResponses[0]?.access_token),
-      accountId,
-    };
-  }
-
-  async function connectSubscriptionPiModel(
+  async function connectCodexSubscription(
     actor: ApiTestUser,
     options: Parameters<typeof mockCodexDeviceAuthProvider>[0] = {},
   ) {
@@ -431,12 +396,12 @@ export function createChatEventsFixture(context: TestContext) {
     return { oauth, accountSourceId: completed.body.provider.id };
   }
 
-  async function configureSubscriptionPiModel(
+  async function configureCodexSubscriptionModel(
     actor: ApiTestUser,
     options: Parameters<typeof mockCodexDeviceAuthProvider>[0] = {},
-    selectedModel: PiGptBddModel = "gpt-6-luna",
+    selectedModel: CodexSubscriptionModel = "gpt-6-luna",
   ) {
-    const connected = await connectSubscriptionPiModel(actor, options);
+    const connected = await connectCodexSubscription(actor, options);
     await api.updateUserModelPreference(actor, selectedModel);
     return connected;
   }
@@ -1020,24 +985,6 @@ export function createChatEventsFixture(context: TestContext) {
     ).toStrictEqual(["run.completed"]);
   }
 
-  async function launchGptPiSandbox(
-    actor: ApiTestUser,
-    runId: string,
-    tier: "fast" | undefined,
-  ) {
-    const input = await api.executionInput(runId);
-    const queue = await api.readRunQueue(actor);
-    expect(
-      queue.body.runningTasks.some((task) => {
-        return task.runId === runId;
-      }),
-    ).toBeTruthy();
-    if (tier === "fast") {
-      expect(input.piModelConfig).toMatchObject({ serviceTier: tier });
-    }
-    return input;
-  }
-
   function mockPiObjectStore(): Map<string, Buffer> {
     const objects = new Map<string, Buffer>();
     mockPiHistoryUploads(context, objects);
@@ -1212,9 +1159,8 @@ export function createChatEventsFixture(context: TestContext) {
     routeMocks,
     entitledChatActor,
     entitledNativeChatActor,
-    configureUserOwnedGptPiModel,
-    connectSubscriptionPiModel,
-    configureSubscriptionPiModel,
+    connectCodexSubscription,
+    configureCodexSubscriptionModel,
     sendChatRun,
     sendChatRunAfterPick,
     sendWaitingChatInput,
@@ -1239,7 +1185,6 @@ export function createChatEventsFixture(context: TestContext) {
     postThreadPiAutomationEvent,
     lastThreadPiAutomationRun,
     expectThreadPiTerminal,
-    launchGptPiSandbox,
     mockPiObjectStore,
     uploadedPiS3Object,
     piS3Object,

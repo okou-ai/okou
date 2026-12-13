@@ -411,7 +411,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
     await Promise.all([
       runs.configureRunnerGroup(),
       bdd.bootstrapLimitedFreeOnboarding(actor),
-      fixture.connectSubscriptionPiModel(actor),
+      fixture.connectCodexSubscription(actor),
     ]);
     await accept(
       userModelPreferenceClient.update({

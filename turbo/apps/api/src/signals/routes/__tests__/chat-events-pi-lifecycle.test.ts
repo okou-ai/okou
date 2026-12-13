@@ -976,7 +976,7 @@ describe("chat-events-pi-lifecycle", () => {
         const chatActor = await createLimitedFreeChatActor();
         const { actor } = chatActor;
         await chatActor.run(() => {
-          return fixture.connectSubscriptionPiModel(actor);
+          return fixture.connectCodexSubscription(actor);
         });
 
         const run = await chatActor.sendChatRun(actor, {

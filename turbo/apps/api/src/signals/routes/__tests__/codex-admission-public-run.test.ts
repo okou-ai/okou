@@ -26,7 +26,7 @@ test(
     await owner.run(async () => {
       await fixture.api.configureRunnerGroup();
       await fixture.api.grantProEntitlement(actor, { stripeTransport: "http" });
-      await fixture.connectSubscriptionPiModel(actor);
+      await fixture.connectCodexSubscription(actor);
       server.use(
         http.post("https://kms.us-west-2.amazonaws.com/", ({ request }) => {
           if (request.headers.get("x-amz-target") === "TrentService.Decrypt") {

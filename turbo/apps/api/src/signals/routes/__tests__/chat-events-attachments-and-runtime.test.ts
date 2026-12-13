@@ -829,7 +829,7 @@ describe("thread-bound Pi Automation execution and effort", () => {
         ),
         fixture.api.configureRunnerGroup(),
         fixture.api.grantProEntitlement(actor),
-        fixture.configureSubscriptionPiModel(
+        fixture.configureCodexSubscriptionModel(
           actor,
           { accountId: "sol-failure-account" },
           "gpt-6.1-sol",
