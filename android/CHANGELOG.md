@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.138.0](https://github.com/okou-ai/okou/compare/android-v0.137.0...android-v0.138.0) (2026-12-13)
+
+
+### Features
+
+* **android:** support camera photo capture in chat composer attachments ([#56096](https://github.com/okou-ai/okou/issues/56096)) ([9511b1e](https://github.com/okou-ai/okou/commit/9511b1ef41b56c21b031cf24a0bd5be90e49ae66))
+
+
+### Bug Fixes
+
+* **android:** support unified mac access and simplify remote device action model ([#56130](https://github.com/okou-ai/okou/issues/56130)) ([6018470](https://github.com/okou-ai/okou/commit/601847030199ec17016f899b0bcd8c13db9725a3))
+* **android:** use breathing ring with exhale ripple for chat list running indicator ([#56118](https://github.com/okou-ai/okou/issues/56118)) ([62576d0](https://github.com/okou-ai/okou/commit/62576d03cd18e06d7b0c1f26265fd87fab362c7d))
+
+
+### Refactoring
+
+* make 17 chat, model and remote features permanent ([#56097](https://github.com/okou-ai/okou/issues/56097)) ([759a6a7](https://github.com/okou-ai/okou/commit/759a6a74f5960e8663214832346cce9d9b83b458))
+
 ## [0.137.0](https://github.com/okou-ai/okou/compare/android-v0.136.0...android-v0.137.0) (2026-12-13)
 
 

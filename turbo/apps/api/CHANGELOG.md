@@ -11,6 +11,25 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.37.1](https://github.com/okou-ai/okou/compare/api-v3.37.0...api-v3.37.1) (2026-12-13)
+
+
+### Refactoring
+
+* **api:** unify channel delivery callbacks, Feishu client context, and connector default projection ([#56128](https://github.com/okou-ai/okou/issues/56128)) ([db48dff](https://github.com/okou-ai/okou/commit/db48dff3622c329bcaf8e4950b339b180e0fdfe8))
+* make 17 chat, model and remote features permanent ([#56097](https://github.com/okou-ai/okou/issues/56097)) ([759a6a7](https://github.com/okou-ai/okou/commit/759a6a74f5960e8663214832346cce9d9b83b458))
+* remove expired deployment compatibility ([#56146](https://github.com/okou-ai/okou/issues/56146)) ([d05d19f](https://github.com/okou-ai/okou/commit/d05d19f420b854cef3db8d0b7f3bef2b66f84bb0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.33.1
+    * @okouai/core bumped to 8.957.1
+    * @okouai/db bumped to 3.17.2
+    * @okouai/pi-agent-runtime bumped to 1.55.13
+
 ## [3.37.0](https://github.com/okou-ai/okou/compare/api-v3.36.0...api-v3.37.0) (2026-12-13)
 
 
