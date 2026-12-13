@@ -1,3 +1,4 @@
+import type { RunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { PROTOCOL_VERSION } from "@okouai/core/node-tunnel/frames";
 import { MAX_STREAMS } from "@okouai/core/node-tunnel/links";
@@ -45,6 +46,7 @@ interface NodeFsResponse {
 
 interface NodeOptions {
   readonly nodeId: string;
+  readonly diagnostics?: RunDiagnostics;
   /** Answers one `svc:fs` GET; `null` leaves it unanswered. */
   readonly fs: (request: NodeFsRequest) => NodeFsResponse | null;
   /** The node received a request that `fs` leaves unanswered. */
@@ -146,18 +148,37 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
   });
 
   if (link.kind === "relay") {
-    context.mocks.api(nodeTunnelContract.createPipe, ({ respond }) => {
+    function grant() {
       wakes += 1;
-      return respond(200, {
-        mode: "tunnel",
+      return {
+        mode: "tunnel" as const,
         pipeId: pipeIdOf(wakes),
         sub: "org_test:user_test",
         port: 1,
         exp: Math.floor(now() / 1000) + TICKET_TTL_SECONDS,
         clientSig: "C".repeat(43),
         relayUrl: RELAY_URL,
-      });
+      };
+    }
+    context.mocks.api(nodeTunnelContract.createPipe, ({ respond }) => {
+      return respond(200, grant());
     });
+    if (options.diagnostics) {
+      context.mocks.api(nodeTunnelContract.openAgentContext, ({ respond }) => {
+        const pipe = grant();
+        const ticket = "agent-" + pipe.pipeId;
+        tickets.set(ticket, pipe.exp);
+        return respond(200, {
+          authorization: {
+            ticket,
+            ticketExp: pipe.exp,
+            nodeId: options.nodeId,
+            localPort: null,
+          },
+          grant: pipe,
+        });
+      });
+    }
   }
 
   function createNode(peer: BrowserWebSocketPeer) {
@@ -179,9 +200,11 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
               type: "welcome",
               version: PROTOCOL_VERSION,
               nodeId: options.nodeId,
-              kind: "desktop",
+              kind: options.diagnostics ? "sandbox" : "desktop",
               nodeVersion: "1.8.0",
-              services: ["svc:meta", "svc:fs"],
+              services: options.diagnostics
+                ? ["svc:agent"]
+                : ["svc:meta", "svc:fs"],
               limits: { maxStreams: MAX_STREAMS },
               sessionId: `session-${peer.id}`,
               ticketExp,
@@ -201,6 +224,13 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
         },
         async open(stream, header) {
           const { target } = openSchema.parse(header);
+          if (target === "svc:agent" && options.diagnostics) {
+            await stream.accept();
+            stream.send(
+              encoder.encode(JSON.stringify(options.diagnostics) + "\n"),
+            );
+            return;
+          }
           if (target !== "svc:fs") {
             await stream.sendHeader({
               type: "error",
