@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.267.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.267.0...runner-rs-v0.267.1) (2026-12-13)
+
+
+### Performance Improvements
+
+* **runner:** reuse unchanged skills across framework switches ([#55975](https://github.com/okou-ai/okou/issues/55975)) ([87432f1](https://github.com/okou-ai/okou/commit/87432f1f49591f7dcd540a794e711f2302a1220b))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.267.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.266.0...runner-rs-v0.267.0) (2026-12-13)
 
 

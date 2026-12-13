@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.133.2](https://github.com/okou-ai/okou/compare/android-v0.133.1...android-v0.133.2) (2026-12-13)
+
+
+### Bug Fixes
+
+* **android:** warn about r2 links with port zero in share previews ([#55960](https://github.com/okou-ai/okou/issues/55960)) ([fdc7f25](https://github.com/okou-ai/okou/commit/fdc7f25fdc1e5ace26e49ee804038432f9aed71f))
+
 ## [0.133.1](https://github.com/okou-ai/okou/compare/android-v0.133.0...android-v0.133.1) (2026-12-13)
 
 

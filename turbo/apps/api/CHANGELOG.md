@@ -11,6 +11,41 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.31.0](https://github.com/okou-ai/okou/compare/api-v3.30.0...api-v3.31.0) (2026-12-13)
+
+
+### Features
+
+* **core:** roll out browser remote desktop, codex ultrafast and live agent context to beta ([#55968](https://github.com/okou-ai/okou/issues/55968)) ([71d5a34](https://github.com/okou-ai/okou/commit/71d5a34ccd80e5c79f923a3e3e6e386884cb87fe))
+
+
+### Bug Fixes
+
+* **api:** read full unicode code points after url punctuation ([#55959](https://github.com/okou-ai/okou/issues/55959)) ([afb7efb](https://github.com/okou-ai/okou/commit/afb7efbf30a81bfc4ed66e7335a950e228ba9a4e))
+* **api:** trim injected prompts and fix stale agent guidance ([#55981](https://github.com/okou-ai/okou/issues/55981)) ([5bc1fb2](https://github.com/okou-ai/okou/commit/5bc1fb204a2af84ea686ab4eb3a7de4052ebf5f8))
+
+
+### Performance Improvements
+
+* **api:** defer chat prefetch when publication lacks idle connections ([#55931](https://github.com/okou-ai/okou/issues/55931)) ([1df1123](https://github.com/okou-ai/okou/commit/1df112382d10f995e7522aec20e6b30c33f256c3)) [#55176](https://github.com/okou-ai/okou/issues/55176)
+* group workflow history in the get started query ([#55966](https://github.com/okou-ai/okou/issues/55966)) ([c944bc3](https://github.com/okou-ai/okou/commit/c944bc30e011a5d7e3766342daf5a74571c9802f))
+* load get started details only when the menu opens ([#55957](https://github.com/okou-ai/okou/issues/55957)) ([82e8360](https://github.com/okou-ai/okou/commit/82e8360f9aab327a67170672ddc366ce6cb764dd))
+
+
+### Reverts
+
+* restore app translation selectors and explicit api route policies ([#55964](https://github.com/okou-ai/okou/issues/55964)) ([219a686](https://github.com/okou-ai/okou/commit/219a686b9813f5c68de20ad110678ed034fdf9bf))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.26.1
+    * @okouai/core bumped to 8.951.0
+    * @okouai/db bumped to 3.13.1
+    * @okouai/pi-agent-runtime bumped to 1.55.3
+
 ## [3.30.0](https://github.com/okou-ai/okou/compare/api-v3.29.0...api-v3.30.0) (2026-12-13)
 
 
