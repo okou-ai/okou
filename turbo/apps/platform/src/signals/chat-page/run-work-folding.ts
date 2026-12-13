@@ -2,12 +2,13 @@ import { command, computed, state } from "ccstate";
 import type { Element, Root } from "hast";
 import {
   chatEventCompatibilityRole,
-  isChatEventContentTextType,
   isChatInputEventType,
   isChatRunTerminalEventType,
 } from "@okouai/api-contracts/contracts/chat-events";
-import { hasChatEventBodyContent } from "./chat-event-body-blocks.ts";
-import { chatEventDisplayError } from "./chat-event-display.ts";
+import {
+  chatEventDisplayError,
+  isRenderableAssistantEvent,
+} from "./chat-event-display.ts";
 import type { ChatEventGroup, EnrichedChatEvent } from "./chat-event.ts";
 import { isCancelledRunEvent } from "./chat-run-lifecycle.ts";
 import type { MarkdownCardRef } from "./markdown-card-ref.ts";
@@ -56,26 +57,6 @@ export interface RunWorkFolding {
 interface RunWorkStatusTail {
   readonly anchorEventId: string | undefined;
   readonly events: readonly EnrichedChatEvent[];
-}
-
-function chatEventHasAttachments(event: EnrichedChatEvent): boolean {
-  return (
-    "userMessage" in event &&
-    (event.userMessage?.parts.some((part) => {
-      return part.type === "file";
-    }) ??
-      false)
-  );
-}
-
-function isRenderableAssistantEvent(event: EnrichedChatEvent): boolean {
-  return (
-    chatEventCompatibilityRole(event.eventType) === "assistant" &&
-    ((isChatEventContentTextType(event.eventType) && Boolean(event.content)) ||
-      Boolean(chatEventDisplayError(event)) ||
-      hasChatEventBodyContent(event) ||
-      chatEventHasAttachments(event))
-  );
 }
 
 function isRunWorkAssistantOutput(event: EnrichedChatEvent): boolean {
@@ -136,21 +117,20 @@ function artifactCardsInTree(
 function remainingArtifactCards(
   outputMessages: readonly EnrichedChatEvent[],
 ): readonly RunWorkArtifactCard[] {
-  const finalUrls = new Set(
+  if (outputMessages.length < 2) {
+    return [];
+  }
+  const seenUrls = new Set(
     artifactCardsInTree(outputMessages.at(-1)?.tree).map((card) => {
       return card.signals.url;
     }),
   );
-  const seenUrls = new Set<string>();
   const remaining: RunWorkArtifactCard[] = [];
-  for (const message of outputMessages) {
-    for (const card of artifactCardsInTree(message.tree)) {
+  for (let i = 0; i < outputMessages.length - 1; i++) {
+    for (const card of artifactCardsInTree(outputMessages[i]!.tree)) {
       const { url } = card.signals;
-      if (seenUrls.has(url)) {
-        continue;
-      }
-      seenUrls.add(url);
-      if (!finalUrls.has(url)) {
+      if (!seenUrls.has(url)) {
+        seenUrls.add(url);
         remaining.push(card);
       }
     }
@@ -158,53 +138,15 @@ function remainingArtifactCards(
   return remaining;
 }
 
-export function runWorkSectionForGroup(
-  runWorkFolding: RunWorkFolding | null,
-  group: ChatEventGroup,
-): RunWorkSection | null {
-  if (runWorkFolding === null) {
-    return null;
-  }
-  return (
-    group.events
-      .map((event) => {
-        return runWorkFolding.sectionsByAnchorEventId.get(event.id);
-      })
-      .find((section) => {
-        return section !== undefined;
-      }) ?? null
-  );
-}
-
-function groupEventsByRole(
-  events: readonly EnrichedChatEvent[],
-): ChatEventGroup[] {
-  const groups: ChatEventGroup[] = [];
-  for (const event of events) {
-    const role = chatEventCompatibilityRole(event.eventType);
-    const last = groups[groups.length - 1];
-    if (last && last.role === role) {
-      last.events.push(event);
-      continue;
-    }
-    groups.push({
-      beginEventId: event.id,
-      role,
-      events: [event],
-    });
-  }
-  return groups;
-}
-
 function groupEventsForRunWorkDisplay(
   events: readonly EnrichedChatEvent[],
-  workAnchorEventIds: ReadonlySet<string>,
+  sections: ReadonlyMap<string, RunWorkSection>,
 ): ChatEventGroup[] {
   const groups: ChatEventGroup[] = [];
   let lastGroupHoldsAnchor = false;
   for (const event of events) {
     const role = chatEventCompatibilityRole(event.eventType);
-    const isAnchor = workAnchorEventIds.has(event.id);
+    const isAnchor = sections.has(event.id);
     const last = groups[groups.length - 1];
     // A group built around a work anchor renders that anchor, the work folded
     // behind it and its run's status tail. An event with no run identity
@@ -237,76 +179,47 @@ function firstRunIdForEvents(
   })?.runId;
 }
 
-function markRunUsageGroups(
+// Only annotate the fresh display groups. Usage belongs to the last visible
+// response, feedback to the last message of a run with persisted text.
+function markRunActions(
   groups: readonly ChatEventGroup[],
-  workAnchorEventIds: ReadonlySet<string>,
-): ChatEventGroup[] {
-  const lastAssistantGroupIndexByRunId = new Map<string, number>();
-  for (const [index, group] of groups.entries()) {
+  sourceEvents: readonly EnrichedChatEvent[],
+  sections: ReadonlyMap<string, RunWorkSection>,
+): void {
+  const feedback = new Set<string>();
+  for (const event of sourceEvents) {
     if (
-      group.role !== "assistant" ||
-      (!group.events.some(isRenderableAssistantEvent) &&
-        !group.events.some((event) => {
-          return workAnchorEventIds.has(event.id);
-        }))
+      event.eventType === "output.message" &&
+      event.runId !== undefined &&
+      event.seqId !== undefined &&
+      event.content
     ) {
+      feedback.add(event.runId);
+    }
+  }
+  const usage = new Set<string>();
+  for (let index = groups.length - 1; index >= 0; index--) {
+    const group = groups[index]!;
+    if (group.role !== "assistant") {
       continue;
     }
     const runId = firstRunIdForEvents(group.events);
-    if (runId !== undefined) {
-      lastAssistantGroupIndexByRunId.set(runId, index);
+    if (runId === undefined) {
+      continue;
+    }
+    if (
+      !usage.has(runId) &&
+      (sections.has(group.beginEventId) ||
+        group.events.some(isRenderableAssistantEvent))
+    ) {
+      group.showRunUsage = true;
+      usage.add(runId);
+    }
+    if (feedback.has(runId) && group.events.some(isRunWorkMessage)) {
+      group.responseFeedbackRunId = runId;
+      feedback.delete(runId);
     }
   }
-  return groups.map((group, index) => {
-    if (group.role !== "assistant") {
-      return group;
-    }
-    const runId = firstRunIdForEvents(group.events);
-    if (
-      runId === undefined ||
-      lastAssistantGroupIndexByRunId.get(runId) !== index
-    ) {
-      return group;
-    }
-    return { ...group, showRunUsage: true };
-  });
-}
-
-function markRunFeedbackGroups(
-  groups: readonly ChatEventGroup[],
-  sourceEvents: readonly EnrichedChatEvent[],
-): ChatEventGroup[] {
-  const eligibleRunIds = new Set(
-    sourceEvents
-      .filter((event) => {
-        return (
-          event.eventType === "output.message" &&
-          event.seqId !== undefined &&
-          Boolean(event.content)
-        );
-      })
-      .map((event) => {
-        return event.runId;
-      }),
-  );
-  const lastMessageGroupByRunId = new Map<string, number>();
-  for (const [index, group] of groups.entries()) {
-    const runId = firstRunIdForEvents(group.events);
-    if (
-      group.role === "assistant" &&
-      runId !== undefined &&
-      eligibleRunIds.has(runId) &&
-      group.events.some(isRunWorkMessage)
-    ) {
-      lastMessageGroupByRunId.set(runId, index);
-    }
-  }
-  return groups.map((group, index) => {
-    const runId = firstRunIdForEvents(group.events);
-    return runId !== undefined && lastMessageGroupByRunId.get(runId) === index
-      ? { ...group, responseFeedbackRunId: runId }
-      : group;
-  });
 }
 
 // A run work unit is one run's contiguous events, or one runless event.
@@ -457,7 +370,15 @@ function foldRunWorkGroup(group: RunWorkGroup): RunWorkGroupFolding {
       anchorEventId: anchorEvent.id,
       collapsible: stepCount > 0,
       stepCount,
-      hiddenGroups: groupEventsByRole(hiddenEvents),
+      hiddenGroups: hiddenEvents.length
+        ? [
+            {
+              beginEventId: hiddenEvents[0]!.id,
+              role: "assistant",
+              events: hiddenEvents,
+            },
+          ]
+        : [],
       remainingArtifactCards: remainingArtifactCards(outputMessages),
       startTime,
       ...(endTime === undefined ? {} : { endTime }),
@@ -530,7 +451,7 @@ export function buildRunWorkFolding(
     return group.events;
   });
   const visibleEvents: EnrichedChatEvent[] = [];
-  const sections: RunWorkSection[] = [];
+  const sectionsByAnchorEventId = new Map<string, RunWorkSection>();
   let statusTail: RunWorkStatusTail | null = null;
 
   for (const group of runWorkGroups(events)) {
@@ -549,7 +470,10 @@ export function buildRunWorkFolding(
       statusTail = folding.statusTail;
     }
     if (folding.section !== null) {
-      sections.push(folding.section);
+      sectionsByAnchorEventId.set(
+        folding.section.anchorEventId,
+        folding.section,
+      );
     }
   }
 
@@ -559,30 +483,15 @@ export function buildRunWorkFolding(
   }
   visibleEvents.push(...(statusTail?.events ?? []));
 
-  const workAnchorEventIds = new Set(
-    sections.map((section) => {
-      return section.anchorEventId;
-    }),
+  const visibleGroups = groupEventsForRunWorkDisplay(
+    visibleEvents,
+    sectionsByAnchorEventId,
   );
+  markRunActions(visibleGroups, events, sectionsByAnchorEventId);
   // A trailing turn without events holds the status row until output arrives.
-  const pendingGroup =
-    groups.at(-1)?.events.length === 0 ? groups.at(-1) : undefined;
-  return {
-    statusTail,
-    visibleGroups: [
-      ...markRunFeedbackGroups(
-        markRunUsageGroups(
-          groupEventsForRunWorkDisplay(visibleEvents, workAnchorEventIds),
-          workAnchorEventIds,
-        ),
-        events,
-      ),
-      ...(pendingGroup ? [pendingGroup] : []),
-    ],
-    sectionsByAnchorEventId: new Map(
-      sections.map((section) => {
-        return [section.anchorEventId, section];
-      }),
-    ),
-  };
+  const pendingGroup = groups.at(-1);
+  if (pendingGroup?.events.length === 0) {
+    visibleGroups.push(pendingGroup);
+  }
+  return { statusTail, visibleGroups, sectionsByAnchorEventId };
 }

@@ -1,5 +1,3 @@
-import { i18n } from "../../i18n/index.ts";
-
 export interface GithubConnectParams {
   installationId: string;
   githubUserId: string;
@@ -16,112 +14,33 @@ type GithubConnectParamErrorCode =
   | "invalid_user"
   | "invalid_username";
 
-interface GithubConnectParamError {
-  code: GithubConnectParamErrorCode;
-  title: string;
-  message: string;
-}
-
-type SearchParamValue = string | string[] | undefined;
-type SearchParams = URLSearchParams | Record<string, SearchParamValue>;
-
 type ParsedGithubConnectParams =
-  | { ok: true; params: GithubConnectParams; returnPath: string }
-  | { ok: false; error: GithubConnectParamError; returnPath: string };
-
-function firstParam(
-  searchParams: SearchParams,
-  key: string,
-): string | undefined {
-  if (searchParams instanceof URLSearchParams) {
-    return searchParams.get(key) ?? undefined;
-  }
-  const value = searchParams[key];
-  return Array.isArray(value) ? value[0] : value;
-}
+  | { ok: true; params: GithubConnectParams }
+  | { ok: false; error: { code: GithubConnectParamErrorCode } };
 
 function normalizeGithubUsernameParam(
-  value: string | undefined,
+  value: string | null,
 ): string | undefined {
   const username = value?.trim().replace(/^@+/, "");
   return username || undefined;
 }
 
-function encodeReturnPath(params: GithubConnectParams): string {
-  const search = new URLSearchParams({
-    installation: params.installationId,
-    ghUser: params.githubUserId,
-    ts: String(params.timestamp),
-    sig: params.signature,
-  });
-  if (params.githubUsername) {
-    search.set("ghLogin", params.githubUsername);
-  }
-  return `/github/connect?${search.toString()}`;
-}
-
 function githubConnectParamError(
   code: GithubConnectParamErrorCode,
 ): ParsedGithubConnectParams {
-  const title =
-    code === "incomplete"
-      ? i18n.t(($) => {
-          return $.connectors.providerConnect.github.linkIncompleteTitle;
-        })
-      : i18n.t(($) => {
-          return $.connectors.providerConnect.github.invalidTitle;
-        });
-  const message = (() => {
-    switch (code) {
-      case "incomplete": {
-        return i18n.t(($) => {
-          return $.connectors.providerConnect.github.linkIncomplete;
-        });
-      }
-      case "invalid_installation": {
-        return i18n.t(($) => {
-          return $.connectors.providerConnect.github.invalidInstallation;
-        });
-      }
-      case "invalid_signature": {
-        return i18n.t(($) => {
-          return $.connectors.providerConnect.github.invalidSignature;
-        });
-      }
-      case "invalid_timestamp": {
-        return i18n.t(($) => {
-          return $.connectors.providerConnect.github.invalidTimestamp;
-        });
-      }
-      case "invalid_user": {
-        return i18n.t(($) => {
-          return $.connectors.providerConnect.github.invalidUser;
-        });
-      }
-      case "invalid_username": {
-        return i18n.t(($) => {
-          return $.connectors.providerConnect.github.invalidUsername;
-        });
-      }
-    }
-  })();
-  return {
-    ok: false,
-    returnPath: "/github/connect",
-    error: { code, title, message },
-  };
+  return { ok: false, error: { code } };
 }
 
 export function parseGithubConnectParams(
-  searchParams: SearchParams,
+  searchParams: URLSearchParams,
 ): ParsedGithubConnectParams {
-  const installationId = firstParam(searchParams, "installation")?.trim();
-  const githubUserId = firstParam(searchParams, "ghUser")?.trim();
+  const installationId = searchParams.get("installation")?.trim();
+  const githubUserId = searchParams.get("ghUser")?.trim();
   const githubUsername = normalizeGithubUsernameParam(
-    firstParam(searchParams, "ghLogin"),
+    searchParams.get("ghLogin"),
   );
-  const tsRaw = firstParam(searchParams, "ts")?.trim();
-  const signature = firstParam(searchParams, "sig")?.trim();
+  const tsRaw = searchParams.get("ts")?.trim();
+  const signature = searchParams.get("sig")?.trim();
 
   if (!installationId || !githubUserId || !tsRaw || !signature) {
     return githubConnectParamError("incomplete");
@@ -163,6 +82,5 @@ export function parseGithubConnectParams(
   return {
     ok: true,
     params,
-    returnPath: encodeReturnPath(params),
   };
 }

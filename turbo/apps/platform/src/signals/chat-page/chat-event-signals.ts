@@ -43,7 +43,6 @@ export interface SendInputChatEvent {
   readonly selectedModel?: string | null;
   readonly runOptions?: ChatRunOptionsRequest;
   readonly realAgentInPreview?: boolean;
-  readonly revokesEventId?: string;
   readonly source?: ChatRunSource;
   readonly onOptimisticSend?: () => void;
 }
@@ -105,9 +104,6 @@ function createSendInputChatEvent({
             eventType: "input.prompt",
             content: null,
             userMessage,
-            ...(input.revokesEventId === undefined
-              ? {}
-              : { revokesEventId: input.revokesEventId }),
             createdAt,
           },
         },
@@ -131,9 +127,6 @@ function createSendInputChatEvent({
               : {}),
             userMessage,
             ...(input.source ? { sourceRunId: input.source.runId } : {}),
-            ...(input.revokesEventId === undefined
-              ? {}
-              : { revokesEventId: input.revokesEventId }),
           },
           signal,
           input.suggestionDirection,

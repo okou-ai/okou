@@ -723,9 +723,7 @@ export interface DraftSignals {
   hasLocalInput$: Computed<boolean>;
   input$: Computed<string>;
   hasInput$: Computed<boolean>;
-  readInput$: Command<string, []>;
   setInput$: Command<void, [string]>;
-  appendInput$: Command<void, [string]>;
   prependComposerDraft$: Command<
     Promise<boolean> | undefined,
     [ChatThreadDraft, AbortSignal]
@@ -940,9 +938,6 @@ function createDraftInputSignals(
   const hasInput$ = computed((get) => {
     return (get(internalInput$) ?? "").trim().length > 0;
   });
-  const readInput$ = command(({ get }) => {
-    return get(internalInput$) ?? "";
-  });
   const syncInput$ = command(({ get }, value: string) => {
     get(internalInputSyncTarget$)?.syncInput(value);
   });
@@ -969,15 +964,6 @@ function createDraftInputSignals(
       set(internalDirection$, undefined);
     }
   });
-  const appendInput$ = command(({ get, set }, value: string) => {
-    const text = value.trim();
-    if (!text) {
-      return;
-    }
-    const base = get(internalInput$) ?? "";
-    const separator = base.length > 0 && !base.endsWith(" ") ? " " : "";
-    set(setInput$, `${base}${separator}${text}`);
-  });
   return {
     suggestionDirection$: computed((get) => {
       return get(internalDirection$);
@@ -990,9 +976,7 @@ function createDraftInputSignals(
     hasLocalInput$,
     input$,
     hasInput$,
-    readInput$,
     setInput$,
-    appendInput$,
     setInputSyncTarget$,
     syncUserMessage$,
   };

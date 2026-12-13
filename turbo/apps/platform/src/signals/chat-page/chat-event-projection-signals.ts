@@ -133,7 +133,6 @@ export function createChatEventProjectionSignals(
     latestCompletedUserEventId$: computed((get) => {
       return latestCompletedUserEventIdFromGroups(get(semanticGroups$));
     }),
-    semanticEvents$,
     semanticGroups$,
     hasEvents$,
     queuedEvents$,

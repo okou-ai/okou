@@ -456,93 +456,118 @@ function formatGmailMatchSummary(config: GmailNewMessageEventConfig): string {
       });
 }
 
-export function gmailAutomationTitle(
-  automation: WorkflowAutomationSummary,
-): string {
-  if (automation.kind === "schedule") {
-    return automation.scheduleSummary;
+type GithubWorkflowAutomationSummary = Extract<
+  WorkflowAutomationSummary,
+  {
+    readonly kind: "event";
+    readonly eventType:
+      | "github-deployment-status-created"
+      | "github-issue-comment-created"
+      | "github-pull-request"
+      | "github-pull-request-review-submitted"
+      | "github-workflow-job-completed"
+      | "github-workflow-run-completed";
   }
-  if (automation.eventType === "chat-run-finished") {
+>;
+
+export function isGithubWorkflowAutomation(
+  automation: WorkflowAutomationSummary,
+): automation is GithubWorkflowAutomationSummary {
+  return (
+    automation.kind === "event" &&
+    (automation.eventType === "github-deployment-status-created" ||
+      automation.eventType === "github-issue-comment-created" ||
+      automation.eventType === "github-pull-request" ||
+      automation.eventType === "github-pull-request-review-submitted" ||
+      automation.eventType === "github-workflow-job-completed" ||
+      automation.eventType === "github-workflow-run-completed")
+  );
+}
+
+export function workflowEventTitle(
+  eventType: Extract<WorkflowAutomationSummary, { kind: "event" }>["eventType"],
+): string {
+  if (eventType === "chat-run-finished") {
     return i18n.t(($) => {
       return $.workflows.automations.chat.runFinishedTitle;
     });
   }
-  if (automation.eventType === "gmail-label-applied") {
+  if (eventType === "gmail-label-applied") {
     return i18n.t(($) => {
       return $.workflows.automations.gmail.labelAppliedTitle;
     });
   }
-  if (automation.eventType === "gmail-new-message") {
+  if (eventType === "gmail-new-message") {
     return i18n.t(($) => {
       return $.workflows.automations.gmail.newMessageTitle;
     });
   }
-  if (automation.eventType === "github-pull-request") {
+  if (eventType === "github-pull-request") {
     return i18n.t(($) => {
       return $.workflows.automations.github.pullRequestTitle;
     });
   }
-  if (automation.eventType === "github-workflow-job-completed") {
+  if (eventType === "github-workflow-job-completed") {
     return i18n.t(($) => {
       return $.workflows.automations.github.workflowJobTitle;
     });
   }
-  if (automation.eventType === "github-pull-request-review-submitted") {
+  if (eventType === "github-pull-request-review-submitted") {
     return i18n.t(($) => {
       return $.workflows.automations.github.reviewTitle;
     });
   }
-  if (automation.eventType === "github-deployment-status-created") {
+  if (eventType === "github-deployment-status-created") {
     return i18n.t(($) => {
       return $.workflows.automations.github.deploymentStatusTitle;
     });
   }
-  if (automation.eventType === "github-issue-comment-created") {
+  if (eventType === "github-issue-comment-created") {
     return i18n.t(($) => {
       return $.workflows.automations.github.issueCommentTitle;
     });
   }
-  if (automation.eventType === "github-workflow-run-completed") {
+  if (eventType === "github-workflow-run-completed") {
     return i18n.t(($) => {
       return $.workflows.automations.github.workflowRunTitle;
     });
   }
-  if (automation.eventType === "google-calendar-event-created") {
+  if (eventType === "google-calendar-event-created") {
     return i18n.t(($) => {
       return $.workflows.automations.calendar.createdTitle;
     });
   }
-  if (automation.eventType === "google-calendar-event-updated") {
+  if (eventType === "google-calendar-event-updated") {
     return i18n.t(($) => {
       return $.workflows.automations.calendar.updatedTitle;
     });
   }
-  if (automation.eventType === "google-calendar-event-cancelled") {
+  if (eventType === "google-calendar-event-cancelled") {
     return i18n.t(($) => {
       return $.workflows.automations.calendar.cancelledTitle;
     });
   }
-  if (automation.eventType === "google-forms-response-submitted") {
+  if (eventType === "google-forms-response-submitted") {
     return i18n.t(($) => {
       return $.workflows.automations.forms.responseSubmittedTitle;
     });
   }
-  if (automation.eventType === "google-meet-transcript-generated") {
+  if (eventType === "google-meet-transcript-generated") {
     return i18n.t(($) => {
       return $.workflows.automations.meet.transcriptReadyTitle;
     });
   }
-  if (automation.eventType === "notion-child-page-created") {
+  if (eventType === "notion-child-page-created") {
     return i18n.t(($) => {
       return $.workflows.automations.notion.childPageTitle;
     });
   }
-  if (automation.eventType === "notion-database-item-created") {
+  if (eventType === "notion-database-item-created") {
     return i18n.t(($) => {
       return $.workflows.automations.notion.databaseItemTitle;
     });
   }
-  if (automation.eventType === "notion-page-content-updated") {
+  if (eventType === "notion-page-content-updated") {
     return i18n.t(($) => {
       return $.workflows.automations.notion.contentUpdatedTitle;
     });
@@ -550,59 +575,6 @@ export function gmailAutomationTitle(
   return i18n.t(($) => {
     return $.workflows.automations.common.webhookAutomation;
   });
-}
-
-function githubAutomationSummary(
-  automation: Extract<WorkflowAutomationSummary, { readonly kind: "event" }>,
-): string | null {
-  switch (automation.eventType) {
-    case "github-pull-request": {
-      const config = automation.eventConfig;
-      return [config.repository, config.action].join(" · ");
-    }
-    case "github-workflow-run-completed":
-    case "github-workflow-job-completed": {
-      return (
-        automation.eventConfig.filters.conclusions
-          ?.map(githubAutomationFilterValueLabel)
-          .join(", ") ??
-        i18n.t(($) => {
-          return $.workflows.automations.github.anyResult;
-        })
-      );
-    }
-    case "github-pull-request-review-submitted": {
-      return (
-        automation.eventConfig.filters.reviewStates
-          ?.map(githubAutomationFilterValueLabel)
-          .join(", ") ??
-        i18n.t(($) => {
-          return $.workflows.automations.github.anyReview;
-        })
-      );
-    }
-    case "github-deployment-status-created": {
-      return (
-        automation.eventConfig.filters.states
-          ?.map(githubAutomationFilterValueLabel)
-          .join(", ") ??
-        i18n.t(($) => {
-          return $.workflows.automations.github.anyDeploymentState;
-        })
-      );
-    }
-    case "github-issue-comment-created": {
-      return (
-        automation.eventConfig.filters.commentPrefixes?.join(", ") ??
-        i18n.t(($) => {
-          return $.workflows.automations.github.anyComment;
-        })
-      );
-    }
-    default: {
-      return null;
-    }
-  }
 }
 
 export function gmailAutomationSummary(
@@ -625,10 +597,6 @@ export function gmailAutomationSummary(
   if (automation.eventType === "gmail-new-message") {
     return formatGmailMatchSummary(automation.eventConfig);
   }
-  const githubSummary = githubAutomationSummary(automation);
-  if (githubSummary) {
-    return githubSummary;
-  }
   if (
     automation.eventType === "google-calendar-event-created" ||
     automation.eventType === "google-calendar-event-updated" ||
@@ -639,14 +607,6 @@ export function gmailAutomationSummary(
         return $.workflows.automations.calendar.summary;
       },
       { calendar: quote(automation.eventConfig.calendarId) },
-    );
-  }
-  if (automation.eventType === "google-forms-response-submitted") {
-    return i18n.t(
-      ($) => {
-        return $.workflows.automations.forms.summary;
-      },
-      { form: quote(automation.eventConfig.form.title) },
     );
   }
   if (automation.eventType === "google-meet-transcript-generated") {

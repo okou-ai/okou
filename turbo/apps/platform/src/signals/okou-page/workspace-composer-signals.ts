@@ -145,7 +145,6 @@ function createComposerSignalsWithDraft(
     configureSelectedModel$: configureChatPageSelectedModel$,
     submitMessage$,
     cancelRun$: noOpAction$,
-    removeQueuedMessage$: noOpEventAction$,
     removeAutomationEvent$: noOpEventAction$,
   });
   return project ? { ...composer, project } : composer;

@@ -196,7 +196,6 @@ export type ComposerPrimaryAction =
   ComposerSubmissionAction | "stop" | "disabled";
 
 export interface ComposerPendingEvent {
-  readonly kind: "message" | "automation";
   readonly id: string;
   readonly text: string;
 }
@@ -269,7 +268,6 @@ interface ComposerSubmissionSignals extends ReturnType<
 
 interface ComposerQueueSignals {
   readonly pendingEvents$: Computed<Promise<readonly ComposerPendingEvent[]>>;
-  readonly removeQueuedMessage$: Command<Promise<void>, [string, AbortSignal]>;
   readonly removeAutomationEvent$: Command<
     Promise<void>,
     [string, AbortSignal]
@@ -362,7 +360,6 @@ interface CreateComposerSignalsOptions {
     [ComposerSubmissionAction, ComposerSubmission, AbortSignal]
   >;
   readonly cancelRun$: Command<Promise<void>, [AbortSignal]>;
-  readonly removeQueuedMessage$: ComposerQueueSignals["removeQueuedMessage$"];
   readonly removeAutomationEvent$: ComposerQueueSignals["removeAutomationEvent$"];
 }
 
@@ -571,18 +568,6 @@ function composerTemplateSignals(
     hasTemplateAttachment$: composer.hasTemplateAttachment$,
     insertTemplate$: composer.insertTemplate$,
   };
-}
-
-function createRemoveQueuedMessage(
-  removeQueuedMessage$: CreateComposerSignalsOptions["removeQueuedMessage$"],
-  workflowComposer: WorkflowComposerSignals,
-): ComposerQueueSignals["removeQueuedMessage$"] {
-  return command(
-    async ({ set }, eventId: string, signal: AbortSignal): Promise<void> => {
-      await set(removeQueuedMessage$, eventId, signal);
-      set(workflowComposer.focus$);
-    },
-  );
 }
 
 function composerDraftSignals(
@@ -795,10 +780,6 @@ export function createComposerSignals(
     },
     queue: {
       pendingEvents$: eventSignals.pendingEvents$,
-      removeQueuedMessage$: createRemoveQueuedMessage(
-        options.removeQueuedMessage$,
-        workflowComposer,
-      ),
       removeAutomationEvent$: options.removeAutomationEvent$,
     },
     template: {
@@ -978,19 +959,10 @@ function createComposerChatEventSignals(
     (get): Promise<readonly ComposerPendingEvent[]> => {
       return Promise.resolve(
         get(events.queuedEvents$).map((event) => {
-          return event.eventType === "input.automation"
-            ? {
-                kind: "automation" as const,
-                id: event.id,
-                text: pendingAutomationEventText(event.userMessage),
-              }
-            : {
-                kind: "message" as const,
-                id: event.id,
-                text: (
-                  messageDocumentToDisplayText(event.userMessage) ?? ""
-                ).trim(),
-              };
+          return {
+            id: event.id,
+            text: pendingAutomationEventText(event.userMessage),
+          };
         }),
       );
     },

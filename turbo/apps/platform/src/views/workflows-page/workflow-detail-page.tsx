@@ -233,7 +233,8 @@ import {
   formatWorkflowIntervalSeconds,
   GMAIL_TEXT_FIELDS,
   gmailAutomationSummary as sharedAutomationSummary,
-  gmailAutomationTitle as sharedAutomationTitle,
+  workflowEventTitle,
+  isGithubWorkflowAutomation,
   githubAutomationFilterValueLabel,
   getWorkflowIntervalSecondOptions,
   isMarkdownPath,
@@ -400,29 +401,9 @@ type GmailWorkflowAutomationSummary = Extract<
     readonly eventType: "gmail-new-message" | "gmail-label-applied";
   }
 >;
-type GithubWorkflowAutomationSummary = Extract<
-  WorkflowAutomationSummary,
-  {
-    readonly kind: "event";
-    readonly eventType:
-      | "github-deployment-status-created"
-      | "github-issue-comment-created"
-      | "github-pull-request"
-      | "github-pull-request-review-submitted"
-      | "github-workflow-job-completed"
-      | "github-workflow-run-completed";
-  }
->;
 type GithubWebhookWorkflowAutomationSummary = Extract<
-  GithubWorkflowAutomationSummary,
-  {
-    readonly eventType:
-      | "github-deployment-status-created"
-      | "github-issue-comment-created"
-      | "github-pull-request"
-      | "github-pull-request-review-submitted"
-      | "github-workflow-job-completed";
-  }
+  WorkflowAutomationSummary,
+  { readonly eventType: GithubWebhookAutomationEventType }
 >;
 type WebhookWorkflowAutomationSummary = Extract<
   WorkflowAutomationSummary,
@@ -597,182 +578,34 @@ const GITHUB_PULL_REQUEST_ACTION_OPTIONS: readonly {
   },
 ];
 
-const GITHUB_WORKFLOW_RUN_CONCLUSION_OPTIONS: readonly {
-  readonly value: GithubWorkflowRunConclusion;
-  readonly label: string;
-}[] = [
-  {
-    value: "success",
-    get label() {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.success;
-      });
-    },
-  },
-  {
-    value: "failure",
-    get label() {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.failure;
-      });
-    },
-  },
-  {
-    value: "cancelled",
-    get label() {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.cancelled;
-      });
-    },
-  },
-  {
-    value: "timed_out",
-    get label() {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.timedOut;
-      });
-    },
-  },
-  {
-    value: "action_required",
-    get label() {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.actionRequired;
-      });
-    },
-  },
-  {
-    value: "neutral",
-    get label() {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.neutral;
-      });
-    },
-  },
-  {
-    value: "skipped",
-    get label() {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.skipped;
-      });
-    },
-  },
-  {
-    value: "stale",
-    get label() {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.stale;
-      });
-    },
-  },
-  {
-    value: "startup_failure",
-    get label() {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.startupFailure;
-      });
-    },
-  },
+const GITHUB_WORKFLOW_RUN_CONCLUSION_OPTIONS: readonly GithubWorkflowRunConclusion[] =
+  [
+    "success",
+    "failure",
+    "cancelled",
+    "timed_out",
+    "action_required",
+    "neutral",
+    "skipped",
+    "stale",
+    "startup_failure",
+  ];
+
+const GITHUB_REVIEW_STATE_OPTIONS: readonly GithubPullRequestReviewState[] = [
+  "approved",
+  "changes_requested",
+  "commented",
 ];
 
-const GITHUB_REVIEW_STATE_OPTIONS: readonly {
-  readonly value: GithubPullRequestReviewState;
-  readonly label: string;
-}[] = [
-  {
-    value: "approved",
-    get label() {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.approved;
-      });
-    },
-  },
-  {
-    value: "changes_requested",
-    get label() {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.changesRequested;
-      });
-    },
-  },
-  {
-    value: "commented",
-    get label() {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.commented;
-      });
-    },
-  },
-];
-
-const GITHUB_DEPLOYMENT_STATE_OPTIONS: readonly {
-  readonly value: GithubDeploymentState;
-  readonly label: string;
-}[] = [
-  {
-    value: "success",
-    get label() {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.success;
-      });
-    },
-  },
-  {
-    value: "failure",
-    get label() {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.failure;
-      });
-    },
-  },
-  {
-    value: "error",
-    get label() {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.error;
-      });
-    },
-  },
-  {
-    value: "pending",
-    get label() {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.pending;
-      });
-    },
-  },
-  {
-    value: "in_progress",
-    get label() {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.inProgress;
-      });
-    },
-  },
-  {
-    value: "queued",
-    get label() {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.queued;
-      });
-    },
-  },
-  {
-    value: "waiting",
-    get label() {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.waiting;
-      });
-    },
-  },
-  {
-    value: "inactive",
-    get label() {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.inactive;
-      });
-    },
-  },
+const GITHUB_DEPLOYMENT_STATE_OPTIONS: readonly GithubDeploymentState[] = [
+  "success",
+  "failure",
+  "error",
+  "pending",
+  "in_progress",
+  "queued",
+  "waiting",
+  "inactive",
 ];
 
 const WORKFLOW_CRON_FREQUENCY_OPTIONS: readonly {
@@ -865,30 +698,12 @@ function isGmailWorkflowAutomation(
   );
 }
 
-function isGithubWorkflowAutomation(
-  automation: WorkflowAutomationSummary,
-): automation is GithubWorkflowAutomationSummary {
-  return (
-    automation.kind === "event" &&
-    (automation.eventType === "github-deployment-status-created" ||
-      automation.eventType === "github-issue-comment-created" ||
-      automation.eventType === "github-pull-request" ||
-      automation.eventType === "github-pull-request-review-submitted" ||
-      automation.eventType === "github-workflow-job-completed" ||
-      automation.eventType === "github-workflow-run-completed")
-  );
-}
-
 function isGithubWebhookWorkflowAutomation(
   automation: WorkflowAutomationSummary,
 ): automation is GithubWebhookWorkflowAutomationSummary {
   return (
-    automation.kind === "event" &&
-    (automation.eventType === "github-deployment-status-created" ||
-      automation.eventType === "github-issue-comment-created" ||
-      automation.eventType === "github-pull-request" ||
-      automation.eventType === "github-pull-request-review-submitted" ||
-      automation.eventType === "github-workflow-job-completed")
+    isGithubWorkflowAutomation(automation) &&
+    automation.eventType !== "github-workflow-run-completed"
   );
 }
 
@@ -2448,7 +2263,15 @@ function workflowScheduleTitle(
   format: ScheduleLabelFormat,
 ): string {
   if (automation.kind !== "schedule") {
-    return workflowAutomationTitle(automation);
+    if (
+      automation.eventType === "google-forms-response-submitted" ||
+      automation.eventType === "webhook-received"
+    ) {
+      return i18n.t(($) => {
+        return $.workflows.automations.webhook.createTitle;
+      });
+    }
+    return workflowEventTitle(automation.eventType);
   }
   const schedule = automation.schedule;
   if (schedule.type === "loop") {
@@ -2777,22 +2600,6 @@ function githubWorkflowRunFilterValues(
   return values.length > 0 ? values : undefined;
 }
 
-function githubWorkflowRunConclusions(
-  form: FormData,
-): GithubWorkflowRunConclusion[] | undefined {
-  const values = form
-    .getAll("conclusions")
-    .filter((value): value is GithubWorkflowRunConclusion => {
-      return (
-        typeof value === "string" &&
-        GITHUB_WORKFLOW_RUN_CONCLUSION_OPTIONS.some((option) => {
-          return option.value === value;
-        })
-      );
-    });
-  return values.length > 0 ? values : undefined;
-}
-
 function buildGithubWorkflowRunCompletedEventConfig(
   form: FormData,
 ): GithubWorkflowRunCompletedEventConfig {
@@ -2802,7 +2609,11 @@ function buildGithubWorkflowRunCompletedEventConfig(
     filters: {
       repositories: githubWorkflowRunFilterValues(form, "repositories"),
       workflows: githubWorkflowRunFilterValues(form, "workflows"),
-      conclusions: githubWorkflowRunConclusions(form),
+      conclusions: checkedGithubValues(
+        form,
+        "conclusions",
+        GITHUB_WORKFLOW_RUN_CONCLUSION_OPTIONS,
+      ),
       branches: githubWorkflowRunFilterValues(form, "branches"),
       events: githubWorkflowRunFilterValues(form, "events"),
       actors: githubWorkflowRunFilterValues(form, "actors"),
@@ -2827,13 +2638,13 @@ type GithubWebhookAutomationEventConfig =
 function checkedGithubValues<T extends string>(
   form: FormData,
   name: string,
-  options: readonly { readonly value: T }[],
+  options: readonly T[],
 ): T[] | undefined {
   const values = form.getAll(name).filter((value): value is T => {
     return (
       typeof value === "string" &&
       options.some((option) => {
-        return option.value === value;
+        return option === value;
       })
     );
   });
@@ -2875,7 +2686,11 @@ function buildGithubWebhookAutomation(
         repositories: githubWorkflowRunFilterValues(form, "repositories"),
         workflows: githubWorkflowRunFilterValues(form, "workflows"),
         jobs: githubWorkflowRunFilterValues(form, "jobs"),
-        conclusions: githubWorkflowRunConclusions(form),
+        conclusions: checkedGithubValues(
+          form,
+          "conclusions",
+          GITHUB_WORKFLOW_RUN_CONCLUSION_OPTIONS,
+        ),
         branches: githubWorkflowRunFilterValues(form, "branches"),
         runnerLabels: githubWorkflowRunFilterValues(form, "runnerLabels"),
         runnerGroups: githubWorkflowRunFilterValues(form, "runnerGroups"),
@@ -2938,22 +2753,6 @@ function buildGithubWebhookAutomation(
     },
   };
   return { kind: "event", eventType, eventConfig };
-}
-
-function workflowAutomationTitle(
-  automation: WorkflowAutomationSummary,
-): string {
-  if (automation.kind === "event") {
-    if (
-      automation.eventType === "google-forms-response-submitted" ||
-      automation.eventType === "webhook-received"
-    ) {
-      return i18n.t(($) => {
-        return $.workflows.automations.webhook.createTitle;
-      });
-    }
-  }
-  return sharedAutomationTitle(automation);
 }
 
 function githubWorkflowRunAutomationSummary(
@@ -5907,41 +5706,18 @@ function GithubWorkflowRunAutomationFields({
           </label>
         );
       })}
-      <fieldset className="flex flex-col gap-2">
-        <legend className="text-xs text-muted-foreground">
-          {i18n.t(($) => {
-            return $.workflows.automations.github.conclusions;
-          })}
-        </legend>
-        <div className="grid grid-cols-2 gap-2">
-          {GITHUB_WORKFLOW_RUN_CONCLUSION_OPTIONS.map((option) => {
-            return (
-              <label
-                key={option.value}
-                className="flex items-center gap-2 text-xs text-foreground"
-              >
-                {/* Native input: the shared `Checkbox` renders a Base UI hidden
-                    input that carries `name` but not `value`, so it would submit
-                    "on" and this filter reads `FormData.getAll(name)`. */}
-                <input
-                  type="checkbox"
-                  name="conclusions"
-                  value={option.value}
-                  disabled={disabled}
-                  defaultChecked={filters?.conclusions?.includes(option.value)}
-                  className="size-4 accent-primary"
-                />
-                {option.label}
-              </label>
-            );
-          })}
-        </div>
-        <p className="text-xs text-muted-foreground">
-          {i18n.t(($) => {
-            return $.workflows.automations.github.selectNoneConclusion;
-          })}
-        </p>
-      </fieldset>
+      <GithubCheckboxFilters
+        name="conclusions"
+        label={i18n.t(($) => {
+          return $.workflows.automations.github.conclusions;
+        })}
+        options={GITHUB_WORKFLOW_RUN_CONCLUSION_OPTIONS}
+        selected={filters?.conclusions}
+        disabled={disabled}
+        hint={i18n.t(($) => {
+          return $.workflows.automations.github.selectNoneConclusion;
+        })}
+      />
     </div>
   );
 }
@@ -5973,16 +5749,23 @@ function GithubFilterInput({
   );
 }
 
-function GithubCheckboxFilters<T extends string>({
+function GithubCheckboxFilters<
+  T extends
+    | GithubWorkflowRunConclusion
+    | GithubDeploymentState
+    | GithubPullRequestReviewState,
+>({
   name,
   label,
   options,
+  hint,
   selected,
   disabled,
 }: {
   readonly name: string;
   readonly label: string;
-  readonly options: readonly { readonly value: T; readonly label: string }[];
+  readonly options: readonly T[];
+  readonly hint?: string;
   readonly selected?: readonly T[];
   readonly disabled: boolean;
 }) {
@@ -5993,27 +5776,28 @@ function GithubCheckboxFilters<T extends string>({
         {options.map((option) => {
           return (
             <label
-              key={option.value}
+              key={option}
               className="flex items-center gap-2 text-xs text-foreground"
             >
-              {/* Native input: see the note in GithubWorkflowRunAutomationFields. */}
+              {/* Use native inputs so FormData.getAll(name) carries each value. */}
               <input
                 type="checkbox"
                 name={name}
-                value={option.value}
+                value={option}
                 disabled={disabled}
-                defaultChecked={selected?.includes(option.value)}
+                defaultChecked={selected?.includes(option)}
                 className="size-4 accent-primary"
               />
-              {option.label}
+              {githubAutomationFilterValueLabel(option)}
             </label>
           );
         })}
       </div>
       <p className="text-xs text-muted-foreground">
-        {i18n.t(($) => {
-          return $.workflows.automations.github.selectNoneAny;
-        })}
+        {hint ??
+          i18n.t(($) => {
+            return $.workflows.automations.github.selectNoneAny;
+          })}
       </p>
     </fieldset>
   );
@@ -6752,38 +6536,6 @@ function CreateGithubWorkflowRunCompletedAutomationDialog({
   );
 }
 
-function githubWebhookAutomationTitle(
-  eventType: GithubWebhookAutomationEventType,
-): string {
-  switch (eventType) {
-    case "github-pull-request": {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.pullRequestTitle;
-      });
-    }
-    case "github-workflow-job-completed": {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.workflowJobTitle;
-      });
-    }
-    case "github-pull-request-review-submitted": {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.reviewTitle;
-      });
-    }
-    case "github-deployment-status-created": {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.deploymentStatusTitle;
-      });
-    }
-    case "github-issue-comment-created": {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.issueCommentTitle;
-      });
-    }
-  }
-}
-
 function githubWebhookDialogCopy(title: string) {
   const aria = i18n.t(
     ($) => {
@@ -6824,7 +6576,7 @@ function CreateGithubWebhookAutomationDialog({
   const isInstalled = githubData?.isInstalled ?? false;
   const submitDisabled =
     creating || loadingGithub || githubLoadError || !isInstalled;
-  const title = githubWebhookAutomationTitle(eventType);
+  const title = workflowEventTitle(eventType);
   const copy = githubWebhookDialogCopy(title);
 
   return (
@@ -7951,7 +7703,7 @@ function editWorkflowAutomationTitle(
       ($) => {
         return $.workflows.automations.github.editWebhookFilters;
       },
-      { title: githubWebhookAutomationTitle(automation.eventType) },
+      { title: workflowEventTitle(automation.eventType) },
     );
   }
   return automation.eventType === "gmail-label-applied"
@@ -8500,7 +8252,7 @@ function UpdateGithubWebhookAutomationForm({
         ($) => {
           return $.workflows.automations.github.updateWebhookAria;
         },
-        { title: githubWebhookAutomationTitle(automation.eventType) },
+        { title: workflowEventTitle(automation.eventType) },
       )}
       className="flex max-h-[75vh] flex-col gap-4 overflow-y-auto pr-1"
       onSubmit={(event) => {
