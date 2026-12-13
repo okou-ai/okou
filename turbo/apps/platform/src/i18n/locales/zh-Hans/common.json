@@ -5254,6 +5254,15 @@
     "watching": "只读"
   },
   "remoteDevices": {
+    "shareDevice": "分享电脑",
+    "onlyMe": "仅自己",
+    "wholeOrganization": "整个组织",
+    "specificMembers": "指定成员",
+    "sharedWithMe": "分享给我的",
+    "shared": "已分享",
+    "sharingHelp": "成员可自行授权自己的 Agent 在这台电脑上执行命令、访问文件和转发本机端口。只有你能管理分享。",
+    "managedHelp": "授权仅适用于你在各个对话中的 Agent。文件传输需要同时允许命令和文件。命令本身也能访问本机数据和网络。",
+    "revocationPending": "撤销待确认。请重试以确认连接已断开。",
     "accessImmediateHelp": "更改后立即应用于此设备上的所有连接。",
     "accessOff": "访问已关闭",
     "accessScope": "访问权限更改会立即对所有聊天生效。",

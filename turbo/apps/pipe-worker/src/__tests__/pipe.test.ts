@@ -96,3 +96,48 @@ describe("tunnel relay", () => {
     expect(await host.control()).toEqual(notice);
   });
 });
+
+describe("managed access", () => {
+  it("consumes both role grants when a managed tunnel closes normally", async (context) => {
+    const ticket = grant(3600, pipeId(), true);
+    const { pair, request } = await setupRelay(context, { ticket });
+    const { client, host } = await pair();
+    client.socket.send(JSON.stringify({ type: "close", reason: "Done" }));
+    await host.control();
+    expect((await request(ticket.url("client"))).status).toBe(403);
+    expect((await request(ticket.url("host"))).status).toBe(403);
+  });
+  it("disconnects both ends without disturbing another service and refuses replay", async (context) => {
+    const ticket = grant(3600, pipeId(), true);
+    const { pair, request, revoke } = await setupRelay(context, { ticket });
+    const denied = await pair();
+    const retained = await pair(pipeId());
+    expect(await revoke(ticket.id, grant().secret)).toBe(401);
+    denied.client.socket.send(new Uint8Array([1]));
+    expect(await denied.host.next()).toEqual(new Uint8Array([1]).buffer);
+    expect(await revoke()).toBe(204);
+    for (const peer of [denied.client, denied.host]) {
+      expect(await peer.control()).toEqual({
+        type: "closed",
+        reason: "Access revoked",
+      });
+    }
+    expect(await revoke()).toBe(204);
+    expect((await request(ticket.url("client"))).status).toBe(403);
+    retained.host.socket.send(new Uint8Array([2]));
+    expect(await retained.client.next()).toEqual(new Uint8Array([2]).buffer);
+  });
+  it("refuses late and unpaired sockets when permission is removed", async (context) => {
+    const { ticket, connect, request, revoke } = await setupRelay(context);
+    const host = await connect(ticket.url("host"));
+    expect(await revoke()).toBe(204);
+    expect(await host.control()).toEqual({
+      type: "closed",
+      reason: "Access revoked",
+    });
+    expect((await request(ticket.url("client"))).status).toBe(403);
+    const id = pipeId();
+    expect(await revoke(id)).toBe(204);
+    expect((await request(ticket.url("host", { id }))).status).toBe(403);
+  });
+});

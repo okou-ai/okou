@@ -514,6 +514,7 @@ async fn ably_tunnel_wake_sessions_close_as_revoked_or_shutdown() {
                 ably_host: Some(format!("127.0.0.1:{ws_port}")),
                 ably_rest_host: Some(format!("127.0.0.1:{}", ably_rest.port())),
                 node_port: 0,
+                shareable: false,
             },
             shutdown,
         ),

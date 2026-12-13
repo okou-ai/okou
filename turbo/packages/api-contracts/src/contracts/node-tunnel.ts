@@ -39,6 +39,7 @@ const nodeTunnelTicketSchema = object({
   ticketExp: number().int().positive(),
   nodeId: string(),
   localPort: number().int().min(1).max(65_535).nullable(),
+  managed: literal(true).optional(),
   /** Chat thread of the calling run; the CLI labels activity log records with it. */
   threadId: string().optional(),
   threadTitle: string().optional(),
@@ -81,7 +82,6 @@ const sandboxOfferSchema = object({
     .omit({ clientSig: true })
     .extend({ hostSig: pipeTokenSchema }),
 });
-export type SandboxOffer = zInfer<typeof sandboxOfferSchema>;
 
 export const nodeTunnelContract = initContract().router({
   openAgentContext: {
@@ -176,6 +176,7 @@ export const nodeTunnelContract = initContract().router({
     path: "/api/node-tunnel/pipes",
     headers: authHeadersSchema,
     body: object({
+      services: nodeTunnelServicesSchema.optional(),
       connectionId: uuid(),
     }).strict(),
     responses: {

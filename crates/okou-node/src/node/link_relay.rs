@@ -14,43 +14,60 @@ pub async fn run_relay_tunnel(
     ctx: Arc<NodeContext>,
     cancel: CancellationToken,
 ) -> String {
+    let mut kind = LinkKind::Relay;
     let dial_url = match validate_wss_or_loopback(host_url) {
         Ok(mut url) => {
+            let subject = url.query_pairs().find(|(key, _)| key == "sub");
+            let port = url.query_pairs().find(|(key, _)| key == "port");
+            if let (Some((_, sub)), Some((_, value))) = (subject, port)
+                && let Ok(port @ 16..=31) = value.parse::<u16>()
+            {
+                kind = LinkKind::Managed(format!("relay:{sub}:{port}"));
+            }
             url.query_pairs_mut().append_pair("mode", "tunnel");
             url.to_string()
         }
         Err(err) => return err,
     };
-    let mut ws = tokio::select! {
-        () = cancel.cancelled() => return ctx.cancel_reason().to_string(),
-        res = dial_relay(&dial_url, CONNECT_TIMEOUT) => match res {
-            Ok(ws) => ws,
-            Err(err) => return err,
-        },
+    let ws = tokio::select! {
+        ()=cancel.cancelled()=>return ctx.cancel_reason().to_string(),
+        result=pair(&dial_url,None)=>match result { Ok(ws)=>ws, Err(error)=>return error },
     };
+    link_ws::run_ws_link(ws, ctx, cancel, kind).await
+}
 
+pub(super) async fn pair(
+    url: &str,
+    connected: Option<tokio::sync::oneshot::Sender<()>>,
+) -> Result<
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
+    String,
+> {
+    let mut ws = dial_relay(url, CONNECT_TIMEOUT).await?;
+    if let Some(ready) = connected {
+        let _ = ready.send(());
+    }
     let mut heartbeat = tokio::time::interval(HEARTBEAT_INTERVAL);
     let deadline = tokio::time::sleep(PIPE_PAIR_TIMEOUT);
     tokio::pin!(deadline);
     loop {
         tokio::select! {
-            () = cancel.cancelled() => return ctx.cancel_reason().into(),
-            () = &mut deadline => return "Relay pairing timed out".into(),
+            () = &mut deadline => return Err("Relay pairing timed out".into()),
             _ = heartbeat.tick() => {
                 if ws.send(Message::Text("ping".into())).await.is_err() {
-                    return "relay closed".into();
+                    return Err("relay closed".into());
                 }
             }
             message = ws.next() => match message {
                 Some(Ok(Message::Text(text))) if text == "pong" => {}
                 Some(Ok(Message::Text(text))) => match link_ws::relay_control(&text) {
                     Ok(()) => break,
-                    Err(reason) => return reason,
+                    Err(reason) => return Err(reason),
                 },
                 Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
-                _ => return "relay closed before pairing".into(),
+                _ => return Err("relay closed before pairing".into()),
             }
         }
     }
-    link_ws::run_ws_link(ws, ctx, cancel, LinkKind::Relay).await
+    Ok(ws)
 }

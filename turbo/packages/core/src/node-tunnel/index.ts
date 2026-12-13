@@ -49,20 +49,6 @@ function isAllowedRelayUrl(url: URL): boolean {
 
 /** Builds the `role=client` relay URL for a tunnel pipe grant. */
 export function buildRelayClientUrl(grant: NodeTunnelPipeGrant): string {
-  return buildRelayUrl(grant, "client", grant.clientSig);
-}
-
-export function buildRelayHostUrl(
-  grant: Omit<NodeTunnelPipeGrant, "clientSig"> & { readonly hostSig: string },
-): string {
-  return buildRelayUrl(grant, "host", grant.hostSig);
-}
-
-function buildRelayUrl(
-  grant: Omit<NodeTunnelPipeGrant, "clientSig">,
-  role: "host" | "client",
-  signature: string,
-): string {
   const url = new URL(
     `${grant.relayUrl.replace(/\/+$/, "")}/v1/pipes/${grant.pipeId}`,
   );
@@ -71,12 +57,12 @@ function buildRelayUrl(
       "Pipe relay URL must use wss:// (or loopback plain WebSocket)",
     );
   }
-  url.searchParams.set("role", role);
+  url.searchParams.set("role", "client");
   url.searchParams.set("mode", "tunnel");
   url.searchParams.set("sub", grant.sub);
   url.searchParams.set("port", String(grant.port));
   url.searchParams.set("exp", String(grant.exp));
-  url.searchParams.set("sig", signature);
+  url.searchParams.set("sig", grant.clientSig);
   return url.toString();
 }
 
@@ -145,6 +131,7 @@ function abortError(signal: AbortSignal): Error {
  */
 export async function openWokenRelayTunnel(options: {
   /** Requests a pipe grant, which wakes the node. A rejection ends the open. */
+  readonly dial?: typeof openRelayTunnel;
   readonly requestPipe: (signal: AbortSignal) => Promise<NodeTunnelPipeGrant>;
   /** How long each attempt waits for the node to pair and answer. */
   readonly windowsMs: readonly number[];
@@ -183,7 +170,11 @@ export async function openWokenRelayTunnel(options: {
       },
     );
     try {
-      return await openRelayTunnel({ ...options, grant, signal });
+      return await (options.dial ?? openRelayTunnel)({
+        ...options,
+        grant,
+        signal,
+      });
     } catch (error) {
       options.signal.throwIfAborted();
       // The window closed this attempt's link; only then is another wake due.

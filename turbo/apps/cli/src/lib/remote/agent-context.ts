@@ -10,10 +10,16 @@ import { contextSnapshotSchema } from "@okouai/core/node-tunnel/agent-context";
 import { glob, open } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import type { NodeService } from "@okouai/core/node-tunnel/host";
 import type { ContextSnapshot } from "@okouai/core/node-tunnel/agent-context";
 import { uuid } from "zod";
 
+export interface ContextSource {
+  start(signal: AbortSignal): void;
+  stream(
+    signal: AbortSignal,
+    write: (chunk: Buffer) => Promise<void>,
+  ): Promise<void>;
+}
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -186,44 +192,31 @@ function publisher(
     signal: AbortSignal,
     update: (value: ContextSnapshot) => void,
   ) => Promise<void>,
-): NodeService {
+): ContextSource {
   let context: ContextSnapshot | undefined;
   let usage: LiveRunDiagnostics["usage"];
   let liveRates: LiveRunDiagnostics["liveRates"];
   let viewers = 0;
-  const service: NodeService = (signal) => {
-    return Promise.resolve({
-      serve(stream) {
-        const write = async () => {
-          viewers++;
-          try {
-            const writer = stream.writable.getWriter();
-            let last = "";
-            while (!signal.aborted) {
-              if (context || usage || liveRates || last) {
-                const next = JSON.stringify({ context, usage, liveRates });
-                if (next !== last) {
-                  await writer.write(Buffer.from(next + "\n"));
-                  last = next;
-                }
-              }
-              await delay(500, undefined, { signal });
+  return {
+    async stream(signal, write) {
+      viewers++;
+      try {
+        let last = "";
+        while (!signal.aborted) {
+          if (context || usage || liveRates || last) {
+            const next = JSON.stringify({ context, usage, liveRates });
+            if (next !== last) {
+              await write(Buffer.from(next + "\n"));
+              last = next;
             }
-          } finally {
-            viewers--;
-            if (!viewers) liveRates = undefined;
           }
-        };
-        void write().catch(() => {
-          if (!signal.aborted) stream.reset("internal", "Context unavailable");
-        });
-      },
-      close() {
-        /* The host aborts the stream signal on close. */
-      },
-    });
-  };
-  return Object.assign(service, {
+          await delay(500, undefined, { signal });
+        }
+      } finally {
+        viewers--;
+        if (!viewers) liveRates = undefined;
+      }
+    },
     start(signal: AbortSignal) {
       void pump(signal, (value) => {
         context = value;
@@ -258,7 +251,7 @@ function publisher(
         if (!signal.aborted) console.error("Run diagnostics unavailable");
       });
     },
-  });
+  };
 }
 
 type Bytes = ContextSnapshot["bytes"];
@@ -353,7 +346,7 @@ export function contextService(
   home: string,
   thread: string,
   claude = false,
-): NodeService {
+): ContextSource {
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(thread))
     throw new Error("Invalid session ID");
   return publisher(async (signal, update) => {

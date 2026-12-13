@@ -4740,6 +4740,13 @@
       "when": 1797153523771,
       "tag": "1755_drop_legacy_remote_authorization_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 1756,
+      "version": "7",
+      "when": 1797156130366,
+      "tag": "1756_remote_sharing",
+      "breakpoints": true
     }
   ]
 }

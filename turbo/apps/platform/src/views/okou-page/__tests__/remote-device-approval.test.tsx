@@ -1,3 +1,4 @@
+import { orgMembersContract } from "@okouai/api-contracts/contracts/org-member-routes";
 import {
   computerUseHostsContract,
   computerUseHostSchema,
@@ -891,4 +892,123 @@ test("a chat requests only the named service even when file access is already al
       },
     },
   ]);
+});
+
+test("the owner can select a workspace member without granting any service", async () => {
+  const user = userEvent.setup();
+  const device: RemoteDeviceDirectoryItem = {
+    id: deviceId,
+    displayName: "Build Linux",
+    accessAllowed: false,
+    accessExpiresAt: null,
+    sharing: { scope: "private" },
+    managed: true,
+    services: [{ service: "exec", action: "ask", expiresAt: null }],
+    connections: [
+      {
+        id: deviceId,
+        kind: "desktop",
+        displayName: "Build Linux",
+        lastSeenAt: null,
+        supportsRemoteDesktop: false,
+        sshDependencyIds: [],
+      },
+    ],
+  };
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, {
+      enabled: [
+        FeatureSwitchKey.RemoteHostStatus,
+        FeatureSwitchKey.RemoteSharing,
+      ],
+    });
+  });
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, { devices: [device] });
+  });
+  const date = new Date(now()).toISOString();
+  context.mocks.api(orgMembersContract.members, ({ respond }) => {
+    return respond(200, {
+      name: "Workspace",
+      role: "member",
+      createdAt: date,
+      members: [
+        {
+          userId: "user_lisa",
+          email: "lisa@example.test",
+          firstName: "Lisa",
+          lastName: null,
+          role: "member",
+          imageUrl: "",
+          joinedAt: date,
+        },
+      ],
+    });
+  });
+  const saved: unknown[] = [];
+  context.mocks.api(
+    remoteDevicesContract.setSharing,
+    ({ params, body, respond }) => {
+      saved.push({ params: { deviceId: params.deviceId }, body });
+      device.sharing = body;
+      return respond(204);
+    },
+  );
+  await setupPage({ context, path: "/connectors?scope=remote-control" });
+  await user.click(await screen.findByText("Build Linux"));
+  await user.click(await screen.findByText("Share computer"));
+  await user.click(await screen.findByText("Specific members"));
+  await user.click(await screen.findByText("lisa@example.test"));
+  await user.click(await findFastControl("button", "Save"));
+  await screen.findByText("Shared");
+  expect(saved).toStrictEqual([
+    {
+      params: { deviceId },
+      body: { scope: "members", userIds: ["user_lisa"] },
+    },
+  ]);
+});
+
+test("a recipient can edit their own permissions without owner controls", async () => {
+  const user = userEvent.setup();
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, {
+      enabled: [
+        FeatureSwitchKey.RemoteHostStatus,
+        FeatureSwitchKey.RemoteSharing,
+      ],
+    });
+  });
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Shared machine",
+          accessAllowed: false,
+          accessExpiresAt: null,
+          sharedWithMe: true,
+          managed: true,
+          services: [{ service: "exec", action: "ask", expiresAt: null }],
+          connections: [
+            {
+              id: deviceId,
+              kind: "desktop",
+              displayName: "Shared machine",
+              lastSeenAt: null,
+              supportsRemoteDesktop: false,
+              sshDependencyIds: [],
+            },
+          ],
+        },
+      ],
+    });
+  });
+  await setupPage({ context, path: "/connectors?scope=remote-control" });
+  await user.click(await screen.findByText("Shared with me"));
+  await screen.findByText("Manage permissions");
+  expect(screen.queryByText("Rename")).not.toBeInTheDocument();
+  expect(screen.queryByText("Share computer")).not.toBeInTheDocument();
+  await user.click(await screen.findByText("Manage permissions"));
+  await screen.findByRole("group", { name: "Run commands" });
 });

@@ -128,6 +128,19 @@ interface PendingControl {
   readonly reject: (error: Error) => void;
 }
 
+export interface StreamChannel extends Pick<
+  Channel,
+  "readControl" | "readHeader" | "sendHeader" | "body"
+> {
+  abort(error: Error): void;
+  onClose(callback: () => void): void;
+}
+
+export interface NativeTunnelLink extends Pick<TunnelLink, "closed" | "close"> {
+  readonly streamCount: number;
+  open(): Promise<StreamChannel>;
+}
+
 class TunnelSessionImpl implements NodeTunnelSession {
   welcome!: NodeTunnelWelcome;
 
@@ -137,9 +150,9 @@ class TunnelSessionImpl implements NodeTunnelSession {
   private readonly lifetime = new AbortController();
   private draining = false;
   private closeReason: string | null = null;
-  private control!: Channel;
+  private control!: StreamChannel;
 
-  constructor(private readonly link: TunnelLink) {
+  constructor(private readonly link: TunnelLink | NativeTunnelLink) {
     void link.closed.then(
       (reason) => {
         this.close(reason);
@@ -173,12 +186,17 @@ class TunnelSessionImpl implements NodeTunnelSession {
     return reply;
   }
 
+  private async openChannel(): Promise<StreamChannel> {
+    if ("open" in this.link) return this.link.open();
+    return new Channel(await this.link.mux.createStream());
+  }
+
   async handshake(
     ticket: string,
     client: NodeTunnelClientInfo,
     expectedNodeId: string,
   ): Promise<void> {
-    this.control = new Channel(await this.link.mux.createStream());
+    this.control = await this.openChannel();
     void this.receiveControl().catch(() => {
       this.close("Control stream closed", "abort");
     });
@@ -205,6 +223,11 @@ class TunnelSessionImpl implements NodeTunnelSession {
   async ping() {
     const { signal } = this.lifetime;
     signal.throwIfAborted();
+    if (!("mux" in this.link))
+      throw new NodeTunnelError(
+        "unsupported",
+        "Native relay does not expose probes",
+      );
     return this.link.mux.ping({ signal });
   }
 
@@ -219,21 +242,25 @@ class TunnelSessionImpl implements NodeTunnelSession {
     if (this.closeReason !== null)
       throw new NodeTunnelError("internal", this.closeReason);
     const limit = Math.min(MAX_STREAMS, this.welcome.limits.maxStreams);
-    if (this.link.mux.streams.length > limit)
+    if (
+      ("mux" in this.link
+        ? this.link.mux.streams.length
+        : this.link.streamCount) > limit
+    )
       throw new NodeTunnelError(
         "too_many_streams",
         `At most ${limit} streams can be open`,
       );
-    const channel = new Channel(await this.link.mux.createStream());
+    const channel = await this.openChannel();
     const abort = () => {
-      channel.stream.abort(new NodeTunnelError("cancelled", "Request aborted"));
+      channel.abort(new NodeTunnelError("cancelled", "Request aborted"));
     };
     const signal = options.signal;
     signal?.addEventListener("abort", abort, { once: true });
     const cleanup = () => {
       signal?.removeEventListener("abort", abort);
     };
-    channel.stream.addEventListener("close", cleanup, { once: true });
+    channel.onClose(cleanup);
     try {
       signal?.throwIfAborted();
       await channel.sendHeader({ target, ...definedLabels(options) });
@@ -244,7 +271,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
       return channel.body();
     } catch (error) {
       cleanup();
-      channel.stream.abort(new Error("Open failed"));
+      channel.abort(new Error("Open failed"));
       throw error;
     }
   }
@@ -295,7 +322,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
 }
 
 export async function startTunnelSession(
-  link: TunnelLink,
+  link: TunnelLink | NativeTunnelLink,
   options: {
     readonly ticket: string;
     readonly client: NodeTunnelClientInfo;

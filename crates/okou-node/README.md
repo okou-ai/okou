@@ -6,7 +6,14 @@ Provides Okou Desktop's device capabilities without requiring a GUI app or Node.
 
 - **Per-host credential enrollment** (`okou-node login`): uses Clerk's OAuth 2.0 Device Authorization Grant without `offline_access` strictly in memory once during enrollment to mint a single-host `okou_gw_*` credential stored at `0600` in `~/.config/okou/node.json`. Revoking or deleting the host invalidates that credential immediately and never grants access to other hosts.
 - **Ably Presence and notifications** keep the host online, wake the node on `pipeWake` and end its sessions on `accessRevoked`.
-- **Node tunnel v2** carries `okou remote exec`, uploads, downloads, directory browsing, file search and loopback TCP forwarding. Device approval covers the whole host. The browser receives only file and metadata scopes. See the [wire contract](../../docs/node-tunnel-protocol.md).
+- **Node tunnel v2** carries `okou remote exec`, uploads, downloads, directory browsing, file search and loopback TCP forwarding. A new standalone host is private. Where team sharing is enabled, the owner can share it with the organization or selected members. Members grant their own agent permissions per service. Managed transfers require file and command access. Remote desktop stays with the owner. See the [wire contract](../../docs/node-tunnel-protocol.md).
+
+By default `okou-node run` is shareable with local activity logging off. Use
+`--no-shareable` to disable sharing and `--activity-log` to opt into local
+records independently. A shareable node uses the relay even for its owner.
+It receives no chat titles, thread IDs or request reasons. Files, commands,
+credentials and process output on this machine may be visible to anyone with
+shell access. Choose a dedicated account and review local secrets before sharing.
 
 ## Install
 

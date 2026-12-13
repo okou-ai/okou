@@ -981,7 +981,19 @@ pub async fn execute_cli_with_controls_for_config_started_at(
             runtime.enable_native_recovery();
         }
     }
-    execute_cli_inner(heartbeat_monitor, http, controls, &runtime).await
+    let mut node = live_context::start_node(&runtime, controls.workload_containment).await;
+    let result = execute_cli_inner(heartbeat_monitor, http, controls, &runtime).await;
+    if let Some(child) = node.as_mut() {
+        // Close the control pipe even when the CLI failed or was cancelled.
+        drop(child.stdin.take());
+        if tokio::time::timeout(Duration::from_secs(2), child.wait())
+            .await
+            .is_err()
+        {
+            let _ = child.kill().await;
+        }
+    }
+    result
 }
 
 async fn execute_cli_inner(

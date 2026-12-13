@@ -43,7 +43,15 @@ async function readDirectory() {
   // Only connection-scoped responses can carry a grant. A draining API can
   // still return a legacy group containing one or more unrelated hosts.
   const connections = devices.flatMap(
-    ({ id, accessAllowed, accessExpiresAt, services, connections }) => {
+    ({
+      id,
+      accessAllowed,
+      accessExpiresAt,
+      services,
+      connections,
+      managed,
+      sharedWithMe,
+    }) => {
       const [connection] = connections;
       if (
         connections.length !== 1 ||
@@ -62,6 +70,8 @@ async function readDirectory() {
           accessAllowed,
           accessExpiresAt,
           services,
+          ...(managed ? { managed } : {}),
+          ...(sharedWithMe ? { sharedWithMe } : {}),
         },
       ];
     },
@@ -114,7 +124,7 @@ function displayAccess(device: ResolvedConnection) {
 
 function assertDeviceAccess(
   resolved: ResolvedConnection,
-  service: "exec" | "forward",
+  service: "exec" | "fs" | "forward",
 ): void {
   if (resolved.services) {
     const policy = resolved.services.find((item) => {
@@ -272,7 +282,7 @@ export function createRemoteCommand(): Command {
           );
         }
         console.log(
-          "Use --connection-id with `okou remote exec`, `okou remote upload`, `okou remote download`, or `okou remote pipe` (Desktop/Node). Request access with `okou remote request-access`. When services are listed, add --service exec for commands and rsync transfers or --service forward for pipe.",
+          "Use --connection-id with `okou remote exec`, `okou remote upload`, `okou remote download`, or `okou remote pipe` (Desktop/Node). Request access with `okou remote request-access`. When services are listed, add --service exec for commands and rsync transfers (also fs on managed nodes) or --service forward for pipe.",
         );
       }),
     );
@@ -334,7 +344,7 @@ export function createRemoteCommand(): Command {
   remote
     .command("request-access")
     .description(
-      "Ask the owner to allow a service for one hour across their Chats",
+      "Ask the current user to allow a service for one hour across their Chats",
     )
     .argument(
       "<connection-id>",
@@ -390,7 +400,7 @@ export function createRemoteCommand(): Command {
             });
             if (!policy || policy.action === "deny") {
               throw new Error(
-                "This service is unavailable or denied. Only the owner can change it in Remote access.",
+                "This service is unavailable or denied. Change your service permissions in Remote access.",
               );
             }
           } else if (action.service) {
@@ -548,7 +558,7 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
   remote
     .command("upload")
     .description(
-      "Upload a file or directory to a Desktop/Node connection via rsync (requires exec)",
+      "Upload a file or directory to a Desktop/Node connection via rsync (requires exec and, on managed nodes, fs)",
     )
     .requiredOption(
       "--connection-id <id>",
@@ -573,6 +583,7 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
         ) => {
           const resolved = await resolveConnection(options.connectionId);
           assertDeviceAccess(resolved, "exec");
+          if (resolved.managed) assertDeviceAccess(resolved, "fs");
           if (resolved.kind === "desktop") {
             assertCapability(
               "computer-use:shell:write",
@@ -598,7 +609,7 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
   remote
     .command("download")
     .description(
-      "Download a file or directory from a Desktop/Node connection via rsync (requires exec)",
+      "Download a file or directory from a Desktop/Node connection via rsync (requires exec and, on managed nodes, fs)",
     )
     .requiredOption(
       "--connection-id <id>",
@@ -623,6 +634,7 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
         ) => {
           const resolved = await resolveConnection(options.connectionId);
           assertDeviceAccess(resolved, "exec");
+          if (resolved.managed) assertDeviceAccess(resolved, "fs");
           if (resolved.kind === "desktop") {
             assertCapability(
               "computer-use:shell:write",

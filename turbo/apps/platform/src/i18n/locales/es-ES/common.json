@@ -5357,6 +5357,15 @@
     "watching": "Solo ver"
   },
   "remoteDevices": {
+    "shareDevice": "Compartir equipo",
+    "onlyMe": "Solo yo",
+    "wholeOrganization": "Toda la organización",
+    "specificMembers": "Miembros específicos",
+    "sharedWithMe": "Compartido conmigo",
+    "shared": "Compartido",
+    "sharingHelp": "Los miembros pueden autorizar a sus agentes a ejecutar comandos, acceder a archivos y reenviar puertos locales. Solo tú gestionas el uso compartido.",
+    "managedHelp": "Los permisos se aplican a tu agente en todos tus chats. Las transferencias requieren comandos y archivos. Los comandos pueden acceder a datos locales y a la red.",
+    "revocationPending": "Revocación pendiente. Reinténtalo para confirmar la desconexión.",
     "accessImmediateHelp": "Se aplica de inmediato a todas las conexiones de este dispositivo.",
     "accessOff": "Sin acceso",
     "accessScope": "Los cambios de acceso se aplican de inmediato a todos los chats.",

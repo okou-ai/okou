@@ -1,3 +1,8 @@
+import { sharedConnection } from "./remote-audience";
+import { REMOTE_SHARE_CAPABILITY } from "@okouai/api-contracts/contracts/remote-devices";
+
+import { remotePipes, remoteShares } from "@okouai/db/schema/remote-sharing";
+import { revokeRemotePipes$ } from "./remote-pipes";
 import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
 import {
   computerAccessAllowed,
@@ -9,7 +14,7 @@ import { trace } from "@opentelemetry/api";
 import { HTTPException } from "hono/http-exception";
 import { command } from "ccstate";
 import { uuid } from "zod";
-import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, or, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { ComputerUseHost } from "@okouai/api-contracts/contracts/computer-use";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
@@ -657,6 +662,17 @@ export const enrollNodeComputerUseHost$ = command(
     if (!host) {
       throw new Error("Failed to enroll node host");
     }
+    await db.delete(remoteShares).where(eq(remoteShares.connectionId, host.id));
+    signal.throwIfAborted();
+    if (
+      !(await set(
+        revokeRemotePipes$,
+        eq(remotePipes.connectionId, host.id),
+        signal,
+      ))
+    ) {
+      throw new Error("Previous registration revocation pending");
+    }
     await publishComputerUseHostsChanged(params.userId);
     signal.throwIfAborted();
     return {
@@ -753,6 +769,21 @@ export const startNodeComputerUseHost$ = command(
     if (!host) {
       return { status: "invalid_session" };
     }
+    if (!supportedCapabilities.includes(REMOTE_SHARE_CAPABILITY)) {
+      await db
+        .delete(remoteShares)
+        .where(eq(remoteShares.connectionId, host.id));
+      signal.throwIfAborted();
+      if (
+        !(await set(
+          revokeRemotePipes$,
+          eq(remotePipes.connectionId, host.id),
+          signal,
+        ))
+      ) {
+        throw new Error("Shared registration revocation pending");
+      }
+    }
     await publishComputerUseHostsChanged(params.userId);
     signal.throwIfAborted();
     return {
@@ -819,6 +850,19 @@ export const revokeNodeComputerUseHost$ = command(
     if (!revoked) {
       return { status: "invalid_connection" };
     }
+    await db
+      .delete(remoteShares)
+      .where(eq(remoteShares.connectionId, revoked.id));
+    signal.throwIfAborted();
+    if (
+      !(await set(
+        revokeRemotePipes$,
+        eq(remotePipes.connectionId, revoked.id),
+        signal,
+      ))
+    ) {
+      throw new Error("Waiting for Pipe Worker revocation");
+    }
     publishComputerUseAccessRevokedSafely({
       userId: revoked.userId,
       orgId: revoked.orgId,
@@ -830,6 +874,19 @@ export const revokeNodeComputerUseHost$ = command(
     return { status: "stopped", hostId: revoked.id };
   },
 );
+
+function hostTransport(host: ComputerUseHostRow) {
+  const managed = Boolean(
+    host.sessionId &&
+    isNodeHostSessionId(host.sessionId) &&
+    host.supportedCapabilities.includes(REMOTE_SHARE_CAPABILITY),
+  );
+  return {
+    ownerId: host.userId,
+    managed,
+    localPort: managed ? null : host.localPort,
+  };
+}
 
 const availableCommandHosts$ = command(
   async (
@@ -849,10 +906,15 @@ const availableCommandHosts$ = command(
       .where(
         and(
           eq(computerUseHosts.orgId, params.orgId),
-          eq(computerUseHosts.userId, params.userId),
+          or(
+            and(
+              eq(computerUseHosts.userId, params.userId),
+              computerAccessAllowed(),
+            ),
+            sharedConnection(params),
+          ),
           isNull(computerUseHosts.revokedAt),
           eq(computerUseHosts.id, params.targetHostId),
-          computerAccessAllowed(),
           params.runId
             ? remoteDeviceRunActive(params, params.runId)
             : undefined,
@@ -897,6 +959,8 @@ export const resolveAgentNodeAccess$ = command(
         readonly status: "allowed";
         readonly hostId: string;
         readonly connectionGeneration: number;
+        readonly ownerId: string;
+        readonly managed: boolean;
         readonly localPort: number | null;
         readonly maxTtlSeconds?: number;
         readonly accessDeadline?: number;
@@ -934,7 +998,7 @@ export const resolveAgentNodeAccess$ = command(
       status: "allowed" as const,
       hostId: host.id,
       connectionGeneration: host.connectionGeneration,
-      localPort: host.localPort,
+      ...hostTransport(host),
     };
     const device = await set(
       serviceDeadline$,
@@ -998,6 +1062,7 @@ export const resolveLoopbackNodeAccess$ = command(
           isNull(computerUseHosts.revokedAt),
           isNotNull(computerUseHosts.localPort),
           sql`NOT ${hasServiceGrants()}`,
+          sql`NOT (${computerUseHosts.supportedCapabilities} @> jsonb_build_array(${REMOTE_SHARE_CAPABILITY}::text))`,
         ),
       )
       .limit(1);
@@ -1039,6 +1104,8 @@ export const resolveBrowserNodeAccess$ = command(
         readonly status: "allowed";
         readonly hostId: string;
         readonly connectionGeneration: number;
+        readonly ownerId: string;
+        readonly managed: boolean;
         readonly localPort: number | null;
         readonly maxTtlSeconds?: number;
         readonly accessDeadline?: number;
@@ -1052,16 +1119,20 @@ export const resolveBrowserNodeAccess$ = command(
     const [existing] = await get(db$)
       .select({
         id: computerUseHosts.id,
-        deviceAllowed: sql`${computerAccessAllowed()}`.mapWith(
-          pgBooleanDecoder,
-        ),
+        deviceAllowed:
+          sql`(${computerAccessAllowed()} OR ${sharedConnection(params)})`.mapWith(
+            pgBooleanDecoder,
+          ),
       })
       .from(computerUseHosts)
       .where(
         and(
           eq(computerUseHosts.id, params.targetHostId),
           eq(computerUseHosts.orgId, params.orgId),
-          eq(computerUseHosts.userId, params.userId),
+          or(
+            eq(computerUseHosts.userId, params.userId),
+            sharedConnection(params),
+          ),
           isNull(computerUseHosts.revokedAt),
         ),
       )
@@ -1122,7 +1193,7 @@ export const resolveBrowserNodeAccess$ = command(
         status: "allowed",
         hostId: host.id,
         connectionGeneration: host.connectionGeneration,
-        localPort: host.localPort,
+        ...hostTransport(host),
         accessDeadline: Math.floor(device.accessExpiresAt.getTime() / 1000),
         maxTtlSeconds: remainingSeconds,
       };
@@ -1131,7 +1202,7 @@ export const resolveBrowserNodeAccess$ = command(
       status: "allowed",
       hostId: host.id,
       connectionGeneration: host.connectionGeneration,
-      localPort: host.localPort,
+      ...hostTransport(host),
     };
   },
 );

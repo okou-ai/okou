@@ -7,7 +7,6 @@ import type { Uint8ArrayList } from "uint8arraylist";
 export const MAX_STREAMS = 128;
 
 export interface RelayLinkOptions {
-  readonly role?: "host" | "client";
   /** The relay accepted the WebSocket. The other peer may still be absent. */
   readonly onConnected?: () => void;
   readonly pairTimeoutMs?: number;
@@ -26,12 +25,9 @@ export interface TunnelLink {
 class SocketTransport extends AbstractMessageStream {
   private monitor?: ReturnType<typeof setInterval>;
 
-  constructor(
-    private readonly socket: WebSocket,
-    inbound: boolean,
-  ) {
+  constructor(private readonly socket: WebSocket) {
     super({
-      direction: inbound ? "inbound" : "outbound",
+      direction: "outbound",
       log: logger("okou:tunnel"),
     });
     this.addEventListener("close", () => {
@@ -76,8 +72,7 @@ function connect(
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(url);
     socket.binaryType = "arraybuffer";
-    const host = relay?.role === "host";
-    const transport = new SocketTransport(socket, host);
+    const transport = new SocketTransport(socket);
     let mux: TunnelLink["mux"] | undefined;
     let onConnected = relay?.onConnected;
     const accepted = () => {
@@ -132,8 +127,8 @@ function connect(
       }
       // Yamux sends its first RTT probe immediately, so wait for a peer.
       mux = yamux({
-        maxInboundStreams: host ? MAX_STREAMS + 1 : 0,
-        maxOutboundStreams: host ? 0 : MAX_STREAMS + 1,
+        maxInboundStreams: 0,
+        maxOutboundStreams: MAX_STREAMS + 1,
         streamOptions: { maxStreamWindowSize: 1024 * 1024 },
       })().createStreamMuxer(transport);
       clearTimeout(timer);

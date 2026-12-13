@@ -5357,6 +5357,15 @@
     "watching": "Sola lettura"
   },
   "remoteDevices": {
+    "shareDevice": "Condividi computer",
+    "onlyMe": "Solo io",
+    "wholeOrganization": "Intera organizzazione",
+    "specificMembers": "Membri specifici",
+    "sharedWithMe": "Condiviso con me",
+    "shared": "Condiviso",
+    "sharingHelp": "I membri possono autorizzare i propri agenti a eseguire comandi, accedere ai file e inoltrare porte locali. Solo tu gestisci la condivisione.",
+    "managedHelp": "I permessi valgono per il tuo agente in tutte le chat. I trasferimenti richiedono comandi e file. I comandi possono accedere ai dati locali e alla rete.",
+    "revocationPending": "Revoca in sospeso. Riprova per confermare la chiusura delle connessioni.",
     "accessImmediateHelp": "Si applica immediatamente a tutte le connessioni su questo dispositivo.",
     "accessOff": "Accesso disattivato",
     "accessScope": "Le modifiche di accesso si applicano subito a tutte le chat.",

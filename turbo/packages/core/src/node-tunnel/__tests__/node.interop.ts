@@ -605,6 +605,67 @@ describe("Rust node ↔ TypeScript client", () => {
     }
   });
 
+  it("binds a managed ticket and renewals to its member and relay service set", async () => {
+    const relay = new TestRelay();
+    await new Promise<void>((resolve) => {
+      relay.server.once("listening", resolve);
+    });
+    const sub = "org_1:user_1";
+    const grant = {
+      pipeId: pipeToken(),
+      port: 18,
+      sub,
+      exp: Math.floor(Date.now() / 1000) + 300,
+      relayUrl: relay.url,
+    };
+    const fsTicket = ticket({
+      scope: ["svc:meta", "svc:fs"],
+      link: "relay:" + sub + ":18",
+    });
+    try {
+      await expect(loopback(fsTicket)).rejects.toMatchObject({
+        code: "ticket_invalid",
+      });
+      node.control({
+        type: "pipeWake",
+        payload: { ...grant, hostSig: pipeToken(), mode: "tunnel" },
+      });
+      const session = await openRelayTunnel({
+        grant: { ...grant, clientSig: pipeToken() },
+        ticket: fsTicket,
+        expectedNodeId: NODE_ID,
+        client,
+        signal: AbortSignal.timeout(10000),
+      });
+      try {
+        await expect(
+          session.reauth(
+            ticket({ link: "relay:" + sub + ":17", scope: ["svc:exec"] }),
+          ),
+        ).rejects.toMatchObject({ code: "ticket_invalid" });
+        await expect(
+          session.reauth(
+            ticket({
+              sub: "org_1:user_2",
+              link: "relay:org_1:user_2:18",
+              scope: ["svc:fs"],
+            }),
+          ),
+        ).rejects.toMatchObject({ code: "ticket_invalid" });
+        const meta = await nodeTunnelFetch(session, "svc:meta", {
+          method: "GET",
+          path: "/v1/meta",
+          ticket: fsTicket,
+        });
+        expect(await meta.json()).toMatchObject({ nodeId: NODE_ID });
+      } finally {
+        session.close();
+      }
+    } finally {
+      relay.close();
+    }
+  });
+
   it("opens a relay tunnel through openRelayTunnel", async () => {
     const relay = new TestRelay();
     await new Promise<void>((resolve) => {

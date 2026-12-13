@@ -15,6 +15,8 @@ pub mod http;
 pub mod link_relay;
 pub mod link_ws;
 mod registry;
+pub mod sandbox;
+mod sandbox_client;
 pub mod server;
 pub mod services;
 pub mod session;

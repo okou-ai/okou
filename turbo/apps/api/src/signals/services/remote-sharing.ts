@@ -1,0 +1,282 @@
+import { command } from "ccstate";
+import { and, eq, exists, inArray, ne, notInArray, or, sql } from "drizzle-orm";
+
+import type { RemoteAudience } from "@okouai/api-contracts/contracts/remote-devices";
+import { computerUseHosts as hosts } from "@okouai/db/runtime/computer-use-host";
+import {
+  remoteShares as shares,
+  remoteMemberGrants as grants,
+  remotePipes as pipes,
+} from "@okouai/db/schema/remote-sharing";
+import { db$, writeDb$ } from "../external/db";
+import { clerk$ } from "../external/clerk";
+import { publishRemoteDevicesChangedSafely } from "../external/realtime";
+import { sharedThreadMember$ } from "./shared-thread-access.service";
+import type { RemoteDeviceOwner } from "./remote-device-access";
+import { remoteSharingEnabled$ } from "./remote-service-feature";
+import { revokeRemotePipes$, departedPipes } from "./remote-pipes";
+import { shareableHost } from "./remote-audience";
+
+export function audience(
+  row: typeof shares.$inferSelect | null,
+): RemoteAudience {
+  if (!row) {
+    return { scope: "private" };
+  }
+  return row.organization
+    ? { scope: "organization" }
+    : { scope: "members", userIds: row.members };
+}
+export const mayUseSharedHost$ = command(
+  async ({ get, set }, actor: RemoteDeviceOwner, signal: AbortSignal) => {
+    if (!(await get(remoteSharingEnabled$))) {
+      return false;
+    }
+    return Boolean(
+      await set(sharedThreadMember$, actor.orgId, actor.userId, signal),
+    );
+  },
+);
+
+const validateRecipients$ = command(
+  async (
+    { get },
+    owner: RemoteDeviceOwner,
+    members: string[],
+    signal: AbortSignal,
+  ) => {
+    const result = await get(
+      clerk$,
+    ).organizations.getOrganizationMembershipList(
+      {
+        organizationId: owner.orgId,
+        userId: members,
+        limit: members.length,
+      },
+      undefined,
+      signal,
+    );
+    signal.throwIfAborted();
+    const valid = new Set(
+      result.data
+        .filter((item) => {
+          return item.organization.id === owner.orgId;
+        })
+        .map((item) => {
+          return item.publicUserData?.userId;
+        }),
+    );
+    return members.every((id) => {
+      return id !== owner.userId && valid.has(id);
+    });
+  },
+);
+function ownedShareable(owner: RemoteDeviceOwner, connectionId: string) {
+  return and(
+    eq(hosts.id, connectionId),
+    eq(hosts.userId, owner.userId),
+    eq(hosts.orgId, owner.orgId),
+    shareableHost(),
+  );
+}
+
+const saveAudience$ = command(
+  async (
+    { set },
+    owner: RemoteDeviceOwner,
+    policy: typeof shares.$inferInsert,
+    signal: AbortSignal,
+  ) => {
+    const { connectionId, organization, members } = policy;
+    const db = set(writeDb$);
+    const saved = db.$with("saved").as(
+      db
+        .insert(shares)
+        .select(
+          db
+            .select({
+              connectionId: hosts.id,
+              organization: sql`${organization}::boolean`
+                .mapWith(shares.organization)
+                .as("organization"),
+              members: sql`${sql.param(members, shares.members)}::text[]`
+                .mapWith(shares.members)
+                .as("members"),
+            })
+            .from(hosts)
+            .where(ownedShareable(owner, connectionId))
+            .for("share"),
+        )
+        .onConflictDoUpdate({
+          target: shares.connectionId,
+          set: { organization, members },
+        })
+        .returning({ id: shares.connectionId }),
+    );
+    // Commit the new audience and grant removal together. Check the old
+    // audience too, so a grant that raced a removal cannot be restored on
+    // a later invitation. The CTE reads the pre-update snapshot of shares.
+    const removed = db.$with("removed").as(
+      db
+        .delete(grants)
+        .where(
+          and(
+            inArray(
+              grants.connectionId,
+              db.select({ id: saved.id }).from(saved),
+            ),
+            or(
+              members.length ? notInArray(grants.userId, members) : undefined,
+              exists(
+                db
+                  .select({ id: shares.connectionId })
+                  .from(shares)
+                  .where(
+                    and(
+                      eq(shares.connectionId, grants.connectionId),
+                      eq(shares.organization, false),
+                      sql`NOT (${grants.userId} = ANY(${shares.members}))`,
+                    ),
+                  ),
+              ),
+            ),
+          ),
+        )
+        .returning({ userId: grants.userId }),
+    );
+    const result = await db
+      .with(saved, removed)
+      .select({ id: saved.id })
+      .from(saved);
+    signal.throwIfAborted();
+    return result;
+  },
+);
+
+export const shareConnection$ = command(
+  async (
+    { get, set },
+    owner: RemoteDeviceOwner,
+    connectionId: string,
+    access: RemoteAudience,
+    signal: AbortSignal,
+  ) => {
+    const [target] = await get(db$)
+      .select({
+        id: hosts.id,
+        previous: shares,
+      })
+      .from(hosts)
+      .leftJoin(shares, eq(shares.connectionId, hosts.id))
+      .where(ownedShareable(owner, connectionId));
+    signal.throwIfAborted();
+    if (!target) {
+      return "missing";
+    }
+    const members =
+      access.scope === "members" ? [...new Set(access.userIds)] : [];
+    if (access.scope === "private") {
+      await set(writeDb$)
+        .delete(shares)
+        .where(eq(shares.connectionId, connectionId));
+    } else {
+      if (!(await get(remoteSharingEnabled$))) {
+        return "missing";
+      }
+      if (
+        members.length &&
+        !(await set(validateRecipients$, owner, members, signal))
+      ) {
+        return "invalid";
+      }
+      signal.throwIfAborted();
+      const organization = access.scope === "organization";
+      const result = await set(
+        saveAudience$,
+        owner,
+        { connectionId, organization, members },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!result.length) {
+        return "missing";
+      }
+    }
+    signal.throwIfAborted();
+    const confirmed =
+      access.scope === "organization" ||
+      (await set(
+        revokeRemotePipes$,
+        and(
+          eq(pipes.connectionId, connectionId),
+          ne(pipes.userId, owner.userId),
+          members.length ? notInArray(pipes.userId, members) : undefined,
+        ),
+        signal,
+      ));
+    signal.throwIfAborted();
+    await Promise.all(
+      [
+        ...new Set([
+          owner.userId,
+          ...(target.previous?.members ?? []),
+          ...members,
+        ]),
+      ].map((userId) => {
+        return publishRemoteDevicesChangedSafely({
+          orgId: owner.orgId,
+          userId,
+        });
+      }),
+    );
+    signal.throwIfAborted();
+    return confirmed ? "saved" : "pending";
+  },
+);
+
+export const removeMemberRemoteAccess$ = command(
+  async ({ set }, actor: RemoteDeviceOwner, signal: AbortSignal) => {
+    const db = set(writeDb$);
+    const organizationHosts = db
+      .select({ id: hosts.id })
+      .from(hosts)
+      .where(eq(hosts.orgId, actor.orgId));
+    const owned = db
+      .select({ id: hosts.id })
+      .from(hosts)
+      .where(and(eq(hosts.orgId, actor.orgId), eq(hosts.userId, actor.userId)));
+    const selected = and(
+      inArray(shares.connectionId, organizationHosts),
+      sql`${actor.userId}=ANY(${shares.members})`,
+    );
+    signal.throwIfAborted();
+    await db
+      .delete(shares)
+      .where(
+        or(
+          inArray(shares.connectionId, owned),
+          and(selected, sql`cardinality(${shares.members})=1`),
+        ),
+      );
+    signal.throwIfAborted();
+    await db
+      .update(shares)
+      .set({ members: sql`array_remove(${shares.members},${actor.userId})` })
+      .where(selected);
+    signal.throwIfAborted();
+    await db
+      .delete(grants)
+      .where(
+        and(
+          eq(grants.userId, actor.userId),
+          inArray(grants.connectionId, organizationHosts),
+        ),
+      );
+    signal.throwIfAborted();
+    return set(
+      revokeRemotePipes$,
+      departedPipes(actor.orgId, actor.userId),
+      signal,
+    );
+  },
+);

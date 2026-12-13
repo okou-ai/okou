@@ -5282,6 +5282,15 @@
     "watching": "View only"
   },
   "remoteDevices": {
+    "shareDevice": "Share computer",
+    "onlyMe": "Only me",
+    "wholeOrganization": "Entire organization",
+    "specificMembers": "Specific members",
+    "sharedWithMe": "Shared with me",
+    "shared": "Shared",
+    "sharingHelp": "Members can authorize their own agents to run commands, access files and forward local ports on this computer. Only you can manage sharing.",
+    "managedHelp": "These permissions apply to your agent across your chats. File transfers require both commands and files. Commands can access local data and the network.",
+    "revocationPending": "Revocation pending. Retry to confirm that the connections have closed.",
     "accessImmediateHelp": "Applies immediately to this connection across all chats.",
     "accessOff": "Access off",
     "accessScope": "Access changes apply immediately across all chats.",

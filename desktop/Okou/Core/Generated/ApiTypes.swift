@@ -391,6 +391,46 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       }
     }
 
+    public enum Sharing: Codable, Equatable, Sendable {
+      case `private`
+      case organization
+      case members([String])
+
+      private enum CodingKeys: String, CodingKey {
+        case scope = "scope"
+        case userIds = "userIds"
+      }
+
+      public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .scope) {
+        case "private":
+          self = .`private`
+        case "organization":
+          self = .organization
+        case "members":
+          self = .members(try container.decode([String].self, forKey: .userIds))
+        case let value:
+          throw DecodingError.dataCorruptedError(
+            forKey: .scope, in: container,
+            debugDescription: "Unsupported scope: \(value)")
+        }
+      }
+
+      public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .`private`:
+          try container.encode("private", forKey: .scope)
+        case .organization:
+          try container.encode("organization", forKey: .scope)
+        case .members(let value):
+          try container.encode("members", forKey: .scope)
+          try container.encode(value, forKey: .userIds)
+        }
+      }
+    }
+
     public struct ServicesElement: Codable, Equatable, Sendable {
       /// Known wire values are constants; unknown values decode with their raw string.
       public struct Service: RawRepresentable, Codable, Hashable, Sendable {
@@ -477,6 +517,9 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
     public let accessAllowed: Bool
     public let accessExpiresAt: String?
     public let connections: [ConnectionsElement]
+    public let sharing: Sharing?
+    public let sharedWithMe: Bool?
+    public let managed: Bool?
     public let services: [ServicesElement]?
 
     public init(
@@ -485,6 +528,9 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       accessAllowed: Bool,
       accessExpiresAt: String?,
       connections: [ConnectionsElement],
+      sharing: Sharing? = nil,
+      sharedWithMe: Bool? = nil,
+      managed: Bool? = nil,
       services: [ServicesElement]? = nil
     ) {
       self.id = id
@@ -492,6 +538,9 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       self.accessAllowed = accessAllowed
       self.accessExpiresAt = accessExpiresAt
       self.connections = connections
+      self.sharing = sharing
+      self.sharedWithMe = sharedWithMe
+      self.managed = managed
       self.services = services
     }
 
@@ -501,6 +550,9 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       case accessAllowed = "accessAllowed"
       case accessExpiresAt = "accessExpiresAt"
       case connections = "connections"
+      case sharing = "sharing"
+      case sharedWithMe = "sharedWithMe"
+      case managed = "managed"
       case services = "services"
     }
 
@@ -518,6 +570,9 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       }
       accessExpiresAt = try container.decodeIfPresent(String.self, forKey: .accessExpiresAt)
       connections = try container.decode([ConnectionsElement].self, forKey: .connections)
+      sharing = try container.decodeIfPresent(Sharing.self, forKey: .sharing)
+      sharedWithMe = try container.decodeIfPresent(Bool.self, forKey: .sharedWithMe)
+      managed = try container.decodeIfPresent(Bool.self, forKey: .managed)
       services = try container.decodeIfPresent([ServicesElement].self, forKey: .services)
     }
 
@@ -528,6 +583,9 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       try container.encode(accessAllowed, forKey: .accessAllowed)
       try container.encode(accessExpiresAt, forKey: .accessExpiresAt)
       try container.encode(connections, forKey: .connections)
+      try container.encodeIfPresent(sharing, forKey: .sharing)
+      try container.encodeIfPresent(sharedWithMe, forKey: .sharedWithMe)
+      try container.encodeIfPresent(managed, forKey: .managed)
       try container.encodeIfPresent(services, forKey: .services)
     }
   }

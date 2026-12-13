@@ -1,3 +1,6 @@
+import { uuid } from "zod";
+import { decodeSandboxTokenPayload } from "../api/config";
+import { dialGuestRelay } from "@okouai/core/node-tunnel/guest-relay";
 import {
   openLoopbackTunnel,
   openWokenRelayTunnel,
@@ -32,6 +35,7 @@ export interface CliTunnel {
   /** Ticket for service request headers; renewed while the tunnel is open. */
   ticket(): string;
   /** The calling run's chat thread, for the Desktop activity log. */
+  readonly managed?: boolean;
   readonly thread: {
     readonly threadId?: string;
     readonly threadTitle?: string;
@@ -61,7 +65,8 @@ export async function openCliTunnel(options: {
   };
 
   let session: NodeTunnelSession | null = null;
-  if (issued.localPort !== null) {
+  const runId = uuid().safeParse(decodeSandboxTokenPayload()?.runId).data;
+  if (!runId && !issued.managed && issued.localPort !== null) {
     try {
       session = await openLoopbackTunnel({
         ...base,
@@ -78,8 +83,12 @@ export async function openCliTunnel(options: {
   session ??= await openWokenRelayTunnel({
     ...base,
     ticket,
+    ...(runId ? { dial: dialGuestRelay(runId) } : {}),
     requestPipe: () => {
-      return createNodeTunnelPipe({ connectionId: options.connectionId });
+      return createNodeTunnelPipe({
+        connectionId: options.connectionId,
+        ...(issued.managed ? { services: options.services } : {}),
+      });
     },
     windowsMs: options.relayWindowsMs ?? RELAY_WINDOWS_MS,
     // The CLI command owns no cancellation; its process exit ends the open.
@@ -152,12 +161,17 @@ function manageTunnel(
     ticket: () => {
       return ticket;
     },
-    thread: {
-      ...(issued.threadId === undefined ? {} : { threadId: issued.threadId }),
-      ...(issued.threadTitle === undefined
-        ? {}
-        : { threadTitle: issued.threadTitle }),
-    },
+    managed: issued.managed,
+    thread: issued.managed
+      ? {}
+      : {
+          ...(issued.threadId === undefined
+            ? {}
+            : { threadId: issued.threadId }),
+          ...(issued.threadTitle === undefined
+            ? {}
+            : { threadTitle: issued.threadTitle }),
+        },
     close: (reason) => {
       stopRenewal();
       opened.close(reason);

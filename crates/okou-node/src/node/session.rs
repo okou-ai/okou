@@ -30,13 +30,26 @@ const TARGET_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const GOAWAY_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The link a session runs on. Loopback-only tickets are refused on relays.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LinkKind {
     Loopback,
     Relay,
+    Managed(String),
+    Sandbox(Arc<super::sandbox::Publication>),
 }
 
-const LOOPBACK_ONLY_MESSAGE: &str = "Ticket is valid only on a loopback connection";
+impl LinkKind {
+    fn accepts(&self, claims: &TicketClaims) -> bool {
+        match self {
+            Self::Sandbox(publication) => publication.accepts(claims),
+            Self::Loopback => claims.managed_link.is_none(),
+            Self::Relay => !claims.loopback_only && claims.managed_link.is_none(),
+            Self::Managed(link) => claims.managed_link.as_ref() == Some(link),
+        }
+    }
+}
+
+const LINK_ERROR: &str = "Ticket does not authorize this transport";
 
 /// One Desktop activity record per forwarded port, like the legacy forward
 /// pipe: `running` at the session's first stream to the port, `succeeded`
@@ -193,18 +206,21 @@ async fn serve_session(
         Ok(claims) => claims,
         Err(err) => return reject(&mut control, err.code(), &err.to_string()).await,
     };
-    if claims.loopback_only && kind == LinkKind::Relay {
-        return reject(&mut control, "ticket_invalid", LOOPBACK_ONLY_MESSAGE).await;
+    if !kind.accepts(&claims) {
+        return reject(&mut control, "ticket_invalid", LINK_ERROR).await;
     }
     let Some(node_id) = ctx.node_id() else {
         return reject(&mut control, "ticket_invalid", "Node is not registered").await;
     };
-    let services: Vec<String> = ctx
-        .services()
-        .into_iter()
-        .filter(|service| claims.allows(service))
-        .map(str::to_string)
-        .collect();
+    let services: Vec<String> = if matches!(kind, LinkKind::Sandbox(_)) {
+        claims.scope.clone()
+    } else {
+        ctx.services()
+            .into_iter()
+            .filter(|service| claims.allows(service))
+            .map(str::to_string)
+            .collect()
+    };
     let welcome = Control::Welcome {
         version: PROTOCOL_VERSION,
         node_id,
@@ -266,6 +282,10 @@ async fn serve_session(
                         _ => return "control stream closed".into(),
                     },
                     Some(stream) = incoming.recv() => {
+                        if let LinkKind::Sandbox(publication) = &kind {
+                            tasks.spawn(publication.clone().serve(stream,claims.clone(),draining));
+                            continue;
+                        }
                         tasks.spawn(serve_stream(
                             stream,
                             ctx.clone(),
@@ -281,9 +301,7 @@ async fn serve_session(
                 Ok(next) if next.sub != claims.sub => {
                     error("ticket_invalid", "Ticket subject changed")
                 }
-                Ok(next) if next.loopback_only && kind == LinkKind::Relay => {
-                    error("ticket_invalid", LOOPBACK_ONLY_MESSAGE)
-                }
+                Ok(next) if !kind.accepts(&next) => error("ticket_invalid", LINK_ERROR),
                 Ok(next) => {
                     claims = next;
                     Control::ReauthOk {
@@ -407,7 +425,7 @@ async fn serve_stream(
         }
         Target::Service(scope) => {
             write_json(&mut stream, &Control::Opened).await?;
-            services::serve_tunnel(&mut stream, ctx, scope).await?;
+            services::serve_tunnel(&mut stream, ctx, scope, claims.managed_link.as_deref()).await?;
             stream.shutdown().await?;
         }
     }

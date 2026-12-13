@@ -71,12 +71,30 @@ pub(super) async fn run_ws_link<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
+    pump(ws, kind != LinkKind::Loopback, |transport| async move {
+        tokio::select! {
+            ()=cancel.cancelled()=>ctx.cancel_reason().to_string(),
+            reason=session::run(transport,ctx.clone(),kind)=>reason,
+        }
+    })
+    .await
+}
+
+pub(super) async fn pump<S, F>(
+    ws: WebSocketStream<S>,
+    relay: bool,
+    run: impl FnOnce(tokio::io::DuplexStream) -> F,
+) -> String
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    F: Future<Output = String>,
+{
     let (mut sink, mut messages) = ws.split();
     let (transport, socket) = tokio::io::duplex(BUFFER_SIZE);
     let (mut output, mut input) = tokio::io::split(socket);
     let receive = async {
         loop {
-            let next = if kind == LinkKind::Relay {
+            let next = if relay {
                 match tokio::time::timeout(RELAY_SILENCE_TIMEOUT, messages.next()).await {
                     Ok(next) => next,
                     Err(_) => return Some("relay timed out".to_string()),
@@ -114,14 +132,13 @@ where
                         Ok(count) => Message::Binary(buffer.get(..count).unwrap_or_default().to_vec().into()),
                         Err(_) => return Err("link closed"),
                     },
-                    _ = heartbeat.tick(), if kind == LinkKind::Relay => Message::Text("ping".into()),
+                    _ = heartbeat.tick(), if relay => Message::Text("ping".into()),
                 };
                 sink.send(message).await.map_err(|_| "link closed")?;
             }
         };
-        let serve = async { Ok::<_, &str>(session::run(transport, ctx.clone(), kind).await) };
+        let serve = async { Ok::<_, &str>(run(transport).await) };
         tokio::select! {
-            () = cancel.cancelled() => ctx.cancel_reason().to_string(),
             Some(reason) = receive => reason,
             result = async { tokio::try_join!(serve, transmit) } => match result {
                 Ok((reason, ())) => reason,
@@ -130,11 +147,11 @@ where
         }
     };
     let _ = tokio::time::timeout(std::time::Duration::from_secs(1), async {
-        if kind == LinkKind::Relay {
+        if relay {
             let close = serde_json::json!({"type":"close","reason":reason});
             let _ = sink.send(Message::Text(close.to_string().into())).await;
         }
-        if sink.close().await.is_ok() && kind == LinkKind::Loopback {
+        if sink.close().await.is_ok() && !relay {
             while let Some(Ok(message)) = messages.next().await {
                 if message.is_close() {
                     break;

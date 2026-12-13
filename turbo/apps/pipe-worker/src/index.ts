@@ -60,6 +60,7 @@ interface PipeMetrics {
 
 type PipeCloseOutcome =
   | "peer_close"
+  | "revoked"
   | "expired"
   | "pair_timeout"
   | "peer_gone"
@@ -80,6 +81,7 @@ const PAIR_TIMEOUT_MS = 90_000;
 const MAX_PIPE_LIFETIME_MS = 60 * 60 * 1000;
 const MAX_PIPE_GRANT_TTL_SECONDS = MAX_PIPE_LIFETIME_MS / 1000;
 const MAX_CLOCK_SKEW_SECONDS = 5 * 60;
+const REVOKED_UNTIL = "revokedUntil";
 const EXPIRES_AT_KEY = "expiresAt";
 const PIPE_METRICS_KEY = "metrics";
 
@@ -298,8 +300,14 @@ function logPipeClosed(
 }
 
 export class PipeRendezvous extends DurableObject<Env> {
+  // Hydrate once when the object wakes. Forwarding a frame does not need
+  // storage I/O. Revocation changes the in-memory gate before its first await.
+  private revokedUntil: number | undefined;
+  private expiresAt: number | undefined;
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    this.revokedUntil = ctx.storage.kv.get<number>(REVOKED_UNTIL);
+    this.expiresAt = ctx.storage.kv.get<number>(EXPIRES_AT_KEY);
     // Liveness probes from both peers are answered without waking the
     // object, so idle pipes stay hibernated.
     ctx.setWebSocketAutoResponse(
@@ -314,6 +322,19 @@ export class PipeRendezvous extends DurableObject<Env> {
       return new Response("Not found", { status: 404 });
     }
     const pipeId = pathMatch[1];
+    if (request.method === "DELETE") {
+      // The edge authenticates the command. Persist the refusal even if neither
+      // peer has connected yet. A late upgrade must not resurrect this pipe.
+      return this.ctx.blockConcurrencyWhile(async () => {
+        const until =
+          Date.now() + MAX_PIPE_LIFETIME_MS + MAX_CLOCK_SKEW_SECONDS * 1000;
+        this.revokedUntil = until;
+        await this.ctx.storage.put(REVOKED_UNTIL, until);
+        await this.ctx.storage.setAlarm(until);
+        await this.shutdown(4403, "Access revoked", "revoked");
+        return new Response(null, { status: 204 });
+      });
+    }
     const role = parseRole(singleSearchParam(requestUrl, "role"));
     if (!role) {
       return new Response("Invalid role", { status: 400 });
@@ -334,6 +355,9 @@ export class PipeRendezvous extends DurableObject<Env> {
 
     const existingMetrics =
       await this.ctx.storage.get<PipeMetrics>(PIPE_METRICS_KEY);
+    if (this.revoked() || maxExpiresAt <= Date.now()) {
+      return new Response("Grant inactive", { status: 403 });
+    }
     if (this.current(role) || existingMetrics?.firstPairedAt != null) {
       return new Response("Tunnel already connected", { status: 409 });
     }
@@ -356,6 +380,7 @@ export class PipeRendezvous extends DurableObject<Env> {
 
     const peer = this.current(peerRole(role));
     if (peer) {
+      this.expiresAt = maxExpiresAt;
       metrics = { ...metrics, firstPairedAt: now };
       await this.ctx.storage.put({
         [EXPIRES_AT_KEY]: maxExpiresAt,
@@ -382,12 +407,21 @@ export class PipeRendezvous extends DurableObject<Env> {
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  private revoked(): boolean {
+    return this.revokedUntil !== undefined;
+  }
+
   override async webSocketMessage(
     ws: WebSocket,
     message: string | ArrayBuffer,
   ): Promise<void> {
     const role = this.roleOf(ws);
-    if (!role || this.current(role) !== ws) return;
+    if (!role || this.current(role) !== ws || this.revoked()) return;
+    const deadline = this.expiresAt;
+    if (deadline !== undefined && Date.now() >= deadline) {
+      await this.shutdown(CLOSE_EXPIRED, "Pipe expired", "expired");
+      return;
+    }
     if (typeof message === "string") {
       const reason = parseCloseRequest(message);
       if (reason !== null) await this.shutdown(1000, reason, "peer_close");
@@ -435,6 +469,16 @@ export class PipeRendezvous extends DurableObject<Env> {
   }
 
   override async alarm(): Promise<void> {
+    const until = this.revokedUntil;
+    if (until !== undefined) {
+      if (until > Date.now()) {
+        await this.ctx.storage.setAlarm(until);
+      } else {
+        await this.ctx.storage.deleteAll();
+        this.revokedUntil = undefined;
+      }
+      return;
+    }
     const expiresAt = await this.ctx.storage.get<number>(EXPIRES_AT_KEY);
     if (expiresAt !== undefined && Date.now() >= expiresAt) {
       await this.shutdown(CLOSE_EXPIRED, "Pipe expired", "expired");
@@ -463,7 +507,7 @@ export class PipeRendezvous extends DurableObject<Env> {
     reason: string,
   ): Promise<void> {
     const role = this.roleOf(ws);
-    if (!role || this.current(role, ws)) return;
+    if (!role || this.current(role, ws) || this.revoked()) return;
     const expiresAt = await this.ctx.storage.get<number>(EXPIRES_AT_KEY);
     const storedMetrics =
       await this.ctx.storage.get<PipeMetrics>(PIPE_METRICS_KEY);
@@ -522,8 +566,21 @@ export class PipeRendezvous extends DurableObject<Env> {
       }
       closeWithNotice(ws, code, reason);
     }
-    await this.ctx.storage.deleteAlarm();
-    await this.ctx.storage.deleteAll();
+    if (metrics && metrics.port >= 16 && !this.revoked()) {
+      const until = this.expiresAt;
+      if (until !== undefined && until > Date.now()) {
+        this.revokedUntil = until;
+        await this.ctx.storage.put(REVOKED_UNTIL, until);
+        await this.ctx.storage.setAlarm(until);
+      }
+    }
+    this.expiresAt = undefined;
+    if (this.revoked()) {
+      await this.ctx.storage.delete([EXPIRES_AT_KEY, PIPE_METRICS_KEY]);
+    } else {
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
+    }
     if (metrics) {
       logPipeClosed(metrics, outcome, code, reason, Date.now());
     }
@@ -651,7 +708,9 @@ async function verifyPipeGrant(
   const key = await getSigningKey(env.PIPE_SIGNING_SECRET);
   if (!key) return false;
   if (singleSearchParam(url, "mode") !== "tunnel") return false;
-  const prefix = "v4:tunnel";
+  // v5 signatures use a separate domain so an older Worker cannot accept
+  // an access-controlled pipe before it can honor revocations.
+  const prefix = port >= 16 ? "v5:tunnel" : "v4:tunnel";
   const message = UTF8_ENCODER.encode(
     `${prefix}:${pipeId}:${subject.raw}:${role}:${port}:${exp}`,
   );
@@ -672,6 +731,33 @@ export default {
     const match = PIPE_PATH.exec(url.pathname);
     if (!match?.[1]) {
       return new Response("Not found", { status: 404 });
+    }
+    if (request.method === "DELETE") {
+      const key = await getSigningKey(env.PIPE_SIGNING_SECRET);
+      const signature = bytesFromBase64Url(
+        request.headers.get("X-Pipe-Revocation") ?? "",
+      );
+      const expires = parseGrantExpiry(url);
+      const now = Math.floor(Date.now() / 1000);
+      if (
+        !key ||
+        !signature ||
+        !expires ||
+        expires <= now ||
+        expires > now + MAX_CLOCK_SKEW_SECONDS ||
+        !(await crypto.subtle.verify(
+          "HMAC",
+          key,
+          signature,
+          UTF8_ENCODER.encode(`v5:revoke:${match[1]}:${expires}`),
+        ))
+      ) {
+        return new Response("Unauthorized", { status: 401 });
+      }
+      const stub = env.PIPE_RENDEZVOUS.get(
+        env.PIPE_RENDEZVOUS.idFromName(match[1]),
+      );
+      return stub.fetch(request);
     }
     if (
       request.method !== "GET" ||

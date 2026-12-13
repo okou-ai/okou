@@ -5357,6 +5357,15 @@
     "watching": "Lecture seule"
   },
   "remoteDevices": {
+    "shareDevice": "Partager l’ordinateur",
+    "onlyMe": "Moi uniquement",
+    "wholeOrganization": "Toute l’organisation",
+    "specificMembers": "Membres spécifiques",
+    "sharedWithMe": "Partagé avec moi",
+    "shared": "Partagé",
+    "sharingHelp": "Les membres peuvent autoriser leurs agents à exécuter des commandes, accéder aux fichiers et rediriger des ports locaux. Vous seul gérez le partage.",
+    "managedHelp": "Ces autorisations concernent votre agent dans toutes vos discussions. Les transferts exigent les commandes et les fichiers. Les commandes peuvent accéder aux données locales et au réseau.",
+    "revocationPending": "Révocation en attente. Réessayez pour confirmer la fermeture des connexions.",
     "accessImmediateHelp": "S’applique immédiatement à toutes les connexions sur cet appareil.",
     "accessOff": "Accès désactivé",
     "accessScope": "Les changements d’accès s’appliquent immédiatement à toutes les discussions.",

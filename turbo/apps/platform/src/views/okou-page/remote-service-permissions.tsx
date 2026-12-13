@@ -1,3 +1,4 @@
+import { ApiError } from "../../lib/api-error.ts";
 import type {
   RemoteDeviceDirectoryItem,
   RemoteServicePolicy,
@@ -180,13 +181,18 @@ export function ServiceDialogContent({
         </div>
         <p className="text-xs text-muted-foreground">
           {t(($) => {
-            return $.remoteDevices.serviceHelp;
+            return device.managed
+              ? $.remoteDevices.managedHelp
+              : $.remoteDevices.serviceHelp;
           })}
         </p>
         {result.state === "hasError" && (
           <p role="alert" className="text-sm text-destructive">
             {t(($) => {
-              return $.remoteDevices.saveFailed;
+              return result.error instanceof ApiError &&
+                result.error.code === "REVOCATION_PENDING"
+                ? $.remoteDevices.revocationPending
+                : $.remoteDevices.saveFailed;
             })}
           </p>
         )}

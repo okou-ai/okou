@@ -1,8 +1,8 @@
 # Node Tunnel Protocol (v2)
 
-Okou Desktop bundles the same Rust binary as standalone Okou Node. A running Sandbox can host a node
-with the CLI. All three use v2 over WebSocket. Rust uses `yamux` and TypeScript
-uses `@libp2p/yamux`. Both sides open a named service or a loopback TCP stream
+Okou Desktop, standalone Okou Node and the Sandbox Guest ship the same Rust
+binary. All three use v2 over WebSocket and Rust `yamux`. Browser clients use
+`@libp2p/yamux`. Both sides open a named service or a loopback TCP stream
 with the same framing. The interop suite runs the client against a compiled
 Rust node. See `fixtures/node-tunnel/` for ticket and exec examples.
 
@@ -55,7 +55,12 @@ a v2-only build.
   forwards binary messages unchanged.
 - Both peers set `mode=tunnel`. The API and Worker authenticate the string
   `v4:tunnel:{pipeId}:{sub}:{role}:{port}:{exp}` using the existing HMAC key.
-  The signed port value for a tunnel is 1. Target authorization happens on the node.
+  Personal legacy hosts and Sandbox publications use port 1. Nodes advertising
+  `node.team.v1` require `v5:tunnel` and a signed service mask in the port field.
+  The mask is 16 plus a bit for each required service (exec 1, fs 2, forward 4,
+  desktop 8). It never describes an actual TCP destination. The ticket binds
+  the same subject and mask in its `relay:<org>:<user>:<mask>` link. A Worker
+  without v5 support refuses the grant during rollout.
 - The Worker sends a JSON text `{"type":"paired"}` before binary traffic.
   Both endpoints send text `ping` every 10 seconds. The Worker answers `pong`.
   A peer may request a close with `{"type":"close","reason":"..."}`.
@@ -64,6 +69,24 @@ a v2-only build.
 - Every link failure ends the session. A fresh wake may retry a missed
   pairing or handshake on a fresh grant. Clients never replay data or retry
   an issued command. A disconnected caller may not know a command's outcome.
+
+### Team access and revocation
+
+A standalone node is private until its owner explicitly selects the organization
+or specific current organization members. Each member approves their own agent
+per service. Desktop control remains owner-only. A managed rsync transfer opens
+a separate exec + fs pipe. All required services must be allowed, and the first
+expiry bounds the grant. Managed nodes do not offer a loopback port.
+
+Before waking a managed host, the API records the random pipe ID, organization,
+owner, caller, connection, service set and expiry, then checks access again.
+A removal, departure, deletion or service revocation selects affected unexpired
+pipes. The API sends each Worker object a DELETE to `/v1/pipes/{pipeId}?exp={exp}`
+with an `X-Pipe-Revocation` HMAC over `v5:revoke:{pipeId}:{exp}`. The object
+persists refusal before acknowledging, including for a grant that has never
+connected. It stops forwarding and closes both sockets. A missing acknowledgement
+returns `503 REVOCATION_PENDING`. Retrying the change retries unconfirmed IDs.
+An interrupted stream cannot recall data or guarantee a remote process stopped.
 
 ## L2 Yamux
 
@@ -341,10 +364,12 @@ An `argv` command (rsync) is attached to its stream:
 
 ### Activity Log
 
-The node appends records to `~/.okou/pipe/activity.jsonl`, which Desktop Logs
-reads, in the same format as the legacy pipe host. Labels come from the request
-headers above (services) or the target header (`tcp`); the CLI sends the reason
-and the run's chat thread, which the API returns with the ticket.
+Desktop records local activity and cannot be shared. Standalone `okou-node run`
+supports independent `--no-shareable` and `--activity-log` switches. Activity
+logging is off by default. On shareable nodes, even before the first share,
+the API omits thread IDs and titles and the CLI omits reasons. Enabled logs
+at `~/.okou/pipe/activity.jsonl` can still include sensitive paths, commands
+and output. Local machine access is not a credential isolation boundary.
 
 - `exec`: `running` with `pid`, `cwd`, the labels, and for a script the output
   files (Desktop shows live output from them), then `succeeded`/`failed` with
@@ -360,8 +385,17 @@ and the run's chat thread, which the API returns with the ticket.
 
 ## Sandbox nodes
 
-A running Sandbox can register itself as a node and keep an outbound relay
-connection open. Only the Run's agent `OKOU_TOKEN` with `sandbox-node:publish`
+The Guest starts `okou-node sandbox <run-id>` before the Agent CLI and keeps
+its stdin and process handle. CLI exit or cancellation closes the pipe. The
+Guest waits for the child and kills it if it fails to exit. A fresh instance
+and socket are created for every Run, including reuse of a warm Guest.
+This ephemeral node never enters the personal device directory.
+
+CLI clients use a local Unix socket to register services or ask the node to
+dial an outbound relay. The Rust process owns both sides' Yamux sessions.
+The Guest provides its ordinary Run token placeholder. The existing MITM
+proxy resolves it only for the bound API origin. No interactive login or
+long-lived node credential is involved. Only the Run's `OKOU_TOKEN` with `sandbox-node:publish`
 can register, rotate or release that node. The `sandboxNode` switch controls
 issuance of this capability. No Desktop enrollment or device approval is needed.
 

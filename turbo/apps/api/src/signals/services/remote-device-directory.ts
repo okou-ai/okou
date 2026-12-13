@@ -1,10 +1,21 @@
-import { servicePermissionsEnabled$ } from "./remote-service-feature";
+import { sharedConnection } from "./remote-audience";
+import {
+  remoteShares,
+  remoteMemberGrants,
+} from "@okouai/db/schema/remote-sharing";
+import { audience, mayUseSharedHost$ } from "./remote-sharing";
+import { isNodeHostSessionId } from "./computer-use-host-auth.service";
+import {
+  servicePermissionsEnabled$,
+  remoteSharingEnabled$,
+} from "./remote-service-feature";
 import { remoteServiceGrants } from "@okouai/db/schema/remote-service-grant";
 import { servicePolicies } from "./remote-service-access";
-import type {
-  RemoteDevice,
-  RemoteDeviceConnectionKind,
-  RemoteDeviceDirectoryItem,
+import {
+  REMOTE_SHARE_CAPABILITY,
+  type RemoteDevice,
+  type RemoteDeviceConnectionKind,
+  type RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { phoneUseDevices } from "@okouai/db/runtime/phone-use";
@@ -75,10 +86,156 @@ export function remoteDeviceView(
   };
 }
 
+const sharedDevices$ = command(
+  async (
+    { get, set },
+    owner: RemoteDeviceOwner,
+    runActive: SQL | undefined,
+    signal: AbortSignal,
+  ) => {
+    const db = get(db$);
+    const devices: RemoteDeviceDirectoryItem[] = [];
+    const shared = await db
+      .select({
+        id: computerUseHosts.id,
+        displayName: computerUseHosts.displayName,
+        lastSeenAt: computerUseHosts.lastSeenAt,
+        grant: remoteMemberGrants,
+      })
+      .from(computerUseHosts)
+      .leftJoin(
+        remoteMemberGrants,
+        and(
+          eq(remoteMemberGrants.connectionId, computerUseHosts.id),
+          eq(remoteMemberGrants.userId, owner.userId),
+        ),
+      )
+      .where(and(sharedConnection(owner), runActive));
+    signal.throwIfAborted();
+    if (shared.length && (await set(mayUseSharedHost$, owner, signal))) {
+      const groups = new Map<string, typeof shared>();
+      for (const row of shared) {
+        const group = groups.get(row.id) ?? [];
+        group.push(row);
+        groups.set(row.id, group);
+      }
+      for (const group of groups.values()) {
+        const host = group[0];
+        if (!host) {
+          continue;
+        }
+        const services = servicePolicies(
+          false,
+          group.flatMap((item) => {
+            return item.grant ? [item.grant] : [];
+          }),
+          { accessAllowed: false, accessExpiresAt: null },
+          nowDate(),
+        );
+        devices.push({
+          id: host.id,
+          displayName: host.displayName,
+          sharedWithMe: true,
+          managed: true,
+          services,
+          accessAllowed: services.some((policy) => {
+            return policy.action === "allow";
+          }),
+          accessExpiresAt: null,
+          connections: [
+            {
+              id: host.id,
+              displayName: host.displayName,
+              kind: "desktop",
+              lastSeenAt: host.lastSeenAt.toISOString(),
+              supportsRemoteDesktop: false,
+              sshDependencyIds: [],
+            },
+          ],
+        });
+      }
+    }
+    return devices;
+  },
+);
+
+function screenSharing(sessionId?: string | null, appVersion?: string | null) {
+  return Boolean(
+    sessionId && appVersion && supportsScreenSharing(sessionId, appVersion),
+  );
+}
+
+function directoryDevice(
+  row: Pick<
+    typeof computerUseHosts.$inferSelect,
+    "id" | "displayName" | "accessAllowed" | "accessExpiresAt"
+  > & {
+    sessionId?: string | null;
+    appVersion?: string | null;
+    capabilities?: readonly string[];
+  },
+  lastSeenAt: Date,
+  kind: RemoteDeviceConnectionKind,
+  {
+    enabled,
+    sharing,
+    runActive,
+    saved,
+    share,
+  }: {
+    enabled: boolean;
+    sharing: boolean;
+    runActive: SQL | undefined;
+    saved: (typeof remoteServiceGrants.$inferSelect)[] | undefined;
+    share: typeof remoteShares.$inferSelect | undefined;
+  },
+): RemoteDeviceDirectoryItem {
+  const supported = row.capabilities?.includes(NODE_TUNNEL_CAPABILITY);
+  const supportsRemoteDesktop =
+    supported === true && screenSharing(row.sessionId, row.appVersion);
+  const managed =
+    row.sessionId &&
+    isNodeHostSessionId(row.sessionId) &&
+    row.capabilities?.includes(REMOTE_SHARE_CAPABILITY);
+  const canShare = sharing && managed;
+  const services =
+    kind === "desktop" && (enabled || saved || managed)
+      ? supported
+        ? servicePolicies(supportsRemoteDesktop, saved ?? [], row, nowDate())
+        : []
+      : undefined;
+  return {
+    ...remoteDeviceView(row),
+    ...(managed ? { managed: true as const } : {}),
+    ...(!runActive && (canShare || share)
+      ? { sharing: audience(share ?? null) }
+      : {}),
+    ...(services
+      ? {
+          services,
+          accessAllowed: services.some((policy) => {
+            return policy.action === "allow";
+          }),
+          accessExpiresAt: null,
+        }
+      : {}),
+    connections: [
+      {
+        id: row.id,
+        displayName: row.displayName,
+        kind,
+        lastSeenAt: lastSeenAt.toISOString(),
+        supportsRemoteDesktop,
+        sshDependencyIds: [],
+      },
+    ],
+  };
+}
+
 // Keep the installed clients' directory envelope until their compatibility floors advance.
 export const readRemoteDeviceDirectory$ = command(
   async (
-    { get },
+    { get, set },
     owner: RemoteDeviceOwner,
     kinds: readonly RemoteDeviceConnectionKind[],
     runActive: SQL | undefined,
@@ -89,6 +246,23 @@ export const readRemoteDeviceDirectory$ = command(
     const enabled =
       kinds.includes("desktop") && (await get(servicePermissionsEnabled$));
     signal.throwIfAborted();
+    const sharing =
+      kinds.includes("desktop") && (await get(remoteSharingEnabled$));
+    const ownedShares = kinds.includes("desktop")
+      ? await db
+          .select({ share: remoteShares })
+          .from(remoteShares)
+          .innerJoin(
+            computerUseHosts,
+            eq(computerUseHosts.id, remoteShares.connectionId),
+          )
+          .where(and(ownedConnection(computerUseHosts, owner), runActive))
+      : [];
+    const audiences = new Map(
+      ownedShares.map(({ share }) => {
+        return [share.connectionId, share];
+      }),
+    );
     const grants = kinds.includes("desktop")
       ? await db
           .select({ grant: remoteServiceGrants })
@@ -127,48 +301,20 @@ export const readRemoteDeviceDirectory$ = command(
         .where(and(ownedConnection(table, owner), runActive));
       signal.throwIfAborted();
       for (const { lastSeenAt, ...row } of rows) {
-        const supported = row.capabilities?.includes(NODE_TUNNEL_CAPABILITY);
-        const supportsRemoteDesktop = Boolean(
-          row.sessionId &&
-          row.appVersion &&
-          supportsScreenSharing(row.sessionId, row.appVersion) &&
-          supported,
+        devices.push(
+          directoryDevice(row, lastSeenAt, kind, {
+            enabled,
+            sharing,
+            runActive,
+            saved: byHost.get(row.id),
+            share: audiences.get(row.id),
+          }),
         );
-        const saved = byHost.get(row.id);
-        const services =
-          kind === "desktop" && (enabled || saved)
-            ? supported
-              ? servicePolicies(
-                  supportsRemoteDesktop,
-                  saved ?? [],
-                  row,
-                  nowDate(),
-                )
-              : []
-            : undefined;
-        devices.push({
-          ...remoteDeviceView(row),
-          ...(services
-            ? {
-                services,
-                accessAllowed: services.some((policy) => {
-                  return policy.action === "allow";
-                }),
-                accessExpiresAt: null,
-              }
-            : {}),
-          connections: [
-            {
-              id: row.id,
-              displayName: row.displayName,
-              kind,
-              lastSeenAt: lastSeenAt.toISOString(),
-              supportsRemoteDesktop,
-              sshDependencyIds: [],
-            },
-          ],
-        });
       }
+    }
+    if (sharing) {
+      devices.push(...(await set(sharedDevices$, owner, runActive, signal)));
+      signal.throwIfAborted();
     }
     return devices.sort((a, b) => {
       return (

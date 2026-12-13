@@ -16,6 +16,11 @@ interface AcceptErrorDetail {
 
 function localizedApiError(code: string): string | undefined {
   switch (code) {
+    case "REVOCATION_PENDING": {
+      return i18n.t(($) => {
+        return $.remoteDevices.revocationPending;
+      });
+    }
     case "INVITATION_SEND_RATE_LIMITED": {
       return i18n.t(($) => {
         return $.settings.workspace.toasts.invitationSendRateLimited;

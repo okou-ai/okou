@@ -83,6 +83,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.RemoteSharing]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Share standalone nodes with workspace members and manage per-member access.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.RemoteServicePermissions]: {
     maintainer: "ethan@okou.ai",
     description:

@@ -5254,6 +5254,15 @@
     "watching": "唯讀"
   },
   "remoteDevices": {
+    "shareDevice": "分享電腦",
+    "onlyMe": "僅自己",
+    "wholeOrganization": "整個組織",
+    "specificMembers": "指定成員",
+    "sharedWithMe": "分享給我的",
+    "shared": "已分享",
+    "sharingHelp": "成員可自行授權自己的 Agent 在這台電腦上執行命令、存取檔案及轉送本機連接埠。只有你能管理分享。",
+    "managedHelp": "授權僅適用於你在各個對話中的 Agent。檔案傳輸需要同時允許命令和檔案。命令本身也能存取本機資料和網路。",
+    "revocationPending": "撤銷待確認。請重試以確認連線已中斷。",
     "accessImmediateHelp": "變更後立即套用於此裝置上的所有連線。",
     "accessOff": "存取已關閉",
     "accessScope": "存取權限變更會立即套用至所有聊天。",

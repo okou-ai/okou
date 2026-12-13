@@ -31,24 +31,26 @@ where
     if path == "/v2/tunnel" {
         return link_ws::accept(io, request, ctx).await;
     }
-    route(io, ctx, None, request, rest).await
+    route(io, ctx, None, None, request, rest).await
 }
 
 pub(super) async fn serve_tunnel(
     io: &mut (impl AsyncRead + AsyncWrite + Unpin + Send),
     ctx: Arc<NodeContext>,
     scope: &'static str,
+    managed_link: Option<&str>,
 ) -> io::Result<()> {
     let Some((request, rest)) = http::read_head(io).await? else {
         return Ok(());
     };
-    route(io, ctx, Some(scope), request, rest).await
+    route(io, ctx, Some(scope), managed_link, request, rest).await
 }
 
 async fn route<S: AsyncRead + AsyncWrite + Unpin + Send>(
     mut io: S,
     ctx: Arc<NodeContext>,
     target: Option<&str>,
+    managed_link: Option<&str>,
     request: Request,
     rest: Vec<u8>,
 ) -> io::Result<()> {
@@ -77,6 +79,15 @@ async fn route<S: AsyncRead + AsyncWrite + Unpin + Send>(
             return http::write_error(&mut io, status, code, message).await;
         }
     };
+    if claims.managed_link.as_deref() != managed_link {
+        return http::write_error(
+            &mut io,
+            403,
+            "policy_denied",
+            "Ticket belongs to another link",
+        )
+        .await;
+    }
     let labels = ActivityLabels::new(
         request.header("x-okou-reason"),
         request.header("x-okou-thread-id"),

@@ -5284,6 +5284,15 @@
     "watching": "Nur Ansicht"
   },
   "remoteDevices": {
+    "shareDevice": "Computer teilen",
+    "onlyMe": "Nur ich",
+    "wholeOrganization": "Gesamte Organisation",
+    "specificMembers": "Bestimmte Mitglieder",
+    "sharedWithMe": "Mit mir geteilt",
+    "shared": "Geteilt",
+    "sharingHelp": "Mitglieder können ihren Agenten erlauben, Befehle auszuführen, auf Dateien zuzugreifen und lokale Ports weiterzuleiten. Nur du verwaltest die Freigabe.",
+    "managedHelp": "Diese Rechte gelten für deinen Agenten in allen Chats. Übertragungen erfordern Befehle und Dateien. Befehle können lokale Daten und das Netzwerk nutzen.",
+    "revocationPending": "Widerruf ausstehend. Versuche es erneut, um die Trennung zu bestätigen.",
     "accessImmediateHelp": "Gilt sofort für alle Verbindungen auf diesem Gerät.",
     "accessOff": "Zugriff aus",
     "accessScope": "Zugriffsänderungen gelten sofort für alle Chats.",

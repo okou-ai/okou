@@ -1,4 +1,8 @@
-import { servicePermissionsEnabled$ } from "../services/remote-service-feature";
+import { registerRemotePipe$ } from "../services/remote-pipes";
+import {
+  remoteSharingEnabled$,
+  servicePermissionsEnabled$,
+} from "../services/remote-service-feature";
 import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
 import { randomBytes, randomUUID } from "node:crypto";
 import { sandboxNodeRoutes } from "./sandbox-node";
@@ -78,6 +82,9 @@ type NodeAccess =
       readonly status: "allowed";
       readonly hostId: string;
       readonly connectionGeneration: number;
+      readonly ownerId: string;
+      readonly managed: boolean;
+      readonly services: readonly RemoteService[];
       readonly localPort: number | null;
       readonly maxTtlSeconds: number | undefined;
       readonly accessDeadline: number | undefined;
@@ -101,7 +108,7 @@ type NodeAccessDenied =
 
 // Browser file browsing and desktop viewing require separate permissions.
 // Only legacy, unscoped hosts can issue an unapproved loopback ticket.
-const resolveNodeAccess$ = command(
+const resolveTransport$ = command(
   async (
     { get, set },
     connectionId: string,
@@ -169,6 +176,9 @@ const resolveNodeAccess$ = command(
             status: "allowed",
             hostId: access.hostId,
             connectionGeneration: access.connectionGeneration,
+            ownerId: access.ownerId,
+            managed: access.managed,
+            services: services.length ? services : ["fs"],
             localPort: access.localPort,
             maxTtlSeconds: access.maxTtlSeconds,
             accessDeadline: access.accessDeadline,
@@ -208,6 +218,9 @@ const resolveNodeAccess$ = command(
           status: "allowed",
           hostId: access.hostId,
           connectionGeneration: access.connectionGeneration,
+          ownerId: access.ownerId,
+          managed: access.managed,
+          services,
           localPort: access.localPort,
           maxTtlSeconds: access.maxTtlSeconds,
           accessDeadline: access.accessDeadline,
@@ -216,6 +229,27 @@ const resolveNodeAccess$ = command(
         };
       }
     }
+  },
+);
+
+const resolveNodeAccess$ = command(
+  async (
+    { get, set },
+    connectionId: string,
+    signal: AbortSignal,
+    services: readonly RemoteService[] = [],
+  ): Promise<NodeAccess> => {
+    const actor = get(organizationAuthContext$);
+    const access = await set(resolveTransport$, connectionId, signal, services);
+    signal.throwIfAborted();
+    if (
+      access.status === "allowed" &&
+      access.ownerId !== actor.userId &&
+      !(await get(remoteSharingEnabled$))
+    ) {
+      return { status: "denied", response: deviceAccessRequired };
+    }
+    return access;
   },
 );
 
@@ -230,6 +264,18 @@ const serviceForScope = Object.freeze({
   "svc:meta": "fs",
   tcp: "forward",
 } as const satisfies Record<NodeTunnelService, RemoteService>);
+
+// A tunnel grant carries no target TCP port. Reserve a signed service mask
+// so a ticket cannot be replayed on another member's or service's relay.
+function managedPort(access: NodeAccess) {
+  if (access.status !== "allowed" || !access.managed) {
+    return undefined;
+  }
+  const mask = { exec: 1, fs: 2, forward: 4, desktop: 8 };
+  return access.services.reduce((port, service) => {
+    return port | mask[service];
+  }, 16);
+}
 
 const createTicketBody$ = bodyResultOf(nodeTunnelContract.createTicket);
 
@@ -267,19 +313,21 @@ const createTicketInner$ = command(
 
     const loopbackOnly = access.status === "loopback";
     const runId = access.status === "allowed" ? access.runId : null;
-    const thread = runId
-      ? await set(
-          resolveRunThreadContext$,
-          { orgId: auth.orgId, userId: auth.userId, runId },
-          signal,
-        )
-      : null;
+    const thread =
+      runId && !managedPort(access)
+        ? await set(
+            resolveRunThreadContext$,
+            { orgId: auth.orgId, userId: auth.userId, runId },
+            signal,
+          )
+        : null;
     signal.throwIfAborted();
     const { ticket, ticketExp } = signNodeTicket({
       nodeId: access.hostId,
       orgId: auth.orgId,
       userId: auth.userId,
       scope: body.data.services,
+      managedPort: managedPort(access),
       maxTtlSeconds: loopbackOnly ? undefined : access.maxTtlSeconds,
       accessDeadline: loopbackOnly ? undefined : access.accessDeadline,
       loopbackOnly,
@@ -291,6 +339,7 @@ const createTicketInner$ = command(
         ticketExp,
         nodeId: access.hostId,
         localPort: access.localPort,
+        ...(managedPort(access) ? { managed: true as const } : {}),
         ...(thread ? { threadId: thread.threadId } : {}),
         ...(thread?.threadTitle ? { threadTitle: thread.threadTitle } : {}),
       },
@@ -308,13 +357,33 @@ const createPipeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
 
-  const access = await set(resolveNodeAccess$, body.data.connectionId, signal);
+  const requested =
+    body.data.services?.map((service) => {
+      return serviceForScope[service];
+    }) ?? [];
+  if (
+    get(organizationAuthContext$).tokenType !== "agent" &&
+    body.data.services?.some((service) => {
+      return !isBrowserService(service);
+    })
+  ) {
+    return servicesNotAllowed;
+  }
+  const access = await set(
+    resolveNodeAccess$,
+    body.data.connectionId,
+    signal,
+    requested,
+  );
   signal.throwIfAborted();
   if (access.status === "denied") {
     return access.response;
   }
   // The relay reaches the node over the network, which needs approval.
-  if (access.status === "loopback") {
+  if (
+    access.status === "loopback" ||
+    (access.managed && !access.services.length)
+  ) {
     return deviceAccessRequired;
   }
 
@@ -349,6 +418,7 @@ const openDesktopInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     orgId: auth.orgId,
     userId: auth.userId,
     scope: ["svc:vnc"],
+    managedPort: managedPort(access),
     ticketId,
     maxTtlSeconds: access.maxTtlSeconds,
     accessDeadline: access.accessDeadline,
@@ -375,13 +445,14 @@ const openDesktopInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 
 const wakePipe$ = command(
   async (
-    { get },
+    { get, set },
     access: Extract<NodeAccess, { status: "allowed" }>,
     desktop: { ticketId: string; pairingKey: string } | undefined,
     signal: AbortSignal,
   ) => {
     const auth = get(organizationAuthContext$);
     const grant = createPipeGrant({
+      managedPort: managedPort(access),
       orgId: auth.orgId,
       userId: auth.userId,
       maxTtlSeconds: access.browser
@@ -391,10 +462,40 @@ const wakePipe$ = command(
           )
         : access.maxTtlSeconds,
     });
+    if (access.managed) {
+      await set(
+        registerRemotePipe$,
+        {
+          orgId: auth.orgId,
+          userId: auth.userId,
+          ownerId: access.ownerId,
+          connectionId: access.hostId,
+          pipeId: grant.pipeId,
+          services: [...new Set(access.services)],
+          expiresAt: new Date(grant.exp * 1000),
+        },
+        signal,
+      );
+      const fresh = await set(
+        resolveNodeAccess$,
+        access.hostId,
+        signal,
+        access.services,
+      );
+      signal.throwIfAborted();
+      if (
+        fresh.status !== "allowed" ||
+        !fresh.managed ||
+        fresh.connectionGeneration !== access.connectionGeneration ||
+        (fresh.accessDeadline !== undefined && grant.exp > fresh.accessDeadline)
+      ) {
+        return deviceAccessRequired;
+      }
+    }
     const relayUrl = pipeRelayUrl();
     const published = await publishComputerUsePipeWake(
       {
-        userId: auth.userId,
+        userId: access.ownerId,
         orgId: auth.orgId,
         hostId: access.hostId,
         connectionGeneration: access.connectionGeneration,

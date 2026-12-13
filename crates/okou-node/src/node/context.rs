@@ -16,11 +16,13 @@ use crate::node::ticket::{TicketClaims, TicketError, TicketKeys};
 pub enum NodeKind {
     Desktop,
     Standalone,
+    Sandbox,
 }
 
 impl NodeKind {
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Sandbox => "sandbox",
             Self::Desktop => "desktop",
             // Tunnel v2 clients validate this wire value before opening streams.
             Self::Standalone => "gateway",

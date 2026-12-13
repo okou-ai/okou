@@ -5254,6 +5254,15 @@
     "watching": "Hanya lihat"
   },
   "remoteDevices": {
+    "shareDevice": "Bagikan komputer",
+    "onlyMe": "Hanya saya",
+    "wholeOrganization": "Seluruh organisasi",
+    "specificMembers": "Anggota tertentu",
+    "sharedWithMe": "Dibagikan kepada saya",
+    "shared": "Dibagikan",
+    "sharingHelp": "Anggota dapat mengizinkan agen mereka menjalankan perintah, mengakses file, dan meneruskan port lokal. Hanya Anda yang dapat mengelola berbagi.",
+    "managedHelp": "Izin berlaku untuk agen Anda di semua obrolan. Transfer memerlukan perintah dan file. Perintah dapat mengakses data lokal dan jaringan.",
+    "revocationPending": "Pencabutan tertunda. Coba lagi untuk memastikan koneksi ditutup.",
     "accessImmediateHelp": "Langsung berlaku untuk semua koneksi di perangkat ini.",
     "accessOff": "Akses nonaktif",
     "accessScope": "Perubahan akses langsung berlaku untuk semua obrolan.",

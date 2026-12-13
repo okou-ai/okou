@@ -1,4 +1,5 @@
 pub(crate) mod activity_log;
+pub use activity_log::configure as configure_activity_log;
 pub mod api;
 pub mod config;
 pub mod directories;

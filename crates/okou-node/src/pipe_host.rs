@@ -11,6 +11,7 @@ pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 pub struct PipeWakeRequest {
     pub pipe_id: String,
     pub host_url: String,
+    pub(crate) managed: bool,
     pub(crate) desktop: Option<crate::node::desktop::Pairing>,
 }
 
@@ -103,6 +104,7 @@ pub fn parse_pipe_wake_payload(data: &serde_json::Value) -> Result<PipeWakeReque
     Ok(PipeWakeRequest {
         pipe_id: raw.pipe_id,
         host_url: url.to_string(),
+        managed: (17..=31).contains(&raw.port),
         desktop: raw.desktop,
     })
 }

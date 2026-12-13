@@ -1,3 +1,4 @@
+import { removeMemberRemoteAccess$ } from "./remote-sharing";
 import { deleteFeishuOwnerAccounts$ } from "./feishu-account-cleanup.service";
 import { departedMemberProactiveAutomations } from "./proactive-workflow-owner";
 import { deleteOnboardingDraft$ } from "./onboarding-draft.service";
@@ -148,6 +149,7 @@ export const cleanupOrgMemberResources$ = command(
     const db = set(writeDb$);
     const revoked = await set(commitOrgMemberRunRevocation$, args, signal);
     await notifyRevokedOrgMemberRuns(revoked, onSlotsReleased, signal);
+    const remoteConfirmed = await set(removeMemberRemoteAccess$, args, signal);
     await set(cleanupMemberMessageIntegrations$, args, signal);
     const currentTime = nowDate();
     // Ordinary event and schedule automations stop immediately on departure.
@@ -241,6 +243,9 @@ export const cleanupOrgMemberResources$ = command(
         ),
       );
     signal.throwIfAborted();
+    if (!remoteConfirmed) {
+      throw new Error("Pending remote access revocation for departing member");
+    }
   },
 );
 

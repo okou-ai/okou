@@ -128,7 +128,9 @@ export async function handleTunnelExecRequest(
         } satisfies DaemonExecEvent);
       },
       ...(req.cwd === undefined ? {} : { cwd: req.cwd }),
-      ...(req.reason === undefined ? {} : { reason: req.reason }),
+      ...(tunnel.managed || req.reason === undefined
+        ? {}
+        : { reason: req.reason }),
       ...tunnel.thread,
     });
     await channel.closeStdin();
@@ -195,7 +197,9 @@ export async function handleTunnelRsyncRequest(
     channel = await openNodeExec(tunnel.session, {
       ticket: tunnel.ticket(),
       argv: ["rsync", ...req.args],
-      ...(req.reason === undefined ? {} : { reason: req.reason }),
+      ...(tunnel.managed || req.reason === undefined
+        ? {}
+        : { reason: req.reason }),
       ...tunnel.thread,
     });
   } catch (error) {

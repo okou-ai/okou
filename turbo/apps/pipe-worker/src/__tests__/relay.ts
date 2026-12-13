@@ -12,7 +12,7 @@ export function pipeId() {
 }
 
 // Model the external grant issuer at the v4 tunnel protocol boundary.
-export function grant(ttlSeconds = 3600, id = pipeId()) {
+export function grant(ttlSeconds = 3600, id = pipeId(), managed = false) {
   const key = Buffer.from(randomBytes(32));
   const subject = "org_example:user_alice";
   const expires = Math.floor(Date.now() / 1000) + ttlSeconds;
@@ -23,9 +23,11 @@ export function grant(ttlSeconds = 3600, id = pipeId()) {
     const targetId = overrides.id ?? id;
     const sub = overrides.subject ?? subject;
     const exp = String(overrides.expires ?? expires);
-    const port = "1";
+    const port = managed ? "17" : "1";
     const sig = createHmac("sha256", key)
-      .update(`v4:tunnel:${targetId}:${sub}:${role}:${port}:${exp}`)
+      .update(
+        `${managed ? "v5" : "v4"}:tunnel:${targetId}:${sub}:${role}:${port}:${exp}`,
+      )
       .digest("base64url");
     const target = new URL(`https://pipe.example/v1/pipes/${targetId}`);
     target.search = new URLSearchParams({
@@ -189,5 +191,19 @@ export async function setupRelay(
     });
     return { status: response.status, body: await response.text() };
   }
-  return { ticket, request, connect, pair };
+  async function revoke(id = ticket.id, key = ticket.secret) {
+    const exp = Math.floor(Date.now() / 1000) + 60;
+    const signature = createHmac("sha256", Buffer.from(key, "hex"))
+      .update(`v5:revoke:${id}:${exp}`)
+      .digest("base64url");
+    const response = await runtime.dispatchFetch(
+      `https://pipe.example/v1/pipes/${id}?exp=${exp}`,
+      {
+        method: "DELETE",
+        headers: { "X-Pipe-Revocation": signature },
+      },
+    );
+    return response.status;
+  }
+  return { ticket, request, connect, pair, revoke };
 }

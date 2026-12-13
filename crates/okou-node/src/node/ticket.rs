@@ -29,6 +29,7 @@ pub struct TicketClaims {
     pub jti: String,
     /// Issued without Remote Device approval; valid only on the loopback link.
     pub loopback_only: bool,
+    pub managed_link: Option<String>,
 }
 
 impl TicketClaims {
@@ -158,6 +159,7 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
     let loopback_only = match payload.link.as_deref() {
         None => false,
         Some(LINK_LOOPBACK) => true,
+        Some(link) if link.starts_with("relay:") => false,
         Some(_) => return Err(TicketError::Invalid),
     };
     Ok(TicketClaims {
@@ -167,6 +169,7 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
         access_exp: payload.access_exp,
         jti: payload.jti,
         loopback_only,
+        managed_link: payload.link.filter(|link| link.starts_with("relay:")),
     })
 }
 
