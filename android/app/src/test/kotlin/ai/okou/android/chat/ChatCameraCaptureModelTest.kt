@@ -436,4 +436,24 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
             retiredOwner.clear()
         }
     }
+
+    @Test
+    fun invalidCapturedPhotoFilenameFailsFastWithoutMutatingDraft() =
+        check { service, store, model ->
+            service.enableAttachments()
+            val composer = model(false, identity)
+            val target = ComposerTarget()
+            composer.open(target)
+            advanceUntilIdle()
+            val tempFile = createCaptureFile(store.cacheDir)
+            var rejected = false
+            try {
+                composer.addCapturedPhoto(target.key, target.key, tempFile, "../escape.jpg")
+            } catch (_: IllegalArgumentException) {
+                rejected = true
+            }
+            assertTrue(rejected)
+            assertTrue(composer.uiState.value.attachments(target).isEmpty())
+            assertTrue(composer.uiState.value.readingAttachmentSelections.isEmpty())
+        }
 }

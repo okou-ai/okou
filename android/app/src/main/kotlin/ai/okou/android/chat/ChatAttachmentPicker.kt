@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.TakePicture
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -31,7 +32,7 @@ import kotlinx.coroutines.withContext
 
 internal class ChatCameraCapture(
     val available: Boolean,
-    val active: Boolean,
+    private val pendingState: State<PendingCameraCapture?>,
     val launch:
         (
             workspaceKey: String,
@@ -39,7 +40,10 @@ internal class ChatCameraCapture(
             targetKey: String,
             onUnavailable: () -> Unit,
         ) -> Unit,
-)
+) {
+    val active: Boolean
+        get() = pendingState.value != null
+}
 
 /**
  * Register unconditionally above conditional workspace composition so `TakePicture` results survive
@@ -57,7 +61,8 @@ internal fun rememberChatCameraCapture(
             context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
         }
     val scope = rememberCoroutineScope()
-    var pending by rememberPendingCameraCapture()
+    val pendingState = rememberPendingCameraCapture()
+    var pending by pendingState
     fun deletePendingCapture(captureId: String) {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             withContext(NonCancellable + Dispatchers.IO) {
@@ -111,7 +116,7 @@ internal fun rememberChatCameraCapture(
     }
     return ChatCameraCapture(
         available = hasCamera,
-        active = pending != null,
+        pendingState = pendingState,
     ) { workspaceKey, draftKey, targetKey, onUnavailable ->
         if (!hasCamera || pending != null) return@ChatCameraCapture
         val captureId = UUID.randomUUID().toString()
@@ -178,12 +183,11 @@ internal fun rememberChatAttachmentPicker(
     }
     val photos = rememberLauncherForActivityResult(PickMultipleVisualMedia(), ::picked)
     val files = rememberLauncherForActivityResult(OpenMultipleDocuments(), ::picked)
-    val active = selection != null || camera.active
     return ChatAttachmentPicker(
-        active = active,
+        active = selection != null || camera.active,
         canTakePhoto = camera.available,
         pick = { pickPhotos, key, target, replace ->
-            if (!active) {
+            if (selection == null && !camera.active) {
                 selection = AttachmentPickerSelection(key, target, replace)
                 try {
                     if (pickPhotos)
@@ -195,7 +199,7 @@ internal fun rememberChatAttachmentPicker(
             }
         },
         takePhoto = { key, target, onUnavailable ->
-            if (!active && camera.available) {
+            if (selection == null && !camera.active && camera.available) {
                 camera.launch(model.workspaceStorageKey, key, target, onUnavailable)
             }
         },

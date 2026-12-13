@@ -7,6 +7,7 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceMembership
 import ai.okou.android.auth.scopeHash
 import ai.okou.android.auth.workspaceStorageKey
+import ai.okou.android.chat.ChatAttachmentPicker
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatAttachmentService
 import ai.okou.android.chat.ChatCameraCapture
@@ -17,6 +18,7 @@ import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.cameraCapturesRoot
 import ai.okou.android.chat.plainDraftDocument
+import ai.okou.android.chat.rememberChatAttachmentPicker
 import ai.okou.android.chat.rememberChatCameraCapture
 import android.Manifest
 import android.app.Activity
@@ -37,6 +39,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -72,6 +75,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -1038,6 +1042,152 @@ class ChatCameraAttachmentRootTest {
             }
         } finally {
             RuntimeEnvironment.setFontScale(originalScale)
+        }
+    }
+
+    @Test
+    fun sameFramePickerAndCameraLaunchesPreventConcurrentActivityStarts() {
+        setCameraHardware(true)
+        app.contextGate.countDown()
+        app.sendGate.countDown()
+        val identity = WorkspaceIdentity(BuildConfig.API_ORIGIN, "user-a", "session-a", "org-a")
+        val store = checkNotNull(app.journalStore)
+        val owner = ViewModelStore()
+        try {
+            val composer =
+                ViewModelProvider(
+                    owner,
+                    viewModelFactory {
+                        initializer {
+                            ChatComposerModel(
+                                app.composerService,
+                                store,
+                                identity,
+                                { true },
+                                {},
+                                {},
+                            )
+                        }
+                    },
+                )[ChatComposerModel::class.java]
+            lateinit var picker: ChatAttachmentPicker
+
+            ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    activity.setContent {
+                        val camera =
+                            rememberChatCameraCapture(
+                                activeWorkspaceKey = identity.workspaceStorageKey(),
+                                composer = composer,
+                                clearPending = false,
+                            )
+                        picker = rememberChatAttachmentPicker(composer, camera)
+                    }
+                }
+                compose.waitForIdle()
+
+                var firstRequestCode = 0
+                scenario.onActivity { activity ->
+                    // Same-frame pick followed by takePhoto and a second pick must launch once.
+                    picker.pick(false, "new:", "new:", null)
+                    picker.takePhoto("new:", "new:") {}
+                    picker.pick(true, "new:", "new:", null)
+                    val first = checkNotNull(shadowOf(activity).nextStartedActivityForResult)
+                    firstRequestCode = first.requestCode
+                    assertEquals(Intent.ACTION_OPEN_DOCUMENT, first.intent.action)
+                    assertNull(shadowOf(activity).nextStartedActivityForResult)
+                    assertEquals(0, captureDirCount())
+                    assertTrue(
+                        activity.activityResultRegistry.dispatchResult(
+                            firstRequestCode,
+                            Activity.RESULT_CANCELED,
+                            null,
+                        ),
+                    )
+                }
+                compose.waitForIdle()
+
+                scenario.onActivity { activity ->
+                    // Same-frame takePhoto followed by pick and a second takePhoto must launch
+                    // only the camera intent.
+                    picker.takePhoto("new:", "new:") {}
+                    picker.pick(false, "new:", "new:", null)
+                    picker.takePhoto("new:", "new:") {}
+                    val cameraStart = checkNotNull(shadowOf(activity).nextStartedActivityForResult)
+                    assertEquals(MediaStore.ACTION_IMAGE_CAPTURE, cameraStart.intent.action)
+                    assertNull(shadowOf(activity).nextStartedActivityForResult)
+                    assertEquals(1, captureDirCount())
+                    assertTrue(
+                        activity.activityResultRegistry.dispatchResult(
+                            cameraStart.requestCode,
+                            Activity.RESULT_CANCELED,
+                            null,
+                        ),
+                    )
+                }
+                waitUntilIdle { captureDirCount() == 0 }
+            }
+        } finally {
+            owner.clear()
+        }
+    }
+
+    @Test
+    @Config(application = ForYouRootApplication::class)
+    fun lockedComposerDisablesChatOptionsAndBlocksCameraLaunch() {
+        setCameraHardware(true)
+        val forYouApp = ApplicationProvider.getApplicationContext<ForYouRootApplication>()
+        forYouApp.releaseSummary.countDown()
+        val submitted = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        forYouApp.feed.composer.beforeSendReturn = {
+            submitted.countDown()
+            release.await()
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            try {
+                waitUntilIdle {
+                    compose.onAllNodesWithTag("for_you_entry").fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithTag("for_you_entry").performClick()
+                val writeLabel = forYouApp.getString(R.string.for_you_write)
+                waitUntilIdle {
+                    compose.onAllNodes(hasText(writeLabel)).fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithText(writeLabel).performScrollTo().performClick()
+                waitUntilIdle {
+                    compose
+                        .onAllNodesWithTag("chat-options-button")
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
+                }
+                compose.onNodeWithTag("chat-options-button").assertIsEnabled().performClick()
+                compose.onNodeWithTag("chat-options-camera").assertIsDisplayed().assertIsEnabled()
+                compose
+                    .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
+                    .performSemanticsAction(SemanticsActions.Dismiss)
+                waitUntilIdle {
+                    compose.onAllNodesWithTag("connector-sheet").fetchSemanticsNodes().isEmpty()
+                }
+                compose
+                    .onNodeWithTag("message_input")
+                    .performClick()
+                    .performTextInput("Lock composer while sending")
+                compose
+                    .onNodeWithContentDescription(forYouApp.getString(R.string.composer_send))
+                    .performClick()
+                waitUntilIdle { submitted.count == 0L }
+                compose
+                    .onNodeWithTag("chat-options-button")
+                    .assertIsDisplayed()
+                    .assertIsNotEnabled()
+                compose.onNodeWithTag("chat-options-camera").assertDoesNotExist()
+                scenario.onActivity { activity ->
+                    assertNull(shadowOf(activity).nextStartedActivityForResult)
+                }
+            } finally {
+                release.countDown()
+            }
         }
     }
 }

@@ -1010,7 +1010,10 @@ internal class ChatComposerOwner(
                 }
             if (captureDir != null) captureDir.deleteRecursively() else file.delete()
         }
-        val safeFilename = validCameraCaptureFilename(filename) ?: "photo.jpg"
+        val safeFilename =
+            requireNotNull(validCameraCaptureFilename(filename)) {
+                "Invalid camera capture filename"
+            }
         val selection = PendingAttachmentSelection(draftKey, source)
         val initial = mutable.value
         mutable.value =

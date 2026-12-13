@@ -342,14 +342,19 @@ internal fun rememberPendingCameraCapture(): MutableState<PendingCameraCapture?>
                         )
                 },
                 restore = { values ->
-                    if (values.size == 6 && values.take(5).all { it.isNotEmpty() }) {
+                    val captured = values.getOrNull(5)?.toBooleanStrictOrNull()
+                    if (
+                        values.size == 6 &&
+                            captured != null &&
+                            values.take(5).all { it.isNotEmpty() }
+                    ) {
                         PendingCameraCapture(
                             workspaceKey = values[0],
                             draftKey = values[1],
                             targetKey = values[2],
                             captureId = values[3],
                             filename = values[4],
-                            captured = values[5].toBooleanStrictOrNull() ?: false,
+                            captured = captured,
                         )
                     } else null
                 },
