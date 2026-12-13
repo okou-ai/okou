@@ -4747,6 +4747,13 @@
       "when": 1797156130366,
       "tag": "1756_remote_sharing",
       "breakpoints": true
+    },
+    {
+      "idx": 1757,
+      "version": "7",
+      "when": 1797162531453,
+      "tag": "1757_node_resources",
+      "breakpoints": true
     }
   ]
 }

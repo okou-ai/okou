@@ -1,6 +1,12 @@
 import { object, string, uuid, enum as zEnum, type infer as Infer } from "zod";
 
-export const remoteServiceSchema = zEnum(["exec", "fs", "forward", "desktop"]);
+export const remoteServiceSchema = zEnum([
+  "exec",
+  "fs",
+  "forward",
+  "desktop",
+  "resources",
+]);
 export type RemoteService = Infer<typeof remoteServiceSchema>;
 
 export const remoteDeviceApprovalSchema = object({

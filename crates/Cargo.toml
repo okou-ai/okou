@@ -52,6 +52,7 @@ members = [
 edition = "2024"
 
 [workspace.dependencies]
+sysinfo = { version = "0.37", default-features = false, features = ["system", "network", "disk"] }
 # Internal crates
 ably-subscriber = { path = "ably-subscriber" }
 api-contracts = { path = "api-contracts" }

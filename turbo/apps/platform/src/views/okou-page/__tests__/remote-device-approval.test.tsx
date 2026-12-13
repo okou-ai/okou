@@ -1,4 +1,5 @@
 import { orgMembersContract } from "@okouai/api-contracts/contracts/org-member-routes";
+import { mockLoopbackNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import {
   computerUseHostsContract,
   computerUseHostSchema,
@@ -1011,4 +1012,68 @@ test("a recipient can edit their own permissions without owner controls", async 
   expect(screen.queryByText("Share computer")).not.toBeInTheDocument();
   await user.click(await screen.findByText("Manage permissions"));
   await screen.findByRole("group", { name: "Run commands" });
+});
+
+test("the owner can inspect live resources with all agent permissions denied", async () => {
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Build Mac",
+          ownerAccess: true,
+          supportsResources: true,
+          accessAllowed: false,
+          accessExpiresAt: null,
+          services: [{ service: "resources", action: "deny", expiresAt: null }],
+          connections: [
+            {
+              id: deviceId,
+              kind: "desktop",
+              displayName: "Build Mac",
+              sshDependencyIds: [],
+              lastSeenAt: null,
+            },
+          ],
+        },
+      ],
+    });
+  });
+  const sample = {
+    host: "office",
+    os: "macOS",
+    cores: 12,
+    link: { transport: "Loopback" },
+    cpuIdle: 50,
+    load: 1,
+    memoryAvailable: 2 ** 30,
+    memoryTotal: 2 ** 33,
+    diskAvailable: null,
+    diskTotal: null,
+    gpu: null,
+    rx: 10,
+    tx: 200,
+    nodeCpu: 1,
+    nodeMemory: 1000,
+  };
+  mockLoopbackNode(context, {
+    nodeId: deviceId,
+    resources: [sample, { ...sample, cpuIdle: 83 }],
+    fs: () => {
+      throw new Error("Unexpected filesystem request");
+    },
+  });
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&remoteDevice=${deviceId}`,
+  });
+  const panel = within(
+    await screen.findByRole("dialog", { name: "Build Mac" }),
+  );
+  await expect(panel.findByText("83%")).resolves.toBeInTheDocument();
+  expect(panel.getByText("1 GiB")).toBeInTheDocument();
+  expect(panel.queryByText("GPU idle")).not.toBeInTheDocument();
+  expect(
+    panel.getByText("Agent permissions", { selector: "button" }),
+  ).toBeInTheDocument();
 });

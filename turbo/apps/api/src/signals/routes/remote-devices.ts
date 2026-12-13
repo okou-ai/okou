@@ -238,7 +238,7 @@ const notifyDesktopHostsAccessChanged$ = command(
         connectionGeneration: host.connectionGeneration,
       };
       if (input.revoked) {
-        publishComputerUseAccessRevokedSafely(target);
+        publishComputerUseAccessRevokedSafely({ ...target, agentsOnly: true });
       }
       publishComputerUseAccessChangedSafely(target);
     }

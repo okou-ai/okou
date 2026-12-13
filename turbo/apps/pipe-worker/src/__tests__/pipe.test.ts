@@ -2,6 +2,15 @@ import { describe, expect, it } from "vitest";
 import { grant, pipeId, setupRelay } from "./relay";
 
 describe("tunnel relay", () => {
+  it("reports the host edge only on its own upgrade", async (context) => {
+    const { upgradeHeaders } = await setupRelay(context);
+    const host = await upgradeHeaders("host");
+    const client = await upgradeHeaders("client");
+    expect(host.get("x-okou-country")).toBe("JP");
+    expect(host.get("x-okou-colo")).toBe("NRT");
+    expect(client.has("x-okou-country")).toBe(false);
+    expect(client.has("x-okou-colo")).toBe(false);
+  });
   it("pairs both peers before forwarding binary frames in order and unchanged", async (context) => {
     const relay = await setupRelay(context);
     const { client, host } = await relay.pair();

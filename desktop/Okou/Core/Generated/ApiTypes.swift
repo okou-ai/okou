@@ -444,6 +444,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         public static let fs = Self(rawValue: "fs")
         public static let forward = Self(rawValue: "forward")
         public static let desktop = Self(rawValue: "desktop")
+        public static let resources = Self(rawValue: "resources")
 
         /// Every value the contract declared when this file was generated.
         public static let knownValues: [Service] = [
@@ -451,6 +452,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
           .fs,
           .forward,
           .desktop,
+          .resources,
         ]
       }
 
@@ -520,6 +522,8 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
     public let sharing: Sharing?
     public let sharedWithMe: Bool?
     public let managed: Bool?
+    public let ownerAccess: Bool?
+    public let supportsResources: Bool?
     public let services: [ServicesElement]?
 
     public init(
@@ -531,6 +535,8 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       sharing: Sharing? = nil,
       sharedWithMe: Bool? = nil,
       managed: Bool? = nil,
+      ownerAccess: Bool? = nil,
+      supportsResources: Bool? = nil,
       services: [ServicesElement]? = nil
     ) {
       self.id = id
@@ -541,6 +547,8 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       self.sharing = sharing
       self.sharedWithMe = sharedWithMe
       self.managed = managed
+      self.ownerAccess = ownerAccess
+      self.supportsResources = supportsResources
       self.services = services
     }
 
@@ -553,6 +561,8 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       case sharing = "sharing"
       case sharedWithMe = "sharedWithMe"
       case managed = "managed"
+      case ownerAccess = "ownerAccess"
+      case supportsResources = "supportsResources"
       case services = "services"
     }
 
@@ -573,6 +583,8 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       sharing = try container.decodeIfPresent(Sharing.self, forKey: .sharing)
       sharedWithMe = try container.decodeIfPresent(Bool.self, forKey: .sharedWithMe)
       managed = try container.decodeIfPresent(Bool.self, forKey: .managed)
+      ownerAccess = try container.decodeIfPresent(Bool.self, forKey: .ownerAccess)
+      supportsResources = try container.decodeIfPresent(Bool.self, forKey: .supportsResources)
       services = try container.decodeIfPresent([ServicesElement].self, forKey: .services)
     }
 
@@ -586,6 +598,8 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       try container.encodeIfPresent(sharing, forKey: .sharing)
       try container.encodeIfPresent(sharedWithMe, forKey: .sharedWithMe)
       try container.encodeIfPresent(managed, forKey: .managed)
+      try container.encodeIfPresent(ownerAccess, forKey: .ownerAccess)
+      try container.encodeIfPresent(supportsResources, forKey: .supportsResources)
       try container.encodeIfPresent(services, forKey: .services)
     }
   }

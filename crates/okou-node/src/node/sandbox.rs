@@ -246,7 +246,7 @@ impl Node {
             let (ready, connected) = oneshot::channel();
             let waiting = sessions.spawn(async move {
                 let url = format!("{}&mode=tunnel", wake.host_url);
-                let ws = match link_relay::pair(&url, Some(ready)).await {
+                let (ws, _) = match link_relay::pair(&url, Some(ready)).await {
                     Ok(ws) => ws,
                     Err(err) => return err,
                 };

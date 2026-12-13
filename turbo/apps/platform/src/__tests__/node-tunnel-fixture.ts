@@ -47,6 +47,7 @@ interface NodeFsResponse {
 interface NodeOptions {
   readonly nodeId: string;
   readonly diagnostics?: LiveRunDiagnostics;
+  readonly resources?: readonly unknown[];
   /** Answers one `svc:fs` GET; `null` leaves it unanswered. */
   readonly fs: (request: NodeFsRequest) => NodeFsResponse | null;
   /** The node received a request that `fs` leaves unanswered. */
@@ -204,7 +205,9 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
               nodeVersion: "1.8.0",
               services: options.diagnostics
                 ? ["svc:agent"]
-                : ["svc:meta", "svc:fs"],
+                : options.resources
+                  ? ["svc:resources"]
+                  : ["svc:meta", "svc:fs"],
               limits: { maxStreams: MAX_STREAMS },
               sessionId: `session-${peer.id}`,
               ticketExp,
@@ -228,6 +231,33 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
             await stream.accept();
             stream.send(
               encoder.encode(JSON.stringify(options.diagnostics) + "\n"),
+            );
+            return;
+          }
+          if (target === "svc:resources" && options.resources) {
+            await stream.accept();
+            const request = await new Response(stream.body().readable).text();
+            if (
+              !request.startsWith("GET /v1/resources ") ||
+              !request.includes("text/event-stream")
+            ) {
+              throw new Error("Expected a node resource subscription");
+            }
+            stream.send(
+              encoder.encode(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream" +
+                  HEAD_END +
+                  "data: ",
+              ),
+            );
+            stream.send(
+              encoder.encode(
+                options.resources
+                  .map((value) => {
+                    return JSON.stringify(value);
+                  })
+                  .join("\n\ndata: ") + "\n\n",
+              ),
             );
             return;
           }

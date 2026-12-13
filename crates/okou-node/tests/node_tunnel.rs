@@ -1125,3 +1125,91 @@ async fn access_revocation_closes_every_session() {
         Control::Welcome { .. }
     ));
 }
+
+#[tokio::test]
+async fn owner_resources_stay_live_when_an_agent_is_revoked() {
+    let node = start_node().await;
+    let mut owner = Client::connect(node.port).await;
+    let mut agent = Client::connect(node.port).await;
+    let signed = sign_payload(json!({
+        "iss":"okou-api","aud":NODE_ID,"sub":"org_1:user_1:owner","owner":true,
+        "scope":["svc:resources"],"exp":now_unix()+300,"jti":"owner",
+    }));
+    owner.hello(&signed, "web").await;
+    // The client label is not proof of ownership.
+    agent.hello(&ticket(&["svc:fs"]), "web").await;
+    assert!(matches!(
+        agent.open("svc:resources").await,
+        Control::Error { .. }
+    ));
+    assert!(matches!(owner.open("svc:fs").await, Control::Error { .. }));
+    assert_eq!(owner.open("svc:resources").await, Control::Opened);
+    owner.stream().write_all(format!("GET /v1/resources HTTP/1.1\r\nAccept: text/event-stream\r\nAuthorization: Bearer {signed}\r\n\r\n").as_bytes()).await.unwrap();
+    let mut response = String::new();
+    while !response.ends_with("\n\n") {
+        response.push_str(&String::from_utf8(owner.read().await).unwrap());
+    }
+    let data: Value = serde_json::from_str(response.split_once("data: ").unwrap().1).unwrap();
+    assert_eq!(data["link"]["transport"], "Loopback");
+    assert!(data["cores"].as_u64().unwrap() > 0);
+    assert!(data["memoryTotal"].as_u64().unwrap() > 0);
+    node.ctx.revoke_agents();
+    assert!(agent.closed().await);
+    let after = owner
+        .http(
+            "svc:resources",
+            format!("GET /v1/resources HTTP/1.1\r\nAuthorization: Bearer {signed}\r\n\r\n"),
+        )
+        .await;
+    assert!(after.starts_with("HTTP/1.1 200"));
+    node.ctx.revoke_all();
+    assert!(owner.closed().await);
+}
+
+#[tokio::test]
+async fn managed_resources_bind_the_owner_to_the_signed_relay_mask() {
+    let node = start_node().await;
+    let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = relay.local_addr().unwrap();
+    let ctx = node.ctx.clone();
+    let task = tokio::spawn(async move {
+        let url = format!("ws://{addr}/v1/pipes/test?role=host&sub=org_1:user_1&port=112");
+        let cancel = ctx.session_token();
+        okou_node::node::link_relay::run_relay_tunnel(&url, ctx, cancel).await
+    });
+    let mut ws = accept_relay(&relay).await;
+    ws.send(Message::Text(json!({"type":"paired"}).to_string().into()))
+        .await
+        .unwrap();
+    let mut owner = Client::paired(ws).await;
+    let make_ticket = |port: u16| {
+        sign_payload(json!({
+            "iss":"okou-api", "aud":NODE_ID,"sub":"org_1:user_1:owner","owner":true,
+            "scope":["svc:resources"],"exp":now_unix()+300,"jti":"owner",
+            "link":format!("relay:org_1:user_1:{port}")
+        }))
+    };
+    let signed = make_ticket(112);
+    assert!(matches!(
+        owner.hello(&signed, "web").await,
+        Control::Welcome { .. }
+    ));
+    for (port, expected) in [(48, "HTTP/1.1 403"), (112, "HTTP/1.1 200")] {
+        let response = owner
+            .http(
+                "svc:resources",
+                format!(
+                    "GET /v1/resources HTTP/1.1\r\nAuthorization: Bearer {}\r\n\r\n",
+                    make_ticket(port)
+                ),
+            )
+            .await;
+        assert!(response.starts_with(expected));
+        assert!(!response.contains("user_1"));
+        if port == 112 {
+            assert!(response.contains("\"transport\":\"Relay\""));
+        }
+    }
+    node.ctx.revoke_all();
+    assert_eq!(task.await.unwrap(), "access_revoked");
+}

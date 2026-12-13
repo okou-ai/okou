@@ -30,11 +30,19 @@ const TARGET_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const GOAWAY_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The link a session runs on. Loopback-only tickets are refused on relays.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "transport")]
 pub enum LinkKind {
     Loopback,
-    Relay,
-    Managed(String),
+    #[serde(rename = "WebRTC")]
+    WebRtc,
+    Relay {
+        #[serde(skip)]
+        managed: Option<String>,
+        colo: Option<String>,
+        country: Option<String>,
+    },
+    #[serde(skip)]
     Sandbox(Arc<super::sandbox::Publication>),
 }
 
@@ -43,8 +51,8 @@ impl LinkKind {
         match self {
             Self::Sandbox(publication) => publication.accepts(claims),
             Self::Loopback => claims.managed_link.is_none(),
-            Self::Relay => !claims.loopback_only && claims.managed_link.is_none(),
-            Self::Managed(link) => claims.managed_link.as_ref() == Some(link),
+            Self::WebRtc => !claims.loopback_only && claims.managed_link.is_none(),
+            Self::Relay { managed, .. } => !claims.loopback_only && claims.managed_link == *managed,
         }
     }
 }
@@ -202,6 +210,7 @@ async fn serve_session(
     if client.kind != "web" && client.kind != "cli" {
         return reject(&mut control, "protocol_error", "Unknown client kind").await;
     }
+    let mut revoked = ctx.agent_revocations.subscribe();
     let mut claims = match ctx.verify_ticket(&ticket).await {
         Ok(claims) => claims,
         Err(err) => return reject(&mut control, err.code(), &err.to_string()).await,
@@ -256,6 +265,7 @@ async fn serve_session(
                     return "going_away".into();
                 }
                 tokio::select! {
+                    _ = revoked.changed(), if !claims.owner => return "access_revoked".into(),
                     _ = &mut drain, if draining => return "going_away".into(),
                     Some(result) = tasks.join_next(), if !tasks.is_empty() => {
                         match result {
@@ -292,13 +302,14 @@ async fn serve_session(
                             claims.clone(),
                             client.clone(),
                             forwards.clone(),
+                            kind.clone(),
                             draining,
                         ));
                     }
                 }
             };
             let reply = match ctx.verify_ticket(&ticket).await {
-                Ok(next) if next.sub != claims.sub => {
+                Ok(next) if next.sub != claims.sub || next.owner != claims.owner => {
                     error("ticket_invalid", "Ticket subject changed")
                 }
                 Ok(next) if !kind.accepts(&next) => error("ticket_invalid", LINK_ERROR),
@@ -334,6 +345,7 @@ async fn serve_stream(
     claims: TicketClaims,
     client: ClientInfo,
     forwards: Arc<Mutex<ForwardActivity>>,
+    kind: LinkKind,
     draining: bool,
 ) -> io::Result<()> {
     let Ok(Ok(open)) = timeout(HANDSHAKE_TIMEOUT, read_json::<OpenPayload>(&mut stream)).await
@@ -425,7 +437,7 @@ async fn serve_stream(
         }
         Target::Service(scope) => {
             write_json(&mut stream, &Control::Opened).await?;
-            services::serve_tunnel(&mut stream, ctx, scope, claims.managed_link.as_deref()).await?;
+            services::serve_tunnel(&mut stream, ctx, scope, &kind).await?;
             stream.shutdown().await?;
         }
     }

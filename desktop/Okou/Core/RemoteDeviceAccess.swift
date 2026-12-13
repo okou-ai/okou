@@ -86,6 +86,7 @@ extension ServicePolicy {
     switch service {
     case .exec: return "Run commands"
     case .fs: return "Access files"
+    case .resources: return "View resources"
     case .forward: return "Port forwarding"
     case .desktop: return "Remote desktop"
     default: return service.rawValue
@@ -139,6 +140,7 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
   public let displayName: String
   public let accessAllowed: Bool
   public let accessExpiresAt: Date?
+  public let ownerAccess: Bool
   public let services: [ServicePolicy]?
 
   public init(
@@ -146,8 +148,10 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
     displayName: String,
     accessAllowed: Bool,
     accessExpiresAt: Date?,
+    ownerAccess: Bool = false,
     services: [ServicePolicy]? = nil
   ) {
+    self.ownerAccess = ownerAccess
     self.services = services
     self.deviceId = deviceId
     self.displayName = displayName
@@ -178,6 +182,7 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
       displayName: device.displayName,
       accessAllowed: device.accessAllowed,
       accessExpiresAt: device.accessExpiresAt.flatMap(Self.parseISO8601),
+      ownerAccess: device.ownerAccess == true,
       services: device.services
     )
   }

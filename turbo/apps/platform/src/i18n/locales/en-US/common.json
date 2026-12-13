@@ -5280,6 +5280,7 @@
     "accessOff": "Access off",
     "accessScope": "Access changes apply immediately across all chats.",
     "accessUntil": "until {{time}}",
+    "agentAccess": "Agent permissions",
     "allowOneHour": "Allow for 1 hour",
     "alwaysAllowed": "Always allowed",
     "approval": "Remote device access",
@@ -5329,7 +5330,8 @@
       "desktop": "Remote desktop",
       "exec": "Run commands",
       "forward": "Port forwarding",
-      "fs": "Access files"
+      "fs": "Access files",
+      "resources": "Resources"
     },
     "shared": "Shared",
     "shareDevice": "Share computer",
@@ -5339,6 +5341,17 @@
     "specificMembers": "Specific members",
     "title": "Remote devices",
     "unavailable": "This device is unavailable.",
+    "usage": {
+      "cpu": "CPU idle",
+      "disk": "Free disk",
+      "gpu": "GPU idle",
+      "load": "Load",
+      "memory": "Available memory",
+      "node": "okou-node",
+      "processCpu": "CPU {{percent}}%",
+      "traffic": "↑ {{up}}/s · ↓ {{down}}/s",
+      "unavailable": "Resources unavailable"
+    },
     "wholeOrganization": "Entire organization"
   },
   "runErrors": {

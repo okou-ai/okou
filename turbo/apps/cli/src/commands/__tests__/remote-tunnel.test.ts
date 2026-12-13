@@ -18,7 +18,7 @@ import {
 
 const cli = testContext();
 
-function echoNode() {
+function echoNode(resources = false) {
   const link = ws.link("ws://127.0.0.1:43127/v2/tunnel");
   const nodeId = randomUUID();
   const threadId = randomUUID();
@@ -57,7 +57,7 @@ function echoNode() {
               nodeVersion: "1.8.0",
               sessionId: randomUUID(),
               ticketExp,
-              services: ["tcp"],
+              services: resources ? ["svc:resources"] : ["tcp"],
               limits: { maxStreams: MAX_STREAMS },
             };
           },
@@ -66,6 +66,16 @@ function echoNode() {
             await stream.accept();
             const { readable, writable } = stream.body();
             const payload = await new Response(readable).blob();
+            if (resources) {
+              const text = await payload.text();
+              expect(text).toContain("GET /v1/resources HTTP/1.1");
+              expect(text).toContain("Bearer studio-ticket");
+              const reply = new Blob([
+                'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{"cores":16}',
+              ]);
+              await reply.stream().pipeTo(writable);
+              return;
+            }
             await payload.stream().pipeTo(writable);
           },
         },
@@ -84,6 +94,39 @@ function echoNode() {
   return { threadId, issued, streams, close, events };
 }
 
+describe("remote resources", () => {
+  it("requests just a resource ticket for a snapshot", async () => {
+    const id = desktop(cli, "allow");
+    const node = echoNode(true);
+    const result = await cli.runCli([
+      "remote",
+      "resources",
+      "--connection-id",
+      id,
+      "--reason",
+      "Check available memory",
+      "--json",
+    ]);
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({ cores: 16 });
+    expect(node.issued).toEqual([
+      { connectionId: id, services: ["svc:resources"] },
+    ]);
+  });
+  it("respects the resources denial even if other access is active", async () => {
+    const id = desktop(cli, "deny");
+    const result = await cli.runCli([
+      "remote",
+      "resources",
+      "--connection-id",
+      id,
+      "--reason",
+      "Check available memory",
+    ]);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("resources is unavailable or denied");
+  });
+});
 describe("node tunnel forwarding", () => {
   it("delivers a response after the caller half-closes and labels the remote activity", async () => {
     const id = desktop(cli);

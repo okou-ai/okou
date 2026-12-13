@@ -14,6 +14,7 @@ use tokio::sync::Mutex;
 pub const TICKET_TYPE: &str = "okou-node-ticket";
 const KEY_REFETCH_INTERVAL: Duration = Duration::from_secs(60);
 
+pub const SCOPE_RESOURCES: &str = "svc:resources";
 pub const SCOPE_META: &str = "svc:meta";
 pub const SCOPE_FS: &str = "svc:fs";
 pub const SCOPE_EXEC: &str = "svc:exec";
@@ -22,6 +23,7 @@ pub const SCOPE_TCP: &str = "tcp";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TicketClaims {
+    pub owner: bool,
     pub sub: String,
     pub scope: Vec<String>,
     pub exp: u64,
@@ -67,6 +69,8 @@ struct Header {
 
 #[derive(Debug, Deserialize)]
 struct Payload {
+    #[serde(default)]
+    owner: bool,
     iss: String,
     aud: String,
     sub: String,
@@ -163,6 +167,7 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
         Some(_) => return Err(TicketError::Invalid),
     };
     Ok(TicketClaims {
+        owner: payload.owner,
         sub: payload.sub,
         scope: payload.scope,
         exp: payload.exp,

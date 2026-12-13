@@ -18,7 +18,10 @@ export const NODE_TUNNEL_CAPABILITY = "node.tunnel.v2";
 
 export const NODE_WEBRTC_CAPABILITY = "node.webrtc.v1";
 
+export const NODE_RESOURCES_CAPABILITY = "node.resources.v1";
+
 const nodeTunnelServiceSchema = zEnum([
+  "svc:resources",
   "svc:meta",
   "svc:fs",
   "svc:exec",

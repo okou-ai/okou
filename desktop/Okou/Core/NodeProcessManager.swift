@@ -18,6 +18,7 @@ public enum NodeControlMessage: Sendable, Equatable {
   case configure(
     hostId: String?, workspaces: [String: String], permissions: JSONValue)
   case pipeWake(JSONValue)
+  case agentAccessRevoked
   case accessRevoked
   case goaway(reason: String)
 
@@ -39,6 +40,8 @@ public enum NodeControlMessage: Sendable, Equatable {
       ])
     case .pipeWake(let payload):
       value = .object(["type": .string("pipeWake"), "payload": payload])
+    case .agentAccessRevoked:
+      value = .object(["type": .string("agentAccessRevoked")])
     case .accessRevoked:
       value = .object(["type": .string("accessRevoked")])
     case .goaway(let reason):
@@ -235,6 +238,10 @@ public actor NodeProcessManager {
   public func forwardPipeWake(_ payload: JSONValue) -> Bool {
     guard endpoint != nil else { return false }
     return send(.pipeWake(payload))
+  }
+
+  public func revokeAgentAccess() {
+    _ = send(.agentAccessRevoked)
   }
 
   /// Closes every tunnel session and pipe in the node.

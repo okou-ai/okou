@@ -100,10 +100,11 @@ final class AblyCommandNotifications: CommandNotifications {
         continuation?.yield(.accessChanged)
       }
     }
-    channel.subscribe("accessRevoked") { [weak self] _ in
+    channel.subscribe("accessRevoked") { [weak self] message in
+      let agentsOnly = message.data as? String == "agents"
       Task { @MainActor [weak self] in
         guard let self, generation == expected else { return }
-        continuation?.yield(.accessRevoked)
+        continuation?.yield(agentsOnly ? .agentAccessRevoked : .accessRevoked)
       }
     }
     channel.subscribe(ApiConstants.computerUseWorkspacesChangedEvent) { [weak self] _ in

@@ -78,6 +78,7 @@ export function signNodeTicket(
       | readonly ["svc:vnc"]
       | readonly ["svc:agent"];
     readonly ticketId?: string;
+    readonly ownerSession?: boolean;
     readonly maxTtlSeconds?: number;
     /** Absolute owner-grant deadline, independent of short-lived ticket renewal. */
     readonly accessDeadline?: number | undefined;
@@ -97,7 +98,9 @@ export function signNodeTicket(
   const exp = Math.min(iat + ttlSeconds, params.accessDeadline ?? Infinity);
   // A v2 session retains its initial access deadline across reauth. Keep
   // short-lived service grants out of sessions opened with a longer lifetime.
+  // Re-authentication cannot switch between an agent and the device owner.
   const accessor = `${params.orgId}:${params.userId}`;
+  const subject = params.ownerSession ? `${accessor}:owner` : accessor;
   const signingInput = `${base64UrlJson({
     alg: "EdDSA",
     typ: NODE_TICKET_TYPE,
@@ -107,9 +110,10 @@ export function signNodeTicket(
     aud: params.nodeId,
     sub:
       params.accessDeadline === undefined
-        ? accessor
-        : `${accessor}:${params.accessDeadline}`,
+        ? subject
+        : `${subject}:${params.accessDeadline}`,
     scope: params.scope,
+    ...(params.ownerSession ? { owner: true } : {}),
     iat,
     exp,
     access_exp: params.accessDeadline,

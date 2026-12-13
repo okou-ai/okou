@@ -22,7 +22,7 @@ export const remoteServiceGrants = pgTable(
         { onDelete: "cascade" },
       ),
     service: text("service")
-      .$type<"exec" | "fs" | "forward" | "desktop">()
+      .$type<"exec" | "fs" | "forward" | "desktop" | "resources">()
       .notNull(),
     action: text("action").$type<"allow" | "deny" | "ask">().notNull(),
     expiresAt: timestamp("expires_at"),
@@ -32,7 +32,7 @@ export const remoteServiceGrants = pgTable(
       primaryKey({ columns: [t.connectionId, t.service] }),
       check(
         "remote_service_grants_service",
-        sql`${t.service} IN ('exec','fs','forward','desktop')`,
+        sql`${t.service} IN ('exec','fs','forward','desktop','resources')`,
       ),
       check(
         "remote_service_grants_action",

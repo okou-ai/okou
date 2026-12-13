@@ -81,6 +81,8 @@ const directoryDevice = device.extend({
   sharing: remoteAudience.optional(),
   sharedWithMe: boolean().optional(),
   managed: literal(true).optional(),
+  ownerAccess: boolean().optional(),
+  supportsResources: boolean().optional(),
   services: array(servicePolicy).optional(),
 });
 const directory = object({ devices: array(directoryDevice) });

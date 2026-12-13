@@ -177,12 +177,15 @@ function apiFailure(status: TunnelApiStatus, body: unknown): ResolvedTunnel {
   return { kind: "api-error", status, code };
 }
 
-const openTunnel$ = command(
+export const openTunnel$ = command(
   async (
     { get, set },
     connectionId: string,
     ticket: { readonly nodeId: string; readonly ticket: string },
-    localPort: number | null,
+    {
+      localPort,
+      services,
+    }: { localPort: number | null; services?: NodeTunnelService[] },
     signal: AbortSignal,
   ): Promise<{ readonly session: NodeTunnelSession } | ResolvedTunnel> => {
     const entry = get(get(tunnelCache$)).get(connectionId);
@@ -214,7 +217,7 @@ const openTunnel$ = command(
         requestPipe: async () => {
           const pipe = await accept(
             get(apiClient$)(nodeTunnelContract).createPipe({
-              body: { connectionId },
+              body: { connectionId, ...(services ? { services } : {}) },
               fetchOptions: { signal },
             }),
             [200, 400, 403, 404, 409, 503],
@@ -350,7 +353,7 @@ const resolveTunnel$ = command(
       openTunnel$,
       connectionId,
       ticket,
-      ticket.localPort,
+      { localPort: ticket.localPort },
       signal,
     );
     signal.throwIfAborted();

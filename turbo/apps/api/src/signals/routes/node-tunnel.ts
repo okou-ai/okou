@@ -1,6 +1,7 @@
 import { registerRemotePipe$ } from "../services/remote-pipes";
 import {
   remoteSharingEnabled$,
+  nodeOwnerAccessEnabled$,
   nodeWebRtcEnabled$,
   servicePermissionsEnabled$,
 } from "../services/remote-service-feature";
@@ -38,7 +39,11 @@ import type { RouteEntry } from "../route-entry";
 const BROWSER_PIPE_MAX_TTL_SECONDS = 15 * 60;
 /** Services a browser session may use; exec and TCP stay CLI-only. */
 function isBrowserService(service: NodeTunnelService): boolean {
-  return service === "svc:meta" || service === "svc:fs";
+  return (
+    service === "svc:resources" ||
+    service === "svc:meta" ||
+    service === "svc:fs"
+  );
 }
 
 const deviceAccessRequired = Object.freeze({
@@ -56,7 +61,8 @@ const servicesNotAllowed = Object.freeze({
   body: Object.freeze({
     error: Object.freeze({
       code: "FORBIDDEN",
-      message: "Browser sessions can only use the meta and fs services",
+      message:
+        "Browser sessions can only use the resources, meta and fs services",
     }),
   }),
 });
@@ -94,6 +100,7 @@ type NodeAccess =
       readonly maxTtlSeconds: number | undefined;
       readonly accessDeadline: number | undefined;
       readonly browser: boolean;
+      readonly ownerSession?: boolean;
       /** The calling run, for agent tokens. */
       readonly runId: string | null;
     }
@@ -111,23 +118,62 @@ type NodeAccessDenied =
   | typeof hostUnsupported
   | ReturnType<typeof notFound>;
 
-// Browser file browsing and desktop viewing require separate permissions.
 // Only legacy, unscoped hosts can issue an unapproved loopback ticket.
+const legacyLoopback$ = command(
+  async (
+    { get, set },
+    connectionId: string,
+    services: readonly RemoteService[],
+    signal: AbortSignal,
+  ): Promise<NodeAccess> => {
+    const auth = get(organizationAuthContext$);
+    if (
+      services.includes("resources") ||
+      services.includes("desktop") ||
+      (await get(servicePermissionsEnabled$))
+    ) {
+      return { status: "denied", response: deviceAccessRequired };
+    }
+    signal.throwIfAborted();
+    const local = await set(
+      resolveLoopbackNodeAccess$,
+      {
+        orgId: auth.orgId,
+        userId: auth.userId,
+        targetHostId: connectionId,
+        requiredCapability: NODE_TUNNEL_CAPABILITY,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (local.status === "allowed") {
+      return {
+        status: "loopback",
+        hostId: local.hostId,
+        localPort: local.localPort,
+      };
+    }
+    return { status: "denied", response: deviceAccessRequired };
+  },
+);
+
 const resolveTransport$ = command(
   async (
     { get, set },
     connectionId: string,
     signal: AbortSignal,
-    services: readonly RemoteService[] = [],
+    services: readonly RemoteService[],
+    enabled: boolean,
   ): Promise<NodeAccess> => {
     const auth = get(organizationAuthContext$);
-    if (auth.tokenType !== "agent") {
+    if (auth.tokenType === "session") {
       const access = await set(
         resolveBrowserNodeAccess$,
         {
           orgId: auth.orgId,
           userId: auth.userId,
           targetHostId: connectionId,
+          ownerSession: enabled,
           requiredCapability: NODE_TUNNEL_CAPABILITY,
           remoteDesktop: services.includes("desktop"),
           services: services.length ? services : ["fs"],
@@ -143,32 +189,7 @@ const resolveTransport$ = command(
           };
         }
         case "device_access_required": {
-          if (
-            services.includes("desktop") ||
-            (await get(servicePermissionsEnabled$))
-          ) {
-            return { status: "denied", response: deviceAccessRequired };
-          }
-          signal.throwIfAborted();
-          const local = await set(
-            resolveLoopbackNodeAccess$,
-            {
-              orgId: auth.orgId,
-              userId: auth.userId,
-              targetHostId: connectionId,
-              requiredCapability: NODE_TUNNEL_CAPABILITY,
-            },
-            signal,
-          );
-          signal.throwIfAborted();
-          if (local.status === "allowed") {
-            return {
-              status: "loopback",
-              hostId: local.hostId,
-              localPort: local.localPort,
-            };
-          }
-          return { status: "denied", response: deviceAccessRequired };
+          return set(legacyLoopback$, connectionId, services, signal);
         }
         case "host_offline": {
           return { status: "denied", response: hostOffline };
@@ -189,12 +210,16 @@ const resolveTransport$ = command(
             maxTtlSeconds: access.maxTtlSeconds,
             accessDeadline: access.accessDeadline,
             browser: true,
+            ownerSession: access.ownerSession,
             runId: null,
           };
         }
       }
     }
 
+    if (auth.tokenType !== "agent") {
+      return { status: "denied", response: deviceAccessRequired };
+    }
     const targetHostId = connectionId.toLowerCase();
     const access = await set(
       resolveAgentNodeAccess$,
@@ -247,7 +272,18 @@ const resolveNodeAccess$ = command(
     services: readonly RemoteService[] = [],
   ): Promise<NodeAccess> => {
     const actor = get(organizationAuthContext$);
-    const access = await set(resolveTransport$, connectionId, signal, services);
+    const enabled = await get(nodeOwnerAccessEnabled$);
+    signal.throwIfAborted();
+    if (!enabled && services.includes("resources")) {
+      return { status: "denied", response: deviceAccessRequired };
+    }
+    const access = await set(
+      resolveTransport$,
+      connectionId,
+      signal,
+      services,
+      enabled,
+    );
     signal.throwIfAborted();
     if (
       access.status === "allowed" &&
@@ -269,6 +305,7 @@ const serviceForScope = Object.freeze({
   "svc:exec": "exec",
   "svc:fs": "fs",
   "svc:meta": "fs",
+  "svc:resources": "resources",
   tcp: "forward",
 } as const satisfies Record<NodeTunnelService, RemoteService>);
 
@@ -278,10 +315,13 @@ function managedPort(access: NodeAccess) {
   if (access.status !== "allowed" || !access.managed) {
     return undefined;
   }
-  const mask = { exec: 1, fs: 2, forward: 4, desktop: 8 };
-  return access.services.reduce((port, service) => {
-    return port | mask[service];
-  }, 16);
+  const mask = { exec: 1, fs: 2, forward: 4, desktop: 8, resources: 32 };
+  return access.services.reduce(
+    (port, service) => {
+      return port | mask[service];
+    },
+    access.ownerSession ? 16 | 64 : 16,
+  );
 }
 
 const createTicketBody$ = bodyResultOf(nodeTunnelContract.createTicket);
@@ -335,6 +375,7 @@ const createTicketInner$ = command(
       userId: auth.userId,
       scope: body.data.services,
       managedPort: managedPort(access),
+      ownerSession: !loopbackOnly && access.ownerSession === true,
       maxTtlSeconds: loopbackOnly ? undefined : access.maxTtlSeconds,
       accessDeadline: loopbackOnly ? undefined : access.accessDeadline,
       loopbackOnly,
@@ -426,6 +467,7 @@ const openDesktopInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     userId: auth.userId,
     scope: ["svc:vnc"],
     managedPort: managedPort(access),
+    ownerSession: access.ownerSession === true,
     ticketId,
     maxTtlSeconds: access.maxTtlSeconds,
     accessDeadline: access.accessDeadline,
@@ -478,7 +520,9 @@ const wakePipe$ = command(
           ownerId: access.ownerId,
           connectionId: access.hostId,
           pipeId: grant.pipeId,
-          services: [...new Set(access.services)],
+          // Owner pipes are still tracked for unbinding and membership changes.
+          // Agent service revocations only match pipes carrying grant names.
+          services: access.ownerSession ? [] : [...new Set(access.services)],
           expiresAt: new Date(grant.exp * 1000),
         },
         signal,
@@ -493,6 +537,7 @@ const wakePipe$ = command(
       if (
         fresh.status !== "allowed" ||
         !fresh.managed ||
+        managedPort(fresh) !== managedPort(access) ||
         fresh.connectionGeneration !== access.connectionGeneration ||
         (fresh.accessDeadline !== undefined && grant.exp > fresh.accessDeadline)
       ) {

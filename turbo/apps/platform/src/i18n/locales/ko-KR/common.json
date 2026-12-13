@@ -5252,6 +5252,7 @@
     "accessOff": "접근 꺼짐",
     "accessScope": "접근 권한 변경은 모든 채팅에 즉시 적용됩니다.",
     "accessUntil": "{{time}}까지",
+    "agentAccess": "에이전트 권한",
     "allowOneHour": "1시간 동안 허용",
     "alwaysAllowed": "항상 허용",
     "approval": "원격 기기 액세스",
@@ -5301,7 +5302,8 @@
       "desktop": "원격 데스크톱",
       "exec": "명령 실행",
       "forward": "포트 전달",
-      "fs": "파일 액세스"
+      "fs": "파일 액세스",
+      "resources": "리소스"
     },
     "shared": "공유 중",
     "shareDevice": "컴퓨터 공유",
@@ -5311,6 +5313,17 @@
     "specificMembers": "특정 멤버",
     "title": "원격 기기",
     "unavailable": "이 기기를 사용할 수 없습니다.",
+    "usage": {
+      "cpu": "CPU 유휴율",
+      "disk": "디스크 여유 공간",
+      "gpu": "GPU 유휴율",
+      "load": "부하",
+      "memory": "사용 가능한 메모리",
+      "node": "okou-node",
+      "processCpu": "CPU {{percent}}%",
+      "traffic": "↑ {{up}}/s · ↓ {{down}}/s",
+      "unavailable": "리소스 정보를 가져올 수 없습니다"
+    },
     "wholeOrganization": "조직 전체"
   },
   "runErrors": {

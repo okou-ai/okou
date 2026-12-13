@@ -3,7 +3,10 @@ import { REMOTE_SHARE_CAPABILITY } from "@okouai/api-contracts/contracts/remote-
 
 import { remotePipes, remoteShares } from "@okouai/db/schema/remote-sharing";
 import { revokeRemotePipes$ } from "./remote-pipes";
-import { NODE_WEBRTC_CAPABILITY } from "@okouai/api-contracts/contracts/node-tunnel";
+import {
+  NODE_RESOURCES_CAPABILITY,
+  NODE_WEBRTC_CAPABILITY,
+} from "@okouai/api-contracts/contracts/node-tunnel";
 import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
 import {
   computerAccessAllowed,
@@ -898,6 +901,7 @@ const availableCommandHosts$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly runId?: string;
+      readonly ownerSession?: boolean;
       readonly targetHostId: string;
     },
     now: Date,
@@ -912,7 +916,7 @@ const availableCommandHosts$ = command(
           or(
             and(
               eq(computerUseHosts.userId, params.userId),
-              computerAccessAllowed(),
+              params.ownerSession ? undefined : computerAccessAllowed(),
             ),
             sharedConnection(params),
           ),
@@ -995,7 +999,11 @@ export const resolveAgentNodeAccess$ = command(
     if (!host) {
       return { status: "host_offline" };
     }
-    if (!host.supportedCapabilities.includes(params.requiredCapability)) {
+    if (
+      !host.supportedCapabilities.includes(params.requiredCapability) ||
+      (params.services.includes("resources") &&
+        !host.supportedCapabilities.includes(NODE_RESOURCES_CAPABILITY))
+    ) {
       return { status: "host_unsupported" };
     }
     const allowedBase = {
@@ -1101,6 +1109,7 @@ export const resolveBrowserNodeAccess$ = command(
       readonly services: readonly RemoteService[];
       readonly requiredCapability: string;
       readonly remoteDesktop?: boolean;
+      readonly ownerSession: boolean;
     },
     signal: AbortSignal,
   ): Promise<
@@ -1110,6 +1119,7 @@ export const resolveBrowserNodeAccess$ = command(
         readonly connectionGeneration: number;
         readonly ownerId: string;
         readonly managed: boolean;
+        readonly ownerSession: boolean;
         readonly webRtc: boolean;
         readonly localPort: number | null;
         readonly maxTtlSeconds?: number;
@@ -1146,7 +1156,7 @@ export const resolveBrowserNodeAccess$ = command(
     if (!existing) {
       return { status: "not_found" };
     }
-    if (!existing.deviceAllowed) {
+    if (!params.ownerSession && !existing.deviceAllowed) {
       return { status: "device_access_required" };
     }
 
@@ -1156,6 +1166,7 @@ export const resolveBrowserNodeAccess$ = command(
         orgId: params.orgId,
         userId: params.userId,
         targetHostId: params.targetHostId,
+        ownerSession: params.ownerSession,
       },
       now,
       signal,
@@ -1174,15 +1185,22 @@ export const resolveBrowserNodeAccess$ = command(
     ) {
       return { status: "host_unsupported" };
     }
-    if (!host.supportedCapabilities.includes(params.requiredCapability)) {
+    if (
+      !host.supportedCapabilities.includes(params.requiredCapability) ||
+      (params.services.includes("resources") &&
+        !host.supportedCapabilities.includes(NODE_RESOURCES_CAPABILITY))
+    ) {
       return { status: "host_unsupported" };
     }
-    const device = await set(
-      serviceDeadline$,
-      params,
-      host.connectionGeneration,
-      signal,
-    );
+    // Only a Clerk session for this host's owner may skip agent grants.
+    const ownerSession =
+      params.ownerSession &&
+      host.userId === params.userId &&
+      (!hostTransport(host).managed ||
+        host.supportedCapabilities.includes(NODE_RESOURCES_CAPABILITY));
+    const device = ownerSession
+      ? { accessExpiresAt: null }
+      : await set(serviceDeadline$, params, host.connectionGeneration, signal);
     signal.throwIfAborted();
     if (!device) {
       return { status: "device_access_required" };
@@ -1199,6 +1217,7 @@ export const resolveBrowserNodeAccess$ = command(
         hostId: host.id,
         connectionGeneration: host.connectionGeneration,
         ...hostTransport(host),
+        ownerSession,
         accessDeadline: Math.floor(device.accessExpiresAt.getTime() / 1000),
         maxTtlSeconds: remainingSeconds,
       };
@@ -1208,6 +1227,7 @@ export const resolveBrowserNodeAccess$ = command(
       hostId: host.id,
       connectionGeneration: host.connectionGeneration,
       ...hostTransport(host),
+      ownerSession,
     };
   },
 );

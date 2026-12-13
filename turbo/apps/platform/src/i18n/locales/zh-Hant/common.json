@@ -5252,6 +5252,7 @@
     "accessOff": "存取已關閉",
     "accessScope": "存取權限變更會立即套用至所有聊天。",
     "accessUntil": "至 {{time}}",
+    "agentAccess": "Agent 存取權限",
     "allowOneHour": "允許 1 小時",
     "alwaysAllowed": "一律允許",
     "approval": "遠端裝置存取",
@@ -5301,7 +5302,8 @@
       "desktop": "遠端桌面",
       "exec": "執行命令",
       "forward": "連接埠轉送",
-      "fs": "存取檔案"
+      "fs": "存取檔案",
+      "resources": "資源"
     },
     "shared": "已分享",
     "shareDevice": "分享電腦",
@@ -5311,6 +5313,17 @@
     "specificMembers": "指定成員",
     "title": "遠端裝置",
     "unavailable": "此裝置無法使用。",
+    "usage": {
+      "cpu": "CPU 閒置率",
+      "disk": "可用磁碟",
+      "gpu": "GPU 閒置率",
+      "load": "負載",
+      "memory": "可用記憶體",
+      "node": "okou-node",
+      "processCpu": "CPU {{percent}}%",
+      "traffic": "↑ {{up}}/s · ↓ {{down}}/s",
+      "unavailable": "暫時無法取得資源資訊"
+    },
     "wholeOrganization": "整個組織"
   },
   "runErrors": {

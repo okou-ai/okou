@@ -10,11 +10,14 @@ type Context = ReturnType<typeof testContext>;
 export const tickets = "https://api.okou.ai/api/node-tunnel/tickets";
 const loopback = "127.0.0.1";
 
-export function desktop(cli: Context) {
+export function desktop(cli: Context, resources?: "allow" | "deny") {
   const id = randomUUID();
   const device = {
     id,
     displayName: "Studio",
+    services: resources
+      ? [{ service: "resources", action: resources, expiresAt: null }]
+      : undefined,
     accessAllowed: true,
     accessExpiresAt: null,
     connections: [
