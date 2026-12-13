@@ -98,7 +98,6 @@
     <string name="workflow_resume_provider">Connect %1$s to resume this rule.</string>
     <string name="workflow_refresh_failed">Couldn’t refresh. Showing the last loaded data.</string>
     <string name="workflow_rule_paused">Paused</string>
-    <string name="workflow_rule_stays_enabled">This rule stays enabled when saved.</string>
     <string name="workflow_rule_stays_paused">This rule stays paused until you enable it.</string>
     <string name="workflow_rule_timezone">Time zone · %1$s</string>
     <string name="workflow_save">Save</string>

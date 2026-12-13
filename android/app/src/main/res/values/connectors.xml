@@ -22,7 +22,7 @@
     <string name="connector_connect">Connect account</string>
     <string name="connector_add">Add account</string>
     <string name="connector_permissions">Permissions</string>
-    <string name="connector_permissions_scope">These permissions apply to all your accounts and chats for this connector in this workspace.</string>
+    <string name="connector_permissions_scope">Applies to all accounts and chats for this connector in this workspace.</string>
     <string name="connector_permissions_read_only">Connect an account to edit these permissions.</string>
     <string name="connector_permissions_search">Search permissions</string>
     <string name="connector_permissions_other">Other</string>

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_built_in_tools">內建工具</string>
-    <string name="settings_tool_scope">內建工具會消耗點數。變更適用於你在「%1$s」中的後續執行。已準備或正在執行的任務可能仍沿用原設定。</string>
+    <string name="settings_tool_scope">在「%1$s」中生效，使用會消耗點數。</string>
     <string name="settings_tool_web_search_detail">透過 Okou 內建搜尋查找網頁資訊。</string>
     <string name="settings_tool_image_generation_detail">用內建模型生成圖片。</string>
     <string name="settings_tool_paid_plan_required">需要付費方案</string>
@@ -145,7 +145,6 @@
     <string name="settings_system_updates">系統更新</string>
     <string name="settings_system_updates_detail">在「為你推薦」中接收系統公告。</string>
     <string name="settings_system_updates_save_failed">未能確認「系統更新」設定是否儲存。</string>
-    <string name="settings_for_you_sources_hint">關閉卡片來源後，就會停止接收該來源的新卡片和未讀提醒。現有卡片會保留在「為你推薦」中。</string>
     <string name="settings_timezone_save_failed">未能確認時區是否儲存。</string>
     <string name="settings_timezone_schedule_update_failed">時區已儲存，無法更新晨報時間。</string>
     <string name="settings_model_catalog_refresh_failed">暫時無法重新整理可用模型，已保留上次載入的清單。</string>

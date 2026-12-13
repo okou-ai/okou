@@ -162,10 +162,6 @@ class ProactiveSettingsPageTest {
             val rows = switches.map { compose.onNode(it).assertIsToggleable().assertIsOn() }
             val positions = rows.map { it.getUnclippedBoundsInRoot().top }
             assertTrue(positions.zipWithNext().all { (earlier, later) -> earlier < later })
-            compose
-                .onNodeWithText(app.getString(R.string.settings_for_you_sources_hint))
-                .performScrollTo()
-                .assertIsDisplayed()
 
             val offers = rows[1].performScrollTo()
             val detail = app.getString(R.string.settings_offers_detail)

@@ -98,7 +98,6 @@
     <string name="workflow_resume_provider">連接 %1$s 後恢復觸發。</string>
     <string name="workflow_refresh_failed">無法重新整理，繼續顯示已載入內容。</string>
     <string name="workflow_rule_paused">已暫停</string>
-    <string name="workflow_rule_stays_enabled">儲存後沿用目前的啟用狀態。</string>
     <string name="workflow_rule_stays_paused">儲存後保持暫停，可再啟用。</string>
     <string name="workflow_rule_timezone">時區 · %1$s</string>
     <string name="workflow_save">儲存</string>

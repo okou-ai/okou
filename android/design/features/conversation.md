@@ -997,20 +997,19 @@ contract. Preserve the remaining selection when an event becomes unavailable.
 Preview, Link created, and Manage access follow the shared
 [visibility scope and confirmed link](../shared/components.md#visibility-scope-and-confirmed-link)
 contract used for [artifact sharing and access](artifacts-and-sharing.md#sharing-and-access).
-Preview places Who can view first, followed by the snapshot explanation and
-the selected messages in their conversation order, with sender and readable
-attachment labels. Default to Only me, which allows the snapshot
+Preview places Who can view first, followed by a concise snapshot summary
+(selected messages, attachments, and linked artifacts; new messages are not
+included) and the selected messages in their conversation order, with sender
+and readable attachment labels. Default to Only me, which allows the snapshot
 owner to open the link. Workspace members refers to the source workspace.
 Anyone with the link allows viewing without signing in. Create link publishes
 only the selected content. Future messages never join it.
 
-In Share conversation and Share reply, explain that workspace mentions
-contribute path and skill name text without uploading workspace files.
-Viewers get copies of attachments and eligible artifact files linked anywhere
-in the shared text. Other links stay links. In prompts and feedback notes,
-keep workspace paths and skill names literal. A link inside a workspace
-label or formed by joining the label to adjacent text does not trigger the
-incomplete-preview warning.
+In Share conversation and Share reply, keep workspace paths and skill names
+literal in prompts and feedback notes (workspace files are not uploaded), and
+copy eligible attachments and linked artifact files while keeping other links
+as links. A link inside a workspace label or formed by joining the label to
+adjacent text does not trigger the incomplete-preview warning.
 
 The snapshot encloses chat, project, artifact and template titles in brackets
 and can rewrite links inside them. Keep native titles unadorned and check
@@ -1096,7 +1095,7 @@ created with the [shared compact panel transition](../shared/components.md#motio
 - Use fixtures to compare selection, Preview and Share reply with the public
   projection. Check a reference-only prompt and a mixed prompt with a long
   directory path, skill, quoted note, attachment, linked artifact and ordinary
-  URL. Verify the copy explanation, literal labels and Only me default. At
+  URL. Verify the snapshot summary, literal labels and Only me default. At
   320dp and 200% text in light and dark, check wrapping and scroll access,
   one accessible checkbox per message and no nested link actions.
 - Share a trigger with a long email subject. Check that its final words wrap
@@ -1111,10 +1110,10 @@ created with the [shared compact panel transition](../shared/components.md#motio
   path and as the directory mention `@Reports/artifacts` followed by the text
   `/ab12cd34ef.pdf`. Verify the literal text without a warning in a prompt
   and in a quoted note. Insert an attachment between the prompt parts and
-  check that its filename and the copy explanation remain visible.
+  check that its filename and the snapshot summary remain visible.
 - Put a skill immediately after an uploaded file URL ending in `#`. Check
   that `/review` remains visible without a warning, including in a quoted
-  note. Include a separate artifact link and verify the copy explanation.
+  note. Include a separate artifact link and verify the snapshot summary.
 - Place a project named `Reports/artifacts/ab12cd34ef.pdf` next to a workspace
   label. Check for a warning in both the prompt and a quoted note. Repeat
   with an upload URL containing `/./` and an R2 URL with no port, `:443`

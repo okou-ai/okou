@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_built_in_tools">Alat bawaan</string>
-    <string name="settings_tool_scope">Alat ini memakai kredit. Perubahan berlaku untuk proses Anda berikutnya di “%1$s”. Tugas yang sudah disiapkan atau sedang berjalan mungkin tetap memakai setelan lama.</string>
+    <string name="settings_tool_scope">Berlaku di “%1$s”. Alat ini memakai kredit.</string>
     <string name="settings_tool_web_search_detail">Telusuri web dengan penelusuran bawaan Okou.</string>
     <string name="settings_tool_image_generation_detail">Buat gambar dengan model bawaan.</string>
     <string name="settings_tool_paid_plan_required">Memerlukan paket berbayar</string>
@@ -145,7 +145,6 @@
     <string name="settings_system_updates">Pembaruan sistem</string>
     <string name="settings_system_updates_detail">Terima pengumuman sistem di Untuk Anda.</string>
     <string name="settings_system_updates_save_failed">Perubahan setelan “Pembaruan sistem” tidak dapat dikonfirmasi.</string>
-    <string name="settings_for_you_sources_hint">Menonaktifkan sumber kartu menghentikan kartu baru dan notifikasi kartu yang belum dibaca dari sumber tersebut. Kartu yang sudah ada tetap tersedia di Untuk Anda.</string>
     <string name="settings_timezone_save_failed">Perubahan zona waktu tidak dapat dikonfirmasi.</string>
     <string name="settings_timezone_schedule_update_failed">Zona waktu disimpan. Jadwal ringkasan pagi tidak dapat diperbarui.</string>
     <string name="settings_model_catalog_refresh_failed">Model yang tersedia tidak dapat diperbarui. Daftar terakhir yang dimuat tetap ditampilkan.</string>

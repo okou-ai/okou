@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_built_in_tools">Strumenti integrati</string>
-    <string name="settings_tool_scope">Questi strumenti consumano crediti. Le modifiche si applicano alle tue prossime esecuzioni in «%1$s». Le attività già preparate o in corso possono mantenere le impostazioni precedenti.</string>
+    <string name="settings_tool_scope">Si applica in «%1$s». Questi strumenti consumano crediti.</string>
     <string name="settings_tool_web_search_detail">Cerca sul Web con la ricerca integrata di Okou.</string>
     <string name="settings_tool_image_generation_detail">Crea immagini con i modelli integrati.</string>
     <string name="settings_tool_paid_plan_required">Richiede un piano a pagamento</string>
@@ -145,7 +145,6 @@
     <string name="settings_system_updates">Aggiornamenti di sistema</string>
     <string name="settings_system_updates_detail">Ricevi gli avvisi di sistema in «Per te».</string>
     <string name="settings_system_updates_save_failed">Impossibile confermare la modifica a «Aggiornamenti di sistema».</string>
-    <string name="settings_for_you_sources_hint">Disattivando una fonte, non riceverai più le sue nuove schede né gli avvisi per quelle da leggere. Le schede esistenti rimangono in Per te.</string>
     <string name="settings_timezone_save_failed">Impossibile confermare la modifica del fuso orario.</string>
     <string name="settings_timezone_schedule_update_failed">Fuso orario salvato. Impossibile aggiornare l’orario del riepilogo del mattino.</string>
     <string name="settings_model_catalog_refresh_failed">Impossibile aggiornare i modelli disponibili. Viene mostrato l’ultimo elenco caricato.</string>

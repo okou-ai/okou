@@ -757,13 +757,9 @@ private fun WorkflowRuleFields(
                     ),
             )
     }
-    WorkflowSecondary(
-        stringResource(
-            if (editor.enabled) R.string.workflow_rule_stays_enabled
-            else R.string.workflow_rule_stays_paused,
-        ),
-        small = true,
-    )
+    if (!editor.enabled) {
+        WorkflowSecondary(stringResource(R.string.workflow_rule_stays_paused), small = true)
+    }
 }
 
 @Composable

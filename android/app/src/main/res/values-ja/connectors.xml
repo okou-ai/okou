@@ -22,7 +22,7 @@
     <string name="connector_connect">アカウントを接続</string>
     <string name="connector_add">アカウントを追加</string>
     <string name="connector_permissions">権限</string>
-    <string name="connector_permissions_scope">これらの権限は、このワークスペースでこのコネクターを使うすべてのアカウントとチャットに適用されます。</string>
+    <string name="connector_permissions_scope">このワークスペース内のこのコネクターのすべてのアカウントとチャットに適用されます。</string>
     <string name="connector_permissions_read_only">権限を編集するにはアカウントを接続してください。</string>
     <string name="connector_permissions_search">権限を検索</string>
     <string name="connector_permissions_other">その他</string>

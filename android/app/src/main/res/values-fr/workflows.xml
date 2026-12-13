@@ -98,7 +98,6 @@
     <string name="workflow_resume_provider">Connectez %1$s pour reprendre cette règle.</string>
     <string name="workflow_refresh_failed">Impossible d’actualiser. Les dernières données chargées sont affichées.</string>
     <string name="workflow_rule_paused">En pause</string>
-    <string name="workflow_rule_stays_enabled">La règle reste active après l’enregistrement.</string>
     <string name="workflow_rule_stays_paused">La règle reste en pause jusqu’à son activation.</string>
     <string name="workflow_rule_timezone">Fuseau horaire · %1$s</string>
     <string name="workflow_save">Enregistrer</string>
