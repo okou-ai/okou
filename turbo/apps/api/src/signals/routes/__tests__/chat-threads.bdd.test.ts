@@ -9,8 +9,10 @@ import { SaxesParser } from "saxes";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactCatalogRoutes } from "../artifact-catalog";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
+import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { connectorAccountRoutes } from "../connector-accounts";
+import { runConnectorAccountRoutes } from "../run-connector-accounts";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import {
@@ -26,7 +28,6 @@ import {
 } from "./helpers/api-bdd-host-files";
 import {
   chatThreadByIdContract,
-  chatThreadConnectorSelectionContract,
   chatThreadMetadataContract,
   chatThreadModelSelectionContract,
   chatThreadRenameContract,
@@ -1332,9 +1333,17 @@ describe("Chat artifact exports to Drive", () => {
         },
         connectionId: selected,
       };
-      const client = app(session.actor)(chatThreadConnectorSelectionContract);
-      const params = { id: session.run.threadId };
-      await accept(client.update({ headers, params, body: selection }), [200]);
+      const runAccounts = setupApp({
+        context,
+        routes: runConnectorAccountRoutes,
+      })(runConnectorAccountsContract);
+      await accept(
+        runAccounts.select({
+          headers: { authorization: `Bearer ${session.token}` },
+          body: selection,
+        }),
+        [200],
+      );
       const upload = mockGoogleDriveArtifactUpload({
         id: "selected-drive-file",
         name: "account.txt",

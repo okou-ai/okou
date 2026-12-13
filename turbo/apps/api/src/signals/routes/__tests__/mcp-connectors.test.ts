@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
+import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
-  chatThreadConnectorSelectionContract,
-  chatThreadsContract,
-} from "@okouai/api-contracts/contracts/chat-threads";
-import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
+  connectorAccountsContract,
+  type ConnectorAccountSelection,
+} from "@okouai/api-contracts/contracts/connector-accounts";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
+import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import {
   runWebhookContract,
@@ -40,7 +41,7 @@ import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentFirewallAuthRoutes } from "../webhooks-agent-firewall-auth";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
-import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
+import { runConnectorAccountRoutes } from "../run-connector-accounts";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import {
@@ -54,12 +55,6 @@ import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
-
-function connectorSelections() {
-  return setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
-    chatThreadConnectorSelectionContract,
-  );
-}
 const bdd = createBddApi(context);
 const connectors = createConnectorBddApi(context);
 const chatCallbacks = createChatCallbacksApi(context);
@@ -85,6 +80,10 @@ const connectorAccountsApi = setupApp({
   context,
   routes: connectorAccountRoutes,
 })(connectorAccountsContract);
+const runConnectorAccountsApi = setupApp({
+  context,
+  routes: runConnectorAccountRoutes,
+})(runConnectorAccountsContract);
 const runCancelApi = setupApp({ context, routes: runsCancelRoutes })(
   runsCancelContract,
 );
@@ -368,11 +367,56 @@ function prepareMcpRunEnv(actor = bdd.user({ orgRole: "org:admin" })) {
     started.tracked.done = true;
   }
 
+  async function selectOnThread(
+    threadId: string,
+    selections: readonly ConnectorAccountSelection[],
+  ): Promise<void> {
+    const started = await startRun({
+      threadId,
+      prompt: "Select thread connector accounts",
+    });
+    const agentHeaders = bearerHeaders(started.okouToken);
+    for (const selection of selections) {
+      await accept(
+        runConnectorAccountsApi.select({
+          headers: agentHeaders,
+          body: selection,
+        }),
+        [200],
+      );
+    }
+    const cliAgentType =
+      started.execution.cliAgentType === "pi" ||
+      started.execution.cliAgentType === "codex" ||
+      started.execution.cliAgentType === "claude-code"
+        ? started.execution.cliAgentType
+        : "claude-code";
+    await accept(
+      runAgentCompleteApi.complete({
+        headers: bearerHeaders(started.execution.sandboxToken),
+        body: {
+          runId: started.runId,
+          exitCode: 0,
+          completion: {
+            cliAgentType,
+            cliAgentSessionId:
+              started.execution.piSessionId ?? `mcp-sel-${started.runId}`,
+            cliAgentSessionHistoryDisposition: "native_only",
+          },
+        },
+      }),
+      [200],
+    );
+    started.tracked.done = true;
+    await flushWaitUntilForTest();
+  }
+
   return {
     actor,
     orgId,
     createThread,
     startRun,
+    selectOnThread,
     cancelAndAcknowledge,
   };
 }
@@ -628,29 +672,15 @@ describe("GET /api/mcp-connectors", () => {
         { intent: "add" },
       );
 
-      await Promise.all([
-        accept(
-          connectorSelections().update({
-            headers: signInRunActor(actor),
-            params: { id: threadId },
-            body: {
-              target: { kind: "custom", customConnectorId: selectedMcp.id },
-              connectionId: runMcpAccount.connectionId,
-            },
-          }),
-          [200],
-        ),
-        accept(
-          connectorSelections().update({
-            headers: signInRunActor(actor),
-            params: { id: threadId },
-            body: {
-              target: { kind: "custom", customConnectorId: httpConnector.id },
-              connectionId: httpAccount.connectionId,
-            },
-          }),
-          [200],
-        ),
+      await envSetup.selectOnThread(threadId, [
+        {
+          target: { kind: "custom", customConnectorId: selectedMcp.id },
+          connectionId: runMcpAccount.connectionId,
+        },
+        {
+          target: { kind: "custom", customConnectorId: httpConnector.id },
+          connectionId: httpAccount.connectionId,
+        },
       ]);
 
       const started = await envSetup.startRun({
@@ -804,17 +834,12 @@ describe("GET /api/mcp-connectors", () => {
         { intent: "add", displayName: "Healthy sibling" },
       );
 
-      await accept(
-        connectorSelections().update({
-          headers: signInRunActor(actor),
-          params: { id: threadId },
-          body: {
-            target: { kind: "custom", customConnectorId: mcpConnector.id },
-            connectionId: exactAccount.connectionId,
-          },
-        }),
-        [200],
-      );
+      await envSetup.selectOnThread(threadId, [
+        {
+          target: { kind: "custom", customConnectorId: mcpConnector.id },
+          connectionId: exactAccount.connectionId,
+        },
+      ]);
 
       const started = await envSetup.startRun({
         threadId,

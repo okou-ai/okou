@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import {
-  chatThreadConnectorSelectionContract,
   chatThreadEventsContract,
   chatThreadMetadataContract,
   chatThreadModelSelectionContract,
@@ -24,7 +23,6 @@ import { mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
-import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { chatThreadModelSelectionRoutes } from "../chat-threads-model-selection";
 import { userPreferencesRoutes } from "../user-preferences";
 import { welcomeChatThreadRoutes } from "../welcome-chat-threads";
@@ -45,7 +43,6 @@ const appClients = setupApp({
   routes: [
     ...welcomeChatThreadRoutes,
     ...chatThreadRoutes,
-    ...chatThreadConnectorSelectionRoutes,
     ...chatThreadModelSelectionRoutes,
     ...userPreferencesRoutes,
     ...chatEventsRoutes,
@@ -279,23 +276,13 @@ describe("POST /api/welcome-chat-threads", () => {
     ).toHaveLength(1);
   });
 
-  it("welcome-chat-threads-004 (2/4) creates a second welcome and reads empty connector selections", async () => {
+  it("welcome-chat-threads-004 (2/4) creates a second welcome thread", async () => {
     const { member, threadId } = await lapsedProWelcome();
 
-    const [secondId, connectors] = await Promise.all([
-      createWelcome(member),
-      accept(
-        signIn(member)(chatThreadConnectorSelectionContract).get({
-          headers,
-          params: { id: threadId },
-        }),
-        [200],
-      ),
-    ]);
+    const secondId = await createWelcome(member);
 
     expect(secondId).not.toBe(threadId);
     await expect(eventRows(member, secondId)).resolves.toHaveLength(1);
-    expect(connectors.body.selections).toStrictEqual([]);
   });
 
   it("welcome-chat-threads-004 (3/4) pins the model on the welcome thread", async () => {

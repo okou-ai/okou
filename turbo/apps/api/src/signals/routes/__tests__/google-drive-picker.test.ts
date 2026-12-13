@@ -1,9 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
-import {
-  chatThreadConnectorSelectionContract,
-  chatThreadsContract,
-} from "@okouai/api-contracts/contracts/chat-threads";
+import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { googleDrivePickerContract } from "@okouai/api-contracts/contracts/google-drive-picker";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -13,7 +10,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
-import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { googleDrivePickerRoutes } from "../google-drive-picker";
@@ -23,8 +19,10 @@ import {
   mockGoogleDriveConnectorOAuth,
 } from "./helpers/api-bdd-connectors";
 import { createRouteMocks } from "./helpers/route-test";
+import { createRunConnectorSelectionHelper } from "./helpers/run-connector-selection";
 
 const context = testContext();
+const runSelections = createRunConnectorSelectionHelper(context);
 const mocks = createRouteMocks(context);
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 const browserConfig = Object.freeze({
@@ -118,7 +116,6 @@ function pickerSessionApis() {
     routes: [
       ...googleDrivePickerRoutes,
       ...chatThreadCreateRoutes,
-      ...chatThreadConnectorSelectionRoutes,
       ...chatConnectorAccessRoutes,
       ...connectorAccountRoutes,
     ],
@@ -126,7 +123,6 @@ function pickerSessionApis() {
   return {
     picker: app(googleDrivePickerContract),
     threads: app(chatThreadsContract),
-    selections: app(chatThreadConnectorSelectionContract),
     access: app(chatConnectorAccessContract),
     accounts: app(connectorAccountsContract),
     connectors: createConnectorBddApi(context),
@@ -201,14 +197,10 @@ test("pf-345 (1/3) reuses the exact Google Drive connector account per default a
     }),
     [201],
   );
-  await accept(
-    apis.selections.update({
-      headers: asUser(owner),
-      params: { id: thread.body.id },
-      body: { target: DRIVE_TARGET, connectionId: chatAccountId },
-    }),
-    [200],
-  );
+  await runSelections.select(owner, thread.body.id, {
+    target: DRIVE_TARGET,
+    connectionId: chatAccountId,
+  });
 
   const chatReady = await accept(
     apis.picker.getSession({

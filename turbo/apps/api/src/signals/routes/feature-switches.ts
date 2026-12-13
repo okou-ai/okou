@@ -46,8 +46,6 @@ function featureSwitchResponseBody(params: {
       }),
       // Older iOS builds require this response field to review and apply batches.
       batchConnectorPermissions: true,
-      // Older clients use this field to choose the member policy controls (#50170).
-      memberConnectorAccountAccess: true,
       // Surface: old app -> API. Pre-cutover iOS builds (< 0.94.2) still read
       // remoteDevices to choose Remote Devices controls. Remove once iOS
       // client-version floors exclude pre-cutover builds (#55971).

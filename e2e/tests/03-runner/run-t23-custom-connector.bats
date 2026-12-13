@@ -289,13 +289,33 @@ printf 'CUSTOM_CONNECTOR_CONNECTION_ID=%s\n' "$connection_id"
 curl --silent --show-error --max-time 15 \
     --output /dev/null \
     '__REQUEST_URL__'
-printf '__MARKER__\n'
 EOF
 )
     account_probe_template="${account_probe_template//__CUSTOM_CONNECTOR_ID__/$CUSTOM_CONNECTOR_ID}"
     local default_marker="CUSTOM_CONNECTOR_DEFAULT_ACCOUNT_${TEST_ID}"
-    local default_prompt="${account_probe_template//__REQUEST_URL__/https:\/\/example.com\/}"
-    default_prompt="${default_prompt//__MARKER__/$default_marker}"
+    local default_switch_step
+    default_switch_step=$(cat <<EOF
+switch_output=\$(okou connector account switch \
+    'custom:${CUSTOM_CONNECTOR_ID}' \
+    --connection-id '${selected_connection_id}' \
+    --json)
+printf '%s\n' "\$switch_output"
+jq -e \
+    --arg connectorId '${CUSTOM_CONNECTOR_ID}' \
+    --arg connectionId '${selected_connection_id}' '
+        .context == "run" and
+        .selected == true and
+        .connectionId == \$connectionId and
+        .target == {
+            kind: "custom",
+            customConnectorId: \$connectorId
+        }
+    ' <<<"\$switch_output" >/dev/null
+printf 'CUSTOM_CONNECTOR_SWITCHED_TO=%s\n' '${selected_connection_id}'
+printf '%s\n' '${default_marker}'
+EOF
+)
+    local default_prompt="${account_probe_template//__REQUEST_URL__/https:\/\/example.com\/}"$'\n'"${default_switch_step}"
     run runner_e2e_start_mock_shell_chat_run "$default_prompt"
     echo "$output"
     assert_success
@@ -324,6 +344,7 @@ EOF
     public_surfaces+="$output"$'\n'
     assert_output --partial "CUSTOM_CONNECTOR_CONNECTION_ID=${default_connection_id}"
     refute_output --partial "CUSTOM_CONNECTOR_CONNECTION_ID=${selected_connection_id}"
+    assert_output --partial "CUSTOM_CONNECTOR_SWITCHED_TO=${selected_connection_id}"
 
     local compact_connector_id="${CUSTOM_CONNECTOR_ID//-/}"
     local firewall_name="custom_connector_${compact_connector_id}"
@@ -348,60 +369,8 @@ EOF
     echo "$output"
     assert_success
 
-    local selection_payload
-    selection_payload=$(jq -nc \
-        --arg connectionId "$selected_connection_id" \
-        --arg customConnectorId "$CUSTOM_CONNECTOR_ID" \
-        '{
-            connectionId: $connectionId,
-            target: {
-                kind: "custom",
-                customConnectorId: $customConnectorId
-            }
-        }')
-    run runner_api_curl \
-        "/api/chat-threads/${THREAD_ID}/connector-selections" \
-        -X PUT \
-        -d "$selection_payload"
-    echo "$output"
-    assert_success
-    local selection_response="$output"
-    public_surfaces+="$selection_response"$'\n'
-    run jq -e \
-        --arg connectionId "$selected_connection_id" \
-        --arg customConnectorId "$CUSTOM_CONNECTOR_ID" '
-            . == {
-                connectionId: $connectionId,
-                target: {
-                    kind: "custom",
-                    customConnectorId: $customConnectorId
-                }
-            }
-        ' <<<"$selection_response"
-    echo "$output"
-    assert_success
-
-    run runner_api_curl \
-        "/api/chat-threads/${THREAD_ID}/connector-selections"
-    echo "$output"
-    assert_success
-    local selection_read_response="$output"
-    public_surfaces+="$selection_read_response"$'\n'
-    run jq -e \
-        --arg connectionId "$selected_connection_id" \
-        --arg customConnectorId "$CUSTOM_CONNECTOR_ID" '
-            def target:
-                .kind == "custom" and .customConnectorId == $customConnectorId;
-            [.selections[] | select(.target | target) | .connectionId] == [$connectionId] and
-            [.selectedConnections[] | select(.target | target) | {id, isDefault}]
-                == [{id: $connectionId, isDefault: false}]
-        ' <<<"$selection_read_response"
-    echo "$output"
-    assert_success
-
     local selected_marker="CUSTOM_CONNECTOR_SELECTED_ACCOUNT_${TEST_ID}"
-    local selected_prompt="${account_probe_template//__REQUEST_URL__/https:\/\/www.google.com\/robots.txt}"
-    selected_prompt="${selected_prompt//__MARKER__/$selected_marker}"
+    local selected_prompt="${account_probe_template//__REQUEST_URL__/https:\/\/www.google.com\/robots.txt}"$'\n'"printf '%s\n' '${selected_marker}'"
     run runner_e2e_continue_chat_run \
         "$THREAD_ID" \
         "$selected_prompt"

@@ -45,8 +45,6 @@ final class ChatAttachmentTests: XCTestCase {
               [String: String].self,
               from: chatRequestBody(request))["id"], fileID)
           return completedUpload()
-        case "/api/chat-threads/\(threadID)/connector-selections" where request.httpMethod == "GET":
-          return ChatHTTPResponse(body: #"{"selections":[],"selectedConnections":[]}"#)
         case "/api/chat/events" where request.httpMethod == "POST":
           sent.withLock { $0 = chatRequestBody(request) }
           return ChatHTTPResponse(status: 201, body: "{\"threadId\":\"\(threadID)\"}")

@@ -2,10 +2,12 @@ import { randomUUID } from "node:crypto";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import {
   chatEventsContract,
-  chatThreadConnectorSelectionContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
+import {
+  connectorAccountsContract,
+  type ConnectorAccountSelection,
+} from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
 import {
@@ -15,6 +17,7 @@ import {
 } from "@okouai/api-contracts/contracts/custom-connectors";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
+import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import {
@@ -37,7 +40,6 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { chatEventsRoutes } from "../chat-events";
-import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { connectorPermissionsRoutes } from "../connector-permissions";
@@ -45,6 +47,7 @@ import { builtinConnectorsRoutes } from "../connectors";
 import { customConnectorsRoutes } from "../custom-connectors";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
+import { runConnectorAccountRoutes } from "../run-connector-accounts";
 import { runnersRoutes } from "../runners";
 import { runsCancelRoutes } from "../runs-cancel";
 import { userModelPreferenceRoutes } from "../user-model-preference";
@@ -57,7 +60,10 @@ import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { secretTemplate } from "./helpers/api-bdd-firewall";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
-import type { RunnerExecutionInput } from "./helpers/chat-events-fixture";
+import {
+  okouTokenFromExecution,
+  type RunnerExecutionInput,
+} from "./helpers/chat-events-fixture";
 import { createRouteMocks } from "./helpers/route-test";
 import { useSecretKmsProbe } from "./helpers/secret-kms-probe";
 
@@ -79,7 +85,6 @@ const app = setupApp({
   context,
   routes: [
     ...chatThreadCreateRoutes,
-    ...chatThreadConnectorSelectionRoutes,
     ...chatEventsRoutes,
     ...chatConnectorAccessRoutes,
     ...connectorAccountRoutes,
@@ -88,6 +93,7 @@ const app = setupApp({
     ...customConnectorsRoutes,
     ...meModelProvidersUpsertRoutes,
     ...onboardingCompleteRoutes,
+    ...runConnectorAccountRoutes,
     ...runnersRoutes,
     ...runsCancelRoutes,
     ...userModelPreferenceRoutes,
@@ -98,7 +104,7 @@ const app = setupApp({
 });
 
 const threadsApi = app(chatThreadsContract);
-const threadConnectorSelectionApi = app(chatThreadConnectorSelectionContract);
+const runConnectorAccountsApi = app(runConnectorAccountsContract);
 const chatEventsApi = app(chatEventsContract);
 const accessApi = app(chatConnectorAccessContract);
 const connectorAccountsApi = app(connectorAccountsContract);
@@ -308,7 +314,33 @@ function prepareRunEnvironment() {
     started.tracked.completed = true;
   }
 
-  return { actor, awaitBootstrap, startRun, completeRunOk };
+  async function selectOnThread(
+    threadId: string,
+    selections: readonly ConnectorAccountSelection[],
+    model: string | null = null,
+  ): Promise<void> {
+    const started = await startRun(
+      threadId,
+      "Select thread connector accounts",
+      model,
+    );
+    const agentHeaders = bearerHeaders(
+      okouTokenFromExecution(started.execution),
+    );
+    for (const selection of selections) {
+      await accept(
+        runConnectorAccountsApi.select({
+          headers: agentHeaders,
+          body: selection,
+        }),
+        [200],
+      );
+    }
+    await completeRunOk(started);
+    await flushWaitUntilForTest();
+  }
+
+  return { actor, awaitBootstrap, startRun, completeRunOk, selectOnThread };
 }
 
 function findInlineFirewall(
@@ -365,18 +397,41 @@ describe("Chat events connectors", () => {
       });
       expect(JSON.stringify(firstRun.execution)).not.toContain(openAiSecret);
 
+      const [firstInventory, defaultImpact] = await Promise.all([
+        accept(
+          runConnectorAccountsApi.list({
+            headers: bearerHeaders(okouTokenFromExecution(firstRun.execution)),
+            query: {},
+          }),
+          [200],
+        ),
+        accept(
+          connectorAccountsApi.deletionImpact({
+            headers: ownerHeaders,
+            params: { connectionId: defaultOpenAiId },
+            query: OPENAI_TARGET,
+          }),
+          [200],
+        ),
+      ]);
+      expect(firstInventory.body.accounts).toStrictEqual([
+        expect.objectContaining({
+          target: OPENAI_TARGET,
+          connectionId: defaultOpenAiId,
+          enabled: true,
+          isCurrent: true,
+          isDefault: true,
+        }),
+      ]);
+      expect(defaultImpact.body).toStrictEqual({
+        connectionId: defaultOpenAiId,
+        explicitSelectionCount: 0,
+        hasSibling: false,
+      });
+
       await completeRunOk(firstRun);
       await flushWaitUntilForTest();
 
-      const selectionsAfterFirst = await accept(
-        threadConnectorSelectionApi.get({
-          headers: ownerHeaders,
-          params: { id: threadId },
-        }),
-        [200],
-      );
-      expect(selectionsAfterFirst.body.selections).toStrictEqual([]);
-      expect(selectionsAfterFirst.body.selectedConnections).toStrictEqual([]);
       expect(
         context.mocks.ably.publish.mock.calls.filter((call) => {
           return call[0] === `chatThreadDetailChanged:${threadId}`;
@@ -411,7 +466,7 @@ describe("Chat events connectors", () => {
     "chat-events-connectors-005 omits a disabled selected OpenAI account and restores it after reenabling",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const { actor, awaitBootstrap, startRun, completeRunOk } =
+      const { actor, awaitBootstrap, startRun, completeRunOk, selectOnThread } =
         prepareRunEnvironment();
       const ownerHeaders = signIn(actor);
       const openAiSecret = "sk-openai-toggle-secret";
@@ -426,14 +481,9 @@ describe("Chat events connectors", () => {
       ]);
       const threadId = thread.body.id;
 
-      await accept(
-        threadConnectorSelectionApi.update({
-          headers: ownerHeaders,
-          params: { id: threadId },
-          body: { target: OPENAI_TARGET, connectionId: openAiId },
-        }),
-        [200],
-      );
+      await selectOnThread(threadId, [
+        { target: OPENAI_TARGET, connectionId: openAiId },
+      ]);
 
       await accept(
         accessApi.updateAccountPolicy({
@@ -610,7 +660,8 @@ describe("Chat events connectors", () => {
     "chat-events-connectors-004 reads and inspects the explicitly selected OpenAI account and dispatches it as the credential source",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const { actor, awaitBootstrap, startRun } = prepareRunEnvironment();
+      const { actor, awaitBootstrap, startRun, selectOnThread } =
+        prepareRunEnvironment();
       const ownerHeaders = signIn(actor);
       const defaultSecret = "sk-openai-default-unselected";
       const selectedSecret = "sk-openai-explicit-selected";
@@ -631,23 +682,7 @@ describe("Chat events connectors", () => {
         selectedSecret,
       );
 
-      await accept(
-        threadConnectorSelectionApi.update({
-          headers: ownerHeaders,
-          params: { id: threadId },
-          body: { target: OPENAI_TARGET, connectionId: selectedOpenAiId },
-        }),
-        [200],
-      );
-
-      const selectionsRead = await accept(
-        threadConnectorSelectionApi.get({
-          headers: ownerHeaders,
-          params: { id: threadId },
-        }),
-        [200],
-      );
-      expect(selectionsRead.body.selections).toStrictEqual([
+      await selectOnThread(threadId, [
         { target: OPENAI_TARGET, connectionId: selectedOpenAiId },
       ]);
 
@@ -655,12 +690,32 @@ describe("Chat events connectors", () => {
         accept(
           connectorAccountsApi.inspect({
             headers: ownerHeaders,
-            body: { selections: selectionsRead.body.selections },
+            body: {
+              selections: [
+                { target: OPENAI_TARGET, connectionId: selectedOpenAiId },
+              ],
+            },
           }),
           [200],
         ),
         startRun(threadId, "Run with explicitly selected OpenAI account"),
       ]);
+      const startedInventory = await accept(
+        runConnectorAccountsApi.list({
+          headers: bearerHeaders(okouTokenFromExecution(started.execution)),
+          query: {},
+        }),
+        [200],
+      );
+      expect(startedInventory.body.accounts).toContainEqual(
+        expect.objectContaining({
+          target: OPENAI_TARGET,
+          connectionId: selectedOpenAiId,
+          enabled: true,
+          isCurrent: true,
+          isDefault: false,
+        }),
+      );
 
       expect(inspected.body.results).toStrictEqual([
         expect.objectContaining({
@@ -839,49 +894,66 @@ describe("Chat events connectors", () => {
         throw new Error("Expected custom HTTP and MCP inline firewall APIs");
       }
 
-      const [httpResolved, mcpResolved, selectionsRead] = await Promise.all([
-        accept(
-          firewallAuthApi.firewallAuth({
-            headers: bearerHeaders(execution.firewallToken),
-            body: {
-              authHeaders: httpApi.auth.headers ?? {},
-              matchedFirewall: {
-                name: httpInline.firewall.name,
-                apiId: httpApi.id,
-                base: httpApi.base,
-                customConnectorId: httpConnectorId,
-                sourceId: httpInline.sourceId,
-                routingVariables: {},
+      const [httpResolved, mcpResolved, runInventory, httpImpact, mcpImpact] =
+        await Promise.all([
+          accept(
+            firewallAuthApi.firewallAuth({
+              headers: bearerHeaders(execution.firewallToken),
+              body: {
+                authHeaders: httpApi.auth.headers ?? {},
+                matchedFirewall: {
+                  name: httpInline.firewall.name,
+                  apiId: httpApi.id,
+                  base: httpApi.base,
+                  customConnectorId: httpConnectorId,
+                  sourceId: httpInline.sourceId,
+                  routingVariables: {},
+                },
               },
-            },
-          }),
-          [200],
-        ),
-        accept(
-          firewallAuthApi.firewallAuth({
-            headers: bearerHeaders(execution.firewallToken),
-            body: {
-              authHeaders: mcpApi.auth.headers ?? {},
-              matchedFirewall: {
-                name: mcpInline.firewall.name,
-                apiId: mcpApi.id,
-                base: mcpApi.base,
-                customConnectorId: mcpConnectorId,
-                sourceId: mcpInline.sourceId,
-                routingVariables: {},
+            }),
+            [200],
+          ),
+          accept(
+            firewallAuthApi.firewallAuth({
+              headers: bearerHeaders(execution.firewallToken),
+              body: {
+                authHeaders: mcpApi.auth.headers ?? {},
+                matchedFirewall: {
+                  name: mcpInline.firewall.name,
+                  apiId: mcpApi.id,
+                  base: mcpApi.base,
+                  customConnectorId: mcpConnectorId,
+                  sourceId: mcpInline.sourceId,
+                  routingVariables: {},
+                },
               },
-            },
-          }),
-          [200],
-        ),
-        accept(
-          threadConnectorSelectionApi.get({
-            headers: ownerHeaders,
-            params: { id: threadId },
-          }),
-          [200],
-        ),
-      ]);
+            }),
+            [200],
+          ),
+          accept(
+            runConnectorAccountsApi.list({
+              headers: bearerHeaders(okouTokenFromExecution(execution)),
+              query: {},
+            }),
+            [200],
+          ),
+          accept(
+            connectorAccountsApi.deletionImpact({
+              headers: ownerHeaders,
+              params: { connectionId: httpConnectionId },
+              query: { kind: "custom", customConnectorId: httpConnectorId },
+            }),
+            [200],
+          ),
+          accept(
+            connectorAccountsApi.deletionImpact({
+              headers: ownerHeaders,
+              params: { connectionId: mcpConnectionId },
+              query: { kind: "custom", customConnectorId: mcpConnectorId },
+            }),
+            [200],
+          ),
+        ]);
 
       expect(httpResolved.body.headers).toStrictEqual({
         Authorization: `Bearer ${httpSecret}`,
@@ -889,8 +961,34 @@ describe("Chat events connectors", () => {
       expect(mcpResolved.body.headers).toStrictEqual({
         Authorization: `Bearer ${mcpSecret}`,
       });
-      expect(selectionsRead.body.selections).toStrictEqual([]);
-      expect(selectionsRead.body.selectedConnections).toStrictEqual([]);
+      expect(runInventory.body.accounts).toStrictEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            target: { kind: "custom", customConnectorId: httpConnectorId },
+            connectionId: httpConnectionId,
+            enabled: true,
+            isCurrent: true,
+            isDefault: true,
+          }),
+          expect.objectContaining({
+            target: { kind: "custom", customConnectorId: mcpConnectorId },
+            connectionId: mcpConnectionId,
+            enabled: true,
+            isCurrent: true,
+            isDefault: true,
+          }),
+        ]),
+      );
+      expect(httpImpact.body).toStrictEqual({
+        connectionId: httpConnectionId,
+        explicitSelectionCount: 0,
+        hasSibling: false,
+      });
+      expect(mcpImpact.body).toStrictEqual({
+        connectionId: mcpConnectionId,
+        explicitSelectionCount: 0,
+        hasSibling: false,
+      });
     },
   );
 
@@ -898,7 +996,8 @@ describe("Chat events connectors", () => {
     "chat-events-connectors-011 starts the Run omitting an unavailable selected custom connector while retaining the stored thread selection",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const { actor, awaitBootstrap, startRun } = prepareRunEnvironment();
+      const { actor, awaitBootstrap, startRun, selectOnThread } =
+        prepareRunEnvironment();
       const ownerHeaders = signIn(actor);
 
       const [, thread, created] = await Promise.all([
@@ -957,25 +1056,19 @@ describe("Chat events connectors", () => {
       );
       const connectionId = connected.body.connectionId;
 
-      await accept(
-        threadConnectorSelectionApi.update({
-          headers: ownerHeaders,
-          params: { id: threadId },
-          body: { target: customTarget, connectionId },
-        }),
-        [200],
-      );
+      await selectOnThread(threadId, [{ target: customTarget, connectionId }]);
 
-      const initialSelection = await accept(
-        threadConnectorSelectionApi.get({
+      const initialInspection = await accept(
+        connectorAccountsApi.inspect({
           headers: ownerHeaders,
-          params: { id: threadId },
+          body: { selections: [{ target: customTarget, connectionId }] },
         }),
         [200],
       );
-      expect(initialSelection.body.selectedConnections).toContainEqual(
+      expect(initialInspection.body.results).toContainEqual(
         expect.objectContaining({
-          id: connectionId,
+          kind: "available",
+          connectionId,
           target: customTarget,
           connectionStatus: "connected",
         }),
@@ -1023,24 +1116,52 @@ describe("Chat events connectors", () => {
         }),
       ).toStrictEqual([]);
 
-      const retainedSelection = await accept(
-        threadConnectorSelectionApi.get({
-          headers: ownerHeaders,
-          params: { id: threadId },
-        }),
-        [200],
-      );
-      expect(retainedSelection.body.selections).toStrictEqual([
-        { target: customTarget, connectionId },
-      ]);
-      expect(retainedSelection.body.selectedConnections).toContainEqual(
+      const [retainedInventory, retainedInspection, retainedImpact] =
+        await Promise.all([
+          accept(
+            runConnectorAccountsApi.list({
+              headers: bearerHeaders(okouTokenFromExecution(execution)),
+              query: {},
+            }),
+            [200],
+          ),
+          accept(
+            connectorAccountsApi.inspect({
+              headers: ownerHeaders,
+              body: { selections: [{ target: customTarget, connectionId }] },
+            }),
+            [200],
+          ),
+          accept(
+            connectorAccountsApi.deletionImpact({
+              headers: ownerHeaders,
+              params: { connectionId },
+              query: customTarget,
+            }),
+            [200],
+          ),
+        ]);
+      expect(retainedInventory.body.accounts).toStrictEqual([
         expect.objectContaining({
-          id: connectionId,
+          target: customTarget,
+          connectionId,
+          isCurrent: true,
+        }),
+      ]);
+      expect(retainedInspection.body.results).toContainEqual(
+        expect.objectContaining({
+          kind: "available",
+          connectionId,
           target: customTarget,
           connectionStatus: "reconnect-required",
           missingRequiredFields: ["replacement_secret"],
         }),
       );
+      expect(retainedImpact.body).toStrictEqual({
+        connectionId,
+        explicitSelectionCount: 1,
+        hasSibling: false,
+      });
     },
   );
 });

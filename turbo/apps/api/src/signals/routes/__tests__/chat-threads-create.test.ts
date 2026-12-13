@@ -1,16 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import {
-  chatThreadConnectorSelectionContract,
   chatThreadMetadataContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
-import {
-  customConnectorValuesContract,
-  customConnectorsContract,
-} from "@okouai/api-contracts/contracts/custom-connectors";
+import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { describe, expect, it } from "vitest";
 
@@ -23,15 +18,12 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { chatThreadRoutes } from "../chat-threads";
-import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { chatThreadGetRoutes } from "../chat-threads-get";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
-import { customConnectorsRoutes } from "../custom-connectors";
-import { customConnectorsValuesSetRoutes } from "../custom-connectors-values-set";
+import { runConnectorAccountRoutes } from "../run-connector-accounts";
 import { userPreferencesRoutes } from "../user-preferences";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -54,24 +46,6 @@ const runCredentials = createRunExecutionCredentials(context, {
   plan: "limited-free",
 });
 
-const app = setupApp({
-  context,
-  routes: [
-    ...chatThreadCreateRoutes,
-    ...builtinConnectorsRoutes,
-    ...customConnectorsRoutes,
-    ...customConnectorsValuesSetRoutes,
-    ...chatThreadConnectorSelectionRoutes,
-    ...chatConnectorAccessRoutes,
-  ],
-});
-const threadsApi = app(chatThreadsContract);
-const builtinConnectApi = app(builtinConnectorManualGrantContract);
-const customConnectorsApi = app(customConnectorsContract);
-const customValuesApi = app(customConnectorValuesContract);
-const selectionsApi = app(chatThreadConnectorSelectionContract);
-const connectorAccessApi = app(chatConnectorAccessContract);
-
 const runThreadsApi = setupApp({
   context,
   routes: chatThreadCreateRoutes,
@@ -84,10 +58,10 @@ const metadataApi = setupApp({
   context,
   routes: chatThreadGetRoutes,
 })(chatThreadMetadataContract);
-const runSelectionsApi = setupApp({
+const runConnectorAccountsApi = setupApp({
   context,
-  routes: chatThreadConnectorSelectionRoutes,
-})(chatThreadConnectorSelectionContract);
+  routes: runConnectorAccountRoutes,
+})(runConnectorAccountsContract);
 const runBuiltinConnectApi = setupApp({
   context,
   routes: builtinConnectorsRoutes,
@@ -149,186 +123,7 @@ async function createdEventsFor(
   });
 }
 
-async function setupConnectorSelectionChat() {
-  const userId = `user_${randomUUID()}`;
-  const orgId = `org_${randomUUID()}`;
-  const authHeaders = signIn(userId, orgId);
-
-  const openai = await accept(
-    builtinConnectApi.connect({
-      headers: authHeaders,
-      params: { connectorSlug: "openai" },
-      body: {
-        authMethod: "api-token",
-        values: { apiKey: `sk-test-${randomUUID()}` },
-        account: { intent: "add", displayName: "OpenAI work" },
-      },
-    }),
-    [200],
-  );
-  const customConnector = await accept(
-    customConnectorsApi.create({
-      headers: authHeaders,
-      body: {
-        displayName: "Custom HTTP",
-        prefixTemplates: [`https://${randomUUID()}.example.test/api`],
-        authMode: "none",
-        fields: [],
-        headerInjections: [],
-        queryInjections: [],
-      },
-    }),
-    [201],
-  );
-  const customAccount = await accept(
-    customValuesApi.set({
-      headers: authHeaders,
-      params: { id: customConnector.body.id },
-      body: {
-        values: [],
-        account: { intent: "add", displayName: "Custom account" },
-      },
-    }),
-    [200],
-  );
-  const thread = await accept(
-    threadsApi.create({
-      headers: authHeaders,
-      body: { model: null },
-    }),
-    [201],
-  );
-  const threadId = thread.body.id;
-
-  const targets = [
-    {
-      target: { kind: "builtin" as const, connectorSlug: "openai" },
-      connectionId: openai.body.connectionId,
-    },
-    {
-      target: {
-        kind: "custom" as const,
-        customConnectorId: customConnector.body.id,
-      },
-      connectionId: customAccount.body.connectionId,
-    },
-  ];
-  for (const selection of targets) {
-    await accept(
-      selectionsApi.update({
-        headers: authHeaders,
-        params: { id: threadId },
-        body: selection,
-      }),
-      [200],
-    );
-  }
-  const initial = await accept(
-    selectionsApi.get({
-      headers: authHeaders,
-      params: { id: threadId },
-    }),
-    [200],
-  );
-  return { authHeaders, threadId, targets, initial: initial.body };
-}
-
 describe("POST /api/chat-threads", () => {
-  it("chat-threads-create-006 (1/2) stores builtin and custom selections and rejects them while disallowed in the Chat", async () => {
-    const { authHeaders, threadId, targets, initial } =
-      await setupConnectorSelectionChat();
-    expect(initial.selections).toHaveLength(2);
-
-    for (const selection of targets) {
-      await accept(
-        connectorAccessApi.updateAccountPolicy({
-          headers: authHeaders,
-          params: { connectionId: selection.connectionId },
-          body: { target: selection.target, policy: "deny" },
-        }),
-        [200],
-      );
-      const rejected = await accept(
-        selectionsApi.update({
-          headers: authHeaders,
-          params: { id: threadId },
-          body: selection,
-        }),
-        [400],
-      );
-      expect(rejected.body).toStrictEqual({
-        error: {
-          code: "BAD_REQUEST",
-          message: "Account is unavailable or not allowed in this Chat",
-        },
-      });
-    }
-
-    for (const selection of targets) {
-      const access = await accept(
-        connectorAccessApi.getThread({
-          headers: authHeaders,
-          params: { threadId },
-          query: selection.target,
-        }),
-        [200],
-      );
-      expect(access.body.available).toBeFalsy();
-      expect(access.body.currentConnectionId).toBeNull();
-    }
-  });
-
-  it("chat-threads-create-006 (2/2) restores builtin and custom selections after re-allowing them in the Chat", async () => {
-    const { authHeaders, threadId, targets, initial } =
-      await setupConnectorSelectionChat();
-
-    for (const selection of targets) {
-      await accept(
-        connectorAccessApi.updateAccountPolicy({
-          headers: authHeaders,
-          params: { connectionId: selection.connectionId },
-          body: { target: selection.target, policy: "deny" },
-        }),
-        [200],
-      );
-      await accept(
-        connectorAccessApi.updateAccountPolicy({
-          headers: authHeaders,
-          params: { connectionId: selection.connectionId },
-          body: { target: selection.target, policy: "allow-always" },
-        }),
-        [200],
-      );
-      const restored = await accept(
-        selectionsApi.update({
-          headers: authHeaders,
-          params: { id: threadId },
-          body: selection,
-        }),
-        [200],
-      );
-      expect(restored.body).toStrictEqual(selection);
-    }
-
-    const final = await accept(
-      selectionsApi.get({
-        headers: authHeaders,
-        params: { id: threadId },
-      }),
-      [200],
-    );
-    expect(final.body.selections).toStrictEqual(initial.selections);
-    expect(
-      final.body.selectedConnections.map(({ updatedAt: _u, ...rest }) => {
-        return rest;
-      }),
-    ).toStrictEqual(
-      initial.selectedConnections.map(({ updatedAt: _u, ...rest }) => {
-        return rest;
-      }),
-    );
-  });
-
   it(
     "chat-threads-create-020 answers a client thread id owned by another member like a missing thread",
     { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -477,16 +272,10 @@ describe("POST /api/chat-threads", () => {
     async () => {
       const actor = createBddApi(context).user();
       const orgId = requireOrgId(actor);
-      const tokenHeaders = bearerHeaders(await runCredentials.okouToken(actor));
-      const [firstId, unselectedChat, selectedChat] = await Promise.all([
+      const run = await runCredentials.forActor(actor);
+      const tokenHeaders = bearerHeaders(run.token);
+      const [firstId, unselectedChat] = await Promise.all([
         connectOpenAiAccount(signIn(actor.userId, orgId), "First"),
-        accept(
-          runThreadsApi.create({
-            headers: tokenHeaders,
-            body: { model: null },
-          }),
-          [201],
-        ),
         accept(
           runThreadsApi.create({
             headers: tokenHeaders,
@@ -500,9 +289,8 @@ describe("POST /api/chat-threads", () => {
         "Second",
       );
       await accept(
-        runSelectionsApi.update({
+        runConnectorAccountsApi.select({
           headers: tokenHeaders,
-          params: { id: selectedChat.body.id },
           body: { target: openaiTarget, connectionId: secondId },
         }),
         [200],
@@ -536,31 +324,36 @@ describe("POST /api/chat-threads", () => {
         promotedDefaultConnectionId: null,
       });
 
-      const [repairedSelected, stillUnselected] = await Promise.all([
+      const [repairedSelected, repairedImpact] = await Promise.all([
         accept(
-          runSelectionsApi.get({
+          runConnectorAccountsApi.list({
             headers: tokenHeaders,
-            params: { id: selectedChat.body.id },
+            query: {},
           }),
           [200],
         ),
         accept(
-          runSelectionsApi.get({
-            headers: tokenHeaders,
-            params: { id: unselectedChat.body.id },
+          connectorAccountsApi.deletionImpact({
+            headers: signIn(actor.userId, orgId),
+            params: { connectionId: firstId },
+            query: openaiTarget,
           }),
           [200],
         ),
       ]);
-      expect(repairedSelected.body.selections).toStrictEqual([
-        { target: openaiTarget, connectionId: firstId },
+      expect(repairedSelected.body.accounts).toStrictEqual([
+        expect.objectContaining({
+          target: openaiTarget,
+          connectionId: firstId,
+          enabled: true,
+          isCurrent: true,
+          isDefault: true,
+        }),
       ]);
-      expect(repairedSelected.body.selectedConnections).toMatchObject([
-        { id: firstId },
-      ]);
-      expect(stillUnselected.body).toStrictEqual({
-        selections: [],
-        selectedConnections: [],
+      expect(repairedImpact.body).toStrictEqual({
+        connectionId: firstId,
+        explicitSelectionCount: 1,
+        hasSibling: false,
       });
 
       const deletedFirst = await accept(
@@ -579,27 +372,24 @@ describe("POST /api/chat-threads", () => {
 
       const [clearedSelected, replayed] = await Promise.all([
         accept(
-          runSelectionsApi.get({
+          runConnectorAccountsApi.list({
             headers: tokenHeaders,
-            params: { id: selectedChat.body.id },
+            query: {},
           }),
           [200],
         ),
         accept(
           runThreadsApi.create({
             headers: tokenHeaders,
-            body: { clientThreadId: selectedChat.body.id, model: null },
+            body: { clientThreadId: unselectedChat.body.id, model: null },
           }),
           [201],
         ),
       ]);
-      expect(clearedSelected.body).toStrictEqual({
-        selections: [],
-        selectedConnections: [],
-      });
-      expect(replayed.body).toStrictEqual(selectedChat.body);
+      expect(clearedSelected.body.accounts).toStrictEqual([]);
+      expect(replayed.body).toStrictEqual(unselectedChat.body);
       await expect(
-        createdEventsFor(tokenHeaders, selectedChat.body.id),
+        createdEventsFor(tokenHeaders, unselectedChat.body.id),
       ).resolves.toHaveLength(1);
     },
   );
@@ -612,9 +402,9 @@ describe("POST /api/chat-threads", () => {
       const member = bdd.user();
       const orgId = requireOrgId(member);
       const otherMember = bdd.user({ orgId });
-      const tokenHeaders = bearerHeaders(
-        await runCredentials.okouToken(member),
-      );
+      const memberRun = await runCredentials.forActor(member);
+      const tokenHeaders = bearerHeaders(memberRun.token);
+      const threadId = memberRun.threadId;
       const memberConnectionId = await connectOpenAiAccount(
         signIn(member.userId, orgId),
         "Member OpenAI",
@@ -624,38 +414,33 @@ describe("POST /api/chat-threads", () => {
         "Other OpenAI",
       );
 
-      const created = await accept(
-        runThreadsApi.create({ headers: tokenHeaders, body: { model: null } }),
-        [201],
-      );
-      const threadId = created.body.id;
-
       await accept(
-        runSelectionsApi.update({
+        runConnectorAccountsApi.select({
           headers: tokenHeaders,
-          params: { id: threadId },
           body: { target: openaiTarget, connectionId: memberConnectionId },
         }),
         [200],
       );
       const readBack = await accept(
-        runSelectionsApi.get({
+        runConnectorAccountsApi.list({
           headers: tokenHeaders,
-          params: { id: threadId },
+          query: {},
         }),
         [200],
       );
-      expect(readBack.body.selections).toStrictEqual([
-        { target: openaiTarget, connectionId: memberConnectionId },
-      ]);
-      expect(readBack.body.selectedConnections).toMatchObject([
-        { id: memberConnectionId, connectionStatus: "connected" },
+      expect(readBack.body.chatThreadId).toBe(threadId);
+      expect(readBack.body.accounts).toStrictEqual([
+        expect.objectContaining({
+          target: openaiTarget,
+          connectionId: memberConnectionId,
+          enabled: true,
+          isCurrent: true,
+        }),
       ]);
 
       await accept(
-        runSelectionsApi.update({
+        runConnectorAccountsApi.select({
           headers: tokenHeaders,
-          params: { id: threadId },
           body: { target: openaiTarget, connectionId: otherConnectionId },
         }),
         [400],
@@ -665,9 +450,8 @@ describe("POST /api/chat-threads", () => {
       context.mocks.ably.channelGet.mockClear();
       context.mocks.ably.publish.mockClear();
       const reselected = await accept(
-        runSelectionsApi.update({
+        runConnectorAccountsApi.select({
           headers: tokenHeaders,
-          params: { id: threadId },
           body: { target: openaiTarget, connectionId: memberConnectionId },
         }),
         [200],
@@ -685,9 +469,8 @@ describe("POST /api/chat-threads", () => {
       ).toStrictEqual([`user:${member.userId}`]);
 
       await accept(
-        runSelectionsApi.update({
+        runConnectorAccountsApi.select({
           headers: tokenHeaders,
-          params: { id: threadId },
           body: {
             target: { kind: "builtin", connectorSlug: "github" },
             connectionId: memberConnectionId,
@@ -704,25 +487,16 @@ describe("POST /api/chat-threads", () => {
     async () => {
       const member = createBddApi(context).user();
       const orgId = requireOrgId(member);
-      const tokenHeaders = bearerHeaders(
-        await runCredentials.okouToken(member),
+      const memberRun = await runCredentials.forActor(member);
+      const tokenHeaders = bearerHeaders(memberRun.token);
+      const memberConnectionId = await connectOpenAiAccount(
+        signIn(member.userId, orgId),
+        "Member OpenAI",
       );
-      const [memberConnectionId, created] = await Promise.all([
-        connectOpenAiAccount(signIn(member.userId, orgId), "Member OpenAI"),
-        accept(
-          runThreadsApi.create({
-            headers: tokenHeaders,
-            body: { model: null },
-          }),
-          [201],
-        ),
-      ]);
-      const threadId = created.body.id;
 
       await accept(
-        runSelectionsApi.update({
+        runConnectorAccountsApi.select({
           headers: tokenHeaders,
-          params: { id: threadId },
           body: { target: openaiTarget, connectionId: memberConnectionId },
         }),
         [200],
@@ -731,9 +505,8 @@ describe("POST /api/chat-threads", () => {
       const memberSessionHeaders = signIn(member.userId, orgId);
       const [racedSelect, racedDelete] = await Promise.all([
         accept(
-          runSelectionsApi.update({
+          runConnectorAccountsApi.select({
             headers: tokenHeaders,
-            params: { id: threadId },
             body: { target: openaiTarget, connectionId: memberConnectionId },
           }),
           [200, 400],
@@ -751,16 +524,13 @@ describe("POST /api/chat-threads", () => {
       expect(racedDelete.body.deletedConnectionId).toBe(memberConnectionId);
 
       const afterRace = await accept(
-        runSelectionsApi.get({
+        runConnectorAccountsApi.list({
           headers: tokenHeaders,
-          params: { id: threadId },
+          query: {},
         }),
         [200],
       );
-      expect(afterRace.body).toStrictEqual({
-        selections: [],
-        selectedConnections: [],
-      });
+      expect(afterRace.body.accounts).toStrictEqual([]);
     },
   );
 
@@ -778,39 +548,42 @@ describe("POST /api/chat-threads", () => {
       runs.acceptTelemetryIngest();
       await runs.grantProEntitlement(member);
 
-      const memberTokenHeaders = bearerHeaders(
-        await runCredentials.okouToken(member),
+      const memberRun = await runCredentials.forActor(member);
+      const otherRun = await runCredentials.forActor(otherMember);
+      const memberTokenHeaders = bearerHeaders(memberRun.token);
+      const otherTokenHeaders = bearerHeaders(otherRun.token);
+      const connectionId = await connectOpenAiAccount(
+        signIn(member.userId, orgId),
+        "Member OpenAI",
       );
-      const otherTokenHeaders = bearerHeaders(
-        await runCredentials.okouToken(otherMember),
-      );
-      const [connectionId, created] = await Promise.all([
-        connectOpenAiAccount(signIn(member.userId, orgId), "Member OpenAI"),
-        accept(
-          runThreadsApi.create({
-            headers: memberTokenHeaders,
-            body: { model: null },
-          }),
-          [201],
-        ),
-      ]);
       await accept(
-        runSelectionsApi.update({
+        runConnectorAccountsApi.select({
           headers: memberTokenHeaders,
-          params: { id: created.body.id },
           body: { target: openaiTarget, connectionId },
         }),
         [200],
       );
 
-      const foreignRead = await accept(
-        runSelectionsApi.get({
-          headers: otherTokenHeaders,
-          params: { id: created.body.id },
-        }),
-        [404],
-      );
-      expect(foreignRead.body.error.code).toBe("NOT_FOUND");
+      const [foreignInventory, foreignSelect] = await Promise.all([
+        accept(
+          runConnectorAccountsApi.list({
+            headers: otherTokenHeaders,
+            query: {},
+          }),
+          [200],
+        ),
+        accept(
+          runConnectorAccountsApi.select({
+            headers: otherTokenHeaders,
+            body: { target: openaiTarget, connectionId },
+          }),
+          [400],
+        ),
+      ]);
+      expect(foreignInventory.body.chatThreadId).toBe(otherRun.threadId);
+      expect(foreignInventory.body.chatThreadId).not.toBe(memberRun.threadId);
+      expect(foreignInventory.body.accounts).toStrictEqual([]);
+      expect(foreignSelect.body.error.code).toBe("BAD_REQUEST");
     },
   );
 
@@ -822,39 +595,42 @@ describe("POST /api/chat-threads", () => {
       const member = bdd.user();
       const orgId = requireOrgId(member);
       const secondOrgMember = bdd.user({ userId: member.userId });
-      const memberTokenHeaders = bearerHeaders(
-        await runCredentials.okouToken(member),
+      const memberRun = await runCredentials.forActor(member);
+      const secondOrgRun = await runCredentials.forActor(secondOrgMember);
+      const memberTokenHeaders = bearerHeaders(memberRun.token);
+      const secondOrgTokenHeaders = bearerHeaders(secondOrgRun.token);
+      const connectionId = await connectOpenAiAccount(
+        signIn(member.userId, orgId),
+        "Member OpenAI",
       );
-      const secondOrgTokenHeaders = bearerHeaders(
-        await runCredentials.okouToken(secondOrgMember),
-      );
-      const [connectionId, created] = await Promise.all([
-        connectOpenAiAccount(signIn(member.userId, orgId), "Member OpenAI"),
-        accept(
-          runThreadsApi.create({
-            headers: memberTokenHeaders,
-            body: { model: null },
-          }),
-          [201],
-        ),
-      ]);
       await accept(
-        runSelectionsApi.update({
+        runConnectorAccountsApi.select({
           headers: memberTokenHeaders,
-          params: { id: created.body.id },
           body: { target: openaiTarget, connectionId },
         }),
         [200],
       );
 
-      const foreignRead = await accept(
-        runSelectionsApi.get({
-          headers: secondOrgTokenHeaders,
-          params: { id: created.body.id },
-        }),
-        [404],
-      );
-      expect(foreignRead.body.error.code).toBe("NOT_FOUND");
+      const [foreignInventory, foreignSelect] = await Promise.all([
+        accept(
+          runConnectorAccountsApi.list({
+            headers: secondOrgTokenHeaders,
+            query: {},
+          }),
+          [200],
+        ),
+        accept(
+          runConnectorAccountsApi.select({
+            headers: secondOrgTokenHeaders,
+            body: { target: openaiTarget, connectionId },
+          }),
+          [400],
+        ),
+      ]);
+      expect(foreignInventory.body.chatThreadId).toBe(secondOrgRun.threadId);
+      expect(foreignInventory.body.chatThreadId).not.toBe(memberRun.threadId);
+      expect(foreignInventory.body.accounts).toStrictEqual([]);
+      expect(foreignSelect.body.error.code).toBe("BAD_REQUEST");
     },
   );
 
