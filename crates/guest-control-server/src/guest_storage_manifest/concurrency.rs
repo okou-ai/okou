@@ -645,9 +645,13 @@ mod tests {
             &make_meta(&link_dir.join("child"), true),
         ));
 
-        // Dangling symlink ancestor is rejected.
+        // Dangling symlink at target or ancestor is rejected.
         let dangling = dir.path().join("dangling");
         std::os::unix::fs::symlink(dir.path().join("missing"), &dangling).unwrap();
+        assert!(!can_execute_concurrently(
+            &make_meta(&real_a, false),
+            &make_meta(&dangling, true),
+        ));
         assert!(!can_execute_concurrently(
             &make_meta(&real_a, false),
             &make_meta(&dangling.join("child"), true),

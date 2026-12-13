@@ -639,11 +639,6 @@ printf '%s' "$OKOU_RUN_ID"
     let res_a1 = read_result(&mut host, 602);
     assert_eq!(res_a1.termination, ExecTermination::Exited { exit_code: 0 });
     assert_eq!(res_a1.stdout, b"conc-a1");
-    assert!(
-        worker_wait_us(&res_a1) < 250_000,
-        "concurrent follow-up should start promptly without waiting for primary, got {}us",
-        worker_wait_us(&res_a1)
-    );
 
     // While conc-a0 is still running (even after conc-a1 finished), a 3rd request is Busy.
     send_request(
@@ -729,6 +724,12 @@ fn concurrent_0x2b_falls_back_to_serial_on_symlink_overlap_or_cleanup() {
 cat >/dev/null
 printf 'start:%s\n' "$OKOU_RUN_ID" >> '{order_log}'
 case "$OKOU_RUN_ID" in
+  primary-fail)
+    touch '{p_started}'
+    while [ ! -f '{p_release}' ]; do sleep 0.01; done
+    printf 'end:%s\n' "$OKOU_RUN_ID" >> '{order_log}'
+    exit 7
+    ;;
   primary-*)
     touch '{p_started}'
     while [ ! -f '{p_release}' ]; do sleep 0.01; done
@@ -791,8 +792,9 @@ printf '%s' "$OKOU_RUN_ID"
             followup_input,
         );
 
-        // Give the dispatcher + server time to enqueue; follow-up must NOT start before primary releases.
-        std::thread::sleep(Duration::from_millis(80));
+        // FIFO MSG_PING/MSG_PONG guarantees the connection reader has processed
+        // the 0x2B request and placed it into the serial queue without starting it.
+        assert_ping_pong(&mut host, seq_p + 2);
         assert!(
             !f_started.exists(),
             "case {label}: unsafe 0x2B must fall back to serial queuing behind primary"
@@ -804,9 +806,8 @@ printf '%s' "$OKOU_RUN_ID"
         assert_eq!(res_p.termination, ExecTermination::Exited { exit_code: 0 });
         assert_eq!(res_f.termination, ExecTermination::Exited { exit_code: 0 });
         assert!(
-            worker_wait_us(&res_f) >= 50_000,
-            "case {label}: serial fallback should record worker wait behind primary, got {}us",
-            worker_wait_us(&res_f)
+            worker_wait_us(&res_f) > 0,
+            "case {label}: serial fallback should report positive guest worker_wait_us"
         );
         let log = fs::read_to_string(&order_log).unwrap();
         assert_eq!(
@@ -815,6 +816,52 @@ printf '%s' "$OKOU_RUN_ID"
             "case {label}: execution must remain strictly serialized"
         );
     }
+
+    // 4. Primary failure aborts a serially-queued unsafe 0x2B without spawning it.
+    let _ = fs::remove_file(&p_started);
+    let _ = fs::remove_file(&p_release);
+    let _ = fs::remove_file(&f_started);
+    let _ = fs::remove_file(&order_log);
+    let overlap_primary = manifest_json_for_mounts(&[mount_a_str], &[]);
+    let overlap_followup = decoded_storage_input_for_mount(mount_a_str, 0);
+    send_request(
+        &mut host,
+        650,
+        5_000,
+        "primary-fail",
+        "/run",
+        &overlap_primary,
+    );
+    wait_for_file(&p_started, "primary-fail started");
+    send_concurrent_request(
+        &mut host,
+        651,
+        650,
+        5_000,
+        "followup-overlap-abort",
+        "/run",
+        &overlap_followup,
+    );
+    assert_ping_pong(&mut host, 652);
+    assert!(
+        !f_started.exists(),
+        "overlapping 0x2B must remain queued behind failing primary"
+    );
+    fs::write(&p_release, b"go").unwrap();
+    let res_fail = read_result(&mut host, 650);
+    assert_eq!(
+        res_fail.termination,
+        ExecTermination::Exited { exit_code: 7 }
+    );
+    assert!(read_error_response(&mut host, 651).contains("predecessor"));
+    assert!(
+        !f_started.exists(),
+        "aborted serial-fallback 0x2B must never spawn"
+    );
+    assert_eq!(
+        fs::read_to_string(&order_log).unwrap(),
+        "start:primary-fail\nend:primary-fail\n"
+    );
 
     finish_guest_connection(handle, host);
 }

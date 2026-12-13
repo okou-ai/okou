@@ -481,7 +481,7 @@ impl GuestStorageManifestWorker {
         let ownership_started = Instant::now();
         self.ensure_worker_started()?;
         let followup_meta = extract_concurrency_meta(submission.manifest_json, true).map(Arc::new);
-        let concurrent_approved = match &precheck {
+        let mut concurrent_approved = match &precheck {
             NextPlacement::QueueBehindActive {
                 primary_meta: Some(primary_meta),
             } => followup_meta
@@ -489,8 +489,14 @@ impl GuestStorageManifestWorker {
                 .is_some_and(|followup| can_execute_concurrently(primary_meta, followup)),
             _ => false,
         };
-        if concurrent_approved {
-            self.ensure_concurrent_worker_started()?;
+        if concurrent_approved && let Err(error) = self.ensure_concurrent_worker_started() {
+            log(
+                "WARN",
+                &format!(
+                    "failed to start concurrent storage worker; falling back to serial: {error}"
+                ),
+            );
+            concurrent_approved = false;
         }
         let prepared = prepare_request_fields(
             submission,
@@ -549,7 +555,7 @@ impl GuestStorageManifestWorker {
         Ok(())
     }
 
-    fn ensure_concurrent_worker_started(&self) -> Result<(), GuestStorageManifestSubmitError> {
+    fn ensure_concurrent_worker_started(&self) -> io::Result<()> {
         let mut worker_slot = self
             .concurrent_worker_thread
             .lock()
@@ -563,8 +569,7 @@ impl GuestStorageManifestWorker {
         let context = self.context.clone();
         let handle = thread::Builder::new()
             .name(THREAD_CONCURRENT_WORKER.to_string())
-            .spawn(move || concurrent_worker_loop(shared, writer, connection_cancel, context))
-            .map_err(GuestStorageManifestSubmitError::Start)?;
+            .spawn(move || concurrent_worker_loop(shared, writer, connection_cancel, context))?;
         *worker_slot = Some(handle);
         Ok(())
     }
