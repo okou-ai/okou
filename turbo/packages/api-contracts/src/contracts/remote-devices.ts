@@ -5,6 +5,7 @@ import {
   enum as zEnum,
   iso,
   literal,
+  number,
   object,
   string,
   union,
@@ -14,6 +15,7 @@ import {
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 
+import { computerUseHostStatusSchema } from "../validators/computer-use";
 import { remoteServiceSchema } from "../validators/remote-device-approval";
 import { userPermissionGrantExpiresInSchema } from "../validators/user-permission-grants";
 
@@ -79,6 +81,8 @@ const remoteAudience = discriminatedUnion("scope", [
 export type RemoteAudience = Infer<typeof remoteAudience>;
 const directoryDevice = device.extend({
   connections: array(connection),
+  status: computerUseHostStatusSchema.optional(),
+  ablyLatencyMs: number().int().nonnegative().optional(),
   sharing: remoteAudience.optional(),
   sharedWithMe: boolean().optional(),
   managed: literal(true).optional(),
@@ -127,6 +131,7 @@ export const remoteDevicesContract = c.router({
   listForRun: {
     method: "GET",
     path: "/api/run/remote-devices/directory",
+    query: object({ inspect: union([literal("all"), uuid()]).optional() }),
     headers: authHeadersSchema,
     responses: { ...errors, 200: directory.extend({ chatThreadId: uuid() }) },
   },

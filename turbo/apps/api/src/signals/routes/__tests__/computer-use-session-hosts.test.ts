@@ -1,3 +1,5 @@
+import { publicChatActor } from "./helpers/public-chat-actor";
+import { TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
@@ -618,10 +620,11 @@ describe("Native Computer Use session authentication", () => {
     expect(readBack?.displayName).toBe("Studio Mac");
   });
 
+  const issuerKeys = generateKeyPairSync("rsa", { modulusLength: 2048 });
+
   function standaloneOwner() {
     const oauthIssuer = "https://clerk.node.example.test";
     const oauthResource = "https://api.node.example.test/mcp";
-    const issuerKeys = generateKeyPairSync("rsa", { modulusLength: 2048 });
     const issuerKeyId = randomUUID();
     mockEnv("MCP_RESOURCE_URL", oauthResource);
     mockEnv("MCP_OAUTH_ISSUER", oauthIssuer);
@@ -707,19 +710,9 @@ describe("Native Computer Use session authentication", () => {
     };
   }
 
-  it("shares an enrolled node without inheriting grants and waits for per-service relay revocation", async () => {
-    const { owner, oauthHeaders } = standaloneOwner();
-    const recipient = {
-      ...createBddApi(context).user({ orgRole: "org:member" }),
-      orgId: owner.orgId,
-    };
-    const headers = sessionHeaders;
-    const node = setupApp({ context, routes: nodeTunnelRoutes })(
-      nodeTunnelContract,
-    );
-    const devices = setupApp({ context, routes: remoteDevicesRoutes })(
-      remoteDevicesContract,
-    );
+  async function registerShareableNode(oauthHeaders: {
+    authorization: string;
+  }) {
     const installationId = randomUUID();
     const host = {
       installationId,
@@ -749,7 +742,108 @@ describe("Native Computer Use session authentication", () => {
       }),
       [200],
     );
-    const connectionId = register.body.hostId;
+    return register.body.hostId;
+  }
+
+  it(
+    "inspects a node's audience and live status without granting access to the Run",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { owner, oauthHeaders } = standaloneOwner();
+      const id = await registerShareableNode(oauthHeaders);
+      const chat = await publicChatActor(context, {
+        actor: owner,
+        skipPersonalModel: true,
+      });
+      chat.ownsFeatureSwitches();
+      await updateFeatureSwitchesForUser(context, owner, {
+        [FeatureSwitchKey.RemoteSharing]: true,
+        [FeatureSwitchKey.RemoteHostStatus]: true,
+      });
+      const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+        remoteDevicesContract,
+      );
+      const recipient = createBddApi(context).user({
+        orgId: owner.orgId,
+        orgRole: "org:member",
+      });
+      signInDesktop(recipient);
+      setAuthToken(owner, "sess_" + owner.userId);
+      const sharing = {
+        scope: "members" as const,
+        userIds: [recipient.userId],
+      };
+      await accept(
+        devices.setSharing({
+          headers: sessionHeaders,
+          params: { deviceId: id },
+          body: sharing,
+        }),
+        [204],
+      );
+      const run = await chat.sendChatRun(owner, { prompt: "Inspect my node" });
+      const token = (await chat.executionInput(run.runId)).platformEnvironment
+        .OKOU_TOKEN;
+      const headers = { authorization: "Bearer " + token };
+      signInDesktop(owner);
+      const read = async (inspect?: string) => {
+        const response = await accept(
+          devices.listForRun({ headers, query: { inspect } }),
+          [200],
+        );
+        return response.body.devices.find((device) => {
+          return device.id === id;
+        });
+      };
+      context.mocks.ably.presenceGet.mockResolvedValue({
+        items: [
+          {
+            clientId: owner.userId,
+            timestamp: nowDate().getTime(),
+            data: { ablyLatencyMs: 37 },
+          },
+        ],
+      });
+      await expect(read("all")).resolves.toMatchObject({
+        id,
+        status: "online",
+        ablyLatencyMs: 37,
+        sharing,
+        accessAllowed: false,
+      });
+      context.mocks.ably.presenceGet.mockResolvedValue({ items: [] });
+      await expect(read(id)).resolves.toMatchObject({
+        id,
+        status: "offline",
+        sharing,
+        accessAllowed: false,
+      });
+      context.mocks.ably.presenceGet.mockRejectedValue(
+        new Error("Presence unavailable"),
+      );
+      const unavailable = await read(id);
+      expect(unavailable).toMatchObject({ sharing, accessAllowed: false });
+      expect(unavailable?.status).toBeUndefined();
+      const plain = await read();
+      expect(plain?.sharing).toBeUndefined();
+      expect(plain?.status).toBeUndefined();
+    },
+  );
+
+  it("shares an enrolled node without inheriting grants and waits for per-service relay revocation", async () => {
+    const { owner, oauthHeaders } = standaloneOwner();
+    const recipient = {
+      ...createBddApi(context).user({ orgRole: "org:member" }),
+      orgId: owner.orgId,
+    };
+    const headers = sessionHeaders;
+    const node = setupApp({ context, routes: nodeTunnelRoutes })(
+      nodeTunnelContract,
+    );
+    const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const connectionId = await registerShareableNode(oauthHeaders);
     context.mocks.ably.presenceGet.mockResolvedValue({
       items: [{ clientId: "node" }],
     });

@@ -8,6 +8,7 @@ import { isNodeHostSessionId } from "./computer-use-host-auth.service";
 import {
   servicePermissionsEnabled$,
   remoteSharingEnabled$,
+  remoteHostStatusEnabled$,
   nodeOwnerAccessEnabled$,
 } from "./remote-service-feature";
 import { remoteServiceGrants } from "@okouai/db/schema/remote-service-grant";
@@ -22,7 +23,13 @@ import {
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { phoneUseDevices } from "@okouai/db/runtime/phone-use";
 import { and, eq, isNull, type SQL } from "drizzle-orm";
-import { supportsScreenSharing } from "./computer-use.service";
+import { HTTPException } from "hono/http-exception";
+import { joinAll, settle } from "../utils";
+import {
+  computerUseHostAvailability$,
+  hostAvailabilityFields,
+  supportsScreenSharing,
+} from "./computer-use.service";
 import {
   NODE_RESOURCES_CAPABILITY,
   NODE_TUNNEL_CAPABILITY,
@@ -219,6 +226,7 @@ function directoryDevice(
     ownerAccess,
     sharing,
     runActive,
+    includeSharing,
     saved,
     share,
   }: {
@@ -226,6 +234,7 @@ function directoryDevice(
     ownerAccess: boolean;
     sharing: boolean;
     runActive: SQL | undefined;
+    includeSharing: boolean;
     saved: (typeof remoteServiceGrants.$inferSelect)[] | undefined;
     share: typeof remoteShares.$inferSelect | undefined;
   },
@@ -251,7 +260,7 @@ function directoryDevice(
     ...remoteDeviceView(row),
     ...(!runActive ? features : {}),
     ...(managed ? { managed: true as const } : {}),
-    ...(!runActive && (canShare || share)
+    ...(includeSharing && (canShare || share)
       ? { sharing: audience(share ?? null) }
       : {}),
     ...directoryAccess(services, unified),
@@ -274,9 +283,11 @@ export const readRemoteDeviceDirectory$ = command(
     { get, set },
     owner: RemoteDeviceOwner,
     kinds: readonly RemoteDeviceConnectionKind[],
-    runActive: SQL | undefined,
+    run: { active: SQL; inspect?: string } | undefined,
     signal: AbortSignal,
   ): Promise<RemoteDeviceDirectoryItem[]> => {
+    const runActive = run?.active;
+    const inspect = run?.inspect;
     const db = get(db$);
     const devices: RemoteDeviceDirectoryItem[] = [];
     const ownerAccess =
@@ -323,9 +334,14 @@ export const readRemoteDeviceDirectory$ = command(
     }
     for (const kind of kinds) {
       const table = kind === "desktop" ? computerUseHosts : phoneUseDevices;
+      const includeStatus =
+        table === computerUseHosts &&
+        inspect &&
+        (await get(remoteHostStatusEnabled$));
       const rows = await db
         .select({
           ...connectionFields(table),
+          ...(includeStatus ? { host: hostAvailabilityFields } : {}),
           lastSeenAt: table.lastSeenAt,
           ...(table === computerUseHosts
             ? {
@@ -338,18 +354,44 @@ export const readRemoteDeviceDirectory$ = command(
         .from(table)
         .where(and(ownedConnection(table, owner), runActive));
       signal.throwIfAborted();
-      for (const { lastSeenAt, ...row } of rows) {
-        devices.push(
-          directoryDevice(row, lastSeenAt, kind, {
+      const now = nowDate();
+      const owned = await joinAll(
+        rows.map(async ({ lastSeenAt, host, ...row }) => {
+          const requested = inspect === "all" || inspect === row.id;
+          const device = directoryDevice(row, lastSeenAt, kind, {
             enabled,
             ownerAccess,
             sharing,
             runActive,
+            includeSharing:
+              !run || (requested && sharing && kind === "desktop"),
             saved: byHost.get(row.id),
             share: audiences.get(row.id),
-          }),
-        );
-      }
+          });
+          if (!requested || !host) {
+            return device;
+          }
+          const result = await settle(
+            set(computerUseHostAvailability$, host, now, signal),
+            signal,
+          );
+          if (!result.ok) {
+            // An unavailable presence provider must not make a host look offline.
+            if (
+              result.error instanceof HTTPException &&
+              result.error.status === 503
+            ) {
+              return device;
+            }
+            throw result.error;
+          }
+          device.status = result.value.online ? "online" : "offline";
+          device.ablyLatencyMs = result.value.ablyLatencyMs;
+          return device;
+        }),
+      );
+      signal.throwIfAborted();
+      devices.push(...owned);
     }
     if (sharing) {
       devices.push(...(await set(sharedDevices$, owner, runActive, signal)));
