@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
-import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { phoneUseContract } from "@okouai/api-contracts/contracts/phone-use";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
@@ -13,7 +12,6 @@ import { mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { auditEventsRoutes } from "../audit-events";
-import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { featureSwitchesRoutes } from "../feature-switches";
 import { phoneUseRoutes } from "../phone-use";
 import { remoteDevicesRoutes } from "../remote-devices";
@@ -89,17 +87,6 @@ function webSession(user: PhoneUser): void {
   });
 }
 
-async function ownedThread(user: PhoneUser): Promise<string> {
-  webSession(user);
-  const thread = await accept(
-    setupApp({ context, routes: chatThreadCreateRoutes })(
-      chatThreadsContract,
-    ).create({ headers, body: { model: null } }),
-    [201],
-  );
-  return thread.body.id;
-}
-
 function phoneUseApi() {
   return setupApp({ context, routes: phoneUseRoutes })(phoneUseContract);
 }
@@ -120,17 +107,6 @@ async function setPhoneUse(user: PhoneUser, enabled: boolean) {
     [200],
   );
   return response.body.effectiveSwitches;
-}
-
-async function setRemoteDevices(user: PhoneUser, enabled: boolean) {
-  webSession(user);
-  await accept(
-    featureSwitchesApi().update({
-      headers,
-      body: { switches: { [FeatureSwitchKey.RemoteDevices]: enabled } },
-    }),
-    [200],
-  );
 }
 
 function registration(installationId: string) {
@@ -169,7 +145,6 @@ describe("Phone Use native connection authority", () => {
         headers,
         body: {
           switches: {
-            [FeatureSwitchKey.RemoteDevices]: true,
             [FeatureSwitchKey.AuditEvents]: true,
           },
         },
@@ -334,48 +309,7 @@ describe("Phone Use native connection authority", () => {
   });
 });
 
-describe("Phone Use chat consent", () => {
-  it("phone-use-009 keeps chat consent owner-scoped and revocable without native readiness", async () => {
-    const owner = phoneUser();
-    const threadId = await ownedThread(owner);
-    const { device } = await registeredPhone(owner);
-    const other = phoneUser(owner.orgId);
-    await setPhoneUse(other, true);
-    await setRemoteDevices(owner, false);
-    await setRemoteDevices(other, false);
-    function grant(generation: number, allow: boolean) {
-      return phoneUseApi().grant({
-        headers,
-        body: { deviceId: device.id, threadId, generation, allow },
-      });
-    }
-    function readGrant() {
-      return phoneUseApi().chatGrant({ headers, params: { threadId } });
-    }
-
-    webSession(owner);
-    await accept(grant(device.generation + 1, true), [404]);
-    await accept(grant(device.generation, true), [200]);
-    const granted = await accept(readGrant(), [200]);
-    expect(granted.body.selection).toStrictEqual({
-      deviceId: device.id,
-      generation: device.generation,
-    });
-
-    webSession(other);
-    await accept(readGrant(), [404]);
-    await accept(grant(device.generation, true), [404]);
-
-    nativeSession(owner, "revoked");
-    webSession(owner);
-    await accept(grant(device.generation, true), [403]);
-    await setPhoneUse(owner, false);
-    webSession(owner);
-    await accept(grant(device.generation, false), [200]);
-    const revoked = await accept(readGrant(), [200]);
-    expect(revoked.body.selection).toBeNull();
-  });
-
+describe("Phone Use remote device access", () => {
   it(
     "pf-112 admits the current Run after device approval and checks the policy again at native claim",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -408,7 +342,6 @@ describe("Phone Use chat consent", () => {
             body: {
               switches: {
                 [FeatureSwitchKey.PhoneUse]: true,
-                [FeatureSwitchKey.RemoteDevices]: true,
               },
             },
           }),

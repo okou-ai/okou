@@ -67,7 +67,7 @@ final class WorkspaceResources {
       sync: sync, service: service, store: store, lifecycleTasks: lifecycleTasks)
     self.featureSnapshot = featureSnapshot
     remoteDevices = RemoteDeviceResources(
-      client: client, graph: store, switches: featureSnapshot.confirmedValue,
+      client: client, graph: store,
       lifetime: lifetime, lifecycleTasks: lifecycleTasks, sleep: sleep)
     let features = WorkspaceRead(
       "model feature switches", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
@@ -215,7 +215,6 @@ final class RemoteDeviceResources {
     var error: String?
   }
 
-  let enabled: Computed<Bool>
   let directory: Computed<Task<[ChatRemoteDevice], Error>>
   let writeState: Computed<WriteState>
   private let write = CCState.State(WriteState())
@@ -226,7 +225,7 @@ final class RemoteDeviceResources {
   private var closed = false
 
   init(
-    client: APIClient, graph: CCState.Store, switches: Computed<WorkspaceFeatureSwitches.Confirmed>,
+    client: APIClient, graph: CCState.Store,
     lifetime: CCState.State<Bool>, lifecycleTasks: LifecycleTasks,
     sleep: @escaping @Sendable (Duration) async throws -> Void
   ) {
@@ -239,7 +238,6 @@ final class RemoteDeviceResources {
       read: service.list)
     self.read = read
     directory = read.value
-    enabled = Computed { get in try get(switches).switches?.usesRemoteDevices == true }
     let write = write
     writeState = Computed { try $0(write) }
   }

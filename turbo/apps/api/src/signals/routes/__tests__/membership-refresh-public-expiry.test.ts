@@ -1,5 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { authContract } from "@okouai/api-contracts/contracts/auth";
 import { computerUseHostsContract } from "@okouai/api-contracts/contracts/computer-use";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
@@ -31,17 +29,7 @@ const computer = setupApp({ context, routes: computerUseRoutes })(
   computerUseHostsContract,
 );
 
-async function issueDesktopActor(actor: ApiTestUser) {
-  if (!actor.orgId) {
-    throw new Error("Expected a workspace for the Remote Devices feature");
-  }
-  await updateFeatureSwitchesForUser(
-    context,
-    { ...actor, orgId: actor.orgId },
-    {
-      [FeatureSwitchKey.RemoteDevices]: true,
-    },
-  );
+function issueDesktopActor(actor: ApiTestUser) {
   return issued.forActor(actor);
 }
 

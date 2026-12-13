@@ -1028,29 +1028,7 @@
     },
     "callbackFailed": "एक्सेस चालू है, लेकिन बातचीत जारी नहीं हो सकी। फिर से कोशिश करें।",
     "computerUse": {
-      "actionFailed": "इस कंप्यूटर को अधिकृत नहीं किया जा सका। फिर से कोशिश करें।",
-      "authorize": "अधिकृत",
-      "authorized": "अधिकृत",
-      "authorizedDescription": "इस चैट में आगे के रन के लिए कंप्यूटर ऐक्सेस चालू है।",
-      "cardDescription": "इस चैट के लिए कंप्यूटर चुनें। इससे क्लाउड ब्राउज़र डिस्कनेक्ट हो जाएगा।",
-      "checkingCompatibility": "अनुकूलता की जाँच हो रही है",
-      "description": "{{source}} में उपयोग हेतु {{assistantName}} के लिए एक ऑनलाइन कंप्यूटर चुनें।",
-      "downloadMac": "macOS के लिए डाउनलोड करें",
-      "lastSeen": "अंतिम बार {{date}} देखा गया",
-      "linkExpires": "लिंक {{date}} समाप्त हो रहा है।",
-      "macRequirement": "macOS 14 या नए संस्करण वाला Apple सिलिकॉन Mac आवश्यक है। Intel Mac समर्थित नहीं हैं.",
-      "noHostsDescription": "अपने Mac को ऑनलाइन लाने के लिए उस पर {{desktopApplicationName}} खोलें।",
-      "noHostsTitle": "कोई ऑनलाइन कंप्यूटर नहीं",
-      "selectComputer": "कंप्यूटर चुनें",
-      "sources": {
-        "chat": "यह चैट थ्रेड",
-        "slack": "यह Slack थ्रेड",
-        "teams": "यह Teams थ्रेड"
-      },
-      "title": "कंप्यूटर उपयोग को अधिकृत करें",
-      "unavailableDescription": "यह कंप्यूटर उपयोग प्राधिकरण लिंक अमान्य है, समाप्त हो गया है, या इस वर्कस्पेस के लिए उपलब्ध नहीं है।",
-      "unavailableTitle": "प्राधिकरण लिंक अनुपलब्ध है",
-      "unsupportedIntelMac": "Apple सिलिकॉन Mac की आवश्यकता है"
+      "authorized": "अधिकृत"
     },
     "permission": {
       "confirm": "पुष्टि करना",
@@ -2019,12 +1997,10 @@
       }
     },
     "computerUse": {
-      "authorization": "कंप्यूटर उपयोग प्राधिकरण",
       "checkingCompatibility": "अनुकूलता की जाँच हो रही है",
       "connectMyComputer": "मेरा कंप्यूटर कनेक्ट करें",
       "downloadMacos": "macOS के लिए डाउनलोड करें",
       "macosRequirement": "macOS 14 या नए संस्करण वाला Apple सिलिकॉन Mac आवश्यक है। Intel Mac समर्थित नहीं हैं.",
-      "offline": "ऑफलाइन",
       "setupSteps": {
         "chatDescription": "चैट संदेश बॉक्स में कनेक्टर खोलें, फिर रिमोट डिवाइस में अपने कंप्यूटर तक पहुँच की अनुमति दें।",
         "chatTitle": "चैट में सक्षम करें",
@@ -2496,21 +2472,6 @@
       "unknown": "अज्ञात अनुमति",
       "updated": "अनुमतियाँ अद्यतन की गईं",
       "updateFailed": "अनुमतियाँ अपडेट नहीं की जा सकीं"
-    },
-    "phoneUse": {
-      "allowChat": "इस चैट में अपना फ़ोन चालू करें",
-      "allowChatDescription": "यहाँ Connectors खोलें और अपने फ़ोन के पास का स्विच चालू करें। एक्सेस हटाने के लिए इसे बंद करें।",
-      "connectMyPhone": "मेरा फ़ोन कनेक्ट करें",
-      "done": "हो गया",
-      "loadError": "फ़ोन लोड नहीं हो सके।",
-      "loading": "फ़ोन लोड हो रहे हैं…",
-      "noPhones": "कोई फ़ोन ऑनलाइन नहीं है",
-      "openApp": "Okou iOS Use खोलें",
-      "openAppDescription": "अपने iPhone पर डेवलपमेंट बिल्ड इंस्टॉल करें, उसी खाते और वर्कस्पेस से साइन इन करें और Go online चुनें।",
-      "setupDescription": "इस चैट से Okou को अपना iPhone इस्तेमाल करने दें।",
-      "startTask": "अपना अगला कार्य भेजें",
-      "startTaskDescription": "एक्सेस की अनुमति देने के बाद, यहाँ एक नया संदेश भेजें। अपने iPhone को ऑनलाइन और अनलॉक रखें।",
-      "yourPhone": "आपका फ़ोन"
     },
     "presentationActions": {
       "animation": "ऐनिमेशन जोड़ें",
@@ -5350,7 +5311,6 @@
     "deleteTitle": "{{device}} हटाएँ?",
     "empty": "अभी कोई रिमोट डिवाइस नहीं है।",
     "find": "डिवाइस खोजें",
-    "findConnections": "कनेक्शन खोजें",
     "ios": "iOS",
     "lastSeen": "पिछली बार ऑनलाइन {{time}}",
     "loadFailed": "रिमोट डिवाइस लोड नहीं हो सके।",

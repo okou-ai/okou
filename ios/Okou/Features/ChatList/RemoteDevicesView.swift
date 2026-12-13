@@ -5,22 +5,13 @@ import SwiftUI
 struct SettingsRemoteDevicesSection: View {
   let resources: RemoteDeviceResources
   let webURL: URL
-  @ResolvedValue private var enabled: Bool?
-
-  init(resources: RemoteDeviceResources, webURL: URL) {
-    self.resources = resources
-    self.webURL = webURL
-    _enabled = ResolvedValue(resources.enabled)
-  }
 
   var body: some View {
-    if enabled == true {
-      Section {
-        NavigationLink {
-          RemoteDevicesView(resources: resources, webURL: webURL)
-        } label: {
-          OkouRowLabel("Remote devices", okouSymbol: "monitor")
-        }
+    Section {
+      NavigationLink {
+        RemoteDevicesView(resources: resources, webURL: webURL)
+      } label: {
+        OkouRowLabel("Remote devices", okouSymbol: "monitor")
       }
     }
   }

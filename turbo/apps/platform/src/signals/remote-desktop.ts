@@ -17,10 +17,7 @@ import { onRef } from "./utils.ts";
 
 export const desktopEnabled$ = computed(async (get) => {
   const switches = await get(featureSwitches$);
-  return (
-    switches[FeatureSwitchKey.RemoteDevices] &&
-    switches[FeatureSwitchKey.BrowserRemoteDesktop]
-  );
+  return switches[FeatureSwitchKey.BrowserRemoteDesktop];
 });
 
 export const standaloneDesktopId$ = computed((get) => {

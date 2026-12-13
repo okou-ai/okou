@@ -69,8 +69,6 @@ interface OkouTokenOptions {
   readonly chatThreadId?: string;
   readonly personalExecution?: boolean;
   readonly dataSearchEnabled?: boolean;
-  readonly phoneUseDeviceId?: string;
-  readonly phoneUseGrantId?: string;
   readonly customConnectorSourceIds?: Readonly<Record<string, string>>;
   readonly builtinConnectorSourceIds?: Readonly<Record<string, string>>;
 }
@@ -127,9 +125,6 @@ const okouTokenPayloadSchema = jwtBaseSchema.extend({
   orgId: string().min(1),
   chatThreadId: uuid().optional(),
   capabilities: agentCapabilitiesSchema,
-  phoneUseDeviceId: uuid().optional(),
-  phoneUseGrantId: uuid().optional(),
-  computerUseHostId: uuid().optional(),
   cloudBrowserEnabled: literal(true).optional(),
   customConnectorSourceIds: record(uuid(), uuid()).optional(),
   builtinConnectorSourceIds: record(connectorSlugSchema, uuid()).optional(),
@@ -218,7 +213,6 @@ function isAgentCapabilityEnabled(
 function isCapabilityAvailableToAgent(
   capability: Capability,
   options: OkouTokenOptions | undefined,
-  featureEnabled: FeatureEnabled,
 ): boolean {
   if (
     capability === "instructions:read" ||
@@ -239,18 +233,6 @@ function isCapabilityAvailableToAgent(
   }
   if (capability === "data-search:read") {
     return options?.dataSearchEnabled !== false;
-  }
-  if (
-    capability === "computer-use:write" ||
-    capability === "computer-use:shell:write"
-  ) {
-    return featureEnabled(FeatureSwitchKey.RemoteDevices);
-  }
-  if (capability === "phone-use:write") {
-    return (
-      Boolean(options?.phoneUseDeviceId && options.phoneUseGrantId) ||
-      featureEnabled(FeatureSwitchKey.RemoteDevices)
-    );
   }
   if (capability === "browser:read" || capability === "browser:write") {
     return true;
@@ -375,15 +357,6 @@ export function verifyOkouToken(token: string): AgentAuth | null {
       ? { chatThreadId: parsed.data.chatThreadId }
       : {}),
     capabilities: parsed.data.capabilities,
-    ...(parsed.data.phoneUseDeviceId && parsed.data.phoneUseGrantId
-      ? {
-          phoneUseDeviceId: parsed.data.phoneUseDeviceId,
-          phoneUseGrantId: parsed.data.phoneUseGrantId,
-        }
-      : {}),
-    ...(parsed.data.computerUseHostId
-      ? { computerUseHostId: parsed.data.computerUseHostId }
-      : {}),
     ...(parsed.data.cloudBrowserEnabled
       ? { cloudBrowserEnabled: parsed.data.cloudBrowserEnabled }
       : {}),
@@ -475,7 +448,7 @@ function buildOkouTokenClaims(
   const nowSeconds = Math.floor(now() / 1000);
   const capabilities: Capability[] = [];
   for (const capability of CAPABILITIES) {
-    if (!isCapabilityAvailableToAgent(capability, options, featureEnabled)) {
+    if (!isCapabilityAvailableToAgent(capability, options)) {
       continue;
     }
     if (isAgentCapabilityEnabled(capability, featureEnabled)) {
@@ -488,7 +461,6 @@ function buildOkouTokenClaims(
     orgId,
     ...(options?.chatThreadId ? { chatThreadId: options.chatThreadId } : {}),
     capabilities,
-    ...phoneUseTokenClaims(capabilities, options),
     ...(capabilities.includes("browser:write")
       ? { cloudBrowserEnabled: true as const }
       : {}),
@@ -568,21 +540,4 @@ export function generateCliToken(
   };
 
   return PAT_TOKEN_PREFIX + signJwt(payload);
-}
-
-function phoneUseTokenClaims(
-  capabilities: readonly Capability[],
-  options: OkouTokenOptions | undefined,
-): Pick<OkouTokenClaims, "phoneUseDeviceId" | "phoneUseGrantId"> {
-  if (
-    capabilities.includes("phone-use:write") &&
-    options?.phoneUseDeviceId &&
-    options.phoneUseGrantId
-  ) {
-    return {
-      phoneUseDeviceId: options.phoneUseDeviceId,
-      phoneUseGrantId: options.phoneUseGrantId,
-    };
-  }
-  return {};
 }

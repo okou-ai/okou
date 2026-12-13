@@ -3,6 +3,7 @@ import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature
 import {
   CLIENT_TYPE_APP,
   CLIENT_TYPE_HEADER,
+  CLIENT_TYPE_IOS,
   CLIENT_VERSION_HEADER,
 } from "@okouai/api-contracts/contracts/client-headers";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -116,6 +117,16 @@ describe("/api/feature-switches", () => {
     );
     expect(enabled.body.enabled).toContain(realAgent);
     expect(enabled.body.enabled).toContain("nodeTunnel");
+    expect(enabled.body.enabled).toContain("remoteDevices");
+    const iosEnabled = await accept(
+      api().enabled({
+        headers,
+        extraHeaders: { [CLIENT_TYPE_HEADER]: CLIENT_TYPE_IOS },
+      }),
+      [200],
+    );
+    expect(iosEnabled.body.enabled).toContain("remoteDevices");
+    expect(iosEnabled.body.enabled).not.toContain("nodeTunnel");
     const beforeCutover = await accept(
       api().enabled({
         headers,
@@ -144,12 +155,14 @@ describe("/api/feature-switches", () => {
       [dummy]: false,
       batchConnectorPermissions: true,
       memberConnectorAccountAccess: true,
+      remoteDevices: true,
     });
     expect(Object.keys(updated.effectiveSwitches).sort()).toStrictEqual(
       [
         ...Object.values(FeatureSwitchKey),
         "batchConnectorPermissions",
         "memberConnectorAccountAccess",
+        "remoteDevices",
       ].sort(),
     );
     await expect(read(app)).resolves.toStrictEqual(updated);

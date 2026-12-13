@@ -1,5 +1,4 @@
 import { BUILT_IN_SKILLS } from "@okouai/core/built-in-skills";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { expect, test } from "vitest";
 import { testContext } from "../../../__tests__/test-context";
 import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
@@ -7,7 +6,6 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import type { RunnerExecutionInput } from "./helpers/chat-events-fixture";
 import { readExecutionContentBundle } from "./helpers/execution-content-bundle";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { setPaidToolDisabled } from "./helpers/paid-tools";
 import { publicChatActor } from "./helpers/public-chat-actor";
 
@@ -75,31 +73,6 @@ test(
       "computer-use",
       "workflow-setup",
     ]);
-    await finish(input, sent.threadId);
-  },
-);
-
-test(
-  "cron-sync-skills-007 leaves computer-use out of the starter skills when Remote Devices is off",
-  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
-    const owner = await publicChatActor(context);
-    const actor = owner.actor;
-    if (!actor.orgId) {
-      throw new Error("Expected an organization member");
-    }
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId: actor.userId, orgId: actor.orgId, orgRole: actor.orgRole },
-      { [FeatureSwitchKey.RemoteDevices]: false },
-    );
-
-    const sent = await owner.sendChatRun(actor, {
-      prompt: "Draft the launch checklist",
-    });
-    const input = await owner.executionInput(sent.runId);
-
-    expect(namedSkills(input)).toStrictEqual(["gen", "workflow-setup"]);
     await finish(input, sent.threadId);
   },
 );

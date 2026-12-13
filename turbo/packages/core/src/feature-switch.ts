@@ -15,11 +15,7 @@
  */
 
 import { FeatureSwitchKey } from "./feature-switch-key";
-import {
-  STAFF_ORG_ID_FINGERPRINTS,
-  STAFF_ORG_ID_HASHES,
-  fnv1a,
-} from "./identity-hash";
+import { STAFF_ORG_ID_HASHES, fnv1a } from "./identity-hash";
 
 export interface FeatureSwitch {
   readonly maintainer: string;
@@ -130,11 +126,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Manage connectors and remote devices in the chat sidebar.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.RemoteDevices]: {
-    maintainer: "liangyou@okou.ai",
-    description: "Manage remote connections and access at the device level.",
-    enabled: true,
   },
   [FeatureSwitchKey.MailBatchSend]: {
     maintainer: "bingjie@okou.ai",
@@ -408,16 +399,6 @@ function evaluateSwitch(fs: FeatureSwitch, hashes: ResolvedHashes): boolean {
   if (hashes.orgIdHash && fs.enabledOrgIdHashes?.includes(hashes.orgIdHash))
     return true;
   return false;
-}
-
-/** Digests for evaluating a switch's staff organization audience in PostgreSQL. */
-export function getStaffOrgRolloutDigests(key: FeatureSwitchKey): string[] {
-  const orgHashes = FEATURE_SWITCHES[key].enabledOrgIdHashes;
-  return STAFF_ORG_ID_FINGERPRINTS.filter(({ hash }) => {
-    return orgHashes?.includes(hash);
-  }).map(({ sha256 }) => {
-    return sha256;
-  });
 }
 
 /**

@@ -4,10 +4,7 @@ import {
 } from "../../signals/remote-desktop.ts";
 import { StandaloneDesktop } from "./remote-desktop.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
-import {
-  remoteDevicesEnabled$,
-  selectedRemoteDeviceId$,
-} from "../../signals/remote-devices.ts";
+import { selectedRemoteDeviceId$ } from "../../signals/remote-devices.ts";
 import { SelectedRemoteDevice } from "./remote-device-directory.tsx";
 import {
   BuiltinConnectorAccountDialogs,
@@ -1138,9 +1135,8 @@ function RemoteAccessDialogs() {
   const session = useGet(authenticatedSessionKey$);
 
   const resource = useGet(remoteResource$);
-  const devices = useLastResolved(remoteDevicesEnabled$);
   const deviceId = useGet(selectedRemoteDeviceId$);
-  if (devices && scope === "remote-control" && deviceId) {
+  if (scope === "remote-control" && deviceId) {
     return (
       <DialogFlow
         key={session}

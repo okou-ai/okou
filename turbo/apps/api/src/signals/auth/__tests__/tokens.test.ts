@@ -92,7 +92,6 @@ const okouClaimsSchema = object({
   runId: string().min(1),
   capabilities: array(string()),
   cloudBrowserEnabled: literal(true).optional(),
-  computerUseHostId: string().optional(),
 });
 
 const context = testContext();
@@ -493,7 +492,6 @@ async function setupTokenRunMember() {
     readonly prompt: string;
     readonly threadId?: string;
     readonly cloudBrowserEnabled?: boolean;
-    readonly computerUseHostId?: string | null;
   }) {
     const beforeCount = runner.acceptedCount();
     const clientEventId = randomUUID();
@@ -510,9 +508,6 @@ async function setupTokenRunMember() {
           ...(args.cloudBrowserEnabled === undefined
             ? {}
             : { cloudBrowserEnabled: args.cloudBrowserEnabled }),
-          ...(args.computerUseHostId === undefined
-            ? {}
-            : { computerUseHostId: args.computerUseHostId }),
           userMessage: {
             version: 1,
             parts: [{ type: "text", text: args.prompt }],

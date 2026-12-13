@@ -8,12 +8,7 @@ import {
 } from "@okouai/ui";
 import { BookOpen } from "lucide-react";
 import { publicSiteUrl } from "../../lib/public-site-url.ts";
-import {
-  useGet,
-  useLastLoadable,
-  useLastResolved,
-  useSet,
-} from "ccstate-react";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
@@ -21,10 +16,7 @@ import {
   connectorsSearch$,
   setConnectorsSearch$,
 } from "../../signals/okou-page/settings/connectors.ts";
-import {
-  remoteDeviceDirectory$,
-  remoteDevicesEnabled$,
-} from "../../signals/remote-devices.ts";
+import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import { ConnectorDirectorySearch } from "./connector-directory-controls.tsx";
 import { RemoteControlPanel } from "./connectors-remote-panels.tsx";
 
@@ -41,12 +33,9 @@ function DeviceCount() {
   const devices = useLastResolved(remoteDeviceDirectory$);
   return <Count value={devices?.length} />;
 }
+
 function RemoteGuideButton() {
   const { t, i18n } = useTranslation();
-  const enabled = useLastLoadable(remoteDevicesEnabled$);
-  if (enabled.state !== "hasData" || !enabled.data) {
-    return null;
-  }
   const label = t(($) => {
     return $.remoteAccessGuide.bannerTitle;
   });
@@ -82,8 +71,6 @@ function RemoteGuideButton() {
 
 function ResourceControls() {
   const { t } = useTranslation();
-  const flag = useLastLoadable(remoteDevicesEnabled$);
-  const devices = flag.state === "hasData" && flag.data;
   const search = useGet(connectorsSearch$);
   const setSearch = useSet(setConnectorsSearch$);
 
@@ -94,9 +81,7 @@ function ResourceControls() {
         <ConnectorDirectorySearch
           id="connector-directory-search"
           label={t(($) => {
-            return devices
-              ? $.remoteDevices.find
-              : $.remoteDevices.findConnections;
+            return $.remoteDevices.find;
           })}
           value={search}
           onChange={setSearch}
@@ -109,7 +94,6 @@ function ResourceControls() {
 export function RemoteAccessDirectory() {
   const session = useGet(authenticatedSessionKey$);
   const { t } = useTranslation();
-  const enabled = useLastLoadable(remoteDevicesEnabled$);
   return session ? (
     <div key={session} className="@container grid min-w-0 gap-4">
       <div className="flex min-w-0 flex-wrap items-center gap-3">
@@ -120,7 +104,7 @@ export function RemoteAccessDirectory() {
           {t(($) => {
             return $.remoteAccessDirectory.devices;
           })}
-          {enabled.state === "hasData" && enabled.data && <DeviceCount />}
+          <DeviceCount />
         </h2>
         <ResourceControls />
       </div>

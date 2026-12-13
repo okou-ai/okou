@@ -4,7 +4,6 @@ import {
   remoteDevicesContract,
   type RemoteDeviceAccess,
 } from "@okouai/api-contracts/contracts/remote-devices";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import {
@@ -27,7 +26,6 @@ import {
   createWebhookCallbackApi,
   deliverOrganizationCreated,
 } from "./helpers/api-bdd-webhooks";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -171,15 +169,6 @@ describe("standalone Computer Use host directory", () => {
       const chat = createChatFilesBddApi(context);
       const api = createComputerUseBddApi(context);
       const member = bdd.user({ orgRole: "org:member" });
-      if (!member.orgId) {
-        throw new Error("Expected an organization member");
-      }
-      const memberOrgId = member.orgId;
-      await updateFeatureSwitchesForUser(
-        context,
-        { userId: member.userId, orgId: memberOrgId, orgRole: member.orgRole },
-        { [FeatureSwitchKey.RemoteDevices]: true },
-      );
 
       await api.startComputerUseHost(member, {
         hostName: "Other Online Desktop",

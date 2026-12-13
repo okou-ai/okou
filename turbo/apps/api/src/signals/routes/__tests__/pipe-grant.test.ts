@@ -138,9 +138,8 @@ describe("Node tunnel grants", () => {
     const cliToken = await authOrg.createCliToken(member, (fn) => {
       return fn();
     });
-    // A Sandbox publisher can run without Remote Devices access.
+    // A Sandbox publisher can run without Remote Device approval.
     await updateFeatureSwitchesForUser(context, memberIdentity, {
-      [FeatureSwitchKey.RemoteDevices]: false,
       [FeatureSwitchKey.LiveAgentContext]: true,
       [FeatureSwitchKey.SandboxNode]: true,
     });
@@ -158,16 +157,15 @@ describe("Node tunnel grants", () => {
     if (!unprivilegedOkouToken) {
       throw new Error("Expected unprivileged execution OKOU_TOKEN");
     }
-    const missingCapability = await accept(
+    const unapprovedDevice = await accept(
       tunnel.createPipe({
         headers: { authorization: `Bearer ${unprivilegedOkouToken}` },
         body: { connectionId: randomUUID() },
       }),
       [403],
     );
-    expect(missingCapability.body.error.code).toBe("FORBIDDEN");
-    expect(missingCapability.body.error.message).toBe(
-      "Missing required capability: computer-use:shell:write",
+    expect(unapprovedDevice.body.error.code).toBe(
+      "REMOTE_DEVICE_ACCESS_REQUIRED",
     );
     // Runner sandbox callback token (not agent OKOU_TOKEN) -> 403
     await accept(
@@ -299,7 +297,6 @@ describe("Node tunnel grants", () => {
 
     // Device access does not grant Sandbox publication rights.
     await updateFeatureSwitchesForUser(context, memberIdentity, {
-      [FeatureSwitchKey.RemoteDevices]: true,
       [FeatureSwitchKey.SandboxNode]: false,
     });
     const unsupportedHost = await hosts.start(

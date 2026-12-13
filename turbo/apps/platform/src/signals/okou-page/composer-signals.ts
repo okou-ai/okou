@@ -737,8 +737,7 @@ export function createComposerSignals(
     { voice, create, taskChips },
   );
   const fileInput = createComposerFileInputSignals();
-  const connector =
-    options.connector ?? createComposerConnectorSignals(options.threadId);
+  const connector = options.connector ?? createComposerConnectorSignals();
   const draftSignals = composerDraftSignals(options.draft, fileInput);
   const annotation = createComposerAttachmentAnnotation(draft, draftSignals);
   const completion = createConnectorCompletion(connector);

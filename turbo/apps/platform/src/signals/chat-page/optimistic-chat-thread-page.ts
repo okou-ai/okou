@@ -7,8 +7,6 @@ import type {
   UserMessageDocument,
   UserMessageInputDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { phoneUseContract } from "@okouai/api-contracts/client/phone-use";
-import type { PhoneUseSelection } from "@okouai/api-contracts/contracts/phone-use";
 import type { ModelSettings } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import type { V2ModelsResponse } from "@okouai/api-contracts/contracts/models";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -92,7 +90,6 @@ interface SendNewThreadMessageRequest {
   forward?: ChatForwardContext;
   /** Runs once the new thread is published, before its send is confirmed. */
   onOptimisticSend?: (threadId: string) => void;
-  initialPhoneUse?: PhoneUseSelection;
   workspace?: ChatThreadWorkspace;
 }
 
@@ -340,7 +337,6 @@ async function createChatThread(
     readonly eventId: string;
     readonly modelSelection: ModelProviderSelection;
     readonly models: V2ModelsResponse;
-    readonly initialPhoneUse?: PhoneUseSelection;
     readonly workspace?: ChatThreadWorkspace;
   },
   signal: AbortSignal,
@@ -371,22 +367,6 @@ async function createChatThread(
     signal,
   );
   signal.throwIfAborted();
-  // The Chat must exist before its scoped preferences can be saved, and all
-  // preferences must be accepted before its first event starts a Run.
-  if (args.initialPhoneUse) {
-    await accept(
-      args.createClient(phoneUseContract).grant({
-        body: {
-          ...args.initialPhoneUse,
-          threadId: args.clientThreadId,
-          allow: true,
-        },
-        fetchOptions: { signal },
-      }),
-      [200],
-      signal,
-    );
-  }
 }
 
 export const startNewChatThreadCreate$ = command(
@@ -580,7 +560,6 @@ const reserveNewThreadSubmissionIdentity$ = command(
             title: request.title,
             userMessage,
             modelSelection,
-            initialPhoneUse: request.initialPhoneUse,
             workspace: request.workspace,
           }),
         );
@@ -639,7 +618,6 @@ function newThreadRecordOptions(args: {
     eventId: identity.chatThreadEventId,
     modelSelection: resolved.modelSelection,
     models: resolved.models,
-    initialPhoneUse: request.initialPhoneUse,
     workspace: request.workspace,
   };
 }
@@ -648,9 +626,7 @@ function requiresThreadBeforeSend(
   request: SendNewThreadMessageRequest,
   customDirection: boolean,
 ): boolean {
-  return Boolean(
-    request.initialPhoneUse || request.workspace || customDirection,
-  );
+  return Boolean(request.workspace || customDirection);
 }
 
 const sendNewThreadMessage$ = command(

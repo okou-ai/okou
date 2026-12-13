@@ -261,9 +261,6 @@ describe("member audit history", () => {
 
   it("records changed device allowances and retains them after device deletion", async () => {
     const owner = actor();
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.RemoteDevices]: true,
-    });
     await signIn(owner);
 
     const devices = setupApp({ context, routes: remoteDevicesRoutes })(
@@ -325,9 +322,6 @@ describe("member audit history", () => {
 
   it("audits quick device approvals only when they grant or extend access", async () => {
     const owner = actor();
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.RemoteDevices]: true,
-    });
     await signIn(owner);
     mockNow(new Date("2026-12-10T08:00:00.000Z"));
     const thread = await accept(
@@ -444,9 +438,6 @@ describe("member audit history", () => {
 
   it("filters by actorType, time bounds, and escaped search terms while resolving live device names", async () => {
     const owner = actor();
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.RemoteDevices]: true,
-    });
     await signIn(owner);
     const devices = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,

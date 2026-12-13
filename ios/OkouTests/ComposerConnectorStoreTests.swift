@@ -2,20 +2,18 @@ import ChatData
 import ChatDataTestSupport
 import ChatDomain
 import Foundation
-import Synchronization
 import XCTest
 
 @testable import Okou
 
 @MainActor
 final class ComposerConnectorStoreTests: XCTestCase {
-  func testNewChatOffersOnlineComputersAndRetainsItsSelectionWhenItGoesOffline() async throws {
-    let status = Mutex("online")
+  func testNewChatUsesCloudBrowserDefaultAndRetainsPendingOverride() async throws {
     let fixture = ChatHTTPFixture.api { request in
       if request.url!.path == "/api/remotes/overview" {
         return ChatHTTPResponse(
           body: """
-            {"computerUseHosts":[{"id":"\(FixtureData.accountID)","displayName":"Studio Mac","status":"\(status.withLock { $0 })"},{"id":"\(FixtureData.siblingID)","displayName":"Travel Mac","status":"offline"},{"id":"\(FixtureData.customID)","displayName":"Travel Mac","status":"offline"}],"cloudBrowserAvailable":true,"cloudBrowserEnabledByDefault":false}
+            {"computerUseHosts":[],"cloudBrowserAvailable":true,"cloudBrowserEnabledByDefault":false}
             """)
       }
       if matchesChatRequest(request, method: "GET", path: "/api/connector-account-access") {
@@ -27,32 +25,23 @@ final class ComposerConnectorStoreTests: XCTestCase {
     defer { store.close() }
     await store.refresh()
     _ = try await remoteValue(store)
-    XCTAssertEqual(store.visibleComputerUseHosts.map(\.id), [FixtureData.accountID])
+    XCTAssertFalse(store.computerAccess.cloudBrowserEnabled)
+    XCTAssertNil(store.pendingOptions.computerAccess)
 
-    await store.setComputerAccess(ChatComputerAccess(computerUseHostId: FixtureData.accountID))
-    status.withLock { $0 = "offline" }
+    await store.setComputerAccess(ChatComputerAccess(cloudBrowserEnabled: true))
     await store.refresh()
     _ = try await remoteValue(store)
-    XCTAssertEqual(store.visibleComputerUseHosts.map(\.id), [FixtureData.accountID])
-    XCTAssertEqual(store.pendingOptions.computerAccess?.computerUseHostId, FixtureData.accountID)
+    XCTAssertTrue(store.computerAccess.cloudBrowserEnabled)
+    XCTAssertEqual(store.pendingOptions.computerAccess?.cloudBrowserEnabled, true)
 
-    await store.setComputerAccess(ChatComputerAccess())
-    XCTAssertTrue(store.visibleComputerUseHosts.isEmpty)
-    XCTAssertNil(store.pendingOptions.computerAccess?.computerUseHostId)
+    await store.setComputerAccess(ChatComputerAccess(cloudBrowserEnabled: false))
+    XCTAssertFalse(store.computerAccess.cloudBrowserEnabled)
+    XCTAssertEqual(store.pendingOptions.computerAccess?.cloudBrowserEnabled, false)
   }
 }
 
 @MainActor
 extension XCTestCase {
-  fileprivate typealias FixtureData = ConnectorHTTPFixtures
-
-  fileprivate func connectedValue(_ store: ComposerConnectorStore) async throws
-    -> [ChatComposerConnector]
-  {
-    let resources = try XCTUnwrap(store.resources)
-    return try await resources.store.get(resources.connected).value
-  }
-
   fileprivate func remoteValue(_ store: ComposerConnectorStore) async throws
     -> ComposerConnectorResources.Remote
   {
