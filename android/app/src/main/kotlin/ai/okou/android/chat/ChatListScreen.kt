@@ -251,8 +251,6 @@ internal fun ChatListScreen(
         remember(listState, projectExpansion, state.filter) {
             mutableStateMapOf<String, ChatArchiveSwipe>()
         }
-    // Lazy items must see the same swipe membership as the retained groups during cleanup.
-    val archiveSwipes = activeSwipes.toMap()
     val reducedMotion = rememberReducedMotion()
     val currentGroups =
         rememberChatListGroups(
@@ -262,29 +260,49 @@ internal fun ChatListScreen(
             projectUnreadChatIds,
             pendingByProject.keys,
         )
-    for ((id, swipe) in archiveSwipes) {
+    val hasConfirmedChatList = state.confirmedAt != null
+    val swipes = activeSwipes.toMap()
+    var retained = swipes
+    for ((id, swipe) in swipes) {
         val current = state.threads.firstOrNull { it.id == id }
-        val sameRow =
-            current != null && current.hidden != true && current.projectId == swipe.thread.projectId
+        val projectId = swipe.thread.projectId
+        val sameRow = current != null && current.hidden != true && current.projectId == projectId
         val exit = swipe.leavesFilter && sameRow && current.archived != swipe.thread.archived
         val waitingForProjection =
             swipe.leavesFilter && sameRow && !exit && state.pendingRowActions[id] == swipe.action
-        val keepAction =
-            swipe.replacesProjectChat &&
-                swipe.thread.projectId !in pendingByProject &&
-                currentGroups
-                    .firstOrNull { it.projectId == swipe.thread.projectId }
-                    ?.threads
-                    ?.isEmpty() == true
+        val project =
+            if (exit && projectId != null) currentGroups.firstOrNull { it.project?.id == projectId }
+            else null
+        val hasPendingChild = projectId in pendingByProject
+        val needsAction =
+            project != null && hasConfirmedChatList && !hasPendingChild && project.threads.isEmpty()
+        // A sync can replace the preview with a real child, or remove the last sibling.
+        // A sibling reversing its own swipe still needs the animated handoff.
+        val superseded =
+            when {
+                project == null -> false
+                swipe.wasLastProjectChild ->
+                    hasPendingChild || project.threads.any { swipes[it.id]?.leavesFilter != true }
+                needsAction ->
+                    swipes.values.none {
+                        it.replacesProjectChat && it.thread.projectId == projectId
+                    }
+                else -> false
+            }
+        val retain = sameRow && !superseded
+        if (!retain) retained = retained - id
+        val keepAction = swipe.replacesProjectChat && needsAction
         key(id) {
-            LaunchedEffect(swipe, sameRow, exit, waitingForProjection, keepAction) {
+            LaunchedEffect(swipe, retain, exit, waitingForProjection, keepAction) {
                 if (!waitingForProjection) {
-                    if (sameRow) swipe.settle(exit, keepAction)
+                    if (retain) swipe.settle(exit, keepAction)
                     activeSwipes.remove(id)
                 }
             }
         }
     }
+    // Lazy items must see the same swipe membership as the retained groups during cleanup.
+    val archiveSwipes = retained
     // Keep the original filter membership for the moving slot, but use the latest row content.
     val listThreads =
         if (archiveSwipes.isEmpty()) state.threads
@@ -292,12 +310,7 @@ internal fun ChatListScreen(
             remember(state.threads, archiveSwipes) {
                 state.threads.map { row ->
                     val swipe = archiveSwipes[row.id]
-                    if (
-                        swipe != null &&
-                            swipe.leavesFilter &&
-                            row.projectId == swipe.thread.projectId &&
-                            row.archived != swipe.thread.archived
-                    )
+                    if (swipe?.leavesFilter == true && row.archived != swipe.thread.archived)
                         row.copy(archived = swipe.thread.archived)
                     else row
                 }
@@ -338,7 +351,6 @@ internal fun ChatListScreen(
             else -> immediatePlacement
         }
     SideEffect { previousExpansion.ids = savedExpansion }
-    val hasConfirmedChatList = state.confirmedAt != null
     val sections =
         remember(groups, expandedProjectIds, pendingByProject, hasConfirmedChatList) {
             chatListSections(
@@ -475,7 +487,11 @@ internal fun ChatListScreen(
         newChat = { newChat(null) },
         feedback = feedback,
     ) { viewportHeight, bottomSpace, inlineControls ->
-        KeepChatListProjectAnchor(listState, knownProjects) { key, offset ->
+        KeepChatListProjectAnchor(
+            listState,
+            knownProjects,
+            swipeInterrupted = swipes.size != archiveSwipes.size,
+        ) { key, offset ->
             sections.findScrollAnchor(key, offset)
         }
         if (moveFocus != null) {
@@ -938,9 +954,8 @@ internal fun ChatListScreen(
                                                     leavesFilter,
                                                     offset,
                                                     width,
-                                                    replacesProjectChat =
+                                                    wasLastProjectChild =
                                                         leavesFilter &&
-                                                            state.filter == ChatListFilter.Inbox &&
                                                             project != null &&
                                                             hasConfirmedChatList &&
                                                             pending.isEmpty() &&
@@ -1016,18 +1031,25 @@ private fun Modifier.archiveSlot(
         remember(list, key) {
             derivedStateOf(structuralEqualityPolicy()) {
                 val first = list.layoutInfo.visibleItemsInfo.firstOrNull()
-                if (first != null && first.key == key) (-first.offset).coerceAtLeast(0) else null
+                if (first != null && first.key == key) (-first.offset).coerceAtLeast(0) else 0
             }
         }
     return clipToBounds()
         .layout { measurable, constraints ->
             val child = measurable.measure(constraints)
-            val hidden = if (key == null) null else clipped
-            val top = minOf(child.height, hidden ?: 0)
-            val visible = (child.height - top) * fraction()
-            // Keep the first item as the anchor until it really reaches zero.
-            val minimum = if (hidden != null && visible > 0f) 1 else 0
-            layout(child.width, top + visible.roundToInt().coerceAtLeast(minimum)) {
+            val top = if (key == null) 0 else minOf(child.height, clipped)
+            val available = child.height - top
+            val progress = fraction()
+            val height = (available * progress).roundToInt()
+            // Keep the scroll anchor until the exit finishes. A returning sibling
+            // must leave room for the same last pixel until it reaches full height.
+            val visible =
+                when {
+                    key == null || progress == 0f || progress == 1f -> height
+                    available < 2 -> available
+                    else -> height.coerceIn(1, available - 1)
+                }
+            layout(child.width, top + visible) {
                 child.place(0, 0)
             }
         }
@@ -1250,11 +1272,13 @@ internal fun rememberChatListGroups(
 private fun KeepChatListProjectAnchor(
     listState: LazyListState,
     projectIds: Set<String>,
+    swipeInterrupted: Boolean,
     findAnchor: (Any, Int) -> ChatListScrollAnchor?,
 ) {
     val previous = remember(listState) { ChatListProjectIds(projectIds) }
     SideEffect {
-        if (previous.ids == projectIds) return@SideEffect
+        val projectsChanged = previous.ids != projectIds
+        if (!projectsChanged && !swipeInterrupted) return@SideEffect
         previous.ids = projectIds
         if (
             listState.isScrollInProgress ||
@@ -1262,14 +1286,24 @@ private fun KeepChatListProjectAnchor(
         ) {
             return@SideEffect
         }
-        // A folded Project can move a chat beyond Compose's nearby-key index.
         val firstIndex = listState.firstVisibleItemIndex
-        val first =
-            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == firstIndex }
-                ?: return@SideEffect
-        val anchor =
-            findAnchor(first.key, listState.firstVisibleItemScrollOffset) ?: return@SideEffect
-        listState.requestScrollToItem(anchor.index, anchor.offset)
+        if (firstIndex == 0) return@SideEffect
+        val items = listState.layoutInfo.visibleItemsInfo
+        val first = items.firstOrNull { it.index == firstIndex } ?: return@SideEffect
+        val anchor = findAnchor(first.key, listState.firstVisibleItemScrollOffset)
+        if (anchor != null) {
+            // A folded Project can move a chat beyond Compose's nearby-key index.
+            if (projectsChanged) listState.requestScrollToItem(anchor.index, anchor.offset)
+            return@SideEffect
+        }
+        if (!swipeInterrupted) return@SideEffect
+        // Sync can remove a clipped child and its divider together. Anchor the next
+        // surviving row only if the old index would scroll past its replacement.
+        val next =
+            items.firstNotNullOfOrNull { item ->
+                if (item.index > firstIndex) findAnchor(item.key, -item.offset) else null
+            } ?: return@SideEffect
+        if (next.index <= firstIndex) listState.requestScrollToItem(next.index, next.offset)
     }
 }
 

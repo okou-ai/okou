@@ -191,13 +191,18 @@ list slot over 200ms standard easing, with these group rules:
   and enable the action only once the exit finishes. During overlapping
   exits, keep the action with the last chat swiped. If a different chat
   returns, close that space as the chat returns. Removing an earlier
-  exit must not scroll the action out of view.
+  exit must not scroll the action out of view. If a list update changes
+  which chat belongs in that space, show the latest confirmed or
+  provisional child there. If the update removes the only other child,
+  keep one row for the action.
 - Keep the separator at full height while both pinned and ordinary chats
   remain, even if the surviving pins are above the viewport. Close it with
   the last chat on either side. A closed separator stays closed while a
   returning chat takes the place of one leaving on the opposite side.
 - When restoring the last match removes a Project from Archived, close
-  its header with its children. The departing header is visual only.
+  its header with its children. The departing header is visual only. If
+  another match arrives during the exit, show the Project and its new
+  match without reserving an extra row for the restored chat.
 
 If the row stays in the current filter, return it from the drag offset over
 200ms standard easing. Reverse an interrupted exit from its current offset
@@ -644,6 +649,9 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   the lower chat and then the upper one before the first exit finishes.
   The action should replace the upper chat at its original offset, with
   the next row directly below. Repeat with the upper chat pinned.
+  Reverse the lower swipe while the upper one finishes. The lower chat
+  should fill the available row without overshooting. If the upper swipe
+  also reverses near the end, both chats should regain their bounds.
 - Archive a partially visible top chat above other chats. Reverse the write
   near the end of the exit. Verify the chat returns to its original position
   and the following row moves back with it. Repeat with the separator or
@@ -655,12 +663,22 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   that the separator stays closed as one chat replaces the other.
   Repeat with both writes succeeding and check that the new
   chat action stays in view.
+- Archive the only chat in an expanded Project. During the exit, sync a
+  new child into the Project. Check that the child occupies the same row
+  without moving the following chat. Repeat with a provisional child.
+  With two chats, archive one and remove the other through sync during
+  the exit. The following chat must stop below the empty Project action
+  without moving back down. Repeat with the first chat above the screen
+  and the second partly visible. Keep the next visible chat in place
+  when the list loses the top row and its separator together.
 - Swipe again during a declined archive or a return in Muted. Verify that
   the list stays open, the row settles in place and the next tap opens it.
 - In Archived, restore the last match in an active Project. Check that the
   following row moves continuously into the header's position. Swiping the
-  departing header must not open a new chat. In an archived Project the
-  child and header both stay in place.
+  departing header must not open a new chat. Repeat while a new archived
+  match arrives in the same Project. Check that the following row never
+  moves below its original position. In an archived Project the child and
+  header both stay in place.
 - Create, rename, reorder, archive and restore a Project with an empty
   or expanded child group and hidden neighbors. Confirming Project deletion
   closes the dialog immediately, removes the Project group with no inline

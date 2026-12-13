@@ -80,8 +80,10 @@ internal class ChatArchiveSwipe(
     val leavesFilter: Boolean,
     initialOffset: Float,
     private val width: Int,
-    val replacesProjectChat: Boolean,
+    val wasLastProjectChild: Boolean,
 ) {
+    val replacesProjectChat = wasLastProjectChild && action == ChatRowAction.Archive
+
     var offset by mutableFloatStateOf(initialOffset)
         private set
 

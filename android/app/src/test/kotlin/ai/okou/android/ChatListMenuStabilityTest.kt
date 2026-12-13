@@ -313,11 +313,118 @@ internal class ChatListArchiveSwipeTest : ChatListInteractionFixture() {
         assertSmoothClose(positions, target)
         header.assertDoesNotExist()
     }
+
+    @Test
+    fun syncedChatTakesTheProjectSlotDuringArchive() {
+        assertIncomingChild(ChatListFilter.Inbox)
+    }
+
+    @Test
+    fun provisionalChatTakesTheProjectSlotDuringArchive() {
+        assertIncomingChild(ChatListFilter.Inbox, provisional = true)
+    }
+
+    @Test
+    fun syncedChatTakesTheProjectSlotDuringRestore() {
+        assertIncomingChild(ChatListFilter.Archived)
+    }
+
+    private fun assertIncomingChild(filter: ChatListFilter, provisional: Boolean = false) {
+        val archived = filter == ChatListFilter.Archived
+        val pin =
+            chat(MENU_CHAT_A, "Pin", MENU_TEST_DATE)
+                .copy(projectId = MENU_PROJECT, archived = archived)
+        val incoming =
+            chat(MENU_CHAT_C, "Incoming").copy(projectId = MENU_PROJECT, archived = archived)
+        val following = chat(MENU_CHAT_B, "Next").copy(archived = archived)
+        val state = mutableStateOf(projectList(pin, following).copy(filter = filter))
+        setChatListContent(
+            state,
+            expandProjects = setOf(MENU_PROJECT),
+            performRowAction = { _, action ->
+                state.value =
+                    state.value.copy(
+                        threads =
+                            listOf(pin.copy(archived = action == ChatRowAction.Archive), following),
+                    )
+                true
+            },
+        )
+        val pinRow = compose.onNodeWithTag("chat_$MENU_CHAT_A")
+        val original = pinRow.getUnclippedBoundsInRoot()
+        val positions = swipeAndTrackNextRow {
+            pinRow.assertDoesNotExist()
+            compose.runOnIdle {
+                state.value =
+                    if (provisional)
+                        state.value.copy(
+                            acceptedNewChats = listOf(ProvisionalChat(incoming.id, MENU_PROJECT)),
+                        )
+                    else state.value.copy(threads = state.value.threads + incoming)
+            }
+        }
+        if (archived) {
+            assertTrue("Header should close: $positions", positions.min() < original.bottom)
+            assertTrue("Extra archived row: $positions", positions.max() <= original.bottom)
+            assertEquals(original.bottom, positions.last())
+        } else assertTrue("Incoming child: $positions", positions.all { it == original.bottom })
+        val row = compose.onNodeWithTag("chat_$MENU_CHAT_C")
+        assertEquals(original, row.assertIsDisplayed().getUnclippedBoundsInRoot())
+        compose.onNodeWithText("New chat in this Project").assertDoesNotExist()
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 internal class ChatListInterruptedSwipeTest : ChatListInteractionFixture() {
+    @Test
+    fun syncRemovingTheOtherChildLeavesOneProjectActionDuringArchive() {
+        assertPinRemovedDuringArchive()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun syncRemovingTheClippedPinKeepsTheActionAtItsOffset() {
+        assertPinRemovedDuringArchive(clip = MENU_CHAT_C)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun syncRemovingTheOffscreenPinKeepsTheNextChatVisible() {
+        assertPinRemovedDuringArchive(clip = MENU_CHAT_A)
+    }
+
+    private fun assertPinRemovedDuringArchive(clip: String? = null) {
+        val state = showProjectPair(chat(MENU_CHAT_C, "Pin", MENU_TEST_DATE))
+        if (clip != null) scrollFromChatTop(clip, 12.dp)
+        val first = compose.onNodeWithTag("chat_${clip ?: MENU_CHAT_C}").getUnclippedBoundsInRoot()
+        val positions = swipeAndTrackNextRow {
+            compose.onNodeWithTag("chat_$MENU_CHAT_A").assertDoesNotExist()
+            compose.runOnIdle {
+                state.value =
+                    state.value.copy(
+                        threads = state.value.threads.filterNot { it.id == MENU_CHAT_C },
+                    )
+            }
+        }
+        val action =
+            compose
+                .onNodeWithText("New chat in this Project")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        if (clip == MENU_CHAT_A) {
+            // Only part of the outgoing child was still visible when sync removed the pin.
+            assertTrue(
+                "Lost scroll anchor: $positions",
+                positions.last() >
+                    compose.onNodeWithTag("chat_list").getUnclippedBoundsInRoot().top,
+            )
+            assertTrue(positions.last() < first.bottom)
+        } else assertEquals(first, action)
+        assertEquals(action.bottom, positions.last())
+        assertTrue("Empty Project: $positions", positions.zipWithNext().all { (a, b) -> a >= b })
+    }
+
     @Test
     fun overlappingPinAndOrdinaryExitsLeaveOnlyOneProjectAction() {
         assertOverlappingExits(chat(MENU_CHAT_C, "Pin", MENU_TEST_DATE))
@@ -350,6 +457,66 @@ internal class ChatListInterruptedSwipeTest : ChatListInteractionFixture() {
         assertSmoothClose(positions, original.bottom)
         val action = compose.onNodeWithText("New chat in this Project").assertIsDisplayed()
         assertEquals(original, action.getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun returningLowerChatStopsWithoutOvershootingTheClippedHandoff() {
+        reverseLowerChatFirst(restorePin = false)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun clippedPinCanStillReturnAtTheEndOfTheHandoff() {
+        reverseLowerChatFirst(restorePin = true)
+    }
+
+    private fun reverseLowerChatFirst(restorePin: Boolean) {
+        val state = showProjectPair(chat(MENU_CHAT_C, "Pin", MENU_TEST_DATE))
+        val initial = state.value
+        scrollFromChatTop(MENU_CHAT_C, 28.dp)
+        val pin = compose.onNodeWithTag("chat_$MENU_CHAT_C")
+        val lower = compose.onNodeWithTag("chat_$MENU_CHAT_A")
+        val originalPin = pin.getUnclippedBoundsInRoot()
+        val originalLower = lower.getUnclippedBoundsInRoot()
+        val positions =
+            swipeAndTrackNextRow(interruptAt = 5) {
+                pin.performTouchInput {
+                    swipe(center, center - Offset(96.dp.toPx(), 0f), durationMillis = 48)
+                }
+                repeat(4) { compose.mainClock.advanceTimeByFrame() }
+                pin.assertDoesNotExist()
+                lower.assertDoesNotExist()
+                compose.runOnIdle {
+                    state.value =
+                        state.value.copy(
+                            threads =
+                                state.value.threads.map {
+                                    if (it.id == MENU_CHAT_A) it.copy(archived = false) else it
+                                },
+                        )
+                }
+                if (restorePin) {
+                    repeat(12) { compose.mainClock.advanceTimeByFrame() }
+                    compose.runOnIdle { state.value = initial }
+                }
+            }
+        val restored = lower.assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertEquals(restored.bottom, positions.last())
+        if (restorePin) {
+            assertEquals(originalPin, pin.assertIsDisplayed().getUnclippedBoundsInRoot())
+            assertEquals(originalLower, restored)
+        } else {
+            assertEquals(
+                compose.onNodeWithTag("chat_list").getUnclippedBoundsInRoot().top,
+                restored.top,
+            )
+            assertTrue("Expected a reversal: $positions", positions.min() < restored.bottom)
+            assertTrue(
+                "Overshot: $positions",
+                positions.dropWhile { it > restored.bottom }.all { it <= restored.bottom },
+            )
+        }
     }
 
     @Test
@@ -513,13 +680,17 @@ internal class ChatListInterruptedSwipeTest : ChatListInteractionFixture() {
     fun provisionalChatKeepsTheProjectPopulatedWhenTheLastPinLeaves() {
         val pin = chat(MENU_CHAT_A, "Pin", MENU_TEST_DATE).copy(projectId = MENU_PROJECT)
         val following = chat(MENU_CHAT_B, "Next")
-        val state = mutableStateOf(projectList(pin, following))
+        val state =
+            mutableStateOf(
+                projectList(pin, following)
+                    .copy(acceptedNewChats = listOf(ProvisionalChat(MENU_CHAT_C, MENU_PROJECT))),
+            )
         setChatListContent(
             state,
             expandProjects = setOf(MENU_PROJECT),
-            provisionalChats = listOf(ProvisionalChat(MENU_CHAT_C, MENU_PROJECT)),
             performRowAction = { _, _ ->
-                state.value = projectList(pin.copy(archived = true), following)
+                state.value =
+                    state.value.copy(threads = listOf(pin.copy(archived = true), following))
                 true
             },
         )
@@ -1463,7 +1634,6 @@ internal abstract class ChatListInteractionFixture {
         expandProjects: Set<String> = emptySet(),
         newChat: (String?) -> Unit = {},
         fontScale: Float = 1f,
-        provisionalChats: List<ProvisionalChat> = emptyList(),
         open: (ConfirmedChat) -> Unit = {},
     ) {
         compose.setContent {
@@ -1474,7 +1644,7 @@ internal abstract class ChatListInteractionFixture {
                     state = uiState.value,
                     composer = null,
                     open = open,
-                    provisionalChats = provisionalChats,
+                    provisionalChats = uiState.value.acceptedNewChats,
                     openProvisional = {},
                     performRowAction = performRowAction,
                     requestMove = {},
