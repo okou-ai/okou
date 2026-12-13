@@ -181,3 +181,29 @@ fn upgrade_reuses_the_enrolled_host_and_installed_service() {
     run("uninstall");
     assert!(!service.exists());
 }
+
+#[test]
+fn upgrade_stops_when_the_previous_service_cannot_be_inspected() {
+    let home = tempfile::tempdir().unwrap();
+    #[cfg(target_os = "macos")]
+    let service = home
+        .path()
+        .join("Library/LaunchAgents/ai.okou.gateway.plist");
+    #[cfg(not(target_os = "macos"))]
+    let service = home
+        .path()
+        .join(".config/systemd/user/okou-gateway.service");
+    fs::create_dir_all(service.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&service, &service).unwrap();
+
+    for command in ["install", "status", "uninstall"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_okou-node"))
+            .env_clear()
+            .env("HOME", home.path())
+            .arg(command)
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{command}: {output:?}");
+    }
+    assert_eq!(fs::read_dir(service.parent().unwrap()).unwrap().count(), 1);
+}

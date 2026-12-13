@@ -13,7 +13,7 @@ use okou_node::config::{
 };
 use okou_node::runtime::{NodeRuntimeOptions, run_node, supported_capabilities};
 use okou_node::service::{
-    InstallOptions, install_user_service, service_file_path, uninstall_user_service,
+    InstallOptions, install_user_service, service_file, uninstall_user_service,
 };
 
 #[derive(Debug, Parser)]
@@ -345,7 +345,7 @@ fn run_install(name: Option<String>) -> Result<(), String> {
     let home = home_dir().map_err(|err| err.to_string())?;
     let executable = std::env::current_exe()
         .map_err(|err| format!("Failed to locate okou-node binary: {err}"))?;
-    let path = install_user_service(
+    let service = install_user_service(
         &home,
         &InstallOptions {
             executable,
@@ -354,20 +354,17 @@ fn run_install(name: Option<String>) -> Result<(), String> {
     )
     .map_err(|err| err.to_string())?;
 
-    println!("Installed service definition at {}", path.display());
+    println!("Installed service definition at {}", service.path.display());
     #[cfg(target_os = "macos")]
     {
         println!("Start it with:");
-        println!("  launchctl load -w {}", path.display());
+        println!("  launchctl load -w {}", service.path.display());
     }
     #[cfg(not(target_os = "macos"))]
     {
         println!("Enable and start it with:");
         println!("  systemctl --user daemon-reload");
-        println!(
-            "  systemctl --user enable --now {}",
-            path.file_name().unwrap_or_default().to_string_lossy()
-        );
+        println!("  systemctl --user enable --now {}", service.name);
         println!("Optional (keep running after logout on headless servers):");
         println!("  loginctl enable-linger \"$USER\"");
     }
@@ -393,7 +390,7 @@ fn run_status() -> Result<(), String> {
     let path = config_path().map_err(|err| err.to_string())?;
     let home = home_dir().map_err(|err| err.to_string())?;
     let cfg = NodeConfig::load_or_default(&path).map_err(|err| err.to_string())?;
-    let svc_path = service_file_path(&home);
+    let svc_path = service_file(&home).map_err(|err| err.to_string())?.path;
 
     println!("Version:         {NODE_VERSION}");
     println!("Config file:     {}", path.display());
@@ -414,7 +411,7 @@ fn run_status() -> Result<(), String> {
     println!(
         "Service file:    {} ({})",
         svc_path.display(),
-        if svc_path.exists() {
+        if svc_path.try_exists().map_err(|err| err.to_string())? {
             "installed"
         } else {
             "not installed"

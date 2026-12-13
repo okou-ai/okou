@@ -92,52 +92,60 @@ pub fn render_launchd_plist(
     ))
 }
 
-pub fn service_file_path(home: &Path) -> PathBuf {
-    // Reinstall into an existing unit to avoid running two daemons for one host.
+pub struct ServiceFile {
+    pub path: PathBuf,
+    pub name: &'static str,
+}
+
+pub fn service_file(home: &Path) -> io::Result<ServiceFile> {
+    // Reuse an installed service. A lookup error must not create a second daemon.
     #[cfg(target_os = "macos")]
-    let (dir, name, previous) = (
+    let (dir, current, previous) = (
         home.join("Library/LaunchAgents"),
-        "ai.okou.node.plist",
-        "ai.okou.gateway.plist",
+        LAUNCHD_LABEL,
+        "ai.okou.gateway",
     );
     #[cfg(not(target_os = "macos"))]
-    let (dir, name, previous) = (
+    let (dir, current, previous) = (
         home.join(".config/systemd/user"),
         SYSTEMD_SERVICE_NAME,
         "okou-gateway.service",
     );
-    if !dir.join(name).exists() && dir.join(previous).exists() {
-        return dir.join(previous);
+    let file = |name: &'static str| ServiceFile {
+        #[cfg(target_os = "macos")]
+        path: dir.join(format!("{name}.plist")),
+        #[cfg(not(target_os = "macos"))]
+        path: dir.join(name),
+        name,
+    };
+    let current = file(current);
+    let previous = file(previous);
+    if !current.path.try_exists()? && previous.path.try_exists()? {
+        return Ok(previous);
     }
-    dir.join(name)
+    Ok(current)
 }
 
-pub fn install_user_service(home: &Path, opts: &InstallOptions) -> io::Result<PathBuf> {
-    let path = service_file_path(home);
-    if let Some(parent) = path.parent() {
+pub fn install_user_service(home: &Path, opts: &InstallOptions) -> io::Result<ServiceFile> {
+    let service = service_file(home)?;
+    if let Some(parent) = service.path.parent() {
         fs::create_dir_all(parent)?;
     }
     #[cfg(target_os = "macos")]
     let content = {
         let log_dir = home.join("Library").join("Logs").join("Okou");
         fs::create_dir_all(&log_dir)?;
-        render_launchd_plist(
-            opts,
-            &log_dir,
-            path.file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or(LAUNCHD_LABEL),
-        )?
+        render_launchd_plist(opts, &log_dir, service.name)?
     };
     #[cfg(not(target_os = "macos"))]
     let content = render_systemd_unit(opts)?;
 
-    fs::write(&path, content)?;
-    Ok(path)
+    fs::write(&service.path, content)?;
+    Ok(service)
 }
 
 pub fn uninstall_user_service(home: &Path) -> io::Result<Option<PathBuf>> {
-    let path = service_file_path(home);
+    let path = service_file(home)?.path;
     match fs::remove_file(&path) {
         Ok(()) => Ok(Some(path)),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
