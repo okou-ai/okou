@@ -10,9 +10,12 @@ import {
 } from "@okouai/db/schema/get-started-task";
 import { getStartedClaims } from "@okouai/db/schema/get-started-claim";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
+import { slackOrgInstallations } from "@okouai/db/schema/slack-org-installation";
+import { agentphoneUserLinks } from "@okouai/db/schema/agentphone-user-link";
+import { optionalEnv } from "../../lib/env";
 import { command } from "ccstate";
 import { sql } from "drizzle-orm";
-import { array, number, object } from "zod";
+import { array, boolean, number, object, type infer as zInfer } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { nowDate } from "../../lib/time";
 import { rawSqlReadDb$ } from "../external/db";
@@ -21,6 +24,8 @@ import { getStartedUtcDay } from "./get-started-rewards.service";
 import type { RewardCatalog } from "./reward-catalog";
 
 const summary = object({
+  slack_installed: boolean(),
+  phone_linked: boolean(),
   groups: array(
     object({
       key: getStartedQuestKeySchema,
@@ -90,7 +95,9 @@ export const readGetStartedStatus$ = command(
           NOT EXISTS(SELECT 1 FROM ${activeAgentRuns} WHERE run_id=(stage.e->>'runId')::uuid AND status IN ('pending','running')))))
     ), keys AS (SELECT quest_key FROM completions UNION SELECT quest_key FROM pending UNION SELECT quest_key FROM paid),
     recent AS (SELECT * FROM paid WHERE org_id=${orgId} AND (quest_key<>'invite' OR (${admin} AND ${showInvites})) ORDER BY granted_at DESC,id DESC LIMIT 20)
-    SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object('key',quest_key,
+    SELECT ${admin} AND EXISTS (SELECT 1 FROM ${slackOrgInstallations} WHERE org_id=${orgId}) AS slack_installed,
+      EXISTS (SELECT 1 FROM ${agentphoneUserLinks} WHERE user_id=${userId} AND org_id=${orgId}) AS phone_linked,
+      COALESCE((SELECT jsonb_agg(jsonb_build_object('key',quest_key,
       'completed',(SELECT count(*) FROM completions c WHERE c.quest_key=k.quest_key),
       'paid',(SELECT count(*) FROM paid p WHERE p.quest_key=k.quest_key),
       'credits',COALESCE((SELECT sum(reward_amount) FROM paid p WHERE p.quest_key=k.quest_key),0),
@@ -104,6 +111,13 @@ export const readGetStartedStatus$ = command(
     if (!row) {
       throw new Error("Task progress query returned no summary");
     }
+    const quests = visibleQuests(
+      row,
+      admin,
+      showInvites,
+      checkin.checkedInToday,
+      catalog,
+    );
     return {
       serverNow: at.toISOString(),
       nextResetAt: new Date(
@@ -112,37 +126,68 @@ export const readGetStartedStatus$ = command(
       claimedToday: checkin.checkedInToday,
       checkinStreak: checkin.streak,
       recentGrants: row.recent,
-      quests: getStartedQuestKeySchema.options
-        .filter((key) => {
-          return (
-            (key !== "invite" || (admin && showInvites)) &&
-            (key !== "slack" || admin)
-          );
-        })
-        .map((key) => {
-          const rule = GET_STARTED_REWARDS[key];
-          const group = row.groups.find((g) => {
-            return g.key === key;
-          });
-          const completedCount =
-            key === "checkin"
-              ? Number(checkin.checkedInToday)
-              : Math.min(group?.completed ?? 0, rule.limit ?? Infinity);
-          return {
-            key,
-            rewardAmount: catalog.rewards[key],
-            rewardTarget: rule.target,
-            limit: rule.limit,
-            claimedCount: group?.paid ?? 0,
-            completedCount,
-            earnedCredits: group?.credits ?? 0,
-            pendingCount: group?.pending ?? 0,
-            canEarnMore:
-              key === "checkin"
-                ? !checkin.checkedInToday
-                : rule.limit === null || completedCount < rule.limit,
-          };
-        }),
+      quests,
+      progress: {
+        completed: quests.filter((quest) => {
+          return quest.completedCount > 0;
+        }).length,
+        total: quests.length,
+      },
     };
   },
 );
+
+function visibleQuests(
+  row: zInfer<typeof summary>,
+  admin: boolean,
+  showInvites: boolean,
+  checkedInToday: boolean,
+  catalog: RewardCatalog,
+) {
+  // Installations predating task tracking count toward progress only.
+  // They never create a claim, a payment or a credit balance.
+  return getStartedQuestKeySchema.options
+    .filter((key) => {
+      return (
+        (key !== "invite" || (admin && showInvites)) &&
+        (key !== "slack" || admin)
+      );
+    })
+    .map((key) => {
+      const rule = GET_STARTED_REWARDS[key];
+      const group = row.groups.find((g) => {
+        return g.key === key;
+      });
+      const linked =
+        (key === "slack" && row.slack_installed) ||
+        (key === "imessage" && row.phone_linked);
+      const completedCount =
+        key === "checkin"
+          ? Number(checkedInToday)
+          : Math.min(
+              Math.max(group?.completed ?? 0, Number(linked)),
+              rule.limit ?? Infinity,
+            );
+      return {
+        key,
+        rewardAmount: catalog.rewards[key],
+        rewardTarget: rule.target,
+        limit: rule.limit,
+        claimedCount: group?.paid ?? 0,
+        completedCount,
+        earnedCredits: group?.credits ?? 0,
+        pendingCount: group?.pending ?? 0,
+        canEarnMore:
+          key === "checkin"
+            ? !checkedInToday
+            : rule.limit === null || completedCount < rule.limit,
+      };
+    })
+    .filter((quest) => {
+      return (
+        quest.key !== "imessage" ||
+        !quest.canEarnMore ||
+        optionalEnv("AGENTPHONE_PHONE_NUMBER") !== undefined
+      );
+    });
+}

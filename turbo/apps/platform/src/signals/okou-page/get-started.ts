@@ -201,6 +201,10 @@ export const getStartedQuests$ = computed(
       }
       return { ...quest, status };
     });
+    // New APIs already account for plan eligibility and pre-existing links.
+    if (data.progress) {
+      return mappedQuests;
+    }
     const hasInviteQuest = mappedQuests.some((quest) => {
       return quest.key === "invite";
     });
@@ -266,19 +270,26 @@ export const getStartedSummary$ = computed(
   async (get): Promise<GetStartedSummary> => {
     const quests = await get(getStartedQuests$);
     const status = await get(getStartedStatus$);
-    return summarizeGetStarted(quests, status?.checkinStreak ?? 0);
+    return summarizeGetStarted(
+      quests,
+      status?.checkinStreak ?? 0,
+      status?.progress,
+    );
   },
 );
 
 export function summarizeGetStarted(
   quests: readonly GetStartedQuest[],
   checkinStreak: number,
+  progress?: GetStartedStatus["progress"],
 ): GetStartedSummary {
   return {
-    completed: quests.filter((q) => {
-      return q.status === "done";
-    }).length,
-    total: quests.length,
+    completed:
+      progress?.completed ??
+      quests.filter((q) => {
+        return q.status === "done";
+      }).length,
+    total: progress?.total ?? quests.length,
     remainingCredits: quests.reduce((sum, q) => {
       return (
         sum + (q.canEarnMore && q.status !== "inReview" ? q.rewardAmount : 0)
@@ -444,21 +455,21 @@ export const checkInGetStarted$ = command(
 /** An authenticated app daemon; reward availability never delays route readiness. */
 export const setupGetStartedRewards$ = command(
   ({ set }, signal: AbortSignal): void => {
-    set(
-      setAblyInvalidationLoop$,
-      {
-        topic: GET_STARTED_REWARDS_CHANGED_EVENT,
-        invalidations: [reloadGetStarted$],
-      },
-      signal,
-    );
-    set(
-      setAblyInvalidationLoop$,
-      {
-        topic: "billing:changed",
-        invalidations: [reloadGetStarted$],
-      },
-      signal,
-    );
+    for (const topic of [
+      GET_STARTED_REWARDS_CHANGED_EVENT,
+      "billing:changed",
+      "slack:changed",
+      "agentphone:changed",
+    ] as const) {
+      set(
+        setAblyInvalidationLoop$,
+        {
+          topic,
+          scope: topic === "slack:changed" ? "org" : "user",
+          invalidations: [reloadGetStarted$],
+        },
+        signal,
+      );
+    }
   },
 );

@@ -921,3 +921,43 @@ test("hides the invite quest on a limited-free workspace", async () => {
   await expect(quest("connector")).resolves.toBeVisible();
   expect(screen.queryByTestId("get-started-quest-invite")).toBeNull();
 });
+
+test("home displays task progress without fetching Slack or phone details until the corresponding dialog opens", async () => {
+  const data = rewards(["connector", "slack", "imessage", "checkin"]);
+  data.progress = { completed: 1, total: 4 };
+  serve(data);
+  const details: string[] = [];
+  context.mocks.api(integrationsSlackContract.getStatus, ({ respond }) => {
+    details.push("slack");
+    return respond(200, {
+      isInstalled: false,
+      isConnected: false,
+      isAdmin: true,
+      workspaceName: null,
+      installUrl: oauth,
+    });
+  });
+  context.mocks.api(
+    integrationsAgentPhoneContract.getLinkStatus,
+    ({ respond }) => {
+      details.push("phone");
+      return respond(200, {
+        linked: false,
+        agentPhoneNumber: "+12025550163",
+        configured: true,
+      });
+    },
+  );
+  await home();
+  const entry = await screen.findByTestId("get-started-entry");
+  await waitFor(() => {
+    expect(entry).toHaveTextContent("1/4");
+  });
+  expect(details).toStrictEqual([]);
+  await open();
+  await quest("imessage");
+  expect(details).toStrictEqual([]);
+  const dialog = await intro("slack");
+  await findFastControl("button", "Add to Slack", dialog);
+  expect(details).toStrictEqual(["slack"]);
+});

@@ -1,4 +1,7 @@
-import type { GetStartedQuestKey } from "@okouai/api-contracts/contracts/get-started";
+import type {
+  DailyCheckinStatus,
+  GetStartedQuestKey,
+} from "@okouai/api-contracts/contracts/get-started";
 import type { ReactNode } from "react";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -610,6 +613,29 @@ function GetStartedEntrySkeleton() {
   );
 }
 
+function entrySummary(
+  otherQuests: readonly GetStartedQuest[],
+  quests: readonly GetStartedQuest[],
+  campaign: GetStartedSummary | null,
+  receipt: DailyCheckinStatus | null,
+) {
+  if (!receipt) {
+    return campaign ?? summarizeGetStarted(quests, 0);
+  }
+  // A daily receipt can arrive before the updated campaign progress.
+  const checkin = otherQuests.find((quest) => {
+    return quest.key === "checkin";
+  });
+  if (
+    !campaign ||
+    !checkin ||
+    (checkin.status === "done") !== receipt.checkedInToday
+  ) {
+    return summarizeGetStarted(quests, receipt.streak);
+  }
+  return { ...campaign, checkinStreak: receipt.streak };
+}
+
 function GetStartedMenu() {
   const { t } = useTranslation();
   const native = useLoadable(dailyCheckin$);
@@ -650,14 +676,9 @@ function GetStartedMenu() {
   const otherQuests =
     questsLoadable.state === "hasData" ? questsLoadable.data : [];
   const quests = receipt ? withDailyCheckin(otherQuests, receipt) : otherQuests;
-  const campaignStreak =
-    summaryLoadable.state === "hasData"
-      ? summaryLoadable.data.checkinStreak
-      : 0;
-  const summary = summarizeGetStarted(
-    quests,
-    receipt?.streak ?? campaignStreak,
-  );
+  const campaign =
+    summaryLoadable.state === "hasData" ? summaryLoadable.data : null;
+  const summary = entrySummary(otherQuests, quests, campaign, receipt);
   if (summary.total === 0) {
     return null;
   }

@@ -4,11 +4,13 @@ import { getStartedContract } from "@okouai/api-contracts/contracts/get-started"
 import { expect, test } from "vitest";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
-import { mockEnv } from "../../../lib/env";
+import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { mockNow } from "../../../lib/time";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
 import { getStartedRoutes } from "../get-started";
 import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
+import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
+import { createPublicSlackOrgApi } from "./helpers/slack-public-install";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createRouteMocks } from "./helpers/route-test";
 import { postTaskInvoicePaid } from "./helpers/stripe-billing-webhook";
@@ -153,4 +155,57 @@ test("pf-368 hides the invite quest on Limited Free and restores it on a paid wo
   });
   expect(paidKeys).toContain("checkin");
   expect(paidKeys).toContain("invite");
+});
+
+test("get started counts only available steps for a member without a linked phone", async () => {
+  mockEnv("ENV", "development");
+  mockOptionalEnv("AGENTPHONE_PHONE_NUMBER", undefined);
+  signIn(`user_${randomUUID()}`, `org_${randomUUID()}`, "org:member");
+  const read = async () => {
+    return (await accept(app(getStartedContract).status({ headers }), [200]))
+      .body;
+  };
+  const before = await read();
+  expect(
+    before.quests.map((q) => {
+      return q.key;
+    }),
+  ).toStrictEqual(["connector", "workflow", "checkin"]);
+  expect(before.progress).toStrictEqual({ completed: 0, total: 3 });
+  mockOptionalEnv("AGENTPHONE_PHONE_NUMBER", "+12025550163");
+  const after = await read();
+  expect(after.quests).toContainEqual(
+    expect.objectContaining({ key: "imessage", canEarnMore: true }),
+  );
+  expect(after.progress).toStrictEqual({ completed: 0, total: 4 });
+});
+
+test("slack progress belongs to the installed workspace and grants no extra credits", async () => {
+  mockEnv("ENV", "development");
+  createBddIntegrationApi(context).configureSlackAppMocks();
+  const orgId = `org_${randomUUID()}`;
+  await createPublicSlackOrgApi(context).installForOrg({ orgId });
+  const userId = `user_${randomUUID()}`;
+  signIn(userId, orgId, "org:admin");
+  const installed = (
+    await accept(app(getStartedContract).status({ headers }), [200])
+  ).body;
+  expect(installed.progress).toStrictEqual({
+    completed: 1,
+    total: installed.quests.length,
+  });
+  expect(installed.quests).toContainEqual(
+    expect.objectContaining({
+      key: "slack",
+      completedCount: 1,
+      claimedCount: 0,
+      earnedCredits: 0,
+      canEarnMore: false,
+    }),
+  );
+  signIn(userId, `org_${randomUUID()}`, "org:admin");
+  const other = (
+    await accept(app(getStartedContract).status({ headers }), [200])
+  ).body;
+  expect(other.progress?.completed).toBe(0);
 });

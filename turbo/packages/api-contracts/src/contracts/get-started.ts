@@ -54,6 +54,11 @@ export const getStartedStatusSchema = object({
   claimedToday: boolean(),
   /** Consecutive UTC days the user has checked in, counting back from today. */
   checkinStreak: number().int().nonnegative(),
+  /** Absent on older APIs that left installation checks to the client. */
+  progress: object({
+    completed: number().int().nonnegative(),
+    total: number().int().nonnegative(),
+  }).optional(),
   quests: array(
     object({
       key: getStartedQuestKeySchema,
