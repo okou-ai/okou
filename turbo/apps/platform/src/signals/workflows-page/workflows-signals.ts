@@ -67,29 +67,35 @@ function defaultGmailMatchConditions(): readonly GmailMatchCondition[] {
   return [{ field: "from", operator: "contains", value: "" }];
 }
 
+// These forms keep independent pending submissions across close and reopen.
+export const WORKFLOW_CREATION_FORMS = [
+  "chat-run-finished",
+  "interval",
+  "scheduled",
+  "once",
+  "gmail-new-message",
+  "github-pull-request",
+  "github-workflow-job-completed",
+  "github-pull-request-review-submitted",
+  "github-deployment-status-created",
+  "github-issue-comment-created",
+  "github-workflow-run-completed",
+  "google-calendar-event-created",
+  "google-calendar-event-updated",
+  "google-calendar-event-cancelled",
+  "google-forms-response-submitted",
+  "google-meet-transcript-generated",
+  "notion-child-page-created",
+  "notion-database-item-created",
+  "notion-page-content-updated",
+] as const;
+
 export type WorkflowAutomationCreateDialog =
-  | "chat-run-finished"
-  | "interval"
-  | "scheduled"
-  | "once"
-  | "gmail"
-  | "gmail-label"
-  | "github-pull-request"
-  | "github-workflow-job"
-  | "github-pull-request-review"
-  | "github-deployment-status"
-  | "github-issue-comment"
-  | "github-workflow-run"
-  | "google-calendar-created"
-  | "google-calendar-updated"
-  | "google-calendar-cancelled"
-  | "google-forms"
-  | "google-meet-transcript-generated"
-  | "notion-child-page"
-  | "notion-database-item"
-  | "notion-page-content-updated"
+  | (typeof WORKFLOW_CREATION_FORMS)[number]
+  | "gmail-label-applied"
   | "webhook"
   | null;
+
 export type NotionPageContentUpdatedScopeMode = "page" | "database";
 type WorkflowAutomationCategoryKey =
   | "schedule"
@@ -559,7 +565,7 @@ export const setWorkflowAutomationCreateDialog$ = command(
     if (dialog === "github-pull-request") {
       set(internalCreateGithubPullRequestAction$, "closed");
     }
-    if (dialog === "gmail") {
+    if (dialog === "gmail-new-message") {
       set(internalCreateGmailMatchConditions$, defaultGmailMatchConditions());
     }
     if (dialog === "notion-page-content-updated") {

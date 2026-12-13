@@ -6367,7 +6367,6 @@
         "deploymentStatusDescription": "Wird ausgeführt, wenn ein passender Bereitstellungsstatus erstellt wird.",
         "deploymentStatusRule": "Wenn ein passender GitHub-Bereitstellungsstatus erstellt wird",
         "deploymentStatusTitle": "GitHub-Bereitstellungsstatus erstellt",
-        "editLabel": "Label bearbeiten",
         "editWebhookFilters": "Bearbeiten Sie {{title}}-Filter",
         "editWorkflowFilters": "Bearbeiten Sie GitHub-Workflowfilter",
         "environments": "Umgebungen",
@@ -6682,13 +6681,7 @@
       "workflows": "Workflows"
     },
     "createDialog": {
-      "addAutomation": "Fügen Sie Automatisierung hinzu",
-      "chooseWorkflow": "Wählen Sie einen Workflow zur Automatisierung aus oder erstellen Sie einen im Chat.",
-      "createAutomation": "Erstellen Sie Automatisierung",
-      "createInChat": "Im Chat erstellen",
-      "createInChatDescription": "Beginnen Sie mit einem Gespräch, wenn noch kein Workflow passt.",
-      "createWorkflow": "Workflow erstellen",
-      "noWorkflows": "Noch keine Workflows. Erstellen Sie eine im Chat, um fortzufahren."
+      "createWorkflow": "Workflow erstellen"
     },
     "detail": {
       "access": {

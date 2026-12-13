@@ -16,12 +16,6 @@ import { locale$ } from "../locale.ts";
 
 /** A workflow automation bound to a chat thread, projected for the header automation sidebar. */
 export interface HeaderWorkflowAutomationEntry {
-  readonly id: string;
-  readonly chatThreadId: string;
-  readonly enabled: boolean;
-  readonly workflowId: string;
-  readonly workflowName: string;
-  readonly workflowDisplayName: string | null;
   readonly summary: string;
   readonly timezone: string;
   readonly automation: ChatThreadWorkflowAutomation;
@@ -160,12 +154,7 @@ function workflowAutomationSummary(
       return $.chat.automations.event;
     });
   }
-  return (
-    automation.scheduleSummary ??
-    i18n.t(($) => {
-      return $.chat.automations.schedule;
-    })
-  );
+  return automation.scheduleSummary;
 }
 
 /** The thread sidebar's automation editor, which a successful save closes. */
@@ -199,12 +188,6 @@ export function createHeaderAutomationSignals<Editor>(
       const displayTz = await get(displayTimeZone$);
       return automations.map((automation) => {
         return {
-          id: automation.id,
-          chatThreadId: automation.chatThreadId,
-          enabled: automation.enabled,
-          workflowId: automation.workflow.id,
-          workflowName: automation.workflow.name,
-          workflowDisplayName: automation.workflow.displayName,
           summary: workflowAutomationSummary(automation),
           timezone: displayTz,
           automation,
@@ -221,14 +204,12 @@ export function createHeaderAutomationSignals<Editor>(
     ) => {
       // Closing is identity-scoped: an editor opened during the save stays open.
       const openEditor = get(editor.editingAutomation$);
+      const { automationId, ...body } = params;
       const client = get(apiClient$)(workflowAutomationsContract);
       await accept(
         client.update({
-          params: { id: params.automationId },
-          body:
-            "schedule" in params
-              ? { schedule: params.schedule }
-              : { eventConfig: params.eventConfig },
+          params: { id: automationId },
+          body,
           fetchOptions: { signal },
         }),
         [200],

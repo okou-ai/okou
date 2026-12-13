@@ -1,6 +1,7 @@
 // Shared presentational helpers for the workflow list, index, and detail views.
 import type {
   ChatRunFinishedEventConfig,
+  ChatThreadWorkflowAutomation,
   ChatRunFinishedRunStatus,
   GmailLabelAppliedEventConfig,
   GmailNewMessageEventConfig,
@@ -8,8 +9,16 @@ import type {
   GithubPullRequestReviewState,
   GithubWorkflowRunConclusion,
   WorkflowAutomationSummary,
+  WorkflowSchedule,
 } from "@okouai/api-contracts/contracts/workflows";
 
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@okouai/ui";
 import { currentLocale, i18n } from "../../i18n/index.ts";
 
 export function workflowTitle(workflow: {
@@ -41,13 +50,10 @@ const WORKFLOW_INTERVAL_SECONDS_OPTIONS = [5, 15, 30, 60].map((minutes) => {
   return minutes * 60;
 });
 
-export function getWorkflowIntervalSecondOptions(
-  currentSeconds?: number,
+function getWorkflowIntervalSecondOptions(
+  currentSeconds: number,
 ): readonly number[] {
-  if (
-    currentSeconds === undefined ||
-    WORKFLOW_INTERVAL_SECONDS_OPTIONS.includes(currentSeconds)
-  ) {
+  if (WORKFLOW_INTERVAL_SECONDS_OPTIONS.includes(currentSeconds)) {
     return WORKFLOW_INTERVAL_SECONDS_OPTIONS;
   }
   return [...WORKFLOW_INTERVAL_SECONDS_OPTIONS, currentSeconds].sort((a, b) => {
@@ -206,9 +212,15 @@ type GmailTextField = "from" | "subject" | "body" | "to" | "cc";
 export const GMAIL_TEXT_FIELDS: readonly {
   readonly field: GmailTextField;
   readonly label: string;
+  readonly chatLabel: string;
 }[] = [
   {
     field: "from",
+    get chatLabel() {
+      return i18n.t(($) => {
+        return $.chat.automations.gmail.from;
+      });
+    },
     get label() {
       return i18n.t(($) => {
         return $.workflows.automations.gmail.field.from;
@@ -217,6 +229,11 @@ export const GMAIL_TEXT_FIELDS: readonly {
   },
   {
     field: "subject",
+    get chatLabel() {
+      return i18n.t(($) => {
+        return $.chat.automations.gmail.subject;
+      });
+    },
     get label() {
       return i18n.t(($) => {
         return $.workflows.automations.gmail.field.subject;
@@ -225,6 +242,11 @@ export const GMAIL_TEXT_FIELDS: readonly {
   },
   {
     field: "body",
+    get chatLabel() {
+      return i18n.t(($) => {
+        return $.chat.automations.gmail.body;
+      });
+    },
     get label() {
       return i18n.t(($) => {
         return $.workflows.automations.gmail.field.body;
@@ -233,6 +255,11 @@ export const GMAIL_TEXT_FIELDS: readonly {
   },
   {
     field: "to",
+    get chatLabel() {
+      return i18n.t(($) => {
+        return $.chat.automations.gmail.to;
+      });
+    },
     get label() {
       return i18n.t(($) => {
         return $.workflows.automations.gmail.field.to;
@@ -241,6 +268,11 @@ export const GMAIL_TEXT_FIELDS: readonly {
   },
   {
     field: "cc",
+    get chatLabel() {
+      return i18n.t(($) => {
+        return $.chat.automations.gmail.cc;
+      });
+    },
     get label() {
       return i18n.t(($) => {
         return $.workflows.automations.gmail.field.cc;
@@ -375,34 +407,33 @@ function quoteList(values: readonly string[]): string {
 }
 
 function textMatcherParts(
-  field: GmailTextField,
+  field: string,
   matcher: GmailTextMatcher,
-): string[] {
+  chat: boolean,
+) {
   const parts: string[] = [];
-  const fieldOption = GMAIL_TEXT_FIELDS.find((candidate) => {
-    return candidate.field === field;
-  });
-  if (!fieldOption) {
-    throw new Error(`Unknown Gmail text field: ${field}`);
-  }
-  const fieldLabel = fieldOption.label.toLocaleLowerCase(currentLocale());
   if (matcher.contains) {
     parts.push(
       i18n.t(
         ($) => {
-          return $.workflows.automations.gmail.summary.contains;
+          return chat
+            ? $.chat.automations.matchSummary.contains
+            : $.workflows.automations.gmail.summary.contains;
         },
-        { field: fieldLabel, value: quote(matcher.contains) },
+        { field, value: quote(matcher.contains) },
       ),
     );
   }
   if (matcher.containsAny) {
+    const value = quoteList(matcher.containsAny);
     parts.push(
       i18n.t(
         ($) => {
-          return $.workflows.automations.gmail.summary.containsAny;
+          return chat
+            ? $.chat.automations.matchSummary.containsAny
+            : $.workflows.automations.gmail.summary.containsAny;
         },
-        { field: fieldLabel, value: quoteList(matcher.containsAny) },
+        chat ? { field, values: value } : { field, value },
       ),
     );
   }
@@ -410,53 +441,68 @@ function textMatcherParts(
     parts.push(
       i18n.t(
         ($) => {
-          return $.workflows.automations.gmail.summary.doesNotContain;
+          return chat
+            ? $.chat.automations.matchSummary.doesNotContain
+            : $.workflows.automations.gmail.summary.doesNotContain;
         },
-        { field: fieldLabel, value: quote(matcher.doesNotContain) },
+        { field, value: quote(matcher.doesNotContain) },
       ),
     );
   }
   if (matcher.doesNotContainAny) {
+    const value = quoteList(matcher.doesNotContainAny);
     parts.push(
       i18n.t(
         ($) => {
-          return $.workflows.automations.gmail.summary.doesNotContainAny;
+          return chat
+            ? $.chat.automations.matchSummary.doesNotContainAny
+            : $.workflows.automations.gmail.summary.doesNotContainAny;
         },
-        { field: fieldLabel, value: quoteList(matcher.doesNotContainAny) },
+        chat ? { field, values: value } : { field, value },
       ),
     );
   }
   return parts;
 }
 
-function formatGmailMatchSummary(config: GmailNewMessageEventConfig): string {
-  const parts: string[] = config.threadId
-    ? [
-        i18n.t(
-          ($) => {
-            return $.workflows.automations.gmail.summary.threadId;
-          },
-          { value: quote(config.threadId) },
-        ),
-      ]
-    : [];
-  const match = config.match;
-  if (match) {
-    for (const { field } of GMAIL_TEXT_FIELDS) {
-      const matcher = match[field];
+function formatGmailMatchSummary(
+  config: GmailNewMessageEventConfig,
+  chat: boolean,
+): string {
+  const parts: string[] = [];
+  if (config.threadId) {
+    parts.push(
+      i18n.t(
+        ($) => {
+          return chat
+            ? $.chat.automations.matchSummary.threadIdIs
+            : $.workflows.automations.gmail.summary.threadId;
+        },
+        { value: quote(config.threadId) },
+      ),
+    );
+  }
+  if (config.match) {
+    for (const option of GMAIL_TEXT_FIELDS) {
+      const matcher = config.match[option.field];
       if (matcher) {
-        parts.push(...textMatcherParts(field, matcher));
+        const field = chat
+          ? option.chatLabel
+          : option.label.toLocaleLowerCase(currentLocale());
+        parts.push(...textMatcherParts(field, matcher, chat));
       }
     }
   }
   return parts.length > 0
     ? parts.join("; ")
     : i18n.t(($) => {
-        return $.workflows.automations.gmail.allInboundMessages;
+        return chat
+          ? $.chat.automations.matchSummary.allInboundMessages
+          : $.workflows.automations.gmail.allInboundMessages;
       });
 }
 
-type GithubWorkflowAutomationSummary = Extract<
+export type GithubWorkflowAutomationSummary = Extract<
   WorkflowAutomationSummary,
   {
     readonly kind: "event";
@@ -577,96 +623,123 @@ export function workflowEventTitle(
   });
 }
 
-export function gmailAutomationSummary(
-  automation: WorkflowAutomationSummary,
+export function workflowAutomationMatchSummary(
+  automation: WorkflowAutomationSummary | ChatThreadWorkflowAutomation,
+  surface: "chat" | "workflow",
 ): string | null {
   if (automation.kind !== "event") {
     return null;
   }
+  const chat = surface === "chat";
   if (automation.eventType === "chat-run-finished") {
-    return chatRunFinishedAutomationSummary(automation.eventConfig);
+    return chat
+      ? null
+      : chatRunFinishedAutomationSummary(automation.eventConfig);
   }
   if (automation.eventType === "gmail-label-applied") {
+    const label = quote(automation.eventConfig.labelName);
     return i18n.t(
       ($) => {
-        return $.workflows.automations.gmail.labelSummary;
+        return chat
+          ? $.chat.automations.matchSummary.label
+          : $.workflows.automations.gmail.labelSummary;
       },
-      { label: quote(automation.eventConfig.labelName) },
+      chat ? { value: label } : { label },
     );
   }
   if (automation.eventType === "gmail-new-message") {
-    return formatGmailMatchSummary(automation.eventConfig);
+    return formatGmailMatchSummary(automation.eventConfig, chat);
   }
   if (
     automation.eventType === "google-calendar-event-created" ||
     automation.eventType === "google-calendar-event-updated" ||
     automation.eventType === "google-calendar-event-cancelled"
   ) {
+    const calendar = quote(automation.eventConfig.calendarId);
     return i18n.t(
       ($) => {
-        return $.workflows.automations.calendar.summary;
+        return chat
+          ? $.chat.automations.matchSummary.calendar
+          : $.workflows.automations.calendar.summary;
       },
-      { calendar: quote(automation.eventConfig.calendarId) },
+      chat ? { value: calendar } : { calendar },
     );
   }
   if (automation.eventType === "google-meet-transcript-generated") {
     return i18n.t(($) => {
-      return $.workflows.automations.meet.summary;
+      return chat
+        ? $.chat.automations.matchSummary.meetingsYouOrganize
+        : $.workflows.automations.meet.summary;
     });
   }
+  return notionMatchSummary(automation, chat);
+}
+
+function notionMatchSummary(
+  automation: Extract<
+    WorkflowAutomationSummary | ChatThreadWorkflowAutomation,
+    { kind: "event" }
+  >,
+  chat: boolean,
+): string | null {
   if (automation.eventType === "notion-child-page-created") {
     const title = automation.eventConfig.parentPage.title;
     return title
       ? i18n.t(
           ($) => {
-            return $.workflows.automations.notion.parentPageSummary;
+            return chat
+              ? $.chat.automations.matchSummary.parentPage
+              : $.workflows.automations.notion.parentPageSummary;
           },
-          { title: quote(title) },
+          chat ? { value: quote(title) } : { title: quote(title) },
         )
       : i18n.t(($) => {
-          return $.workflows.automations.notion.configuredParentPage;
+          return chat
+            ? $.chat.automations.matchSummary.configuredParentPage
+            : $.workflows.automations.notion.configuredParentPage;
         });
   }
-  if (automation.eventType === "notion-database-item-created") {
-    const title = automation.eventConfig.dataSource.title;
+  const scope =
+    automation.eventType === "notion-database-item-created"
+      ? automation.eventConfig
+      : automation.eventType === "notion-page-content-updated"
+        ? automation.eventConfig.scope
+        : null;
+  if (!scope) {
+    return null;
+  }
+  if ("page" in scope) {
+    const title = scope.page.title;
     return title
       ? i18n.t(
           ($) => {
-            return $.workflows.automations.notion.databaseSummary;
+            return chat
+              ? $.chat.automations.matchSummary.page
+              : $.workflows.automations.notion.pageSummary;
           },
-          { title: quote(title) },
+          chat ? { value: quote(title) } : { title: quote(title) },
         )
       : i18n.t(($) => {
-          return $.workflows.automations.notion.configuredDatabase;
+          return chat
+            ? $.chat.automations.matchSummary.configuredPage
+            : $.workflows.automations.notion.configuredPage;
         });
   }
-  if (automation.eventType === "notion-page-content-updated") {
-    if (automation.eventConfig.scope.type === "page") {
-      const title = automation.eventConfig.scope.page.title;
-      return title
-        ? i18n.t(
-            ($) => {
-              return $.workflows.automations.notion.pageSummary;
-            },
-            { title: quote(title) },
-          )
-        : i18n.t(($) => {
-            return $.workflows.automations.notion.configuredPage;
-          });
-    }
-    const title = automation.eventConfig.scope.dataSource.title;
-    return title
-      ? i18n.t(
-          ($) => {
-            return $.workflows.automations.notion.databaseSummary;
-          },
-          { title: quote(title) },
-        )
-      : i18n.t(($) => {
-          return $.workflows.automations.notion.configuredDatabase;
-        });
-  }
-  return null;
+  const title = scope.dataSource.title;
+  return title
+    ? i18n.t(
+        ($) => {
+          return chat
+            ? $.chat.automations.matchSummary.database
+            : $.workflows.automations.notion.databaseSummary;
+        },
+        chat ? { value: quote(title) } : { title: quote(title) },
+      )
+    : i18n.t(($) => {
+        return chat
+          ? $.chat.automations.matchSummary.configuredDatabase
+          : $.workflows.automations.notion.configuredDatabase;
+      });
 }
 
 export function gmailMatcherDefaultValue(
@@ -676,4 +749,85 @@ export function gmailMatcherDefaultValue(
 ): string {
   const value = config.match?.[field]?.[key];
   return Array.isArray(value) ? value.join(", ") : (value ?? "");
+}
+
+export function WorkflowIntervalField({
+  label,
+  disabled,
+  defaultIntervalSeconds = 15 * 60,
+}: {
+  readonly label: string;
+  readonly disabled: boolean;
+  readonly defaultIntervalSeconds?: number;
+}) {
+  const intervalItems = getWorkflowIntervalSecondOptions(
+    defaultIntervalSeconds,
+  ).map((seconds) => {
+    return {
+      value: String(seconds),
+      label: formatWorkflowIntervalSeconds(seconds),
+    };
+  });
+  return (
+    <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+      {label}
+      <Select
+        items={intervalItems}
+        name="intervalSeconds"
+        defaultValue={String(defaultIntervalSeconds)}
+        disabled={disabled}
+      >
+        <SelectTrigger className="h-9 w-full" aria-label={label}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {intervalItems.map((item) => {
+            return (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
+              </SelectItem>
+            );
+          })}
+        </SelectContent>
+      </Select>
+    </label>
+  );
+}
+
+export function readIntervalSchedule(form: FormData): WorkflowSchedule | null {
+  const intervalSeconds = Number(form.get("intervalSeconds"));
+  return Number.isInteger(intervalSeconds) && intervalSeconds > 0
+    ? { type: "loop", intervalSeconds }
+    : null;
+}
+
+export function readOnceSchedule(
+  form: FormData,
+  timezone: string,
+): WorkflowSchedule | null {
+  const rawTime = String(form.get("atTime") ?? "");
+  if (!rawTime) {
+    return null;
+  }
+  const atTime = new Date(rawTime);
+  return Number.isNaN(atTime.getTime())
+    ? null
+    : {
+        type: "once",
+        atTime: atTime.toISOString(),
+        timezone,
+      };
+}
+
+export function localDateTimeInputValue(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  const hour = String(date.getHours()).padStart(2, "0");
+  const minute = String(date.getMinutes()).padStart(2, "0");
+  return `${year}-${month}-${day}T${hour}:${minute}`;
 }

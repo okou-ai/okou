@@ -6367,7 +6367,6 @@
         "deploymentStatusDescription": "मिलान परिनियोजन स्थिति बनने पर चलाएँ।",
         "deploymentStatusRule": "जब एक मिलान GitHub परिनियोजन स्थिति बनाई जाती है",
         "deploymentStatusTitle": "GitHub परिनियोजन स्थिति बनाई गई",
-        "editLabel": "लेबल संपादित करें",
         "editWebhookFilters": "{{title}} फ़िल्टर संपादित करें",
         "editWorkflowFilters": "GitHub वर्कफ़्लो फ़िल्टर संपादित करें",
         "environments": "वातावरण",
@@ -6682,13 +6681,7 @@
       "workflows": "वर्कफ़्लो"
     },
     "createDialog": {
-      "addAutomation": "ऑटोमेशन जोड़ें",
-      "chooseWorkflow": "स्वचालित करने के लिए वर्कफ़्लो चुनें, या चैट में एक बनाएं।",
-      "createAutomation": "ऑटोमेशन बनाएं",
-      "createInChat": "चैट में बनाएं",
-      "createInChatDescription": "जब कोई वर्कफ़्लो फ़िट न हो तो बातचीत से शुरुआत करें।",
-      "createWorkflow": "वर्कफ़्लो बनाएँ",
-      "noWorkflows": "अभी तक कोई वर्कफ़्लो नहीं. जारी रखने के लिए चैट में एक बनाएं."
+      "createWorkflow": "वर्कफ़्लो बनाएँ"
     },
     "detail": {
       "access": {

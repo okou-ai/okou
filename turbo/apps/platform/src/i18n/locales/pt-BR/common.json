@@ -6450,7 +6450,6 @@
         "deploymentStatusDescription": "Execute quando um status de implantação correspondente for criado.",
         "deploymentStatusRule": "Quando um status de implantação correspondente for criado no GitHub",
         "deploymentStatusTitle": "Status de implantação do GitHub criado",
-        "editLabel": "Editar rótulo",
         "editWebhookFilters": "Editar filtros de {{title}}",
         "editWorkflowFilters": "Editar filtros do fluxo de trabalho do GitHub",
         "environments": "Ambientes",
@@ -6765,13 +6764,7 @@
       "workflows": "Fluxos de trabalho"
     },
     "createDialog": {
-      "addAutomation": "Adicionar automação",
-      "chooseWorkflow": "Escolha um fluxo de trabalho para automatizar ou crie um no chat.",
-      "createAutomation": "Criar automação",
-      "createInChat": "Criar no chat",
-      "createInChatDescription": "Comece por uma conversa quando nenhum fluxo de trabalho for adequado.",
-      "createWorkflow": "Criar fluxo de trabalho",
-      "noWorkflows": "Nenhum fluxo de trabalho ainda. Crie um no chat para continuar."
+      "createWorkflow": "Criar fluxo de trabalho"
     },
     "detail": {
       "access": {
