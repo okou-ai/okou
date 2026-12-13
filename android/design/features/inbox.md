@@ -217,12 +217,15 @@ If the row stays in the current filter, return it from the drag offset over
 and slot size. When a row, Project header or separator is at the top of
 the viewport, close its visible part and keep its scroll position until
 the exit finishes. A reversal in the last frames must still restore the
-original position, even when a second chat is leaving. If closing the
-row brings the list to its end, reverse the automatic scroll as the row
-returns. Track the first remaining visible row if sync adds or removes
-chats above it, even when the original top chat disappears. Keep the
-last row above the floating action when already at the end. Leave the
-user's own scrolling in control.
+original position, even when a second chat is leaving. The following
+row must settle without bouncing, including in a group with no visible
+header or separator.
+
+If closing the row brings the list to its end, reverse the automatic
+scroll as the row returns. Track the first remaining visible row if
+sync adds or removes chats above it, even when the original top chat
+disappears. Keep the last row above the floating action when already
+at the end. Leave the user's own scrolling in control.
 At zero animation scale update directly. Keep system-edge gestures, list
 anchoring, and confirmed Undo. Menu actions and background list updates do
 not initiate swipe completion motion.
@@ -714,6 +717,10 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   Reverse the first write as the second swipe commits. Check that the
   following row moves up to the remaining chat without bouncing. Repeat
   in Inbox with two pins above a chat and two ordinary chats below a pin.
+- Swipe the first two of three ordinary chats, then reverse the first
+  write just after the second swipe commits. Check that the third chat
+  returns smoothly without moving up again at the end. Repeat in a
+  Project, in Archived and with the returning chat partly above the screen.
 - Create, rename, reorder, archive and restore a Project with an empty
   or expanded child group and hidden neighbors. Confirming Project deletion
   closes the dialog immediately, removes the Project group with no inline

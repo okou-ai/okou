@@ -329,6 +329,20 @@ internal fun ChatListScreen(
     }
     // Lazy items must see the same swipe membership as the retained groups during cleanup.
     val archiveSwipes = retained
+    // Size exiting rows first. A returning row and then its divider account for
+    // the pixels already used, even if the first row is the scroll anchor.
+    val overlaps =
+        if (archiveSwipes.size < 2) emptyMap()
+        else
+            archiveSwipes.values
+                .filter { it.leavesFilter }
+                .groupBy { it.thread.projectId }
+                .mapValues { (_, group) ->
+                    val (returning, exiting) =
+                        group.partition { it.currentRow()?.archived == it.thread.archived }
+                    if (returning.isEmpty() || exiting.isEmpty()) emptyList()
+                    else exiting + returning
+                }
     // Keep the original filter membership for the moving slot, but use the latest row content.
     val listThreads =
         if (archiveSwipes.isEmpty()) state.threads
@@ -705,6 +719,7 @@ internal fun ChatListScreen(
                         else currentGroups.firstOrNull { it.projectId == group.projectId }
                     val project = group.project
                     val pending = section.provisionalChats
+                    val overlap = overlaps[group.projectId].orEmpty()
                     val closingChildren =
                         if (
                             state.filter == ChatListFilter.Archived &&
@@ -724,7 +739,12 @@ internal fun ChatListScreen(
                                 ListItem(
                                     modifier =
                                         header
-                                            .closingGroupSlot(listState, key, closingChildren)
+                                            .closingGroupSlot(
+                                                listState,
+                                                key,
+                                                closingChildren,
+                                                overlap,
+                                            )
                                             .clearAndSetSemantics {}
                                             .fillMaxWidth(),
                                 ) {
@@ -884,7 +904,12 @@ internal fun ChatListScreen(
                             divider = {
                                 HorizontalDivider(
                                     childModifier(swiping = false)
-                                        .pinnedDividerSlot(listState, section, archiveSwipes)
+                                        .pinnedDividerSlot(
+                                            listState,
+                                            section,
+                                            archiveSwipes,
+                                            overlap,
+                                        )
                                         .padding(
                                             horizontal = ChatListContentInset,
                                             vertical = 6.dp,
@@ -907,10 +932,7 @@ internal fun ChatListScreen(
                                         listState,
                                         id,
                                         archiveSwipe::handoffFraction,
-                                        sharingSpace =
-                                            actionGroup?.threads.orEmpty().mapNotNull {
-                                                if (it.id == id) null else archiveSwipes[it.id]
-                                            },
+                                        sharingSpace = overlap,
                                     )
                                 else child,
                             ) {
@@ -959,6 +981,8 @@ internal fun ChatListScreen(
                                                     id.takeUnless { replacing },
                                                     archiveSwipe::slotFraction,
                                                     archiveSwipe::alpha,
+                                                    sharingSpace =
+                                                        if (replacing) emptyList() else overlap,
                                                 )
                                                 .then(
                                                     if (archiveSwipe.leavesFilter)
@@ -1051,13 +1075,18 @@ private fun LazyListScope.chatItems(
     rows(split, section.childRowCount)
 }
 
-private fun visibleSlotHeight(available: Int, progress: Float): Int =
-    when {
-        progress == 0f -> 0
-        progress == 1f || available < 2 -> available
-        // Preserve the scroll anchor and leave the last pixel for a possible reversal.
-        else -> (available * progress).roundToInt().coerceIn(1, available - 1)
-    }
+private fun visibleSlotHeight(
+    available: Int,
+    progress: Float,
+    anchored: Boolean,
+    adjustment: Float,
+): Int {
+    if (progress == 0f) return 0
+    if (progress == 1f || available == 0) return available
+    // Only the first visible item needs a pixel to hold the scroll position.
+    val minimum = if (anchored) 1 else 0
+    return (available * progress + adjustment).roundToInt().coerceIn(minimum, available)
+}
 
 @Composable
 private fun LazyListState.clippedHeight(key: String?) =
@@ -1068,7 +1097,7 @@ private fun LazyListState.clippedHeight(key: String?) =
             // the row height and should not be fed back into the measurement.
             if (first != null && first.key == key && canScrollForward)
                 (-first.offset).coerceAtLeast(0)
-            else 0
+            else null
         }
     }
 
@@ -1079,35 +1108,35 @@ private fun Modifier.archiveSlot(
     fraction: () -> Float,
     opacity: () -> Float = fraction,
     sharingSpace: List<ChatArchiveSwipe> = emptyList(),
-    roundCombined: (Float) -> Int = Float::roundToInt,
 ): Modifier {
     // Keep the clipped part of the first lazy item until the visible part closes.
     // Otherwise the list can advance past it and a reversal grows it above the viewport.
-    val clipped by list.clippedHeight(key)
-    val siblings = sharingSpace.map { it to list.clippedHeight(it.thread.id) }
+    val clipped = list.clippedHeight(key)
+    val siblings =
+        sharingSpace
+            .takeWhile { it.thread.id != key }
+            .map { it to list.clippedHeight(it.thread.id) }
     return clipToBounds()
         .layout { measurable, constraints ->
             val child = measurable.measure(constraints)
-            val top = if (key == null) 0 else minOf(child.height, clipped)
+            val anchor = clipped.value
+            val top = minOf(child.height, anchor ?: 0)
             val available = child.height - top
             val progress = fraction()
-            val visible =
-                when {
-                    key == null -> (available * progress).roundToInt()
-                    siblings.isEmpty() || progress == 0f || progress == 1f || available < 2 ->
-                        visibleSlotHeight(available, progress)
-                    else -> {
-                        // Round once for the group. Subtract the pixels already
-                        // used by the moving chats, excluding any clipped part.
-                        var remaining = available * progress
-                        for ((swipe, hidden) in siblings) {
-                            val height = (swipe.size.height - hidden.value).coerceAtLeast(0)
-                            val part = swipe.slotFraction
-                            remaining += height * part - visibleSlotHeight(height, part)
-                        }
-                        roundCombined(remaining).coerceIn(1, available)
-                    }
+            var adjustment = 0f
+            if (progress > 0f && progress < 1f && siblings.isNotEmpty()) {
+                // Round the combined height once by accounting for the pixels
+                // already used by the other slots, excluding their clipped parts.
+                for ((swipe, hidden) in siblings) {
+                    val clip = hidden.value
+                    val height = (swipe.size.height - (clip ?: 0)).coerceAtLeast(0)
+                    val part =
+                        if (swipe.replacesProjectChat) swipe.handoffFraction else swipe.slotFraction
+                    adjustment +=
+                        height * part - visibleSlotHeight(height, part, clip != null, adjustment)
                 }
+            }
+            val visible = visibleSlotHeight(available, progress, anchor != null, adjustment)
             layout(child.width, top + visible) {
                 child.place(0, 0)
             }
@@ -1115,7 +1144,7 @@ private fun Modifier.archiveSlot(
         .graphicsLayer { alpha = opacity() }
 }
 
-private class ClosingChats(val swipes: List<ChatArchiveSwipe>) {
+private class ClosingChats(private val swipes: List<ChatArchiveSwipe>) {
     // A returning chat can take the place of a departing one. Their boundary
     // stays full size while they still occupy a whole row between them.
     private inline fun combined(fraction: (ChatArchiveSwipe) -> Float) =
@@ -1127,17 +1156,12 @@ private class ClosingChats(val swipes: List<ChatArchiveSwipe>) {
 }
 
 @Composable
-private fun Modifier.closingGroupSlot(list: LazyListState, key: String?, chats: ClosingChats) =
-    archiveSlot(
-        list,
-        key,
-        chats::slotFraction,
-        chats::alpha,
-        sharingSpace = chats.swipes,
-        // Keep the last pixel for the returning chat until the group has a full row.
-        // Rounding up would spend it twice while the exiting chat still holds a pixel.
-        roundCombined = Float::toInt,
-    )
+private fun Modifier.closingGroupSlot(
+    list: LazyListState,
+    key: String?,
+    chats: ClosingChats,
+    overlap: List<ChatArchiveSwipe>,
+) = archiveSlot(list, key, chats::slotFraction, chats::alpha, sharingSpace = overlap)
 
 // A single stationary child keeps its group's boundary at full size.
 private fun List<ConfirmedChat>.closingSwipes(
@@ -1157,6 +1181,7 @@ private fun Modifier.pinnedDividerSlot(
     listState: LazyListState,
     section: ChatListSection,
     swipes: Map<String, ChatArchiveSwipe>,
+    overlap: List<ChatArchiveSwipe>,
 ): Modifier {
     if (swipes.isEmpty()) return this
     val threads = section.group.threads
@@ -1168,7 +1193,7 @@ private fun Modifier.pinnedDividerSlot(
         else null
     val closing = pins ?: ordinary ?: return this
     if (pins == null || ordinary == null)
-        return closingGroupSlot(listState, section.dividerKey, closing)
+        return closingGroupSlot(listState, section.dividerKey, closing, overlap)
     // A separator needs space for two rows. When both sides move, account for
     // both losses so one returning row cannot reopen it under an exiting one.
     return archiveSlot(
@@ -1176,6 +1201,7 @@ private fun Modifier.pinnedDividerSlot(
         section.dividerKey,
         fraction = { (pins.slotFraction() + ordinary.slotFraction() - 1f).coerceAtLeast(0f) },
         opacity = { minOf(pins.alpha(), ordinary.alpha()) },
+        sharingSpace = overlap,
     )
 }
 

@@ -316,24 +316,17 @@ internal class ChatListArchiveSwipeTest : ChatListInteractionFixture() {
 
     @Test
     fun reversingTheFirstRestoreKeepsTheArchivedProjectHeaderInPlace() {
-        assertBoundaryHandoff(
-            projectList(
-                    chat(MENU_CHAT_C, "First").copy(projectId = MENU_PROJECT, archived = true),
-                    chat(MENU_CHAT_A, "Second").copy(projectId = MENU_PROJECT, archived = true),
-                    chat(MENU_CHAT_B, "Next").copy(archived = true),
-                )
-                .copy(filter = ChatListFilter.Archived),
-        )
+        assertSwipeHandoff(archivedPair())
     }
 
     @Test
     fun reversingTheFirstOfTwoPinsKeepsTheDividerInPlace() {
-        assertBoundaryHandoff(twoPins())
+        assertSwipeHandoff(twoPins())
     }
 
     @Test
     fun reversingAnOrdinaryChatBelowAPinKeepsTheDividerInPlace() {
-        assertBoundaryHandoff(
+        assertSwipeHandoff(
             projectList(
                 chat("pin", "Pin", MENU_TEST_DATE).copy(projectId = MENU_PROJECT),
                 chat(MENU_CHAT_C, "First").copy(projectId = MENU_PROJECT),
@@ -345,8 +338,53 @@ internal class ChatListArchiveSwipeTest : ChatListInteractionFixture() {
 
     @Test
     fun returningPinAndDividerSettleTogetherAfterTheSecondSwipeStarts() {
-        assertBoundaryHandoff(twoPins(), framesBeforeRollback = 1)
+        assertSwipeHandoff(twoPins(), framesBeforeRollback = 1)
     }
+
+    @Test
+    fun returningChatSettlesWithoutABounceInAnOrdinaryList() {
+        assertSwipeHandoff(
+            projectList(
+                chat(MENU_CHAT_C, "First"),
+                chat(MENU_CHAT_A, "Second"),
+                chat(MENU_CHAT_B, "Next"),
+            ),
+            framesBeforeRollback = 1,
+        )
+    }
+
+    @Test
+    fun returningPinSettlesWhileAnotherChildLeavesAPopulatedProject() {
+        assertSwipeHandoff(onePin(), framesBeforeRollback = 2)
+    }
+
+    @Test
+    fun dividerReturnsWithItsPinWhenTheSecondSwipeCommits() {
+        // The only pin has already started closing the divider before the second release.
+        assertSwipeHandoff(onePin(), expectReturn = true)
+    }
+
+    private fun onePin() =
+        projectList(
+            chat(MENU_CHAT_C, "Pin", MENU_TEST_DATE).copy(projectId = MENU_PROJECT),
+            chat(MENU_CHAT_A, "Second").copy(projectId = MENU_PROJECT),
+            chat(MENU_CHAT_B, "Next").copy(projectId = MENU_PROJECT),
+        )
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun returningArchivedChatSettlesWithItsHeaderOffscreen() {
+        assertSwipeHandoff(archivedPair(extraRows = 8), framesBeforeRollback = 1, clip = 12.dp)
+    }
+
+    private fun archivedPair(extraRows: Int = 0) =
+        projectList(
+                chat(MENU_CHAT_C, "First").copy(projectId = MENU_PROJECT, archived = true),
+                chat(MENU_CHAT_A, "Second").copy(projectId = MENU_PROJECT, archived = true),
+                chat(MENU_CHAT_B, "Next").copy(archived = true),
+                *Array(extraRows) { chat("next-$it", "Next $it").copy(archived = true) },
+            )
+            .copy(filter = ChatListFilter.Archived)
 
     private fun twoPins() =
         projectList(
@@ -355,7 +393,12 @@ internal class ChatListArchiveSwipeTest : ChatListInteractionFixture() {
             chat(MENU_CHAT_B, "Next"),
         )
 
-    private fun assertBoundaryHandoff(initial: ChatListUiState, framesBeforeRollback: Int = 0) {
+    private fun assertSwipeHandoff(
+        initial: ChatListUiState,
+        framesBeforeRollback: Int = 0,
+        clip: Dp = 0.dp,
+        expectReturn: Boolean = framesBeforeRollback > 0,
+    ) {
         val state = mutableStateOf(initial)
         fun setArchived(id: String, archived: Boolean) {
             state.value =
@@ -374,6 +417,7 @@ internal class ChatListArchiveSwipeTest : ChatListInteractionFixture() {
                 true
             },
         )
+        if (clip > 0.dp) scrollFromChatTop(MENU_CHAT_C, clip)
         val first = compose.onNodeWithTag("chat_$MENU_CHAT_C")
         val second = compose.onNodeWithTag("chat_$MENU_CHAT_A")
         val next = compose.onNodeWithTag("chat_$MENU_CHAT_B")
@@ -389,7 +433,7 @@ internal class ChatListArchiveSwipeTest : ChatListInteractionFixture() {
                     setArchived(MENU_CHAT_C, initial.filter == ChatListFilter.Archived)
                 }
             }
-        if (framesBeforeRollback == 0) assertSmoothClose(positions, target)
+        if (!expectReturn) assertSmoothClose(positions, target)
         else {
             assertEquals(target, positions.last())
             val lowest = positions.min()
@@ -808,14 +852,6 @@ internal class ChatListInterruptedSwipeTest : ChatListInteractionFixture() {
             },
         )
         return state
-    }
-
-    private fun scrollFromChatTop(id: String, distance: Dp) {
-        val list = compose.onNodeWithTag("chat_list").performScrollToKey(id)
-        val pixels = with(compose.density) { distance.toPx() }
-        list.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, pixels)) }
-        val top = compose.onNodeWithTag("chat_$id").getUnclippedBoundsInRoot().top
-        assertEquals(list.getUnclippedBoundsInRoot().top - distance, top)
     }
 }
 
@@ -1933,6 +1969,14 @@ internal abstract class ChatListInteractionFixture {
                     hasArchiveMetadata = true,
                 ),
         )
+
+    protected fun scrollFromChatTop(id: String, distance: Dp) {
+        val list = compose.onNodeWithTag("chat_list").performScrollToKey(id)
+        val pixels = with(compose.density) { distance.toPx() }
+        list.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, pixels)) }
+        val top = compose.onNodeWithTag("chat_$id").getUnclippedBoundsInRoot().top
+        assertEquals(list.getUnclippedBoundsInRoot().top - distance, top)
+    }
 
     protected fun swipeAndTrackNextRow(
         first: String = MENU_CHAT_A,
