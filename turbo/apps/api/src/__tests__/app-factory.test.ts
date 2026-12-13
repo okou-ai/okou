@@ -3,7 +3,7 @@ import { healthContract } from "@okouai/api-contracts/contracts/health";
 import { CONNECTOR_CATALOG_ACTIVE_KEY } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import { describe, expect, it } from "vitest";
 
-import { env, mockEnv, mockOptionalEnv } from "../lib/env";
+import { mockEnv, mockOptionalEnv } from "../lib/env";
 import webClientCompatibility from "../lib/web-client-compatibility.json";
 import { flushWaitUntilForTest } from "../signals/context/wait-until";
 import { createRouteMocks } from "../signals/routes/__tests__/helpers/route-test";
@@ -30,27 +30,29 @@ function requirePreviewBypass(): string {
 
 describe("createApp", () => {
   it("serves concurrent Vercel requests without waiting for the first Run catalog discovery", async () => {
+    const bucket = `catalog-warmup-${randomUUID()}`;
+    mockEnv("R2_USER_STORAGES_BUCKET_NAME", bucket);
     mockOptionalEnv("VERCEL_REGION", "iad1");
+    const started = createDeferredPromise<void>(context.signal);
     const release = createDeferredPromise<void>(context.signal);
-    context.mocks.s3.send.mockImplementation(async () => {
+    context.mocks.s3.send.mockImplementationOnce(async () => {
+      started.resolve();
       await release.promise;
       throw new Error("Catalog storage unavailable");
     });
 
     const responses = await Promise.all([checkHealth({}), checkHealth({})]);
+    await started.promise;
+    const duringDiscovery = await checkHealth({});
     release.resolve();
     await flushWaitUntilForTest();
 
-    expect(responses).toMatchObject([
-      { body: { status: "ok" } },
-      { body: { status: "ok" } },
-    ]);
+    for (const response of [...responses, duringDiscovery]) {
+      expect(response.body).toMatchObject({ status: "ok" });
+    }
     expect(context.mocks.s3.send).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
-        input: {
-          Bucket: env("R2_USER_STORAGES_BUCKET_NAME"),
-          Key: CONNECTOR_CATALOG_ACTIVE_KEY,
-        },
+        input: { Bucket: bucket, Key: CONNECTOR_CATALOG_ACTIVE_KEY },
       }),
       expect.anything(),
     );
