@@ -12,18 +12,17 @@ import {
 } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { triggerSourceSchema } from "@okouai/api-contracts/validators/logs";
+import {
+  logStatusSchema,
+  triggerSourceSchema,
+} from "@okouai/api-contracts/validators/logs";
 import { knownRunFailureReasonSchema } from "@okouai/api-contracts/contracts/run-failure-reasons";
-import type {
-  LogStatus,
-  TriggerSource,
-} from "../../signals/okou-page/log-types.ts";
 import {
   formatLogTime,
   formatDuration,
   type ActivityDurationFormats,
 } from "../../signals/activity-page/activity-time.ts";
-import { eventGroupMatchesSearch } from "../../signals/activity-page/log-detail-utils";
+import { matchingEventGroups } from "../../signals/activity-page/log-detail-utils";
 import { ActivityHeaderCard, StepsList } from "./activity-inspect-views.tsx";
 import {
   inspectLogData$,
@@ -47,43 +46,12 @@ import { NetworkContent } from "../okou-page/components/network-content.tsx";
 
 type InspectTab = "steps" | "context" | "network";
 
-const LOG_STATUSES = [
-  "queued",
-  "pending",
-  "running",
-  "completed",
-  "failed",
-  "timeout",
-  "cancelled",
-] as const satisfies readonly LogStatus[];
-
 function stringValue(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
 function nullableStringValue(value: unknown): string | null {
   return typeof value === "string" ? value : null;
-}
-
-function isLogStatus(value: unknown): value is LogStatus {
-  return (
-    typeof value === "string" &&
-    LOG_STATUSES.some((status) => {
-      return status === value;
-    })
-  );
-}
-
-function isTriggerSource(value: unknown): value is TriggerSource {
-  return triggerSourceSchema.safeParse(value).success;
-}
-
-function logStatusValue(value: unknown): LogStatus {
-  return isLogStatus(value) ? value : "completed";
-}
-
-function triggerSourceValue(value: unknown): TriggerSource | null {
-  return isTriggerSource(value) ? value : null;
 }
 
 function isInspectTab(value: string): value is InspectTab {
@@ -168,7 +136,6 @@ function InspectEmptyState() {
 
 function buildInspectDetail(meta: InspectLogData["meta"]) {
   return {
-    id: stringValue(meta?.id) ?? "inspect",
     modelProvider: nullableStringValue(meta?.modelProvider),
     selectedModel: nullableStringValue(meta?.selectedModel),
     framework: nullableStringValue(meta?.framework),
@@ -183,15 +150,15 @@ function prepareInspectData(
   clockTimeFormat: Intl.DateTimeFormat,
   durationFormats: ActivityDurationFormats,
 ) {
-  const { meta, events } = data;
+  const { meta } = data;
   const detail = buildInspectDetail(meta);
   const createdAt = stringValue(meta?.createdAt);
 
   return {
-    events,
     displayName: stringValue(meta?.displayName) ?? fallbackName,
-    status: logStatusValue(meta?.status),
-    triggerSource: triggerSourceValue(meta?.triggerSource),
+    status: logStatusSchema.safeParse(meta?.status).data ?? "completed",
+    triggerSource:
+      triggerSourceSchema.safeParse(meta?.triggerSource).data ?? null,
     detail,
     duration: formatDuration(
       nullableStringValue(meta?.startedAt),
@@ -216,12 +183,9 @@ function StepsTab({
   const setStepSearch = useSet(setInspectStepSearch$);
   const visibleGroups = useGet(inspectVisibleGroups$);
   const { prompt, appendSystemPrompt } = prepared;
-  const showSystemPrompt = appendSystemPrompt.trim().length > 0;
 
   const searchTerm = stepSearch.trim();
-  const groups = visibleGroups.filter((group) => {
-    return eventGroupMatchesSearch(group, searchTerm);
-  });
+  const groups = matchingEventGroups(visibleGroups, searchTerm);
 
   return (
     <div className="flex flex-col gap-4 pb-8 min-w-0">
@@ -233,7 +197,7 @@ function StepsTab({
             })}
           </span>
           <span className="text-sm text-muted-foreground whitespace-nowrap">
-            {stepSearch.trim()
+            {searchTerm
               ? t(
                   ($) => {
                     return $.activity.detail.steps.matched;
@@ -270,10 +234,9 @@ function StepsTab({
 
       <StepsList
         prompt={prompt}
-        appendSystemPrompt={showSystemPrompt ? appendSystemPrompt : ""}
+        appendSystemPrompt={appendSystemPrompt}
         groups={groups}
-        stepSearch={stepSearch}
-        isLoading={false}
+        stepSearch={searchTerm}
         startedAt={prepared.startedAt}
       />
     </div>
@@ -364,7 +327,7 @@ function InspectLogContent({ data }: { data: InspectLogData }) {
     clockTimeFormat,
     { integer: integerFormat, oneDecimal: oneDecimalFormat },
   );
-  const { displayName, status, triggerSource, detail, duration, time, events } =
+  const { displayName, status, triggerSource, detail, duration, time } =
     prepared;
 
   return (
@@ -379,8 +342,6 @@ function InspectLogContent({ data }: { data: InspectLogData }) {
             detail={detail}
             duration={duration}
             time={time}
-            events={events}
-            showModelDetail={Boolean(detail.selectedModel)}
           />
 
           {showDebugTabs && (

@@ -1468,7 +1468,6 @@ function PairedConnectionDetails({
   });
   return (
     <RemoteEditorFrame
-      formLayout
       title={connection?.displayName ?? connectionKindLabel(selected.kind)}
       description={`${device.displayName} · ${connectionKindLabel(selected.kind)}`}
       onClose={close}
@@ -1525,7 +1524,6 @@ export function SelectedRemoteDevice({
   }
   return (
     <RemoteEditorFrame
-      formLayout
       title={t(($) => {
         return $.remoteDevices.title;
       })}

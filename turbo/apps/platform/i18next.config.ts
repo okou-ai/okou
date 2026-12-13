@@ -28,6 +28,11 @@ export default defineConfig({
     defaultNS: "common",
     functions: ["i18n.t"],
     preservePatterns: [
+      // These labels are selected by status, source, normalized file kind and recovery reason.
+      "activity.statuses.*",
+      "activity.sources.*",
+      "artifacts.kinds.*",
+      "chat.errors.recovery.*",
       // Desktop connection status is selected by the active phase.
       "remoteDesktop.*",
       // Bounce notices select the contract-defined delivery failure at runtime.

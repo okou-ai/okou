@@ -1,4 +1,6 @@
 import type { ChatThreadArtifactFile } from "@okouai/api-contracts/contracts/chat-threads";
+import type { TFunction } from "i18next";
+import type enUSCommon from "../../i18n/locales/en-US/common.json";
 import { i18n } from "../../i18n/index.ts";
 import { officeFilePreviewKind } from "./office-file-preview.ts";
 
@@ -190,54 +192,33 @@ function artifactTitleKind(
   }
 }
 
-function artifactKindTitle(kind: ArtifactTitleKind): string {
-  switch (kind) {
-    case "presentation": {
-      return i18n.t(($) => {
-        return $.artifacts.kinds.presentation;
-      });
-    }
-    case "hosted-site": {
-      return i18n.t(($) => {
-        return $.artifacts.kinds.hostedSite;
-      });
-    }
-    case "code": {
-      return i18n.t(($) => {
-        return $.artifacts.kinds.code;
-      });
-    }
-    case "document": {
-      return i18n.t(($) => {
-        return $.artifacts.kinds.document;
-      });
-    }
-    case "data": {
-      return i18n.t(($) => {
-        return $.artifacts.kinds.data;
-      });
-    }
-    case "image": {
-      return i18n.t(($) => {
-        return $.artifacts.kinds.image;
-      });
-    }
-    case "video": {
-      return i18n.t(($) => {
-        return $.artifacts.kinds.video;
-      });
-    }
-    case "audio": {
-      return i18n.t(($) => {
-        return $.artifacts.kinds.audio;
-      });
-    }
-    case "file": {
-      return i18n.t(($) => {
-        return $.artifacts.kinds.file;
-      });
-    }
+/** The title and gallery differ in granularity but share the same kind labels. */
+export function artifactKindTitle(
+  kind:
+    | ArtifactTitleKind
+    | "avatar"
+    | "shared-thread"
+    | "markdown"
+    | "text"
+    | "spreadsheet",
+  t: TFunction<"common"> = i18n.t,
+): string {
+  if (kind === "hosted-site") {
+    return translateKind(t, "hostedSite");
   }
+  if (kind === "shared-thread") {
+    return translateKind(t, "sharedConversation");
+  }
+  return translateKind(t, kind);
+}
+
+function translateKind(
+  t: TFunction<"common">,
+  label: keyof typeof enUSCommon.artifacts.kinds,
+) {
+  return t(($) => {
+    return $.artifacts.kinds[label];
+  });
 }
 
 /**

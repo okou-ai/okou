@@ -7,7 +7,6 @@ import {
   startProjectThreadDrag$,
 } from "../../signals/projects/project-thread-drag.ts";
 import {
-  ProjectCreateButton,
   ProjectRow,
   ProjectStatusRow,
   type ProjectRowLayout,
@@ -35,7 +34,6 @@ import {
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import {
-  Plus,
   CheckCheck,
   Trash,
   Pencil,
@@ -53,7 +51,6 @@ import {
 import {
   ChatThreadStateIndicator,
   ChatThreadStateText,
-  useChatThreadsTitleLabels,
   useChatListFilterOptions,
 } from "./sidebar-shared.tsx";
 import {
@@ -93,11 +90,6 @@ import { mainStylesheetLoaded$ } from "../../signals/app-skeleton.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { deleteChatThread$ } from "../../signals/chat-page/chat-event.ts";
 import { renameChatThreadFromInput$ } from "../../signals/chat-page/chat-thread-rename.ts";
-import {
-  createNewChatThread$,
-  newChatThreadDisabled$,
-  type NewChatThreadPane,
-} from "../../signals/chat-page/optimistic-chat-thread-page.ts";
 import {
   unreadSidebarChatThreadRows$,
   type SidebarChatThreadListSignals,
@@ -1180,22 +1172,7 @@ function ChatThreadsListMenuTooltip() {
   );
 }
 
-function useNewChatAction() {
-  const createNewChat = useSet(createNewChatThread$);
-  const rootSignal = useGet(rootSignal$);
-  const newChatDisabled = useGet(newChatThreadDisabled$);
-
-  function onSelect(pane: NewChatThreadPane) {
-    detach(createNewChat({}, pane, rootSignal), Reason.DomCallback);
-  }
-
-  return {
-    disabled: newChatDisabled,
-    onSelect,
-  };
-}
-
-function useMarkAllReadMenuAction(showMarkAllRead: boolean) {
+function useMarkAllReadMenuAction() {
   const [markReadLoadable, markWorkspaceThreadsRead] = useLoadableSet(
     markWorkspaceThreadsRead$,
   );
@@ -1208,7 +1185,6 @@ function useMarkAllReadMenuAction(showMarkAllRead: boolean) {
   return {
     disabled: markReadLoadable.state === "loading",
     onSelect,
-    visible: showMarkAllRead,
   };
 }
 
@@ -1285,15 +1261,10 @@ function ChatThreadFilterMenuItems() {
   );
 }
 
-export function ChatThreadsListMenu({
-  showMarkAllRead,
-  touch = false,
-}: {
-  showMarkAllRead: boolean;
-  touch?: boolean;
-}) {
+export function ChatThreadsListMenu({ touch = false }: { touch?: boolean }) {
+  const markAllReadAction = useMarkAllReadMenuAction();
   const { t } = useTranslation();
-  const markAllReadAction = useMarkAllReadMenuAction(showMarkAllRead);
+
   return (
     <TooltipProvider delay={200}>
       <DropdownMenu>
@@ -1318,12 +1289,8 @@ export function ChatThreadsListMenu({
           className={chatThreadMenuContentClassName(touch)}
         >
           <ChatThreadFilterMenuItems />
-          {markAllReadAction.visible ? (
-            <>
-              <DropdownMenuSeparator />
-              <MarkAllReadMenuItem {...markAllReadAction} />
-            </>
-          ) : null}
+          <DropdownMenuSeparator />
+          <MarkAllReadMenuItem {...markAllReadAction} />
         </DropdownMenuContent>
       </DropdownMenu>
     </TooltipProvider>
@@ -1353,74 +1320,6 @@ export function useChatThreadsFilterLabel(): string | null {
       return null;
     }
   }
-}
-
-function useChatThreadsFilteredTitleLabel() {
-  const { t } = useTranslation();
-  const { titleLabel } = useChatThreadsTitleLabels();
-  const filterLabel = useChatThreadsFilterLabel();
-  if (filterLabel === null) {
-    return titleLabel;
-  }
-  return t(
-    ($) => {
-      return $.chat.sidebar.filteredTitle;
-    },
-    { filter: filterLabel, title: titleLabel },
-  );
-}
-
-function NewChatThreadButton() {
-  const { t } = useTranslation();
-  const newChatAction = useNewChatAction();
-  const newChatLabel = t(($) => {
-    return $.chat.newChat;
-  });
-
-  return (
-    <TooltipProvider delay={200}>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              type="button"
-              onClick={() => {
-                newChatAction.onSelect("main");
-              }}
-              disabled={newChatAction.disabled}
-              variant="quiet"
-              size="icon-sm"
-              iconSize="md"
-              className="shrink-0"
-              aria-label={newChatLabel}
-            >
-              <Plus size={18} />
-            </Button>
-          }
-        />
-        <TooltipContent side="bottom">
-          <p className="text-xs">{newChatLabel}</p>
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
-  );
-}
-
-function ChatThreadsTitle({ showMarkAllRead }: { showMarkAllRead: boolean }) {
-  const titleLabel = useChatThreadsFilteredTitleLabel();
-
-  return (
-    <div className="group flex h-8 shrink-0 items-center justify-between rounded-lg pr-0 hover:bg-state-hover transition-colors">
-      <span className="min-w-0 flex-1 truncate px-2 text-[13px] font-medium leading-4 text-nav-copy-muted">
-        {titleLabel}
-      </span>
-      <div className="flex items-center gap-0.5">
-        <ProjectCreateButton />
-        <NewChatThreadButton />
-        <ChatThreadsListMenu showMarkAllRead={showMarkAllRead} />
-      </div>
-    </div>
-  );
 }
 
 function ChatThreadsSkeleton() {
@@ -1694,22 +1593,12 @@ function ExpandedChatThreadsContent({
 export function ChatThreadsSection({
   scrollSignals,
   contentClassName,
-  showMarkAllRead = false,
-  showTitle = true,
 }: {
   scrollSignals: SidebarChatThreadScrollSignals;
   contentClassName: string;
-  showMarkAllRead?: boolean;
-  /** False when the surrounding header already carries the title actions. */
-  showTitle?: boolean;
 }) {
   return (
-    <div className={cn("flex min-h-0 flex-1 flex-col", showTitle && "mt-4")}>
-      {showTitle ? (
-        <div className={contentClassName}>
-          <ChatThreadsTitle showMarkAllRead={showMarkAllRead} />
-        </div>
-      ) : null}
+    <div className="flex min-h-0 flex-1 flex-col">
       {/* Okou's entry leads the list and stays outside its scroll viewport,
           whose virtual rows start at the viewport's top. */}
       <div className={cn("flex flex-col gap-1 empty:hidden", contentClassName)}>

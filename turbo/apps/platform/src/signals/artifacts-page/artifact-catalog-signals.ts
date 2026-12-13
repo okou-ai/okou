@@ -21,7 +21,11 @@ import {
 import { ROUTES } from "../route-paths.ts";
 import { onRef } from "../utils.ts";
 import { pageSignal$ } from "../page-signal.ts";
-import type { ArtifactLibraryCollection } from "./create-artifact-catalog-signals.ts";
+import {
+  catalogKinds,
+  catalogCategories,
+  type ArtifactLibraryCollection,
+} from "./create-artifact-catalog-signals.ts";
 import { artifactCatalogViewport$ } from "../artifact-deletion.ts";
 
 const internalPreviewTrigger$ = state<HTMLElement | null>(null);
@@ -33,40 +37,22 @@ function artifactCatalogCategoryFromSearchParams(
   params: URLSearchParams,
 ): ArtifactCatalogCategory | null {
   const category = params.get("category");
-  switch (category) {
-    case "document":
-    case "presentation":
-    case "website":
-    case "spreadsheet":
-    case "image":
-    case "video":
-    case "audio":
-    case "other": {
-      return category;
-    }
-    default: {
-      return null;
-    }
-  }
+  return (
+    catalogCategories.find((item) => {
+      return item === category;
+    }) ?? null
+  );
 }
 
 export function artifactCatalogKindFromSearchParams(
   params: URLSearchParams,
 ): ArtifactCatalogKind | null {
   const tab = params.get("tab");
-  switch (tab) {
-    case "file":
-    case "hosted-site":
-    case "image":
-    case "avatar":
-    case "shared-thread":
-    case "presentation": {
-      return tab;
-    }
-    default: {
-      return null;
-    }
-  }
+  return (
+    catalogKinds.find((item) => {
+      return item === tab;
+    }) ?? null
+  );
 }
 
 export const initializeArtifactCatalogQueryFromRoute$ = command(

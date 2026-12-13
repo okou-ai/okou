@@ -521,7 +521,7 @@ function ChatListHeader() {
         </span>
         <ShortcutTooltipGroup items={[searchItem]} />
         <ProjectCreateButton />
-        <ChatThreadsListMenu showMarkAllRead />
+        <ChatThreadsListMenu />
       </>
     </div>
   );
@@ -575,8 +575,6 @@ function ChatListColumn() {
         <ChatThreadsSection
           scrollSignals={threeColumnSidebarChatThreadScrollSignals}
           contentClassName={CHAT_LIST_INSET}
-          showMarkAllRead
-          showTitle={false}
         />
       </div>
       {/* Collapses to nothing when SidebarUpgradeCard renders null, so the

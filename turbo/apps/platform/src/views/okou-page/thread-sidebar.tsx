@@ -199,14 +199,13 @@ function ThreadArtifactsPanel({
       catalogLoadable.state === "hasError" ? (
         <ArtifactCatalogError />
       ) : (
-        <ArtifactCatalogSkeleton appearance="gallery" />
+        <ArtifactCatalogSkeleton />
       )
     ) : artifacts.length === 0 ? (
       <ArtifactCatalogEmpty />
     ) : (
       <ArtifactCatalogGrid
         artifacts={artifacts}
-        appearance="gallery"
         onOpen={(artifactId) => {
           detach(
             openCatalogArtifact(artifactId, pageSignal),
@@ -259,10 +258,8 @@ function ThreadArtifactsPanel({
 
 function ThreadArtifactUnavailable({
   thread,
-  showBack,
 }: {
   readonly thread: ChatPanelSignals;
-  readonly showBack: boolean;
 }) {
   const { t } = useTranslation();
   const close = useSet(thread.sidebar.close$);
@@ -279,7 +276,7 @@ function ThreadArtifactUnavailable({
         title={t(($) => {
           return $.artifacts.sidebar.singularTitle;
         })}
-        onBack={showBack ? backToArtifacts : undefined}
+        onBack={backToArtifacts}
         onClose={close}
       />
       <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center text-sm text-muted-foreground">
@@ -384,7 +381,7 @@ function ThreadArtifactDetail({
   if (!detail) {
     // 404 (or a load error) keeps the sidebar mounted so the page layout does
     // not jump; the list stays one Back away.
-    return <ThreadArtifactUnavailable thread={thread} showBack />;
+    return <ThreadArtifactUnavailable thread={thread} />;
   }
 
   if (detail.kind === "shared-thread") {

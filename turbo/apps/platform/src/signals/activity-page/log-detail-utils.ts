@@ -1,15 +1,7 @@
 import type { AgentEvent } from "../okou-page/log-types.ts";
 import { i18n } from "../../i18n/index.ts";
 import { normalizeCodexEventsForGrouping } from "./codex-activity-normalizer.ts";
-import { isNonArrayRecord } from "../utils.ts";
-
-interface ToolResultContent {
-  type: "tool_result";
-  tool_use_id?: string;
-  // API may return non-string values (numbers, objects, etc.)
-  content: unknown;
-  is_error?: boolean;
-}
+import { isNonArrayRecord, isRecord } from "../utils.ts";
 
 const MAX_STRINGIFY_DEPTH = 32;
 const MAX_STRINGIFY_ARRAY_ITEMS = 100;
@@ -181,137 +173,55 @@ export function stringifyUnknownValue(value: unknown): string {
   return stringifyUnknownJsonValue(value, new WeakSet()) ?? "[unserializable]";
 }
 
-interface DedupeStringifyState {
-  seen: WeakSet<object>;
-  valueCount: number;
-}
-
-function stringifyDedupePrimitive(value: unknown): string | null | undefined {
-  if (value === null) {
-    return "null";
-  }
-  if (typeof value === "string") {
-    if (value.length > MAX_DEDUPE_STRING_LENGTH) {
-      return null;
-    }
-    return `string:${JSON.stringify(value)}`;
-  }
-  if (typeof value === "number") {
-    return `number:${Object.is(value, -0) ? "-0" : String(value)}`;
-  }
-  if (typeof value === "boolean") {
-    return `boolean:${String(value)}`;
-  }
-  if (typeof value === "bigint") {
-    return `bigint:${value.toString()}`;
-  }
-  if (typeof value === "undefined") {
-    return "undefined";
-  }
-  if (typeof value === "symbol" || typeof value === "function") {
-    return null;
-  }
-  return undefined;
-}
-
-function stringifyDedupeArrayValue(
-  value: unknown[],
-  state: DedupeStringifyState,
-  depth: number,
-): string | null {
-  if (value.length > MAX_DEDUPE_VALUES) {
-    return null;
-  }
-  const items: string[] = [];
-  for (let index = 0; index < value.length; index += 1) {
-    const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
-    if (!descriptor) {
-      items.push("[Hole]");
-      continue;
-    }
-    if (!("value" in descriptor)) {
-      return null;
-    }
-    const serialized = stringifyDedupeValue(descriptor.value, state, depth + 1);
-    if (serialized === null) {
-      return null;
-    }
-    items.push(serialized);
-  }
-  return `array:[${items.join(",")}]`;
-}
-
-function stringifyDedupeObjectValue(
-  value: object,
-  state: DedupeStringifyState,
-  depth: number,
-): string | null {
-  const keys = Object.keys(value);
-  if (keys.length > MAX_DEDUPE_VALUES) {
-    return null;
-  }
-  const entries: string[] = [];
-  for (const key of keys.sort()) {
-    const descriptor = Object.getOwnPropertyDescriptor(value, key);
-    if (!descriptor || !("value" in descriptor)) {
-      return null;
-    }
-    const serialized = stringifyDedupeValue(descriptor.value, state, depth + 1);
-    if (serialized === null) {
-      return null;
-    }
-    entries.push(`${JSON.stringify(key)}:${serialized}`);
-  }
-  return `object:{${entries.join(",")}}`;
-}
-
-function stringifyDedupeValue(
-  value: unknown,
-  state: DedupeStringifyState,
-  depth = 0,
-): string | null {
-  state.valueCount += 1;
-  if (state.valueCount > MAX_DEDUPE_VALUES || depth > MAX_DEDUPE_DEPTH) {
-    return null;
-  }
-  const primitive = stringifyDedupePrimitive(value);
-  if (primitive !== undefined) {
-    return primitive;
-  }
-  if (value === null || typeof value !== "object") {
-    return null;
-  }
-  if (state.seen.has(value)) {
-    return null;
-  }
-  if (value instanceof Date) {
-    return `date:${Number.isFinite(value.getTime()) ? value.toISOString() : "Invalid Date"}`;
-  }
-
-  state.seen.add(value);
-  const serialized = Array.isArray(value)
-    ? stringifyDedupeArrayValue(value, state, depth)
-    : stringifyDedupeObjectValue(value, state, depth);
-  state.seen.delete(value);
-  return serialized;
-}
-
+/**
+ * Only parseInspectLog feeds this comparison, before framework normalization.
+ * JSON trees have no holes, getters or cycles. A missing eventData is distinct
+ * from null, and numbers retain signed zero and overflow. Skip comparison
+ * entirely when an event exceeds any of the existing work limits.
+ */
 function eventDedupeKey(event: AgentEvent): string | null {
-  return stringifyDedupeValue(event, {
-    seen: new WeakSet(),
-    valueCount: 0,
-  });
-}
-
-function eventDedupeKeys(events: AgentEvent[]): Set<string> {
-  const keys = new Set<string>();
-  for (const event of events) {
-    const key = eventDedupeKey(event);
-    if (key) {
-      keys.add(key);
+  let count = 0;
+  function encode(value: unknown, depth: number): string | null {
+    count++;
+    if (depth > MAX_DEDUPE_DEPTH || count > MAX_DEDUPE_VALUES) {
+      return null;
     }
+    if (typeof value === "string") {
+      return value.length > MAX_DEDUPE_STRING_LENGTH
+        ? null
+        : JSON.stringify(value);
+    }
+    if (!isRecord(value)) {
+      return Object.is(value, -0) ? "-0" : String(value);
+    }
+    const items: string[] = [];
+    if (Array.isArray(value)) {
+      if (value.length > MAX_DEDUPE_VALUES) {
+        return null;
+      }
+      for (const item of value) {
+        const encoded = encode(item, depth + 1);
+        if (encoded === null) {
+          return null;
+        }
+        items.push(encoded);
+      }
+      return `[${items.join(",")}]`;
+    }
+    const keys = Object.keys(value);
+    if (keys.length > MAX_DEDUPE_VALUES) {
+      return null;
+    }
+    for (const key of keys.sort()) {
+      const encoded = encode(value[key], depth + 1);
+      if (encoded === null) {
+        return null;
+      }
+      items.push(`${JSON.stringify(key)}:${encoded}`);
+    }
+    return `{${items.join(",")}}`;
   }
-  return keys;
+  return encode(event, 0);
 }
 
 // ============ EVENT GROUP TYPES ============
@@ -332,8 +242,6 @@ export interface ToolOperation {
     durationMs?: number;
     bytes?: number;
   };
-  // For TodoWrite: snapshot of todo state at this point
-  todoState?: TodoItem[];
 }
 
 export interface EventGroup {
@@ -342,7 +250,6 @@ export interface EventGroup {
   createdAt: string;
   thinkingBlocks?: string[];
   textBefore?: string;
-  textAfter?: string;
   toolOperations?: ToolOperation[];
   // For "todo" type: current state of all tasks
   todoState?: TodoItem[];
@@ -436,7 +343,6 @@ interface TaskEventData extends GroupingEventData {
 
 interface PendingToolUse {
   operation: ToolOperation;
-  group: EventGroup;
   parentToolUseId?: string;
 }
 
@@ -478,7 +384,7 @@ function getEventContents(eventData: GroupingEventData): unknown[] {
   return Array.isArray(contents) ? contents : [];
 }
 
-function toStringList(value: unknown): string[] {
+export function toStringList(value: unknown): string[] {
   if (!Array.isArray(value)) {
     return [];
   }
@@ -513,62 +419,53 @@ function toToolResultMeta(value: unknown): ToolResultMeta | undefined {
   if (isNonArrayRecord(value.fallbackInput)) {
     meta.fallbackInput = value.fallbackInput;
   }
-  return Object.keys(meta).length > 0 ? meta : undefined;
+  return meta;
 }
 
-interface SeenSequenceEvents {
-  events: AgentEvent[];
-  keys?: Set<string>;
-}
-
-function disambiguateDuplicateSequenceNumbers(
-  events: readonly AgentEvent[],
-): AgentEvent[] {
-  const occurrenceCountBySequence = new Map<number, number>();
-  const distinctSequenceNumbers: number[] = [];
-  for (const event of events) {
-    const existing = occurrenceCountBySequence.get(event.sequenceNumber) ?? 0;
-    if (existing === 0) {
-      distinctSequenceNumbers.push(event.sequenceNumber);
-    }
-    occurrenceCountBySequence.set(event.sequenceNumber, existing + 1);
-  }
-
-  const nextSequenceNumberBySequence = new Map<number, number>();
-  for (let i = 0; i < distinctSequenceNumbers.length - 1; i++) {
-    nextSequenceNumberBySequence.set(
-      distinctSequenceNumbers[i]!,
-      distinctSequenceNumbers[i + 1]!,
-    );
-  }
-
-  const seenCountBySequence = new Map<number, number>();
-
-  return events.map((event) => {
-    const seenCount = seenCountBySequence.get(event.sequenceNumber) ?? 0;
-    seenCountBySequence.set(event.sequenceNumber, seenCount + 1);
-    if (seenCount === 0) {
-      return event;
-    }
-
-    const occurrenceCount = occurrenceCountBySequence.get(
-      event.sequenceNumber,
-    )!;
-    const nextSequenceNumber = nextSequenceNumberBySequence.get(
-      event.sequenceNumber,
-    );
-    const gap =
-      nextSequenceNumber !== undefined
-        ? nextSequenceNumber - event.sequenceNumber
-        : 1;
-    const sequenceNumber =
-      event.sequenceNumber + (gap * seenCount) / occurrenceCount;
-
-    return {
-      ...event,
-      sequenceNumber,
-    };
+/**
+ * Equal sequence numbers are adjacent after sorting. Keep the first copy of
+ * each distinct event in arrival order, then spread that run over the gap to
+ * the next sequence. The common unique case needs no keys or counters.
+ */
+function orderedEvents(events: AgentEvent[]): AgentEvent[] {
+  const sorted = [...events].sort((a, b) => {
+    return a.sequenceNumber - b.sequenceNumber;
   });
+  const ordered: AgentEvent[] = [];
+  let i = 0;
+  while (i < sorted.length) {
+    const first = sorted[i]!;
+    const start = ordered.length;
+    ordered.push(first);
+    i++;
+    if (sorted[i]?.sequenceNumber !== first.sequenceNumber) {
+      continue;
+    }
+    const seen = new Set([eventDedupeKey(first)]);
+    while (sorted[i]?.sequenceNumber === first.sequenceNumber) {
+      const event = sorted[i]!;
+      i++;
+      const key = eventDedupeKey(event);
+      if (key !== null) {
+        if (seen.has(key)) {
+          continue;
+        }
+        seen.add(key);
+      }
+      ordered.push(event);
+    }
+    const next = sorted[i];
+    const gap = next ? next.sequenceNumber - first.sequenceNumber : 1;
+    const count = ordered.length - start;
+    for (let index = 1; index < count; index++) {
+      const event = ordered[start + index]!;
+      ordered[start + index] = {
+        ...event,
+        sequenceNumber: event.sequenceNumber + (gap * index) / count,
+      };
+    }
+  }
+  return ordered;
 }
 
 /**
@@ -630,9 +527,6 @@ function extractKeyParam(
   return "";
 }
 
-/**
- * Parse assistant event content into text parts and tool operations.
- */
 function fallbackToolUseId(
   prefix: "orphan" | "unknown",
   sequenceNumber: number,
@@ -644,11 +538,10 @@ function fallbackToolUseId(
 function registerPendingToolUse(
   pendingToolUses: Map<string, PendingToolUse[]>,
   operation: ToolOperation,
-  group: EventGroup,
   parentToolUseId?: string,
 ): void {
   const pending = pendingToolUses.get(operation.toolUseId) ?? [];
-  pending.push({ operation, group, parentToolUseId });
+  pending.push({ operation, parentToolUseId });
   pendingToolUses.set(operation.toolUseId, pending);
 }
 
@@ -662,16 +555,12 @@ function takePendingToolUse(
     return undefined;
   }
 
-  let index =
-    parentToolUseId !== undefined
-      ? pending.findIndex((item) => {
+  const index =
+    parentToolUseId === undefined
+      ? 0
+      : pending.findIndex((item) => {
           return item.parentToolUseId === parentToolUseId;
-        })
-      : -1;
-
-  if (index === -1 && parentToolUseId === undefined) {
-    index = 0;
-  }
+        });
 
   if (index === -1) {
     return undefined;
@@ -708,12 +597,10 @@ function parseAssistantContent(
   thinkingParts: string[];
   textParts: string[];
   toolOperations: ToolOperation[];
-  foundToolUse: boolean;
 } {
   const thinkingParts: string[] = [];
   const textParts: string[] = [];
   const toolOperations: ToolOperation[] = [];
-  let foundToolUse = false;
 
   for (const [contentIndex, content] of contents.entries()) {
     if (!isNonArrayRecord(content)) {
@@ -731,7 +618,6 @@ function parseAssistantContent(
       if (typeof content.name !== "string" || !content.name) {
         continue;
       }
-      foundToolUse = true;
       const rawInput =
         content.type === "toolCall" ? content.arguments : content.input;
       const input = isNonArrayRecord(rawInput) ? rawInput : {};
@@ -748,113 +634,7 @@ function parseAssistantContent(
     }
   }
 
-  return { thinkingParts, textParts, toolOperations, foundToolUse };
-}
-
-/**
- * Process a tool_result content block and attach to pending tool use or create orphan.
- */
-function processToolResult(params: {
-  resultContent: ToolResultContent;
-  toolMeta: ToolResultMeta | undefined;
-  pendingToolUses: Map<string, PendingToolUse[]>;
-  parentToolUseId?: string;
-  event: AgentEvent;
-  fallbackSequenceNumber: number;
-  fallbackToolUseIdValue: string;
-  grouped: EventGroup[];
-}): void {
-  const {
-    resultContent,
-    toolMeta,
-    pendingToolUses,
-    parentToolUseId,
-    event,
-    fallbackSequenceNumber,
-    fallbackToolUseIdValue,
-    grouped,
-  } = params;
-  const toolUseId = resultContent.tool_use_id;
-  const pending = toolUseId
-    ? takePendingToolUse(pendingToolUses, toolUseId, parentToolUseId)
-    : undefined;
-
-  const content = normalizeToolResultContent(resultContent.content);
-
-  if (pending) {
-    pending.operation.result = {
-      content,
-      isError: resultContent.is_error === true,
-      durationMs: toolMeta?.durationMs ?? undefined,
-      bytes: toolMeta?.bytes ?? undefined,
-    };
-    return;
-  }
-
-  // Orphan tool_result - create standalone group
-  const fallbackToolName = stringValue(toolMeta?.fallbackToolName);
-  const fallbackInput = isNonArrayRecord(toolMeta?.fallbackInput)
-    ? toolMeta.fallbackInput
-    : {};
-  grouped.push({
-    type: "assistant",
-    sequenceNumber: fallbackSequenceNumber,
-    createdAt: event.createdAt,
-    toolOperations: [
-      {
-        toolUseId: toolUseId ?? fallbackToolUseIdValue,
-        toolName:
-          fallbackToolName ??
-          i18n.t(($) => {
-            return $.activity.events.unknownTool;
-          }),
-        keyParam: fallbackToolName
-          ? extractKeyParam(fallbackToolName, fallbackInput)
-          : "",
-        input: fallbackInput,
-        result: {
-          content,
-          isError: resultContent.is_error === true,
-          durationMs: toolMeta?.durationMs ?? undefined,
-          bytes: toolMeta?.bytes ?? undefined,
-        },
-      },
-    ],
-    eventData: toGroupingEventData(event.eventData),
-  });
-}
-
-/**
- * Check if the last event group is an assistant group that can be merged.
- * Returns the group if mergeable, null otherwise.
- */
-function getLastMergeableAssistant(grouped: EventGroup[]): EventGroup | null {
-  if (grouped.length === 0) {
-    return null;
-  }
-  const last = grouped[grouped.length - 1];
-  if (last.type !== "assistant") {
-    return null;
-  }
-  return last;
-}
-
-/**
- * Append tool operations to an existing assistant group and register them as pending.
- */
-function appendToolsToGroup(
-  group: EventGroup,
-  toolOperations: ToolOperation[],
-  pendingToolUses: Map<string, PendingToolUse[]>,
-  parentToolUseId?: string,
-): void {
-  if (!group.toolOperations) {
-    group.toolOperations = [];
-  }
-  group.toolOperations.push(...toolOperations);
-  for (const op of toolOperations) {
-    registerPendingToolUse(pendingToolUses, op, group, parentToolUseId);
-  }
+  return { thinkingParts, textParts, toolOperations };
 }
 
 /**
@@ -883,7 +663,6 @@ function processTodoWrite(op: ToolOperation): TodoItem[] | null {
 interface GroupingContext {
   grouped: EventGroup[];
   pendingToolUses: Map<string, PendingToolUse[]>;
-  todoState: TodoItem[];
   pendingTasks: Map<string, EventGroup>;
   // Map from tool_use_id (that spawned the task) → task EventGroup
   // Used to route child events via parent_tool_use_id
@@ -979,101 +758,11 @@ function findParentTask(
   return ctx.taskByToolUseId.get(parentId) ?? null;
 }
 
-/**
- * Append a child group to a task's childGroups array.
- */
-function appendChildToTask(task: EventGroup, child: EventGroup): void {
-  if (!task.childGroups) {
-    task.childGroups = [];
-  }
-  task.childGroups.push(child);
-}
-
 function getTaskChildren(task: EventGroup): EventGroup[] {
   if (!task.childGroups) {
     task.childGroups = [];
   }
   return task.childGroups;
-}
-
-/**
- * Merge tool-only operations into the last child assistant group of a task.
- * Returns true if merged, false if a new child should be created instead.
- */
-function mergeToolsIntoLastChild(
-  parentTask: EventGroup,
-  toolOperations: ToolOperation[],
-  pendingToolUses: GroupingContext["pendingToolUses"],
-  parentToolUseId: string | undefined,
-): boolean {
-  const lastChild = parentTask.childGroups?.[parentTask.childGroups.length - 1];
-  if (lastChild?.type !== "assistant") {
-    return false;
-  }
-  if (!lastChild.toolOperations) {
-    lastChild.toolOperations = [];
-  }
-  lastChild.toolOperations.push(...toolOperations);
-  for (const op of toolOperations) {
-    registerPendingToolUse(pendingToolUses, op, lastChild, parentToolUseId);
-  }
-  return true;
-}
-
-/**
- * Process assistant event that belongs to a child (sub-agent) task.
- */
-function processChildAssistantEvent(
-  event: AgentEvent,
-  eventData: GroupingEventData,
-  parentTask: EventGroup,
-  ctx: GroupingContext,
-): void {
-  const contents = getEventContents(eventData);
-  const { thinkingParts, textParts, toolOperations } = parseAssistantContent(
-    contents,
-    event.sequenceNumber,
-  );
-  const hasThinking = thinkingParts.length > 0;
-  const hasText = textParts.length > 0;
-  const hasTools = toolOperations.length > 0;
-
-  if (!hasThinking && !hasText && !hasTools) {
-    return;
-  }
-
-  // Merge tool-only events into the last child assistant group
-  if (!hasThinking && !hasText && hasTools) {
-    if (
-      mergeToolsIntoLastChild(
-        parentTask,
-        toolOperations,
-        ctx.pendingToolUses,
-        stringValue(eventData.parent_tool_use_id),
-      )
-    ) {
-      return;
-    }
-  }
-
-  const child: EventGroup = {
-    type: "assistant",
-    sequenceNumber: event.sequenceNumber,
-    createdAt: event.createdAt,
-    thinkingBlocks: hasThinking ? thinkingParts : undefined,
-    textBefore: hasText ? textParts.join("\n\n") : undefined,
-    toolOperations: hasTools ? toolOperations : undefined,
-    eventData: event.eventData,
-  };
-  appendChildToTask(parentTask, child);
-  for (const op of toolOperations) {
-    registerPendingToolUse(
-      ctx.pendingToolUses,
-      op,
-      child,
-      stringValue(eventData.parent_tool_use_id),
-    );
-  }
 }
 
 function processAssistantEvent(
@@ -1082,75 +771,48 @@ function processAssistantEvent(
   ctx: GroupingContext,
   nextSequenceNumber: number | undefined,
 ): void {
-  // Route child events into their parent task
-  const parentTask = findParentTask(eventData, ctx);
-  if (parentTask) {
-    processChildAssistantEvent(event, eventData, parentTask, ctx);
-    return;
-  }
-
-  const contents = getEventContents(eventData);
+  const task = findParentTask(eventData, ctx);
+  const parentId = task ? stringValue(eventData.parent_tool_use_id) : undefined;
   const { thinkingParts, textParts, toolOperations } = parseAssistantContent(
-    contents,
+    getEventContents(eventData),
     event.sequenceNumber,
   );
-  const hasThinking = thinkingParts.length > 0;
-  const hasText = textParts.length > 0;
-
-  // Separate TodoWrite from other tools
-  const otherToolOps: ToolOperation[] = [];
+  // Only root TodoWrite operations get separate rows. A task keeps every
+  // operation, including TodoWrite, inside its own assistant history.
   const todoWriteSnapshots: {
     operation: ToolOperation;
     todoState: TodoItem[];
   }[] = [];
-
-  for (const op of toolOperations) {
-    if (op.toolName.toLowerCase() === "todowrite") {
-      const nextTodoState = processTodoWrite(op);
-      if (!nextTodoState) {
-        otherToolOps.push(op);
-        continue;
-      }
-      ctx.todoState = nextTodoState;
-      todoWriteSnapshots.push({
-        operation: op,
-        todoState: ctx.todoState,
+  const tools = task
+    ? toolOperations
+    : toolOperations.filter((operation) => {
+        const todoState = processTodoWrite(operation);
+        if (!todoState) {
+          return true;
+        }
+        todoWriteSnapshots.push({ operation, todoState });
+        return false;
       });
+  const hasText = thinkingParts.length > 0 || textParts.length > 0;
+  if (hasText || tools.length > 0) {
+    const groups = task ? getTaskChildren(task) : ctx.grouped;
+    const last = groups.at(-1);
+    if (!hasText && !todoWriteSnapshots.length && last?.type === "assistant") {
+      last.toolOperations ??= [];
+      last.toolOperations.push(...tools);
     } else {
-      otherToolOps.push(op);
+      groups.push({
+        type: "assistant",
+        sequenceNumber: event.sequenceNumber,
+        createdAt: event.createdAt,
+        thinkingBlocks: thinkingParts.length ? thinkingParts : undefined,
+        textBefore: textParts.length ? textParts.join("\n\n") : undefined,
+        toolOperations: tools.length ? tools : undefined,
+        eventData: event.eventData,
+      });
     }
-  }
-
-  const hasOtherTools = otherToolOps.length > 0;
-
-  // Rule: Tools without text get appended to the previous assistant card
-  if (
-    !hasThinking &&
-    !hasText &&
-    hasOtherTools &&
-    todoWriteSnapshots.length === 0
-  ) {
-    const lastAssistant = getLastMergeableAssistant(ctx.grouped);
-    if (lastAssistant) {
-      appendToolsToGroup(lastAssistant, otherToolOps, ctx.pendingToolUses);
-      return;
-    }
-  }
-
-  // Create assistant group for text and non-TodoWrite tools
-  if (hasThinking || hasText || hasOtherTools) {
-    const group: EventGroup = {
-      type: "assistant",
-      sequenceNumber: event.sequenceNumber,
-      createdAt: event.createdAt,
-      thinkingBlocks: hasThinking ? thinkingParts : undefined,
-      textBefore: hasText ? textParts.join("\n\n") : undefined,
-      toolOperations: hasOtherTools ? otherToolOps : undefined,
-      eventData: event.eventData,
-    };
-    ctx.grouped.push(group);
-    for (const op of otherToolOps) {
-      registerPendingToolUse(ctx.pendingToolUses, op, group);
+    for (const op of tools) {
+      registerPendingToolUse(ctx.pendingToolUses, op, parentId);
     }
   }
 
@@ -1170,7 +832,7 @@ function processAssistantEvent(
       eventData: {},
     };
     ctx.grouped.push(todoGroup);
-    registerPendingToolUse(ctx.pendingToolUses, snapshot.operation, todoGroup);
+    registerPendingToolUse(ctx.pendingToolUses, snapshot.operation);
   }
 }
 
@@ -1196,39 +858,60 @@ function processUserEvent(
     toolResultIndex,
     { content, contentIndex },
   ] of toolResults.entries()) {
-    const resultContent: ToolResultContent = {
-      type: "tool_result",
-      content: content.content,
-      is_error: content.is_error === true,
+    const toolUseId = stringValue(content.tool_use_id);
+    const pending = toolUseId
+      ? takePendingToolUse(
+          ctx.pendingToolUses,
+          toolUseId,
+          stringValue(eventData.parent_tool_use_id),
+        )
+      : undefined;
+    const result = {
+      content: normalizeToolResultContent(content.content),
+      isError: content.is_error === true,
+      durationMs: toolMeta?.durationMs ?? undefined,
+      bytes: toolMeta?.bytes ?? undefined,
     };
-    if (typeof content.tool_use_id === "string") {
-      resultContent.tool_use_id = content.tool_use_id;
+    if (pending) {
+      pending.operation.result = result;
+      continue;
     }
-    processToolResult({
-      resultContent,
-      toolMeta,
-      pendingToolUses: ctx.pendingToolUses,
-      parentToolUseId: stringValue(eventData.parent_tool_use_id),
-      event,
-      fallbackSequenceNumber: sequenceNumberWithContentOffset({
+
+    // Only orphan results need a display id, sequence offset and fallback input.
+    const name = toolMeta?.fallbackToolName;
+    const input = toolMeta?.fallbackInput ?? {};
+    target.push({
+      type: "assistant",
+      sequenceNumber: sequenceNumberWithContentOffset({
         sequenceNumber: event.sequenceNumber,
         contentIndex: toolResultIndex,
         contentCount: toolResults.length,
         nextSequenceNumber,
       }),
-      fallbackToolUseIdValue: fallbackToolUseId(
-        "orphan",
-        event.sequenceNumber,
-        contentIndex,
-      ),
-      grouped: target,
+      createdAt: event.createdAt,
+      toolOperations: [
+        {
+          toolUseId:
+            toolUseId ??
+            fallbackToolUseId("orphan", event.sequenceNumber, contentIndex),
+          toolName:
+            name ??
+            i18n.t(($) => {
+              return $.activity.events.unknownTool;
+            }),
+          keyParam: name ? extractKeyParam(name, input) : "",
+          input,
+          result,
+        },
+      ],
+      eventData,
     });
   }
 }
 
 /**
  * Groups flat event array into group-centric structure.
- * - Consecutive assistant groups are merged (text + tools in one card)
+ * - A tool-only event can extend the preceding assistant group
  * - Tool results are linked to their tool_use calls
  * - TodoWrite operations create standalone "todo" type cards
  * - System and Result events remain independent
@@ -1237,44 +920,15 @@ function groupEventsIntoGroups(
   events: AgentEvent[],
   options: GroupEventsIntoGroupsOptions = {},
 ): EventGroup[] {
-  const sorted = [...events].sort((a, b) => {
-    return a.sequenceNumber - b.sequenceNumber;
-  });
-
-  const seen = new Map<number, SeenSequenceEvents>();
-  const deduped = sorted.filter((e) => {
-    const existing = seen.get(e.sequenceNumber);
-    if (!existing) {
-      seen.set(e.sequenceNumber, { events: [e] });
-      return true;
-    }
-
-    const keys = existing.keys ?? eventDedupeKeys(existing.events);
-    existing.keys = keys;
-
-    const key = eventDedupeKey(e);
-    if (key && keys.has(key)) {
-      return false;
-    }
-    existing.events.push(e);
-    if (key) {
-      keys.add(key);
-    }
-    return true;
-  });
-
-  const disambiguatedEvents = disambiguateDuplicateSequenceNumbers(deduped);
-
   const ctx: GroupingContext = {
     grouped: [],
     pendingToolUses: new Map(),
-    todoState: [],
     pendingTasks: new Map(),
     taskByToolUseId: new Map(),
   };
 
   const normalizedEvents = normalizeCodexEventsForGrouping(
-    disambiguatedEvents,
+    orderedEvents(events),
     options,
   );
 
@@ -1306,12 +960,22 @@ export function groupVisibleGroups(
   });
 }
 
-/**
- * Extract visible/searchable text from an event group.
- */
-function getToolSearchText(operations: ToolOperation[] | undefined): string[] {
-  const parts: string[] = [];
-  for (const op of operations ?? []) {
+/** Search uses displayed groups, keeping child terms in presentation order. */
+function appendSearchText(group: EventGroup, parts: string[]): void {
+  parts.push(group.type);
+  for (const block of group.thinkingBlocks ?? []) {
+    parts.push(block);
+  }
+  if (group.textBefore) {
+    parts.push(group.textBefore);
+  }
+  for (const op of group.toolOperations ?? []) {
+    if (group.type === "todo") {
+      if (op.result?.isError) {
+        parts.push(op.result.content.trim() || `${op.toolName} failed`);
+      }
+      continue;
+    }
     parts.push(op.toolName);
     if (op.keyParam) {
       parts.push(op.keyParam);
@@ -1320,44 +984,24 @@ function getToolSearchText(operations: ToolOperation[] | undefined): string[] {
       parts.push(op.result.content);
     }
   }
-  return parts;
-}
-
-function getToolErrorSearchText(
-  operations: ToolOperation[] | undefined,
-): string[] {
-  const parts: string[] = [];
-  for (const op of operations ?? []) {
-    if (op.result?.isError) {
-      parts.push(op.result.content.trim() || `${op.toolName} failed`);
-    }
+  for (const todo of group.todoState ?? []) {
+    parts.push(todo.content, todo.status);
   }
-  return parts;
+  for (const child of group.childGroups ?? []) {
+    appendSearchText(child, parts);
+  }
+  if (group.type === "result") {
+    const { result } = toGroupingEventData(group.eventData);
+    if (typeof result === "string") {
+      parts.push(result);
+    }
+  } else if (group.type === "system") {
+    appendSystemSearchText(group, parts);
+  }
 }
 
-function getTodoSearchText(todos: TodoItem[] | undefined): string[] {
-  return (
-    todos?.flatMap((todo) => {
-      return [todo.content, todo.status];
-    }) ?? []
-  );
-}
-
-function getChildGroupSearchText(
-  childGroups: EventGroup[] | undefined,
-): string[] {
-  return (
-    childGroups?.map((childGroup) => {
-      return getVisibleEventGroupText(childGroup);
-    }) ?? []
-  );
-}
-
-function getSystemGroupSearchText(
-  group: EventGroup,
-  eventData: GroupingEventData,
-): string[] {
-  const parts: string[] = [];
+function appendSystemSearchText(group: EventGroup, parts: string[]): void {
+  const eventData = toGroupingEventData(group.eventData);
   if (typeof eventData.subtype === "string" && eventData.subtype) {
     parts.push(eventData.subtype);
   }
@@ -1371,67 +1015,28 @@ function getSystemGroupSearchText(
       parts.push(taskSummary);
     }
   }
-  parts.push(...toStringList(eventData.tools));
-  parts.push(...toStringList(eventData.agents));
-  parts.push(
-    ...toStringList(eventData.slash_commands).map((cmd) => {
-      return `/${cmd}`;
-    }),
-  );
-  return parts;
+  for (const name of toStringList(eventData.tools)) {
+    parts.push(name);
+  }
+  for (const agent of toStringList(eventData.agents)) {
+    parts.push(agent);
+  }
+  for (const cmd of toStringList(eventData.slash_commands)) {
+    parts.push(`/${cmd}`);
+  }
 }
 
-function getVisibleEventGroupText(group: EventGroup): string {
-  const parts: string[] = [];
-
-  parts.push(group.type);
-
-  if (group.thinkingBlocks) {
-    parts.push(...group.thinkingBlocks);
-  }
-
-  if (group.textBefore) {
-    parts.push(group.textBefore);
-  }
-
-  parts.push(
-    ...(group.type === "todo"
-      ? getToolErrorSearchText(group.toolOperations)
-      : getToolSearchText(group.toolOperations)),
-  );
-
-  if (group.textAfter) {
-    parts.push(group.textAfter);
-  }
-
-  parts.push(...getTodoSearchText(group.todoState));
-  parts.push(...getChildGroupSearchText(group.childGroups));
-
-  // For system/result events, also extract from eventData
-  const eventData = toGroupingEventData(group.eventData);
-
-  if (group.type === "system") {
-    parts.push(...getSystemGroupSearchText(group, eventData));
-  }
-
-  if (group.type === "result" && typeof eventData.result === "string") {
-    parts.push(eventData.result);
-  }
-
-  return parts.join(" ");
-}
-
-/**
- * Check if an event group matches the search term.
- */
-export function eventGroupMatchesSearch(
-  group: EventGroup,
+export function matchingEventGroups(
+  groups: EventGroup[],
   searchTerm: string,
-): boolean {
-  const normalizedSearchTerm = searchTerm.trim().toLowerCase();
-  if (!normalizedSearchTerm) {
-    return true;
+): EventGroup[] {
+  if (!searchTerm) {
+    return groups;
   }
-  const visibleText = getVisibleEventGroupText(group).toLowerCase();
-  return visibleText.includes(normalizedSearchTerm);
+  const term = searchTerm.toLowerCase();
+  return groups.filter((group) => {
+    const parts: string[] = [];
+    appendSearchText(group, parts);
+    return parts.join(" ").toLowerCase().includes(term);
+  });
 }
