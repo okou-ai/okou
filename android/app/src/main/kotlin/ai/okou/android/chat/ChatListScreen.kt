@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -487,12 +488,11 @@ internal fun ChatListScreen(
         newChat = { newChat(null) },
         feedback = feedback,
     ) { viewportHeight, bottomSpace, inlineControls ->
-        KeepChatListProjectAnchor(
-            listState,
-            knownProjects,
-            swipeInterrupted = swipes.size != archiveSwipes.size,
-        ) { key, offset ->
+        KeepChatListProjectAnchor(listState, knownProjects) { key, offset ->
             sections.findScrollAnchor(key, offset)
+        }
+        if (swipes.size != archiveSwipes.size) {
+            SideEffect { listState.keepInterruptedSwipeAnchor(sections) }
         }
         if (moveFocus != null) {
             val pending = state.pendingRowActions[moveFocus.threadId] == ChatRowAction.MoveProject
@@ -1272,39 +1272,38 @@ internal fun rememberChatListGroups(
 private fun KeepChatListProjectAnchor(
     listState: LazyListState,
     projectIds: Set<String>,
-    swipeInterrupted: Boolean,
     findAnchor: (Any, Int) -> ChatListScrollAnchor?,
 ) {
     val previous = remember(listState) { ChatListProjectIds(projectIds) }
     SideEffect {
-        val projectsChanged = previous.ids != projectIds
-        if (!projectsChanged && !swipeInterrupted) return@SideEffect
+        if (previous.ids == projectIds) return@SideEffect
         previous.ids = projectIds
-        if (
-            listState.isScrollInProgress ||
-                (listState.canScrollBackward && !listState.canScrollForward)
-        ) {
-            return@SideEffect
-        }
-        val firstIndex = listState.firstVisibleItemIndex
-        if (firstIndex == 0) return@SideEffect
-        val items = listState.layoutInfo.visibleItemsInfo
-        val first = items.firstOrNull { it.index == firstIndex } ?: return@SideEffect
-        val anchor = findAnchor(first.key, listState.firstVisibleItemScrollOffset)
-        if (anchor != null) {
-            // A folded Project can move a chat beyond Compose's nearby-key index.
-            if (projectsChanged) listState.requestScrollToItem(anchor.index, anchor.offset)
-            return@SideEffect
-        }
-        if (!swipeInterrupted) return@SideEffect
-        // Sync can remove a clipped child and its divider together. Anchor the next
-        // surviving row only if the old index would scroll past its replacement.
-        val next =
-            items.firstNotNullOfOrNull { item ->
-                if (item.index > firstIndex) findAnchor(item.key, -item.offset) else null
-            } ?: return@SideEffect
-        if (next.index <= firstIndex) listState.requestScrollToItem(next.index, next.offset)
+        // A folded Project can move a chat beyond Compose's nearby-key index.
+        val first = listState.firstAnchorItem() ?: return@SideEffect
+        val anchor =
+            findAnchor(first.key, listState.firstVisibleItemScrollOffset) ?: return@SideEffect
+        listState.requestScrollToItem(anchor.index, anchor.offset)
     }
+}
+
+private fun LazyListState.firstAnchorItem(): LazyListItemInfo? {
+    if (isScrollInProgress || (canScrollBackward && !canScrollForward)) return null
+    val index = firstVisibleItemIndex
+    if (index == 0) return null // The list header never moves.
+    return layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+}
+
+private fun LazyListState.keepInterruptedSwipeAnchor(sections: List<ChatListSection>) {
+    val first = firstAnchorItem() ?: return
+    if (sections.findScrollAnchor(first.key, 0) != null) return
+    // Sync can remove a clipped child and its divider together. Anchor the next
+    // surviving row only if the old index would scroll past its replacement.
+    val next =
+        layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { item ->
+            if (item.index > first.index) sections.findScrollAnchor(item.key, -item.offset)
+            else null
+        } ?: return
+    if (next.index <= first.index) requestScrollToItem(next.index, next.offset)
 }
 
 private fun List<ChatListSection>.findScrollAnchor(
