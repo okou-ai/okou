@@ -85,7 +85,7 @@ export const setupHomeChatPage$ = command(
     set(startChatGreetingVisit$);
     set(resetChatPageModelSelection$);
     set(setAgentPhoneConnectDialogOpen$, false);
-    set(updatePage$, createElement(HomeChatPage), "sidebar");
+    set(updatePage$, createElement(HomeChatPage), "chat");
 
     await set(hideAppSkeleton$, signal);
 

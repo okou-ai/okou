@@ -1,5 +1,6 @@
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
+import { desktopChatList$ } from "../../signals/okou-page/nav.ts";
 import { activeRoute$ } from "../../signals/active-route.ts";
 import type { RouteKey } from "../../signals/route-paths.ts";
 import {
@@ -265,18 +266,23 @@ function translatedShortcutLabels(): Readonly<Record<ShortcutLabelId, string>> {
 
 function localizeShortcutSections(
   sections: readonly ShortcutSectionDefinition[],
+  desktopChatList: boolean,
 ) {
   const sectionTitles = translatedSectionTitles();
   const shortcutLabels = translatedShortcutLabels();
   return sections.map((section) => {
     return {
       title: sectionTitles[section.titleId],
-      shortcuts: section.shortcuts.map((shortcut) => {
-        return {
-          key: shortcut.key,
-          label: shortcutLabels[shortcut.labelId],
-        };
-      }),
+      shortcuts: section.shortcuts
+        .filter((shortcut) => {
+          return desktopChatList || shortcut.labelId !== "toggleSidebar";
+        })
+        .map((shortcut) => {
+          return {
+            key: shortcut.key,
+            label: shortcutLabels[shortcut.labelId],
+          };
+        }),
     };
   });
 }
@@ -287,8 +293,12 @@ export function ChatShortcutHelpDialog() {
   const shortcutHelpOpen = useGet(chatShortcutHelpOpen$);
   const setShortcutHelpOpen = useSet(setChatShortcutHelpOpen$);
   const activeRoute = useGet(activeRoute$);
+  const desktopChatList = useGet(desktopChatList$);
   const shortcutSections = () => {
-    return localizeShortcutSections(shortcutSectionsForRoute(activeRoute));
+    return localizeShortcutSections(
+      shortcutSectionsForRoute(activeRoute),
+      desktopChatList,
+    );
   };
 
   return (

@@ -19,7 +19,7 @@ export const setupForYouPage$ = command(
     set(setupForYouPageKeyboardShortcuts$, signal);
     set(resetProjectUi$);
     const loading = set(enterSuggestionSession$, signal);
-    set(updatePage$, createElement(ForYouPage), "sidebar");
+    set(updatePage$, createElement(ForYouPage), "chat");
     set(
       updateDocumentTitle$,
       i18n.t(($) => {

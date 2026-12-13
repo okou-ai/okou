@@ -11,7 +11,6 @@ import {
   bindWorkspaceResize,
   setLiveChatListWidth$,
   setStoredChatListHidden$,
-  storedChatListHidden$,
 } from "../okou-page/unified-chat-workspace.ts";
 import { pageSignal$ } from "../page-signal.ts";
 import {
@@ -109,7 +108,6 @@ interface SidebarDragGeometry {
   readonly containerRight: number;
   readonly containerWidth: number;
   readonly listWidth: number;
-  readonly listHidden: boolean;
 }
 
 interface SidebarDragResult {
@@ -133,9 +131,10 @@ function sidebarDragLayout(
   const desired = geometry.containerRight - pointerX;
   const maxWithList =
     geometry.containerWidth - CHAT_THREAD_SIDEBAR_MIN_THREAD_WIDTH;
-  const foldedMax = geometry.listHidden
-    ? maxWithList
-    : maxWithList + geometry.listWidth - WORKSPACE_FRAME_GAP;
+  const foldedMax =
+    geometry.listWidth === 0
+      ? maxWithList
+      : maxWithList + geometry.listWidth - WORKSPACE_FRAME_GAP;
   const result = (
     width: number,
     listWidth: number,
@@ -152,21 +151,21 @@ function sidebarDragLayout(
   const foldWidth = maxWithList + geometry.listWidth - CHAT_LIST_MIN_WIDTH;
   const foldThreshold =
     foldWidth - (listFolded ? CHAT_LIST_RESTORE_DISTANCE : 0);
-  if (!geometry.listHidden && desired > foldThreshold) {
+  if (geometry.listWidth > 0 && desired > foldThreshold) {
     return result(
       Math.max(CHAT_THREAD_SIDEBAR_MIN_WIDTH, Math.min(desired, foldedMax)),
       geometry.listWidth,
       true,
     );
   }
-  if (desired <= maxWithList || geometry.listHidden) {
+  if (desired <= maxWithList || geometry.listWidth === 0) {
     return result(
       Math.max(
         CHAT_THREAD_SIDEBAR_MIN_WIDTH,
         Math.min(desired, Math.max(CHAT_THREAD_SIDEBAR_MIN_WIDTH, maxWithList)),
       ),
       geometry.listWidth,
-      geometry.listHidden,
+      geometry.listWidth === 0,
     );
   }
   return result(desired, geometry.listWidth - (desired - maxWithList), false);
@@ -180,12 +179,14 @@ const resizeSidebar$ = command(
     initialListWidth: number,
     signal: AbortSignal,
   ) => {
-    set(setStoredChatListHidden$, next.listHidden, signal);
-    set(
-      setLiveChatListWidth$,
-      next.listWidth === initialListWidth ? null : next.listWidth,
-      signal,
-    );
+    if (initialListWidth > 0) {
+      set(setStoredChatListHidden$, next.listHidden, signal);
+      set(
+        setLiveChatListWidth$,
+        next.listWidth === initialListWidth ? null : next.listWidth,
+        signal,
+      );
+    }
     const width = Math.round(next.width);
     const live = get(internalLiveSidebarWidth$);
     if (!live || live.key !== key || live.width !== width) {
@@ -261,10 +262,13 @@ const startChatThreadSidebarResize$ = command(
     const geometry: SidebarDragGeometry = {
       containerRight: rect.right,
       containerWidth: rect.width,
-      listWidth: get(chatListWidth$),
-      listHidden: get(storedChatListHidden$),
+      // Only a visible left pane can surrender space to this gesture.
+      // A right-only page must never change the saved chat layout.
+      listWidth: container.closest('[data-chat-list="expanded"]')
+        ? get(chatListWidth$)
+        : 0,
     };
-    let listFolded = geometry.listHidden;
+    let listFolded = geometry.listWidth === 0;
     const handleRect = handle.getBoundingClientRect();
     // Keep the distance from the seam's centre instead of snapping a wide hit
     // target to the pointer. Non-rendered synthetic handles have no geometry.
