@@ -1031,10 +1031,8 @@ adjacent prose when deciding where the link ends. The publisher removes
 file parts before this check. A link starting in the prose alone does not
 overlap the title.
 
-When a supplementary letter or digit follows an unmatched `)` or `]`,
-older publishers can split the URL there. Newer publishers keep the
-character in the URL. While both are supported, warn if either can
-rewrite a file reference.
+Check whole Unicode code points after an unmatched `)` or `]`, keeping
+supplementary letters and digits inside the URL.
 
 The publisher may recognize a letter or digit that the device's Unicode
 version does not yet classify. Check whether continuing the URL through
@@ -1138,12 +1136,14 @@ created with the [shared compact panel transition](../shared/components.md#motio
   and resolves to an artifact. Check for the warning, including with an
   intervening attachment. Insert a space before the suffix and verify
   the warning clears.
-- In a prompt and a feedback note, check that
-  `https://api.okou.ai/docs)𠀀/../api/web/file-url?file_id=<id>` warns
-  after path normalization. While older publishers are supported,
-  `https://example.org/docs)𠀀/artifacts/ab12cd34ef.pdf` also warns.
-  An ordinary `https://example.org/docs]𝟚/info` stays clear. A separate
-  managed Markdown link immediately after it still warns.
+- In a prompt and a feedback note, check unmatched `)` and `]` followed by
+  supplementary letters and digits (`𠀀`, `𝟚`). Verify that
+  `https://example.org/docs)𠀀/artifacts/ab12cd34ef.pdf` and
+  `https://example.org/docs]𝟚/artifacts/ab12cd34ef.pdf` stay clear,
+  normalized uploads such as
+  `https://api.okou.ai/docs)𠀀/../api/web/file-url?file_id=<id>` and
+  `https://api.okou.ai/docs]𝟚/../api/web/file-url?file_id=<id>` warn, and a
+  separate managed Markdown link immediately after the external URL still warns.
 - On a device with older Unicode data, repeat the upload check with
   `docs)Ᲊ/../` (U+1C89). Verify that the warning appears and that
   `https://example.org/docs)Ᲊ/info` stays clear. Repeat both checks with

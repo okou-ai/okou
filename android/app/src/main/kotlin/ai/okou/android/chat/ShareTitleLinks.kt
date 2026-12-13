@@ -50,29 +50,16 @@ internal fun List<HistoryBlock>.hasSnapshotLinkInTitle(index: Int, title: String
     val first = prefix.find(title) ?: return false
     val text = titleContext(index, title)
 
-    val hasUnknown = unassignedCodePoint.containsMatchIn(text)
+    val starts = if (unassignedCodePoint.containsMatchIn(text)) BitSet() else null
+    if (hasSnapshotLink(title, text, first, deviceBoundaries, recordStarts = starts)) return true
+    if (starts == null) return false
 
-    fun warns(singleUnit: Boolean): Boolean {
-        val starts = if (hasUnknown) BitSet() else null
-        if (
-            hasSnapshotLink(title, text, first, deviceBoundaries, singleUnit, recordStarts = starts)
-        ) {
-            return true
-        }
-        if (starts == null) return false
-
-        // A newer publisher may classify an unassigned code point as a letter or digit.
-        if (hasSnapshotLink(title, text, first, possibleBoundaries, singleUnit)) return true
-        // A new symbol can end one URL while a new letter continues the next. Keep
-        // those starts separate in one pass instead of rescanning each suffix.
-        return starts.cardinality() > 1 &&
-            hasSnapshotLink(title, text, first, possibleBoundaries, singleUnit, stopAt = starts)
-    }
-
-    if (warns(singleUnit = false)) return true
-    // Remove once pre-#55959 APIs are out of service and rollback scope (#55973).
-    return text.indices.any { it > 0 && text[it].isHighSurrogate() && text[it - 1] in ")]" } &&
-        warns(singleUnit = true)
+    // A newer publisher may classify an unassigned code point as a letter or digit.
+    if (hasSnapshotLink(title, text, first, possibleBoundaries)) return true
+    // A new symbol can end one URL while a new letter continues the next. Keep
+    // those starts separate in one pass instead of rescanning each suffix.
+    return starts.cardinality() > 1 &&
+        hasSnapshotLink(title, text, first, possibleBoundaries, stopAt = starts)
 }
 
 private fun hasSnapshotLink(
@@ -80,7 +67,6 @@ private fun hasSnapshotLink(
     text: String,
     first: MatchResult,
     boundaries: UrlBoundaries,
-    singleUnit: Boolean,
     recordStarts: BitSet? = null,
     stopAt: BitSet? = null,
 ): Boolean {
@@ -122,7 +108,7 @@ private fun hasSnapshotLink(
                 }
                 !local && char == '(' -> parentheses++
                 !local && char == ')' && parentheses > 0 -> parentheses--
-                text.endsLink(cursor, local, before, parentheses, boundaries, singleUnit) -> {
+                text.endsLink(cursor, local, before, parentheses, boundaries) -> {
                     // Whitespace may be inside an adjacent [multiword label](target).
                     if (labelStart >= 0 && labelTail.matchesAt(text, cursor)) {
                         labelEnd = cursor
@@ -145,12 +131,9 @@ private fun String.endsLink(
     before: Char,
     parentheses: Int,
     boundaries: UrlBoundaries,
-    singleUnit: Boolean,
 ): Boolean {
     fun continuesAfterCloser() =
-        index + 1 < length &&
-            !(singleUnit && this[index + 1].isHighSurrogate()) &&
-            boundaries.afterCloser.matchesAt(this, index + 1)
+        index + 1 < length && boundaries.afterCloser.matchesAt(this, index + 1)
 
     return when (val char = this[index]) {
         '\'' ->
