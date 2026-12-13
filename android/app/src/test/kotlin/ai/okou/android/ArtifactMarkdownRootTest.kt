@@ -444,6 +444,30 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         checklist.assertIsFocused()
     }
 
+    @Test
+    fun returningFromChatPreservesExpandedSourceAndScrollAtDocumentEnd() = withHardwareKeyboard {
+        openDocument(
+            markdown =
+                "Introduction\n\n".repeat(12) +
+                    "~~~mermaid\nflowchart TD\nA[Draft] --> B[Review]\nB --> C[Publish]\n~~~\n\n" +
+                    "[Discussion](/chats/$CHAT_PERSONAL)",
+        )
+        awaitText("Show source")
+        compose.onNodeWithText("Show source").performScrollTo().performClick()
+        compose.onNodeWithText("Hide source").assertExists()
+        val link = compose.onNodeWithText("Discussion", substring = true)
+        link.performScrollTo().assertIsDisplayed()
+        val original = link.getUnclippedBoundsInRoot()
+        link.performFirstLinkClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
+        compose.onNodeWithContentDescription("Back to artifact preview").performClick()
+        awaitText("Discussion", partial = true)
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation_mermaid_preview"), 10_000)
+        assertEquals(original, link.getUnclippedBoundsInRoot())
+        compose.onNodeWithText("Hide source").assertExists()
+        compose.onNodeWithText("flowchart TD", substring = true).assertExists()
+    }
+
     private fun withHardwareKeyboard(run: () -> Unit) {
         val input = InstrumentationRegistry.getInstrumentation()
         input.setInTouchMode(false)

@@ -148,7 +148,9 @@ preview. Full Code replaces the document in its current pane, with the
 same expand and collapse controls on wide screens. Keep horizontal drags
 inside overflowing tables and code, even at either end. Swiping elsewhere
 can still change pages. Mermaid diagrams toggle source and open the
-zoomable diagram viewer on tap.
+zoomable diagram viewer on tap. Preserve each diagram's source visibility
+on return. Keep its space while it redraws so the content below it stays
+in place.
 
 Browse inline images and videos together in document order, excluding
 media with an active outer link. Back from a reader, viewer or linked
@@ -458,6 +460,9 @@ cancelling system UI restores item, zoom, scroll and focus.
 - Open an artifact from Resources, open an image from its document and return
   through both pages. Check that each exit preserves the visible content, and
   that Back restores reading position and the opening control.
+- Expand the source of a Mermaid diagram, follow a file link below it and
+  go back. Repeat with a chat link at the end of the document. Verify the
+  source is still visible and each link returns to its screen position.
 - Open a published website from its preview in the system browser. Fail
   the launch and verify the preview Snackbar appears while the existing
   preview content and action stay available.

@@ -1020,6 +1020,16 @@ internal fun rememberConversationLinkReturns(): MutableState<List<ConversationLi
 private const val MAX_SAVED_CONVERSATION_EVENT_ID_CHARS = 36
 
 @Composable
+internal fun rememberMermaidSourceExpansion(): MutableState<Boolean?> = rememberSaveable {
+    mutableStateOf(null)
+}
+
+@Composable
+internal fun rememberMermaidCardHeightPx(): MutableIntState = rememberSaveable {
+    mutableIntStateOf(0)
+}
+
+@Composable
 internal fun rememberConversationCodeVisit(): MutableState<ConversationCodeVisit?> =
     rememberSaveable(
         stateSaver =

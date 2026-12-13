@@ -10,6 +10,8 @@ import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
+import ai.okou.android.state.rememberMermaidCardHeightPx
+import ai.okou.android.state.rememberMermaidSourceExpansion
 import ai.okou.android.updateFocusOutline
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -63,6 +65,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -184,15 +187,15 @@ internal fun ConversationCodeCard(
             colors.onSecondaryContainer.toArgb(),
         )
     }
-    var sourceExpansion by remember { mutableStateOf<Boolean?>(null) }
-    val sourceExpanded = sourceExpansion == true
+    val sourceExpansion = if (source.isMermaid) rememberMermaidSourceExpansion() else null
+    val sourceExpanded = sourceExpansion?.value == true
     var result by
         remember(renderer, request) {
             val cached = request?.let { renderer.cached(it) }
             // Keep a scrolled source in place until the effect can publish it with the chart.
             mutableStateOf(
                 cached?.takeUnless {
-                    it.bitmap != null && sourceExpansion == null && horizontal.value != 0
+                    it.bitmap != null && sourceExpansion?.value == null && horizontal.value != 0
                 },
             )
         }
@@ -208,7 +211,8 @@ internal fun ConversationCodeCard(
         LaunchedEffect(renderer, request) {
             if (result != null) return@LaunchedEffect
             val rendered = renderer.cached(request) ?: renderer.render(request)
-            if (sourceExpansion == null && horizontal.value != 0) sourceExpansion = true
+            if (sourceExpansion?.value == null && horizontal.value != 0)
+                sourceExpansion?.value = true
             beforeResize?.invoke()
             result = rendered
         }
@@ -218,13 +222,22 @@ internal fun ConversationCodeCard(
     }
     LaunchedEffect(returning, long) {
         if (reader != null && returning != null && long) {
-            if (source.isMermaid) sourceExpansion = true
+            sourceExpansion?.value = true
             horizontal.scrollTo(returning.previewOffsetPx)
             if (focus.requestFocus()) reader.restored(returning)
         }
     }
+    // A shorter first layout would clamp the restored scroll offset before the chart redraws.
+    val card =
+        if (renderer == null) modifier
+        else {
+            val height = rememberMermaidCardHeightPx()
+            if (result == null)
+                modifier.heightIn(min = with(LocalDensity.current) { height.intValue.toDp() })
+            else modifier.onSizeChanged { height.intValue = it.height }
+        }
     Surface(
-        modifier.fillMaxWidth().conversationFrame().testTag("conversation_code_card"),
+        card.fillMaxWidth().conversationFrame().testTag("conversation_code_card"),
         shape = MaterialTheme.shapes.medium,
         color = background,
         contentColor = colors.onSurface,
@@ -254,7 +267,7 @@ internal fun ConversationCodeCard(
                         onClick = {
                             beforeResize?.invoke()
                             animateSource = true
-                            sourceExpansion = !sourceExpanded
+                            sourceExpansion?.value = !sourceExpanded
                         },
                         modifier =
                             Modifier.updateFocusOutline(
@@ -267,7 +280,7 @@ internal fun ConversationCodeCard(
                     }
                 }
             }
-            val retainSource = { if (source.isMermaid && diagram == null) sourceExpansion = true }
+            val retainSource = { if (diagram == null) sourceExpansion?.value = true }
             Column(
                 if (source.isMermaid)
                     Modifier.animateContentSize(
@@ -303,7 +316,7 @@ internal fun ConversationCodeCard(
                     )
                     if (long && reader != null && target != null) {
                         CodePreviewFooter(source.lineCount, focus, retainSource) {
-                            if (source.isMermaid) sourceExpansion = true
+                            sourceExpansion?.value = true
                             reader.open(target, horizontal.value)
                         }
                     }
