@@ -412,6 +412,7 @@ test("hides suggestions on an unacknowledged user message and offers them for th
 test("uses only the final answer even when the earlier PPTX work is expanded", async () => {
   setMockFeatureSwitches({
     [FeatureSwitchKey.PresentationDeliveryActions]: true,
+    [FeatureSwitchKey.LiveAgentContext]: false,
   });
   const summary = "I need your feedback before delivering a presentation.";
   installRunChat({
