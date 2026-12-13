@@ -3,7 +3,7 @@
 //! prompts; it streams NDJSON control messages on stdin and the node reports
 //! readiness on stdout. stdin EOF means the parent exited.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -84,7 +84,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         .map_err(|err| format!("Could not report readiness: {err}"))?;
     stdout.flush().await.map_err(|err| err.to_string())?;
 
-    let mut seen_pipes: HashSet<String> = HashSet::new();
+    let mut seen_pipes = SeenPipes::new(1024);
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Ok(Some(line)) = lines.next_line().await {
         if line.trim().is_empty() {
@@ -112,7 +112,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 });
             }
             ControlMessage::PipeWake { payload } => {
-                start_pipe(&ctx, &payload, &mut seen_pipes);
+                start_pipe_with_ring(&ctx, &payload, &mut seen_pipes);
             }
             ControlMessage::AgentAccessRevoked => {
                 ctx.revoke_agents();
@@ -134,9 +134,37 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     Ok(())
 }
 
-/// Starts a relay tunnel.
-pub fn start_pipe(ctx: &Arc<NodeContext>, payload: &serde_json::Value, seen: &mut HashSet<String>) {
-    let mut request = match parse_pipe_wake_payload(payload) {
+struct SeenPipes {
+    max: usize,
+    set: HashSet<String>,
+    order: VecDeque<String>,
+}
+
+impl SeenPipes {
+    fn new(max: usize) -> Self {
+        Self {
+            max,
+            set: HashSet::new(),
+            order: VecDeque::new(),
+        }
+    }
+
+    fn insert(&mut self, pipe_id: String) -> bool {
+        if !self.set.insert(pipe_id.clone()) {
+            return false;
+        }
+        self.order.push_back(pipe_id);
+        while self.order.len() > self.max {
+            if let Some(evicted) = self.order.pop_front() {
+                self.set.remove(&evicted);
+            }
+        }
+        true
+    }
+}
+
+fn start_pipe_with_ring(ctx: &Arc<NodeContext>, payload: &serde_json::Value, seen: &mut SeenPipes) {
+    let request = match parse_pipe_wake_payload(payload) {
         Ok(request) => request,
         Err(err) => {
             tracing::warn!(error = %err, "Ignoring invalid pipeWake payload");
@@ -146,12 +174,31 @@ pub fn start_pipe(ctx: &Arc<NodeContext>, payload: &serde_json::Value, seen: &mu
     if !seen.insert(request.pipe_id.clone()) {
         return;
     }
-    if let Some(pairing) = request.desktop.take() {
-        ctx.desktops.register(pairing);
+    spawn_pipe(ctx, request);
+}
+
+/// Starts a relay tunnel.
+pub fn start_pipe(ctx: &Arc<NodeContext>, payload: &serde_json::Value, seen: &mut HashSet<String>) {
+    let request = match parse_pipe_wake_payload(payload) {
+        Ok(request) => request,
+        Err(err) => {
+            tracing::warn!(error = %err, "Ignoring invalid pipeWake payload");
+            return;
+        }
+    };
+    if !seen.insert(request.pipe_id.clone()) {
+        return;
     }
     if seen.len() > 1024 {
         seen.clear();
         seen.insert(request.pipe_id.clone());
+    }
+    spawn_pipe(ctx, request);
+}
+
+fn spawn_pipe(ctx: &Arc<NodeContext>, mut request: crate::pipe_host::PipeWakeRequest) {
+    if let Some(pairing) = request.desktop.take() {
+        ctx.desktops.register(pairing);
     }
     let ctx = ctx.clone();
     let cancel = ctx.session_token();
@@ -159,4 +206,21 @@ pub fn start_pipe(ctx: &Arc<NodeContext>, payload: &serde_json::Value, seen: &mu
         let reason = link_relay::run_woken_tunnel(request, ctx, cancel).await;
         tracing::info!(%reason, "Relay tunnel session closed");
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SeenPipes;
+
+    #[test]
+    fn seen_pipes_evicts_oldest_instead_of_clearing_all() {
+        let mut seen = SeenPipes::new(2);
+        assert!(seen.insert("a".into()));
+        assert!(seen.insert("b".into()));
+        assert!(!seen.insert("a".into()));
+        assert!(seen.insert("c".into()));
+        assert!(!seen.insert("b".into()));
+        assert!(!seen.insert("c".into()));
+        assert!(seen.insert("a".into()));
+    }
 }
