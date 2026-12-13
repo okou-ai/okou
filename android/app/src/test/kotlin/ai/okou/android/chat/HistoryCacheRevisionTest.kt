@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.historyEventWire
 import android.database.SQLException
@@ -38,6 +39,191 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class HistoryAccessTest : HistoryCacheTestFixture() {
+    @Test
+    fun reopeningAfterAWarmCommitUsesTheNewTailEvenWhenOffline() = runTest {
+        val lease = cache().open(identity) { true }
+        val service = Service()
+        val model = ConversationHistoryModel(service, lease, backgroundScope, { true }, {}, {})
+        try {
+            model.open(thread())
+            val initial = model.uiState.first { it.phase == HistoryPhase.Ready }
+            model.open(thread(CHAT_IN_PROJECT))
+            model.uiState.first { it.phase == HistoryPhase.Ready }
+            val reply = row(id = "new-reply", seq = 38)
+            lease.appendWarmedHistories(
+                lease.historyBaselines(listOf(CHAT_PERSONAL)),
+                mapOf(CHAT_PERSONAL to listOf(reply)),
+                2345,
+            ) {
+                model.uiState.value.thread?.id
+            }
+            service.rowsRead = { _, _ -> throw IOException("offline") }
+            model.open(thread())
+            assertSame(initial.transcript, model.uiState.value.transcript)
+            val failed = model.uiState.first { it.phase == HistoryPhase.Failed }
+            assertEquals(reply.id, failed.transcript!!.messages.last().id)
+            assertEquals(HistoryCursor(reply.id, reply.seqId), service.requested.last())
+            assertEquals(ChatListSource.Cache, failed.source)
+            assertNull(failed.confirmation)
+            assertEquals(0, service.markCount)
+        } finally {
+            model.close()
+            lease.close()
+        }
+    }
+
+    @Test
+    fun openingDuringAWarmCommitShowsTheNewTailAfterAFailedRefresh() = runTest {
+        openDuringAppend(offline = true)
+    }
+
+    @Test
+    fun aResponseToAnOlderCursorCannotDropAnInterveningWarmCommit() = runTest {
+        openDuringAppend(offline = false)
+    }
+
+    private suspend fun TestScope.openDuringAppend(offline: Boolean) {
+        val lease = cache().open(identity) { true }
+        val initial = checkpoint()
+        lease.saveHistory(initial, 1234)
+        val reply = row(id = "new-reply", seq = 38)
+        val entered = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val requested = CompletableDeferred<HistoryCursor>()
+        val respond = CompletableDeferred<Unit>()
+        val later = row(id = "later-reply", seq = 39)
+        val service =
+            Service().apply {
+                rowsRead = { _, cursor ->
+                    requested.complete(cursor)
+                    respond.await()
+                    if (offline) throw IOException("offline")
+                    HistoryPage(listOf(later), HistoryCursor(later.id, later.seqId), false)
+                }
+            }
+        val model = ConversationHistoryModel(service, lease, backgroundScope, { true }, {}, {})
+        val writer = async {
+            lease.appendWarmedHistories(
+                lease.historyBaselines(listOf(CHAT_PERSONAL)),
+                mapOf(CHAT_PERSONAL to listOf(reply)),
+                2345,
+            ) {
+                val selected = model.uiState.value.thread?.id
+                entered.complete(Unit)
+                check(release.await(5, TimeUnit.SECONDS))
+                selected
+            }
+        }
+        try {
+            entered.await()
+            model.open(thread())
+            assertEquals(initial.cursor, requested.await())
+            assertEquals(
+                initial.cursor.eventId,
+                model.uiState.value.transcript!!.messages.last().id,
+            )
+            release.countDown()
+            writer.await()
+            val cached = model.uiState.first { it.cachedConfirmation?.cursor?.seqId == reply.seqId }
+            assertEquals(HistoryPhase.Loading, cached.phase)
+            assertEquals(reply.id, cached.transcript!!.messages.last().id)
+            respond.complete(Unit)
+            if (offline) {
+                val failed = model.uiState.first { it.phase == HistoryPhase.Failed }
+                assertSame(cached.transcript, failed.transcript)
+                assertEquals(ChatListSource.Cache, failed.source)
+                assertNull(failed.confirmation)
+            } else {
+                val ready = model.uiState.first { it.phase == HistoryPhase.Ready }
+                assertEquals(
+                    listOf(initial.cursor.eventId, reply.id, later.id),
+                    ready.transcript!!.messages.map { it.id },
+                )
+                assertEquals(later.seqId, ready.confirmation?.cursor?.seqId)
+            }
+            assertEquals(0, service.markCount)
+        } finally {
+            release.countDown()
+            respond.complete(Unit)
+            model.close()
+            lease.close()
+        }
+    }
+
+    @Test
+    fun aLateWarmCommitRestoresAnEmptyScreenAfterAnOfflineRead() = runTest {
+        openDuringSnapshot(IOException("offline"), HistoryPhase.Failed)
+    }
+
+    @Test
+    fun aFreshWarmCommitAfterADeniedChatsOfflineRetryEndsLoading() = runTest {
+        openDuringSnapshot(IOException("offline"), HistoryPhase.Missing, previouslyDenied = true)
+    }
+
+    @Test
+    fun aLateWarmCommitCannotRevealHistoryAfterAccessLoss() = runTest {
+        openDuringSnapshot(ApiFailure.Http(403, null, null, null), HistoryPhase.Missing)
+    }
+
+    private suspend fun TestScope.openDuringSnapshot(
+        error: Exception,
+        phase: HistoryPhase,
+        previouslyDenied: Boolean = false,
+    ) {
+        val lease = cache().open(identity) { true }
+        val service = Service()
+        val model = ConversationHistoryModel(service, lease, backgroundScope, { true }, {}, {})
+        val entered = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val snapshot = checkpoint().copy(replaced = true)
+        try {
+            if (previouslyDenied) {
+                model.open(thread())
+                model.uiState.first { it.phase == HistoryPhase.Ready }
+                model.denyWarmRead(lease.warmBaselineFor(CHAT_PERSONAL))
+                model.open(thread(CHAT_IN_PROJECT))
+                model.uiState.first { it.phase == HistoryPhase.Ready }
+            }
+            service.rowsRead = { _, _ -> throw error }
+            val writer = async {
+                lease.saveWarmedHistory(snapshot, 2345, lease.warmBaselineFor(CHAT_PERSONAL)) {
+                    val selected = model.uiState.value.thread?.id
+                    entered.complete(Unit)
+                    check(release.await(5, TimeUnit.SECONDS))
+                    selected
+                }
+            }
+            entered.await()
+            model.open(thread())
+            assertNull(
+                model.uiState
+                    .first { it.phase == phase && (!previouslyDenied || it.readRound == null) }
+                    .transcript,
+            )
+            release.countDown()
+            writer.await()
+            if (error is ApiFailure.Http) {
+                assertNull(lease.loadHistory(CHAT_PERSONAL))
+                assertEquals(HistoryPhase.Missing, model.uiState.value.phase)
+                assertNull(model.uiState.value.transcript)
+                assertNull(model.uiState.value.cachedConfirmation)
+            } else {
+                val restored = model.uiState.first { it.transcript != null }
+                assertEquals(HistoryPhase.Failed, restored.phase)
+                assertEquals(snapshot.cursor, restored.cachedConfirmation?.cursor)
+                assertEquals(ChatListSource.Cache, restored.source)
+                assertFalse(restored.initialReadFailed)
+                assertNull(restored.readRound)
+            }
+            assertNull(model.uiState.value.confirmation)
+            assertEquals(0, service.markCount)
+        } finally {
+            release.countDown()
+            model.close()
+            lease.close()
+        }
+    }
+
     @Test
     fun exactNetworkCommitPublishesWithoutAnotherScopeRead() = runTest {
         val driver = HistoryDriver()

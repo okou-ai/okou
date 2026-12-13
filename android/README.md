@@ -201,8 +201,12 @@ the list returns that target to its latest indicator state.
 Conversation history shares this cache and its workspace authorization lease.
 The workspace retains the confirmed checkpoint and projected timeline for the
 active conversation and up to three recent inactive conversations. A revisit
-can display that timeline before Room or network work. Catch-up uses its
-canonical cursor and cached display alone never marks the conversation read.
+can display that timeline before Room or network work. If a background sync
+changed the history, the reader reloads the committed rows. When opening a
+chat during its warm write, the reader also checks for the commit alongside
+the foreground request, so an offline refresh can still show the new rows.
+Each request uses the cursor of its own checkpoint. Cached display alone
+never marks the conversation read.
 Room stores thread authorization, event format, paired cursor and confirmation
 time in `history_scopes`, and lossless raw event JSON, identity and sequence in
 `history_events`. Version 2 caches upgrade in place. Rebuildable v1 databases

@@ -35,6 +35,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -129,8 +130,8 @@ internal constructor(
     private val databaseUsers = MutableStateFlow(0)
     private val writeLock = Mutex()
 
-    private class PendingWrite(val lease: Lease) {
-        val finished = CompletableDeferred<Unit>()
+    private class PendingWrite(val lease: Lease, val warming: Set<String>) {
+        val finished = CompletableDeferred<Set<String>>()
     }
 
     @Volatile private var writer: PendingWrite? = null
@@ -326,7 +327,7 @@ internal constructor(
         private var warmRequestOrder = 0L
         private val warmReads = WeakHashMap<HistoryWarmBaseline.Request, MutableSet<String>>()
         // Receipts own their tokens; the lease must not retain every history it has visited.
-        // Replacing a prefix at the same cursor invalidates only that chat's live tokens.
+        // A changed tail or a replaced prefix invalidates only that chat's live tokens.
         private val historyRevisions =
             Collections.newSetFromMap(WeakHashMap<HistoryCacheRevision, Boolean>())
         private val unreadFile = AtomicFile(directory.resolve("$key-unread.json"))
@@ -372,6 +373,16 @@ internal constructor(
                 revision.databaseEpoch == databaseEpoch &&
                 revision.threadId == threadId &&
                 revision in historyRevisions
+
+        internal fun isCurrentHistory(history: CachedHistory) =
+            synchronized(leaseGuard) {
+                isCurrentHistoryRevision(history.checkpoint.threadId, history.cacheRevision)
+            }
+
+        // Selection excludes subsequent warming writes. Only the current transaction could
+        // already have checked selection and still be invisible to a WAL reader.
+        internal fun pendingWarmWrite(threadId: String): Deferred<Set<String>>? =
+            writer?.takeIf { it.lease === this && threadId in it.warming }?.finished
 
         private fun historyRevision(threadId: String, previous: HistoryCacheRevision? = null) =
             previous?.takeIf { isCurrentHistoryRevision(threadId, it) }
@@ -731,7 +742,7 @@ internal constructor(
             selected: () -> String?,
         ) {
             retireWarmReads(checkpoint.threadId, expected)
-            writeHistory(checkpoint, confirmedAt) { stored ->
+            writeHistory(checkpoint, confirmedAt, warming = setOf(checkpoint.threadId)) { stored ->
                 selected() != checkpoint.threadId &&
                     acceptsWarmRead(checkpoint.threadId, expected) &&
                     warmCursor(stored) == expected.cursor
@@ -786,18 +797,20 @@ internal constructor(
                 for (id in events.keys) retireWarmReads(id, expected.getValue(id))
                 if (events.values.all { it.isEmpty() }) return@withContext
                 val written = hashSetOf<String>()
-                val replaced = hashSetOf<String>()
                 val repairs = mutableMapOf<String, CompletableDeferred<Unit>>()
                 persist(
+                    warming = events.keys,
                     clear = { dao -> written.forEach { dao.deleteHistory(key, it) } },
                     saved = {
-                        if (replaced.isNotEmpty())
-                            historyRevisions.removeAll { it.threadId in replaced }
+                        historyRevisions.removeAll { it.threadId in written }
                         written.forEach { reads.remove(Dataset.History(it)) }
+                    },
+                    afterCommit = {
+                        for ((id, repair) in repairs) finishRepair(id, repair)
+                        written
                     },
                 ) { dao ->
                     written.clear()
-                    replaced.clear()
                     repairs.clear()
                     for ((threadId, rows) in events) {
                         if (rows.isEmpty() || selected() == threadId) continue
@@ -809,7 +822,6 @@ internal constructor(
                             removal(threadId)
                                 ?.takeIf { it.isCompleted }
                                 ?.let { repairs[threadId] = it }
-                            if (stored != null) replaced.add(threadId)
                             dao.clearHistoryEvents(key, threadId)
                         }
                         val last = rows.last()
@@ -829,7 +841,6 @@ internal constructor(
                     }
                     written.isNotEmpty()
                 }
-                for ((id, repair) in repairs) finishRepair(id, repair)
             }
 
         private suspend fun finishRepair(threadId: String, repair: CompletableDeferred<Unit>) {
@@ -842,6 +853,7 @@ internal constructor(
             checkpoint: HistoryCheckpoint,
             confirmedAt: Long,
             baseline: CachedHistory? = null,
+            warming: Set<String> = emptySet(),
             accepts: (HistoryScopeRecord?) -> Boolean,
         ): CachedHistory? =
             withContext(dispatcher) {
@@ -850,19 +862,24 @@ internal constructor(
                 val threadId = checkpoint.threadId
                 val repair = removal(threadId)
                 repair?.await()
-                var replacesPrefix = false
+                var changesHistory = false
                 var canReuseRows = false
                 var committedRevision: HistoryCacheRevision? = null
                 persist(
+                    warming = warming,
                     clear = { it.deleteHistory(key, threadId) },
                     saved = {
-                        if (replacesPrefix) historyRevisions.removeAll { it.threadId == threadId }
+                        if (changesHistory) historyRevisions.removeAll { it.threadId == threadId }
                         reads.remove(Dataset.History(threadId))
                         if (canReuseRows)
                             committedRevision = historyRevision(threadId, baseline?.cacheRevision)
                     },
+                    afterCommit = {
+                        if (repair != null) finishRepair(threadId, repair)
+                        warming
+                    },
                 ) { dao ->
-                    replacesPrefix = false
+                    changesHistory = false
                     canReuseRows = false
                     val stored = dao.historyScope(key, threadId)
                     if (!accepts(stored)) return@persist false
@@ -875,7 +892,7 @@ internal constructor(
                     if (!replacement && stored.seqId > checkpoint.cursor.seqId) return@persist false
                     if (!replacement && stored.seqId == checkpoint.cursor.seqId)
                         requireChatWire(stored.eventId == checkpoint.cursor.eventId)
-                    replacesPrefix = replacement && stored != null
+                    changesHistory = replacement || stored.seqId != checkpoint.cursor.seqId
                     if (replacement) dao.clearHistoryEvents(key, threadId)
                     // Room can already contain rows absent from the network baseline.
                     canReuseRows =
@@ -912,7 +929,6 @@ internal constructor(
                     true
                 }
                 committedRevision?.let {
-                    if (repair != null) finishRepair(threadId, repair)
                     CachedHistory(checkpoint.withoutReplaced(), confirmedAt, it)
                 }
             }
@@ -1187,13 +1203,16 @@ internal constructor(
 
         /** Both datasets observe physical commit/rollback before a replacement lease can read. */
         private suspend fun persist(
+            warming: Set<String> = emptySet(),
             clear: suspend (ChatCacheDao) -> Unit,
             saved: () -> Unit,
+            afterCommit: suspend () -> Set<String> = { emptySet() },
             write: suspend (ChatCacheDao) -> Boolean,
         ): Boolean = writeLock.withLock {
             checkCurrent()
             val caller = currentCoroutineContext()
-            val pending = PendingWrite(this)
+            val pending = PendingWrite(this, warming)
+            var warmed = emptySet<String>()
             writer = pending
             try {
                 val written =
@@ -1221,12 +1240,14 @@ internal constructor(
                             didWrite
                         }
                     }
+                // Publish only committed chats, after any removal barrier has been repaired.
+                if (written == true) warmed = afterCommit()
                 caller.ensureActive()
                 checkCurrent()
                 checkNotNull(written)
             } finally {
                 writer = null
-                pending.finished.complete(Unit)
+                pending.finished.complete(warmed)
             }
         }
 

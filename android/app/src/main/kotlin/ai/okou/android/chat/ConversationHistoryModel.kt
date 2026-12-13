@@ -359,7 +359,12 @@ class ConversationHistoryModel(
     private fun refreshHistory(liveVisit: ConversationReadSession? = null) {
         val state = mutable.value
         val thread = state.thread ?: return
-        if (retired || !authorized() || job?.isActive == true) return
+        if (retired || !authorized()) return
+        if (job?.isActive == true) {
+            // A failed request may still be observing a warm commit. A retry takes it over.
+            if (state.phase != HistoryPhase.Failed && state.readRound != null) return
+            job?.cancel()
+        }
         val ticket = generation
         val resyncAtStart = resyncRevision
         val liveBaseline =
@@ -369,7 +374,7 @@ class ConversationHistoryModel(
         val missing = thread.id in missingThreads
         val readRound = state.readRound ?: markContentReadStart(MemorySnapshotClock)
         val startedAt = wallMillis()
-        var cachedConfirmation =
+        val cachedConfirmation =
             if (missing) null
             else
                 state.cachedConfirmation.takeIf { state.phase == HistoryPhase.Loading }
@@ -396,44 +401,18 @@ class ConversationHistoryModel(
             ),
         )
         job = scope.launch {
-            var saved = dirty[thread.id] ?: confirmed?.history
-            // The store blocks denied rows but can hold a later authorized background read.
-            if (saved == null) {
-                try {
-                    saved = cache.loadHistory(thread.id)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    requireCurrent(ticket)
-                    Log.w("ConversationHistory", "Could not read the conversation history cache")
+            val warming = cache.pendingWarmWrite(thread.id)
+            showCachedHistory(thread.id, ticket, startedAt)
+            // Neither the first frame nor the network read waits for the writer.
+            val update = warming?.let { pending ->
+                launch {
+                    if (thread.id in pending.await())
+                        showCachedHistory(thread.id, ticket, startedAt)
                 }
             }
-            if (saved != null && confirmed == null) {
-                val timeline = projectTimeline(saved)
-                requireCurrent(ticket)
-                confirmed = timeline
-                missingThreads.remove(thread.id)
-                val loaded =
-                    HistoryConfirmation(
-                        ticket,
-                        ++revision,
-                        saved.checkpoint.cursor,
-                        timeline.transcript.readBoundary,
-                    )
-                cachedConfirmation = loaded
-                publish(
-                    mutable.value.copy(
-                        transcript = timeline.transcript,
-                        phase = HistoryPhase.Loading,
-                        source = ChatListSource.Cache,
-                        initialReadFailed = false,
-                        refreshStartedStale = contentReadCacheIsStale(saved.confirmedAt, startedAt),
-                        cachedConfirmation = loaded,
-                    ),
-                )
-            }
             try {
-                val fetched = readWithRetry(thread.id, saved?.checkpoint, ticket)
+                val (saved, fetched) = readWithRetry(thread.id, ticket)
+                update?.cancel()
                 var next = CachedHistory(fetched.checkpoint, wallMillis())
                 requireCurrent(ticket)
                 dirty[thread.id] = next
@@ -462,7 +441,7 @@ class ConversationHistoryModel(
                 readQueues[thread.id]?.observeHistory(transcript.readBoundary)
                 missingThreads.remove(thread.id)
                 val networkConfirmation =
-                    cachedConfirmation?.takeIf {
+                    mutable.value.cachedConfirmation?.takeIf {
                         it.cursor == next.checkpoint.cursor &&
                             it.readBoundary == transcript.readBoundary
                     }
@@ -515,15 +494,18 @@ class ConversationHistoryModel(
                     evictHistory(thread.id, error)
                 } else {
                     reportAuthorization(error)
-                    if (current(ticket) && thread.id !in missingThreads) {
+                    if (current(ticket)) {
                         val state = mutable.value
-                        val retryable = chatReadRetryDelayMillis(error, 0) != null
+                        val unavailable = thread.id in missingThreads
+                        val retryable = !unavailable && chatReadRetryDelayMillis(error, 0) != null
                         publish(
                             state.copy(
-                                phase = HistoryPhase.Failed,
+                                phase =
+                                    if (unavailable) HistoryPhase.Missing else HistoryPhase.Failed,
                                 // A transient read can end before the visible visit starts its
                                 // retries. Keep the same initial feedback across that handoff.
-                                initialReadFailed = state.transcript == null && !retryable,
+                                initialReadFailed =
+                                    !unavailable && state.transcript == null && !retryable,
                                 refreshStartedStale = false,
                                 readRound =
                                     readRound.takeIf { state.transcript == null && retryable },
@@ -534,6 +516,53 @@ class ConversationHistoryModel(
                 }
             }
         }
+    }
+
+    private suspend fun showCachedHistory(threadId: String, ticket: Long, startedAt: Long) {
+        val retained = confirmed?.history
+        val saved =
+            dirty[threadId]
+                ?: run {
+                    if (retained != null && cache.isCurrentHistory(retained)) return
+                    try {
+                        cache.loadHistory(threadId) ?: return
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        requireCurrent(ticket)
+                        Log.w(
+                            "ConversationHistory",
+                            "Could not read the conversation history cache",
+                        )
+                        return
+                    }
+                }
+        if (saved === retained) return
+        val timeline = projectTimeline(saved)
+        requireCurrent(ticket)
+        confirmed = timeline
+        missingThreads.remove(threadId)
+        val state = mutable.value
+        // A failed retry keeps the missing screen until a fresh read restores access.
+        val failed = state.phase == HistoryPhase.Failed || state.readRound == null
+        publish(
+            state.copy(
+                transcript = timeline.transcript,
+                phase = if (failed) HistoryPhase.Failed else HistoryPhase.Loading,
+                source = ChatListSource.Cache,
+                initialReadFailed = false,
+                readRound = state.readRound.takeUnless { failed },
+                refreshStartedStale =
+                    !failed && contentReadCacheIsStale(saved.confirmedAt, startedAt),
+                cachedConfirmation =
+                    HistoryConfirmation(
+                        ticket,
+                        ++revision,
+                        saved.checkpoint.cursor,
+                        timeline.transcript.readBoundary,
+                    ),
+            ),
+        )
     }
 
     private suspend fun projectTimeline(history: CachedHistory): ConfirmedTimeline =
@@ -550,15 +579,18 @@ class ConversationHistoryModel(
 
     private suspend fun readWithRetry(
         threadId: String,
-        checkpoint: HistoryCheckpoint?,
         ticket: Long,
-    ): HistorySyncResult {
+    ): Pair<CachedHistory?, HistorySyncResult> {
         var failures = 0
         var retryIndex = 0
         while (true) {
             try {
-                val result = sync.read(threadId, checkpoint)
-                return if (failures == 0) result else result.copy(appendedInSinglePage = false)
+                // A warm commit can change the displayed timeline during a request. Verify
+                // each response against the exact baseline used to fetch it.
+                val baseline = confirmed?.history
+                val result = sync.read(threadId, baseline?.checkpoint)
+                return baseline to
+                    if (failures == 0) result else result.copy(appendedInSinglePage = false)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {

@@ -280,7 +280,9 @@ and a 4dp shape with 2dp matching outer outline. Preserve original type,
 leading and spacing. Image targets use the [image outline](#inline-images-and-video).
 Clear the marker without moving the anchor.
 
-Show matching local history immediately. After confirmed deletion or loss of access,
+Show matching local history immediately. If a background sync saved new
+messages while the chat was away or reopening, show them even while the
+foreground refresh is pending or offline. After confirmed deletion or loss of access,
 withhold the old history and reading position even if local removal fails.
 Clear both as soon as the server acknowledges deletion, even while the list
 is refreshing. If deletion returns 404 or the response is lost, wait for
@@ -1995,6 +1997,10 @@ are reached through Find.
 - With 200 saved positions, revisit an older chat and save a position in
   another chat. Verify the revisited position survives and the least recently
   used one opens at latest. A rejected delete keeps its position.
+- Switch chats and receive a reply in the first chat. Reopen it during
+  or after background sync. Verify the cached conversation appears without
+  waiting for the write and includes the new reply once saved, even if the
+  foreground request fails.
 - Open a cached chat and delete it on another device. When the deletion
   arrives, verify that both the open transcript and the saved position
   disappear and remain absent after restart. A list refresh that merely
