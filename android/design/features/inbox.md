@@ -108,7 +108,8 @@ one full-width child ListItem. Align its 18dp supporting-color `edit_square` ico
 single-line regular label with a draft chat, using the same inset, 8dp
 gap and measured height. Ellipsize the label and keep its full accessible
 name. Wait for a confirmed chat list and count provisional children as
-content.
+content. Count the action as one row when staggering running indicators
+so the following rows stay in phase.
 
 ### Running pulse
 
@@ -125,8 +126,7 @@ center matches the size of the unread dot.
   this outward expansion. All other changes use `p²(3−2p)` within each phase.
 
 Use a shared 2.4s clock, offset adjacent rows by 200ms and repeat the
-phase every 12 rows. Count the empty Project action as a row so replacing
-a chat keeps the following pulses in phase. Play while the app is in foreground and the mark
+phase every 12 rows. Play while the app is in foreground and the mark
 in view. Scrolling and refresh keep the clock and row geometry. Reduced
 motion uses a solid 6dp dot and a static 12dp ring with a 1dp stroke
 at 75% opacity.
@@ -194,7 +194,10 @@ list slot over 200ms standard easing, with these group rules:
   exit must not scroll the action out of view. If a list update changes
   which chat belongs in that space, show the latest confirmed or
   provisional child there. If the update removes the only other child,
-  keep one row for the action.
+  keep one row for the action. If sync removes the chat revealing the
+  action while earlier exits are still shrinking, keep the action in
+  place without a gap. A replacement child must also keep the visible
+  part of that slot when the top of the row is offscreen.
 - Keep the separator at full height while both pinned and ordinary chats
   remain, even if the surviving pins are above the viewport. Close it with
   the last chat on either side. A closed separator stays closed while a
@@ -671,6 +674,11 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   without moving back down. Repeat with the first chat above the screen
   and the second partly visible. Keep the next visible chat in place
   when the list loses the top row and its separator together.
+- Archive both children of an expanded Project in quick succession.
+  During the exits, delete the last swiped chat through sync. Check
+  that the next row stops below the action without bouncing. Repeat
+  with the pin partly offscreen, swiping it last and syncing in a new
+  child. The child should replace the pin at the same scroll offset.
 - Swipe again during a declined archive or a return in Muted. Verify that
   the list stays open, the row settles in place and the next tap opens it.
 - In Archived, restore the last match in an active Project. Check that the

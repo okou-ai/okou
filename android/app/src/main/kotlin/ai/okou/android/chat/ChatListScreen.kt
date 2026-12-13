@@ -263,34 +263,41 @@ internal fun ChatListScreen(
         )
     val hasConfirmedChatList = state.confirmedAt != null
     val swipes = activeSwipes.toMap()
+    val swipingRows = findChatsByIds(state.threads, swipes.keys)
+    fun ChatArchiveSwipe.currentRow() =
+        swipingRows[thread.id]?.takeIf { it.hidden != true && it.projectId == thread.projectId }
+
     var retained = swipes
     for ((id, swipe) in swipes) {
-        val current = state.threads.firstOrNull { it.id == id }
+        val current = swipe.currentRow()
         val projectId = swipe.thread.projectId
-        val sameRow = current != null && current.hidden != true && current.projectId == projectId
-        val exit = swipe.leavesFilter && sameRow && current.archived != swipe.thread.archived
+        val exit =
+            swipe.leavesFilter && current != null && current.archived != swipe.thread.archived
         val waitingForProjection =
-            swipe.leavesFilter && sameRow && !exit && state.pendingRowActions[id] == swipe.action
+            swipe.leavesFilter &&
+                current != null &&
+                !exit &&
+                state.pendingRowActions[id] == swipe.action
         val project =
             if (exit && projectId != null) currentGroups.firstOrNull { it.project?.id == projectId }
             else null
         val hasPendingChild = projectId in pendingByProject
         val needsAction =
             project != null && hasConfirmedChatList && !hasPendingChild && project.threads.isEmpty()
-        // A sync can replace the preview with a real child, or remove the last sibling.
-        // A sibling reversing its own swipe still needs the animated handoff.
+        // Resolve overlapping exits together. If sync takes over the last child's slot,
+        // no shrinking sibling can stand in for the action or anchor the replacement.
+        val lastChild =
+            swipes.values.firstOrNull { it.wasLastProjectChild && it.thread.projectId == projectId }
         val superseded =
             when {
                 project == null -> false
-                swipe.wasLastProjectChild ->
+                needsAction -> lastChild?.currentRow() == null
+                // A sibling reversing its own swipe still needs the animated handoff.
+                lastChild != null ->
                     hasPendingChild || project.threads.any { swipes[it.id]?.leavesFilter != true }
-                needsAction ->
-                    swipes.values.none {
-                        it.replacesProjectChat && it.thread.projectId == projectId
-                    }
                 else -> false
             }
-        val retain = sameRow && !superseded
+        val retain = current != null && !superseded
         if (!retain) retained = retained - id
         val keepAction = swipe.replacesProjectChat && needsAction
         key(id) {

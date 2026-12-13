@@ -426,6 +426,50 @@ internal class ChatListInterruptedSwipeTest : ChatListInteractionFixture() {
     }
 
     @Test
+    fun syncDeletingTheLastSwipedChatKeepsTheProjectActionInPlace() {
+        val state = showProjectPair(chat(MENU_CHAT_C, "Pin", MENU_TEST_DATE))
+        val original = compose.onNodeWithTag("chat_$MENU_CHAT_C").getUnclippedBoundsInRoot()
+        val positions =
+            swipeBothThenSync(first = MENU_CHAT_C, second = MENU_CHAT_A) {
+                state.value =
+                    state.value.copy(
+                        threads = state.value.threads.filterNot { it.id == MENU_CHAT_A },
+                    )
+            }
+        val action = compose.onNodeWithText("New chat in this Project").assertIsDisplayed()
+        assertEquals(original, action.getUnclippedBoundsInRoot())
+        assertSmoothClose(positions, original.bottom)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun syncedChatReplacesTheClippedPinDuringOverlappingExits() {
+        val state = showProjectPair(chat(MENU_CHAT_C, "Pin", MENU_TEST_DATE))
+        scrollFromChatTop(MENU_CHAT_C, 12.dp)
+        val original = compose.onNodeWithTag("chat_$MENU_CHAT_C").getUnclippedBoundsInRoot()
+        val incoming = chat("incoming", "Incoming").copy(projectId = MENU_PROJECT)
+        val positions =
+            swipeBothThenSync(first = MENU_CHAT_A, second = MENU_CHAT_C) {
+                state.value = state.value.copy(threads = state.value.threads + incoming)
+            }
+        val row = compose.onNodeWithTag("chat_${incoming.id}").assertIsDisplayed()
+        assertEquals(original, row.getUnclippedBoundsInRoot())
+        assertSmoothClose(positions, original.bottom)
+        compose.onNodeWithText("New chat in this Project").assertDoesNotExist()
+    }
+
+    private fun swipeBothThenSync(first: String, second: String, sync: () -> Unit): List<Dp> =
+        swipeAndTrackNextRow(first = first, interruptAt = 5) {
+            compose.onNodeWithTag("chat_$second").performTouchInput {
+                swipe(center, center - Offset(96.dp.toPx(), 0f), durationMillis = 48)
+            }
+            repeat(3) { compose.mainClock.advanceTimeByFrame() }
+            compose.onNodeWithTag("chat_$first").assertDoesNotExist()
+            compose.onNodeWithTag("chat_$second").assertDoesNotExist()
+            compose.runOnIdle(sync)
+        }
+
+    @Test
     fun overlappingPinAndOrdinaryExitsLeaveOnlyOneProjectAction() {
         assertOverlappingExits(chat(MENU_CHAT_C, "Pin", MENU_TEST_DATE))
     }
@@ -700,7 +744,11 @@ internal class ChatListInterruptedSwipeTest : ChatListInteractionFixture() {
         assertEquals(original, provisional.assertIsDisplayed().getUnclippedBoundsInRoot())
         compose.onNodeWithText("New chat in this Project").assertDoesNotExist()
     }
+}
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
+internal class ChatListSwipeReturnTest : ChatListInteractionFixture() {
     @Test
     fun declinedArchiveSlidesBackFromTheReleasePosition() {
         val state = mutableStateOf(projectList(chat(MENU_CHAT_A, "Chat")))
