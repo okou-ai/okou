@@ -162,12 +162,8 @@ export const shareConnection$ = command(
     signal: AbortSignal,
   ) => {
     const [target] = await get(db$)
-      .select({
-        id: hosts.id,
-        previous: shares,
-      })
+      .select({ id: hosts.id })
       .from(hosts)
-      .leftJoin(shares, eq(shares.connectionId, hosts.id))
       .where(ownedShareable(owner, connectionId));
     signal.throwIfAborted();
     if (!target) {
@@ -215,20 +211,7 @@ export const shareConnection$ = command(
         signal,
       ));
     signal.throwIfAborted();
-    await Promise.all(
-      [
-        ...new Set([
-          owner.userId,
-          ...(target.previous?.members ?? []),
-          ...members,
-        ]),
-      ].map((userId) => {
-        return publishRemoteDevicesChangedSafely({
-          orgId: owner.orgId,
-          userId,
-        });
-      }),
-    );
+    await publishRemoteDevicesChangedSafely(owner);
     signal.throwIfAborted();
     return confirmed ? "saved" : "pending";
   },
