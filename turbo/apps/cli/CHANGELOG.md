@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.16.0](https://github.com/okou-ai/okou/compare/cli-v11.15.0...cli-v11.16.0) (2026-12-13)
+
+
+### Features
+
+* unify desktop and standalone device hosts under okou-node ([#56002](https://github.com/okou-ai/okou/issues/56002)) ([4573129](https://github.com/okou-ai/okou/commit/457312952c85becc4e02f0fba18c29a4ca71ce48))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.27.0
+    * @okouai/core bumped to 8.952.0
+    * @okouai/pi-agent-runtime bumped to 1.55.6
+
 ## [11.15.0](https://github.com/okou-ai/okou/compare/cli-v11.14.2...cli-v11.15.0) (2026-12-13)
 
 
