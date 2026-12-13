@@ -8,7 +8,6 @@ import {
   feishuOAuthPublicationSql,
 } from "./feishu-oauth-publication";
 import { parseRawRows } from "../../lib/db-raw-rows";
-import { decryptPersistentSecretValue } from "../services/crypto.utils";
 import {
   FEISHU_PLATFORMS,
   feishuPlatformFromTokenUrl,
@@ -21,7 +20,6 @@ import { feishuOauthContract } from "@okouai/api-contracts/contracts/feishu-oaut
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
-import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 
 import { env } from "../../lib/env";
 import { logger } from "../../lib/log";
@@ -57,14 +55,12 @@ import {
   feishuConnectorAccountMutationFromRows,
 } from "../services/feishu-custom-connector.service";
 import {
-  feishuInstallationAvailabilityReadPlan,
-  feishuInstallationEnabledFromRows,
+  isFeishuInstallationEnabled$,
+  loadFeishuInstallationConfig$,
   feishuBotOpenUrl,
   feishuOAuthAppCallbackUrl,
   feishuOAuthCallbackUrl,
   legacyFeishuOAuthAppCallbackUrl,
-  feishuInstallationConfigReadPlan,
-  feishuInstallationConfigFromSecrets,
 } from "../services/feishu-config";
 import {
   type FeishuOAuthState,
@@ -644,17 +640,9 @@ const connect$ = command(async ({ get, set }, signal: AbortSignal) => {
     );
   }
   if (
-    !(await (async () => {
-      const plan = feishuInstallationAvailabilityReadPlan(installation);
-      if (plan.kind === "resolved") {
-        return plan.enabled;
-      }
-      const rows = await db
-        .select(plan.columns)
-        .from(userFeatureSwitches)
-        .where(plan.condition);
-      return feishuInstallationEnabledFromRows(plan.scope, rows);
-    })())
+    !(await set(isFeishuInstallationEnabled$, installation, signal, {
+      useWriteDb: true,
+    }))
   ) {
     return jsonErrorResponse("Lark integration is not enabled");
   }
@@ -779,32 +767,6 @@ function legacyConnectionState(
   return { ...state, accountMutation };
 }
 
-const readFeishuOAuthInstallationEnabled$ = command(
-  async (
-    { get },
-    installation: {
-      readonly platform: FeishuPlatform;
-      readonly orgId: string;
-      readonly ownerUserId: string | null;
-      readonly installationType: "custom" | "official";
-      readonly setupCompletedAt: Date | null;
-      readonly removedAt: Date | null;
-    },
-    signal: AbortSignal,
-  ) => {
-    const plan = feishuInstallationAvailabilityReadPlan(installation);
-    if (plan.kind === "resolved") {
-      return plan.enabled;
-    }
-    const rows = await get(db$)
-      .select(plan.columns)
-      .from(userFeatureSwitches)
-      .where(plan.condition);
-    signal.throwIfAborted();
-    return feishuInstallationEnabledFromRows(plan.scope, rows);
-  },
-);
-
 const completeLegacyFeishuOAuth$ = command(
   async (
     { get, set },
@@ -825,30 +787,12 @@ const completeLegacyFeishuOAuth$ = command(
     if (input.response) {
       return input.response;
     }
-    const config = await (async () => {
-      const plan = feishuInstallationConfigReadPlan(state.installationId);
-      const [installation] = await db
-        .select(plan.columns)
-        .from(feishuOrgInstallations)
-        .where(plan.condition)
-        .limit(1);
-      if (
-        !installation ||
-        !(await set(readFeishuOAuthInstallationEnabled$, installation, signal))
-      ) {
-        return null;
-      }
-      const context = { orgId: installation.orgId };
-      const secrets = await Promise.all([
-        decryptPersistentSecretValue(installation.encryptedAppSecret, context),
-        decryptPersistentSecretValue(
-          installation.encryptedVerificationToken,
-          context,
-        ),
-        decryptPersistentSecretValue(installation.encryptedEncryptKey, context),
-      ]);
-      return feishuInstallationConfigFromSecrets(installation, secrets);
-    })();
+    const config = await set(
+      loadFeishuInstallationConfig$,
+      state.installationId,
+      signal,
+      { useWriteDb: true },
+    );
     signal.throwIfAborted();
     if (!config) {
       return legacyFeishuOAuthFailure("bot", query, platform);
@@ -1019,9 +963,7 @@ const prepareClaimedFeishuOAuth$ = command(
         ),
       };
     }
-    if (
-      !(await set(readFeishuOAuthInstallationEnabled$, installation, signal))
-    ) {
+    if (!(await set(isFeishuInstallationEnabled$, installation, signal))) {
       return { response: jsonErrorResponse("Lark integration is not enabled") };
     }
     const featureContext = await get(
@@ -1133,7 +1075,7 @@ const resolveOfficialFeishuAccount$ = command(
     signal.throwIfAborted();
     if (
       !target?.setupCompletedAt ||
-      !(await set(readFeishuOAuthInstallationEnabled$, target, signal))
+      !(await set(isFeishuInstallationEnabled$, target, signal))
     ) {
       return { error: "bot_unavailable" as const };
     }

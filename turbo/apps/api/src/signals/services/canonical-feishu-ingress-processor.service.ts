@@ -12,7 +12,6 @@ import { feishuChatIngress } from "@okouai/db/schema/feishu-chat-ingress";
 import { feishuOrgConnections } from "@okouai/db/schema/feishu-org-connection";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
-import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 import { command } from "ccstate";
 import { and, asc, eq, inArray, lt, or } from "drizzle-orm";
 import { array, object, string, enum as zEnum } from "zod";
@@ -26,14 +25,12 @@ import { inferMimetype } from "../../lib/mimetype";
 import { now, nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import {
-  FeishuApiError,
+  deliverFeishuMessage$,
   FeishuHistoryRejection,
   feishuMessageHistoryUrl,
   type FeishuHistoryMessage,
-  feishuTokenUpdateValues,
+  loadFeishuInstallationContext$,
   readFeishuIngressHistory,
-  replyWithFeishuMessage$,
-  resolveFeishuRequestCredentials$,
 } from "../external/feishu-client";
 import {
   publishThreadListChangedSafely,
@@ -56,8 +53,7 @@ import {
 } from "./feishu-chat-ingress.service";
 import {
   buildFeishuChatOpenUrl,
-  feishuInstallationAvailabilityReadPlan,
-  feishuInstallationEnabledFromRows,
+  isFeishuInstallationEnabled$,
 } from "./feishu-config";
 import {
   feishuOAuthMemberReadPlan,
@@ -559,8 +555,9 @@ const notifyFeishuChatQueueWait$ = command(
       kind: "warning",
     });
     await set(
-      replyWithFeishuMessage$,
+      deliverFeishuMessage$,
       {
+        kind: "reply",
         installationId: args.message.installationId,
         messageId: args.message.messageId,
         message,
@@ -647,17 +644,9 @@ const loadFeishuIngressDispatchContext$ = command(
       throw new Error("Canonical Feishu ingress is unavailable");
     }
     if (
-      !(await (async () => {
-        const plan = feishuInstallationAvailabilityReadPlan(ingress);
-        if (plan.kind === "resolved") {
-          return plan.enabled;
-        }
-        const rows = await db
-          .select(plan.columns)
-          .from(userFeatureSwitches)
-          .where(plan.condition);
-        return feishuInstallationEnabledFromRows(plan.scope, rows);
-      })())
+      !(await set(isFeishuInstallationEnabled$, ingress, signal, {
+        useWriteDb: true,
+      }))
     ) {
       throw new Error("Lark integration is not enabled");
     }
@@ -724,55 +713,11 @@ const loadFeishuHistory$ = command(
   }> => {
     const history = await settle(
       (async () => {
-        const db = set(writeDb$);
-        const historyContextArgs = args;
-        const historyContextSignal = signal;
-        const { token, apiOrigin, providerName } = await (async () => {
-          const [installation] = await db
-            .select()
-            .from(feishuOrgInstallations)
-            .where(
-              eq(feishuOrgInstallations.id, historyContextArgs.installationId),
-            )
-            .limit(1);
-          historyContextSignal.throwIfAborted();
-          if (!installation) {
-            throw new Error("Bot installation not found");
-          }
-          if (
-            !(await (async () => {
-              const plan = feishuInstallationAvailabilityReadPlan(installation);
-              if (plan.kind === "resolved") {
-                return plan.enabled;
-              }
-              const rows = await db
-                .select(plan.columns)
-                .from(userFeatureSwitches)
-                .where(plan.condition);
-              return feishuInstallationEnabledFromRows(plan.scope, rows);
-            })())
-          ) {
-            throw new FeishuApiError("Lark integration is not enabled", 403);
-          }
-          const credentials = await set(
-            resolveFeishuRequestCredentials$,
-            installation,
-            historyContextSignal,
-          );
-          if (credentials.refreshedToken) {
-            await db
-              .update(feishuOrgInstallations)
-              .set(feishuTokenUpdateValues(credentials.refreshedToken))
-              .where(
-                eq(
-                  feishuOrgInstallations.id,
-                  historyContextArgs.installationId,
-                ),
-              );
-            historyContextSignal.throwIfAborted();
-          }
-          return credentials.context;
-        })();
+        const { token, apiOrigin, providerName } = await set(
+          loadFeishuInstallationContext$,
+          { installationId: args.installationId, useWriteDb: true },
+          signal,
+        );
         const url = feishuMessageHistoryUrl(apiOrigin, args);
         const response = await fetch(url, {
           headers: {

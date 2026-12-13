@@ -3,15 +3,13 @@ import { integrationModelRecoveryForDelivery$ } from "./integration-model-recove
 import { db$ } from "../external/db";
 import { storeTelegramBotMessage$ } from "./telegram-callback-persistence.service";
 import { chatEvents } from "@okouai/db/schema/chat-event";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { telegramChatThreadRoutes } from "@okouai/db/schema/telegram-chat-thread-route";
 import { telegramOfficialUserLinks } from "@okouai/db/schema/telegram-official-user-link";
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { delay } from "signal-timers";
 import { logger } from "../../lib/log";
 import { buildTelegramResponse, splitMessage } from "../../lib/telegram-format";
 import { command } from "ccstate";
-import { recordSandboxOperation } from "../external/sandbox-op-log";
 import {
   deleteMessage,
   sendChatAction,
@@ -25,218 +23,84 @@ import {
 } from "../external/telegram-official";
 import { now, nowDate } from "../../lib/time";
 import { bestEffort, isAbortError, settle } from "../utils";
-import {
-  telegramChatCallbackPayloadSchema,
-  type TelegramDeliveryTarget,
-} from "./telegram-chat-callback-payload";
+import type { TelegramDeliveryTarget } from "./telegram-chat-callback-payload";
 import {
   type TelegramOwnerLink,
   persistTelegramReplyChainRoute$,
 } from "./telegram-chat-ingress.service";
-import { chatEventTypeIn } from "./chat-event-type.service";
+import { canonicalChatEventContent } from "./canonical-chat-event-read.service";
 import {
-  canonicalChatEventContent,
-  canonicalChatEventDeliveryContent,
-  canonicalChatEventError,
-  canonicalChatEventRunFailureId,
-} from "./canonical-chat-event-read.service";
+  admissionFailureEventCondition,
+  loadChannelChatDeliveryRunAndEvent$,
+  recordChannelChatDelivery,
+} from "./channel-chat-delivery.service";
 
 const L = logger("InternalCallbacksTelegramChat");
 const TELEGRAM_COMPLETION_CHUNK_THROTTLE_MS = 1100;
-
-interface ClaimedTelegramChatDelivery {
-  readonly runId: string;
-  readonly payload: unknown;
-}
-
-interface TelegramChatRunContext {
-  readonly userId: string;
-  readonly orgId: string;
-  readonly chatThreadId: string;
-}
 
 interface TelegramOwnerBinding {
   readonly botToken: string;
   readonly ownerLink: TelegramOwnerLink;
 }
 
-function recordDelivery(args: {
-  readonly runId: string;
-  readonly startedAt: number;
-  readonly success: boolean;
-  readonly outcome: "delivered" | "failed" | "skipped_revoked";
-}): void {
-  recordSandboxOperation({
-    sandboxType: "chat",
-    actionType: "telegram_chat_delivery",
-    durationMs: Math.max(0, now() - args.startedAt),
-    success: args.success,
-    runId: args.runId,
-    dimensions: { outcome: args.outcome },
-  });
-}
-
-function telegramOwnerWhere(ownerLink: TelegramOwnerLink) {
-  return eq(telegramChatThreadRoutes.telegramOfficialUserLinkId, ownerLink.id);
-}
-
-/** Preserve the route read outcome; the existing delivery checks own cancellation. */
-const loadTelegramDeliveryRoute$ = command(
+const loadTelegramDeliveryBinding$ = command(
   async (
     { get },
     args: {
-      readonly ownerLink: TelegramOwnerLink;
-      readonly chatId: string;
-      readonly rootMessageId: string;
+      readonly orgId: string;
+      readonly userId: string;
       readonly chatThreadId: string;
+      readonly target: TelegramDeliveryTarget;
     },
     signal: AbortSignal,
-  ) => {
-    signal.throwIfAborted();
-    const db = get(db$);
-    return await db
-      .select({ id: telegramChatThreadRoutes.id })
-      .from(telegramChatThreadRoutes)
-      .where(
-        and(
-          telegramOwnerWhere(args.ownerLink),
-          eq(telegramChatThreadRoutes.chatId, args.chatId),
-          eq(telegramChatThreadRoutes.rootMessageId, args.rootMessageId),
-          eq(telegramChatThreadRoutes.chatThreadId, args.chatThreadId),
-        ),
-      )
-      .limit(1);
-  },
-);
-
-const loadTelegramChatDeliveryContext$ = command(
-  async (
-    { get, set },
-    args: {
-      readonly callback: ClaimedTelegramChatDelivery;
-    },
-    signal: AbortSignal,
-  ) => {
-    const db = get(db$);
-    const payload = telegramChatCallbackPayloadSchema.parse(
-      args.callback.payload,
-    );
-    const [run] = await db
-      .select({
-        userId: chatEvents.userId,
-        orgId: chatEvents.orgId,
-        chatThreadId: chatEvents.chatThreadId,
-      })
-      .from(chatEvents)
-      .innerJoin(
-        chatThreads,
-        and(
-          eq(chatThreads.id, chatEvents.chatThreadId),
-          eq(chatThreads.orgId, chatEvents.orgId),
-          eq(chatThreads.userId, chatEvents.userId),
-        ),
-      )
-      .where(
-        and(
-          eq(chatEvents.id, args.callback.runId),
-          eq(chatEvents.contextType, "telegram"),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!run?.chatThreadId) {
-      throw new Error("Telegram chat delivery run context is unavailable");
-    }
-    const runContext: TelegramChatRunContext = {
-      userId: run.userId,
-      orgId: run.orgId,
-      chatThreadId: run.chatThreadId,
-    };
-
-    const [event] = await db
-      .select({
-        content: canonicalChatEventDeliveryContent(),
-        error: canonicalChatEventError(),
-        runFailureId: canonicalChatEventRunFailureId(),
-      })
-      .from(chatEvents)
-      .where(
-        and(
-          eq(chatEvents.id, payload.chatEventId),
-          eq(chatEvents.runId, args.callback.runId),
-          eq(chatEvents.chatThreadId, run.chatThreadId),
-          chatEventTypeIn([
-            "output.message",
-            "output.error",
-            "run.failed",
-            "run.cancelled",
-          ]),
-          isNotNull(canonicalChatEventDeliveryContent()),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!event?.content) {
-      throw new Error("Telegram chat delivery message is unavailable");
-    }
-
-    let binding: TelegramOwnerBinding | undefined;
+  ): Promise<TelegramOwnerBinding | undefined> => {
     // Only the official shared bot can deliver run callbacks.
-    if (isOfficialTelegramBotId(payload.installationId)) {
-      const [link] = await db
-        .select({ id: telegramOfficialUserLinks.id })
-        .from(telegramOfficialUserLinks)
+    if (!isOfficialTelegramBotId(args.target.installationId)) {
+      return undefined;
+    }
+    const db = get(db$);
+    const [link] = await db
+      .select({ id: telegramOfficialUserLinks.id })
+      .from(telegramOfficialUserLinks)
+      .where(
+        and(
+          eq(telegramOfficialUserLinks.id, args.target.userLinkId),
+          eq(telegramOfficialUserLinks.userId, args.userId),
+          eq(telegramOfficialUserLinks.orgId, args.orgId),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    const botToken = getOfficialTelegramBotConfig().botToken;
+    if (!link || !botToken) {
+      return undefined;
+    }
+    const ownerLink: TelegramOwnerLink = { kind: "official", id: link.id };
+    if (args.target.rootMessageId !== null) {
+      const [route] = await db
+        .select({ id: telegramChatThreadRoutes.id })
+        .from(telegramChatThreadRoutes)
         .where(
           and(
-            eq(telegramOfficialUserLinks.id, payload.userLinkId),
-            eq(telegramOfficialUserLinks.userId, runContext.userId),
-            eq(telegramOfficialUserLinks.orgId, runContext.orgId),
+            eq(
+              telegramChatThreadRoutes.telegramOfficialUserLinkId,
+              ownerLink.id,
+            ),
+            eq(telegramChatThreadRoutes.chatId, args.target.chatId),
+            eq(
+              telegramChatThreadRoutes.rootMessageId,
+              args.target.rootMessageId,
+            ),
+            eq(telegramChatThreadRoutes.chatThreadId, args.chatThreadId),
           ),
         )
         .limit(1);
       signal.throwIfAborted();
-      const botToken = getOfficialTelegramBotConfig().botToken;
-      binding =
-        link && botToken
-          ? {
-              botToken,
-              ownerLink: { kind: "official", id: link.id },
-            }
-          : undefined;
-    }
-    signal.throwIfAborted();
-    if (binding) {
-      if (payload.rootMessageId !== null) {
-        const [route] = await set(
-          loadTelegramDeliveryRoute$,
-          {
-            ownerLink: binding.ownerLink,
-            chatId: payload.chatId,
-            rootMessageId: payload.rootMessageId,
-            chatThreadId: runContext.chatThreadId,
-          },
-          signal,
-        );
-        const routeBindsRun = route !== undefined;
-        if (!routeBindsRun) {
-          return {
-            payload,
-            run: runContext,
-            messageContent: event.content,
-            messageError: event.error,
-            runFailureId: event.runFailureId,
-          };
-        }
+      if (!route) {
+        return undefined;
       }
     }
-    return {
-      payload,
-      run: runContext,
-      messageContent: event.content,
-      messageError: event.error,
-      runFailureId: event.runFailureId,
-      binding,
-    };
+    return { botToken, ownerLink };
   },
 );
 
@@ -304,27 +168,12 @@ async function sendTelegramCompletionMessages(
   return { kind: "ok", messageIds: progress.messageIds };
 }
 
-async function deleteThinkingMessageIfPresent(args: {
-  readonly botToken: string;
-  readonly target: TelegramDeliveryTarget;
-}): Promise<void> {
-  if (!args.target.thinkingMessageId) {
-    return;
-  }
-  await bestEffort(
-    deleteMessage(
-      args.botToken,
-      args.target.chatId,
-      Number(args.target.thinkingMessageId),
-    ),
-  );
-}
-
 const persistTelegramChatDelivery$ = command(
   async (
     { set },
     args: {
-      readonly run: Pick<TelegramChatRunContext, "orgId" | "chatThreadId">;
+      readonly orgId: string;
+      readonly chatThreadId: string;
       readonly target: TelegramDeliveryTarget;
       readonly ownerLink: TelegramOwnerLink;
       readonly botReplyMessageIds: readonly number[];
@@ -338,7 +187,7 @@ const persistTelegramChatDelivery$ = command(
     }
     await set(storeTelegramBotMessage$, {
       scope: {
-        orgId: args.run.orgId,
+        orgId: args.orgId,
         userLinkId: args.target.userLinkId,
       },
       chatId: args.target.chatId,
@@ -355,7 +204,7 @@ const persistTelegramChatDelivery$ = command(
         previousRootMessageId: args.target.rootMessageId,
         isDirectMessage: args.target.isDM,
         botReplyMessageId: String(messageId),
-        chatThreadId: args.run.chatThreadId,
+        chatThreadId: args.chatThreadId,
         runStatus: args.status,
         currentTime: nowDate(),
       });
@@ -364,35 +213,49 @@ const persistTelegramChatDelivery$ = command(
   },
 );
 
-const deliverClaimedTelegramChatCallback$ = command(
+const deliverTelegramChatReply$ = command(
   async (
     { set },
     args: {
-      readonly callback: ClaimedTelegramChatDelivery;
+      readonly runId: string;
+      readonly chatEventId: string;
+      readonly target: TelegramDeliveryTarget;
       readonly progress: TelegramDeliveryProgress;
       readonly status: "completed" | "failed";
     },
     signal: AbortSignal,
   ): Promise<"delivered" | "skipped_revoked"> => {
-    const {
-      payload,
-      run,
-      messageContent,
-      messageError,
-      runFailureId,
-      binding,
-    } = await set(loadTelegramChatDeliveryContext$, args, signal);
+    const { run, messageContent, messageError, runFailureId } = await set(
+      loadChannelChatDeliveryRunAndEvent$,
+      {
+        channelLabel: "Telegram",
+        contextType: "telegram",
+        runId: args.runId,
+        chatEventId: args.chatEventId,
+      },
+      signal,
+    );
+    const binding = await set(
+      loadTelegramDeliveryBinding$,
+      { ...run, target: args.target },
+      signal,
+    );
     if (!binding) {
       return "skipped_revoked";
     }
 
-    await deleteThinkingMessageIfPresent({
-      botToken: binding.botToken,
-      target: payload,
-    });
+    if (args.target.thinkingMessageId) {
+      await bestEffort(
+        deleteMessage(
+          binding.botToken,
+          args.target.chatId,
+          Number(args.target.thinkingMessageId),
+        ),
+      );
+    }
     signal.throwIfAborted();
     await bestEffort(
-      sendChatAction(binding.botToken, payload.chatId, "typing"),
+      sendChatAction(binding.botToken, args.target.chatId, "typing"),
       signal,
     );
     const content = await set(
@@ -406,13 +269,11 @@ const deliverClaimedTelegramChatCallback$ = command(
       },
       signal,
     );
-    const responseText =
-      args.status === "completed" ? messageContent : undefined;
     const recovery = await set(
       integrationModelRecoveryForDelivery$,
       {
         ...run,
-        eventId: payload.chatEventId,
+        eventId: args.chatEventId,
         runFailureId,
         error: messageError,
       },
@@ -421,7 +282,7 @@ const deliverClaimedTelegramChatCallback$ = command(
     const sent = await sendTelegramCompletionMessages(
       {
         botToken: binding.botToken,
-        target: payload,
+        target: args.target,
         htmlOutput: buildTelegramResponse(content),
         modelRecoveryEventId: recovery?.eventId,
         progress: args.progress,
@@ -433,11 +294,12 @@ const deliverClaimedTelegramChatCallback$ = command(
     }
     args.progress.stage = "persist_reply";
     return await set(persistTelegramChatDelivery$, {
-      run,
-      target: payload,
+      orgId: run.orgId,
+      chatThreadId: run.chatThreadId,
+      target: args.target,
       ownerLink: binding.ownerLink,
       botReplyMessageIds: sent.messageIds,
-      responseText,
+      responseText: args.status === "completed" ? messageContent : undefined,
       status: args.status,
     });
   },
@@ -460,18 +322,7 @@ export const dispatchTelegramChatDeliveryOnce$ = command(
       messageIds: [],
     };
     const delivery = await settle(
-      set(
-        deliverClaimedTelegramChatCallback$,
-        {
-          callback: {
-            runId: args.runId,
-            payload: { ...args.target, chatEventId: args.chatEventId },
-          },
-          progress,
-          status: args.status,
-        },
-        signal,
-      ),
+      set(deliverTelegramChatReply$, { ...args, progress }, signal),
       signal,
     );
     signal.throwIfAborted();
@@ -494,7 +345,8 @@ export const dispatchTelegramChatDeliveryOnce$ = command(
         transportCode: failure?.transportCode,
       });
     }
-    recordDelivery({
+    recordChannelChatDelivery({
+      actionType: "telegram_chat_delivery",
       runId: args.runId,
       startedAt,
       success: delivery.ok,
@@ -502,79 +354,31 @@ export const dispatchTelegramChatDeliveryOnce$ = command(
     });
   },
 );
-interface TelegramChatAdmissionFailureArgs {
-  readonly chatThreadId: string;
-  readonly userId: string;
-  readonly orgId: string;
-  readonly target: TelegramDeliveryTarget;
-  readonly chatEventId: string;
-}
 
 export const deliverTelegramChatAdmissionFailure$ = command(
   async (
     { get, set },
-    args: TelegramChatAdmissionFailureArgs,
+    args: {
+      readonly chatThreadId: string;
+      readonly userId: string;
+      readonly orgId: string;
+      readonly target: TelegramDeliveryTarget;
+      readonly chatEventId: string;
+    },
     signal: AbortSignal,
   ): Promise<void> => {
-    const db = get(db$);
-    const [event] = await db
+    const [event] = await get(db$)
       .select({ content: canonicalChatEventContent() })
       .from(chatEvents)
-      .where(
-        and(
-          eq(chatEvents.id, args.chatEventId),
-          eq(chatEvents.chatThreadId, args.chatThreadId),
-          chatEventTypeIn(["output.error"]),
-          isNotNull(canonicalChatEventContent()),
-        ),
-      )
+      .where(admissionFailureEventCondition(args))
       .limit(1);
     signal.throwIfAborted();
     if (!event?.content) {
       return;
     }
-    let binding: TelegramOwnerBinding | undefined;
-    // Only the official shared bot can deliver run callbacks.
-    if (isOfficialTelegramBotId(args.target.installationId)) {
-      const [link] = await db
-        .select({ id: telegramOfficialUserLinks.id })
-        .from(telegramOfficialUserLinks)
-        .where(
-          and(
-            eq(telegramOfficialUserLinks.id, args.target.userLinkId),
-            eq(telegramOfficialUserLinks.userId, args.userId),
-            eq(telegramOfficialUserLinks.orgId, args.orgId),
-          ),
-        )
-        .limit(1);
-      signal.throwIfAborted();
-      const botToken = getOfficialTelegramBotConfig().botToken;
-      binding =
-        link && botToken
-          ? {
-              botToken,
-              ownerLink: { kind: "official", id: link.id },
-            }
-          : undefined;
-    }
+    const binding = await set(loadTelegramDeliveryBinding$, args, signal);
     if (!binding) {
       return;
-    }
-    if (args.target.rootMessageId !== null) {
-      const [route] = await set(
-        loadTelegramDeliveryRoute$,
-        {
-          ownerLink: binding.ownerLink,
-          chatId: args.target.chatId,
-          rootMessageId: args.target.rootMessageId,
-          chatThreadId: args.chatThreadId,
-        },
-        signal,
-      );
-      const routeBindsRun = route !== undefined;
-      if (!routeBindsRun) {
-        return;
-      }
     }
     const recovery = await set(
       integrationModelRecoveryForDelivery$,
@@ -597,7 +401,8 @@ export const deliverTelegramChatAdmissionFailure$ = command(
       );
     }
     await set(persistTelegramChatDelivery$, {
-      run: { orgId: args.orgId, chatThreadId: args.chatThreadId },
+      orgId: args.orgId,
+      chatThreadId: args.chatThreadId,
       target: args.target,
       ownerLink: binding.ownerLink,
       botReplyMessageIds: sent.messageIds,

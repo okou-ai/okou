@@ -1,4 +1,3 @@
-import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 import type { FeishuPlatform } from "@okouai/core/feishu-platform";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 import { command } from "ccstate";
@@ -10,15 +9,9 @@ import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { fetchFeishuTenantAccessToken } from "../external/feishu-client";
 import { settle } from "../utils";
+import { encryptPersistentSecretValue } from "./crypto.utils";
 import {
-  encryptPersistentSecretValue,
-  decryptPersistentSecretValue,
-} from "./crypto.utils";
-import {
-  feishuInstallationConfigReadPlan,
-  feishuInstallationConfigFromSecrets,
-  feishuInstallationAvailabilityReadPlan,
-  feishuInstallationEnabledFromRows,
+  loadFeishuInstallationConfig$,
   type FeishuInstallationConfig,
 } from "./feishu-config";
 import { ensureManagedFeishuConnector$ } from "./feishu-custom-connector.service";
@@ -68,48 +61,6 @@ function feishuInstallationCredentialsMatch(
     input.encryptKey === existing.encryptKey
   );
 }
-
-const loadFeishuInstallationConfig$ = command(
-  async ({ get }, installationId: string, signal: AbortSignal) => {
-    const db = get(db$);
-    const plan = feishuInstallationConfigReadPlan(installationId);
-    const [installation] = await db
-      .select(plan.columns)
-      .from(feishuOrgInstallations)
-      .where(plan.condition)
-      .limit(1);
-    signal.throwIfAborted();
-    if (!installation) {
-      return null;
-    }
-    const availability = feishuInstallationAvailabilityReadPlan(installation);
-    const enabled =
-      availability.kind === "resolved"
-        ? availability.enabled
-        : feishuInstallationEnabledFromRows(
-            availability.scope,
-            await db
-              .select(availability.columns)
-              .from(userFeatureSwitches)
-              .where(availability.condition),
-          );
-    signal.throwIfAborted();
-    if (!enabled) {
-      return null;
-    }
-    const context = { orgId: installation.orgId };
-    const secrets = await Promise.all([
-      decryptPersistentSecretValue(installation.encryptedAppSecret, context),
-      decryptPersistentSecretValue(
-        installation.encryptedVerificationToken,
-        context,
-      ),
-      decryptPersistentSecretValue(installation.encryptedEncryptKey, context),
-    ]);
-    signal.throwIfAborted();
-    return feishuInstallationConfigFromSecrets(installation, secrets);
-  },
-);
 
 async function prepareFeishuInstallation(
   input: ConfigureFeishuArgs,

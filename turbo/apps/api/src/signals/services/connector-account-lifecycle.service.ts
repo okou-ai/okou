@@ -61,18 +61,17 @@ import {
   pgTextDecoder,
 } from "../../lib/db-structured-result";
 import { nowDate } from "../../lib/time";
-import { parseRawRows } from "../../lib/db-raw-rows";
-import { db$, writeDb$ } from "../external/db";
+import { db$, writeDb$, type Db } from "../external/db";
 import { safeJsonParse, settle } from "../utils";
 import { isUniqueViolation, safeSqlStateCode } from "../../lib/pg-errors";
 import { googleFormsAccountProjectionUpdate } from "./google-forms-automation-account.service";
 import {
+  ownerProjectionSelection,
   workflowAutomationProjectionValues,
   workflowAutomationOwnerProjectionReadPlan,
   preparedDefaultAccountProjectionPlan,
   type PreparedDefaultAccountProjection,
 } from "./workflow-automation-account-projection.service";
-import { workflowAutomationConnectorAfterDefaultChangeSql } from "./workflow-automation-account.service";
 import {
   notionPendingEventsSkipWrite,
   NOTION_ACCOUNT_CHANGED_SKIP_REASON,
@@ -886,97 +885,6 @@ export function isConnectorAccountDefaultConflict(error: unknown): boolean {
   );
 }
 
-/** Keep the default transition and Forms projection atomic on missing/racing targets. */
-export const setDefaultGoogleFormsAccount$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly connectionId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<Date | "conflict" | null> => {
-    const db = set(writeDb$);
-    const owner = connectorAccountOwnerCondition({
-      orgId: args.orgId,
-      userId: args.userId,
-      target: { kind: "builtin", connectorSlug: "google-forms" },
-    });
-    const cleared = db.$with("cleared_forms_defaults").as(
-      db
-        .update(connectors)
-        .set({ isDefault: false, updatedAt: sql`clock_timestamp()` })
-        .where(clearOtherDefaultsSql(owner, args.connectionId))
-        .returning({ id: connectors.id }),
-    );
-    const chosen = db.$with("chosen_forms_default").as(
-      db
-        .update(connectors)
-        .set({ isDefault: true, updatedAt: sql`clock_timestamp()` })
-        .where(
-          and(
-            owner,
-            eq(connectors.id, args.connectionId),
-            gte(db.select({ value: count() }).from(cleared), 0),
-          ),
-        )
-        .returning({
-          id: connectors.id,
-          updatedAt: connectors.updatedAt,
-          auditEventId: defaultAccountAudit(),
-        }),
-    );
-    const projected = db
-      .$with("projected_forms_accounts", { id: workflowAutomations.id })
-      .as(
-        googleFormsAccountProjectionUpdate({
-          orgId: args.orgId,
-          userId: args.userId,
-          nextDefault: sql`${db.select({ id: chosen.id }).from(chosen)}`,
-        }),
-      );
-    const discarded = db.$with("discarded_forms_cursors").as(
-      db
-        .delete(googleFormsAutomationCursors)
-        .where(
-          inArray(
-            googleFormsAutomationCursors.automationId,
-            db.select({ id: projected.id }).from(projected),
-          ),
-        )
-        .returning({ id: googleFormsAutomationCursors.automationId }),
-    );
-    signal.throwIfAborted();
-    const changed = await settle(
-      db
-        .with(cleared, chosen, projected, discarded)
-        .select({
-          updatedAt: max(chosen.updatedAt),
-          // A missing target must also undo clearing the previous default.
-          targetExists: sql`(1 / ${count()})::int`.mapWith(pgIntegerDecoder),
-        })
-        .from(chosen)
-        .where(gte(db.select({ value: count() }).from(discarded), 0)),
-    );
-    signal.throwIfAborted();
-    if (!changed.ok) {
-      if (safeSqlStateCode(changed.error) === "22012") {
-        return null;
-      }
-      if (isConnectorAccountDefaultConflict(changed.error)) {
-        return "conflict";
-      }
-      throw changed.error;
-    }
-    const [updated] = changed.value;
-    if (!updated?.updatedAt) {
-      throw new Error("Google Forms default update returned no timestamp");
-    }
-    return updated.updatedAt;
-  },
-);
-
 function defaultCustomConnectorDefinition(
   args: { readonly orgId: string },
   customConnectorId: string,
@@ -1039,35 +947,22 @@ const prepareConnectorDefaultProjections$ = command(
       return [];
     }
     const automations = await db
-      .select(plan.columns)
+      .select({
+        ...plan.columns,
+        selectedConnectorId: ownerProjectionSelection(
+          args,
+          plan.connectorSlug,
+          sql`${args.connectionId}::uuid`,
+        ).mapWith(zodDriverValueDecoder(uuid().nullable())),
+      })
       .from(workflowAutomations)
       .where(plan.where);
     signal.throwIfAborted();
     const projections: PreparedDefaultAccountProjection[] = [];
     for (const automation of automations) {
-      const [selection] = parseRawRows(
-        object({ connectorId: uuid().nullable() }),
-        await db.execute(
-          workflowAutomationConnectorAfterDefaultChangeSql(
-            {
-              orgId: args.orgId,
-              userId: args.userId,
-              workflowId: automation.workflowId,
-              connectorSlug: plan.connectorSlug,
-            },
-            args.connectionId,
-          ),
-        ),
-      );
-      signal.throwIfAborted();
-      if (!selection) {
-        throw new Error(
-          "Workflow automation default change returned no account selection",
-        );
-      }
       const values = workflowAutomationProjectionValues(
         automation,
-        selection.connectorId,
+        automation.selectedConnectorId,
         plan.connectorSlug,
       );
       if (values !== null) {
@@ -1090,6 +985,83 @@ function defaultAccountAudit() {
   return connectorAccountAuditSql("account.default_changed").as(
     "audit_event_id",
   );
+}
+
+function defaultProjectionCtes(
+  db: Db,
+  args: ConnectorDefaultChangeInput,
+  chosenIdQuery: SQL,
+  chosenExists: SQL,
+  projections: readonly PreparedDefaultAccountProjection[],
+): { readonly ctes: readonly WithSubquery[]; readonly completed: SQL } {
+  if (
+    args.target.kind === "builtin" &&
+    args.target.connectorSlug === "google-forms"
+  ) {
+    const projected = db
+      .$with("projected_forms_accounts", { id: workflowAutomations.id })
+      .as(
+        googleFormsAccountProjectionUpdate({
+          orgId: args.orgId,
+          userId: args.userId,
+          nextDefault: chosenIdQuery,
+        }),
+      );
+    const discarded = db.$with("discarded_forms_cursors").as(
+      db
+        .delete(googleFormsAutomationCursors)
+        .where(
+          inArray(
+            googleFormsAutomationCursors.automationId,
+            db.select({ id: projected.id }).from(projected),
+          ),
+        )
+        .returning({ id: googleFormsAutomationCursors.automationId }),
+    );
+    return {
+      ctes: [projected, discarded],
+      completed: gte(db.select({ value: count() }).from(discarded), 0),
+    };
+  }
+  if (projections.length === 0) {
+    return { ctes: [], completed: chosenExists };
+  }
+  const plan = preparedDefaultAccountProjectionPlan(projections, chosenExists);
+  const projected = db
+    .$with("projected_default_automations")
+    .as(
+      db
+        .update(workflowAutomations)
+        .set(plan.automations.values)
+        .from(plan.automations.from)
+        .where(plan.automations.where)
+        .returning({ id: workflowAutomations.id }),
+    );
+  const projectedCompleted = gte(
+    db.select({ value: count() }).from(projected),
+    0,
+  );
+  if (
+    args.target.kind !== "builtin" ||
+    args.target.connectorSlug !== "notion"
+  ) {
+    return { ctes: [projected], completed: projectedCompleted };
+  }
+  const write = notionPendingEventsSkipWrite(
+    plan.pendingEvents,
+    NOTION_ACCOUNT_CHANGED_SKIP_REASON,
+  );
+  const skipped = db.$with("skipped_default_notion_events").as(
+    db
+      .update(write.table)
+      .set(write.values)
+      .where(and(write.where, chosenExists, projectedCompleted))
+      .returning({ id: notionWorkflowPendingEvents.id }),
+  );
+  return {
+    ctes: [projected, skipped],
+    completed: gte(db.select({ value: count() }).from(skipped), 0),
+  };
 }
 
 /** All default/projection mutations commit in this one owning statement. */
@@ -1126,86 +1098,25 @@ const publishConnectorDefault$ = command(
           auditEventId: defaultAccountAudit(),
         }),
     );
-    const projectionCtes: WithSubquery[] = [];
-    let projectionCompleted = gte(
-      db.select({ value: count() }).from(chosen),
-      0,
+    const chosenIds = db.select({ id: chosen.id }).from(chosen);
+    const projection = defaultProjectionCtes(
+      db,
+      args,
+      sql`${chosenIds}`,
+      exists(chosenIds),
+      projections,
     );
-    if (projections.length > 0) {
-      const plan = preparedDefaultAccountProjectionPlan(
-        projections,
-        exists(db.select({ id: chosen.id }).from(chosen)),
-      );
-      const configured = db
-        .$with("configured_default_automations")
-        .as(
-          db
-            .update(workflowAutomations)
-            .set(plan.configured.values)
-            .from(plan.configured.from)
-            .where(plan.configured.where)
-            .returning({ id: workflowAutomations.id }),
-        );
-      const selected = db
-        .$with("selected_default_automations")
-        .as(
-          db
-            .update(workflowAutomations)
-            .set(plan.selected.values)
-            .from(plan.selected.from)
-            .where(plan.selected.where)
-            .returning({ id: workflowAutomations.id }),
-        );
-      const projected = db.$with("projected_default_automations").as(
-        db
-          .select({ id: configured.id })
-          .from(configured)
-          .unionAll(db.select({ id: selected.id }).from(selected)),
-      );
-      projectionCtes.push(configured, selected, projected);
-      projectionCompleted = gte(
-        db.select({ value: count() }).from(projected),
-        0,
-      );
-      if (
-        args.target.kind === "builtin" &&
-        args.target.connectorSlug === "notion"
-      ) {
-        const write = notionPendingEventsSkipWrite(
-          plan.pendingEvents,
-          NOTION_ACCOUNT_CHANGED_SKIP_REASON,
-        );
-        const skipped = db.$with("skipped_default_notion_events").as(
-          db
-            .update(write.table)
-            .set(write.values)
-            .where(
-              and(
-                write.where,
-                exists(db.select({ id: chosen.id }).from(chosen)),
-                projectionCompleted,
-              ),
-            )
-            .returning({ id: notionWorkflowPendingEvents.id }),
-        );
-        projectionCtes.push(skipped);
-        projectionCompleted = gte(
-          db.select({ value: count() }).from(skipped),
-          0,
-        );
-      }
-    }
     signal.throwIfAborted();
     const changed = await settle(
       db
-        .with(cleared, chosen, ...projectionCtes)
+        .with(cleared, chosen, ...projection.ctes)
         .select({
           updatedAt: max(chosen.updatedAt),
           // Roll back clearing other defaults when the target disappeared.
           targetExists: sql`(1 / ${count()})::int`.mapWith(pgIntegerDecoder),
         })
         .from(chosen)
-        .where(projectionCompleted),
+        .where(projection.completed),
     );
     signal.throwIfAborted();
     if (!changed.ok) {
@@ -1242,17 +1153,6 @@ export const setDefaultConnectorAccount$ = command(
       connectionId: input.connectionId,
       target,
     };
-    if (target.kind === "builtin" && target.connectorSlug === "google-forms") {
-      return await set(
-        setDefaultGoogleFormsAccount$,
-        {
-          orgId: args.orgId,
-          userId: args.userId,
-          connectionId: args.connectionId,
-        },
-        signal,
-      );
-    }
     const projections = await set(
       prepareConnectorDefaultProjections$,
       args,

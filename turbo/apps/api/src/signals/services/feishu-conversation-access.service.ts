@@ -18,11 +18,10 @@ import {
 
 import { feishuOrgConnections } from "@okouai/db/schema/feishu-org-connection";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
-import { db$, writeDb$ } from "../external/db";
+import { db$ } from "../external/db";
 import {
   FeishuApiError,
-  resolveFeishuRequestCredentials$,
-  feishuTokenUpdateValues,
+  resolveFeishuInstallationCredentials$,
 } from "../external/feishu-client";
 import { settle } from "../utils";
 
@@ -418,19 +417,11 @@ export const requireFeishuConversationAccess$ = command(
       }
       return args.user === "me" ? binding.openId : args.user;
     }
-    const credentials = await set(
-      resolveFeishuRequestCredentials$,
+    const { token, apiOrigin } = await set(
+      resolveFeishuInstallationCredentials$,
       installation,
       signal,
     );
-    if (credentials.refreshedToken) {
-      await set(writeDb$)
-        .update(feishuOrgInstallations)
-        .set(feishuTokenUpdateValues(credentials.refreshedToken))
-        .where(eq(feishuOrgInstallations.id, installation.id));
-      signal.throwIfAborted();
-    }
-    const { token, apiOrigin } = credentials.context;
     let chatId = args.chat;
     if (args.messageId) {
       const data = await readAccessData(
