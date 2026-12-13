@@ -12,6 +12,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import { env } from "../../../lib/env";
 import { nowDate } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatEventsRoutes } from "../chat-events";
@@ -91,7 +92,7 @@ describe("Runner runtime operations", () => {
   }
 
   describe("Runner sandbox operations without a Run", () => {
-    it("runner-home-operations-001 accepts GC from a real user Runner token and rejects unowned Run correlation", async () => {
+    it("runner-home-operations-001 accepts runless GC from official runner and rejects CLI PAT", async () => {
       const user = bdd.user();
       const device = await authDevice.startCliDevice();
       const approved = await authDevice.requestCliApproval(
@@ -111,13 +112,16 @@ describe("Runner runtime operations", () => {
       const cliAuthHeaders = {
         authorization: `Bearer ${exchanged.body.access_token}`,
       };
+      const officialRunnerHeaders = {
+        authorization: `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`,
+      };
       const operationTime = nowDate().toISOString();
 
-      const runlessGc = await accept(
+      const officialRunlessGc = await accept(
         webhookTelemetryApi.send({
-          headers: cliAuthHeaders,
+          headers: officialRunnerHeaders,
           body: {
-            runnerHostname: "runner-user-home-gc.okou.app",
+            runnerHostname: "runner-official-home-gc.okou.app",
             runnerVersion: "1.0.0",
             sandboxOperations: [
               {
@@ -133,30 +137,53 @@ describe("Runner runtime operations", () => {
         }),
         [200],
       );
-      expect(runlessGc.body).toStrictEqual({ success: true });
+      expect(officialRunlessGc.body).toStrictEqual({ success: true });
 
-      const unownedRunGc = await accept(
-        webhookTelemetryApi.send({
-          headers: cliAuthHeaders,
-          body: {
-            runnerHostname: "runner-user-home-gc.okou.app",
-            runnerVersion: "1.0.0",
-            sandboxOperations: [
-              {
-                ts: operationTime,
-                action_type: "runner_home_image_removal",
-                duration_ms: 18,
-                success: true,
-                outcome: "removed",
-                reason: "gc",
-                run_id: randomUUID(),
-              },
-            ],
-          },
-        }),
-        [401],
-      );
-      expect(unownedRunGc.body.error.code).toBe("UNAUTHORIZED");
+      const [patRunlessGc, patWithRunIdGc] = await Promise.all([
+        accept(
+          webhookTelemetryApi.send({
+            headers: cliAuthHeaders,
+            body: {
+              runnerHostname: "runner-user-home-gc.okou.app",
+              runnerVersion: "1.0.0",
+              sandboxOperations: [
+                {
+                  ts: operationTime,
+                  action_type: "runner_home_image_removal",
+                  duration_ms: 18,
+                  success: true,
+                  outcome: "removed",
+                  reason: "gc",
+                },
+              ],
+            },
+          }),
+          [401],
+        ),
+        accept(
+          webhookTelemetryApi.send({
+            headers: cliAuthHeaders,
+            body: {
+              runnerHostname: "runner-user-home-gc.okou.app",
+              runnerVersion: "1.0.0",
+              sandboxOperations: [
+                {
+                  ts: operationTime,
+                  action_type: "runner_home_image_removal",
+                  duration_ms: 18,
+                  success: true,
+                  outcome: "removed",
+                  reason: "gc",
+                  run_id: randomUUID(),
+                },
+              ],
+            },
+          }),
+          [401],
+        ),
+      ]);
+      expect(patRunlessGc.body.error.code).toBe("UNAUTHORIZED");
+      expect(patWithRunIdGc.body.error.code).toBe("UNAUTHORIZED");
     });
   });
 
