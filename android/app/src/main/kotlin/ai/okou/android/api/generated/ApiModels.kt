@@ -18161,12 +18161,35 @@ data class RemoteDeviceDirectoryDevicesItemConnectionsItem(
 )
 
 @Serializable
+enum class RemoteDeviceDirectoryDevicesItemServicesItemService {
+    @SerialName("exec") EXEC,
+    @SerialName("fs") FS,
+    @SerialName("forward") FORWARD,
+    @SerialName("desktop") DESKTOP,
+}
+
+@Serializable
+enum class RemoteDeviceDirectoryDevicesItemServicesItemAction {
+    @SerialName("ask") ASK,
+    @SerialName("allow") ALLOW,
+    @SerialName("deny") DENY,
+}
+
+@Serializable
+data class RemoteDeviceDirectoryDevicesItemServicesItem(
+    val `service`: RemoteDeviceDirectoryDevicesItemServicesItemService,
+    val `action`: RemoteDeviceDirectoryDevicesItemServicesItemAction,
+    val `expiresAt`: String?,
+)
+
+@Serializable
 data class RemoteDeviceDirectoryDevicesItem(
     val `id`: String,
     val `displayName`: String,
     val `accessAllowed`: Boolean,
     val `accessExpiresAt`: String?,
     val `connections`: List<RemoteDeviceDirectoryDevicesItemConnectionsItem>,
+    val `services`: List<RemoteDeviceDirectoryDevicesItemServicesItem>? = null,
 )
 
 @Serializable
