@@ -1138,6 +1138,10 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
             .onNode(hasText("Edit") and hasAnyAncestor(hasTestTag("workflow_rule_weekday")))
             .performClick()
         compose.onNodeWithText("Shanghai (UTC+8)").assertIsDisplayed()
+        compose
+            .onNodeWithText(app.getString(R.string.workflow_rule_stays_paused))
+            .performScrollTo()
+            .assertIsDisplayed()
         back()
         compose.onNodeWithText("Add automation").performClick()
         selectGmailTrigger()
@@ -1158,6 +1162,14 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         waitFor("Enabled")
         compose.onNodeWithText(" · Shanghai (UTC+8)", substring = true).assertIsDisplayed()
         assertTrue(app.fixture.active.get())
+        compose
+            .onNode(hasText("Edit") and hasAnyAncestor(hasTestTag("workflow_rule_weekday")))
+            .performClick()
+        compose.onNodeWithText("Shanghai (UTC+8)").assertIsDisplayed()
+        compose
+            .onNodeWithText(app.getString(R.string.workflow_rule_stays_paused))
+            .assertDoesNotExist()
+        back()
         compose.onNodeWithTag("workflow_use").performTouchInput { click() }
         waitForTag("message_input")
         compose

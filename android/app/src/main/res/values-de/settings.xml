@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_built_in_tools">Integrierte Tools</string>
-    <string name="settings_tool_scope">Diese Tools verbrauchen Guthaben. Änderungen gelten für deine künftigen Ausführungen in „%1$s“. Vorbereitete oder laufende Aufgaben können ihre bisherigen Einstellungen behalten.</string>
+    <string name="settings_tool_scope">Gilt in „%1$s“. Diese Tools verbrauchen Guthaben.</string>
     <string name="settings_tool_web_search_detail">Mit der integrierten Suche von Okou im Web suchen.</string>
     <string name="settings_tool_image_generation_detail">Bilder mit integrierten Modellen erstellen.</string>
     <string name="settings_tool_paid_plan_required">Kostenpflichtiger Tarif erforderlich</string>
@@ -145,7 +145,6 @@
     <string name="settings_system_updates">Systemupdates</string>
     <string name="settings_system_updates_detail">Erhalte Systemmeldungen unter „Für dich“.</string>
     <string name="settings_system_updates_save_failed">Die Änderung an „Systemupdates“ konnte nicht bestätigt werden.</string>
-    <string name="settings_for_you_sources_hint">Wenn du eine Kartenquelle deaktivierst, erhältst du von ihr keine neuen Karten oder Hinweise auf ungelesene Karten mehr. Vorhandene Karten bleiben in „Für dich“.</string>
     <string name="settings_timezone_save_failed">Die Änderung der Zeitzone konnte nicht bestätigt werden.</string>
     <string name="settings_timezone_schedule_update_failed">Die Zeitzone wurde gespeichert. Der Zeitplan für das Morgenbriefing konnte nicht aktualisiert werden.</string>
     <string name="settings_model_catalog_refresh_failed">Verfügbare Modelle konnten nicht aktualisiert werden. Die zuletzt geladene Liste wird angezeigt.</string>

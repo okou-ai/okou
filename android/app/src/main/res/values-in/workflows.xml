@@ -98,7 +98,6 @@
     <string name="workflow_resume_provider">Hubungkan %1$s untuk melanjutkan aturan ini.</string>
     <string name="workflow_refresh_failed">Pembaruan gagal. Menampilkan data terakhir.</string>
     <string name="workflow_rule_paused">Dijeda</string>
-    <string name="workflow_rule_stays_enabled">Aturan tetap aktif saat disimpan.</string>
     <string name="workflow_rule_stays_paused">Aturan tetap dijeda sampai Anda mengaktifkannya.</string>
     <string name="workflow_rule_timezone">Zona waktu · %1$s</string>
     <string name="workflow_save">Simpan</string>

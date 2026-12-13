@@ -70,9 +70,6 @@ Back.
 | Offers         | `sell`          | Receive offer cards in For You.                 |
 | System updates | `notifications` | Receive system announcements in For You.       |
 
-Below the group show `Turning off a card source stops new cards and unread
-alerts from that source. Existing cards stay in For You.`
-
 Read-only detail groups use 16dp inner padding, 8dp between fields and
 `bodyMedium` (14/20sp) labels and values in `OnSurface`. Align values at the end,
 using tabular digits for numbers and times. When the card is narrower than
@@ -445,9 +442,8 @@ Order Web Search, Data Tools, then Image Generation. Use published
 order and one switch per category containing released tools.
 Use Router's current-language category name and description, with English
 fallback. Use the identifier for a missing name and omit a missing description.
-Below the page title, explain that the tools use credits and changes apply to
-this member's future runs in the current workspace. Prepared and running
-tasks can keep their earlier settings. The Web Search switch controls Okou's
+Below the page title, state the current workspace scope and that the tools
+use credits. The Web Search switch controls Okou's
 built-in search.
 Web search and image generation have their own groups, with
 same-category tools sharing a switch. Load catalog and member

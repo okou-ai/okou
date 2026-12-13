@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_built_in_tools">Ferramentas integradas</string>
-    <string name="settings_tool_scope">Estas ferramentas consomem créditos. As alterações valem para suas próximas execuções em “%1$s”. Tarefas preparadas ou em andamento podem manter as configurações anteriores.</string>
+    <string name="settings_tool_scope">Válido em “%1$s”. Estas ferramentas consomem créditos.</string>
     <string name="settings_tool_web_search_detail">Pesquise na web com a busca integrada do Okou.</string>
     <string name="settings_tool_image_generation_detail">Crie imagens com modelos integrados.</string>
     <string name="settings_tool_paid_plan_required">Requer um plano pago</string>
@@ -145,7 +145,6 @@
     <string name="settings_system_updates">Atualizações do sistema</string>
     <string name="settings_system_updates_detail">Receba avisos do sistema em “Para você”.</string>
     <string name="settings_system_updates_save_failed">Não foi possível confirmar a alteração em “Atualizações do sistema”.</string>
-    <string name="settings_for_you_sources_hint">Ao desativar uma fonte, você deixa de receber novos cartões e alertas de cartões não lidos dessa fonte. Os cartões existentes continuam em Para você.</string>
     <string name="settings_timezone_save_failed">Não foi possível confirmar a alteração do fuso horário.</string>
     <string name="settings_timezone_schedule_update_failed">Fuso horário salvo. Não foi possível atualizar o horário do resumo matinal.</string>
     <string name="settings_model_catalog_refresh_failed">Não foi possível atualizar os modelos disponíveis. A última lista carregada é exibida.</string>

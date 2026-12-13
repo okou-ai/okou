@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_built_in_tools">内置工具</string>
-    <string name="settings_tool_scope">内置工具会消耗积分。改动对你在「%1$s」中的后续运行生效。已准备或正在运行的任务可能仍沿用原设置。</string>
+    <string name="settings_tool_scope">在「%1$s」中生效，使用会消耗积分。</string>
     <string name="settings_tool_web_search_detail">使用 Okou 内置搜索查找网页信息。</string>
     <string name="settings_tool_image_generation_detail">用内置模型生成图片。</string>
     <string name="settings_tool_paid_plan_required">需要付费套餐</string>
@@ -145,7 +145,6 @@
     <string name="settings_system_updates">系统更新</string>
     <string name="settings_system_updates_detail">在「为你推荐」中接收系统公告。</string>
     <string name="settings_system_updates_save_failed">未能确认「系统更新」设置是否保存。</string>
-    <string name="settings_for_you_sources_hint">关闭卡片来源后，将停止接收该来源的新卡片和未读提醒。已有卡片会保留在「为你推荐」中。</string>
     <string name="settings_timezone_save_failed">未能确认时区是否保存。</string>
     <string name="settings_timezone_schedule_update_failed">时区已保存，晨报时间未能更新。</string>
     <string name="settings_model_catalog_refresh_failed">暂时无法刷新可用模型，已保留上次加载的列表。</string>

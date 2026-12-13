@@ -98,7 +98,6 @@
     <string name="workflow_resume_provider">%1$s を接続すると、このルールが再開されます。</string>
     <string name="workflow_refresh_failed">更新できませんでした。最後に読み込んだデータを表示しています。</string>
     <string name="workflow_rule_paused">一時停止中</string>
-    <string name="workflow_rule_stays_enabled">保存してもこのルールは有効のままです。</string>
     <string name="workflow_rule_stays_paused">有効にするまで、このルールは一時停止のままです。</string>
     <string name="workflow_rule_timezone">タイムゾーン · %1$s</string>
     <string name="workflow_save">保存</string>

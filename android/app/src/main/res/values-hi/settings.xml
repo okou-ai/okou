@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_built_in_tools">बिल्ट-इन टूल</string>
-    <string name="settings_tool_scope">ये टूल क्रेडिट इस्तेमाल करते हैं। बदलाव “%1$s” में आपके आने वाले रन पर लागू होंगे। तैयार या चल रहे टास्क में पुरानी सेटिंग बनी रह सकती है।</string>
+    <string name="settings_tool_scope">“%1$s” में लागू होता है। ये टूल क्रेडिट इस्तेमाल करते हैं।</string>
     <string name="settings_tool_web_search_detail">Okou की बिल्ट-इन खोज से वेब पर जानकारी ढूँढें।</string>
     <string name="settings_tool_image_generation_detail">अंतर्निहित मॉडल से इमेज बनाएँ।</string>
     <string name="settings_tool_paid_plan_required">सशुल्क प्लान ज़रूरी है</string>
@@ -145,7 +145,6 @@
     <string name="settings_system_updates">सिस्टम अपडेट</string>
     <string name="settings_system_updates_detail">“आपके लिए” में सिस्टम की घोषणाएँ पाएँ।</string>
     <string name="settings_system_updates_save_failed">“सिस्टम अपडेट” की सेटिंग में बदलाव की पुष्टि नहीं हो पाई।</string>
-    <string name="settings_for_you_sources_hint">किसी कार्ड स्रोत को बंद करने पर उससे नए कार्ड और अपठित कार्ड के अलर्ट आना बंद हो जाते हैं। मौजूदा कार्ड “आपके लिए” में बने रहते हैं।</string>
     <string name="settings_timezone_save_failed">समय क्षेत्र में बदलाव की पुष्टि नहीं हो पाई।</string>
     <string name="settings_timezone_schedule_update_failed">समय क्षेत्र सेव हो गया। सुबह के सारांश का समय अपडेट नहीं हो सका।</string>
     <string name="settings_model_catalog_refresh_failed">उपलब्ध मॉडल रीफ़्रेश नहीं हो सके। पिछली लोड की गई सूची दिखाई जा रही है।</string>

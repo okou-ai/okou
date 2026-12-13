@@ -103,7 +103,6 @@ class LocalizedResourcesTest {
                 R.string.settings_system_updates,
                 R.string.settings_system_updates_detail,
                 R.string.settings_system_updates_save_failed,
-                R.string.settings_for_you_sources_hint,
             )
         val english = resourcesFor("en-US")
         val locales =
@@ -293,6 +292,45 @@ class LocalizedResourcesTest {
             english.getString(R.string.workflow_event_cancelled),
         )
         assertTrue(english.getString(R.string.settings_morning_brief_detail).contains("time zone"))
+    }
+
+    @Test
+    fun conciseScopeAndSharingHintsResolveInEveryAndroidLocale() {
+        val workspace = "Acme"
+        val english = resourcesFor("en-US")
+        val englishToolScope = english.getString(R.string.settings_tool_scope, workspace)
+        val englishShareHint = english.getString(R.string.conversation_share_snapshot_hint)
+        val englishConnectorScope = english.getString(R.string.connector_permissions_scope)
+        assertEquals("Applies in “Acme”. These tools use credits.", englishToolScope)
+        assertEquals(
+            "Shares a snapshot of selected messages, attachments, and linked artifacts. New messages aren’t included.",
+            englishShareHint,
+        )
+        assertEquals(
+            "Applies to all accounts and chats for this connector in this workspace.",
+            englishConnectorScope,
+        )
+
+        for (locale in UserPreferencesLocale.entries) {
+            if (locale == UserPreferencesLocale.EN_US) continue
+            val tag = locale.languageTag()
+            val localized = resourcesFor(tag)
+            val toolScope = localized.getString(R.string.settings_tool_scope, workspace)
+            val shareHint = localized.getString(R.string.conversation_share_snapshot_hint)
+            val connectorScope = localized.getString(R.string.connector_permissions_scope)
+            assertTrue(
+                "$tag settings_tool_scope: $toolScope",
+                workspace in toolScope && toolScope != englishToolScope,
+            )
+            assertTrue(
+                "$tag conversation_share_snapshot_hint: $shareHint",
+                shareHint.isNotBlank() && shareHint != englishShareHint,
+            )
+            assertTrue(
+                "$tag connector_permissions_scope: $connectorScope",
+                connectorScope.isNotBlank() && connectorScope != englishConnectorScope,
+            )
+        }
     }
 
     private fun resourcesFor(tag: String): Resources {
