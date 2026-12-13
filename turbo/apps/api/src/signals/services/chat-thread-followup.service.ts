@@ -2,8 +2,6 @@ import type {
   ChatThreadFollowup,
   ChatThreadFollowupResponse,
 } from "@okouai/api-contracts/contracts/chat-thread-followup";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import {
   chatEventRunlessInputPredicate,
@@ -25,11 +23,8 @@ import { chatEventTypeIn } from "./chat-event-type.service";
 import { visibleChatEventPredicate } from "./chat-event-visibility.service";
 import {
   generateChatThreadFollowupFromContext,
-  generateChatThreadFollowupV2FromContext,
   loadChatThreadRecommendedFollowupContext$,
-  loadChatThreadRecommendedFollowupContextV2$,
 } from "./chat-title.service";
-import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 
 interface FollowupRequest {
   readonly threadId: string;
@@ -285,7 +280,6 @@ const generateAndPersistFollowup$ = command(
         readonly completedSeqId: number;
         readonly runId: string | null;
       };
-      readonly useV2: boolean;
     },
     signal: AbortSignal,
   ): Promise<FollowupResult> => {
@@ -298,68 +292,40 @@ const generateAndPersistFollowup$ = command(
       return cached;
     }
 
-    if (args.useV2) {
-      const context = await set(
-        loadChatThreadRecommendedFollowupContextV2$,
-        {
-          threadId: args.request.threadId,
-          userId: args.request.userId,
-          orgId: args.request.orgId,
-          runId: args.turn.runId,
-          throughSeqId: args.turn.completedSeqId,
-        },
-        signal,
-      );
-      if (!context) {
-        return emptyResponse(args.request.userEventId, "unavailable");
-      }
-      const outcome = await generateChatThreadFollowupV2FromContext(
-        { context, threadId: args.request.threadId },
-        signal,
-      );
-      signal.throwIfAborted();
-      if (outcome.kind === "none") {
-        const db = set(writeDb$);
-        await db
-          .insert(chatThreadFollowupOmissions)
-          .values({
-            userEventId: args.request.userEventId,
-            threadId: args.request.threadId,
-          })
-          .onConflictDoNothing({
-            target: chatThreadFollowupOmissions.userEventId,
-          });
-        signal.throwIfAborted();
-        return emptyResponse(args.request.userEventId, "unavailable");
-      }
-      if (outcome.kind === "unavailable") {
-        return emptyResponse(args.request.userEventId, "unavailable");
-      }
-      return await set(
-        persistFollowup$,
-        {
-          threadId: args.request.threadId,
-          userEventId: args.request.userEventId,
-          followup: outcome.followup,
-        },
-        signal,
-      );
-    }
-
     const context = await set(
       loadChatThreadRecommendedFollowupContext$,
       {
         threadId: args.request.threadId,
+        userId: args.request.userId,
+        orgId: args.request.orgId,
+        runId: args.turn.runId,
         throughSeqId: args.turn.completedSeqId,
       },
       signal,
     );
-    const followup = await generateChatThreadFollowupFromContext(
-      { messages: context, threadId: args.request.threadId },
+    if (!context) {
+      return emptyResponse(args.request.userEventId, "unavailable");
+    }
+    const outcome = await generateChatThreadFollowupFromContext(
+      { context, threadId: args.request.threadId },
       signal,
     );
     signal.throwIfAborted();
-    if (!followup) {
+    if (outcome.kind === "none") {
+      const db = set(writeDb$);
+      await db
+        .insert(chatThreadFollowupOmissions)
+        .values({
+          userEventId: args.request.userEventId,
+          threadId: args.request.threadId,
+        })
+        .onConflictDoNothing({
+          target: chatThreadFollowupOmissions.userEventId,
+        });
+      signal.throwIfAborted();
+      return emptyResponse(args.request.userEventId, "unavailable");
+    }
+    if (outcome.kind === "unavailable") {
       return emptyResponse(args.request.userEventId, "unavailable");
     }
     return await set(
@@ -367,7 +333,7 @@ const generateAndPersistFollowup$ = command(
       {
         threadId: args.request.threadId,
         userEventId: args.request.userEventId,
-        followup,
+        followup: outcome.followup,
       },
       signal,
     );
@@ -406,24 +372,9 @@ export const requestChatThreadFollowup$ = command(
       return stored;
     }
 
-    const featureSwitchContext = await set(
-      loadUserFeatureSwitchContext$,
-      request.orgId,
-      request.userId,
-      signal,
-    );
-    const useV2 = isFeatureEnabled(
-      FeatureSwitchKey.ChatFollowupV2,
-      featureSwitchContext,
-    );
-
-    const flightKey = `${request.threadId}:${request.userEventId}:${useV2 ? "v2" : "v1"}`;
+    const flightKey = `${request.threadId}:${request.userEventId}`;
     return await runSingleFlightFollowup(flightKey, signal, (sharedSignal) => {
-      return set(
-        generateAndPersistFollowup$,
-        { request, turn, useV2 },
-        sharedSignal,
-      );
+      return set(generateAndPersistFollowup$, { request, turn }, sharedSignal);
     });
   },
 );

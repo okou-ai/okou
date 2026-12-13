@@ -81,23 +81,16 @@ function normalizeFollowupItem(item: unknown): ChatThreadFollowup | null {
   };
 }
 
-/** The model is asked for one JSON object describing the follow-up. */
-export function normalizeRecommendedFollowup(
-  value: unknown,
-): ChatThreadFollowup | null {
-  return normalizeFollowupItem(value);
-}
-
 export type RecommendedFollowupOutcome =
   | { readonly kind: "followup"; readonly followup: ChatThreadFollowup }
   | { readonly kind: "none" }
   | { readonly kind: "unavailable" };
 
 /**
- * V2 follow-up output allows an explicit `{"kind":"none"}` suppression result
+ * Follow-up output allows an explicit `{"kind":"none"}` suppression result
  * distinct from an unparseable/unavailable provider response.
  */
-export function normalizeRecommendedFollowupV2(
+export function normalizeRecommendedFollowup(
   value: unknown,
 ): RecommendedFollowupOutcome {
   if (isRecord(value) && value.kind === "none") {

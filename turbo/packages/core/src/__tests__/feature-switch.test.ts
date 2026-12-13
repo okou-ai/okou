@@ -74,7 +74,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.MarkdownTableReader,
     FeatureSwitchKey.ComposerPlaceholder,
     FeatureSwitchKey.StrictModelProviderFirewall,
-    FeatureSwitchKey.ChatFollowupV2,
   ])("enables %s for everyone and honors Lab overrides", (key) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("released");
     for (const identity of [
@@ -322,7 +321,7 @@ describe("getFeatureSwitchMetadata", () => {
     expect(metadata[FeatureSwitchKey.ComposerVoiceMessages].rolloutStage).toBe(
       "beta",
     );
-    expect(metadata[FeatureSwitchKey.ChatFollowupV2].rolloutStage).toBe(
+    expect(metadata[FeatureSwitchKey.ComposerPlaceholder].rolloutStage).toBe(
       "released",
     );
   });
