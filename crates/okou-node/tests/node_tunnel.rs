@@ -155,6 +155,9 @@ impl Client {
             let _ = socket.shutdown().await;
             let _ = tokio::io::copy(&mut socket, &mut tokio::io::sink()).await;
         });
+        Self::over(io).await
+    }
+    async fn over(io: tokio::io::DuplexStream) -> Self {
         let mut mux =
             yamux::Connection::new(io.compat(), yamux::Config::default(), yamux::Mode::Client);
         let control = poll_fn(|cx| mux.poll_new_outbound(cx))
@@ -1389,5 +1392,49 @@ async fn managed_resources_bind_the_owner_to_the_signed_relay_mask() {
         }
     }
     node.ctx.revoke_all();
+    assert_eq!(task.await.unwrap(), "access_revoked");
+}
+
+#[tokio::test]
+async fn managed_direct_sessions_bind_member_and_service_on_open_http_and_renewal() {
+    use okou_node::node::session::{self, LinkKind};
+    let node = start_node().await;
+    let (io, peer) = tokio::io::duplex(65536);
+    let binding = "relay:org_1:user_1:18";
+    let task = tokio::spawn(session::run(
+        peer,
+        node.ctx.clone(),
+        LinkKind::WebRtc {
+            managed: Some(binding.into()),
+        },
+    ));
+    let mut client = Client::over(io).await;
+    let signed = link_ticket(&["svc:meta"], binding);
+    assert!(matches!(
+        client.hello(&signed, "cli").await,
+        Control::Welcome { .. }
+    ));
+    for (link, status) in [
+        ("relay:org_1:user_2:18", "403"),
+        ("relay:org_1:user_1:17", "403"),
+        (binding, "200"),
+    ] {
+        let ticket = link_ticket(&["svc:meta"], link);
+        let result = client
+            .exchange(Control::Reauth {
+                ticket: ticket.clone(),
+            })
+            .await;
+        assert_eq!(matches!(result, Control::ReauthOk { .. }), link == binding);
+        let response = client
+            .http(
+                "svc:meta",
+                format!("GET /v1/meta HTTP/1.1\r\nAuthorization: Bearer {ticket}\r\n\r\n"),
+            )
+            .await;
+        assert!(response.starts_with(&format!("HTTP/1.1 {status}")));
+    }
+    node.ctx.revoke_agents();
+    assert!(client.closed().await);
     assert_eq!(task.await.unwrap(), "access_revoked");
 }

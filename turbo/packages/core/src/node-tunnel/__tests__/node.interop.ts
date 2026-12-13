@@ -1,3 +1,4 @@
+import { terminalChannel } from "../terminal";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createPrivateKey, randomBytes, randomUUID, sign } from "node:crypto";
 import {
@@ -591,6 +592,121 @@ describe("Rust node ↔ TypeScript client", () => {
     relay.close();
   });
 
+  it("resumes an encrypted PTY and transfers exclusive control between members", async () => {
+    const relay = new TestRelay();
+    await new Promise<void>((resolve) => {
+      relay.server.once("listening", resolve);
+    });
+    const sessions: NodeTunnelSession[] = [];
+    async function open(user: string) {
+      const ticketId = randomUUID();
+      const pairingKey = pipeToken();
+      const sub = "org_1:" + user;
+      const pipe = {
+        pipeId: pipeToken(),
+        sub,
+        port: 81,
+        exp: Math.floor(Date.now() / 1000) + 300,
+        relayUrl: relay.url,
+      };
+      const authorization = {
+        ticket: ticket({
+          scope: ["svc:terminal"],
+          jti: ticketId,
+          owner: true,
+          sub: sub + ":owner",
+          link: "relay:" + sub + ":81",
+        }),
+        nodeId: NODE_ID,
+        localPort: null,
+      };
+      node.control({
+        type: "pipeWake",
+        payload: {
+          ...pipe,
+          mode: "tunnel",
+          hostSig: pipeToken(),
+          desktop: { ticketId, pairingKey },
+        },
+      });
+      const { session, stream } = await openBrowserService({
+        authorization,
+        grant: { ...pipe, clientSig: pipeToken() },
+        version: "test",
+        target: "svc:terminal",
+        signal: AbortSignal.timeout(10000),
+      });
+      sessions.push(session);
+      await expect(session.openStream("svc:exec")).rejects.toMatchObject({
+        code: "policy_denied",
+      });
+      const channel = await terminalChannel(stream, pairingKey);
+      async function until(pattern: RegExp) {
+        let output = "";
+        while (!pattern.test(output)) {
+          const message = await channel.receive();
+          if (message.type === "output")
+            output += Buffer.from(message.data, "base64").toString();
+          else if (message.type === "detached") throw new Error("PTY stopped");
+        }
+        return output;
+      }
+      return { ...channel, session, until };
+    }
+    try {
+      const first = await open("user_a");
+      await first.send({ type: "create" });
+      const snapshot = await first.receive();
+      if (snapshot.type !== "snapshot") throw new Error("Missing PTY");
+      const id = snapshot.id;
+      await first.send({ type: "resize", id, cols: 101, rows: 33 });
+      await first.send({
+        type: "input",
+        id,
+        data: "export VALUE=original; stty size\r",
+      });
+      await first.until(/33 101/);
+      const second = await open("user_b");
+      await second.send({ type: "list" });
+      expect(await second.receive()).toMatchObject({ ids: [id] });
+      await second.send({ type: "attach", id });
+      expect(await second.receive()).toMatchObject({
+        type: "snapshot",
+        cols: 101,
+        rows: 33,
+      });
+      await second.until(/33 101/);
+      await second.send({ type: "take", id });
+      while (true) {
+        const message = await first.receive();
+        if (message.type === "control" && !message.control) break;
+      }
+      await first.send({ type: "input", id, data: "export VALUE=wrong\r" });
+      await first.send({ type: "list" });
+      while ((await first.receive()).type !== "list") {
+        /* drain prior output */
+      }
+      first.session.close();
+      await second.send({ type: "input", id, data: "echo result-$VALUE\r" });
+      await second.until(/result-original/);
+      second.session.close();
+      const resumed = await open("user_a");
+      await resumed.send({ type: "attach", id });
+      await resumed.until(/result-original/);
+      await resumed.send({ type: "end", id });
+      await resumed.send({ type: "list" });
+      while (true) {
+        const message = await resumed.receive();
+        if (message.type === "list") {
+          expect(message.ids).toStrictEqual([]);
+          break;
+        }
+      }
+    } finally {
+      for (const session of sessions) session.close();
+      relay.close();
+    }
+  });
   it("restricts browser desktop tickets to paired screen sharing streams", async () => {
     const relay = new TestRelay();
     await new Promise<void>((resolve) => {

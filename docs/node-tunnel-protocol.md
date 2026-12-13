@@ -58,7 +58,7 @@ a v2-only build.
   Personal legacy hosts and Sandbox publications use port 1. Nodes advertising
   `node.team.v1` require `v5:tunnel` and a signed service mask in the port field.
   The mask is 16 plus a bit for each required service (exec 1, fs 2, forward 4,
-  desktop 8, resources 32) and bit 64 for an owner session. It never
+  desktop 8, resources 32) and bit 64 for a user session independent of agent grants. It never
   describes an actual TCP destination. The ticket binds
   the same subject and mask in its `relay:<org>:<user>:<mask>` link. A Worker
   without v5 support refuses the grant during rollout.
@@ -81,7 +81,7 @@ expiry bounds the grant. Managed nodes do not offer a loopback port.
 
 Before waking a managed host, the API records the random pipe ID, organization,
 owner, caller, connection, service set and expiry, then checks access again.
-An owner session has an empty grant set. Removing an agent permission leaves
+An owner session or an interactive member terminal has an empty grant set. Removing an agent permission leaves
 these pipes open. Removing the device or membership still revokes them.
 Managed nodes must advertise `node.resources.v1` before the API uses the
 new owner mask. Recipients cannot subscribe to host resource data.
@@ -96,7 +96,13 @@ An interrupted stream cannot recall data or guarantee a remote process stopped.
 
 ### Optional direct WebRTC link
 
-Desktop and non-shareable standalone Node can also advertise `node.webrtc.v1`. For a host
+Desktop and standalone Node advertise `node.webrtc.v1`. Ordinary sessions on
+`node.team.v1` also require `node.webrtc.managed.v1` because older managed
+hosts reject the entire wake if it carries a signaling token. The host
+derives the same signed member and service binding from the private wake for
+both links. Hello, reauthentication and HTTP bearer checks enforce it. The
+managed direct link ends at the grant deadline. No loopback is available,
+including before a device is shared. For a host
 with this capability and a caller with `nodeWebRtc` enabled (default off),
 the API includes a different short-lived Ably JWT in each half of the
 authorized pipe grant. Loopback-only authorization cannot obtain a grant.
@@ -115,7 +121,13 @@ The ordered, reliable `okou-node-v2` DataChannel carries Yamux chunks up to
 Use the first authenticated link immediately. Prefer direct for new streams
 while available, keep the relay ready, and renew both sessions. An existing
 stream stays on its original link even if the preferred route changes.
-Revocation closes both links. Disabling the switch affects future grants.
+Disabling the switch affects future grants.
+
+Revocation prevents new grants and renewals. Worker confirmation covers Pipe
+only. An ordinary direct channel can remain open until expiry or local
+cancellation. There is no extra Worker polling or lease refresh. Delegated
+pipes retain their existing dependency on a paired relay and close the
+associated direct link when it closes.
 
 ## L2 Yamux
 
@@ -232,7 +244,7 @@ base64url(header) "." base64url(payload) "." base64url(signature)
   and refetch at most once per minute when a ticket names an unknown `kid`.
 - A node accepts a ticket only when the signature verifies, `typ` and `alg`
   match, `iss` is `okou-api`, `aud` equals its node ID, `exp` is later than the
-  current time, and `link` is absent or `loopback`. The node does not check
+  current time, and `link` matches the transport and any managed binding. The node does not check
   `iat`.
 - A `link: "loopback"` ticket opens a session only on the loopback link. The
   node rejects it with `ticket_invalid` in both `hello` and `reauth` on
@@ -248,14 +260,15 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 
 ## L4 Device Targets
 
-| Target                | Scope           | Who                      |
-| --------------------- | --------------- | ------------------------ |
-| `svc:resources`       | `svc:resources` | web, cli                 |
-| `svc:meta`            | `svc:meta`      | web, cli                 |
-| `svc:fs`              | `svc:fs`        | web, cli                 |
-| `svc:vnc`             | `svc:vnc`       | paired web session only  |
-| `svc:exec`            | `svc:exec`      | cli                      |
-| `tcp://<host>:<port>` | `tcp`           | cli (`okou remote pipe`) |
+| Target                | Scope           | Who                                      |
+| --------------------- | --------------- | ---------------------------------------- |
+| `svc:resources`       | `svc:resources` | web, cli                                 |
+| `svc:meta`            | `svc:meta`      | web, cli                                 |
+| `svc:fs`              | `svc:fs`        | web, cli                                 |
+| `svc:terminal`        | `svc:terminal`  | paired web member or exec-authorized run |
+| `svc:vnc`             | `svc:vnc`       | paired web session only                  |
+| `svc:exec`            | `svc:exec`      | cli                                      |
+| `tcp://<host>:<port>` | `tcp`           | cli (`okou remote pipe`)                 |
 
 The `forward` permission grants `tcp` access to any TCP port reachable from
 the device, including local, private network and public destinations. This also
@@ -370,6 +383,40 @@ on the host upgrade only. Direct transports omit them.
 
 Directory archives are intentionally not part of `svc:fs`; directory transfer
 uses rsync over `svc:exec`.
+
+### `svc:terminal`
+
+`POST /api/node-tunnel/terminal` accepts only a connection ID on hosts with
+`node.tunnel.v2` and `node.terminal.v1`, gated by `webTerminal`. A signed-in
+owner or current sharing recipient may connect without approving an agent.
+Here the signed `owner` bit identifies a user action, including a recipient.
+The subject and pipe still identify the actual caller. An agent requires
+the shell capability, a running Run and a current exec grant. Neither generic
+browser tickets nor delegated grants expose terminal access. There are no
+per-terminal permissions. Sharing gives full access to every local shell.
+
+The response and private wake use the single-use pairing and encrypted
+records described for VNC, with HKDF label `okou-terminal-v1`. One stream
+represents one viewer. It expires with its ticket (at most 15 minutes).
+Reconnect with a fresh pairing. Never resend input or repeat an operation
+after an uncertain outcome.
+
+Inside the encrypted stream, frames use a big-endian u32 length and at most
+64 KiB of UTF-8 JSON with a `type` discriminator. Send `list` for `ids`,
+`create` for a new controlling view or `attach` with an `id` to watch.
+The host atomically subscribes and sends `snapshot` (id, cols, rows),
+base64 `output` frames (data) for the current screen, then `control`
+(control boolean) and live output. The current view may `take` control.
+Only the controller can send `input` (data string) or `resize` (cols, rows).
+All three requests include the attached id. Viewers receive `control` and
+`size` changes. Any viewer can `end` an id and receive `ended`. A missing
+session or failed create returns `unavailable`. Shell exit or falling behind
+the bounded output queue sends `detached`. Attach again to resynchronize.
+
+The resident Rust process owns up to 16 PTYs using its user's interactive
+login shell. Sessions survive transport loss, not process restart, unbinding
+or full local revocation. There is no SSH configuration, transcript store,
+input history replay or chat metadata in the terminal protocol.
 
 ### `svc:exec`
 

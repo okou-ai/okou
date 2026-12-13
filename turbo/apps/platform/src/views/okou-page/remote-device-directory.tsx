@@ -1,3 +1,4 @@
+import { terminalEnabled$ } from "../../signals/remote-terminal.ts";
 import { RemoteSharingDialog } from "./remote-sharing.tsx";
 import { editSharing$ } from "../../signals/remote-sharing.ts";
 import {
@@ -57,6 +58,7 @@ import {
   LockKeyhole,
   LockKeyholeOpen,
   Monitor,
+  SquareTerminal,
   Pencil,
   Users,
   Smartphone,
@@ -519,6 +521,7 @@ function DeviceActions({
               : $.connectors.card.managePermissions;
           })}
         </DropdownMenuItem>
+        <TerminalLink device={device} menu />
         {!device.sharedWithMe && (
           <>
             <ViewDesktopLink device={device} menu />
@@ -557,6 +560,7 @@ function DeviceActions({
         })}
       </DropdownMenuRadioGroup>
       <DropdownMenuSeparator />
+      <TerminalLink device={device} menu />
       <ViewDesktopLink device={device} menu />
     </>
   );
@@ -885,6 +889,46 @@ function DeleteDeviceButton({
   );
 }
 
+function TerminalLink({
+  device,
+  menu = false,
+}: {
+  readonly device: RemoteDeviceDirectoryItem;
+  readonly menu?: boolean;
+}) {
+  const { t } = useTranslation();
+  const enabled = useLastResolved(terminalEnabled$);
+  const connection = device.connections.find((item) => {
+    return item.kind === "desktop" && item.supportsTerminal;
+  });
+  if (!enabled || !connection) {
+    return null;
+  }
+  const href =
+    "/connectors?scope=remote-control&terminal=" +
+    encodeURIComponent(connection.id);
+  const label = t(($) => {
+    return $.webTerminal.title;
+  });
+  return menu ? (
+    <DropdownMenuItem
+      render={<a href={href} target="_blank" rel="noopener noreferrer" />}
+    >
+      <SquareTerminal aria-hidden />
+      {label}
+    </DropdownMenuItem>
+  ) : (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={buttonVariants({ variant: "outline", size: "sm" })}
+    >
+      {label}
+    </a>
+  );
+}
+
 function ViewDesktopLink({
   device,
   menu = false,
@@ -986,6 +1030,7 @@ function RemoteDeviceDetails({
               })}
             </p>
           </div>
+          <TerminalLink device={device} />
           <ViewDesktopLink device={device} />
           {addedHere && !allowed && (
             <div

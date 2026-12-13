@@ -90,6 +90,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.WebTerminal]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Open persistent local shells on computers you own or that are shared with you.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.NodeOwnerAccess]: {
     maintainer: "ethan@okou.ai",
     description:

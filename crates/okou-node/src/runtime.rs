@@ -110,6 +110,7 @@ pub async fn run_node(
     let mut capabilities = supported_capabilities();
     if options.shareable {
         capabilities.push("node.team.v1".to_string());
+        capabilities.push("node.webrtc.managed.v1".to_string());
     }
     let os_version = os_version_string();
     let permissions = HostPermissions {
@@ -354,6 +355,7 @@ pub fn supported_capabilities() -> Vec<String> {
         NODE_TUNNEL_CAPABILITY.to_string(),
         "node.webrtc.v1".to_string(),
         "node.delegate.v1".to_string(),
+        "node.terminal.v1".to_string(),
         "node.resources.v1".to_string(),
     ]
 }

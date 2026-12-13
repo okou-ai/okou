@@ -18219,6 +18219,7 @@ enum class RemoteDeviceDirectoryDevicesItemConnectionsItemKind {
 
 @Serializable
 data class RemoteDeviceDirectoryDevicesItemConnectionsItem(
+    val `supportsTerminal`: Boolean? = null,
     val `supportsRemoteDesktop`: Boolean? = null,
     val `id`: String,
     val `kind`: RemoteDeviceDirectoryDevicesItemConnectionsItemKind,

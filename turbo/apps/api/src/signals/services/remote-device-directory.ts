@@ -25,6 +25,7 @@ import { and, eq, isNull, type SQL } from "drizzle-orm";
 import { supportsScreenSharing } from "./computer-use.service";
 import {
   NODE_RESOURCES_CAPABILITY,
+  NODE_TERMINAL_CAPABILITY,
   NODE_TUNNEL_CAPABILITY,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { nowDate } from "../../lib/time";
@@ -105,6 +106,7 @@ const sharedDevices$ = command(
         id: computerUseHosts.id,
         displayName: computerUseHosts.displayName,
         lastSeenAt: computerUseHosts.lastSeenAt,
+        capabilities: computerUseHosts.supportedCapabilities,
         grant: remoteMemberGrants,
       })
       .from(computerUseHosts)
@@ -154,6 +156,7 @@ const sharedDevices$ = command(
               kind: "desktop",
               lastSeenAt: host.lastSeenAt.toISOString(),
               supportsRemoteDesktop: false,
+              ...terminalFeatures(host.capabilities, runActive),
               sshDependencyIds: [],
             },
           ],
@@ -168,6 +171,17 @@ function screenSharing(sessionId?: string | null, appVersion?: string | null) {
   return Boolean(
     sessionId && appVersion && supportsScreenSharing(sessionId, appVersion),
   );
+}
+
+function terminalFeatures(
+  capabilities: readonly string[] | undefined,
+  runActive: SQL | undefined,
+) {
+  return !runActive &&
+    capabilities?.includes(NODE_TUNNEL_CAPABILITY) &&
+    capabilities.includes(NODE_TERMINAL_CAPABILITY)
+    ? { supportsTerminal: true }
+    : {};
 }
 
 function ownerFeatures(
@@ -262,6 +276,7 @@ function directoryDevice(
         kind,
         lastSeenAt: lastSeenAt.toISOString(),
         supportsRemoteDesktop,
+        ...terminalFeatures(row.capabilities, runActive),
         sshDependencyIds: [],
       },
     ],
