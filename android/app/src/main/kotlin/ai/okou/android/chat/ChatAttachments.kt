@@ -9,7 +9,11 @@ import android.provider.OpenableColumns
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -156,6 +160,58 @@ internal suspend fun ContentResolver.stageChatAttachment(uri: Uri, file: File): 
             currentCoroutineContext().ensureActive()
             if (!copying.renameTo(file)) throw IOException("Cannot commit attachment staging")
             size
+        } finally {
+            copying.delete()
+        }
+    }
+
+internal fun cameraCaptureFilename(epochMillis: Long = System.currentTimeMillis()): String {
+    val stamp = SimpleDateFormat("yyyy-MM-dd HH-mm-ss", Locale.ROOT).format(Date(epochMillis))
+    return "Photo $stamp.jpg"
+}
+
+/**
+ * Moves a captured temporary photo into the workspace attachment cache, falling back to a bounded
+ * copy when same-filesystem rename is unavailable.
+ */
+internal suspend fun moveCapturedAttachment(
+    source: File,
+    destination: File,
+    dispatcher: CoroutineDispatcher = Dispatchers.IO,
+): Long =
+    withContext(dispatcher) {
+        val directory = checkNotNull(destination.parentFile)
+        if (!directory.isDirectory && !directory.mkdirs() && !directory.isDirectory)
+            throw IOException("Cannot create attachment cache")
+        if (!source.isFile) throw AttachmentSourceUnavailable()
+        val size = source.length()
+        if (size <= 0L) throw AttachmentSourceUnavailable()
+        if (size > MaxChatAttachmentBytes) throw AttachmentTooLarge()
+        if (source.renameTo(destination)) return@withContext size
+        val copying = directory.resolve("${destination.name}.copy")
+        try {
+            val copied =
+                source.inputStream().use { input ->
+                    copying.outputStream().buffered().use { output ->
+                        var written = 0L
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            written += read
+                            if (written > MaxChatAttachmentBytes) throw AttachmentTooLarge()
+                            output.write(buffer, 0, read)
+                        }
+                        written
+                    }
+                }
+            currentCoroutineContext().ensureActive()
+            if (copied <= 0L) throw AttachmentSourceUnavailable()
+            if (!copying.renameTo(destination))
+                throw IOException("Cannot commit attachment staging")
+            source.delete()
+            copied
         } finally {
             copying.delete()
         }

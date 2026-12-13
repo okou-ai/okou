@@ -18,6 +18,7 @@ import ai.okou.android.chat.AssistantRecoveryModel
 import ai.okou.android.chat.AssistantRecoveryPanel
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ChatAttachmentReference
+import ai.okou.android.chat.ChatCameraCapture
 import ai.okou.android.chat.ChatComposerField
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatComposerTopInset
@@ -80,6 +81,7 @@ import ai.okou.android.chat.conversationRunControls
 import ai.okou.android.chat.deleteWorkspaceProject
 import ai.okou.android.chat.projectMoveDestinations
 import ai.okou.android.chat.rememberChatAttachmentPicker
+import ai.okou.android.chat.rememberChatCameraCapture
 import ai.okou.android.chat.rememberChatModelPicker
 import ai.okou.android.chat.rememberConversationFullCode
 import ai.okou.android.chat.rememberConversationQueueCount
@@ -342,6 +344,7 @@ internal fun OkouApp(
     workspaceName: String? = null,
     pendingNotification: WorkspaceNotificationTap? = null,
     dismissHostOverlays: () -> Unit = {},
+    cameraCapture: ChatCameraCapture? = null,
     onWorkspaceApplied: (() -> Unit)? = null,
 ) {
     if (BuildConfig.DEBUG && onWorkspaceApplied != null) SideEffect(onWorkspaceApplied)
@@ -383,11 +386,20 @@ internal fun OkouApp(
             onPauseOrDispose { forYou.foreground(false) }
         }
     }
+    val resolvedCameraCapture =
+        cameraCapture
+            ?: rememberChatCameraCapture(
+                activeWorkspaceKey = composer?.workspaceStorageKey,
+                composer = composer,
+                clearPending = false,
+            )
     val attachmentPicker =
         composer
             ?.takeIf { it.acceptsAttachments }
             ?.let {
-                key(it.attachmentPickerKey) { rememberChatAttachmentPicker(it) }
+                key(it.attachmentPickerKey) {
+                    rememberChatAttachmentPicker(it, resolvedCameraCapture)
+                }
             }
     var linkReturns by rememberConversationLinkReturns()
     var linkDepth by remember { mutableIntStateOf(linkReturns.size) }
@@ -4939,9 +4951,10 @@ internal fun OkouApp(
                                                 conversationSnackbar.takeIf {
                                                     currentMain &&
                                                         (firstSendFeedbackTarget != null ||
-                                                            chatTarget != null &&
+                                                            visibleConversationId != null &&
                                                                 visibleConversationId ==
-                                                                    chatTarget.id)
+                                                                    (chatTarget?.id
+                                                                        ?: provisionalId))
                                                 },
                                             onOptionsFeedbackInOverlay = {
                                                 conversationFeedbackInOptions = it

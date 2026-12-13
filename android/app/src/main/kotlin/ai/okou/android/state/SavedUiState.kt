@@ -315,6 +315,54 @@ internal fun rememberAttachmentPickerSelection(): MutableState<AttachmentPickerS
         mutableStateOf(null)
     }
 
+internal data class PendingCameraCapture(
+    val workspaceKey: String,
+    val draftKey: String,
+    val targetKey: String,
+    val captureId: String,
+    val filename: String,
+    val captured: Boolean = false,
+)
+
+@Composable
+internal fun rememberPendingCameraCapture(): MutableState<PendingCameraCapture?> =
+    rememberSaveable(
+        stateSaver =
+            listSaver<PendingCameraCapture?, String>(
+                save = { pending ->
+                    if (pending == null) emptyList()
+                    else
+                        listOf(
+                            pending.workspaceKey,
+                            pending.draftKey,
+                            pending.targetKey,
+                            pending.captureId,
+                            pending.filename,
+                            pending.captured.toString(),
+                        )
+                },
+                restore = { values ->
+                    val captured = values.getOrNull(5)?.toBooleanStrictOrNull()
+                    if (
+                        values.size == 6 &&
+                            captured != null &&
+                            values.take(5).all { it.isNotEmpty() }
+                    ) {
+                        PendingCameraCapture(
+                            workspaceKey = values[0],
+                            draftKey = values[1],
+                            targetKey = values[2],
+                            captureId = values[3],
+                            filename = values[4],
+                            captured = captured,
+                        )
+                    } else null
+                },
+            ),
+    ) {
+        mutableStateOf(null)
+    }
+
 @Composable
 internal fun rememberDraftAttachmentPreview(): MutableState<String?> = rememberSaveable {
     mutableStateOf(null)

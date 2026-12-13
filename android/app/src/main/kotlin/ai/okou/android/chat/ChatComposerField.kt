@@ -15,6 +15,7 @@ import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.settings.DefaultModelSettings
+import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ComposerDestinationPanel
 import ai.okou.android.state.UploadedAttachmentReturn
 import ai.okou.android.state.rememberComposerDestinationPanel
@@ -65,6 +66,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
@@ -113,6 +115,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 private fun TextFieldValue.sameDraftPosition(other: TextFieldValue?): Boolean =
     other != null && text == other.text && selection == other.selection
@@ -206,6 +209,8 @@ internal fun ChatComposerField(
         if (inputLabel == R.string.composer_message) stringResource(R.string.composer_empty_prompt)
         else label
     val sendLabel = stringResource(R.string.composer_send)
+    val cameraUnavailable = stringResource(R.string.chat_attachment_camera_unavailable)
+    val feedbackScope = rememberCoroutineScope()
     var inputFocused by remember { mutableStateOf(false) }
     val editorFocus = remember(editorKey) { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -853,6 +858,24 @@ internal fun ChatComposerField(
                                         picker.pick(photos, draftKey, target.key, null)
                                 }
                             },
+                        takePhoto =
+                            attachmentPicker
+                                ?.takeIf { it.canTakePhoto }
+                                ?.let { picker ->
+                                    {
+                                        if (editingEnabled) {
+                                            picker.takePhoto(draftKey, target.key) {
+                                                conversationSnackbar?.let { snackbar ->
+                                                    feedbackScope.launch {
+                                                        snackbar.showFeedbackFailure(
+                                                            cameraUnavailable,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
                     )
                     if (showAttachmentCount && attachmentsOpen != null)
                         ChatDraftAttachmentCount(attachments) { attachmentsOpen.value = true }
