@@ -1841,6 +1841,42 @@ internal class ArtifactRefreshPaneRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    fun resourceListWaitsForBackToCommitBeforePaging() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.pageSize = 2
+        fixture.removedCatalogIds = setOf(fixture.site.id, fixture.slides.id)
+        fixture.install()
+        app.responseGate.countDown()
+        openChatResources(fixture.sourceTitle)
+        awaitText(fixture.summary.title)
+        compose.onNodeWithText(fixture.summary.title).performClick()
+        val preview = compose.onNodeWithContentDescription("Back to chat resources")
+        awaitText("Preview only", partial = true)
+
+        // A refresh adds a second page while the file covers the list.
+        val catalog = ready.chatArtifacts.state
+        fixture.removedCatalogIds = emptySet()
+        (app.realtimeService as TestRealtimeService).invalidate()
+        waitUntilMainIdle(10_000) { catalog.value.page?.nextCursor == "2" }
+        val nextPage = CHAT_PERSONAL to "2"
+        val back = PredictiveBackGesture(compose)
+        back.assertShrinks(preview)
+        compose.onNodeWithTag("chat_resources_list", useUnmergedTree = true).assertExists()
+        back.cancel()
+        preview.assertIsDisplayed()
+        assertTrue(nextPage !in fixture.catalogScopes)
+
+        back.assertShrinks(preview)
+        compose.runOnIdle {
+            assertNull(catalog.value.reading)
+            assertEquals("2", catalog.value.page?.nextCursor)
+        }
+        back.commit()
+        awaitText(fixture.slides.title)
+        assertEquals(1, fixture.catalogScopes.count { it == nextPage })
+    }
+
+    @Test
     fun resourcesFailureWhileCoveredIsAnnouncedWhenTheListReturns() {
         val fixture = ArtifactApiFixture(app.fixture)
         fixture.install()

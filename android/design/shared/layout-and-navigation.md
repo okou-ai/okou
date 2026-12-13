@@ -170,6 +170,10 @@ Only the current page can handle Back. Show available content during the
 gesture, but wait until it commits to load a hosted presentation, prepare
 media, or fetch a mail batch for the revealed page.
 
+If a resource list gains another page while a file is open, dragging Back
+shows the loaded rows. Cancelling keeps the file open without fetching that
+page. Once Back commits, resume paging when the last loaded row is visible.
+
 Follow a link from chat A to chat B and drag Back. Show A's available
 messages from the current workspace cache, or the normal conversation
 frame if they have been evicted. If a background check removes A's history
