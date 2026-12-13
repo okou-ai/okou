@@ -417,6 +417,11 @@ async def check_executor_failures(server, endpoint):
             "SAFETY",
             "A response attempt was blocked by content safety filters",
         ),
+        (
+            200,
+            "OTHER",
+            "A response attempt was discarded due to an unspecified provider stop reason",
+        ),
         (400, context_error, "Error 400, Message: The input token count"),
         (529, overloaded_error, "Error 529, Message: The service is overloaded."),
     ):
