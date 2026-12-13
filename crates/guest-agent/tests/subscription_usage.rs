@@ -1273,12 +1273,13 @@ async fn malformed_truncated_oversized_and_env_isolation_contracts() -> TestResu
     let scripts = tempfile::tempdir()?;
     let temp_parent = tempfile::tempdir()?;
 
-    // 1. Malformed output + noisy stderr (> 32 KiB): bounded failure, zero raw text leak.
+    // 1. Malformed output + noisy stderr (> 64 KiB pipe buffer): bounded failure, zero raw text leak.
     let malformed = write_executable_script(
         scripts.path(),
         "malformed-codex",
         r#"#!/bin/sh
-head -c 32768 /dev/zero | tr '\0' 'E' >&2
+IFS= read -r _init
+head -c 131072 /dev/zero | tr '\0' 'E' >&2
 printf 'STDERR_SECRET_MARKER\n' >&2
 printf 'not-valid-json-STDOUT_SECRET_MARKER\n'
 "#,
@@ -1339,6 +1340,7 @@ printf '{"jsonrpc":"2.0","id":2,"result":{"rateLimits":'
         scripts.path(),
         "oversized-codex",
         r#"#!/bin/sh
+IFS= read -r _init
 printf '{"jsonrpc":"2.0","id":1,"result":{"pad":"'
 head -c 70000 /dev/zero | tr '\0' 'A'
 printf '"}}\n'
@@ -1582,6 +1584,10 @@ wait
     assert_eq!(
         parsed.failure.map(|f| f.code),
         Some(SubscriptionUsageFailureCode::Timeout)
+    );
+    assert!(
+        timeout_ready_file.exists(),
+        "hanging-codex did not finish setup before timeout"
     );
     let grandchild_pid: i32 = fs::read_to_string(&timeout_pid_file)?.trim().parse()?;
     wait_for_pid_exit(grandchild_pid, Duration::from_secs(5))?;
