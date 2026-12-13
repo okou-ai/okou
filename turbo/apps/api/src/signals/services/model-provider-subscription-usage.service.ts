@@ -16,7 +16,6 @@ import {
   subscriptionCacheUpdate,
   subscriptionResponse,
   subscriptionUsageDue,
-  subscriptionUsageReadId,
 } from "./subscription-usage-cache";
 import {
   invalidateCodexResetCreditExpiry,
@@ -51,7 +50,6 @@ import type {
   SubscriptionUsageMetadata,
   SubscriptionUsageWindowMetadata,
 } from "./model-provider-subscription-usage.types";
-import { currentUsageWindows } from "./subscription-usage-windows";
 import {
   connectedPersonalAccounts,
   isPersonalSubscriptionProviderType,
@@ -78,7 +76,6 @@ interface SubscriptionMetadata {
   readonly subscriptionCredits?: ModelProviderResponse["subscriptionCredits"];
   readonly subscriptionResetCredits?: number | null;
   readonly subscriptionResetCreditsNextExpiresAt?: Date | null;
-  readonly resetCreditExpiryTrustedUntilMs?: number;
 }
 
 function snapshotFields(
@@ -95,7 +92,6 @@ function snapshotFields(
     subscriptionResetCredits: metadata.subscriptionResetCredits ?? null,
     subscriptionResetCreditsNextExpiresAt:
       metadata.subscriptionResetCreditsNextExpiresAt?.toISOString() ?? null,
-    resetCreditExpiryTrustedUntilMs: metadata.resetCreditExpiryTrustedUntilMs,
   };
 }
 
@@ -107,10 +103,8 @@ export function buildUsageCacheSnapshot(
       ? { ...window, resetAt: window.resetAt?.toISOString() ?? null }
       : null;
   }
-  const { fiveHour, weekly } = currentUsageWindows(
-    metadata.subscriptionUsage,
-    now(),
-  );
+  const fiveHour = metadata.subscriptionUsage?.fiveHour ?? null;
+  const weekly = metadata.subscriptionUsage?.weekly ?? null;
   return {
     ...snapshotFields(metadata),
     subscriptionUsage:
@@ -293,15 +287,6 @@ function readInProgress(account: AccountRow, nowMs: number) {
   );
 }
 
-// Refreshes can publish at the same millisecond. Use the timestamp only
-// for snapshots without a measurement ID, such as Google sign-in.
-function usageVersion(account: AccountRow) {
-  return (
-    subscriptionUsageReadId(account) ??
-    account.subscriptionUsageCachedAt?.getTime()
-  );
-}
-
 function subscriptionReadStatus(
   account: AccountRow,
   previous: AccountRow | undefined,
@@ -313,14 +298,19 @@ function subscriptionReadStatus(
   if (!previous) {
     return "available";
   }
-  // A later failure must not hide a success since this caller's admission
-  // or let the failed caller present an older reading as a live result.
-  const version = usageVersion(account);
-  if (version !== undefined && version !== usageVersion(previous)) {
+  // Every successful quota publication strictly advances subscriptionUsageCachedAt.
+  if (
+    account.subscriptionUsageCachedAt !== null &&
+    account.subscriptionUsageCachedAt.getTime() !==
+      previous.subscriptionUsageCachedAt?.getTime()
+  ) {
     return "available";
   }
-  const last = account.subscriptionUsageCache?.lastRead;
-  if (last && last.id !== previous.subscriptionUsageCache?.lastRead?.id) {
+  const lastAttemptId = account.subscriptionUsageCache?.lastAttemptId;
+  if (
+    lastAttemptId !== undefined &&
+    lastAttemptId !== previous.subscriptionUsageCache?.lastAttemptId
+  ) {
     return "unavailable";
   }
   return readInProgress(account, nowMs) ? "pending" : "unavailable";
@@ -428,7 +418,6 @@ const refreshSubscription$ = command(
             snapshot: snapshotFields(metadata),
             usage: metadata.subscriptionUsage,
             startedAtMs: pendingRead.startedAtMs,
-            forceRefresh: request.forceRefresh,
           }
         : undefined,
       retryAfterMs:

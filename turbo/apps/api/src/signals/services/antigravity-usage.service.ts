@@ -26,9 +26,9 @@ import type {
   SubscriptionUsageWindowMetadata,
 } from "./model-provider-subscription-usage.types";
 import {
-  currentUsageWindows,
-  fixedWindowReset,
   FIVE_HOUR_SECONDS,
+  fixedWindowReset,
+  selectLiveWindow,
   WEEK_SECONDS,
 } from "./subscription-usage-windows";
 
@@ -341,6 +341,7 @@ function tightestFirst(left: CandidateBucket, right: CandidateBucket) {
  */
 function usageFromQuotaSummary(
   response: QuotaSummaryResponse,
+  nowMs: number,
 ): SubscriptionUsageMetadata | null {
   const buckets: Record<QuotaWindowKind, CandidateBucket[]> = {
     fiveHour: [],
@@ -386,14 +387,22 @@ function usageFromQuotaSummary(
     return null;
   }
 
-  return {
-    fiveHour: buckets.fiveHour.sort(tightestFirst).map((bucket) => {
+  const fiveHour = selectLiveWindow(
+    buckets.fiveHour.sort(tightestFirst).map((bucket) => {
       return usageWindow(bucket, FIVE_HOUR_SECONDS);
     }),
-    weekly: buckets.weekly.sort(tightestFirst).map((bucket) => {
+    nowMs,
+  );
+  const weekly = selectLiveWindow(
+    buckets.weekly.sort(tightestFirst).map((bucket) => {
       return usageWindow(bucket, WEEK_SECONDS);
     }),
-  };
+    nowMs,
+  );
+  if (!fiveHour && !weekly) {
+    return null;
+  }
+  return { fiveHour, weekly };
 }
 
 /**
@@ -438,14 +447,16 @@ export async function fetchAntigravitySubscriptionMetadata(
     );
   }
   const planType = planTypeFromTiers(loaded.data);
-  const subscriptionUsage = usageFromQuotaSummary(summary.data);
+  const subscriptionUsage = usageFromQuotaSummary(summary.data, now());
   if (!planType && !subscriptionUsage) {
     return undefined;
   }
-  const { fiveHour, weekly } = currentUsageWindows(subscriptionUsage, now());
   return {
     ...(planType ? { planType } : {}),
-    ...fixedWindowReset(fiveHour?.resetAt, weekly?.resetAt),
+    ...fixedWindowReset(
+      subscriptionUsage?.fiveHour?.resetAt,
+      subscriptionUsage?.weekly?.resetAt,
+    ),
     ...(subscriptionUsage ? { subscriptionUsage } : {}),
   };
 }

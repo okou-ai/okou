@@ -245,9 +245,8 @@ export function prepareCodexResetCreditExpiryRead(
       // Keep the independent Retry-After deadline when discarding it.
       if (
         entry.expiresAt &&
-        (entry.expiresAt.toISOString() !==
-          snapshot?.subscriptionResetCreditsNextExpiresAt ||
-          entry.trustedUntil !== snapshot.resetCreditExpiryTrustedUntilMs)
+        entry.expiresAt.toISOString() !==
+          snapshot?.subscriptionResetCreditsNextExpiresAt
       ) {
         entry.expiresAt = null;
         entry.trustedUntil = 0;
@@ -287,7 +286,7 @@ function readerForEntry(cache: Map<string, Entry>, key: string, entry: Entry) {
       entry.trustedUntil > now() &&
       entry.expiresAt &&
       entry.expiresAt.getTime() > now()
-      ? { expiresAt: entry.expiresAt, trustedUntil: entry.trustedUntil }
+      ? entry.expiresAt
       : null;
   };
   return async (args: Credentials, signal: AbortSignal) => {

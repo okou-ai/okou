@@ -4,9 +4,11 @@ import { boolean, number, object, string, type infer as zInfer } from "zod";
 import { now } from "../../lib/time";
 import type { SubscriptionUsageMetadata } from "./model-provider-subscription-usage.types";
 import {
-  currentUsageWindows,
+  FIVE_HOUR_SECONDS,
   fixedWindowReset,
   providerUsageWindow,
+  selectLiveWindow,
+  WEEK_SECONDS,
 } from "./subscription-usage-windows";
 
 const CLAUDE_CODE_API_BASE_URL = "https://api.anthropic.com";
@@ -147,6 +149,7 @@ function nextResetAtFromWindow(
 
 function subscriptionUsageWindowFromClaudeWindow(
   window: UsageWindow | null | undefined,
+  fallbackWindowSeconds: number,
 ) {
   if (!window) {
     return null;
@@ -159,7 +162,10 @@ function subscriptionUsageWindowFromClaudeWindow(
       window.usedPercentage ??
       window.usedPercent,
     resetAt: nextResetAtFromWindow(window),
-    windowSeconds: window.limit_window_seconds ?? window.window_seconds,
+    windowSeconds:
+      window.limit_window_seconds ??
+      window.window_seconds ??
+      fallbackWindowSeconds,
   });
 }
 
@@ -170,17 +176,20 @@ function directOrNestedWindow(
   return usage.rate_limits?.[key] ?? usage[key];
 }
 
-function claudeWeeklyWindows(usage: UsageResponse) {
+function claudeWeeklyWindow(usage: UsageResponse, nowMs: number) {
   const sevenDay = subscriptionUsageWindowFromClaudeWindow(
     directOrNestedWindow(usage, "seven_day"),
+    WEEK_SECONDS,
   );
 
   const candidates = [
     subscriptionUsageWindowFromClaudeWindow(
       directOrNestedWindow(usage, "seven_day_opus"),
+      WEEK_SECONDS,
     ),
     subscriptionUsageWindowFromClaudeWindow(
       directOrNestedWindow(usage, "seven_day_sonnet"),
+      WEEK_SECONDS,
     ),
   ].filter((window) => {
     return window !== null;
@@ -194,24 +203,27 @@ function claudeWeeklyWindows(usage: UsageResponse) {
     );
   });
 
-  return sevenDay ? [sevenDay, ...candidates] : candidates;
+  return selectLiveWindow(
+    sevenDay ? [sevenDay, ...candidates] : candidates,
+    nowMs,
+  );
 }
 
 function subscriptionUsageFromClaudeUsage(
   usage: UsageResponse,
+  nowMs: number,
 ): SubscriptionUsageMetadata | null {
-  const fiveHour = subscriptionUsageWindowFromClaudeWindow(
+  const rawFiveHour = subscriptionUsageWindowFromClaudeWindow(
     directOrNestedWindow(usage, "five_hour"),
+    FIVE_HOUR_SECONDS,
   );
-  const weekly = claudeWeeklyWindows(usage);
+  const fiveHour = rawFiveHour ? selectLiveWindow([rawFiveHour], nowMs) : null;
+  const weekly = claudeWeeklyWindow(usage, nowMs);
 
-  if (!fiveHour && weekly.length === 0) {
+  if (!fiveHour && !weekly) {
     return null;
   }
-  return {
-    fiveHour: fiveHour ? [fiveHour] : [],
-    weekly,
-  };
+  return { fiveHour, weekly };
 }
 
 async function fetchClaudeCodeJson(
@@ -297,10 +309,15 @@ async function fetchUsageMetadata(
   if (!parsed.success) {
     throw new Error("Claude Code usage response shape unrecognized");
   }
-  const subscriptionUsage = subscriptionUsageFromClaudeUsage(parsed.data);
-  const { fiveHour, weekly } = currentUsageWindows(subscriptionUsage, now());
+  const subscriptionUsage = subscriptionUsageFromClaudeUsage(
+    parsed.data,
+    now(),
+  );
   return {
-    ...fixedWindowReset(fiveHour?.resetAt, weekly?.resetAt),
+    ...fixedWindowReset(
+      subscriptionUsage?.fiveHour?.resetAt,
+      subscriptionUsage?.weekly?.resetAt,
+    ),
     ...(subscriptionUsage ? { subscriptionUsage } : {}),
   };
 }

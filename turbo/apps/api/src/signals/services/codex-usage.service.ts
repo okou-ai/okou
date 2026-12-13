@@ -21,9 +21,9 @@ import { extractCodexAccountEmailFromIdToken } from "./codex-auth-json-parser";
 import {
   codexResetWindow,
   codexWindowPeriod,
-  currentUsageWindows,
   FIVE_HOUR_SECONDS,
   providerUsageWindow,
+  selectLiveWindow,
   WEEK_SECONDS,
 } from "./subscription-usage-windows";
 
@@ -104,7 +104,6 @@ interface CodexUsageMetadata {
   readonly subscriptionCredits: SubscriptionCreditsMetadata | null;
   readonly subscriptionResetCredits: number | null;
   readonly subscriptionResetCreditsNextExpiresAt: Date | null;
-  readonly resetCreditExpiryTrustedUntilMs?: number;
 }
 
 export type CodexRateLimitResetCreditOutcome =
@@ -219,6 +218,7 @@ function parseCodexWindow(
 function subscriptionUsageFromRateLimit(
   primary: SubscriptionUsageWindowMetadata | null,
   secondary: SubscriptionUsageWindowMetadata | null,
+  nowMs: number,
 ): SubscriptionUsageMetadata | null {
   // Known durations identify their slot regardless of provider order.
   // Other durations and missing durations follow primary/secondary order.
@@ -238,18 +238,15 @@ function subscriptionUsageFromRateLimit(
     ) {
       candidates.push(positional);
     }
-    return candidates;
+    return selectLiveWindow(candidates, nowMs);
   }
   const fiveHour = forPeriod(FIVE_HOUR_SECONDS, primary);
   const weekly = forPeriod(WEEK_SECONDS, secondary);
 
-  if (fiveHour.length === 0 && weekly.length === 0) {
+  if (!fiveHour && !weekly) {
     return null;
   }
-  return {
-    fiveHour,
-    weekly,
-  };
+  return { fiveHour, weekly };
 }
 
 export async function fetchCodexUsageMetadata(
@@ -263,6 +260,7 @@ export async function fetchCodexUsageMetadata(
   },
   signal: AbortSignal,
 ): Promise<CodexUsageMetadata> {
+  const startedAtMs = now();
   const detailsWaiter = new AbortController();
   const detailsSignal = AbortSignal.any([signal, detailsWaiter.signal]);
   const [{ response, receivedAtMs }, resetCreditExpiry] = await Promise.all([
@@ -312,10 +310,15 @@ export async function fetchCodexUsageMetadata(
     parsed.data.rate_limit?.secondary_window,
     receivedAtMs,
   );
-  const subscriptionUsage = subscriptionUsageFromRateLimit(primary, secondary);
-  const { fiveHour, weekly } = currentUsageWindows(subscriptionUsage, now());
-  const resetWindow = codexResetWindow(fiveHour, weekly);
-  const expiry = resetCreditExpiry();
+  const subscriptionUsage = subscriptionUsageFromRateLimit(
+    primary,
+    secondary,
+    startedAtMs,
+  );
+  const resetWindow = codexResetWindow(
+    subscriptionUsage?.fiveHour ?? null,
+    subscriptionUsage?.weekly ?? null,
+  );
   return {
     accountEmail: extractCodexAccountEmailFromIdToken(args.idToken),
     planType: nonEmptyString(parsed.data.plan_type),
@@ -326,8 +329,7 @@ export async function fetchCodexUsageMetadata(
     subscriptionCredits: subscriptionCreditsFromUsage(parsed.data.credits),
     subscriptionResetCredits:
       parsed.data.rate_limit_reset_credits?.available_count ?? null,
-    subscriptionResetCreditsNextExpiresAt: expiry?.expiresAt ?? null,
-    resetCreditExpiryTrustedUntilMs: expiry?.trustedUntil,
+    subscriptionResetCreditsNextExpiresAt: resetCreditExpiry(),
   };
 }
 

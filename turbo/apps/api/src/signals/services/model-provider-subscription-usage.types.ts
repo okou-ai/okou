@@ -6,9 +6,8 @@ export interface SubscriptionUsageWindowMetadata {
 }
 
 export interface SubscriptionUsageMetadata {
-  // Provider preference order. Only the selected window is persisted.
-  readonly fiveHour: readonly SubscriptionUsageWindowMetadata[];
-  readonly weekly: readonly SubscriptionUsageWindowMetadata[];
+  readonly fiveHour: SubscriptionUsageWindowMetadata | null;
+  readonly weekly: SubscriptionUsageWindowMetadata | null;
 }
 
 export interface SubscriptionCreditsMetadata {

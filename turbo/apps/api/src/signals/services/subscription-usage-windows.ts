@@ -1,7 +1,4 @@
-import type {
-  SubscriptionUsageMetadata,
-  SubscriptionUsageWindowMetadata,
-} from "./model-provider-subscription-usage.types";
+import type { SubscriptionUsageWindowMetadata } from "./model-provider-subscription-usage.types";
 
 const MINUTE_SECONDS = 60;
 const HOUR_SECONDS = 60 * MINUTE_SECONDS;
@@ -9,21 +6,23 @@ const DAY_SECONDS = 24 * HOUR_SECONDS;
 export const FIVE_HOUR_SECONDS = 5 * HOUR_SECONDS;
 export const WEEK_SECONDS = 7 * DAY_SECONDS;
 
-// An explicit duration can retire an earlier window even without a reading.
-// Keep omitted durations unknown until the cache matches the live window.
 export function providerUsageWindow(args: {
   readonly usedPercent: number | null | undefined;
   readonly resetAt: Date | null;
   readonly windowSeconds: number | null | undefined;
 }): SubscriptionUsageWindowMetadata | null {
   const usedPercent =
-    typeof args.usedPercent === "number"
+    typeof args.usedPercent === "number" && Number.isFinite(args.usedPercent)
       ? Math.min(100, Math.max(0, args.usedPercent))
       : null;
-  const windowSeconds = args.windowSeconds ?? null;
-  if (usedPercent === null && args.resetAt === null && windowSeconds === null) {
+  if (usedPercent === null && args.resetAt === null) {
     return null;
   }
+  const windowSeconds =
+    typeof args.windowSeconds === "number" &&
+    Number.isFinite(args.windowSeconds)
+      ? args.windowSeconds
+      : null;
   return {
     usedPercent,
     remainingPercent: usedPercent === null ? null : 100 - usedPercent,
@@ -32,41 +31,22 @@ export function providerUsageWindow(args: {
   };
 }
 
-// Rank only live readings. An elapsed reset can still end an earlier
-// measurement, independently of which candidate describes the next cycle.
-export function selectUsageWindow(
+// Pick the first live measured window, falling back to a live reset-only window.
+export function selectLiveWindow(
   candidates: readonly SubscriptionUsageWindowMetadata[],
-  startedAtMs: number,
-  reportedAtMs?: number,
-) {
-  let reading: SubscriptionUsageWindowMetadata | null = null;
-  let durationOnly: SubscriptionUsageWindowMetadata | null = null;
-  const elapsed: SubscriptionUsageWindowMetadata[] = [];
-  for (const window of candidates) {
-    const reset = window.resetAt?.getTime();
-    if (
-      reset !== undefined &&
-      (reset <= startedAtMs ||
-        (reportedAtMs !== undefined && reset < reportedAtMs))
-    ) {
-      elapsed.push(window);
-    } else if (window.usedPercent !== null || window.resetAt !== null) {
-      reading ??= window;
-    } else {
-      durationOnly ??= window;
-    }
-  }
-  return { current: reading ?? durationOnly, elapsed };
-}
-
-// Sign-in has no prior measurement to reconcile.
-export function currentUsageWindows(
-  usage: SubscriptionUsageMetadata | null | undefined,
   nowMs: number,
-) {
-  const fiveHour = selectUsageWindow(usage?.fiveHour ?? [], nowMs).current;
-  const weekly = selectUsageWindow(usage?.weekly ?? [], nowMs).current;
-  return { fiveHour, weekly };
+): SubscriptionUsageWindowMetadata | null {
+  let resetOnly: SubscriptionUsageWindowMetadata | null = null;
+  for (const window of candidates) {
+    if (window.resetAt !== null && window.resetAt.getTime() <= nowMs) {
+      continue;
+    }
+    if (window.usedPercent !== null) {
+      return window;
+    }
+    resetOnly ??= window;
+  }
+  return resetOnly;
 }
 
 // Claude and Google identify fixed slots. Prefer a reported weekly reset.
@@ -119,8 +99,7 @@ export function codexWindowPeriod(
   return `${seconds}-second window`;
 }
 
-// Prefer the longest window with a reset, then the earliest reset. Connect
-// uses provider dates and the account cache uses serialized windows.
+// Prefer the longest window with a reset, then the earliest reset.
 export function codexResetWindow<
   T extends {
     readonly windowSeconds: number | null;
