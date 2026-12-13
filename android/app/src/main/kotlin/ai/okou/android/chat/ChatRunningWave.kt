@@ -20,16 +20,36 @@ import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlin.math.pow
 import kotlinx.coroutines.flow.collectLatest
 
 internal const val STATIC_RUNNING_FRAME = -1L
-private const val WAVE_ROWS = 8
+private const val WAVE_ROWS = 11
 private const val ROW_DELAY_NANOS = 200_000_000L
 private const val CYCLE_NANOS = WAVE_ROWS * ROW_DELAY_NANOS
+private const val CONVERSATION_CYCLE_NANOS = 1_600_000_000L
+
+// Chat list dual concentric hollow ripples inside the 16 x 16dp slot.
+private const val RIPPLE_RING_COUNT = 2
+private const val RIPPLE_RADIUS_START_DP = 1.9f
+private const val RIPPLE_RADIUS_SPAN_DP = 5.5f
+private const val RIPPLE_STROKE_START_DP = 1.65f
+private const val RIPPLE_STROKE_TAPER_DP = 0.80f
+private const val RIPPLE_CURVE_EXPONENT = 1.35f
+private const val RIPPLE_RISE_END = 0.07f
+private const val RIPPLE_RISE_START_ALPHA = 0.14f
+private const val RIPPLE_PLATEAU_END = 0.58f
+private const val RIPPLE_FADE_SPAN = 1f - RIPPLE_PLATEAU_END
+private const val STATIC_INNER_RADIUS_DP = 3.2f
+private const val STATIC_INNER_STROKE_DP = 1.60f
+private const val STATIC_OUTER_RADIUS_DP = 6.1f
+private const val STATIC_OUTER_STROKE_DP = 1.15f
+private const val STATIC_OUTER_ALPHA = 0.50f
 
 // Official okou_logomark.xml outer contour centered at (400, 401.5) and normalized by 401.5.
 private const val LOGO_CENTER_X = 400f
@@ -40,7 +60,7 @@ private const val INNER_TILT_DEGREES = 24.59f
 private const val INNER_MAJOR_RATIO = 0.475f
 private const val INNER_MINOR_RATIO = 0.320f
 
-internal class RunningWavePaths {
+internal class ConversationRunningMarkPaths {
     val unitOuter: Path = buildUnitOuterMarkPath()
     val mark: Path = Path().apply { fillType = PathFillType.EvenOdd }
     val inner: Path = Path()
@@ -86,15 +106,66 @@ internal fun runningWavePhase(frameNanos: Long, row: Int): Float {
 @Composable
 internal fun ChatRunningWave(frame: LongState, row: Int) {
     val colors = MaterialTheme.colorScheme
-    val paths = remember { RunningWavePaths() }
-    Canvas(Modifier.size(16.dp)) { drawRunningWave(colors, frame.longValue, row, paths) }
+    Canvas(Modifier.size(16.dp)) { drawRunningWave(colors, frame.longValue, row) }
 }
 
-internal fun DrawScope.drawRunningWave(
+internal fun DrawScope.drawRunningWave(colors: ColorScheme, frameNanos: Long, row: Int) {
+    if (frameNanos == STATIC_RUNNING_FRAME) {
+        drawCircle(
+            color = colors.primary.copy(alpha = STATIC_OUTER_ALPHA),
+            radius = STATIC_OUTER_RADIUS_DP.dp.toPx(),
+            style = Stroke(width = STATIC_OUTER_STROKE_DP.dp.toPx()),
+        )
+        drawCircle(
+            color = colors.primary,
+            radius = STATIC_INNER_RADIUS_DP.dp.toPx(),
+            style = Stroke(width = STATIC_INNER_STROKE_DP.dp.toPx()),
+        )
+        return
+    }
+
+    val phase = runningWavePhase(frameNanos, row)
+    for (ring in 0 until RIPPLE_RING_COUNT) {
+        val raw = phase + ring / RIPPLE_RING_COUNT.toFloat()
+        val u = if (raw >= 1f) raw - 1f else raw
+        val alpha = rippleAlpha(u)
+        if (alpha <= 0f) continue
+        val ease = 1f - (1f - u).pow(RIPPLE_CURVE_EXPONENT)
+        val radius = (RIPPLE_RADIUS_START_DP + RIPPLE_RADIUS_SPAN_DP * ease).dp.toPx()
+        val stroke = (RIPPLE_STROKE_START_DP - RIPPLE_STROKE_TAPER_DP * ease).dp.toPx()
+        drawCircle(
+            color = colors.primary.copy(alpha = alpha),
+            radius = radius,
+            style = Stroke(width = stroke),
+        )
+    }
+}
+
+private fun rippleAlpha(u: Float): Float =
+    when {
+        u < RIPPLE_RISE_END -> {
+            val t = (u / RIPPLE_RISE_END).coerceIn(0f, 1f)
+            val smooth = t * t * (3f - 2f * t)
+            RIPPLE_RISE_START_ALPHA + (1f - RIPPLE_RISE_START_ALPHA) * smooth
+        }
+        u <= RIPPLE_PLATEAU_END -> 1f
+        else ->
+            (1f - (u - RIPPLE_PLATEAU_END) / RIPPLE_FADE_SPAN)
+                .coerceAtLeast(0f)
+                .pow(RIPPLE_CURVE_EXPONENT)
+    }
+
+@Composable
+internal fun ConversationRunningMark(frame: LongState) {
+    val colors = MaterialTheme.colorScheme
+    val paths = remember { ConversationRunningMarkPaths() }
+    Canvas(Modifier.size(16.dp)) { drawConversationRunningMark(colors, frame.longValue, paths) }
+}
+
+internal fun DrawScope.drawConversationRunningMark(
     colors: ColorScheme,
     frameNanos: Long,
-    row: Int,
-    paths: RunningWavePaths = RunningWavePaths(),
+    paths: ConversationRunningMarkPaths = ConversationRunningMarkPaths(),
 ) {
     val reducedMotion = frameNanos == STATIC_RUNNING_FRAME
     val outerAngleDegrees: Float
@@ -103,7 +174,8 @@ internal fun DrawScope.drawRunningWave(
         outerAngleDegrees = 0f
         axisBlend = 0f
     } else {
-        val phase = runningWavePhase(frameNanos, row)
+        val phase =
+            Math.floorMod(frameNanos, CONVERSATION_CYCLE_NANOS).toFloat() / CONVERSATION_CYCLE_NANOS
         val beatIndex = if (phase < 0.5f) 0 else 1
         val beatProgress = if (beatIndex == 0) phase * 2f else (phase - 0.5f) * 2f
         val eased = beatEase(beatProgress)

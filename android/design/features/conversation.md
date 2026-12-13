@@ -484,8 +484,17 @@ The activity row uses page background, a 16dp status slot, 8dp gaps
 to content and a 48dp Stop slot. Use at least 48dp height when queued
 or running, and 24dp when stopped. Text is one `bodySmall` (12/16sp, weight 400) line in `OnSurfaceVariant`, ellipsized with the full accessible string.
 Center icon, status and action vertically. Use a supporting-color clock
-for queue and the [running pulse](inbox.md#running-pulse) at base phase
-for active work. Pause animation outside the foreground and viewport.
+for queue. For active work, use an opaque `Primary` four-petal Okou mark
+(`okou_logomark` outer contour, 7.62dp outer radius inside the 16 × 16dp slot)
+with a hollow tilted oval cutout (24.59° clockwise from vertical) running a
+two-beat 1.6s cycle (800ms per beat): each beat rotates the outer contour 90°
+clockwise using `0.35 · easeInOutCubic(u) + 0.65 · easeInOutQuint(u)` for a
+seamless 180° wrap while linearly morphing the inner oval semi-axes between
+`0.475R × 0.320R` and `0.320R × 0.475R` through a pure circle (`0.3975R`) at
+mid-beat. Maintain at least 3:1 contrast against the page background. Pause
+animation outside the foreground and viewport; reduced motion shows the static
+upright mark (`0°` rotation, `0.475R × 0.320R` oval cutout at 24.59°) at full
+`Primary` opacity.
 
 At the end of a full transcript, keep 24dp from the last visible activity,
 stopped status, failure card border, reply action glyphs, or completion

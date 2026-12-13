@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
@@ -34,6 +35,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
+import kotlin.math.pow
+import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -66,7 +69,138 @@ class ChatRunningWaveTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun runningMarkContrastsWithOrdinaryAndSelectedRowsThroughoutTheCycle() {
+    fun chatListRipplesContrastWithOrdinaryAndSelectedRowsThroughoutTheCycle() {
+        val frames =
+            longArrayOf(
+                STATIC_RUNNING_FRAME,
+                0L,
+                77_000_000L,
+                154_000_000L,
+                275_000_000L,
+                550_000_000L,
+                825_000_000L,
+                1_099_999_999L,
+                1_100_000_000L,
+                1_650_000_000L,
+                2_199_999_999L,
+                2_200_000_000L,
+            )
+        for (palette in UserPreferencesColorTheme.entries) {
+            for (dark in listOf(false, true)) {
+                val colors = resolvePalette(palette, dark)
+                for ((background, content) in
+                    listOf(
+                        colors.surface to colors.onSurface,
+                        colors.secondaryContainer to colors.onSecondaryContainer,
+                    )) {
+                    for (frame in frames) {
+                        val context = "$palette dark=$dark background=$background at ${frame}ns"
+                        val pixels = renderRipple(frame, colors, background)
+                        assertRippleContrast(
+                            pixels,
+                            activeRippleRadiusPx(frame),
+                            colors.primary,
+                            background,
+                            content,
+                            context,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun activeRippleRadiusPx(frame: Long): Int {
+        if (frame == STATIC_RUNNING_FRAME) return (3.2f * 4f).roundToInt()
+        val phase = runningWavePhase(frame, row = 0)
+        val u0 = if (phase >= 1f) phase - 1f else phase
+        val u1 = (phase + 0.5f).let { if (it >= 1f) it - 1f else it }
+        val activeU = if (u0 in 0.07f..0.58f) u0 else u1
+        val ease = 1f - (1f - activeU).pow(1.35f)
+        return ((1.9f + 5.5f * ease) * 4f).roundToInt()
+    }
+
+    private fun assertRippleContrast(
+        pixels: PixelMap,
+        sampleRadius: Int,
+        primary: Color,
+        background: Color,
+        content: Color,
+        context: String,
+    ) {
+        // The hollow center stays background across every frame so it never reads as an unread dot.
+        assertEquals("$context hollow center", background, pixels[32, 32])
+        // The rings stay inside the 16 x 16dp canvas without edge clipping.
+        assertEquals("$context outer left edge", background, pixels[0, 32])
+        assertEquals("$context outer right edge", background, pixels[63, 32])
+        assertEquals("$context outer top edge", background, pixels[32, 0])
+        assertEquals("$context outer bottom edge", background, pixels[32, 63])
+        // At every frame, the active plateau ring is opaque Primary at all four cardinal axes.
+        val ringSamples =
+            listOf(
+                pixels[32 + sampleRadius, 32],
+                pixels[32 - sampleRadius, 32],
+                pixels[32, 32 + sampleRadius],
+                pixels[32, 32 - sampleRadius],
+            )
+        for (sample in ringSamples) {
+            assertEquals("$context active plateau ring", primary, sample)
+        }
+        assertContrastWithStateLayers(pixels[32 + sampleRadius, 32], background, content, context)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun chatListRipplesExpandWithClearRingGapAndWrapSmoothly() {
+        val start = renderRipple(0L)
+        val quarter = renderRipple(550_000_000L)
+        val half = renderRipple(1_100_000_000L)
+        val threeQuarters = renderRipple(1_650_000_000L)
+        val wrap = renderRipple(2_200_000_000L)
+
+        // t=0: ring 0 launches near r=7.6px (~14% alpha), ring 1 sits at r=21px (100% alpha),
+        // with a strictly hollow center (r=0) and a clear empty gap at r=15px.
+        assertEquals(0f, start[32, 32].alpha, 0f)
+        assertTrue(start[40, 32].alpha in 0.10f..0.20f)
+        assertEquals(0f, start[47, 32].alpha, 0f)
+        assertEquals(1f, start[53, 32].alpha, 0f)
+
+        // t=0.55s: ring 0 has expanded into r=15px (100% alpha), ring 1 has expanded to r=26px
+        // (~50% alpha fade), leaving r=21px as a clean empty gap between the two rings.
+        assertEquals(0f, quarter[32, 32].alpha, 0f)
+        assertEquals(1f, quarter[47, 32].alpha, 0f)
+        assertEquals(0f, quarter[53, 32].alpha, 0f)
+        assertTrue(quarter[58, 32].alpha in 0.40f..0.60f)
+
+        // Half-cycle (1.1s) swaps the two staggered rings identically, and 2.2s wraps cleanly.
+        for (x in listOf(32, 40, 47, 53, 58)) {
+            assertEquals("half swap at x=$x", start[x, 32], half[x, 32])
+            assertEquals("three-quarter swap at x=$x", quarter[x, 32], threeQuarters[x, 32])
+            assertEquals("cycle wrap at x=$x", start[x, 32], wrap[x, 32])
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun reducedMotionShowsTwoStaticConcentricHollowRipplesInChatList() {
+        val pixels = renderRipple(STATIC_RUNNING_FRAME)
+        // Hollow center (no unread-like dot).
+        assertEquals(0f, pixels[32, 32].alpha, 0f)
+        // Inner static ring: r=3.2dp (12.8px) at full opacity on all four axes.
+        assertEquals(1f, pixels[45, 32].alpha, 0f)
+        assertEquals(1f, pixels[19, 32].alpha, 0f)
+        assertEquals(1f, pixels[32, 45].alpha, 0f)
+        assertEquals(1f, pixels[32, 19].alpha, 0f)
+        // Clear gap between inner and outer rings (r=19px).
+        assertEquals(0f, pixels[51, 32].alpha, 0f)
+        // Outer static ring: r=6.1dp (24.4px) at 50% opacity, with clean outer margin.
+        assertTrue(pixels[56, 32].alpha in 0.45f..0.55f)
+        assertEquals(0f, pixels[63, 32].alpha, 0f)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun conversationRunningMarkContrastsAcrossPalettesThroughoutTheCycle() {
         val frames =
             longArrayOf(
                 STATIC_RUNNING_FRAME,
@@ -79,58 +213,39 @@ class ChatRunningWaveTest {
                 1_599_999_999L,
                 1_600_000_000L,
             )
-        val paths = RunningWavePaths()
+        val paths = ConversationRunningMarkPaths()
         for (palette in UserPreferencesColorTheme.entries) {
             for (dark in listOf(false, true)) {
                 val colors = resolvePalette(palette, dark)
-                for ((background, content) in
-                    listOf(
-                        colors.surface to colors.onSurface,
-                        colors.secondaryContainer to colors.onSecondaryContainer,
-                    )) {
-                    for (frame in frames) {
-                        val context = "$palette dark=$dark background=$background at ${frame}ns"
-                        val pixels = render(frame, colors, background, paths)
-                        assertMarkContrast(pixels, colors.primary, background, content, context)
+                for (frame in frames) {
+                    val context = "$palette dark=$dark conversation mark at ${frame}ns"
+                    val pixels = renderConversationMark(frame, colors, colors.surface, paths)
+                    assertEquals("$context hollow center", colors.surface, pixels[32, 32])
+                    // At 4 px/dp, r=19 px lies inside the solid four-petal ring at every angle.
+                    val petalSamples =
+                        listOf(pixels[51, 32], pixels[13, 32], pixels[32, 51], pixels[32, 13])
+                    for (sample in petalSamples) {
+                        assertEquals("$context solid petal body", colors.primary, sample)
                     }
+                    assertContrastWithStateLayers(
+                        pixels[51, 32],
+                        colors.surface,
+                        colors.onSurface,
+                        context,
+                    )
                 }
             }
         }
     }
 
-    private fun assertMarkContrast(
-        pixels: PixelMap,
-        primary: Color,
-        background: Color,
-        content: Color,
-        context: String,
-    ) {
-        // The hollow center stays background across every frame so it never reads as an unread dot.
-        assertEquals("$context hollow center", background, pixels[32, 32])
-        // At 4 px/dp, r=19 px lies inside the solid four-petal ring (14.5 px < r < 23.5 px) at
-        // every angle.
-        val petalSamples = listOf(pixels[51, 32], pixels[13, 32], pixels[32, 51], pixels[32, 13])
-        for (sample in petalSamples) {
-            assertEquals("$context solid petal body", primary, sample)
-        }
-        // Rest, hover and press layers cover both the mark and the row.
-        for (alpha in listOf(0f, 0.08f, 0.10f)) {
-            val layer = content.copy(alpha = alpha)
-            val mark = layer.compositeOver(pixels[51, 32]).luminance()
-            val row = layer.compositeOver(background).luminance()
-            val ratio = (maxOf(mark, row) + 0.05f) / (minOf(mark, row) + 0.05f)
-            assertTrue("$context layer=$alpha contrast=$ratio", ratio >= 3f)
-        }
-    }
-
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun outerPetalsRotateByBeatWhileInnerOvalMorphsThroughCircleToOrthogonalOval() {
-        val beat0Start = render(0L)
-        val beat0Mid = render(400_000_000L)
-        val beat1Start = render(800_000_000L)
-        val beat1Mid = render(1_200_000_000L)
-        val wrap = render(1_600_000_000L)
+    fun conversationOuterPetalsRotateByBeatWhileInnerOvalMorphsThroughCircleToOrthogonalOval() {
+        val beat0Start = renderConversationMark(0L)
+        val beat0Mid = renderConversationMark(400_000_000L)
+        val beat1Start = renderConversationMark(800_000_000L)
+        val beat1Mid = renderConversationMark(1_200_000_000L)
+        val wrap = renderConversationMark(1_600_000_000L)
 
         // Outer four-petal tips sit on cardinal axes at beat rests (0°/90°/180°) and diagonals at
         // mid-beats (45°/135°).
@@ -177,8 +292,8 @@ class ChatRunningWaveTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun reducedMotionKeepsTheStaticUprightOkouMarkStill() {
-        val pixels = render(STATIC_RUNNING_FRAME)
+    fun conversationReducedMotionKeepsTheStaticUprightOkouMarkStill() {
+        val pixels = renderConversationMark(STATIC_RUNNING_FRAME)
         assertEquals(0f, pixels[32, 32].alpha, 0f)
         assertEquals(1f, pixels[60, 32].alpha, 0f)
         assertEquals(0f, pixels[52, 52].alpha, 0f)
@@ -186,12 +301,37 @@ class ChatRunningWaveTest {
         assertEquals(1f, pixels[41, 36].alpha, 0f)
     }
 
-    private fun render(
+    private fun assertContrastWithStateLayers(
+        sample: Color,
+        background: Color,
+        content: Color,
+        context: String,
+    ) {
+        // Rest, hover and press layers cover both the indicator and the row.
+        for (alpha in listOf(0f, 0.08f, 0.10f)) {
+            val layer = content.copy(alpha = alpha)
+            val mark = layer.compositeOver(sample).luminance()
+            val row = layer.compositeOver(background).luminance()
+            val ratio = (maxOf(mark, row) + 0.05f) / (minOf(mark, row) + 0.05f)
+            assertTrue("$context layer=$alpha contrast=$ratio", ratio >= 3f)
+        }
+    }
+
+    private fun renderRipple(
         frame: Long,
         colors: ColorScheme = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false),
         background: Color = Color.Transparent,
-        paths: RunningWavePaths = RunningWavePaths(),
-    ): PixelMap {
+    ): PixelMap = renderIndicator(background) { drawRunningWave(colors, frame, row = 0) }
+
+    private fun renderConversationMark(
+        frame: Long,
+        colors: ColorScheme = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false),
+        background: Color = Color.Transparent,
+        paths: ConversationRunningMarkPaths = ConversationRunningMarkPaths(),
+    ): PixelMap =
+        renderIndicator(background) { drawConversationRunningMark(colors, frame, paths = paths) }
+
+    private fun renderIndicator(background: Color, draw: DrawScope.() -> Unit): PixelMap {
         val bitmap = ImageBitmap(64, 64)
         CanvasDrawScope().draw(
             Density(4f),
@@ -200,7 +340,7 @@ class ChatRunningWaveTest {
             Size(64f, 64f),
         ) {
             drawRect(background)
-            drawRunningWave(colors, frame, row = 0, paths = paths)
+            draw()
         }
         return bitmap.toPixelMap()
     }
