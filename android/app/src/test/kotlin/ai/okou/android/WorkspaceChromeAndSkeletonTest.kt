@@ -13,6 +13,7 @@ import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactRowPlaceholder
 import ai.okou.android.artifacts.ChatArtifactResources
 import ai.okou.android.artifacts.ConfirmedArtifactCatalog
+import ai.okou.android.artifacts.ImageViewerToolbar
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatModelSubtitle
 import ai.okou.android.chat.ComposerWorkflowCatalog
@@ -955,6 +956,20 @@ class WorkspaceChromeAndSkeletonTest {
                                 onFind = {},
                             )
                         }
+                        Box(Modifier.testTag("image_viewer_toolbar_host")) {
+                            ImageViewerToolbar(
+                                backLabel = R.string.artifact_return_list,
+                                onBack = {},
+                                wide = false,
+                                expanded = false,
+                                onExpand = null,
+                                saveEnabled = false,
+                                onSave = null,
+                                onShare = null,
+                                onSource = null,
+                                links = null,
+                            )
+                        }
                     }
                 }
             }
@@ -982,6 +997,20 @@ class WorkspaceChromeAndSkeletonTest {
         assertTrue(
             "ConversationToolbarActions overflow button should draw a keyboard focus outline",
             hasAddedColorPixels(overflowUnfocused, overflowFocused, colors.onSurface.toArgb()),
+        )
+
+        val viewerHost = compose.onNodeWithTag("image_viewer_toolbar_host")
+        val viewerUnfocused = viewerHost.captureToImage().toPixelMap()
+        val viewerBack =
+            compose.onNodeWithContentDescription(
+                compose.activity.getString(R.string.artifact_return_list),
+            )
+        viewerBack.performSemanticsAction(SemanticsActions.RequestFocus)
+        viewerBack.assertIsFocused()
+        val viewerFocused = viewerHost.captureToImage().toPixelMap()
+        assertTrue(
+            "ImageViewerButton should draw a keyboard focus outline",
+            hasAddedColorPixels(viewerUnfocused, viewerFocused, colors.onSurface.toArgb()),
         )
     }
 

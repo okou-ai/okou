@@ -278,11 +278,14 @@ internal constructor(
         }
     }
 
+    private fun isPreviewRetainedQuery(query: ArtifactQuery): Boolean =
+        query == previewVisit?.query || query == sourceReturnVisit?.query
+
     private fun freshCatalog(query: ArtifactQuery): ConfirmedArtifactCatalog? {
         val cached = catalogs[query] ?: return null
         if (
             query.chatThreadId == null &&
-                query != previewVisit?.query &&
+                !isPreviewRetainedQuery(query) &&
                 !cached.cachedAt.isFreshMemorySnapshot()
         ) {
             catalogs.remove(query)
@@ -292,13 +295,12 @@ internal constructor(
     }
 
     private fun expireWorkspaceCatalogsForEntry(targetQuery: ArtifactQuery) {
-        val retained = previewVisit?.query
         val iterator = catalogs.entries.iterator()
         while (iterator.hasNext()) {
             val (query, cached) = iterator.next()
             if (
                 query.chatThreadId == null &&
-                    query != retained &&
+                    !isPreviewRetainedQuery(query) &&
                     !cached.cachedAt.isFreshMemorySnapshot()
             ) {
                 iterator.remove()
@@ -308,7 +310,7 @@ internal constructor(
         if (
             current.query == targetQuery &&
                 targetQuery.chatThreadId == null &&
-                targetQuery != retained &&
+                !isPreviewRetainedQuery(targetQuery) &&
                 current.catalog != null &&
                 targetQuery !in catalogs
         ) {

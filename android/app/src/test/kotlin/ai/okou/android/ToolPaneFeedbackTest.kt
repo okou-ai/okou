@@ -14,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -148,6 +150,7 @@ class ToolPaneFeedbackTest {
         // Exiting the child scope retires displayed and waiting notices while preserving
         // any unrelated orders the parent still retains.
         compose.runOnIdle {
+            announcements.dismiss(99L)
             announcements.retain(listOf(1L, 2L, 99L))
             notices.value = listOf(older.copy(order = 10), newer.copy(order = 11))
         }
@@ -155,9 +158,37 @@ class ToolPaneFeedbackTest {
         compose.runOnIdle { childScope.value++ }
         first.assertDoesNotExist()
         second.assertDoesNotExist()
+        compose.runOnIdle {
+            assertTrue(announcements.contains(99L))
+            assertTrue(announcements.contains(10L))
+            assertTrue(announcements.contains(11L))
+            assertFalse(announcements.contains(12L))
+        }
 
         // A new round in the remounted scope still announces normally.
         compose.runOnIdle { notices.value = listOf(newer.copy(order = 12)) }
         second.assertIsDisplayed()
+    }
+
+    @Test
+    fun nonInteractiveRememberPaneReadFeedbackDoesNotPruneDismissedOrders() {
+        val announcements = PaneReadAnnouncements()
+        announcements.dismiss(42L)
+        val interactive = mutableStateOf(false)
+        compose.setContent {
+            OkouTheme {
+                CompositionLocalProvider(LocalDestinationInteractive provides interactive.value) {
+                    val snackbar =
+                        rememberPaneReadFeedback(
+                            announcements = announcements,
+                            notices = emptyList(),
+                        )
+                    WorkspaceFeedbackHost(snackbar, Modifier, manageTimeout = false)
+                }
+            }
+        }
+        compose.runOnIdle { assertTrue(announcements.contains(42L)) }
+        compose.runOnIdle { interactive.value = true }
+        compose.runOnIdle { assertFalse(announcements.contains(42L)) }
     }
 }

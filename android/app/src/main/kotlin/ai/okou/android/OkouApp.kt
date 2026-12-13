@@ -644,14 +644,14 @@ internal fun OkouApp(
     val artifactVisibleQuery = ArtifactQuery(artifactPage.filter, activeHubSearch.keyword)
     val currentArtifactQuery by rememberUpdatedState(artifactVisibleQuery)
     ArtifactVisibilityLifecycle(artifacts)
-    LaunchedEffect(artifacts, artifactsHubActive, artifactsFromAllSearch) {
-        artifacts?.setActive(
-            artifactsHubActive,
-            currentArtifactQuery,
-            showCatalog = !artifactsFromAllSearch,
-        )
-    }
     if (artifactsHubActive) {
+        LaunchedEffect(artifacts, artifactsFromAllSearch) {
+            artifacts?.setActive(
+                true,
+                currentArtifactQuery,
+                showCatalog = !artifactsFromAllSearch,
+            )
+        }
         DisposableEffect(artifacts) { onDispose { artifacts?.setActive(false) } }
     }
     var previousHubKeyword by remember { mutableStateOf(activeHubSearch.keyword) }

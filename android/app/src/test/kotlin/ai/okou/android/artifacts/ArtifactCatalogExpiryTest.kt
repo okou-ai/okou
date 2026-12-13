@@ -185,14 +185,21 @@ class ArtifactCatalogExpiryTest {
                 model.showArtifactVisit(visit)
                 clock += 10.minutes
 
-                val started = Channel<String>(2)
+                val started = Channel<String>(3)
                 val releaseAll = CountDownLatch(1)
                 val releaseFiles = CountDownLatch(1)
+                val releaseDetour = CountDownLatch(1)
+                var allRequests = 0
                 api.commandResponse = { request ->
                     if (request.requestUrl?.encodedPath == "/api/artifacts/catalog") {
                         val kind = request.requestUrl?.queryParameter("kind")
                         check(started.trySend(kind ?: "ALL").isSuccess)
-                        val gate = if (kind == "file") releaseFiles else releaseAll
+                        val gate =
+                            when {
+                                kind == "file" -> releaseFiles
+                                allRequests++ == 0 -> releaseAll
+                                else -> releaseDetour
+                            }
                         check(gate.await(8, TimeUnit.SECONDS))
                         jsonResponse(
                             singleArtifactCatalog(if (kind == "file") "file-2" else "all-2"),
@@ -209,6 +216,20 @@ class ArtifactCatalogExpiryTest {
                     releaseAll.countDown()
                     model.state.first { it.query == all && it.reading == null }
 
+                    // Detouring with retainSourcePreview keeps All pinned across hub exit + 10m.
+                    model.retainSourcePreview()
+                    model.showArtifactVisit(null)
+                    model.setActive(false)
+                    clock += 10.minutes
+                    model.setActive(true, all)
+                    assertEquals("ALL", started.receive())
+                    runCurrent()
+                    assertEquals(listOf("all-2"), model.state.value.page?.items?.map { it.id })
+                    assertNull(model.state.value.initialReadRound)
+                    releaseDetour.countDown()
+                    model.state.first { it.query == all && it.reading == null }
+                    model.finishSourceDetour(restore = false)
+
                     // Switching back to unpinned expired Files evicts it and starts a first read.
                     model.query(files, debounce = false)
                     assertEquals("file", started.receive())
@@ -218,6 +239,7 @@ class ArtifactCatalogExpiryTest {
                 } finally {
                     releaseAll.countDown()
                     releaseFiles.countDown()
+                    releaseDetour.countDown()
                     started.close()
                 }
             }
