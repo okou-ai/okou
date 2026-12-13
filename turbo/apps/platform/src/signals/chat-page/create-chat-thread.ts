@@ -143,7 +143,7 @@ import type { ChatActionContext } from "./chat-action-context.ts";
 import { createChatConversationLocatorSignals } from "./chat-conversation-locator.ts";
 import {
   chatEventTreeContent,
-  chatEventTreePlan,
+  planChatEventBody,
   isTransientOutputMessage,
 } from "./chat-event-body-blocks.ts";
 import {
@@ -1193,199 +1193,134 @@ interface EventTreeRegistries {
   readonly imageLoads: ImageLoadRegistry;
 }
 
-type PermissionCardDescriptorBlock = Extract<
-  CardDescriptorBlock,
-  { type: "permission-action" | "permission-batch-action" }
->;
-
-function createPermissionCardRefRegistrar(cards: EventTreeRegistries) {
-  return command(
-    ({ set }, descriptor: PermissionCardDescriptorBlock): MarkdownCardRef => {
-      if (descriptor.type === "permission-batch-action") {
-        return {
-          kind: descriptor.type,
-          originalUrl: descriptor.descriptor.originalUrl,
-          signals: set(
-            cards.permissionBatchCardSignals.register$,
-            descriptor.descriptor,
-          ),
-        };
-      }
-      return {
-        kind: descriptor.type,
-        signals: set(
-          cards.permissionCardSignals.register$,
-          descriptor.descriptor,
-        ),
-      };
-    },
-  );
-}
-
-type MailDraftCardDescriptorBlock = Extract<
-  CardDescriptorBlock,
-  { type: "mail-draft" }
->;
-
-function createMailDraftCardRefRegistrar(cards: EventTreeRegistries) {
-  return command(
-    ({ set }, descriptor: MailDraftCardDescriptorBlock): MarkdownCardRef => {
-      return {
-        kind: descriptor.type,
-        signals: set(
-          cards.mailDraftCardSignals.register$,
-          descriptor.descriptor,
-        ),
-      };
-    },
-  );
-}
-
-type UserActionCardDescriptorBlock = Extract<
-  CardDescriptorBlock,
-  {
-    type:
-      | "banking-action"
-      | "wallet-action"
-      | "browser-user-action"
-      | "elicitation-action";
-  }
->;
-
-function createUserActionCardRefRegistrar(cards: EventTreeRegistries) {
-  return command(
-    ({ set }, descriptor: UserActionCardDescriptorBlock): MarkdownCardRef => {
-      switch (descriptor.type) {
-        case "banking-action": {
-          return {
-            kind: descriptor.type,
-            signals: set(
-              cards.bankingCardSignals.register$,
-              descriptor.descriptor,
-            ),
-          };
-        }
-        case "wallet-action": {
-          return {
-            kind: descriptor.type,
-            signals: set(
-              cards.walletCardSignals.register$,
-              descriptor.descriptor,
-            ),
-          };
-        }
-        case "browser-user-action": {
-          return {
-            kind: descriptor.type,
-            signals: set(
-              cards.browserUserActionCardSignals.register$,
-              descriptor.descriptor,
-            ),
-          };
-        }
-        case "elicitation-action": {
-          return {
-            kind: descriptor.type,
-            signals: set(
-              cards.elicitationActionCardSignals.register$,
-              descriptor.descriptor,
-            ),
-          };
-        }
-      }
-    },
-  );
-}
-
 function createCardRefRegistrar(
   cards: EventTreeRegistries,
 ): Command<MarkdownCardRef, [CardDescriptorBlock]> {
-  const registerPermissionCardRef$ = createPermissionCardRefRegistrar(cards);
-  const registerMailDraftCardRef$ = createMailDraftCardRefRegistrar(cards);
-  const registerUserActionCardRef$ = createUserActionCardRefRegistrar(cards);
   return command(
-    ({ set }, descriptor: CardDescriptorBlock): MarkdownCardRef => {
-      switch (descriptor.type) {
+    (
+      { set },
+      { type: kind, descriptor }: CardDescriptorBlock,
+    ): MarkdownCardRef => {
+      switch (kind) {
         case "subscription-reset": {
           return {
-            kind: descriptor.type,
+            kind,
             signals: set(
               cards.subscriptionResetCardSignals.register$,
-              descriptor.descriptor,
+              descriptor,
             ),
           };
         }
         case "connector-action": {
           return {
-            kind: descriptor.type,
-            signals: set(
-              cards.connectorCardSignals.register$,
-              descriptor.descriptor,
-            ),
+            kind,
+            signals: set(cards.connectorCardSignals.register$, descriptor),
           };
         }
         case "connector-account-action": {
           return {
-            kind: descriptor.type,
+            kind,
             signals: set(
               cards.connectorAccountActionCardSignals.register$,
-              descriptor.descriptor,
+              descriptor,
             ),
           };
         }
         case "remote-device-approval": {
           const { register$ } = cards.remoteDeviceApprovalSignals;
-          const signals = set(register$, descriptor.descriptor);
-          return { kind: descriptor.type, signals };
+          const signals = set(register$, descriptor);
+          return { kind, signals };
         }
-        case "permission-action":
         case "permission-batch-action": {
-          return set(registerPermissionCardRef$, descriptor);
+          return {
+            kind,
+            originalUrl: descriptor.originalUrl,
+            signals: set(
+              cards.permissionBatchCardSignals.register$,
+              descriptor,
+            ),
+          };
+        }
+        case "permission-action": {
+          return {
+            kind,
+            signals: set(cards.permissionCardSignals.register$, descriptor),
+          };
         }
         case "unavailable-action": {
-          return { kind: descriptor.type };
+          return { kind };
         }
         case "browser-authorization": {
           return {
-            kind: descriptor.type,
+            kind,
             signals: set(
               cards.browserAuthorizationCardSignals.register$,
-              descriptor.descriptor,
+              descriptor,
             ),
           };
         }
         case "plan-upgrade": {
           return {
-            kind: descriptor.type,
-            signals: set(
-              cards.planUpgradeCardSignals.register$,
-              descriptor.descriptor,
-            ),
+            kind,
+            signals: set(cards.planUpgradeCardSignals.register$, descriptor),
           };
         }
         case "mail-draft": {
-          return set(registerMailDraftCardRef$, descriptor);
+          return {
+            kind,
+            signals: set(cards.mailDraftCardSignals.register$, descriptor),
+          };
         }
         case "browser-session": {
           return {
-            kind: descriptor.type,
+            kind,
             signals: cards.browserSessionSignals,
           };
         }
-        default: {
-          return set(registerUserActionCardRef$, descriptor);
+        case "banking-action": {
+          return {
+            kind,
+            signals: set(cards.bankingCardSignals.register$, descriptor),
+          };
+        }
+        case "wallet-action": {
+          return {
+            kind,
+            signals: set(cards.walletCardSignals.register$, descriptor),
+          };
+        }
+        case "browser-user-action": {
+          return {
+            kind,
+            signals: set(
+              cards.browserUserActionCardSignals.register$,
+              descriptor,
+            ),
+          };
+        }
+        case "elicitation-action": {
+          return {
+            kind,
+            signals: set(
+              cards.elicitationActionCardSignals.register$,
+              descriptor,
+            ),
+          };
         }
       }
     },
   );
 }
 
-interface EventTree {
+interface EventBodyIdentity {
   readonly content: string;
   /** The same text and ID can switch from a streaming URL tail to final. */
   readonly requireUrlTerminator: boolean;
   readonly mailDraftBatchEnabled: boolean;
   readonly footnotesEnabled: boolean;
+}
+
+interface EventTree extends EventBodyIdentity {
   readonly tree: Root | undefined;
   /** Diagram sources this event shows, prepared when it becomes visible. */
   readonly diagramCodes?: readonly string[];
@@ -1393,12 +1328,18 @@ interface EventTree {
 
 interface RichEventTreePlan {
   readonly eventId: string;
-  readonly content: string;
+  readonly body: EventBodyIdentity;
   readonly treeSource: string;
   readonly descriptors: readonly CardDescriptorBlock[];
-  readonly requireUrlTerminator: boolean;
-  readonly mailDraftBatchEnabled: boolean;
-  readonly footnotesEnabled: boolean;
+}
+
+function sameEventBody(entry: EventTree | undefined, body: EventBodyIdentity) {
+  return (
+    entry?.content === body.content &&
+    entry.requireUrlTerminator === body.requireUrlTerminator &&
+    entry.mailDraftBatchEnabled === body.mailDraftBatchEnabled &&
+    entry.footnotesEnabled === body.footnotesEnabled
+  );
 }
 
 function createEventTreeParser(registries: EventTreeRegistries) {
@@ -1426,7 +1367,7 @@ function createEventTreeParser(registries: EventTreeRegistries) {
       const tree = parseMarkdownTree(plan.treeSource, {
         math: true,
         mermaid: true,
-        footnotes: plan.footnotesEnabled,
+        footnotes: plan.body.footnotesEnabled,
         cards,
         tableExportThreadId: chatActionContext.threadId,
       });
@@ -1444,11 +1385,11 @@ function createEventTreeParser(registries: EventTreeRegistries) {
       );
       set(embedMarkdownMailDrafts$, tree, mailDraftCardSignals, {
         registry: mailDraftBatch,
-        enabled: plan.mailDraftBatchEnabled,
-        sourceLinks: plan.mailDraftBatchEnabled
+        enabled: plan.body.mailDraftBatchEnabled,
+        sourceLinks: plan.body.mailDraftBatchEnabled
           ? markdownMailDraftBatchLinks(
               plan.treeSource,
-              plan.requireUrlTerminator && !/\s$/u.test(plan.content),
+              plan.body.requireUrlTerminator && !/\s$/u.test(plan.body.content),
             )
           : [],
       });
@@ -1460,16 +1401,24 @@ function createEventTreeParser(registries: EventTreeRegistries) {
   );
 }
 
+function needsTreeFeatures(event: ChatEvent): boolean {
+  const content = event.content;
+  if (
+    !content ||
+    !(content.includes("/mail/drafts/batch") || content.includes("[^"))
+  ) {
+    return false;
+  }
+  return chatEventTreeContent(event) !== null;
+}
+
 function planEventTreeUpdates(
   events: readonly ChatEvent[],
   current: ReadonlyMap<string, EventTree>,
   chatActionContext: ChatActionContext,
   mailDraftBatchEnabled: boolean,
   footnotesEnabled: boolean,
-): {
-  readonly next: Map<string, EventTree> | undefined;
-  readonly richPlans: RichEventTreePlan[];
-} {
+) {
   let next: Map<string, EventTree> | undefined;
   const richPlans: RichEventTreePlan[] = [];
   for (const event of events) {
@@ -1477,52 +1426,28 @@ function planEventTreeUpdates(
     if (content === null) {
       continue;
     }
-    const requireUrlTerminator = isTransientOutputMessage(event);
-    const eventBatchEnabled =
-      mailDraftBatchEnabled && content.includes("/mail/drafts/batch");
-    const eventFootnotesEnabled = footnotesEnabled && content.includes("[^");
-    const cached = current.get(event.id);
-    if (
-      cached?.content === content &&
-      cached.requireUrlTerminator === requireUrlTerminator &&
-      cached.mailDraftBatchEnabled === eventBatchEnabled &&
-      cached.footnotesEnabled === eventFootnotesEnabled
-    ) {
+    const eventId = event.id;
+    const body = {
+      content,
+      requireUrlTerminator: isTransientOutputMessage(event),
+      mailDraftBatchEnabled:
+        mailDraftBatchEnabled && content.includes("/mail/drafts/batch"),
+      footnotesEnabled: footnotesEnabled && content.includes("[^"),
+    };
+    if (sameEventBody(current.get(eventId), body)) {
       continue;
     }
-    const plan = chatEventTreePlan(event, chatActionContext, eventBatchEnabled);
-    if (plan === null) {
-      continue;
-    }
+    const plan = planChatEventBody(body, eventId, chatActionContext);
     const plainTree = createPlainMarkdownTree(plan.treeSource, {
       mathEnabled: true,
     });
     next ??= new Map(current);
-    if (plainTree !== null) {
-      next.set(event.id, {
-        content: plan.content,
-        requireUrlTerminator: plan.requireUrlTerminator,
-        mailDraftBatchEnabled: eventBatchEnabled,
-        footnotesEnabled: eventFootnotesEnabled,
-        tree: plainTree,
-      });
-      continue;
+    // Hide the prior tree during a rich parse. The pending entry also
+    // deduplicates concurrent ensures for the same body.
+    next.set(eventId, { ...body, tree: plainTree ?? undefined });
+    if (plainTree === null) {
+      richPlans.push({ eventId, body, ...plan });
     }
-    // A streaming event must stop showing its prior tree while the new rich
-    // body loads. This pending identity also deduplicates concurrent ensures.
-    next.set(event.id, {
-      content: plan.content,
-      requireUrlTerminator: plan.requireUrlTerminator,
-      mailDraftBatchEnabled: eventBatchEnabled,
-      footnotesEnabled: eventFootnotesEnabled,
-      tree: undefined,
-    });
-    richPlans.push({
-      eventId: event.id,
-      ...plan,
-      mailDraftBatchEnabled: eventBatchEnabled,
-      footnotesEnabled: eventFootnotesEnabled,
-    });
   }
   return { next, richPlans };
 }
@@ -1574,21 +1499,15 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       for (const plan of richPlans) {
         const pendingEntry = pending.get(plan.eventId);
         if (
-          pendingEntry?.content !== plan.content ||
-          pendingEntry.requireUrlTerminator !== plan.requireUrlTerminator ||
-          pendingEntry.mailDraftBatchEnabled !== plan.mailDraftBatchEnabled ||
-          pendingEntry.footnotesEnabled !== plan.footnotesEnabled ||
-          pendingEntry.tree !== undefined
+          !sameEventBody(pendingEntry, plan.body) ||
+          pendingEntry?.tree !== undefined
         ) {
           continue;
         }
         const { tree, diagramCodes } = set(parseEventTree$, plan);
         parsed ??= new Map(pending);
         parsed.set(plan.eventId, {
-          content: plan.content,
-          requireUrlTerminator: plan.requireUrlTerminator,
-          mailDraftBatchEnabled: plan.mailDraftBatchEnabled,
-          footnotesEnabled: plan.footnotesEnabled,
+          ...plan.body,
           tree,
           diagramCodes,
         });
@@ -1614,14 +1533,9 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       signal: AbortSignal,
     ): Promise<void> => {
       signal.throwIfAborted();
-      const hasBatchLinks = events.some((event) => {
-        return chatEventTreeContent(event)?.includes("/mail/drafts/batch");
-      });
-      const hasFootnotes = events.some((event) => {
-        return chatEventTreeContent(event)?.includes("[^");
-      });
-      const features =
-        hasBatchLinks || hasFootnotes ? await get(featureSwitches$) : undefined;
+      const features = events.some(needsTreeFeatures)
+        ? await get(featureSwitches$)
+        : undefined;
       const mailDraftBatchEnabled =
         features?.[FeatureSwitchKey.MailBatchSend] === true;
       const footnotesEnabled =

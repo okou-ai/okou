@@ -2,44 +2,13 @@ import {
   chatEventCompatibilityRole,
   isChatEventContentTextType,
 } from "@okouai/api-contracts/contracts/chat-events";
-import { messageDocumentToDisplayText } from "../okou-page/user-message-document-codec.ts";
 import {
   isInterruptControlEvent,
   isRecallControlEvent,
 } from "@okouai/api-contracts/contracts/chat-event-semantics";
-import {
-  eventBodyPlan,
-  type CardDescriptorBlock,
-} from "./parse-body-blocks.ts";
+import { eventBodyPlan } from "./parse-body-blocks.ts";
 import type { ChatActionContext } from "./chat-action-context.ts";
 import type { ChatEvent } from "./chat-event-types.ts";
-
-function chatEventBodyContent(event: ChatEvent): string {
-  if (chatEventCompatibilityRole(event.eventType) === "assistant") {
-    return isChatEventContentTextType(event.eventType)
-      ? (event.content ?? "")
-      : "";
-  }
-  if (
-    event.eventType === "input.prompt" ||
-    event.eventType === "input.automation" ||
-    event.eventType === "input.rejected"
-  ) {
-    if (event.eventType === "input.automation" && !event.userMessage) {
-      return "";
-    }
-    const content = messageDocumentToDisplayText(event.userMessage);
-    if (content === null) {
-      throw new Error(`${event.eventType} is missing a valid userMessage`);
-    }
-    return content.trim();
-  }
-  return event.content?.trim() ?? "";
-}
-
-function skipsEventBodyRendering(event: ChatEvent): boolean {
-  return isInterruptControlEvent(event) || isRecallControlEvent(event);
-}
 
 /** A provisional message can still gain more bytes at its current URL tail. */
 export function isTransientOutputMessage(event: ChatEvent): boolean {
@@ -60,44 +29,44 @@ export function hasChatEventBodyContent(event: ChatEvent): boolean {
 export function chatEventTreeContent(event: ChatEvent): string | null {
   if (
     chatEventCompatibilityRole(event.eventType) !== "assistant" ||
-    skipsEventBodyRendering(event)
+    !isChatEventContentTextType(event.eventType) ||
+    isInterruptControlEvent(event) ||
+    isRecallControlEvent(event)
   ) {
     return null;
   }
-  const content = chatEventBodyContent(event);
+  const content = event.content ?? "";
   return /\S/.test(content) ? content : null;
 }
 
-interface ChatEventTreePlan {
-  /** The raw body the plan was made from; a cache key for the parsed tree. */
-  readonly content: string;
-  readonly treeSource: string;
-  readonly descriptors: readonly CardDescriptorBlock[];
-  readonly requireUrlTerminator: boolean;
+export function planChatEventBody(
+  body: {
+    readonly content: string;
+    readonly requireUrlTerminator: boolean;
+    readonly mailDraftBatchEnabled: boolean;
+  },
+  eventId: string,
+  chatActionContext: ChatActionContext,
+) {
+  return eventBodyPlan(body.content, {
+    requireUrlTerminator: body.requireUrlTerminator,
+    chatActionContext: { ...chatActionContext, eventId },
+    mailDraftBatchEnabled: body.mailDraftBatchEnabled,
+  });
 }
 
-/**
- * Plans the single markdown document an assistant event renders as.
- */
 export function chatEventTreePlan(
   event: ChatEvent,
   chatActionContext: ChatActionContext,
-  mailDraftBatchEnabled = false,
-): ChatEventTreePlan | null {
+) {
   const content = chatEventTreeContent(event);
   if (content === null) {
     return null;
   }
-  const requireUrlTerminator = isTransientOutputMessage(event);
-  const plan = eventBodyPlan(content, {
-    requireUrlTerminator,
-    chatActionContext: { ...chatActionContext, eventId: event.id },
-    mailDraftBatchEnabled,
-  });
-  return {
+  const body = {
     content,
-    treeSource: plan.treeSource,
-    descriptors: plan.descriptors,
-    requireUrlTerminator,
+    requireUrlTerminator: isTransientOutputMessage(event),
+    mailDraftBatchEnabled: false,
   };
+  return { content, ...planChatEventBody(body, event.id, chatActionContext) };
 }

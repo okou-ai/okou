@@ -1785,8 +1785,6 @@
     },
     "browserInput": {
       "applyFailed": "Couldn't add the information. Your entries are still here.",
-      "applying": "Adding information",
-      "applyingDescription": "The browser is finishing this request.",
       "cancel": "Cancel",
       "cancelFailed": "Couldn't cancel this request.",
       "cancelled": "Request cancelled",

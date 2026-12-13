@@ -29,7 +29,10 @@ import {
 } from "./chat-action-context.ts";
 import { createCardSignalsRegistry } from "./card-signal-map.ts";
 import { currentLeftThread$ } from "./chat-thread-pane-state.ts";
-import { parseTrustedPlatformUrl } from "./trusted-platform-url.ts";
+import {
+  type TrustedPlatformLink,
+  parseTrustedPlatformLink,
+} from "./trusted-platform-url.ts";
 
 export interface RemoteDeviceApprovalDescriptor {
   readonly originalUrl: string;
@@ -41,12 +44,11 @@ export interface RemoteDeviceApprovalDescriptor {
 }
 
 export function parseRemoteDeviceApprovalUrl(
-  value: string,
+  { url, value }: TrustedPlatformLink,
   context: ChatActionContext | undefined,
 ): ChatActionParseResult<RemoteDeviceApprovalDescriptor> {
-  const url = parseTrustedPlatformUrl(value);
-  const threadId = url?.pathname.match(/^\/chats\/([^/]+)$/u)?.[1];
-  if (!url || !threadId || !url.searchParams.has("remoteConnectionApproval")) {
+  const threadId = url.pathname.match(/^\/chats\/([^/]+)$/u)?.[1];
+  if (!threadId || !url.searchParams.has("remoteConnectionApproval")) {
     return { status: "unrelated" };
   }
   const parsed = remoteDeviceApprovalSchema.safeParse({
@@ -178,9 +180,11 @@ export const remoteDeviceApprovalLink$ = computed((get) => {
   if (!threadId || !params.has("remoteConnectionApproval")) {
     return null;
   }
-  const link = `${get(pathname$)}?${params.toString()}`;
-  const result = parseRemoteDeviceApprovalUrl(link, { threadId });
-  return result.status === "valid" ? result.descriptor : null;
+  const link = parseTrustedPlatformLink(
+    `${get(pathname$)}?${params.toString()}`,
+  );
+  const result = link && parseRemoteDeviceApprovalUrl(link, { threadId });
+  return result?.status === "valid" ? result.descriptor : null;
 });
 
 const linkSignals$ = state<RemoteDeviceApprovalSignals | null>(null);

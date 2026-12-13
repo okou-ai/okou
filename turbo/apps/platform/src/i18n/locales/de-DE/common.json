@@ -1785,8 +1785,6 @@
     },
     "browserInput": {
       "applyFailed": "Die Informationen konnten nicht hinzugefügt werden. Ihre Eingaben sind noch vorhanden.",
-      "applying": "Informationen werden hinzugefügt",
-      "applyingDescription": "Der Browser schließt diese Anfrage ab.",
       "cancel": "Abbrechen",
       "cancelFailed": "Die Anfrage konnte nicht abgebrochen werden.",
       "cancelled": "Anfrage abgebrochen",

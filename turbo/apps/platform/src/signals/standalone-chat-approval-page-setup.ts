@@ -1,3 +1,4 @@
+import { parseTrustedPlatformLink } from "./chat-page/trusted-platform-url.ts";
 import { chatThreadMetadataContract } from "@okouai/api-contracts/client/chat-threads";
 import { command } from "ccstate";
 import { createElement, type ReactNode } from "react";
@@ -45,15 +46,18 @@ const loadApprovalCard$ = command(
       return null;
     }
 
-    const href = `${path}?${params.toString()}`;
+    const link = parseTrustedPlatformLink(`${path}?${params.toString()}`);
+    if (!link) {
+      return null;
+    }
     const context = { threadId: thread.body.id };
-    const banking = parseBankingActionUrl(href, context);
+    const banking = parseBankingActionUrl(link, context);
     if (banking.status === "valid") {
       const signals = createBankingSignals(banking.descriptor);
       set(signals.subscribe$, signal);
       return createElement(BankingActionCard, { signals });
     }
-    const elicitation = parseElicitationActionUrl(href, context);
+    const elicitation = parseElicitationActionUrl(link, context);
     if (elicitation.status === "valid") {
       if (!(await get(mcpFormElicitationEnabled$))) {
         return null;
@@ -63,7 +67,7 @@ const loadApprovalCard$ = command(
         variant: "standalone",
       });
     }
-    const account = parseConnectorAccountActionUrl(href, context);
+    const account = parseConnectorAccountActionUrl(link, context);
     if (account.status === "valid") {
       const signals = createConnectorAccountActionSignals(account.descriptor);
       set(signals.subscribe$, signal);

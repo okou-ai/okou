@@ -19,7 +19,7 @@ import type {
   ChatActionContext,
   ChatActionParseResult,
 } from "./chat-action-context.ts";
-import { parseTrustedPlatformUrl } from "./trusted-platform-url.ts";
+import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
 import { jsonParseOr } from "../utils.ts";
 
 export interface PermissionBatchActionDescriptor extends ChatActionCallback {
@@ -127,11 +127,10 @@ function hasValidBatchUrlStructure(value: string, url: URL): boolean {
 }
 
 export function parsePermissionBatchActionUrl(
-  value: string,
+  { url, value }: TrustedPlatformLink,
   context: ChatActionContext | undefined,
 ): ChatActionParseResult<PermissionBatchActionDescriptor> {
-  const url = parseTrustedPlatformUrl(value);
-  if (!url || url.pathname !== CONNECTOR_PERMISSION_PATHS.batch) {
+  if (url.pathname !== CONNECTOR_PERMISSION_PATHS.batch) {
     return { status: "unrelated" };
   }
   const invalid = { status: "invalid", originalUrl: value } as const;

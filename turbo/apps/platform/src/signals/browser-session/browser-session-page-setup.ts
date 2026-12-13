@@ -1,3 +1,4 @@
+import { parseTrustedPlatformLink } from "../chat-page/trusted-platform-url.ts";
 import { command } from "ccstate";
 import { createElement } from "react";
 
@@ -16,7 +17,8 @@ import { i18n } from "../../i18n/index.ts";
 export const setupBrowserSessionPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const threadId = String(get(pathParams$)?.browserThreadId ?? "");
-    const descriptor = parseBrowserSessionUrl(`/browsers/${threadId}`);
+    const link = parseTrustedPlatformLink(`/browsers/${threadId}`);
+    const descriptor = link && parseBrowserSessionUrl(link);
     const signals = descriptor
       ? createBrowserSessionPageSignals(descriptor.threadId)
       : null;

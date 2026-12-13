@@ -27,7 +27,7 @@ import {
   createCardSignalsRegistry,
   type CardSignalsRegistry,
 } from "./card-signal-map.ts";
-import { parseTrustedPlatformUrl } from "./trusted-platform-url.ts";
+import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
 
 export interface BankingActionDescriptor extends ChatActionCallback {
   readonly reason: string;
@@ -70,20 +70,14 @@ type BankingCardSignalsRegistry = CardSignalsRegistry<
   BankingSignals
 >;
 
-export function bankingActionResourceKey(
-  descriptor: BankingActionDescriptor,
-): string {
+function bankingActionResourceKey(descriptor: BankingActionDescriptor): string {
   return descriptor.callbackIds?.clientEventId ?? descriptor.originalUrl;
 }
 
 export function parseBankingActionUrl(
-  value: string,
+  { url, value }: TrustedPlatformLink,
   context: ChatActionContext | undefined,
 ): ChatActionParseResult<BankingActionDescriptor> {
-  const url = parseTrustedPlatformUrl(value);
-  if (!url) {
-    return { status: "unrelated" };
-  }
   if (url.pathname !== "/banking/access") {
     return { status: "unrelated" };
   }

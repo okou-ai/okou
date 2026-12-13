@@ -1816,8 +1816,6 @@
     },
     "browserInput": {
       "applyFailed": "No se pudo añadir la información. Tus datos siguen aquí.",
-      "applying": "Añadiendo información",
-      "applyingDescription": "El navegador está finalizando esta solicitud.",
       "cancel": "Cancelar",
       "cancelFailed": "No se pudo cancelar la solicitud.",
       "cancelled": "Solicitud cancelada",

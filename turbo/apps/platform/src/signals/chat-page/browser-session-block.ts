@@ -33,7 +33,7 @@ import {
   createImageLoadSignals,
   type ImageLoadSignals,
 } from "../image-load.ts";
-import { parseTrustedPlatformActionUrl } from "./platform-action-url.ts";
+import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
 
 import { authenticatedSessionKey$ } from "../auth.ts";
 
@@ -147,13 +147,9 @@ export interface BrowserSessionSignals extends BrowserSessionDescriptor {
   >;
 }
 
-export function parseBrowserSessionUrl(
-  value: string,
-): BrowserSessionDescriptor | null {
-  const url = parseTrustedPlatformActionUrl(value);
-  if (!url) {
-    return null;
-  }
+export function parseBrowserSessionUrl({
+  url,
+}: TrustedPlatformLink): BrowserSessionDescriptor | null {
   const match = url.pathname.match(
     /^\/browsers\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/?$/iu,
   );

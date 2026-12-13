@@ -1816,8 +1816,6 @@
     },
     "browserInput": {
       "applyFailed": "Impossibile aggiungere le informazioni. I dati inseriti sono ancora presenti.",
-      "applying": "Aggiunta delle informazioni",
-      "applyingDescription": "Il browser sta completando questa richiesta.",
       "cancel": "Annulla",
       "cancelFailed": "Impossibile annullare la richiesta.",
       "cancelled": "Richiesta annullata",

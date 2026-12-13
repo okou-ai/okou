@@ -48,7 +48,7 @@ import {
   createCardSignalsRegistry,
   type CardSignalsRegistry,
 } from "./card-signal-map.ts";
-import { parseTrustedPlatformUrl } from "./trusted-platform-url.ts";
+import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
 
 export interface ConnectorAccountActionDescriptor {
   readonly selection: ConnectorAccountSelection;
@@ -94,7 +94,7 @@ type ConnectorAccountActionCardSignalsRegistry = CardSignalsRegistry<
   ConnectorAccountActionSignals
 >;
 
-export function connectorAccountActionResourceKey(
+function connectorAccountActionResourceKey(
   descriptor: ConnectorAccountActionDescriptor,
 ): string {
   const path = `/connectors/accounts/${encodeURIComponent(descriptor.selection.connectionId.toLowerCase())}/member-approval`;
@@ -132,13 +132,9 @@ function selectionFromUrl(
 }
 
 export function parseConnectorAccountActionUrl(
-  value: string,
+  { url, value }: TrustedPlatformLink,
   context: ChatActionContext | undefined,
 ): ChatActionParseResult<ConnectorAccountActionDescriptor> {
-  const url = parseTrustedPlatformUrl(value);
-  if (!url) {
-    return { status: "unrelated" };
-  }
   const current = url.pathname.match(
     /^\/connectors\/accounts\/([^/]+)\/(select|member-approval)$/u,
   );
