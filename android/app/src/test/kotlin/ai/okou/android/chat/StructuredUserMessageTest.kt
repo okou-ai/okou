@@ -373,6 +373,13 @@ class StructuredUserMessageTest {
                 "https://example.org/docs)二$path" to false,
                 "https://api.okou.ai/docs)𠀀/..$uploadPath" to true,
                 "https://api.okou.ai/docs]𝟚/..$uploadPath" to true,
+                // Letters added in Unicode 15.1 and 16 can be unassigned on the device.
+                "https://api.okou.ai/docs]\uD87A\uDFF0/..$uploadPath" to true,
+                "https://api.okou.ai/docs)\u1C89/..$uploadPath" to true,
+                "'https://api.okou.ai/docs'\u1C89/..$uploadPath" to true,
+                "https://api.okou.ai/files[1](v2)\u1C89/..$uploadPath" to true,
+                "https://example.org/docs)\u1C89/info" to false,
+                "https://api.okou.ai/docs)😀/..$uploadPath" to false,
                 "https://example.org/docs]𝟚/info" to false,
                 "https://example.org/docs]𝟚/info[report]($path)" to true,
                 // Until #55973, an older publisher can copy this detached suffix.

@@ -7,9 +7,16 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 // "[Project: ...]" and workspace labels are outside the title. Chat linkification uses
 // different prose boundaries and would split some external paths into local references.
 private val prefix = Regex("""[Hh][Tt][Tt][Pp][Ss]?://|/(?:artifacts|api)/""")
-private val continuation = Regex("""[\p{L}\p{N}._~%+-]*'?(?:/(?!>)|[?#&])""")
-private val afterCloser = Regex("""[\p{L}\p{N}/?#&=_%+-]""")
 private val labelTail = Regex("""[^\[\]\r\n]*\]\(""")
+
+private class UrlBoundaries(categories: String) {
+    val continuation = Regex("""[$categories._~%+-]*'?(?:/(?!>)|[?#&])""")
+    val afterCloser = Regex("""[$categories/?#&=_%+-]""")
+}
+
+private val deviceBoundaries = UrlBoundaries("""\p{L}\p{N}""")
+private val possibleBoundaries = UrlBoundaries("""\p{L}\p{N}\p{Cn}""")
+private val unassignedCodePoint = Regex("""\p{Cn}""")
 
 // The publisher can read past the closing ']' into adjacent prose, including
 // across removed files. A new reference or line ends this context.
@@ -39,17 +46,25 @@ internal fun List<HistoryBlock>.hasSnapshotLinkInTitle(index: Int, title: String
     // Find starts only in the title. A standalone link in the prose needs no warning.
     val first = prefix.find(title) ?: return false
     val text = titleContext(index, title)
-    if (hasSnapshotLink(title, text, first, singleUnit = false)) return true
-    // Before #55959 a publisher could detach an artifact suffix after a closer.
-    // Remove this second check when those APIs no longer serve or qualify for rollback (#55973).
-    return text.indices.any { it > 0 && text[it].isHighSurrogate() && text[it - 1] in ")]" } &&
-        hasSnapshotLink(title, text, first, singleUnit = true)
+
+    fun warns(boundaries: UrlBoundaries): Boolean {
+        if (hasSnapshotLink(title, text, first, boundaries, singleUnit = false)) return true
+        // Remove once pre-#55959 APIs are out of service and rollback scope (#55973).
+        return text.indices.any { it > 0 && text[it].isHighSurrogate() && text[it - 1] in ")]" } &&
+            hasSnapshotLink(title, text, first, boundaries, singleUnit = true)
+    }
+
+    // A newer publisher may classify an unassigned code point as a letter or digit.
+    // Test both boundaries without changing the URL passed to OkHttp.
+    return warns(deviceBoundaries) ||
+        unassignedCodePoint.containsMatchIn(text) && warns(possibleBoundaries)
 }
 
 private fun hasSnapshotLink(
     title: String,
     text: String,
     first: MatchResult,
+    boundaries: UrlBoundaries,
     singleUnit: Boolean,
 ): Boolean {
     var hit = first
@@ -78,7 +93,7 @@ private fun hasSnapshotLink(
                 char == ']' && brackets > 0 -> {
                     brackets--
                     if (brackets == 0 && labelStart >= 0) {
-                        if (text.hasLinkDestination(cursor + 1)) {
+                        if (text.hasLinkDestination(cursor + 1, boundaries.continuation)) {
                             // Rescan for links inside this label, but don't nest labels.
                             labelEnd = cursor + 1
                             cursor = labelStart
@@ -89,7 +104,7 @@ private fun hasSnapshotLink(
                 }
                 !local && char == '(' -> parentheses++
                 !local && char == ')' && parentheses > 0 -> parentheses--
-                text.endsLink(cursor, local, before, parentheses, singleUnit) -> {
+                text.endsLink(cursor, local, before, parentheses, boundaries, singleUnit) -> {
                     // Whitespace may be inside an adjacent [multiword label](target).
                     if (labelStart >= 0 && labelTail.matchesAt(text, cursor)) {
                         labelEnd = cursor
@@ -111,28 +126,33 @@ private fun String.endsLink(
     local: Boolean,
     before: Char,
     parentheses: Int,
+    boundaries: UrlBoundaries,
     singleUnit: Boolean,
-): Boolean =
-    when (val char = this[index]) {
+): Boolean {
+    fun continuesAfterCloser() =
+        index + 1 < length &&
+            !(singleUnit && this[index + 1].isHighSurrogate()) &&
+            boundaries.afterCloser.matchesAt(this, index + 1)
+
+    return when (val char = this[index]) {
         '\'' ->
-            local || before == '\'' && parentheses == 0 && !continuation.matchesAt(this, index + 1)
-        ')' -> local || before == '(' || !continuesAfterCloser(index, singleUnit)
-        ']' -> local || before == '[' || !continuesAfterCloser(index, singleUnit)
+            local ||
+                before == '\'' &&
+                    parentheses == 0 &&
+                    !boundaries.continuation.matchesAt(this, index + 1)
+        ')' -> local || before == '(' || !continuesAfterCloser()
+        ']' -> local || before == '[' || !continuesAfterCloser()
         '<',
         '>',
         '"',
         '`' -> true
         else -> char.isWebWhitespace()
     }
-
-private fun String.continuesAfterCloser(index: Int, singleUnit: Boolean): Boolean =
-    index + 1 < length &&
-        !(singleUnit && this[index + 1].isHighSurrogate()) &&
-        afterCloser.matchesAt(this, index + 1)
+}
 
 // Distinguish an adjacent Markdown link from a path like files[1](v2)-draft/.
 // Limit lookahead to one destination so nested input cannot rescan the same suffix.
-private fun String.hasLinkDestination(index: Int): Boolean {
+private fun String.hasLinkDestination(index: Int, continuation: Regex): Boolean {
     if (getOrNull(index) != '(') return false
     val target = index + 1
     if (target == length || this[target] in "/<" || prefix.matchesAt(this, target)) return true
