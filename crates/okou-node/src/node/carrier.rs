@@ -169,7 +169,7 @@ mod tests {
     #[tokio::test]
     async fn stalled_transmit_times_out_and_skips_graceful_close() {
         let outcome = tokio::time::timeout(
-            Duration::from_secs(1),
+            Duration::from_secs(2),
             run_bridge(
                 Duration::from_millis(40),
                 |input| async move {

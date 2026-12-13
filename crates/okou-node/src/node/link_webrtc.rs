@@ -199,18 +199,6 @@ where
     C: io::AsyncRead + io::AsyncWrite + Unpin,
     F: Future,
 {
-    bridge_with_timeout(channel, carrier::DRAIN_TIMEOUT, run).await
-}
-
-async fn bridge_with_timeout<C, F>(
-    channel: C,
-    drain_timeout: Duration,
-    run: impl FnOnce(io::DuplexStream) -> F,
-) -> BridgeTermination
-where
-    C: io::AsyncRead + io::AsyncWrite + Unpin,
-    F: Future,
-{
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     let (mut chan_read, mut chan_write) = io::split(channel);
@@ -220,7 +208,7 @@ where
         let chan_read = &mut chan_read;
         let chan_write = &mut chan_write;
         carrier::run_bridge(
-            drain_timeout,
+            carrier::DRAIN_TIMEOUT,
             |mut bridge_write| async move {
                 let mut buf = vec![0u8; SCTP_CHUNK_BYTES];
                 loop {
@@ -250,7 +238,7 @@ where
         .await
     };
     if outcome.termination.should_graceful_close() {
-        let _ = time::timeout(drain_timeout, chan_write.shutdown()).await;
+        let _ = time::timeout(carrier::DRAIN_TIMEOUT, chan_write.shutdown()).await;
     }
     outcome.termination
 }
@@ -382,9 +370,16 @@ mod tests {
         ImmediateEof,
     }
 
+    #[derive(Clone, Copy)]
+    enum ShutdownBehavior {
+        Immediate,
+        Stall,
+    }
+
     struct MockChannel {
         read: ReadBehavior,
         write: WriteBehavior,
+        shutdown: ShutdownBehavior,
         written: Arc<std::sync::Mutex<Vec<u8>>>,
         shutdown_called: Arc<std::sync::atomic::AtomicBool>,
     }
@@ -441,7 +436,10 @@ mod tests {
         ) -> std::task::Poll<std::io::Result<()>> {
             self.shutdown_called
                 .store(true, std::sync::atomic::Ordering::SeqCst);
-            std::task::Poll::Ready(Ok(()))
+            match self.shutdown {
+                ShutdownBehavior::Immediate => std::task::Poll::Ready(Ok(())),
+                ShutdownBehavior::Stall => std::task::Poll::Pending,
+            }
         }
     }
 
@@ -452,16 +450,16 @@ mod tests {
         let channel = MockChannel {
             read: ReadBehavior::Pending,
             write: WriteBehavior::Immediate,
+            shutdown: ShutdownBehavior::Immediate,
             written: written.clone(),
             shutdown_called: shutdown_called.clone(),
         };
 
-        let termination =
-            bridge_with_timeout(channel, Duration::from_millis(200), |mut io| async move {
-                io.write_all(b"goodbye").await.unwrap();
-                io.flush().await.unwrap();
-            })
-            .await;
+        let termination = bridge(channel, |mut io| async move {
+            io.write_all(b"goodbye").await.unwrap();
+            io.flush().await.unwrap();
+        })
+        .await;
 
         assert_eq!(termination, BridgeTermination::Drained);
         assert_eq!(*written.lock().unwrap(), b"goodbye");
@@ -474,13 +472,14 @@ mod tests {
         let channel = MockChannel {
             read: ReadBehavior::Pending,
             write: WriteBehavior::Stall,
+            shutdown: ShutdownBehavior::Immediate,
             written: Arc::new(std::sync::Mutex::new(Vec::new())),
             shutdown_called: shutdown_called.clone(),
         };
 
         let termination = time::timeout(
-            Duration::from_secs(1),
-            bridge_with_timeout(channel, Duration::from_millis(50), |mut io| async move {
+            Duration::from_secs(4),
+            bridge(channel, |mut io| async move {
                 io.write_all(b"buffered-frame").await.unwrap();
                 io.flush().await.unwrap();
             }),
@@ -498,35 +497,38 @@ mod tests {
         let channel = MockChannel {
             read: ReadBehavior::Pending,
             write: WriteBehavior::Fail,
+            shutdown: ShutdownBehavior::Immediate,
             written: Arc::new(std::sync::Mutex::new(Vec::new())),
             shutdown_called: shutdown_called.clone(),
         };
 
-        let termination =
-            bridge_with_timeout(channel, Duration::from_millis(200), |mut io| async move {
-                io.write_all(b"frame").await.unwrap();
-                std::future::pending::<()>().await;
-            })
-            .await;
+        let termination = bridge(channel, |mut io| async move {
+            io.write_all(b"frame").await.unwrap();
+            std::future::pending::<()>().await;
+        })
+        .await;
 
         assert_eq!(termination, BridgeTermination::TransmitFailed);
         assert!(!shutdown_called.load(std::sync::atomic::Ordering::SeqCst));
     }
 
     #[tokio::test]
-    async fn bridge_runs_bounded_shutdown_on_peer_close() {
+    async fn bridge_bounds_shutdown_on_peer_close() {
         let shutdown_called = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let channel = MockChannel {
             read: ReadBehavior::ImmediateEof,
             write: WriteBehavior::Immediate,
+            shutdown: ShutdownBehavior::Stall,
             written: Arc::new(std::sync::Mutex::new(Vec::new())),
             shutdown_called: shutdown_called.clone(),
         };
 
-        let termination = bridge_with_timeout(channel, Duration::from_millis(200), |_io| {
-            std::future::pending::<()>()
-        })
-        .await;
+        let termination = time::timeout(
+            Duration::from_secs(4),
+            bridge(channel, |_io| std::future::pending::<()>()),
+        )
+        .await
+        .expect("peer-close shutdown must be bounded by DRAIN_TIMEOUT");
 
         assert_eq!(termination, BridgeTermination::PeerClosed);
         assert!(shutdown_called.load(std::sync::atomic::Ordering::SeqCst));

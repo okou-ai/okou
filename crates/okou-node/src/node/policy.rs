@@ -9,9 +9,9 @@ use crate::node::session::{LinkKind, PROTOCOL_VERSION};
 use crate::node::ticket::{SCOPE_TCP, SCOPE_TERMINAL, SCOPE_VNC, TicketClaims};
 
 /// Lowest relay port reserved for per-member managed links (`relay:{sub}:{port}`).
-pub(crate) const MANAGED_PORT_MIN: u16 = 17;
+const MANAGED_PORT_MIN: u16 = 17;
 /// Highest relay port reserved for per-member managed links (`relay:{sub}:{port}`).
-pub(crate) const MANAGED_PORT_MAX: u16 = 127;
+const MANAGED_PORT_MAX: u16 = 127;
 
 const RELAY_LINK_PREFIX: &str = "relay:";
 const DELEGATED_LINK_PREFIX: &str = "relay:delegate:";
@@ -203,10 +203,6 @@ impl SessionPolicy {
 
     pub fn claims(&self) -> &TicketClaims {
         &self.claims
-    }
-
-    pub fn client(&self) -> &ClientInfo {
-        &self.client
     }
 
     pub fn ticket_exp(&self) -> u64 {
@@ -479,6 +475,8 @@ mod tests {
             DelegatedMatch,
             DelegatedMismatch,
             SandboxExact,
+            SandboxLoopbackOnly,
+            SandboxManagedLink,
             SandboxWrongSub,
             SandboxMultiScope,
             SandboxUnlistedTarget,
@@ -508,6 +506,10 @@ mod tests {
                 Some(OTHER_DELEGATED_BINDING),
             ),
             TicketShape::SandboxExact => claims(owner, SUB, &["svc:agent"], false, None),
+            TicketShape::SandboxLoopbackOnly => claims(owner, SUB, &["svc:agent"], true, None),
+            TicketShape::SandboxManagedLink => {
+                claims(owner, SUB, &["svc:agent"], false, Some(MANAGED_BINDING))
+            }
             TicketShape::SandboxWrongSub => claims(owner, OTHER_SUB, &["svc:agent"], false, None),
             TicketShape::SandboxMultiScope => claims(
                 owner,
@@ -528,6 +530,7 @@ mod tests {
                     TicketShape::General
                         | TicketShape::LoopbackOnly
                         | TicketShape::SandboxExact
+                        | TicketShape::SandboxLoopbackOnly
                         | TicketShape::SandboxWrongSub
                         | TicketShape::SandboxMultiScope
                         | TicketShape::SandboxUnlistedTarget
@@ -541,7 +544,10 @@ mod tests {
                         | TicketShape::SandboxUnlistedTarget
                 ),
                 LinkVariant::RelayManaged | LinkVariant::WebRtcManaged => {
-                    matches!(shape, TicketShape::ManagedMatch)
+                    matches!(
+                        shape,
+                        TicketShape::ManagedMatch | TicketShape::SandboxManagedLink
+                    )
                 }
                 LinkVariant::RelayDelegated | LinkVariant::WebRtcDelegated => {
                     matches!(shape, TicketShape::DelegatedMatch)
@@ -558,6 +564,8 @@ mod tests {
             TicketShape::DelegatedMatch,
             TicketShape::DelegatedMismatch,
             TicketShape::SandboxExact,
+            TicketShape::SandboxLoopbackOnly,
+            TicketShape::SandboxManagedLink,
             TicketShape::SandboxWrongSub,
             TicketShape::SandboxMultiScope,
             TicketShape::SandboxUnlistedTarget,
@@ -1255,6 +1263,38 @@ mod tests {
                 SCOPE_RESOURCES
             ),
             Ok(())
+        );
+        let delegated_ticket = claims(false, SUB, &[SCOPE_META], false, Some(DELEGATED_BINDING));
+        for delegated in [LinkVariant::RelayDelegated, LinkVariant::WebRtcDelegated] {
+            assert_eq!(
+                authorize_http_scope(&make_link(delegated), &delegated_ticket, SCOPE_META),
+                Ok(()),
+                "{delegated:?}"
+            );
+            assert_eq!(
+                authorize_http_scope(&make_link(delegated), &remote_ticket, SCOPE_META),
+                Err(PolicyError::new(
+                    "policy_denied",
+                    "Ticket belongs to another link",
+                )),
+                "{delegated:?}"
+            );
+        }
+        let sandbox_ticket = claims(false, SUB, &["svc:agent"], false, None);
+        assert_eq!(
+            authorize_http_scope(
+                &make_link(LinkVariant::Sandbox),
+                &sandbox_ticket,
+                "svc:agent"
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            authorize_http_scope(&make_link(LinkVariant::Sandbox), &remote_ticket, SCOPE_META),
+            Err(PolicyError::new(
+                "policy_denied",
+                "Ticket belongs to another link",
+            ))
         );
     }
 
