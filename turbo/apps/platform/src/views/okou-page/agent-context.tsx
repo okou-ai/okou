@@ -2,7 +2,6 @@ import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-di
 import type { ContextSnapshot } from "@okouai/core/node-tunnel/agent-context";
 import { Popover, PopoverTrigger, PopoverContent } from "@okouai/ui";
 import { useGet } from "ccstate-react";
-import { ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { Computed } from "ccstate";
 import {
@@ -14,19 +13,6 @@ import {
 } from "../../signals/locale-formatters.ts";
 
 type Usage = NonNullable<LiveRunDiagnostics["usage"]>;
-function Meter({ fraction }: { fraction: number }) {
-  return (
-    <span
-      aria-hidden
-      className="block h-1 overflow-hidden rounded-full bg-muted"
-    >
-      <span
-        className="block h-full rounded-full bg-foreground/60"
-        style={{ width: Math.min(100, 100 * fraction) + "%" }}
-      />
-    </span>
-  );
-}
 
 function contextUsage(
   snapshot: ContextSnapshot | undefined,
@@ -37,113 +23,12 @@ function contextUsage(
   }
   const ratio = snapshot.input / snapshot.window;
   return {
-    snapshot,
-    input: snapshot.input,
-    limit: snapshot.window,
     ratio,
     value: percent.format(ratio),
   };
 }
 
 type ContextUsage = NonNullable<ReturnType<typeof contextUsage>>;
-
-function ContextRow({ context }: { context: ContextUsage }) {
-  const { t } = useTranslation();
-  const format = useGet(numberFormat$);
-  return (
-    <details className="group">
-      <summary className="flex cursor-default list-none items-center justify-between gap-2 rounded-sm hover:bg-state-hover [&::-webkit-details-marker]:hidden">
-        <span className="inline-flex items-center gap-1 text-muted-foreground">
-          {t(($) => {
-            return $.agentContext.title;
-          })}
-          <ChevronRight
-            aria-hidden
-            className="size-3 shrink-0 group-open:rotate-90"
-          />
-        </span>
-        {context.value}
-      </summary>
-      <div className="space-y-2 py-2 text-xs">
-        <div className="text-muted-foreground">
-          {t(
-            ($) => {
-              return $.agentContext.tokens;
-            },
-            {
-              input: format.format(context.input),
-              limit: format.format(context.limit),
-            },
-          )}
-        </div>
-        <Meter fraction={context.ratio} />
-        <ContextBreakdown snapshot={context.snapshot} />
-      </div>
-    </details>
-  );
-}
-
-function ContextBreakdown({ snapshot }: { snapshot: ContextSnapshot }) {
-  const { t } = useTranslation();
-  const percent = useGet(percentFormat$);
-  const total = Object.values(snapshot.bytes).reduce((a, b) => {
-    return a + b;
-  }, 0);
-  if (!total) {
-    return null;
-  }
-  const categories = [
-    [
-      "results",
-      t(($) => {
-        return $.agentContext.results;
-      }),
-    ],
-    [
-      "calls",
-      t(($) => {
-        return $.agentContext.calls;
-      }),
-    ],
-    [
-      "instructions",
-      t(($) => {
-        return $.agentContext.instructions;
-      }),
-    ],
-    [
-      "user",
-      t(($) => {
-        return $.agentContext.user;
-      }),
-    ],
-    [
-      "assistant",
-      t(($) => {
-        return $.agentContext.assistant;
-      }),
-    ],
-  ] as const;
-  return (
-    <div className="space-y-2">
-      {categories.map(([key, label]) => {
-        if (!snapshot.bytes[key]) {
-          return null;
-        }
-        const share = snapshot.bytes[key] / total;
-        return (
-          <div key={key} className="flex items-center gap-2">
-            <span className="mr-auto text-muted-foreground">{label}</span>
-            <span className="w-16">
-              <Meter fraction={share} />
-            </span>
-            <span className="w-12 text-right">{percent.format(share)}</span>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
 
 function Rate({ value }: { value: number }) {
   const { t } = useTranslation();
@@ -266,7 +151,16 @@ function UsageRows({
           {format.format(total)}
         </div>
       ) : null}
-      {context ? <ContextRow context={context} /> : null}
+      {context ? (
+        <div className="flex justify-between gap-2">
+          <span className="text-muted-foreground">
+            {t(($) => {
+              return $.agentContext.title;
+            })}
+          </span>
+          {context.value}
+        </div>
+      ) : null}
       {usage?.timing?.generationMs ? (
         <div className="flex justify-between gap-2">
           <span className="text-muted-foreground">
@@ -327,67 +221,66 @@ export function ThinkingUsage({
   }
   return (
     <Popover>
-      <PopoverTrigger
-        openOnHover
-        delay={0}
-        className="ml-2 inline-flex min-h-7 shrink-0 items-center gap-1.5 whitespace-nowrap text-xs tabular-nums text-muted-foreground/70 hover:text-foreground aria-expanded:text-foreground"
-      >
-        {rate !== undefined ? (
-          <span
-            className={
-              amount === undefined
-                ? "inline-flex"
-                : "hidden items-center gap-1.5 @2xs/thinking:inline-flex"
-            }
-          >
-            <Rate value={rate} />
-            {amount !== undefined ? <span aria-hidden>·</span> : null}
-          </span>
-        ) : null}
-        {amount !== undefined ? (
-          <>
-            <span aria-hidden className="@sm/thinking:hidden">
-              {amount}
+      {rate !== undefined ? (
+        <PopoverTrigger
+          openOnHover
+          delay={0}
+          className="ml-1 min-h-7 shrink-0 whitespace-nowrap text-sm tabular-nums text-muted-foreground/80 hover:text-foreground aria-expanded:text-foreground"
+        >
+          <Rate value={rate} />
+        </PopoverTrigger>
+      ) : null}
+      {amount !== undefined || showRing ? (
+        <PopoverTrigger
+          openOnHover
+          delay={0}
+          className="ml-auto inline-flex min-h-7 shrink-0 items-center gap-1.5 whitespace-nowrap pl-2 text-xs tabular-nums text-muted-foreground/70 hover:text-foreground aria-expanded:text-foreground"
+        >
+          {amount !== undefined ? (
+            <>
+              <span aria-hidden className="@sm/thinking:hidden">
+                {amount}
+              </span>
+              <span className="sr-only @sm/thinking:not-sr-only">
+                {t(
+                  ($) => {
+                    return $.agentContext.inputTokens;
+                  },
+                  { input: amount },
+                )}
+              </span>
+            </>
+          ) : null}
+          {showRing ? (
+            <svg
+              aria-hidden
+              className="size-3 shrink-0 -rotate-90"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.25"
+            >
+              <circle cx="8" cy="8" r="6" opacity="0.25" />
+              <circle
+                cx="8"
+                cy="8"
+                r="6"
+                pathLength="100"
+                strokeDasharray="100"
+                strokeDashoffset={100 - Math.min(100, 100 * context.ratio)}
+              />
+            </svg>
+          ) : null}
+          {context ? (
+            <span className="sr-only">
+              {t(($) => {
+                return $.agentContext.title;
+              })}{" "}
+              {context.value}
             </span>
-            <span className="sr-only @sm/thinking:not-sr-only">
-              {t(
-                ($) => {
-                  return $.agentContext.inputTokens;
-                },
-                { input: amount },
-              )}
-            </span>
-          </>
-        ) : null}
-        {showRing ? (
-          <svg
-            aria-hidden
-            className="size-3 shrink-0 -rotate-90"
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.25"
-          >
-            <circle cx="8" cy="8" r="6" opacity="0.25" />
-            <circle
-              cx="8"
-              cy="8"
-              r="6"
-              pathLength="100"
-              strokeDasharray="100"
-              strokeDashoffset={100 - Math.min(100, 100 * context.ratio)}
-            />
-          </svg>
-        ) : null}
-        {context ? (
-          <span className="sr-only">
-            {t(($) => {
-              return $.agentContext.title;
-            })}{" "}
-            {context.value}
-          </span>
-        ) : null}
-      </PopoverTrigger>
+          ) : null}
+        </PopoverTrigger>
+      ) : null}
       <PopoverContent
         align="end"
         side="bottom"

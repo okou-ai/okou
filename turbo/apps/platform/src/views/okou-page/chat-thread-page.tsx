@@ -4050,22 +4050,22 @@ function ThinkingLabel({
     );
   }
 
-  if (serverThinkingLabel) {
-    return (
-      <ShimmerText className={CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS}>
+  return (
+    <ShimmerText
+      className={cn(CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS, "flex-initial")}
+    >
+      {serverThinkingLabel ? (
         <ThinkingMessages
           key={serverThinkingLabel.id}
-          messages={serverThinkingLabel.messages}
+          messages={serverThinkingLabel.messages.map(({ id, text }) => {
+            return { id, text: text.replace(/[.。…]+$/u, "") + "..." };
+          })}
           fallback={thinkingLabel}
           intervalMs={5000}
         />
-      </ShimmerText>
-    );
-  }
-
-  return (
-    <ShimmerText className={CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS}>
-      {thinkingLabel}
+      ) : (
+        thinkingLabel
+      )}
     </ShimmerText>
   );
 }

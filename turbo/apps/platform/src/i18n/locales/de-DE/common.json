@@ -315,22 +315,17 @@
     }
   },
   "agentContext": {
-    "assistant": "Assistentenantworten",
     "averageRate": "Durchschnittliche Geschwindigkeit",
     "averageTtft": "Ø TTFT",
     "calls": "Toolaufrufe",
     "inputTokens": "{{input}} Tokens",
-    "instructions": "Anweisungen",
     "now": "Jetzt",
     "peak": "Spitze {{rate}} t/s",
     "rate": "{{rate}} t/s",
-    "results": "Toolergebnisse",
     "secondsAgo": "Vor 30 s",
     "speedHistory": "Ausgabetempo",
     "title": "Genutzter Kontext",
-    "tokens": "{{input}} / {{limit}} Tokens",
-    "total": "Token insgesamt",
-    "user": "Nutzernachrichten"
+    "total": "Token insgesamt"
   },
   "appShell": {
     "pwaNavigation": {

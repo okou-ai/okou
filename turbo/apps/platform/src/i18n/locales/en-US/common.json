@@ -315,22 +315,17 @@
     }
   },
   "agentContext": {
-    "assistant": "Assistant messages",
     "averageRate": "Average speed",
     "averageTtft": "Average TTFT",
     "calls": "Tool calls",
     "inputTokens": "{{input}} tokens",
-    "instructions": "Instructions",
     "now": "Now",
     "peak": "Peak {{rate}} t/s",
     "rate": "{{rate}} t/s",
-    "results": "Tool results",
     "secondsAgo": "30s ago",
     "speedHistory": "Output speed",
     "title": "Context used",
-    "tokens": "{{input}} / {{limit}} tokens",
-    "total": "Total tokens",
-    "user": "User messages"
+    "total": "Total tokens"
   },
   "appShell": {
     "pwaNavigation": {

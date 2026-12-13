@@ -315,22 +315,17 @@
     }
   },
   "agentContext": {
-    "assistant": "सहायक के संदेश",
     "averageRate": "औसत गति",
     "averageTtft": "औसत TTFT",
     "calls": "टूल कॉल",
     "inputTokens": "{{input}} टोकन",
-    "instructions": "निर्देश",
     "now": "अभी",
     "peak": "अधिकतम {{rate}} t/s",
     "rate": "{{rate}} t/s",
-    "results": "टूल के परिणाम",
     "secondsAgo": "30 से. पहले",
     "speedHistory": "आउटपुट गति",
     "title": "इस्तेमाल किया गया संदर्भ",
-    "tokens": "{{input}} / {{limit}} टोकन",
-    "total": "कुल टोकन",
-    "user": "उपयोगकर्ता के संदेश"
+    "total": "कुल टोकन"
   },
   "appShell": {
     "pwaNavigation": {

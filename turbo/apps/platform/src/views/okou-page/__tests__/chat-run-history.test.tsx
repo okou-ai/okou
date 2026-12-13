@@ -459,10 +459,11 @@ test("the thinking indicator shows live usage and releases it when the run finis
   const indicator = speed.closest("[data-thinking-indicator]");
   const tokens = within(pane).getByText("360 tokens");
   expect(indicator).toContainElement(tokens);
+  expect(within(pane).getByText("Thinking...")).toAppearBefore(speed);
   expect(speed).toAppearBefore(tokens);
-  expect(speed.closest("button")?.querySelector("svg")).toBeNull();
+  expect(tokens.closest("button")?.querySelector("svg")).toBeNull();
   const user = userEvent.setup({ delay: null });
-  await user.hover(speed);
+  await user.hover(tokens);
   const panel = within(await screen.findByRole("dialog"));
   const total = panel.getByText("Total tokens");
   expect(total.parentElement).toHaveTextContent("360");
@@ -476,9 +477,7 @@ test("the thinking indicator shows live usage and releases it when the run finis
   expect(screen.getByText("Tool calls").parentElement).toHaveTextContent("12");
   const contextRow = panel.getByText("Context used");
   expect(contextRow.parentElement).toHaveTextContent("42%");
-  click(contextRow);
-  await expect(screen.findByText("420 / 1,000 tokens")).resolves.toBeVisible();
-  expect(screen.getByText("75%")).toBeVisible();
+  expect(contextRow.closest("summary")).toBeNull();
   service.completeRun();
   await expect(within(pane).findByText(/^Worked for /u)).resolves.toBeVisible();
   expect(within(pane).queryByText("360 tokens")).toBeNull();
