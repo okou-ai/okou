@@ -118,6 +118,7 @@ class SettingsDetailLayoutTest {
                 createdAt = "2026-01-01T00:00:00Z",
                 updatedAt = "2026-01-01T00:00:00Z",
                 accountEmail = "test@example.com",
+                planType = "plus",
                 needsReconnect = false,
                 lastRefreshErrorCode = null,
             )
@@ -178,7 +179,7 @@ class SettingsDetailLayoutTest {
         assertPlacement("Language", "English", stacked = true)
         assertPlacement("Purchased credits", "1,234,567.89", stacked = true)
         assertPlacement("App updates", "Up to date", stacked = true)
-        assertPlacement("test@example.com", "Currently in use", stacked = true)
+        assertPlacement("test@example.com", "Plus", stacked = true)
         assertPlacement("Inline override", "Inline", stacked = false)
         compose.onNodeWithTag("content-empty-illustration").assertDoesNotExist()
 
@@ -186,14 +187,14 @@ class SettingsDetailLayoutTest {
         assertPlacement("Language", "English", stacked = false)
         assertPlacement("Purchased credits", "1,234,567.89", stacked = false)
         assertPlacement("App updates", "Up to date", stacked = false)
-        assertPlacement("test@example.com", "Currently in use", stacked = true)
+        assertPlacement("test@example.com", "Plus", stacked = true)
         assertPlacement("Stacked override", "Below", stacked = true)
 
         compose.runOnIdle { fontScale.floatValue = 1.31f }
         assertPlacement("Language", "English", stacked = true)
         assertPlacement("Purchased credits", "1,234,567.89", stacked = true)
         assertPlacement("App updates", "Up to date", stacked = true)
-        assertPlacement("test@example.com", "Currently in use", stacked = true)
+        assertPlacement("test@example.com", "Plus", stacked = true)
     }
 
     private fun assertPlacement(title: String, value: String, stacked: Boolean) {
