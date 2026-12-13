@@ -1,9 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import {
-  remoteDevicesContract,
-  type RemoteDeviceAccess,
-} from "@okouai/api-contracts/contracts/remote-devices";
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import {
@@ -66,18 +63,17 @@ async function setDeviceAccess(
   testCtx: TestContext,
   actor: ApiTestUser,
   deviceId: string,
-  body: RemoteDeviceAccess,
 ) {
   const client = setupApp({ context: testCtx, routes: remoteDevicesRoutes })(
     remoteDevicesContract,
   );
   await accept(
-    client.setAccess({
+    client.setServiceAccess({
       headers: sessionHeaders(testCtx, actor),
       params: { deviceId },
-      body,
+      body: { service: "fs", action: "allow", expiresIn: "always" },
     }),
-    [200],
+    [204],
   );
 }
 
@@ -285,7 +281,7 @@ describe("desktop computer-use runtime", () => {
       });
       const notesHost = await api.startComputerUseHost(member, {
         hostName: "Apple Notes Desktop",
-        supportedCapabilities: ["app.state"],
+        supportedCapabilities: ["app.state", "node.tunnel.v2"],
       });
 
       const launcher = await createRunLauncher(context, member);
@@ -298,7 +294,7 @@ describe("desktop computer-use runtime", () => {
 
       const device = await findDesktopDevice(context, member, notesHost.hostId);
       expect(device).toMatchObject({ accessAllowed: false });
-      await setDeviceAccess(context, member, device.id, { mode: "always" });
+      await setDeviceAccess(context, member, device.id);
 
       mockClerkMembership(context, member, "org:member");
       const allowedHosts = await api.listComputerUseHosts({
@@ -308,7 +304,7 @@ describe("desktop computer-use runtime", () => {
         expect.objectContaining({
           id: notesHost.hostId,
           displayName: "Apple Notes Desktop",
-          supportedCapabilities: ["app.state"],
+          supportedCapabilities: ["app.state", "node.tunnel.v2"],
         }),
       ]);
     },

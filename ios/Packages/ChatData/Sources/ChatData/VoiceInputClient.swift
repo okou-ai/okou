@@ -22,18 +22,8 @@ public struct VoiceInputQuota: Decodable, Sendable {
 public struct VoiceInputClient: Sendable {
   private let client: APIClient
 
-  private let featureSwitches: @Sendable () async throws -> SidebarFeatureSwitches
-
-  public init(
-    client: APIClient,
-    featureSwitches: (@Sendable () async throws -> SidebarFeatureSwitches)? = nil
-  ) {
+  public init(client: APIClient) {
     self.client = client
-    self.featureSwitches = featureSwitches ?? ChatModelService(client: client).featureSwitches
-  }
-
-  public func recordAsMessage() async throws -> Bool {
-    try await featureSwitches().isEnabled("composerVoiceMessages")
   }
 
   func uploadClip(file: URL) async throws -> String {

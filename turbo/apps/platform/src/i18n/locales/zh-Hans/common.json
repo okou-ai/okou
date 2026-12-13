@@ -2579,21 +2579,17 @@
     "sidebar": {
       "all": "全部",
       "archive": "归档",
-      "archived": "已归档",
       "chatThreads": "聊天会话",
       "deleteDescription": "这将永久删除该聊天。聊天中正在运行的任务会立即停止，关联的自动化会被暂停。此操作无法撤销。",
       "deleteTitle": "删除聊天？",
       "draft": "草稿",
       "empty": "发起对话后，会显示在这里",
       "filter": "筛选",
-      "inbox": "收件箱",
-      "inboxEmpty": "收件箱是空的",
       "markUnread": "标为未读",
       "movePinDown": "下移",
       "movePinUp": "上移",
       "mute": "静音",
       "muted": "已静音",
-      "noArchived": "没有已归档的聊天",
       "noMuted": "没有已静音的聊天",
       "noUnarchived": "没有未归档的聊天",
       "noUnread": "没有未读聊天",
@@ -2604,7 +2600,6 @@
       "rename": "重命名聊天",
       "renameDescription": "为这个聊天会话输入新名称。",
       "showAllChats": "显示全部聊天",
-      "showArchivedChats": "显示已归档的聊天",
       "titlePlaceholder": "聊天标题",
       "unarchive": "取消归档",
       "unarchived": "未归档",
@@ -2879,13 +2874,11 @@
       "copied": "已复制",
       "deleted": "聊天已删除",
       "muted": "聊天已静音，有新回复也不会显示未读或发送推送通知",
-      "unarchived": "聊天已移回收件箱",
       "undo": "撤销",
       "unmuted": "已取消静音"
     },
     "voice": {
       "cleanupFailed": "文字已添加，但保存的录音没能删除。",
-      "confirmRecording": "完成",
       "createRecordingFailed": "无法创建语音草稿。",
       "detectionFailed": "语音检测暂不可用。你的录音已保留。",
       "discarding": "正在删除语音草稿…",
@@ -2907,14 +2900,12 @@
       "restoreFailed": "无法加载你的语音草稿。",
       "starting": "正在启动语音输入",
       "startRecordingFailed": "无法开始录音。",
-      "stopRecording": "停止录音",
       "storageFailed": "音频未能保存。只能使用已保存在此设备上的音频。",
       "textOption": "转成文字",
       "timeLeft": "剩余 {{time}}",
       "transcribeToText": "转成可编辑的文字",
       "transcribing": "正在转写",
       "uploadingRecording": "正在上传录音…",
-      "useRecording": "使用录音",
       "voiceOption": "附上语音"
     },
     "walletAction": {
@@ -5190,9 +5181,6 @@
       "recommended": "推荐",
       "teamDescription": "升级 Team，支持更多任务并行。"
     }
-  },
-  "remoteAccessDirectory": {
-    "devices": "设备"
   },
   "remoteAccessGuide": {
     "bannerTitle": "如何使用远程访问"

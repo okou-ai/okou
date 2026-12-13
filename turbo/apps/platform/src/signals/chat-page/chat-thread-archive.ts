@@ -1,7 +1,6 @@
 import { command } from "ccstate";
 import { TEXT_TOAST_ACTION, toast } from "@okouai/ui/components/ui/sonner";
 import { i18n } from "../../i18n/index.ts";
-import { archiveListFilter$ } from "../okou-page/chat-thread-filter.ts";
 import { navigateToChat$ } from "../okou-page/nav.ts";
 import { rootSignal$ } from "../root-signal.ts";
 import { navigateTo$ } from "../route.ts";
@@ -12,16 +11,10 @@ import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
 
 // One line says what happened and when the chat comes back. The API brings an
 // archived chat back on a new reply unless it is muted.
-function archiveToastMessage(
-  archived: boolean,
-  muted: boolean,
-  allFilter: boolean,
-) {
+function archiveToastMessage(archived: boolean, muted: boolean) {
   if (!archived) {
     return i18n.t(($) => {
-      return allFilter
-        ? $.chat.toasts.chatUnarchived
-        : $.chat.toasts.unarchived;
+      return $.chat.toasts.chatUnarchived;
     });
   }
   return muted
@@ -65,14 +58,7 @@ export const setChatThreadArchivedWithFeedback$ = command(
       leaving ? set(navigateTo$, ROUTES.home, undefined, signal) : undefined,
     ]);
     signal.throwIfAborted();
-    const allFilter = !archived && (await get(archiveListFilter$)) === "all";
-    signal.throwIfAborted();
-
-    const message = archiveToastMessage(
-      archived,
-      meta?.muted === true,
-      allFilter,
-    );
+    const message = archiveToastMessage(archived, meta?.muted === true);
     toast.success(message, {
       ...TEXT_TOAST_ACTION,
       action: {

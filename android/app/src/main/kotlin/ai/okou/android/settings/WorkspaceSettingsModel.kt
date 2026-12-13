@@ -82,14 +82,12 @@ internal fun SettingsRead<*>.isStale(nowMillis: Long): Boolean {
 @Serializable
 internal data class ConversationSwitches(
     val debug: Boolean = false,
-    val fork: Boolean = false,
     val usageSubscriptionTokens: Boolean = false,
 )
 
 private fun conversationSwitches(enabled: Set<String>) =
     ConversationSwitches(
         debug = "_debug" in enabled,
-        fork = "chatThreadFork" in enabled,
         usageSubscriptionTokens = "usageSubscriptionTokens" in enabled,
     )
 

@@ -35,7 +35,6 @@ import {
   menuItemByText,
   queryMenuItemByText,
 } from "./sidebar-test-helpers.tsx";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   chatThreadsContract,
   chatThreadPinOrderContract,
@@ -300,9 +299,7 @@ function chatListProject(name: string, sortOrder: string): Project {
 async function open(
   projects: Project[],
   threads: ChatThreadSnapshotProjection[],
-  page: Partial<
-    Pick<Parameters<typeof setupPage>[0], "auth" | "path" | "featureSwitches">
-  > = {},
+  page: Partial<Pick<Parameters<typeof setupPage>[0], "path">> = {},
 ) {
   context.mocks.api(projectsContract.snapshot, ({ respond }) => {
     return respond(200, {
@@ -369,8 +366,8 @@ test("project-chat-list-001 expanding active and empty projects keeps inbox-empt
   const list = await handle("Launch");
   expect(list).toHaveAttribute("aria-expanded", "false");
   const inbox = () => {
-    expect(screen.queryByText("Your inbox is empty")).toBeNull();
-    expect(screen.queryByText("Show archived chats")).toBeNull();
+    expect(screen.queryByText("No unarchived chats")).toBeNull();
+    expect(screen.queryByText("Show all chats")).toBeNull();
   };
   inbox();
   click(list);
@@ -385,18 +382,6 @@ test("project-chat-list-001 expanding active and empty projects keeps inbox-empt
     ).toBeInTheDocument();
   });
   inbox();
-});
-test("project-chat-list-005 a staff workspace with All disabled opens its archived conversation from an empty Inbox", async () => {
-  const old = chatListThread(13, "Winter plan", { archived: true });
-  await open([], [old], {
-    auth: staffAuth(),
-    featureSwitches: { [FeatureSwitchKey.ChatListAllFilter]: false },
-  });
-  await screen.findByText("Your inbox is empty");
-  click(await findFastControl("button", "Show archived chats"));
-  await expect(
-    findFastControl("link", /Winter plan/),
-  ).resolves.toBeInTheDocument();
 });
 test("project-chat-list-007 an empty project's archive reveals its own chat and preserves the current conversation", async () => {
   const launch = chatListProject("Launch", "a0"),
@@ -421,9 +406,7 @@ test("project-chat-list-007 an empty project's archive reveals its own chat and 
       within(children(launch)).getByText("No chats here yet"),
     ).toBeInTheDocument();
   });
-  click(
-    await findFastControl("button", "Show archived chats", children(launch)),
-  );
+  click(await findFastControl("button", "Show all chats", children(launch)));
   await waitFor(() => {
     expect(titles(launch)).toContain("Archived launch");
   });
@@ -495,60 +478,19 @@ test("project-chat-list-011 folding Launch twice preserves the selected outside 
   expect(location.pathname).toBe("/chats/" + outside.id);
 });
 
-test("The archive shows both chats in a retired project and only the archived chat in a current project", async () => {
-  const retired = { ...chatListProject("Harbor maps", "a0"), archived: true };
-  const current = chatListProject("Field notes", "a1");
-  const threads = [
-    chatListThread(31, "Harbor survey", { projectId: retired.id }),
-    chatListThread(32, "Older survey", {
-      projectId: retired.id,
-      archived: true,
-    }),
-    chatListThread(33, "Current fieldwork", { projectId: current.id }),
-    chatListThread(34, "Prior fieldwork", {
-      projectId: current.id,
-      archived: true,
-    }),
-  ];
-  await open([retired, current], threads);
-  await handle(current.name);
-  expect(
-    queryFastControl("button", "Show or hide chats in Harbor maps"),
-  ).toBeNull();
-  click(await findFastControl("button", "Open chat list menu"));
-  const filters = within(await screen.findByRole("menu"));
-  click(await filters.findByText("Archived"));
-  const archivedRow = await handle(retired.name);
-  expect(archivedRow).not.toHaveTextContent("Archived");
-  click(archivedRow);
-  click(await handle(current.name));
-  await waitFor(() => {
-    expect(titles(retired).sort()).toStrictEqual([
-      "Harbor survey",
-      "Older survey",
-    ]);
-    expect(titles(current)).toStrictEqual(["Prior fieldwork"]);
-  });
+test("Project archive action shows the keyboard shortcut", async () => {
+  const client = chatListProject("Seaside research", "a0");
+  await open([client], []);
+  click(await findFastControl("button", "Options for Seaside research"));
+  await screen.findByRole("menu");
+  const rename = menuItemByText("Rename");
+  expect(rename).toHaveTextContent("F2");
+  expect(rename).toHaveAttribute("aria-keyshortcuts", "F2");
+  const archiveHint = expect.stringContaining("Ctrl+Shift+X");
+  expect(queryMenuItemByText("Archive")?.textContent).toStrictEqual(
+    archiveHint,
+  );
 });
-
-test.each([true, false])(
-  "Project archive action follows the workspace switch (%s)",
-  async (enabled) => {
-    const client = chatListProject("Seaside research", "a0");
-    await open([client], [], {
-      featureSwitches: { [FeatureSwitchKey.ProjectArchive]: enabled },
-    });
-    click(await findFastControl("button", "Options for Seaside research"));
-    await screen.findByRole("menu");
-    const rename = menuItemByText("Rename");
-    expect(rename).toHaveTextContent("F2");
-    expect(rename).toHaveAttribute("aria-keyshortcuts", "F2");
-    const archiveHint = expect.stringContaining("Ctrl+Shift+X");
-    expect(queryMenuItemByText("Archive")?.textContent).toStrictEqual(
-      enabled ? archiveHint : undefined,
-    );
-  },
-);
 
 function projectRows(projectId: string) {
   return [
@@ -562,14 +504,6 @@ function threadLink(threadId: string) {
   return document.querySelector<HTMLAnchorElement>(
     `[data-sidebar-chat-thread-id="${threadId}"]`,
   );
-}
-
-function staffAuth() {
-  const staffOrg = { id: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe", name: "Staff" };
-  return {
-    ...chatListAuth(848),
-    organization: { activeOrg: staffOrg, memberships: [staffOrg] },
-  };
 }
 
 test("All shows active and archived chats both inside and outside Projects", async () => {
@@ -589,7 +523,7 @@ test("All shows active and archived chats both inside and outside Projects", asy
   await open(
     [current, previous],
     [notes, oldNotes, planning, history, handoff],
-    { path: "/chats/" + planning.id, auth: staffAuth() },
+    { path: "/chats/" + planning.id },
   );
 
   await waitFor(() => {
@@ -629,7 +563,7 @@ test("Show all chats in the empty mobile list reveals an archived Project's unar
   });
   const previous = { ...chatListProject("Past work", "a0"), archived: true };
   const handoff = chatListThread(15, "Handoff", { projectId: previous.id });
-  await open([previous], [handoff], { auth: staffAuth() });
+  await open([previous], [handoff]);
   await screen.findByText("No unarchived chats");
   click(await findFastControl("button", "Show all chats"));
   click(await handle(previous.name));
@@ -639,14 +573,10 @@ test("Show all chats in the empty mobile list reveals an archived Project's unar
   expect(location.pathname).toBe("/");
 });
 
-async function openProjectForArchiveShortcut(
-  current: Project,
-  other: Project,
-  enabled: boolean,
-) {
+async function openProjectForArchiveShortcut(current: Project, other: Project) {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
   const workspace = installContinuityWorkspace(context, {
-    caseId: enabled ? 332 : 333,
+    caseId: 332,
     threads: [],
   });
   context.mocks.api(projectsContract.snapshot, ({ respond }) => {
@@ -666,7 +596,6 @@ async function openProjectForArchiveShortcut(
     context,
     path: `/projects/${current.id}`,
     ...workspace.pageOptions,
-    featureSwitches: { [FeatureSwitchKey.ProjectArchive]: enabled },
   });
   await expect(handle(current.name)).resolves.toBeInTheDocument();
 }
@@ -680,13 +609,11 @@ function pressMacArchiveShortcut() {
   });
 }
 
-test("The Project page still offers F2 rename when Project Archive is disabled", async () => {
+test("The Project page offers F2 rename", async () => {
   await openProjectForArchiveShortcut(
     chatListProject("Launch", "a0"),
     chatListProject("Research", "a1"),
-    false,
   );
-  expect(pressMacArchiveShortcut()).toBeTruthy();
   await userEvent.keyboard("{F2}");
   const dialog = await screen.findByRole("dialog", { name: "Rename Project" });
   expect(within(dialog).getByRole("textbox")).toHaveValue("Launch");
@@ -704,7 +631,7 @@ test("The Mac archive shortcut toggles the current Project and follows focus to 
     }
     return respond(200, { ...project, archived: body.archived });
   });
-  await openProjectForArchiveShortcut(launch, research, true);
+  await openProjectForArchiveShortcut(launch, research);
 
   pressMacArchiveShortcut();
   await waitFor(() => {
@@ -815,7 +742,6 @@ test.each([
       context,
       path: mobile ? "/" : `/chats/${ordinary.id}`,
       ...workspace.pageOptions,
-      featureSwitches: { [FeatureSwitchKey.ProjectArchive]: true },
     });
     await waitFor(() => {
       expect(toggle("Launch")).toHaveAccessibleDescription("Unread");
@@ -840,7 +766,7 @@ test.each([
 
     click(await findFastControl("button", "Open chat list menu"));
     await screen.findByRole("menu");
-    click(menuItemByText("Archived"));
+    click(menuItemByText("All"));
     await waitFor(() => {
       expect(toggle("Launch")).toBeInTheDocument();
     });
@@ -856,13 +782,13 @@ test.each([
     await screen.findByRole("menu");
     click(menuItemByText("Unarchive"));
     await waitFor(() => {
-      expect(projectRows(launchId)).toHaveLength(0);
+      expect(projectRows(launchId)).toHaveLength(2);
     });
     expect(restoreResponse.settled()).toBeFalsy();
 
     click(await findFastControl("button", "Open chat list menu"));
     await screen.findByRole("menu");
-    click(menuItemByText("Inbox"));
+    click(menuItemByText("Unarchived"));
     await waitFor(() => {
       expect(toggle(archivedName)).toBeInTheDocument();
     });
@@ -893,7 +819,7 @@ test.each([
     });
     click(await findFastControl("button", "Open chat list menu"));
     await screen.findByRole("menu");
-    click(menuItemByText("Archived"));
+    click(menuItemByText("All"));
     await waitFor(() => {
       expect(toggle("Launch remote")).toBeInTheDocument();
     });

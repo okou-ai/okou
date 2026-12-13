@@ -6,7 +6,7 @@ import {
   ServicePolicyControl,
 } from "./remote-service-permissions.tsx";
 import { NodeResources } from "./node-resources.tsx";
-import { desktopEnabled$, desktopHref } from "../../signals/remote-desktop.ts";
+import { desktopHref } from "../../signals/remote-desktop.ts";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import type { ConnectorAccountPolicyChoice } from "@okouai/api-contracts/contracts/chat-connector-access";
 import type {
@@ -91,7 +91,6 @@ import {
   mountRemoteDeviceRename$,
   mountRemoteHostStatus$,
   remoteHostStatus$,
-  remoteHostStatusEnabled$,
   openRemoteDeviceRename$,
   remoteDeviceDirectory$,
   remoteDeviceRenameDraft$,
@@ -115,7 +114,6 @@ import {
   useAccessPolicyOptions,
 } from "./components/settings/connector-account-policy-control.tsx";
 import { connectorsSearch$ } from "../../signals/okou-page/settings/connectors.ts";
-import { RemoteDirectoryCard } from "./remote-directory-card.tsx";
 import {
   RemoteCancelButton,
   RemoteDialogFooter,
@@ -893,12 +891,10 @@ function ViewDesktopLink({
   readonly device: RemoteDeviceDirectoryItem;
 }) {
   const { t } = useTranslation();
-  const desktopEnabled = useLastResolved(desktopEnabled$);
   const desktop = device.connections.find((c) => {
     return c.kind === "desktop" && c.supportsRemoteDesktop;
   });
   if (
-    !desktopEnabled ||
     !desktop ||
     (!device.ownerAccess && !deviceAccessAllowed(device, now(), "desktop"))
   ) {
@@ -1247,44 +1243,14 @@ function DeviceRowContent({
 }
 
 function DeviceEntry({
-  rows,
   device,
-  selected,
-  search,
   time,
 }: {
   readonly device: RemoteDeviceDirectoryItem;
-  readonly rows: boolean;
-  readonly selected: boolean;
-  readonly search: string;
   readonly time: number;
 }) {
   const { t } = useTranslation();
-  const paired = device.connections.find(({ kind }) => {
-    return kind === "desktop" || kind === "ios";
-  });
-  const Icon =
-    connectionIcons[paired?.kind ?? device.connections[0]?.kind ?? "desktop"];
   const allowed = deviceAccessAllowed(device, time);
-  function description() {
-    if (device.sharedWithMe) {
-      return t(($) => {
-        return $.remoteDevices.sharedWithMe;
-      });
-    }
-    const kinds = [
-      ...new Set(
-        device.connections.map(({ kind }) => {
-          return connectionKindLabel(kind);
-        }),
-      ),
-    ];
-    return kinds.length
-      ? kinds.join(" · ")
-      : t(($) => {
-          return $.remoteDevices.noConnections;
-        });
-  }
   const summary = device.services
     ? serviceSummary(device.services, time)
     : allowed
@@ -1296,52 +1262,7 @@ function DeviceEntry({
       : t(($) => {
           return $.remoteDevices.off;
         });
-  if (rows) {
-    return <DeviceOptions device={device} row={{ allowed, summary }} />;
-  }
-  return (
-    <RemoteDirectoryCard
-      linkId={`remote-device-${device.id}`}
-      name={device.displayName}
-      linkLabel={device.displayName}
-      params={deviceLink(device.id, search).searchParams}
-      icon={<Icon size={18} aria-hidden />}
-      description={description()}
-      summary={
-        <span
-          className="flex min-w-0 items-center gap-1.5 tabular-nums"
-          aria-label={t(
-            ($) => {
-              return $.remoteDevices.policy;
-            },
-            {
-              device: device.displayName,
-              status: summary,
-            },
-          )}
-        >
-          <span
-            aria-hidden
-            className={cn(
-              "size-1.5 shrink-0 rounded-full",
-              allowed ? "bg-emerald-500" : "bg-muted-foreground/50",
-            )}
-          />
-          {t(($) => {
-            return device.ownerAccess
-              ? $.remoteDevices.agentAccess
-              : $.activity.context.access;
-          })}{" "}
-          · {summary}
-        </span>
-      }
-      actions={
-        selected || device.sharedWithMe ? null : (
-          <DeviceOptions device={device} />
-        )
-      }
-    />
-  );
+  return <DeviceOptions device={device} row={{ allowed, summary }} />;
 }
 
 export function useDeviceExpiry(
@@ -1379,9 +1300,7 @@ export function useDeviceExpiry(
 
 export function RemoteDeviceDirectory() {
   const { t } = useTranslation();
-  const id = useGet(selectedRemoteDeviceId$);
   const monitor = useSet(mountRemoteHostStatus$);
-  const enabled = useLastResolved(remoteHostStatusEnabled$);
   const load = useLoadable(remoteDeviceDirectory$);
   const devices = useLastResolved(remoteDeviceDirectory$);
   const editor = useGet(editingServices$);
@@ -1401,14 +1320,9 @@ export function RemoteDeviceDirectory() {
   });
   const time = now();
   const expiry = useDeviceExpiry(
-    enabled ||
-      visible?.some((d) => {
-        return Boolean(d.services);
-      })
-      ? visible?.filter((device) => {
-          return deviceAccessAllowed(device, time);
-        })
-      : undefined,
+    visible?.filter((device) => {
+      return deviceAccessAllowed(device, time);
+    }),
   );
   const loading = load.state === "loading" && !devices;
   return (
@@ -1436,24 +1350,11 @@ export function RemoteDeviceDirectory() {
         <RemoteDeviceLoadError />
       ) : visible?.length ? (
         <div
-          ref={enabled && hasDesktop ? monitor : undefined}
-          className={
-            enabled
-              ? "min-w-0 divide-y divide-divider overflow-hidden rounded-3xl border border-divider bg-card"
-              : "grid grid-cols-1 gap-3 @md:grid-cols-2 @2xl:grid-cols-3"
-          }
+          ref={hasDesktop ? monitor : undefined}
+          className="min-w-0 divide-y divide-divider overflow-hidden rounded-3xl border border-divider bg-card"
         >
           {visible.map((device) => {
-            return (
-              <DeviceEntry
-                rows={!!enabled}
-                key={device.id}
-                device={device}
-                selected={id === device.id}
-                search={search}
-                time={time}
-              />
-            );
+            return <DeviceEntry key={device.id} device={device} time={time} />;
           })}
         </div>
       ) : (

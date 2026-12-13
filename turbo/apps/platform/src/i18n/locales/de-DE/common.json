@@ -2600,21 +2600,17 @@
     "sidebar": {
       "all": "Alle",
       "archive": "Archivieren",
-      "archived": "Archiviert",
       "chatThreads": "Chat-Threads",
       "deleteDescription": "Dadurch wird dieser Chat dauerhaft gelöscht. Jede derzeit in diesem Chat ausgeführte Aufgabe wird sofort gestoppt. Alle verknüpften Automatisierungen werden pausiert. Diese Aktion kann nicht rückgängig gemacht werden.",
       "deleteTitle": "Chat löschen?",
       "draft": "Entwurf",
       "empty": "Starten Sie eine Konversation; sie wird dann hier angezeigt",
       "filter": "Filter",
-      "inbox": "Posteingang",
-      "inboxEmpty": "Dein Posteingang ist leer",
       "markUnread": "Als ungelesen markieren",
       "movePinDown": "Nach unten verschieben",
       "movePinUp": "Nach oben verschieben",
       "mute": "Stummschalten",
       "muted": "Stummgeschaltet",
-      "noArchived": "Keine archivierten Chats",
       "noMuted": "Keine stummgeschalteten Chats",
       "noUnarchived": "Keine nicht archivierten Chats",
       "noUnread": "Keine ungelesenen Chats",
@@ -2625,7 +2621,6 @@
       "rename": "Chat umbenennen",
       "renameDescription": "Geben Sie einen neuen Namen für diesen Chat-Thread ein.",
       "showAllChats": "Alle Chats anzeigen",
-      "showArchivedChats": "Archivierte Chats anzeigen",
       "titlePlaceholder": "Chattitel",
       "unarchive": "Archivierung aufheben",
       "unarchived": "Nicht archiviert",
@@ -2902,13 +2897,11 @@
       "copied": "Kopiert",
       "deleted": "Chat gelöscht",
       "muted": "Chat stummgeschaltet. Neue Antworten erscheinen nicht als ungelesen und senden keine Push-Benachrichtigungen.",
-      "unarchived": "Chat in den Posteingang verschoben",
       "undo": "Rückgängig",
       "unmuted": "Stummschaltung aufgehoben"
     },
     "voice": {
       "cleanupFailed": "Der Text wurde eingefügt, aber die gespeicherte Aufnahme konnte nicht entfernt werden.",
-      "confirmRecording": "Erledigt",
       "createRecordingFailed": "Der Sprachentwurf konnte nicht erstellt werden.",
       "detectionFailed": "Die Spracherkennung ist nicht verfügbar. Deine Aufnahme bleibt gespeichert.",
       "discarding": "Sprachentwurf wird entfernt...",
@@ -2930,14 +2923,12 @@
       "restoreFailed": "Ihr Sprachentwurf konnte nicht geladen werden.",
       "starting": "Spracheingabe starten",
       "startRecordingFailed": "Die Aufnahme konnte nicht gestartet werden.",
-      "stopRecording": "Aufnahme stoppen",
       "storageFailed": "Audio konnte nicht gespeichert werden. Nur bereits auf diesem Gerät gespeichertes Audio ist verfügbar.",
       "textOption": "Transkribieren",
       "timeLeft": "Noch {{time}}",
       "transcribeToText": "In bearbeitbaren Text umwandeln",
       "transcribing": "Transkribieren",
       "uploadingRecording": "Aufnahme wird hochgeladen…",
-      "useRecording": "Aufnahme verwenden",
       "voiceOption": "Audio anhängen"
     },
     "walletAction": {
@@ -5219,9 +5210,6 @@
       "recommended": "Empfohlen",
       "teamDescription": "Mit Team mehr Aufgaben parallel ausführen."
     }
-  },
-  "remoteAccessDirectory": {
-    "devices": "Geräte"
   },
   "remoteAccessGuide": {
     "bannerTitle": "So nutzt du den Fernzugriff"

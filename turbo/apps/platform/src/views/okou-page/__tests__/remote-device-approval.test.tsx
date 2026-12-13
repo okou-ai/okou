@@ -6,12 +6,10 @@ import {
   type ComputerUseHost,
 } from "@okouai/api-contracts/contracts/computer-use";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import {
   remoteDevicesContract,
   type RemoteDeviceWireItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -151,7 +149,7 @@ test("renames a device inline in device details and retains the draft after a fa
   await user.click(submit);
   const renamed = await screen.findByRole("dialog", { name: "Studio Mac" });
   click(await findFastControl("button", "Close", renamed));
-  await findFastControl("link", "Studio Mac");
+  await screen.findByText("Studio Mac");
 });
 
 test("deletes a device from the detail footer only after confirming", async () => {
@@ -255,8 +253,10 @@ test("device access changes after choosing a duration and displays until yyyy-MM
     },
   );
 
-  await setupPage({ context, path: "/connectors?scope=remote-control" });
-  click(await findFastControl("link", "Build Mac"));
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&remoteDevice=${deviceId}`,
+  });
   const detail = await screen.findByRole("dialog", { name: "Build Mac" });
   const allow = await within(detail).findByRole("combobox", {
     name: /Build Mac access, Deny/,
@@ -284,9 +284,7 @@ test("device access changes after choosing a duration and displays until yyyy-MM
     name: /Build Mac access, Deny/,
   });
   click(await findFastControl("button", "Close", detail));
-  await expect(
-    screen.findByLabelText("Access for Build Mac, Off"),
-  ).resolves.toBeVisible();
+  await expect(screen.findByText("Build Mac")).resolves.toBeVisible();
   expect(policies).toStrictEqual([
     { deviceId, body: { mode: "for", hours: 1 } },
     { deviceId, body: { mode: "denied" } },
@@ -302,9 +300,6 @@ test("a device row lets the owner grant and revoke access from the same menu", a
     accessExpiresAt: null as string | null,
     connections: [],
   };
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, { enabled: [FeatureSwitchKey.RemoteHostStatus] });
-  });
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, { devices: [device] });
   });
@@ -334,9 +329,6 @@ test("Remote access shows the paired computer's Ably latency independently of it
   const id = "d0000000-0000-4000-8000-000000000002";
   const displayName = "Build Mac";
   const lastSeenAt = new Date(now()).toISOString();
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, { enabled: [FeatureSwitchKey.RemoteHostStatus] });
-  });
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [
@@ -427,7 +419,7 @@ test("the visible directory refreshes when a Desktop installation pairs", async 
   });
   paired = true;
   context.mocks.ably.trigger("computerUseHostsChanged");
-  await findFastControl("link", "Studio Mac");
+  await screen.findByText("Studio Mac");
 });
 
 test("the exact approval link opens an owner confirmation without a transcript card", async () => {
@@ -466,11 +458,6 @@ test("the exact approval link opens an owner confirmation without a transcript c
 
 test("opening an approved computer in Chat handles a lost grant and reconnects only on request", async () => {
   const connectionId = "d0000000-0000-4000-8000-000000000001";
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, {
-      enabled: [FeatureSwitchKey.BrowserRemoteDesktop],
-    });
-  });
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [
@@ -780,14 +767,6 @@ test("a computer row counts allowed services and edits one grant without enablin
       { service: "desktop", action: "deny", expiresAt: null },
     ],
   };
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, {
-      enabled: [
-        FeatureSwitchKey.RemoteHostStatus,
-        FeatureSwitchKey.BrowserRemoteDesktop,
-      ],
-    });
-  });
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, { devices: [device] });
   });
@@ -916,14 +895,6 @@ test("the owner can select a workspace member without granting any service", asy
       },
     ],
   };
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, {
-      enabled: [
-        FeatureSwitchKey.RemoteHostStatus,
-        FeatureSwitchKey.RemoteSharing,
-      ],
-    });
-  });
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, { devices: [device] });
   });
@@ -972,14 +943,6 @@ test("the owner can select a workspace member without granting any service", asy
 
 test("a recipient can edit their own permissions without owner controls", async () => {
   const user = userEvent.setup();
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, {
-      enabled: [
-        FeatureSwitchKey.RemoteHostStatus,
-        FeatureSwitchKey.RemoteSharing,
-      ],
-    });
-  });
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [

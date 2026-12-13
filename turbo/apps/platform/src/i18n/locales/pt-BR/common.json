@@ -2656,21 +2656,17 @@
     "sidebar": {
       "all": "Todas",
       "archive": "Arquivar",
-      "archived": "Arquivadas",
       "chatThreads": "Conversas",
       "deleteDescription": "Esta conversa será excluída permanentemente. Qualquer tarefa em execução nesta conversa será interrompida imediatamente. Todas as automações vinculadas serão pausadas. Esta ação não pode ser desfeita.",
       "deleteTitle": "Excluir conversa?",
       "draft": "Rascunho",
       "empty": "Nenhuma conversa ainda",
       "filter": "Filtrar",
-      "inbox": "Caixa de entrada",
-      "inboxEmpty": "Sua caixa de entrada está vazia",
       "markUnread": "Marcar como não lida",
       "movePinDown": "Mover para baixo",
       "movePinUp": "Mover para cima",
       "mute": "Silenciar",
       "muted": "Silenciada",
-      "noArchived": "Nenhuma conversa arquivada",
       "noMuted": "Nenhuma conversa silenciada",
       "noUnarchived": "Nenhuma conversa não arquivada",
       "noUnread": "Nenhuma conversa não lida",
@@ -2681,7 +2677,6 @@
       "rename": "Renomear conversa",
       "renameDescription": "Escolha um novo nome para esta conversa.",
       "showAllChats": "Mostrar todas as conversas",
-      "showArchivedChats": "Mostrar conversas arquivadas",
       "titlePlaceholder": "Título da conversa",
       "unarchive": "Desarquivar",
       "unarchived": "Não arquivadas",
@@ -2960,13 +2955,11 @@
       "copied": "Copiado",
       "deleted": "Conversa excluída",
       "muted": "Conversa silenciada. Novas respostas não aparecerão como não lidas nem enviarão notificações push.",
-      "unarchived": "Conversa movida para a caixa de entrada",
       "undo": "Desfazer",
       "unmuted": "Notificações da conversa reativadas"
     },
     "voice": {
       "cleanupFailed": "O texto foi adicionado, mas não foi possível remover a gravação salva.",
-      "confirmRecording": "Concluído",
       "createRecordingFailed": "Não foi possível criar o rascunho de voz.",
       "detectionFailed": "A detecção de fala está indisponível. Sua gravação foi preservada.",
       "discarding": "Removendo rascunho de voz...",
@@ -2988,14 +2981,12 @@
       "restoreFailed": "Não foi possível carregar seu rascunho de voz.",
       "starting": "Iniciando entrada de voz",
       "startRecordingFailed": "Não foi possível iniciar a gravação.",
-      "stopRecording": "Parar gravação",
       "storageFailed": "Não foi possível salvar o áudio. Somente o áudio já salvo neste dispositivo está disponível.",
       "textOption": "Transcrever",
       "timeLeft": "Faltam {{time}}",
       "transcribeToText": "Converter em texto editável",
       "transcribing": "Transcrevendo",
       "uploadingRecording": "Enviando a gravação…",
-      "useRecording": "Usar gravação",
       "voiceOption": "Anexar áudio"
     },
     "walletAction": {
@@ -5291,9 +5282,6 @@
       "recommended": "Recomendado",
       "teamDescription": "Execute mais tarefas em paralelo com o Team."
     }
-  },
-  "remoteAccessDirectory": {
-    "devices": "Dispositivos"
   },
   "remoteAccessGuide": {
     "bannerTitle": "Como usar o acesso remoto"

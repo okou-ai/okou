@@ -3,8 +3,6 @@ import {
   liveRunDiagnosticsSchema,
   type LiveRunDiagnostics,
 } from "@okouai/api-contracts/validators/run-diagnostics";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "./external/feature-switch.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import type {
   NodeTunnelPipeGrant,
@@ -62,14 +60,6 @@ async function readContext(
   });
 }
 
-const diagnosticsEnabled$ = computed(async (get) => {
-  const switches = await get(featureSwitches$);
-  return (
-    switches[FeatureSwitchKey.LiveAgentContext] &&
-    switches[FeatureSwitchKey.SandboxNode]
-  );
-});
-
 // Only the current run owns a stream. A new run must never show a frame from
 // the previous one, even before the transcript has finished reconciling.
 export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
@@ -104,7 +94,7 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
     let misses = 0;
     setLoop(
       async () => {
-        if (get(liveRunId$) !== runId || !(await get(diagnosticsEnabled$))) {
+        if (get(liveRunId$) !== runId) {
           if (!signal.aborted) {
             set(frame$, null);
           }

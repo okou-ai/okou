@@ -10,10 +10,6 @@ import {
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { isNodeHostSessionId } from "./computer-use-host-auth.service";
 import {
-  nodeOwnerAccessEnabled$,
-  servicePermissionsEnabled$,
-} from "./remote-service-feature";
-import {
   NODE_RESOURCES_CAPABILITY,
   NODE_TUNNEL_CAPABILITY,
 } from "@okouai/api-contracts/contracts/node-tunnel";
@@ -32,7 +28,6 @@ import {
   type RemoteDeviceOwner,
 } from "./remote-device-access";
 import { ownedConnection } from "./remote-device-directory";
-import { hasServiceGrants } from "./remote-service-access";
 
 const hours = { "1h": 1, "24h": 24, "7d": 168, always: null } as const;
 
@@ -96,13 +91,6 @@ export const changeRemoteService$ = command(
     change: RemoteServiceChange,
     signal: AbortSignal,
   ) => {
-    if (
-      change.service === "resources" &&
-      !(await get(nodeOwnerAccessEnabled$))
-    ) {
-      return undefined;
-    }
-    const enabled = await get(servicePermissionsEnabled$);
     signal.throwIfAborted();
     const { approval, action, timestamp, expiry, audit, ownedThread, revoked } =
       servicePolicyChange(owner, deviceId, change);
@@ -177,14 +165,12 @@ export const changeRemoteService$ = command(
       isNodeHostSessionId(host.sessionId) &&
       host.capabilities.includes(REMOTE_SHARE_CAPABILITY),
     );
-    const canEdit = enabled || managed;
     const rows = parseRawRows(
       object({ id: uuid(), revoked: boolean() }),
       await set(writeDb$).execute(sql`
     WITH owned AS MATERIALIZED (
       SELECT id, display_name, access_allowed, access_expires_at, ${desktop}::boolean AS desktop
       FROM ${hosts} WHERE ${ownedConnection(hosts, owner, deviceId)}
-        AND (${canEdit} OR ${hasServiceGrants()})
         AND (NOT ${approval} OR NOT access_allowed OR access_expires_at <= ${timestamp})
         AND ${hosts.supportedCapabilities} @> jsonb_build_array(${NODE_TUNNEL_CAPABILITY}::text)
         AND ${eq(hosts.connectionGeneration, host.generation)}

@@ -238,11 +238,10 @@ base64url(header) "." base64url(payload) "." base64url(signature)
   node rejects it with `ticket_invalid` in both `hello` and `reauth` on
   relay and WebRTC sessions.
 - On the generic ticket route, browser sessions may request `svc:meta`,
-  `svc:fs` and, on capable nodes, `svc:resources`. With `nodeOwnerAccess`
-  enabled, the API verifies the Clerk session against the registered owner
+  `svc:fs` and, on capable nodes, `svc:resources`. The API
+  verifies the Clerk session against the registered owner
   and organization for tickets, relay wakes and screen sharing. Agent grants
-  do not affect that decision. With the switch off, legacy approvals apply
-  (including loopback-only access on eligible hosts).
+  do not affect that decision. Shared devices retain service-specific grants.
 - Agent tokens (the CLI) need the `computer-use:shell:write` capability and a
   device authorized for the run, and may request device scopes.
 
@@ -463,8 +462,7 @@ dial an outbound relay. The Rust process owns both sides' Yamux sessions.
 The Guest provides its ordinary Run token placeholder. The existing MITM
 proxy resolves it only for the bound API origin. No interactive login or
 long-lived node credential is involved. Only the Run's `OKOU_TOKEN` with `sandbox-node:publish`
-can register, rotate or release that node. The `sandboxNode` switch controls
-issuance of this capability. No Desktop enrollment or device approval is needed.
+can register, rotate or release that node. No Desktop enrollment or device approval is needed.
 
 Manual publications receive only a host grant. Neither browser sessions nor
 personal API tokens can connect to a registered loopback port, including
@@ -472,7 +470,7 @@ personal API tokens can connect to a registered loopback port, including
 
 ### Read-only agent context
 
-With both `sandboxNode` and `liveAgentContext` enabled, a turn-scoped
+A turn-scoped
 publisher owns the single Sandbox lease for the Run. Manual publication
 cannot run concurrently. The exact offer marker `svc:agent:context` identifies
 the built-in producer. It opens no port. A session-only

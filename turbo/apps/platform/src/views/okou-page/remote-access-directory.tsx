@@ -8,34 +8,15 @@ import {
 } from "@okouai/ui";
 import { BookOpen } from "lucide-react";
 import { publicSiteUrl } from "../../lib/public-site-url.ts";
-import { useGet, useLastResolved, useSet } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
-import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import {
   connectorsSearch$,
   setConnectorsSearch$,
 } from "../../signals/okou-page/settings/connectors.ts";
-import {
-  remoteDeviceDirectory$,
-  remoteHostStatusEnabled$,
-} from "../../signals/remote-devices.ts";
 import { ConnectorDirectorySearch } from "./connector-directory-controls.tsx";
 import { RemoteControlPanel } from "./connectors-remote-panels.tsx";
-
-function Count({ value }: { readonly value?: number }) {
-  const numberFormat = useGet(numberFormat$);
-  return value === undefined ? null : (
-    <span className="text-[11px]/4 tabular-nums text-muted-foreground/70">
-      {numberFormat.format(value)}
-    </span>
-  );
-}
-
-function DeviceCount() {
-  const devices = useLastResolved(remoteDeviceDirectory$);
-  return <Count value={devices?.length} />;
-}
 
 function RemoteGuideButton() {
   const { t, i18n } = useTranslation();
@@ -97,27 +78,14 @@ function ResourceControls() {
 export function RemoteAccessDirectory() {
   const session = useGet(authenticatedSessionKey$);
   const { t } = useTranslation();
-  const rows = useLastResolved(remoteHostStatusEnabled$);
   return session ? (
     <div key={session} className="@container grid min-w-0 gap-4">
       <div className="flex min-w-0 flex-wrap items-center gap-3">
-        {rows ? (
-          <p className="text-xs text-muted-foreground">
-            {t(($) => {
-              return $.remoteDevices.accessScope;
-            })}
-          </p>
-        ) : (
-          <h2
-            id="remote-resource-heading"
-            className="flex items-center gap-2 text-sm font-medium"
-          >
-            {t(($) => {
-              return $.remoteAccessDirectory.devices;
-            })}
-            <DeviceCount />
-          </h2>
-        )}
+        <p className="text-xs text-muted-foreground">
+          {t(($) => {
+            return $.remoteDevices.accessScope;
+          })}
+        </p>
         <ResourceControls />
       </div>
       <RemoteControlPanel />

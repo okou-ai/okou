@@ -1,7 +1,7 @@
 import { pathParams$ } from "./route.ts";
 import { activeRoute$ } from "./active-route.ts";
 import { chatThreadIndicators$ } from "./chat-page/chat-thread-indicators.ts";
-import { activeChatThreadFilter$ } from "./okou-page/chat-thread-filter.ts";
+import { chatThreadFilter$ } from "./okou-page/chat-thread-filter.ts";
 import { eventDrivenChatThreads$ } from "./chat-page/chat-thread-event-sourcing.ts";
 import { deletedProjectIds$, projects$ } from "./projects/projects.ts";
 import { expandedProjectIds$ } from "./projects/project-expansion.ts";
@@ -85,7 +85,6 @@ function createChatThreadListView({
   allProjectThreads$: allProjectThreadsSource$,
   projectIdsWithHiddenArchivedThreads$,
   hideEmptyProjects,
-  onlyArchived = false,
   includeArchivedProjects = false,
   hasHiddenArchivedThreads$,
 }: {
@@ -95,7 +94,6 @@ function createChatThreadListView({
   allProjectThreads$: Computed<Promise<readonly EventDrivenChatThread[]>>;
   projectIdsWithHiddenArchivedThreads$: Computed<Promise<ReadonlySet<string>>>;
   hideEmptyProjects: boolean;
-  onlyArchived?: boolean;
   includeArchivedProjects?: boolean;
   hasHiddenArchivedThreads$: Computed<Promise<boolean>>;
 }): ChatThreadListSignals {
@@ -119,7 +117,6 @@ function createChatThreadListView({
       projects: projects.filter((project) => {
         return includeArchivedProjects || !project.archived;
       }),
-      showArchivedProjects: onlyArchived,
       expandedProjectIds,
       projectThreads,
       projectIdsWithHiddenArchivedThreads,
@@ -165,7 +162,7 @@ function createChatThreadListView({
 }
 
 function createChatThreadListSignals(
-  filter: "unarchived" | "all" | "archived" | "muted",
+  filter: "unarchived" | "all" | "muted",
 ): ChatThreadListSignals {
   const allThreads$ = computed((get): Promise<EventDrivenChatThread[]> => {
     const deletedProjectIds = get(deletedProjectIds$);
@@ -182,7 +179,7 @@ function createChatThreadListSignals(
     if (filter === "muted") {
       return thread.muted;
     }
-    return filter === "archived" ? thread.archived : !thread.archived;
+    return !thread.archived;
   };
   const threads$ = computed(async (get) => {
     const threads = await get(allThreads$);
@@ -199,24 +196,7 @@ function createChatThreadListSignals(
       if (filter === "all") {
         return get(allProjectThreads$);
       }
-      const archivedProjects =
-        filter === "archived"
-          ? new Set(
-              get(projects$)
-                .filter((project) => {
-                  return project.archived;
-                })
-                .map((project) => {
-                  return project.id;
-                }),
-            )
-          : new Set<string>();
-      return (await get(allProjectThreads$)).filter((thread) => {
-        return (
-          listed(thread) ||
-          (thread.projectId !== null && archivedProjects.has(thread.projectId))
-        );
-      });
+      return (await get(allProjectThreads$)).filter(listed);
     }),
     allProjectThreads$,
     projectIdsWithHiddenArchivedThreads$: computed(
@@ -232,8 +212,7 @@ function createChatThreadListSignals(
         return projectIds;
       },
     ),
-    hideEmptyProjects: filter === "archived" || filter === "muted",
-    onlyArchived: filter === "archived",
+    hideEmptyProjects: filter === "muted",
     includeArchivedProjects: !unarchived,
     hasHiddenArchivedThreads$: computed(async (get): Promise<boolean> => {
       return (
@@ -317,7 +296,7 @@ export const unreadChatThreadListSignals$ = computed(
 
 export const currentChatThreadList$ = computed(
   async (get): Promise<ChatThreadListSignals> => {
-    const filter = await get(activeChatThreadFilter$);
+    const filter = get(chatThreadFilter$);
     if (filter === "unread") {
       return await get(unreadChatThreadListSignals$);
     }

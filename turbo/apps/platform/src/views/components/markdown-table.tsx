@@ -1,9 +1,8 @@
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
-import { useGet, useLastResolved, useSet } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import { Download, List, Loader2, Maximize2, Table2, X } from "lucide-react";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   BrandGoogleDrive,
   BrandGoogleSheets,
@@ -30,7 +29,6 @@ import {
 import type { Element } from "hast";
 import { getMarkdownTableDimensions } from "../../lib/markdown-table-dimensions.ts";
 import { captureArtifactAction } from "../../lib/posthog.ts";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
@@ -233,10 +231,6 @@ function ExportableTable({
   ...props
 }: ComponentPropsWithoutRef<"table"> & { node: Element }) {
   const signal = useGet(pageSignal$);
-  const tableReaderEnabled =
-    useLastResolved(featureSwitches$)?.[
-      FeatureSwitchKey.MarkdownTableReader
-    ] === true;
   const threadId = node.data?.tableExportThreadId;
   const connection = useGet(markdownTableConnection$);
   const [operation, exportTable] = useLoadableSet(exportMarkdownTable$);
@@ -269,16 +263,8 @@ function ExportableTable({
     />
   );
   const card = (
-    <Card
-      className={cn(
-        "my-3 min-w-0 rounded-3xl p-2",
-        tableReaderEnabled && "group/table",
-      )}
-    >
-      <MarkdownHorizontalScroll
-        className="rounded-2xl"
-        fadeEdges={tableReaderEnabled}
-      >
+    <Card className="group/table my-3 min-w-0 rounded-3xl p-2">
+      <MarkdownHorizontalScroll className="rounded-2xl" fadeEdges>
         <table
           {...props}
           className={cn(
@@ -298,15 +284,13 @@ function ExportableTable({
           <TableDimensionsLabel {...dimensions} />
         </p>
         <div className="flex shrink-0 items-center gap-1">
-          {tableReaderEnabled ? <ExpandTableTrigger /> : null}
+          <ExpandTableTrigger />
           {exportMenu}
         </div>
       </div>
     </Card>
   );
-  if (!tableReaderEnabled) {
-    return card;
-  }
+
   return (
     <ExpandableTableDialog
       node={node}

@@ -21,11 +21,9 @@ async function record(
   tail: number,
   {
     vadProbability = 0.95,
-    onWindowReceived,
     onPolishRequested,
   }: {
     vadProbability?: number | ((frame: Float32Array) => number);
-    onWindowReceived?: (count: number) => void;
     onPolishRequested?: () => void;
   } = {},
 ) {
@@ -64,7 +62,6 @@ async function record(
       type: file.type,
       overlap: metadata.overlapDurationSeconds,
     });
-    onWindowReceived?.(count);
     return respond(200, {
       transcript: "Window " + String(count),
       language: "en",
@@ -78,7 +75,7 @@ async function record(
   await setupPage({ context, path: RUN_PATH });
   const editor = await screen.findByRole("textbox", { name: "Message" });
   click(await findEnabledButton("Voice input"));
-  const stop = await findEnabledButton("Stop recording");
+  const stop = await findEnabledButton("Transcribe");
   return { editor, files, stop, microphone: await microphone.promise };
 }
 test("voice-draft-audio-014 A stopped 42-second recording transcribes four overlapping windows", async () => {
@@ -108,23 +105,8 @@ test("voice-draft-audio-014 A stopped 42-second recording transcribes four overl
     [39, 42, 2],
   ]);
 });
-test("voice-draft-audio-002 The first full window is delivered while the microphone is still recording", async () => {
-  const { files, stop, editor } = await record(240_000, 0);
-  await waitFor(() => {
-    return expect(files[0]?.length).toBe(240_000);
-  });
-  expect(files[0]?.start).toBe(0);
-  expect(stop).toBeEnabled();
-  click(stop);
-  await waitFor(() => {
-    return expect(editor).toHaveTextContent("Window 1");
-  });
-});
 test("voice-draft-audio-007 Stopping at 448000 samples retains the previous window's last two seconds", async () => {
   const { files, stop, editor } = await record(240_000, 208_000);
-  await waitFor(() => {
-    return expect(files[0]?.length).toBe(240_000);
-  });
   click(stop);
   await waitFor(() => {
     return expect(editor).toHaveTextContent("Window 1 Window 2");
@@ -143,12 +125,9 @@ test.each([
   ["voice-draft-audio-001", 0, 239_999],
   ["voice-draft-audio-003", 240_000, 447_999],
 ] as const)(
-  "%s A live window one sample short stays pending until the final sample arrives",
+  "%s The final sample completes a full transcription window",
   async (_id, previous, total) => {
     const { files, stop, editor } = await record(total, 1);
-    await waitFor(() => {
-      return expect(files[0]?.length ?? 0).toBe(previous);
-    });
     click(stop);
     await waitFor(() => {
       return expect(editor).toHaveTextContent(
@@ -169,36 +148,6 @@ test.each([
     );
   },
 );
-
-test("Continuing a live one-minute recording sends the next full WAV before Use recording", async () => {
-  const firstMinute = context.mocks.deferred<void>();
-  const nextWindow = context.mocks.deferred<void>();
-  const capture = await record(60 * rate, 0, {
-    onWindowReceived(count) {
-      if (count === 4) {
-        firstMinute.resolve();
-      } else if (count === 5) {
-        nextWindow.resolve();
-      }
-    },
-  });
-  await firstMinute.promise;
-  expect(
-    capture.files.map((file) => {
-      return file.start / rate;
-    }),
-  ).toStrictEqual([0, 13, 26, 39]);
-  capture.microphone(speech(13 * rate));
-  await nextWindow.promise;
-  const window = capture.files.at(-1);
-  expect([window?.start, window?.length]).toStrictEqual([52 * rate, 15 * rate]);
-  expect(capture.stop).toBeEnabled();
-  click(capture.stop);
-  await waitFor(() => {
-    expect(capture.editor).toHaveTextContent("Window 6");
-  });
-  expect(capture.files.at(-1)?.start).toBe(65 * rate);
-});
 
 test("The speech detector receives full-scale microphone samples before the transcript is requested as WAV", async () => {
   const observed = context.mocks.deferred<number[]>();
@@ -239,10 +188,10 @@ test("An empty microphone frame leaves recording in startup until the first samp
   act(() => {
     return emit(new Float32Array(0));
   });
-  // The tray is already open, but Stop waits for real audio.
-  expect(queryButton("Stop recording")).toBeDisabled();
+  // The tray is already open, but Transcribe waits for real audio.
+  expect(queryButton("Transcribe")).toBeDisabled();
   act(() => {
     return emit(Float32Array.of(0.25));
   });
-  await expect(findEnabledButton("Stop recording")).resolves.toBeEnabled();
+  await expect(findEnabledButton("Transcribe")).resolves.toBeEnabled();
 });

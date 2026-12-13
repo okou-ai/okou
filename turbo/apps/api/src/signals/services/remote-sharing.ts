@@ -13,7 +13,6 @@ import { clerk$ } from "../external/clerk";
 import { publishRemoteDevicesChangedSafely } from "../external/realtime";
 import { sharedThreadMember$ } from "./shared-thread-access.service";
 import type { RemoteDeviceOwner } from "./remote-device-access";
-import { remoteSharingEnabled$ } from "./remote-service-feature";
 import { revokeRemotePipes$, departedPipes } from "./remote-pipes";
 import { shareableHost } from "./remote-audience";
 
@@ -28,10 +27,7 @@ export function audience(
     : { scope: "members", userIds: row.members };
 }
 export const mayUseSharedHost$ = command(
-  async ({ get, set }, actor: RemoteDeviceOwner, signal: AbortSignal) => {
-    if (!(await get(remoteSharingEnabled$))) {
-      return false;
-    }
+  async ({ set }, actor: RemoteDeviceOwner, signal: AbortSignal) => {
     return Boolean(
       await set(sharedThreadMember$, actor.orgId, actor.userId, signal),
     );
@@ -176,9 +172,6 @@ export const shareConnection$ = command(
         .delete(shares)
         .where(eq(shares.connectionId, connectionId));
     } else {
-      if (!(await get(remoteSharingEnabled$))) {
-        return "missing";
-      }
       if (
         members.length &&
         !(await set(validateRecipients$, owner, members, signal))

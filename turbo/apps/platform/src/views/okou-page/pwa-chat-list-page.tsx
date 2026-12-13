@@ -1,11 +1,5 @@
 import { ProjectCreateButton } from "../projects/project-row.tsx";
-import {
-  useGet,
-  useLastResolved,
-  useLoadable,
-  useResolved,
-  useSet,
-} from "ccstate-react";
+import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { MessageSquare, Search, SquarePen } from "lucide-react";
 import { Button } from "@okouai/ui";
@@ -13,7 +7,7 @@ import { Skeleton } from "@okouai/ui/components/ui/skeleton";
 
 import { mainStylesheetLoaded$ } from "../../signals/app-skeleton.ts";
 import {
-  activeChatThreadFilter$,
+  chatThreadFilter$,
   type ChatThreadFilter,
 } from "../../signals/okou-page/chat-thread-filter.ts";
 import type {
@@ -134,29 +128,24 @@ function PwaChatListEmpty({
   hasHiddenArchivedThreads: boolean;
 }) {
   const { t } = useTranslation();
-  const filter = useResolved(activeChatThreadFilter$);
-  const { emptyUnarchivedLabel, showWithArchived } = useChatListFilterOptions();
-  const filtered =
-    filter === "unread" || filter === "archived" || filter === "muted";
+  const filter = useGet(chatThreadFilter$);
+  const { emptyUnarchivedLabel, showAll } = useChatListFilterOptions();
+  const filtered = filter === "unread" || filter === "muted";
   const selectFilter = useSelectFilter();
   const message =
     filter === "unread"
       ? t(($) => {
           return $.chat.sidebar.noUnread;
         })
-      : filter === "archived"
+      : filter === "muted"
         ? t(($) => {
-            return $.chat.sidebar.noArchived;
+            return $.chat.sidebar.noMuted;
           })
-        : filter === "muted"
-          ? t(($) => {
-              return $.chat.sidebar.noMuted;
-            })
-          : hasHiddenArchivedThreads
-            ? emptyUnarchivedLabel
-            : t(($) => {
-                return $.chat.sidebar.empty;
-              });
+        : hasHiddenArchivedThreads
+          ? emptyUnarchivedLabel
+          : t(($) => {
+              return $.chat.sidebar.empty;
+            });
 
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 px-8 py-12 text-center text-muted-foreground">
@@ -169,10 +158,10 @@ function PwaChatListEmpty({
           variant="quiet"
           className="min-h-11"
           onClick={() => {
-            selectFilter(showWithArchived.filter);
+            selectFilter(showAll.filter);
           }}
         >
-          {showWithArchived.label}
+          {showAll.label}
         </Button>
       ) : null}
     </div>

@@ -1,5 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { randomUUID } from "node:crypto";
 import {
   chatThreadByIdContract,
@@ -461,19 +459,6 @@ test(
 
 test("completion publishes run diagnostics only for the owning thread during the seven day window", async () => {
   const owner = await publicChatActor(context, { clockTime: now });
-  owner.ownsFeatureSwitches();
-  const { actor } = owner;
-  if (!actor.orgId) {
-    throw new Error("Expected organization");
-  }
-  await updateFeatureSwitchesForUser(
-    context,
-    { ...actor, orgId: actor.orgId },
-    {
-      [FeatureSwitchKey.LiveAgentContext]: true,
-      [FeatureSwitchKey.SandboxNode]: true,
-    },
-  );
   const scene = await launchUsageRun(owner, "Check the release");
   const diagnostics = {
     usage: {
@@ -522,27 +507,6 @@ test("completion publishes run diagnostics only for the owning thread during the
     { runId: scene.run.runId, diagnostics },
   ]);
   expect((await read(randomUUID())).body.runs).toStrictEqual([]);
-  await updateFeatureSwitchesForUser(
-    context,
-    { ...actor, orgId: actor.orgId },
-    { [FeatureSwitchKey.LiveAgentContext]: false },
-  );
-  await accept(
-    client.diagnostics({
-      params: { id: scene.run.threadId },
-      headers: session(scene.actor),
-      body: { runIds: [scene.run.runId] },
-    }),
-    [404],
-  );
-  await updateFeatureSwitchesForUser(
-    context,
-    { ...actor, orgId: actor.orgId },
-    {
-      [FeatureSwitchKey.LiveAgentContext]: true,
-      [FeatureSwitchKey.SandboxNode]: true,
-    },
-  );
   mockNow(now() + 7 * 86_400_000);
   expect((await read(scene.run.threadId)).body.runs).toStrictEqual([]);
 });

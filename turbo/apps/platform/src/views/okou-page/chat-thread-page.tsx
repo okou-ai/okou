@@ -6664,12 +6664,10 @@ type PagedAssistantGroupProps = {
 function AssistantMessages({
   events,
   thread,
-  artifactLinkHoverCard,
   workHistory = false,
 }: {
   readonly events: readonly EnrichedChatEvent[];
   readonly thread: ChatPanelSignals;
-  readonly artifactLinkHoverCard: boolean;
   readonly workHistory?: boolean;
 }) {
   return events.map((event) => {
@@ -6678,7 +6676,6 @@ function AssistantMessages({
         key={event.id}
         event={event}
         thread={thread}
-        artifactLinkHoverCard={artifactLinkHoverCard}
         workHistory={workHistory}
       />
     );
@@ -6691,13 +6688,9 @@ function PagedRunWorkAssistantContent({
   runWorkSection: section,
   statusRow,
   statusTailEvents,
-  artifactLinkHoverCard,
-}: Omit<PagedAssistantGroupProps, "animateAvatar"> & {
-  readonly artifactLinkHoverCard: boolean;
-}) {
+}: Omit<PagedAssistantGroupProps, "animateAvatar">) {
   // Folding starts a group at every anchor. Its history contains only visible
   // assistant outputs; model switches belong to the input that opened a phase.
-  const messages = { thread, artifactLinkHoverCard };
   const main = section ? group.events[0]! : undefined;
   const showHistory =
     section &&
@@ -6722,7 +6715,7 @@ function PagedRunWorkAssistantContent({
               >
                 <AssistantMessages
                   events={section.hiddenEvents}
-                  {...messages}
+                  thread={thread}
                   workHistory
                 />
               </div>
@@ -6733,7 +6726,7 @@ function PagedRunWorkAssistantContent({
             data-chat-run-work-main
             className={CHAT_THREAD_RESPONSE_STACK_CLASS}
           >
-            <PagedAssistantEventItem event={main} {...messages} />
+            <PagedAssistantEventItem event={main} thread={thread} />
             <PagedGroupActions
               group={group}
               content={main.content ?? ""}
@@ -6751,7 +6744,7 @@ function PagedRunWorkAssistantContent({
               ? group.events.slice(0, -statusTailEvents.length)
               : group.events
           }
-          {...messages}
+          thread={thread}
         />
       )}
       {statusTailEvents?.length || statusRow !== undefined ? (
@@ -6760,7 +6753,7 @@ function PagedRunWorkAssistantContent({
           className={CHAT_THREAD_RESPONSE_STACK_CLASS}
         >
           {statusTailEvents?.length ? (
-            <AssistantMessages events={statusTailEvents} {...messages} />
+            <AssistantMessages events={statusTailEvents} thread={thread} />
           ) : statusRow !== undefined ? (
             <RunStatusRowContent
               thread={thread}
@@ -6792,8 +6785,6 @@ function PagedAssistantGroup({
   const turnOnRef = useSet(thread.locator.turnOnRef$);
   const switches = useLastResolved(featureSwitches$);
   const nameLine = switches?.[FeatureSwitchKey.ChatReplyNameLine] === true;
-  const artifactLinkHoverCard =
-    switches?.[FeatureSwitchKey.ArtifactLinkHoverCard] === true;
   const first = group.events.find(isRenderableAssistantEvent);
   if (!first && !runWorkSection && statusRow === undefined) {
     return null;
@@ -6848,14 +6839,9 @@ function PagedAssistantGroup({
               runWorkSection={runWorkSection}
               statusRow={statusRow}
               statusTailEvents={statusTailEvents}
-              artifactLinkHoverCard={artifactLinkHoverCard}
             />
           ) : (
-            <AssistantMessages
-              events={group.events}
-              thread={thread}
-              artifactLinkHoverCard={artifactLinkHoverCard}
-            />
+            <AssistantMessages events={group.events} thread={thread} />
           )}
         </div>
       </div>
@@ -6883,12 +6869,10 @@ function PagedAssistantEventItem({
   event,
   thread,
   workHistory = false,
-  artifactLinkHoverCard = false,
 }: {
   event: EnrichedChatEvent;
   thread: ChatPanelSignals;
   workHistory?: boolean;
-  artifactLinkHoverCard?: boolean;
 }) {
   const error = chatEventDisplayError(event);
   if (error) {
@@ -6933,7 +6917,7 @@ function PagedAssistantEventItem({
           }
           tree={event.tree}
           mediaPreview
-          artifactLinkHoverCard={artifactLinkHoverCard}
+          artifactLinkHoverCard
         />
       </ChatAssistantMessageBody>
     );
@@ -7080,14 +7064,9 @@ function RelatedArtifactRow({ card }: { readonly card: RelatedArtifactCard }) {
   const pageSignal = useGet(pageSignal$);
   const { t } = useTranslation();
   const openArtifact = useSet(openMarkdownArtifact$);
-  const directDownloadEnabled =
-    useLastResolved(featureSwitches$)?.[
-      FeatureSwitchKey.ChatDirectDownloadUnsupportedFiles
-    ] === true;
-  const resolvedPreviewSupported =
+  const previewSupported =
     useLastResolved(card.signals.previewSupported$) ??
     card.signals.previewSupported;
-  const previewSupported = !directDownloadEnabled || resolvedPreviewSupported;
   const name = relatedArtifactDisplayName(card);
   const host = relatedArtifactHost(card.signals.url);
   const kind = artifactFallbackSubtitle(
@@ -7385,7 +7364,7 @@ function PagedGroupActions({
   const reply = persistedMessages.at(-1);
   const runId = reply?.runId;
   const handleFork =
-    switches?.[FeatureSwitchKey.ChatThreadFork] && reply && runId
+    reply && runId
       ? () => {
           detach(
             startForward(

@@ -70,7 +70,7 @@ test("chat-expected-failures-003 the user can retry a reported microphone denial
   );
   expect(editor).toHaveTextContent("Keep the field notes");
   click(await findFastControl("button", "Voice input"));
-  await findFastControl("button", "Stop recording");
+  await findFastControl("button", "Transcribe");
   expect(logged.flat()).toContain(denial);
   await waitFor(() => {
     expect(sentry.reports).toContainEqual(

@@ -58,9 +58,7 @@ const diagnostics$ = command(async ({ get, set }, signal: AbortSignal) => {
     },
     signal,
   );
-  return result === null
-    ? notFound("Run diagnostics unavailable")
-    : { status: 200 as const, body: result };
+  return { status: 200 as const, body: result };
 });
 export const chatThreadUsageRoutes: readonly RouteEntry[] = [
   {

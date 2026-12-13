@@ -17,7 +17,7 @@ import {
   type RemoteDeviceOwner,
 } from "./remote-device-access";
 
-export function hasServiceGrants() {
+function hasServiceGrants() {
   return exists(
     new QueryBuilder()
       .select({ id: grants.connectionId })

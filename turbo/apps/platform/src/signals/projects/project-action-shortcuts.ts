@@ -9,7 +9,7 @@ import { openProjectEditor$ } from "./project-ui.ts";
 import { projects$, setProjectArchived$ } from "./projects.ts";
 
 export const setupProjectActionShortcuts$ = command(
-  ({ get, set }, archiveEnabled: boolean, signal: AbortSignal) => {
+  ({ get, set }, signal: AbortSignal) => {
     const targetProject = (event: KeyboardEvent) => {
       const id = projectActionShortcutId(event.target, get(selectedProjectId$));
       return get(projects$).find((project) => {
@@ -36,7 +36,7 @@ export const setupProjectActionShortcuts$ = command(
         [GLOBAL_KEYBOARD_SHORTCUTS.toggleArchive.binding]: {
           allowInEditableTarget: true,
           shouldHandle: (event) => {
-            return archiveEnabled && shouldHandle(event);
+            return shouldHandle(event);
           },
           run: async (event) => {
             const project = targetProject(event);

@@ -158,9 +158,9 @@ final class ComposerVoiceInputStore {
     }
   }
 
-  func start(choosesOutput: Bool = false) async {
+  func start() async {
     startRequested = false
-    await beginStart(choosesOutput: choosesOutput)?.value
+    await beginStart()?.value
   }
 
   /// A system entry may arrive before the new draft's native editor is mounted.
@@ -180,7 +180,7 @@ final class ComposerVoiceInputStore {
     _ = beginStart()
   }
 
-  private func beginStart(choosesOutput: Bool = false) -> Task<Void, Never>? {
+  private func beginStart() -> Task<Void, Never>? {
     guard phase == .idle, startingTask == nil, let composer, composer.canEditVoice else {
       return nil
     }
@@ -199,8 +199,7 @@ final class ComposerVoiceInputStore {
     startActivation = activation
     let starting = Task {
       await begin(
-        composer: composer, target: target, owner: owner, activations: activations,
-        choosesOutput: choosesOutput)
+        composer: composer, target: target, owner: owner, activations: activations)
       activation.finish()
       if generation == owner {
         startActivation = nil
@@ -214,16 +213,15 @@ final class ComposerVoiceInputStore {
 
   private func begin(
     composer: ComposerDraftStore, target: ComposerEditor.VoiceInsertion, owner: UUID,
-    activations: AsyncStream<Void>, choosesOutput: Bool
+    activations: AsyncStream<Void>
   ) async {
     guard generation == owner, !Task.isCancelled else { return }
     do {
-      let asMessage = allowsVoiceMessages ? try await client.recordAsMessage() : false
       guard await canStartCapture(in: composer, activations: activations, owner: owner) else {
         return
       }
-      asVoiceMessage = asMessage
-      quotaTask = asMessage || (choosesOutput && allowsVoiceMessages) ? nil : checkQuota()
+      asVoiceMessage = allowsVoiceMessages
+      quotaTask = allowsVoiceMessages ? nil : checkQuota()
       try await capture.requestPermission()
       // Allow can arrive before the scene becomes active again. Keep the same tap,
       // but wait to open the microphone until the composer is back in the foreground.

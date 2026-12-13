@@ -10,8 +10,6 @@ import {
   type V2ModelTier,
 } from "@okouai/api-contracts/contracts/models";
 import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { isPiExecutionRoute, piCatalogModel } from "@okouai/core/pi-execution";
 import { command, type Computed } from "ccstate";
 
@@ -20,7 +18,6 @@ import {
   type MemberModelRouteIdentity,
   type MemberModelRouteContext,
 } from "./effective-model-route.service";
-import { createUserFeatureSwitchContext } from "./feature-switches.service";
 import {
   modelCatalog$,
   type OrderedModelCatalog,
@@ -33,13 +30,11 @@ type MemberSubscription = MemberModelRouteContext["subscriptions"][number];
 interface SubscriptionProjectionOptions {
   readonly catalog: OrderedModelCatalog;
   readonly personalPlanRestricted: boolean;
-  readonly ultrafastEnabled: boolean;
 }
 
 function resolveSubscriptionTiers(
   subscriptionType: MemberSubscription["type"],
   serviceTiers: readonly string[],
-  ultrafastEnabled: boolean,
 ): V2ModelTier[] {
   if (subscriptionType !== "codex-oauth-token") {
     return [];
@@ -48,7 +43,7 @@ function resolveSubscriptionTiers(
   if (serviceTiers.includes("priority")) {
     tiers.push("priority");
   }
-  if (ultrafastEnabled && serviceTiers.includes("ultrafast")) {
+  if (serviceTiers.includes("ultrafast")) {
     tiers.push("ultrafast");
   }
   return tiers;
@@ -100,11 +95,7 @@ function buildSubscriptionV2Model(
       ? parsedDefaultEffort.data
       : undefined;
 
-  const tiers = resolveSubscriptionTiers(
-    subscription.type,
-    route.serviceTiers,
-    options.ultrafastEnabled,
-  );
+  const tiers = resolveSubscriptionTiers(subscription.type, route.serviceTiers);
   const fastMultiplier = tiers.includes("priority")
     ? getModelRunOptions(row.model).fast?.chatGptUsageMultiplier
     : undefined;
@@ -161,7 +152,6 @@ function buildSubscriptionV2Models(
 }
 
 export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
-  const switchContext$ = createUserFeatureSwitchContext(identity$);
   const member$ = memberModelRouteContext(identity$);
 
   return command(
@@ -198,10 +188,7 @@ export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
         };
       }
 
-      const [capabilities, switchContext] = await Promise.all([
-        set(loadOrgPlanCapabilities$, params.orgId),
-        get(switchContext$),
-      ]);
+      const capabilities = await set(loadOrgPlanCapabilities$, params.orgId);
       signal.throwIfAborted();
 
       const subscriptionModels = buildSubscriptionV2Models(
@@ -209,10 +196,6 @@ export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
         {
           catalog,
           personalPlanRestricted: capabilities?.status !== "active",
-          ultrafastEnabled: isFeatureEnabled(
-            FeatureSwitchKey.CodexSubscriptionUltrafast,
-            switchContext,
-          ),
         },
       );
 

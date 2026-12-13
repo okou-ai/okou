@@ -34,7 +34,6 @@ import {
 } from "./chat-capability-test-helpers.ts";
 import userEvent from "@testing-library/user-event";
 import { artifactReferencePath } from "@okouai/api-contracts/contracts/artifact-references";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import {
   ATTACHMENT_THREAD_ID,
@@ -66,7 +65,7 @@ vi.hoisted(() => {
   window.location.href = "https://app.okou.ai/";
 });
 
-test("chat-capability-voice-draft-loading-001 the tray opens with the microphone, the first real PCM buffer enables Stop and neither buffer is lost", async () => {
+test("chat-capability-voice-draft-loading-001 the tray opens with the microphone, the first real PCM buffer enables Transcribe and neither buffer is lost", async () => {
   const connected = context.mocks.deferred<(data: Float32Array) => void>();
   const uploaded = context.mocks.deferred<ArrayBuffer>();
   context.mocks.browser.voiceInput({
@@ -104,17 +103,17 @@ test("chat-capability-voice-draft-loading-001 the tray opens with the microphone
   await expect(
     screen.findByText("Opening microphone..."),
   ).resolves.toBeInTheDocument();
-  await expect(findAction("button", "Stop recording")).resolves.toBeDisabled();
+  await expect(findAction("button", "Transcribe")).resolves.toBeDisabled();
   expect(document.querySelector("[data-voice-level-waveform]")).toBeVisible();
   act(() => {
     return emit(new Float32Array(0));
   });
-  await expect(findAction("button", "Stop recording")).resolves.toBeDisabled();
+  await expect(findAction("button", "Transcribe")).resolves.toBeDisabled();
   expect(screen.getByText("Opening microphone...")).toBeInTheDocument();
   act(() => {
     return emit(new Float32Array(4096).fill(0.25));
   });
-  const stop = await findEnabledControl("Stop recording");
+  const stop = await findEnabledControl("Transcribe");
   expect(screen.queryByText("Opening microphone...")).toBeNull();
   expect(document.querySelector("[data-voice-level-waveform]")).toBeVisible();
   act(() => {
@@ -144,7 +143,9 @@ const SEGMENT_SAMPLES = 15 * 16_000;
 
 function queryControl(name: string): HTMLElement | undefined {
   return queryAllByRoleFast("button").find((button) => {
-    return button.getAttribute("aria-label") === name;
+    return (
+      (button.getAttribute("aria-label") ?? button.textContent?.trim()) === name
+    );
   });
 }
 
@@ -176,17 +177,14 @@ async function startRecording(): Promise<(samples: Float32Array) => void> {
   act(() => {
     emit(new Float32Array(4096).fill(0.25));
   });
-  await findEnabledControl("Stop recording");
+  await findEnabledControl("Transcribe");
   return emit;
 }
 
-test("Keep recording data after an incremental segment fails", async () => {
+test("Keep recording data after a transcription segment fails", async () => {
   const unavailable =
     "Speech recognition is temporarily unavailable. Your recording is kept.";
-  // The latest segment failure the transcription service returned.
-  const segment: { failure?: string } = {};
   context.mocks.http.post(`*${voiceIoTranscribeContract.segment.path}`, () => {
-    segment.failure = unavailable;
     return HttpResponse.json(
       { error: { code: "PROVIDER_UNAVAILABLE", message: unavailable } },
       { status: 503 },
@@ -194,26 +192,21 @@ test("Keep recording data after an incremental segment fails", async () => {
   });
   const emit = await startRecording();
 
-  // Fifteen seconds of speech close the first incremental segment.
+  // Record more than one segment before requesting transcription.
   act(() => {
     emit(new Float32Array(SEGMENT_SAMPLES).fill(0.25));
   });
-  await waitFor(() => {
-    expect(segment.failure).toBe(unavailable);
-  });
-  // The failed segment arrived before Stop and does not end the recording.
-  expect(queryControl("Stop recording")).toBeEnabled();
   act(() => {
     emit(new Float32Array(4096).fill(0.25));
   });
 
-  click(await findEnabledControl("Stop recording"));
+  click(await findEnabledControl("Transcribe"));
 
   await expect(screen.findByText(unavailable)).resolves.toBeInTheDocument();
   await expect(
     findEnabledControl("Remove voice draft"),
   ).resolves.toBeInTheDocument();
-  expect(queryControl("Stop recording")).toBeUndefined();
+  expect(queryControl("Attach audio")).toBeEnabled();
 });
 
 test("Keep genuine transcription failures actionable", async () => {
@@ -232,7 +225,7 @@ test("Keep genuine transcription failures actionable", async () => {
   });
   await startRecording();
 
-  click(await findEnabledControl("Stop recording"));
+  click(await findEnabledControl("Transcribe"));
 
   await expect(
     screen.findByText("Speech recognition is not configured."),
@@ -286,9 +279,7 @@ test("Discarding mid-recording stops the microphone and keeps no voice draft", a
   act(() => {
     microphone.emit?.(new Float32Array(4096).fill(0.25));
   });
-  await expect(
-    findEnabledControl("Stop recording"),
-  ).resolves.toBeInTheDocument();
+  await expect(findEnabledControl("Transcribe")).resolves.toBeInTheDocument();
 });
 
 test("chat-capability-voice-polish-001 polishes the earlier speech without the recording's silent final second", async () => {
@@ -318,7 +309,7 @@ test("chat-capability-voice-polish-001 polishes the earlier speech without the r
   await setupPage({ context, path: RUN_PATH });
   const editor = await screen.findByRole("textbox", { name: "Message" });
   click(await findEnabledButton("Voice input"));
-  click(await findEnabledButton("Stop recording"));
+  click(await findEnabledButton("Transcribe"));
   await waitFor(() => {
     expect(editor.textContent).toBe("Earlier speech.");
   });
@@ -335,7 +326,7 @@ async function openConversation() {
 }
 async function record() {
   click(await findEnabledButton("Voice input"));
-  click(await findEnabledButton("Stop recording"));
+  click(await findEnabledButton("Transcribe"));
 }
 function positionCaret(editor: HTMLElement, offset: number) {
   editor.focus();
@@ -364,7 +355,7 @@ test("chat-capability-voice-input-003 inserts the polished launch update at the 
   await fill(editor, "Opening  closing");
   positionCaret(editor, 8);
   click(await findEnabledButton("Voice input"));
-  const stop = await findEnabledButton("Stop recording");
+  const stop = await findEnabledButton("Transcribe");
   positionCaret(editor, editor.textContent!.length);
   click(stop);
   await screen.findByText("Transcribing");
@@ -461,11 +452,6 @@ test("voice-draft-audio-015 sends the recorded worklet samples as a playable voi
   context.mocks.http.post("*/api/voice-io/polish/segments", ({ request }) => {
     dictationRequests.push(request.url);
     return HttpResponse.json({ text: "Unexpected dictation" });
-  });
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, {
-      enabled: ["composerVoiceMessages"],
-    });
   });
   context.mocks.api(uploadsContract.preparePrivate, ({ body, respond }) => {
     expect(body.requirePrivateArtifact).toBeTruthy();
@@ -565,11 +551,6 @@ test("voice-draft-audio-016 Transcribe and the shortcut transcribe to text while
     events: completedConversation("Ready for dual voice actions."),
   });
   context.mocks.browser.voiceInput({ rms: 0.2 });
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, {
-      enabled: ["composerVoiceMessages"],
-    });
-  });
   context.mocks.http.post("*" + voiceIoTranscribeContract.segment.path, () => {
     return HttpResponse.json({
       transcript: "transcribe via shortcut",
@@ -676,11 +657,6 @@ test("A voice message counts down its last minute in place of the clock", async 
     events: completedConversation("Ready for a long voice message."),
   });
   context.mocks.browser.voiceInput({ rms: 0.2 });
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, {
-      enabled: ["composerVoiceMessages"],
-    });
-  });
   // The page clock places the recording's start 13 minutes 10 seconds ago,
   // less than a minute short of the voice message limit.
   mockNow(now() - 790_000, context.signal);
@@ -704,11 +680,6 @@ test("voice-draft-audio-017 keeps Transcribe enabled on the recovery tray after 
     events: completedConversation("Ready for upload recovery."),
   });
   context.mocks.browser.voiceInput({ rms: 0.2 });
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, {
-      enabled: ["composerVoiceMessages"],
-    });
-  });
   context.mocks.api(uploadsContract.preparePrivate, ({ body, respond }) => {
     return respond(200, {
       id: "b0000000-0000-4000-a000-000000000620",
@@ -857,11 +828,6 @@ test("aggregates consecutive recordings into one voice slot and submits them in 
     },
   });
   context.mocks.browser.voiceInput({ rms: 0.2 });
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, {
-      enabled: ["composerVoiceMessages"],
-    });
-  });
   context.mocks.api(uploadsContract.preparePrivate, ({ body, respond }) => {
     const id = uploadedIds[uploadIndex]!;
     uploadIndex += 1;
@@ -966,7 +932,7 @@ test.each(["delivered", "withheld"] as const)(
     });
     const original = await visitAs("first-dictating-member");
     click(await findEnabledButton("Voice input"));
-    click(await findEnabledButton("Stop recording"));
+    click(await findEnabledButton("Transcribe"));
     await waitFor(() => {
       expect(started.settled()).toBeTruthy();
     });
@@ -982,7 +948,7 @@ test.each(["delivered", "withheld"] as const)(
         expect(released.settled()).toBe(response === "delivered");
       });
       expect(editor.textContent).toBe("");
-      expect(queryFastControl("button", "Use recording")).toBeNull();
+      expect(queryFastControl("button", "Transcribe")).toBeNull();
     } finally {
       if (!model.settled()) {
         model.resolve();
@@ -1001,13 +967,13 @@ test("chat-capability-voice-isolation-002 a new member can start dictation after
   });
   const original = await visitAs("previous-recording-owner");
   click(await findEnabledButton("Voice input"));
-  click(await findEnabledButton("Stop recording"));
-  await findFastControl("button", "Use recording");
+  click(await findEnabledButton("Transcribe"));
+  await findFastControl("button", "Transcribe");
   cleanup();
   original.dispose();
   await visitAs("new-recording-owner");
   await expect(findEnabledButton("Voice input")).resolves.toBeEnabled();
-  expect(queryFastControl("button", "Use recording")).toBeNull();
+  expect(queryFastControl("button", "Transcribe")).toBeNull();
 });
 
 async function startMeteredVoiceInput(
@@ -1063,6 +1029,7 @@ async function startMeteredVoiceInput(
 test("chat-capability-voice-quota-001 offers Pro and Team to the free workspace admin at the voice limit", async () => {
   const telemetry = context.mocks.posthog();
   await startMeteredVoiceInput("limited-free-1", "admin", { count: 10 });
+  click(await findEnabledButton("Transcribe"));
   await screen.findByText(
     "Voice input limit reached. Upgrade to Pro or Team for higher limits.",
   );
@@ -1096,7 +1063,7 @@ test("chat-capability-voice-quota-002 offers Team after the Pro admin's transcri
     );
   });
   await startMeteredVoiceInput("pro", "admin", usage);
-  click(await findEnabledButton("Stop recording"));
+  click(await findEnabledButton("Transcribe"));
   await screen.findByText(
     "Voice input limit reached. Upgrade to Team for higher limits.",
   );
@@ -1108,6 +1075,7 @@ test("chat-capability-voice-quota-002 offers Team after the Pro admin's transcri
 
 test("chat-capability-voice-quota-004 directs a free workspace member to an admin from the current chat", async () => {
   await startMeteredVoiceInput("limited-free-1", "member", { count: 10 });
+  click(await findEnabledButton("Transcribe"));
   await screen.findByText(
     "Voice input limit reached. Ask a workspace admin to upgrade for higher limits.",
   );

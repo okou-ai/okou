@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { changeChatIndicators } from "../../../mocks/mock-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import {
@@ -57,7 +56,6 @@ test("Fork from here sends the chosen reply and preserves the source draft", asy
   await setupPage({
     context,
     path: RUN_PATH,
-    featureSwitches: { [FeatureSwitchKey.ChatThreadFork]: true },
   });
   const original = await findComposerEditor();
   await fill(original, "Keep this draft");
@@ -102,7 +100,7 @@ test("chat-fork-004 F opens a new draft with the highlighted source passage", as
 });
 test("chat-fork-006 a fork sends only the selected feedback and its source run to the new conversation", async () => {
   const { sent, original } = await startFork();
-  click(await findFastControl("button", /^Fork/i));
+  click(await findFastControl("button", /^Fork(?! from here)/i));
   const dialog = await screen.findByRole("dialog");
   const editor = await within(dialog).findByRole("textbox", {
     name: "Message",
@@ -270,7 +268,7 @@ test.each(["post first", "read first"] as const)(
       changeChatIndicators();
       await begun.promise;
       await selectPassage(quote);
-      click(await findFastControl("button", /^Fork/i));
+      click(await findFastControl("button", /^Fork(?! from here)/i));
       const dialog = await screen.findByRole("dialog");
       const textbox = await within(dialog).findByRole("textbox", {
         name: "Message",

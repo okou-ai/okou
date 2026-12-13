@@ -2656,21 +2656,17 @@
     "sidebar": {
       "all": "Tutte",
       "archive": "Archivia",
-      "archived": "Archiviate",
       "chatThreads": "Thread di chat",
       "deleteDescription": "Ciò eliminerà definitivamente questa chat. Qualsiasi attività attualmente in esecuzione in questa chat verrà interrotta immediatamente. Tutte le automazioni collegate verranno messe in pausa. Questa azione non può essere annullata.",
       "deleteTitle": "Eliminare la chat?",
       "draft": "Bozza",
       "empty": "Avvia una conversazione e verrà visualizzata qui",
       "filter": "Filtra",
-      "inbox": "Posta in arrivo",
-      "inboxEmpty": "La tua posta in arrivo è vuota",
       "markUnread": "Segna come non letta",
       "movePinDown": "Sposta giù",
       "movePinUp": "Sposta su",
       "mute": "Silenzia",
       "muted": "Silenziata",
-      "noArchived": "Nessuna chat archiviata",
       "noMuted": "Nessuna chat silenziata",
       "noUnarchived": "Nessuna chat non archiviata",
       "noUnread": "Nessuna chat non letta",
@@ -2681,7 +2677,6 @@
       "rename": "Rinomina la chat",
       "renameDescription": "Inserisci un nuovo nome per questo thread di chat.",
       "showAllChats": "Mostra tutte le chat",
-      "showArchivedChats": "Mostra chat archiviate",
       "titlePlaceholder": "Titolo della chat",
       "unarchive": "Rimuovi dall'archivio",
       "unarchived": "Non archiviate",
@@ -2960,13 +2955,11 @@
       "copied": "Copiato",
       "deleted": "Chat eliminata",
       "muted": "Chat silenziata. Le nuove risposte non risulteranno come non lette né invieranno notifiche push.",
-      "unarchived": "Chat spostata nella posta in arrivo",
       "undo": "Annulla",
       "unmuted": "Notifiche chat riattivate"
     },
     "voice": {
       "cleanupFailed": "Il testo è stato aggiunto, ma non è stato possibile rimuovere la registrazione salvata.",
-      "confirmRecording": "Fatto",
       "createRecordingFailed": "Impossibile creare la bozza vocale.",
       "detectionFailed": "Il rilevamento vocale non è disponibile. La registrazione viene conservata.",
       "discarding": "Rimozione della bozza vocale...",
@@ -2988,14 +2981,12 @@
       "restoreFailed": "Impossibile caricare la bozza vocale.",
       "starting": "Avvio dell'input vocale",
       "startRecordingFailed": "Impossibile avviare la registrazione.",
-      "stopRecording": "Interrompi la registrazione",
       "storageFailed": "Impossibile salvare l’audio. È disponibile solo l’audio già salvato su questo dispositivo.",
       "textOption": "Trascrivi",
       "timeLeft": "Ancora {{time}}",
       "transcribeToText": "Converti in testo modificabile",
       "transcribing": "Trascrizione",
       "uploadingRecording": "Caricamento della registrazione…",
-      "useRecording": "Usa registrazione",
       "voiceOption": "Allega audio"
     },
     "walletAction": {
@@ -5291,9 +5282,6 @@
       "recommended": "Consigliato",
       "teamDescription": "Esegui più attività in parallelo con Team."
     }
-  },
-  "remoteAccessDirectory": {
-    "devices": "Dispositivi"
   },
   "remoteAccessGuide": {
     "bannerTitle": "Come usare l’accesso remoto"

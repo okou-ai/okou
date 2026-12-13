@@ -2600,21 +2600,17 @@
     "sidebar": {
       "all": "All",
       "archive": "Archive",
-      "archived": "Archived",
       "chatThreads": "Chat threads",
       "deleteDescription": "This will permanently delete this chat. Any task currently running in this chat will be stopped immediately. Any linked automations will be paused. This action cannot be undone.",
       "deleteTitle": "Delete chat?",
       "draft": "Draft",
       "empty": "Start a conversation and it'll show up here",
       "filter": "Filter",
-      "inbox": "Inbox",
-      "inboxEmpty": "Your inbox is empty",
       "markUnread": "Mark unread",
       "movePinDown": "Move down",
       "movePinUp": "Move up",
       "mute": "Mute",
       "muted": "Muted",
-      "noArchived": "No archived chats",
       "noMuted": "No muted chats",
       "noUnarchived": "No unarchived chats",
       "noUnread": "No unread chats",
@@ -2625,7 +2621,6 @@
       "rename": "Rename chat",
       "renameDescription": "Enter a new name for this chat thread.",
       "showAllChats": "Show all chats",
-      "showArchivedChats": "Show archived chats",
       "titlePlaceholder": "Chat title",
       "unarchive": "Unarchive",
       "unarchived": "Unarchived",
@@ -2902,13 +2897,11 @@
       "copied": "Copied",
       "deleted": "Chat deleted",
       "muted": "Chat muted. New replies won't show as unread or send push notifications.",
-      "unarchived": "Chat moved to Inbox",
       "undo": "Undo",
       "unmuted": "Chat unmuted"
     },
     "voice": {
       "cleanupFailed": "Text was added, but the saved recording could not be removed.",
-      "confirmRecording": "Done",
       "createRecordingFailed": "Could not create the voice draft.",
       "detectionFailed": "Speech detection is unavailable. Your recording is kept.",
       "discarding": "Removing voice draft...",
@@ -2930,14 +2923,12 @@
       "restoreFailed": "Couldn’t load your voice draft.",
       "starting": "Starting voice input",
       "startRecordingFailed": "Could not start recording.",
-      "stopRecording": "Stop recording",
       "storageFailed": "Audio could not be saved. Only audio already saved on this device is available.",
       "textOption": "Transcribe",
       "timeLeft": "{{time}} left",
       "transcribeToText": "Turn into editable text",
       "transcribing": "Transcribing",
       "uploadingRecording": "Uploading recording…",
-      "useRecording": "Use recording",
       "voiceOption": "Attach audio"
     },
     "walletAction": {
@@ -5217,9 +5208,6 @@
       "recommended": "Recommended",
       "teamDescription": "Run more tasks in parallel with Team."
     }
-  },
-  "remoteAccessDirectory": {
-    "devices": "Devices"
   },
   "remoteAccessGuide": {
     "bannerTitle": "How to use remote access"

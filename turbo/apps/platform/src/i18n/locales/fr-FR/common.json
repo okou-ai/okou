@@ -2656,21 +2656,17 @@
     "sidebar": {
       "all": "Toutes",
       "archive": "Archiver",
-      "archived": "Archivées",
       "chatThreads": "Fils de discussion",
       "deleteDescription": "Cela supprimera définitivement cette discussion. Toute tâche en cours dans cette discussion sera arrêtée immédiatement. Toutes les automatisations liées seront mises en pause. Cette action est irréversible.",
       "deleteTitle": "Supprimer la discussion ?",
       "draft": "Brouillon",
       "empty": "Commencez une conversation et elle apparaîtra ici",
       "filter": "Filtrer",
-      "inbox": "Boîte de réception",
-      "inboxEmpty": "Votre boîte de réception est vide",
       "markUnread": "Marquer comme non lu",
       "movePinDown": "Déplacer vers le bas",
       "movePinUp": "Déplacer vers le haut",
       "mute": "Mettre en sourdine",
       "muted": "En sourdine",
-      "noArchived": "Aucune discussion archivée",
       "noMuted": "Aucune discussion en sourdine",
       "noUnarchived": "Aucune discussion non archivée",
       "noUnread": "Aucune discussion non lue",
@@ -2681,7 +2677,6 @@
       "rename": "Renommer la discussion",
       "renameDescription": "Entrez un nouveau nom pour ce fil de discussion.",
       "showAllChats": "Afficher toutes les discussions",
-      "showArchivedChats": "Afficher les discussions archivées",
       "titlePlaceholder": "Titre de la discussion",
       "unarchive": "Désarchiver",
       "unarchived": "Non archivées",
@@ -2960,13 +2955,11 @@
       "copied": "Copié",
       "deleted": "Chat supprimé",
       "muted": "Discussion en sourdine. Les nouvelles réponses n'apparaîtront pas comme non lues et n'enverront pas de notifications push.",
-      "unarchived": "Discussion déplacée dans la boîte de réception",
       "undo": "Annuler",
       "unmuted": "Notifications de la discussion réactivées"
     },
     "voice": {
       "cleanupFailed": "Le texte a été ajouté, mais l’enregistrement sauvegardé n’a pas pu être supprimé.",
-      "confirmRecording": "Terminé",
       "createRecordingFailed": "Impossible de créer le brouillon vocal.",
       "detectionFailed": "La détection de la parole est indisponible. Votre enregistrement est conservé.",
       "discarding": "Suppression du brouillon vocal...",
@@ -2988,14 +2981,12 @@
       "restoreFailed": "Impossible de charger votre brouillon vocal.",
       "starting": "Démarrage de l'entrée vocale",
       "startRecordingFailed": "Impossible de démarrer l’enregistrement.",
-      "stopRecording": "Arrêter l'enregistrement",
       "storageFailed": "Le son n’a pas pu être sauvegardé. Seul le son déjà enregistré sur cet appareil est disponible.",
       "textOption": "Transcrire",
       "timeLeft": "Encore {{time}}",
       "transcribeToText": "Convertir en texte modifiable",
       "transcribing": "Transcription",
       "uploadingRecording": "Envoi de l’enregistrement…",
-      "useRecording": "Utiliser l’enregistrement",
       "voiceOption": "Joindre l'audio"
     },
     "walletAction": {
@@ -5291,9 +5282,6 @@
       "recommended": "Recommandé",
       "teamDescription": "Exécutez plus de tâches en parallèle avec Team."
     }
-  },
-  "remoteAccessDirectory": {
-    "devices": "Appareils"
   },
   "remoteAccessGuide": {
     "bannerTitle": "Comment utiliser l’accès à distance"

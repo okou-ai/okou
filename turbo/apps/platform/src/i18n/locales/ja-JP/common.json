@@ -2579,21 +2579,17 @@
     "sidebar": {
       "all": "すべて",
       "archive": "アーカイブ",
-      "archived": "アーカイブ済み",
       "chatThreads": "チャットスレッド",
       "deleteDescription": "これにより、このチャットは完全に削除されます。このチャットで現在実行中のタスクはすぐに停止されます。リンクされている自動化は一時停止されます。この操作は元に戻すことができません。",
       "deleteTitle": "チャットを削除しますか?",
       "draft": "草案",
       "empty": "会話を開始するとここに表示されます",
       "filter": "フィルター",
-      "inbox": "受信トレイ",
-      "inboxEmpty": "受信トレイは空です",
       "markUnread": "未読にする",
       "movePinDown": "下に移動",
       "movePinUp": "上に移動",
       "mute": "ミュート",
       "muted": "ミュート中",
-      "noArchived": "アーカイブ済みのチャットはありません",
       "noMuted": "ミュート中のチャットはありません",
       "noUnarchived": "未アーカイブのチャットはありません",
       "noUnread": "未読のチャットはありません",
@@ -2604,7 +2600,6 @@
       "rename": "チャットの名前を変更する",
       "renameDescription": "このチャット スレッドの新しい名前を入力します。",
       "showAllChats": "すべてのチャットを表示",
-      "showArchivedChats": "アーカイブ済みのチャットを表示",
       "titlePlaceholder": "チャットのタイトル",
       "unarchive": "アーカイブを解除",
       "unarchived": "未アーカイブ",
@@ -2879,13 +2874,11 @@
       "copied": "コピーされました",
       "deleted": "チャットが削除されました",
       "muted": "チャットをミュートしました。新しい返信があっても未読にならず、プッシュ通知も届きません。",
-      "unarchived": "チャットを受信トレイに戻しました",
       "undo": "元に戻す",
       "unmuted": "ミュートを解除しました"
     },
     "voice": {
       "cleanupFailed": "テキストは追加されましたが、保存済みの録音を削除できませんでした。",
-      "confirmRecording": "完了",
       "createRecordingFailed": "音声の下書きを作成できませんでした。",
       "detectionFailed": "音声検出を利用できません。録音は保存されています。",
       "discarding": "音声の下書きを削除中...",
@@ -2907,14 +2900,12 @@
       "restoreFailed": "音声の下書きを読み込めませんでした。",
       "starting": "音声入力を開始する",
       "startRecordingFailed": "録音を開始できませんでした。",
-      "stopRecording": "録音を停止する",
       "storageFailed": "音声を保存できませんでした。この端末に保存済みの音声のみ利用できます。",
       "textOption": "文字起こし",
       "timeLeft": "残り {{time}}",
       "transcribeToText": "編集できるテキストに変換",
       "transcribing": "文字起こし",
       "uploadingRecording": "録音をアップロード中…",
-      "useRecording": "録音を使う",
       "voiceOption": "音声を添付"
     },
     "walletAction": {
@@ -5190,9 +5181,6 @@
       "recommended": "おすすめ",
       "teamDescription": "Team でより多くのタスクを並行実行。"
     }
-  },
-  "remoteAccessDirectory": {
-    "devices": "デバイス"
   },
   "remoteAccessGuide": {
     "bannerTitle": "リモートアクセスの使い方"

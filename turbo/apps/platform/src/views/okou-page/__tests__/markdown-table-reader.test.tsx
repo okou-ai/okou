@@ -1,5 +1,4 @@
 // @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -27,7 +26,7 @@ const WIDE_TABLE = [
   "| Billing | eu-west-1 | 24ms | Chen | Degraded |",
 ].join("\n");
 
-async function renderTableChat(text: string, enabled: boolean) {
+async function renderTableChat(text: string) {
   const runId = crypto.randomUUID();
   createChatRunFixtures(context).installRunChat({
     chatEvents: [
@@ -44,9 +43,6 @@ async function renderTableChat(text: string, enabled: boolean) {
   await setupPage({
     context,
     path: RUN_PATH,
-    featureSwitches: {
-      [FeatureSwitchKey.MarkdownTableReader]: enabled,
-    },
   });
   await screen.findByRole("table");
 }
@@ -60,16 +56,8 @@ function findButtonByLabel(
   });
 }
 
-test("hides table reader controls when the beta feature switch is off", async () => {
-  await renderTableChat(WIDE_TABLE, false);
-  expect(
-    screen.queryByRole("radiogroup", { name: "Table view" }),
-  ).not.toBeInTheDocument();
-  expect(findButtonByLabel("Expand table")).toBeUndefined();
-});
-
 test("keeps the inline table as a table and offers the list view only in the expanded dialog", async () => {
-  await renderTableChat(WIDE_TABLE, true);
+  await renderTableChat(WIDE_TABLE);
   expect(
     screen.queryByRole("radiogroup", { name: "Table view" }),
   ).not.toBeInTheDocument();
@@ -112,7 +100,7 @@ test("keeps the inline table as a table and offers the list view only in the exp
 });
 
 test("omits the list view toggle for single-column tables", async () => {
-  await renderTableChat("| Invoice |\n| --- |\n| March |", true);
+  await renderTableChat("| Invoice |\n| --- |\n| March |");
   await screen.findByText("1 row · 1 column");
   click(await findFastControl("button", "Expand table"));
 

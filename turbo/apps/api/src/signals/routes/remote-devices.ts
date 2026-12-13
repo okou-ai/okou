@@ -1,4 +1,3 @@
-import { shareableHost } from "../services/remote-audience";
 import { remotePipes } from "@okouai/db/schema/remote-sharing";
 import { shareConnection$ } from "../services/remote-sharing";
 import {
@@ -6,9 +5,7 @@ import {
   revokeRemotePipes$,
   servicePipes,
 } from "../services/remote-pipes";
-import { servicePermissionsEnabled$ } from "../services/remote-service-feature";
 import { changeRemoteService$ } from "../services/remote-service-change";
-import { hasServiceGrants } from "../services/remote-service-access";
 import { phoneUseDevices } from "@okouai/db/runtime/phone-use";
 import {
   readRemoteDeviceDirectory$,
@@ -35,7 +32,6 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { and, eq, exists, isNull, ne, or, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { badRequestMessage, notFound } from "../../lib/error";
-import { pgBooleanDecoder } from "../../lib/db-structured-result";
 import { nowDate } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
@@ -352,36 +348,6 @@ const setServiceAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 204 as const, body: undefined };
 });
 
-const requiresService$ = command(
-  async (
-    { get },
-    table: Connection,
-    owner: RemoteDeviceOwner,
-    id: string,
-    signal: AbortSignal,
-  ) => {
-    if (table !== computerUseHosts) {
-      return false;
-    }
-    if (await get(servicePermissionsEnabled$)) {
-      return true;
-    }
-    signal.throwIfAborted();
-    const [scoped] = await get(db$)
-      .select({ id: computerUseHosts.id })
-      .from(computerUseHosts)
-      .where(
-        and(
-          ownedConnection(table, owner, id),
-          or(shareableHost(), hasServiceGrants()),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    return Boolean(scoped);
-  },
-);
-
 const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(organizationAuthContext$);
   const { deviceId } = get(pathParamsOf(remoteDevicesContract.setAccess));
@@ -392,10 +358,9 @@ const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const remoteDevices = await set(resolveTarget$, owner, deviceId, signal);
   signal.throwIfAborted();
-  if (await set(requiresService$, remoteDevices, owner, deviceId, signal)) {
+  if (remoteDevices === computerUseHosts) {
     return badRequestMessage("Select a computer service to change its access");
   }
-  signal.throwIfAborted();
   const remoteDeviceFields = connectionFields(remoteDevices);
   const expiresAt =
     body.data.mode === "until"
@@ -410,29 +375,12 @@ const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const allowed = body.data.mode !== "denied";
   const db = set(writeDb$);
-  // Serialize grant changes on this registration and compare with the policy
-  // being replaced. Only a shorter deadline or a denial cuts live sessions.
-  const previous = db.$with("previous_access").as(
-    db
-      .select({
-        shortened: sql`${remoteDevices.accessAllowed}
-        AND (${remoteDevices.accessExpiresAt} IS NULL OR
-          ${remoteDevices.accessExpiresAt} > ${sql.param(expiresAt, remoteDevices.accessExpiresAt)}::timestamp)`
-          .mapWith(pgBooleanDecoder)
-          .as("shortened"),
-      })
-      .from(remoteDevices)
-      .where(ownedConnection(remoteDevices, owner, deviceId))
-      .for("update"),
-  );
   const [changed] = await db
-    .with(previous)
     .update(remoteDevices)
     .set({
       accessAllowed: allowed,
       accessExpiresAt: expiresAt,
     })
-    .from(previous)
     .where(
       and(
         ownedConnection(remoteDevices, owner, deviceId),
@@ -444,7 +392,6 @@ const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
     )
     .returning({
       ...remoteDeviceFields,
-      shortened: previous.shortened,
       auditEventId: deviceAudit(remoteDevices, "device.access_changed").as(
         "audit_event_id",
       ),
@@ -462,33 +409,6 @@ const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   if (!row) {
     return missing;
-  }
-  if (changed || body.data.mode === "denied") {
-    await set(
-      notifyDesktopHostsAccessChanged$,
-      {
-        owner,
-        deviceId,
-        revoked:
-          !allowed || (expiresAt !== null && changed?.shortened === true),
-      },
-      signal,
-    );
-  }
-  if (
-    remoteDevices === computerUseHosts &&
-    (!allowed || changed?.shortened) &&
-    !(await set(
-      revokeRemotePipes$,
-      and(
-        eq(remotePipes.orgId, owner.orgId),
-        eq(remotePipes.connectionId, deviceId),
-        eq(remotePipes.userId, owner.userId),
-      ),
-      signal,
-    ))
-  ) {
-    return revocationPending(403);
   }
   await publishRemoteDevicesChangedSafely(owner);
   signal.throwIfAborted();
@@ -579,20 +499,11 @@ const approve$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   signal.throwIfAborted();
-  if (
-    await set(
-      requiresService$,
-      remoteDevices,
-      owner,
-      body.data.deviceId,
-      signal,
-    )
-  ) {
+  if (remoteDevices === computerUseHosts) {
     return badRequestMessage(
       "Request approval for a specific computer service",
     );
   }
-  signal.throwIfAborted();
   const remoteDeviceFields = connectionFields(remoteDevices);
   const ownedThread = exists(
     new QueryBuilder()
@@ -651,13 +562,6 @@ const approve$ = command(async ({ get, set }, signal: AbortSignal) => {
     )[0];
   signal.throwIfAborted();
   if (row) {
-    if (changed) {
-      await set(
-        notifyDesktopHostsAccessChanged$,
-        { owner, deviceId: body.data.deviceId, revoked: false },
-        signal,
-      );
-    }
     await Promise.all([
       publishChatThreadDetailChangedSafely(owner.userId, threadId),
       publishRemoteDevicesChangedSafely(owner),
