@@ -144,7 +144,7 @@
     <string name="chat_remote_access">रिमोट डिवाइस का ऐक्सेस</string>
     <string name="chat_remote_service_exec">कमांड चलाएँ</string>
     <string name="chat_remote_service_fs">फ़ाइलें ऐक्सेस करें</string>
-    <string name="chat_remote_service_forward">पोर्ट फ़ॉरवर्डिंग</string>
+    <string name="chat_remote_service_forward">किसी भी उपलब्ध TCP पोर्ट को फ़ॉरवर्ड करें</string>
     <string name="chat_remote_service_desktop">रिमोट डेस्कटॉप</string>
     <string name="chat_remote_authorization_unavailable">यह रिमोट ऐक्सेस लिंक अब मान्य नहीं है। Okou से रिमोट डिवाइस का ऐक्सेस माँगने के लिए कहें।</string>
     <string name="chat_remote_allow">1 घंटे के लिए अनुमति दें</string>

@@ -143,7 +143,7 @@
     <string name="chat_remote_access">远程设备访问</string>
     <string name="chat_remote_service_exec">执行命令</string>
     <string name="chat_remote_service_fs">访问文件</string>
-    <string name="chat_remote_service_forward">端口转发</string>
+    <string name="chat_remote_service_forward">转发任意可达的 TCP 端口</string>
     <string name="chat_remote_service_desktop">远程桌面</string>
     <string name="chat_remote_authorization_unavailable">此远程访问链接已失效。请让 Okou 重新申请远程设备访问权限。</string>
     <string name="chat_remote_allow">允许访问 1 小时</string>

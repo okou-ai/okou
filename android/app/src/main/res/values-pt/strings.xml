@@ -145,7 +145,7 @@
     <string name="chat_remote_access">Acesso a dispositivo remoto</string>
     <string name="chat_remote_service_exec">Executar comandos</string>
     <string name="chat_remote_service_fs">Acessar arquivos</string>
-    <string name="chat_remote_service_forward">Encaminhar portas</string>
+    <string name="chat_remote_service_forward">Encaminhar qualquer porta TCP acessível</string>
     <string name="chat_remote_service_desktop">Área de trabalho remota</string>
     <string name="chat_remote_authorization_unavailable">Este link de acesso remoto não é mais válido. Peça ao Okou para solicitar acesso ao dispositivo remoto.</string>
     <string name="chat_remote_allow">Permitir por 1 hora</string>

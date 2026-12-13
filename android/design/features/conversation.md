@@ -1631,8 +1631,9 @@ matching realtime change, following the [shared read rules](../shared/state-and-
 Show a trusted remote-device approval request for this chat in a
 [conversation action card](#conversation-action-cards). Use the device name
 from the current workspace directory, the requested service scope when a
-specific computer service (`Run commands`, `Access files`, `Port forwarding`,
-or `Remote desktop`) is requested, and the request reason as wrapping text.
+specific computer service (`Run commands`, `Access files`,
+`Forward any reachable TCP port`, or `Remote desktop`) is requested, and the
+request reason as wrapping text.
 Show the service scope immediately below the device name or loading skeleton so
 the card layout stays stable while the directory loads.
 Show `Allow for 1 hour` and `Cancel` in

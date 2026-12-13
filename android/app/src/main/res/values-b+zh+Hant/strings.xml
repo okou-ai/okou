@@ -143,7 +143,7 @@
     <string name="chat_remote_access">遠端裝置存取</string>
     <string name="chat_remote_service_exec">執行命令</string>
     <string name="chat_remote_service_fs">存取檔案</string>
-    <string name="chat_remote_service_forward">連接埠轉送</string>
+    <string name="chat_remote_service_forward">轉送任意可連線的 TCP 連接埠</string>
     <string name="chat_remote_service_desktop">遠端桌面</string>
     <string name="chat_remote_authorization_unavailable">此遠端存取連結已失效。請讓 Okou 重新申請遠端裝置存取權。</string>
     <string name="chat_remote_allow">允許存取 1 小時</string>

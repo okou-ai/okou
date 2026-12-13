@@ -143,7 +143,7 @@
     <string name="chat_remote_access">Akses perangkat jarak jauh</string>
     <string name="chat_remote_service_exec">Jalankan perintah</string>
     <string name="chat_remote_service_fs">Akses file</string>
-    <string name="chat_remote_service_forward">Penerusan porta</string>
+    <string name="chat_remote_service_forward">Teruskan port TCP apa pun yang dapat dijangkau</string>
     <string name="chat_remote_service_desktop">Desktop jarak jauh</string>
     <string name="chat_remote_authorization_unavailable">Tautan akses jarak jauh ini sudah tidak berlaku. Minta Okou untuk mengajukan permintaan akses ke perangkat jarak jauh.</string>
     <string name="chat_remote_allow">Izinkan selama 1 jam</string>
