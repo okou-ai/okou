@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.94.2](https://github.com/okou-ai/okou/compare/ios-v0.94.1...ios-v0.94.2) (2026-12-13)
+
+
+### Refactoring
+
+* retire remote-devices feature switch and legacy remote auth ([#55976](https://github.com/okou-ai/okou/issues/55976)) ([bab3b29](https://github.com/okou-ai/okou/commit/bab3b293041e5f39b81201c343b428d9593a3045))
+
 ## [0.94.1](https://github.com/okou-ai/okou/compare/ios-v0.94.0...ios-v0.94.1) (2026-12-13)
 
 

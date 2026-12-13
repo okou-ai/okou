@@ -14,6 +14,28 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1272.2](https://github.com/okou-ai/okou/compare/app-v0.1272.1...app-v0.1272.2) (2026-12-13)
+
+
+### Bug Fixes
+
+* **app:** keep the live token popover stable during generation ([#55998](https://github.com/okou-ai/okou/issues/55998)) ([cfa98ac](https://github.com/okou-ai/okou/commit/cfa98acaf1ac73dd08c04e4b6b7a4ad03998274f))
+* **platform:** keep the thinking row stable when usage metrics appear ([#55996](https://github.com/okou-ai/okou/issues/55996)) ([08e65c6](https://github.com/okou-ai/okou/commit/08e65c6febbc9bf047a34101b5b30c3396061abd))
+
+
+### Refactoring
+
+* retire remote-devices feature switch and legacy remote auth ([#55976](https://github.com/okou-ai/okou/issues/55976)) ([bab3b29](https://github.com/okou-ai/okou/commit/bab3b293041e5f39b81201c343b428d9593a3045))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.26.3
+    * @okouai/core bumped to 8.951.2
+    * @okouai/ui bumped to 1.29.5
+
 ## [0.1272.1](https://github.com/okou-ai/okou/compare/app-v0.1272.0...app-v0.1272.1) (2026-12-13)
 
 
