@@ -60,13 +60,15 @@ export function definedLabels(
   );
 }
 
+type OpenOptions = NodeActivityLabels & {
+  readonly signal?: AbortSignal;
+  readonly protocol?: string;
+};
+
 export interface NodeTunnelSession {
   readonly welcome: NodeTunnelWelcome;
   readonly closed: Promise<string>;
-  openStream(
-    target: string,
-    options?: NodeActivityLabels & { readonly signal?: AbortSignal },
-  ): Promise<NodeTunnelStream>;
+  openStream(target: string, options?: OpenOptions): Promise<NodeTunnelStream>;
   /** Round trip to the node, including both legs of a relay connection. */
   ping(): Promise<number>;
   reauth(ticket: string): Promise<void>;
@@ -210,7 +212,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
 
   async openStream(
     target: string,
-    options: NodeActivityLabels & { readonly signal?: AbortSignal } = {},
+    options: OpenOptions = {},
   ): Promise<NodeTunnelStream> {
     options.signal?.throwIfAborted();
 
@@ -236,7 +238,11 @@ class TunnelSessionImpl implements NodeTunnelSession {
     channel.stream.addEventListener("close", cleanup, { once: true });
     try {
       signal?.throwIfAborted();
-      await channel.sendHeader({ target, ...definedLabels(options) });
+      await channel.sendHeader({
+        target,
+        protocol: options.protocol,
+        ...definedLabels(options),
+      });
       const reply = await channel.readHeader();
       if (reply.type === "error") throw controlError(reply);
       if (reply.type !== "opened")

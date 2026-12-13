@@ -1,12 +1,15 @@
 import {
-  runDiagnosticsSchema,
-  type RunDiagnostics,
+  liveRunDiagnosticsSchema,
+  type LiveRunDiagnostics,
 } from "@okouai/api-contracts/validators/run-diagnostics";
 import { invokeRunnerRpc, RunnerRpcProtocolError } from "../runner-rpc";
 import { CANONICAL_WORKING_DIR } from "@okouai/api-contracts/contracts/runners";
 import { createInterface } from "node:readline";
 import type { Readable } from "node:stream";
-import { contextSnapshotSchema } from "@okouai/core/node-tunnel/agent-context";
+import {
+  contextSnapshotSchema,
+  LIVE_RATE_PROTOCOL,
+} from "@okouai/core/node-tunnel/agent-context";
 import { glob, open } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -159,17 +162,26 @@ async function streamContext(
 
 class DiagnosticsReader {
   private bytes = Buffer.alloc(0);
-  private result?: RunDiagnostics;
+  private result?: LiveRunDiagnostics | "invalid_request";
   async read(chunk: unknown) {
     if (!Buffer.isBuffer(chunk) || this.bytes.length + chunk.length > 4096)
       throw new RunnerRpcProtocolError();
     this.bytes = Buffer.concat([this.bytes, chunk]);
   }
   finish(code: number | null) {
-    if (code !== 0) return;
+    if (!this.bytes.length) return;
     const frame: unknown = JSON.parse(this.bytes.toString("utf8"));
+    if (code !== 0) {
+      if (
+        record(frame) &&
+        frame.type === "error" &&
+        frame.code === "invalid_request"
+      )
+        this.result = "invalid_request";
+      return;
+    }
     if (record(frame) && frame.type === "result")
-      this.result = runDiagnosticsSchema.parse(frame.data);
+      this.result = liveRunDiagnosticsSchema.parse(frame.data);
   }
   fail() {
     this.result = undefined;
@@ -188,19 +200,28 @@ function publisher(
   ) => Promise<void>,
 ): NodeService {
   let context: ContextSnapshot | undefined;
-  let usage: RunDiagnostics["usage"];
+  let usage: LiveRunDiagnostics["usage"];
+  let recentOutputTokens: number | undefined;
   let viewers = 0;
   const service: NodeService = (signal) => {
     return Promise.resolve({
-      serve(stream) {
+      serve(stream, protocol) {
         const write = async () => {
           viewers++;
           try {
             const writer = stream.writable.getWriter();
             let last = "";
             while (!signal.aborted) {
-              if (context || usage) {
-                const next = JSON.stringify({ context, usage });
+              const recent =
+                protocol === LIVE_RATE_PROTOCOL
+                  ? recentOutputTokens
+                  : undefined;
+              if (context || usage || recent !== undefined || last) {
+                const next = JSON.stringify({
+                  context,
+                  usage,
+                  recentOutputTokens: recent,
+                });
                 if (next !== last) {
                   await writer.write(Buffer.from(next + "\n"));
                   last = next;
@@ -210,6 +231,7 @@ function publisher(
             }
           } finally {
             viewers--;
+            if (!viewers) recentOutputTokens = undefined;
           }
         };
         void write().catch(() => {
@@ -230,17 +252,27 @@ function publisher(
       });
       const sample = async () => {
         let sent = "";
+        let live = true;
         while (!signal.aborted) {
           const key = context ? JSON.stringify(context) : "";
           if (key !== sent || viewers > 0) {
             const result = await invokeRunnerRpc(
               "run.diagnostics",
-              key !== sent ? { context } : {},
+              {
+                context: key !== sent ? context : undefined,
+                live: live || undefined,
+              },
               new DiagnosticsReader(),
               true,
               AbortSignal.any([signal, AbortSignal.timeout(1500)]),
             );
-            if (result) {
+            recentOutputTokens = undefined;
+            if (result === "invalid_request") {
+              // An older Runner rejects unknown parameters. Use its original
+              // diagnostics contract on subsequent samples.
+              live = false;
+            } else if (result) {
+              if (viewers) recentOutputTokens = result.recentOutputTokens;
               sent = key;
               usage = result.usage;
             }

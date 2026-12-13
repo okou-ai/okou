@@ -316,6 +316,7 @@
   },
   "agentContext": {
     "assistant": "助手消息",
+    "averageRate": "平均速度",
     "calls": "工具调用",
     "hit": "缓存命中率",
     "inputTokens": "{{input}} tokens",

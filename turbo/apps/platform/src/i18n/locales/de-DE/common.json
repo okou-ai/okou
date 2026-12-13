@@ -316,6 +316,7 @@
   },
   "agentContext": {
     "assistant": "Assistentenantworten",
+    "averageRate": "Durchschnittliche Geschwindigkeit",
     "calls": "Toolaufrufe",
     "hit": "Cache-Trefferrate",
     "inputTokens": "{{input}} Tokens",

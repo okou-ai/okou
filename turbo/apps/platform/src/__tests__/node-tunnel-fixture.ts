@@ -1,4 +1,4 @@
-import type { RunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
+import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { PROTOCOL_VERSION } from "@okouai/core/node-tunnel/frames";
 import { MAX_STREAMS } from "@okouai/core/node-tunnel/links";
@@ -31,7 +31,7 @@ const helloSchema = object({
   client: object({ kind: zEnum(["web", "cli"]), version: string() }),
 });
 const reauthSchema = object({ type: literal("reauth"), ticket: string() });
-const openSchema = object({ target: string() });
+const openSchema = object({ target: string(), protocol: string().optional() });
 
 interface NodeFsRequest {
   /** Request path without its query, such as `/v1/fs/list`. */
@@ -46,7 +46,7 @@ interface NodeFsResponse {
 
 interface NodeOptions {
   readonly nodeId: string;
-  readonly diagnostics?: RunDiagnostics;
+  readonly diagnostics?: LiveRunDiagnostics;
   /** Answers one `svc:fs` GET; `null` leaves it unanswered. */
   readonly fs: (request: NodeFsRequest) => NodeFsResponse | null;
   /** The node received a request that `fs` leaves unanswered. */
@@ -223,8 +223,14 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
           return { type: "reauthOk", ticketExp: tickets.get(ticket) };
         },
         async open(stream, header) {
-          const { target } = openSchema.parse(header);
+          const { target, protocol } = openSchema.parse(header);
           if (target === "svc:agent" && options.diagnostics) {
+            if (
+              options.diagnostics.recentOutputTokens !== undefined &&
+              protocol !== "agent-rate-v1"
+            ) {
+              throw new Error("Viewer did not request live speed");
+            }
             await stream.accept();
             stream.send(
               encoder.encode(JSON.stringify(options.diagnostics) + "\n"),

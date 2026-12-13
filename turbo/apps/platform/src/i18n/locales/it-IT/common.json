@@ -330,6 +330,7 @@
   },
   "agentContext": {
     "assistant": "Messaggi assistente",
+    "averageRate": "Velocità media",
     "calls": "Chiamate agli strumenti",
     "hit": "Riscontri in cache",
     "inputTokens": "{{input}} token",

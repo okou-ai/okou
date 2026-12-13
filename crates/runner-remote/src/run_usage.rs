@@ -69,6 +69,8 @@ struct Context {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DiagnosticsParams {
+    #[serde(default)]
+    live: bool,
     context: Option<Context>,
 }
 
@@ -87,6 +89,8 @@ struct DiagnosticsUsage {
 
 #[derive(Serialize)]
 struct DiagnosticsSnapshot {
+    #[serde(rename = "recentOutputTokens", skip_serializing_if = "Option::is_none")]
+    recent_output_tokens: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     context: Option<Context>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -125,9 +129,13 @@ impl Run {
             }
             context.clone()
         };
+        let mut recent_output_tokens = None;
         let usage = match self.mitm.snapshot().await {
-            Ok(RunUsageObservation::Available(sample)) if sample.observed_responses > 0 => {
-                Some(DiagnosticsUsage {
+            Ok(RunUsageObservation::Available(sample)) => {
+                if params.live {
+                    recent_output_tokens = sample.recent_output_tokens;
+                }
+                (sample.observed_responses > 0).then_some(DiagnosticsUsage {
                     input: sample.totals.input,
                     cache_read: sample.totals.cache_read,
                     cache_creation: sample.totals.cache_creation,
@@ -140,6 +148,7 @@ impl Run {
             _ => None,
         };
         serde_json::to_value(DiagnosticsSnapshot {
+            recent_output_tokens,
             context: current,
             usage,
         })

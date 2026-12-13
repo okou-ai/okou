@@ -316,6 +316,7 @@
   },
   "agentContext": {
     "assistant": "सहायक के संदेश",
+    "averageRate": "औसत गति",
     "calls": "टूल कॉल",
     "hit": "कैश हिट दर",
     "inputTokens": "{{input}} टोकन",

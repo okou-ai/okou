@@ -316,6 +316,7 @@
   },
   "agentContext": {
     "assistant": "Assistant messages",
+    "averageRate": "Average speed",
     "calls": "Tool calls",
     "hit": "Cache hit rate",
     "inputTokens": "{{input}} tokens",

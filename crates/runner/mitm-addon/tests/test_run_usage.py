@@ -1312,6 +1312,33 @@ async def test_antigravity_overlap_overflow_and_conflicting_response_id_mark_par
     assert "unsupported_protocol" not in final["reasons"]
 
 
+async def test_live_window_expires_during_stream_and_resumes_before_settlement(
+    tmp_path, control, real_flow, mitm_ctx, fake_firewall_headers, monkeypatch
+):
+    path = write_registration(tmp_path, diagnostics=True)
+    clock = [1_000_000_000]
+    monkeypatch.setattr(run_usage.time, "monotonic_ns", lambda: clock[0])
+    with mitm_ctx(registry_path=str(path)), fake_firewall_headers():
+        flow = await admit(real_flow)
+        flow.response = tutils.tresp(headers=header_map({"content-type": "text/event-stream"}))
+        mitm_addon.responseheaders(flow)
+        stream = response_stream(flow)
+        delta = b'data: {"type":"response.output_text.delta","delta":"x"}\n\n'
+        stream(delta * 3)
+        clock[0] += 1_000_000_000
+        stream(delta * 2)
+        first = read_usage(control)
+        assert first["recentOutputTokens"] == 5
+        assert first["observedResponses"] == 0
+        assert first["totals"]["output"] == 0
+        clock[0] += 2_000_000_000
+        assert read_usage(control)["recentOutputTokens"] == 2
+        clock[0] += 1_000_000_000
+        assert read_usage(control)["recentOutputTokens"] == 0
+        stream(delta)
+        assert read_usage(control)["recentOutputTokens"] == 1
+
+
 async def test_generation_uses_only_matched_output_intervals(
     tmp_path, control, real_flow, mitm_ctx, fake_firewall_headers, monkeypatch
 ):
@@ -1378,6 +1405,9 @@ async def test_generation_restarts_for_each_websocket_response(
                 ).encode(),
             )
         mitm_addon.websocket_end(flow)
+        assert read_usage(control)["recentOutputTokens"] == 20
+        clock[0] += 3_000_000_000
+        assert read_usage(control)["recentOutputTokens"] == 0
     assert read_usage(control)["timing"] == {
         "generated": 40,
         "generationMs": 400,

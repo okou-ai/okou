@@ -60,8 +60,10 @@ async fn reads_typed_snapshots_and_rejects_incoherent_payloads() {
     let reader = MitmUsageHandle::from(&proxy).for_run(RunId::new_v4());
     // Replacing the live target must not redirect a reader frozen for this run.
     proxy.set_control_directory_for_test(directory.path().join("replacement"));
-    let valid = snapshot(reader.run_id);
+    let mut valid = snapshot(reader.run_id);
+    valid["recentOutputTokens"] = json!(165);
     let defects = [
+        ("/recentOutputTokens", json!(1_u64 << 53)),
         ("/runId", json!(RunId::new_v4())),
         ("/totals/total", json!(95)),
         ("/totals/input", json!(-1)),
@@ -105,6 +107,7 @@ async fn reads_typed_snapshots_and_rejects_incoherent_payloads() {
         panic!("expected available observation");
     };
     assert_eq!(observed.totals.total, 70);
+    assert_eq!(observed.recent_output_tokens, Some(165));
     for _ in 1..count {
         assert!(reader.snapshot().await.is_err());
     }

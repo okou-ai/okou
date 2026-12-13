@@ -46,3 +46,9 @@ export const runDiagnosticsSchema = object({
     .optional(),
 }).strict();
 export type RunDiagnostics = Infer<typeof runDiagnosticsSchema>;
+
+// Live estimates are never accepted by the completion webhook or persisted.
+export const liveRunDiagnosticsSchema = runDiagnosticsSchema.extend({
+  recentOutputTokens: count.optional(),
+});
+export type LiveRunDiagnostics = Infer<typeof liveRunDiagnosticsSchema>;

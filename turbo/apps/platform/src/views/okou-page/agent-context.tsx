@@ -1,4 +1,4 @@
-import type { RunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
+import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
 import type { ContextSnapshot } from "@okouai/core/node-tunnel/agent-context";
 import { Popover, PopoverTrigger, PopoverContent } from "@okouai/ui";
 import { useGet } from "ccstate-react";
@@ -12,7 +12,7 @@ import {
   percentFormat$,
 } from "../../signals/locale-formatters.ts";
 
-type Usage = NonNullable<RunDiagnostics["usage"]>;
+type Usage = NonNullable<LiveRunDiagnostics["usage"]>;
 function Meter({ fraction }: { fraction: number }) {
   return (
     <span
@@ -184,6 +184,28 @@ function ContextBreakdown({ snapshot }: { snapshot: ContextSnapshot }) {
   );
 }
 
+function Rate({
+  value,
+  estimated = false,
+}: {
+  value: number;
+  estimated?: boolean;
+}) {
+  const { t } = useTranslation();
+  const decimal = useGet(oneDecimalFormat$);
+  return (
+    <span>
+      {estimated && value > 0 ? "≈" : ""}
+      {t(
+        ($) => {
+          return $.agentContext.rate;
+        },
+        { rate: decimal.format(value) },
+      )}
+    </span>
+  );
+}
+
 function UsageRows({ usage }: { usage: Usage }) {
   const { t } = useTranslation();
   const format = useGet(numberFormat$);
@@ -238,6 +260,18 @@ function UsageRows({ usage }: { usage: Usage }) {
           </div>
         );
       })}
+      {usage.timing?.generationMs ? (
+        <div className="flex justify-between gap-2">
+          <span className="text-muted-foreground">
+            {t(($) => {
+              return $.agentContext.averageRate;
+            })}
+          </span>
+          <Rate
+            value={(usage.timing.generated * 1000) / usage.timing.generationMs}
+          />
+        </div>
+      ) : null}
       {usage.timing ? (
         <div className="flex justify-between gap-2">
           <span className="text-muted-foreground">
@@ -252,11 +286,16 @@ function UsageRows({ usage }: { usage: Usage }) {
   );
 }
 
-function TokenMetric({ usage }: { usage: Usage }) {
+function TokenMetric({
+  usage,
+  rate,
+}: {
+  usage: Usage;
+  rate: number | undefined;
+}) {
   const { t } = useTranslation();
   const compact = useGet(compactNumberFormat$);
-  const decimal = useGet(oneDecimalFormat$);
-  const { timing } = usage;
+
   const total =
     usage.input + usage.cacheRead + usage.cacheCreation + usage.output;
   const amount = compact.format(total) + (usage.partial ? "+" : "");
@@ -273,21 +312,10 @@ function TokenMetric({ usage }: { usage: Usage }) {
           { input: amount },
         )}
       </span>
-      {timing?.generationMs ? (
+      {rate !== undefined ? (
         <span className="hidden items-center gap-1.5 @2xs/thinking:inline-flex">
           <span aria-hidden>·</span>
-          <span>
-            {t(
-              ($) => {
-                return $.agentContext.rate;
-              },
-              {
-                rate: decimal.format(
-                  (timing.generated * 1000) / timing.generationMs,
-                ),
-              },
-            )}
-          </span>
+          <Rate value={rate} estimated />
         </span>
       ) : null}
     </Metric>
@@ -296,19 +324,30 @@ function TokenMetric({ usage }: { usage: Usage }) {
 export function ThinkingUsage({
   diagnostics$,
 }: {
-  diagnostics$: Computed<RunDiagnostics | null>;
+  diagnostics$: Computed<LiveRunDiagnostics | null>;
 }) {
   const data = useGet(diagnostics$);
   const usage = data?.usage;
   const context = data?.context;
-  if (!usage && !context) {
+  const rate =
+    data?.recentOutputTokens === undefined
+      ? undefined
+      : data.recentOutputTokens / 3;
+  if (!usage && !context && rate === undefined) {
     return null;
   }
   return (
     <span className="ml-2 inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs tabular-nums text-muted-foreground/70 empty:hidden">
-      {usage ? <TokenMetric usage={usage} /> : null}
+      {usage ? (
+        <TokenMetric usage={usage} rate={rate} />
+      ) : rate !== undefined ? (
+        <Rate value={rate} estimated />
+      ) : null}
       {context ? (
-        <ContextMetric snapshot={context} separator={!!usage} />
+        <ContextMetric
+          snapshot={context}
+          separator={!!usage || rate !== undefined}
+        />
       ) : null}
     </span>
   );

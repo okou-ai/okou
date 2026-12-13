@@ -76,6 +76,7 @@ pub struct RunUsageSnapshot {
     pub totals: TokenTotals,
     #[serde(default)]
     pub timing: Option<GenerationTiming>,
+    pub recent_output_tokens: Option<u64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -168,7 +169,8 @@ impl RunUsageSnapshot {
                 && t.generation_ms <= MAX_QUANTITY
                 && t.first_token_ms.unwrap_or(0) <= MAX_QUANTITY
                 && t.tool_calls <= MAX_QUANTITY
-        }) && self.sampled_at_ms > 0
+        }) && self.recent_output_tokens.unwrap_or(0) <= MAX_QUANTITY
+            && self.sampled_at_ms > 0
             && self.sampled_at_ms <= MAX_QUANTITY
             && self.revision <= MAX_QUANTITY
             && self.observed_responses <= MAX_RESPONSES

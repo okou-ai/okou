@@ -316,6 +316,7 @@
   },
   "agentContext": {
     "assistant": "어시스턴트 메시지",
+    "averageRate": "평균 속도",
     "calls": "도구 호출",
     "hit": "캐시 적중률",
     "inputTokens": "{{input}} 토큰",

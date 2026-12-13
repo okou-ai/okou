@@ -316,6 +316,7 @@
   },
   "agentContext": {
     "assistant": "アシスタントのメッセージ",
+    "averageRate": "平均速度",
     "calls": "ツール呼び出し",
     "hit": "キャッシュヒット率",
     "inputTokens": "{{input}} トークン",

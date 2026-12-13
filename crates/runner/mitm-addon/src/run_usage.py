@@ -56,8 +56,26 @@ class _Run:
     measured: set[tuple[str, str]] = field(default_factory=set)
     generated: int = 0
     generation_ns: int = 0
+    measured_deltas: int = 0
+    # At most 31 buckets of output events. Never retain generated content.
+    recent: dict[int, tuple[int, int]] = field(default_factory=dict)
     tool_calls: int = 0
     first_token_ms: int | None = None
+
+    def record_delta(self, timestamp: int) -> None:
+        bucket = timestamp // 100_000_000
+        slot = bucket % 31
+        last, count = self.recent.get(slot, (0, 0))
+        self.recent[slot] = (timestamp, count + 1 if last // 100_000_000 == bucket else 1)
+
+    def recent_tokens(self) -> int:
+        cutoff = time.monotonic_ns() - 3_000_000_000
+        events = sum(count for last, count in self.recent.values() if last > cutoff)
+        # Calibrate provider batching against completed responses. Until then,
+        # one delta is our only content-free estimate of one output token.
+        if not self.measured_deltas:
+            return events
+        return min(MAX_USAGE_QUANTITY, round(events * self.generated / self.measured_deltas))
 
     def discard_retained_state(self) -> None:
         """Invalidate flow custody and release details while the caller holds _lock."""
@@ -80,6 +98,7 @@ class _Flow:
     first: int = 0
     last: int = 0
     calls: int = 0
+    deltas: int = 0
 
 
 _lock = threading.Lock()
@@ -312,7 +331,7 @@ def mark_websocket_pending(flow: http.HTTPFlow) -> None:
                 return
             if run.diagnostics:
                 state.started = time.monotonic_ns()
-                state.first = state.last = state.calls = 0
+                state.first = state.last = state.calls = state.deltas = 0
             run.pending.add(state.flow_id)
             run.revision += 1
 
@@ -340,6 +359,7 @@ def terminal_response(flow: http.HTTPFlow) -> None:
             output = quantities.get("tokens.output", 0)
             if state.first and state.last > state.first and output > 0:
                 run.generated += output
+                run.measured_deltas += state.deltas
                 run.generation_ns += state.last - state.first
         if state.websocket:
             state.response_key = None
@@ -385,6 +405,7 @@ def snapshot(run_id: str) -> dict[str, object]:
             "reasons": sorted(reasons),
             **(
                 {
+                    "recentOutputTokens": run.recent_tokens(),
                     "timing": {
                         "generated": run.generated,
                         "generationMs": run.generation_ns // 1_000_000,
@@ -394,7 +415,7 @@ def snapshot(run_id: str) -> dict[str, object]:
                             if run.first_token_ms is not None
                             else {}
                         ),
-                    }
+                    },
                 }
                 if run.diagnostics
                 else {}
@@ -435,9 +456,12 @@ def _output(state: _Flow, timestamp: int, tool: bool = False) -> None:
         return
     state.last = timestamp
     state.calls += int(tool)
-    if not state.first:
-        state.first = state.last
-        with _lock:
+    with _lock:
+        if not tool:
+            state.deltas += 1
+            state.run.record_delta(timestamp)
+        if not state.first:
+            state.first = state.last
             if state.run.first_token_ms is None:
                 state.run.first_token_ms = (state.first - state.started) // 1_000_000
 
