@@ -354,6 +354,47 @@ describe("personal subscription controls", () => {
     },
   );
 
+  it("retires an exhausted Claude window when only its duration changes", async () => {
+    const start = Date.UTC(2030, 0, 1);
+    mockNow(start);
+    let reads = 0;
+    anthropic(() => {
+      reads += 1;
+      return HttpResponse.json({
+        five_hour:
+          reads === 1
+            ? {
+                utilization: 100,
+                window_seconds: 3600,
+                resets_at: new Date(start + 60_000).toISOString(),
+              }
+            : { window_seconds: 18_000 },
+        seven_day:
+          reads === 1 ? { utilization: 40 } : { window_seconds: 604_800 },
+        seven_day_sonnet: { utilization: 20 },
+      });
+    });
+    const member = user();
+    await connectClaude(member);
+    const [initial] = await listSubscriptions(member);
+    expect(initial?.subscriptionUsage).toMatchObject({
+      fiveHour: { remainingPercent: 0 },
+      weekly: { remainingPercent: 60 },
+    });
+    mockNow(start + 1000);
+    const [updated] = await listSubscriptions(member, true);
+    mockNow(start + 60_000);
+    const [cached] = await listSubscriptions(member);
+    for (const entry of [updated, cached]) {
+      expect(entry).toMatchObject({
+        subscriptionResetPeriod: null,
+        subscriptionNextResetAt: null,
+        subscriptionUsage: { fiveHour: null, weekly: { remainingPercent: 80 } },
+      });
+    }
+    expect(reads).toBe(2);
+  });
+
   it("does not treat a Claude reset time alone as a quota reading or proof of recovery", async () => {
     const start = Date.UTC(2030, 0, 1);
     mockNow(start);

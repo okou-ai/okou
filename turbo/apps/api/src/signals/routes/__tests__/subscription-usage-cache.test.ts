@@ -1060,7 +1060,12 @@ describe("DB-backed subscription usage cache", () => {
     },
   );
 
-  it.each(["direct", "percentage only", "reset only"] as const)(
+  it.each([
+    "direct",
+    "percentage only",
+    "reset only",
+    "duration only",
+  ] as const)(
     "retires the hourly Codex reset when the primary window becomes five hours (%s)",
     async (intermediate) => {
       const start = Date.UTC(2030, 0, 1);
@@ -1083,7 +1088,16 @@ describe("DB-backed subscription usage cache", () => {
         subscriptionResetPeriod: "hourly",
         subscriptionNextResetAt: new Date(start + 60_000).toISOString(),
       });
-      if (intermediate !== "direct") {
+      if (intermediate === "duration only") {
+        mockNow(start + 1000);
+        primary = { limit_window_seconds: 18_000 };
+        await expect(firstSubscription(true)).resolves.toMatchObject({
+          subscriptionUsage: null,
+          subscriptionUsageCachedAt: null,
+          subscriptionResetPeriod: null,
+          subscriptionNextResetAt: null,
+        });
+      } else if (intermediate !== "direct") {
         mockNow(start + 1000);
         primary =
           intermediate === "percentage only"
@@ -1094,7 +1108,7 @@ describe("DB-backed subscription usage cache", () => {
       }
       mockNow(start + 2000);
       primary = { used_percent: 10, limit_window_seconds: 18_000 };
-      const current = await firstSubscription(true);
+      const current = await firstSubscription(intermediate !== "duration only");
       mockNow(start + 3000);
       const cached = await firstProvider();
       for (const result of [current, cached]) {

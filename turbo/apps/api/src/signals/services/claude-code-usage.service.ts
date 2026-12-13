@@ -5,6 +5,8 @@ import type { SubscriptionUsageMetadata } from "./model-provider-subscription-us
 import {
   fixedWindowReset,
   FIVE_HOUR_SECONDS,
+  providerUsageWindow,
+  selectUsageWindow,
   WEEK_SECONDS,
 } from "./subscription-usage-windows";
 
@@ -144,59 +146,24 @@ function nextResetAtFromWindow(
   );
 }
 
-function clampPercent(value: number): number {
-  return Math.min(100, Math.max(0, value));
-}
-
-function normalizedPercent(value: number | null | undefined): number | null {
-  return typeof value === "number" && Number.isFinite(value)
-    ? clampPercent(value)
-    : null;
-}
-
-function usedPercentFromWindow(
-  window: UsageWindow | null | undefined,
-): number | null {
-  return normalizedPercent(
-    window?.utilization ??
-      window?.used_percentage ??
-      window?.used_percent ??
-      window?.usedPercentage ??
-      window?.usedPercent,
-  );
-}
-
-function windowSecondsFromWindow(
-  window: UsageWindow | null | undefined,
-  fallback: number,
-): number {
-  const seconds = window?.limit_window_seconds ?? window?.window_seconds;
-  return typeof seconds === "number" && Number.isFinite(seconds)
-    ? seconds
-    : fallback;
-}
-
 function subscriptionUsageWindowFromClaudeWindow(
   window: UsageWindow | null | undefined,
-  fallbackWindowSeconds: number,
-): NonNullable<SubscriptionUsageMetadata["fiveHour"]> | null {
+  defaultWindowSeconds: number,
+) {
   if (!window) {
     return null;
   }
-
-  const usedPercent = usedPercentFromWindow(window);
-  const resetAt = nextResetAtFromWindow(window);
-  if (usedPercent === null && resetAt === null) {
-    return null;
-  }
-
-  return {
-    usedPercent,
-    remainingPercent:
-      usedPercent === null ? null : clampPercent(100 - usedPercent),
-    resetAt,
-    windowSeconds: windowSecondsFromWindow(window, fallbackWindowSeconds),
-  };
+  return providerUsageWindow({
+    usedPercent:
+      window.utilization ??
+      window.used_percentage ??
+      window.used_percent ??
+      window.usedPercentage ??
+      window.usedPercent,
+    resetAt: nextResetAtFromWindow(window),
+    windowSeconds: window.limit_window_seconds ?? window.window_seconds,
+    defaultWindowSeconds,
+  });
 }
 
 function directOrNestedWindow(
@@ -213,9 +180,6 @@ function chooseClaudeWeeklyWindow(
     directOrNestedWindow(usage, "seven_day"),
     WEEK_SECONDS,
   );
-  if (sevenDay) {
-    return sevenDay;
-  }
 
   const candidates = [
     subscriptionUsageWindowFromClaudeWindow(
@@ -240,7 +204,7 @@ function chooseClaudeWeeklyWindow(
     );
   });
 
-  return candidates[0] ?? null;
+  return selectUsageWindow([sevenDay, ...candidates]);
 }
 
 function subscriptionUsageFromClaudeUsage(

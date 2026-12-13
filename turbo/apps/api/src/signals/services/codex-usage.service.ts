@@ -18,11 +18,12 @@ import type {
   SubscriptionUsageWindowMetadata,
 } from "./model-provider-subscription-usage.types";
 import { extractCodexAccountEmailFromIdToken } from "./codex-auth-json-parser";
-
 import {
   codexResetWindow,
   codexWindowPeriod,
   FIVE_HOUR_SECONDS,
+  providerUsageWindow,
+  selectUsageWindow,
   WEEK_SECONDS,
 } from "./subscription-usage-windows";
 
@@ -206,32 +207,12 @@ function parseCodexWindow(
   window: RateLimitWindow | null | undefined,
   receivedAtMs: number,
 ) {
-  if (!window) {
-    return { reset: null, usage: null };
-  }
-  const usedPercent = normalizedPercent(window.used_percent);
-  const resetAt = dateFromResetWindow(window, receivedAtMs);
-  const windowSeconds = window.limit_window_seconds ?? null;
-  const reading = {
-    usedPercent,
-    remainingPercent:
-      usedPercent === null ? null : clampPercent(100 - usedPercent),
-    resetAt,
-    windowSeconds,
-  };
-  return {
-    reset: windowSeconds !== null || resetAt ? reading : null,
-    usage: usedPercent !== null || resetAt ? reading : null,
-  };
-}
-
-function clampPercent(value: number): number {
-  return Math.min(100, Math.max(0, value));
-}
-
-function normalizedPercent(value: number | null | undefined): number | null {
-  return typeof value === "number" && Number.isFinite(value)
-    ? clampPercent(value)
+  return window
+    ? providerUsageWindow({
+        usedPercent: window.used_percent,
+        resetAt: dateFromResetWindow(window, receivedAtMs),
+        windowSeconds: window.limit_window_seconds,
+      })
     : null;
 }
 
@@ -239,25 +220,26 @@ function subscriptionUsageFromRateLimit(
   primary: SubscriptionUsageWindowMetadata | null,
   secondary: SubscriptionUsageWindowMetadata | null,
 ): SubscriptionUsageMetadata | null {
-  const windows = [primary, secondary].filter(
-    (window): window is SubscriptionUsageWindowMetadata => {
-      return window !== null;
-    },
-  );
-  const windowBySeconds = (seconds: number) => {
-    return (
-      windows.find((window) => {
-        return window.windowSeconds === seconds;
-      }) ?? null
-    );
-  };
-
-  const fiveHour =
-    windowBySeconds(FIVE_HOUR_SECONDS) ??
-    (primary?.windowSeconds === WEEK_SECONDS ? null : primary);
-  const weekly =
-    windowBySeconds(WEEK_SECONDS) ??
-    (secondary?.windowSeconds === FIVE_HOUR_SECONDS ? null : secondary);
+  // Known durations identify their slot regardless of provider order.
+  // Other durations and missing durations follow primary/secondary order.
+  function forPeriod(
+    seconds: number,
+    positional: SubscriptionUsageWindowMetadata | null,
+  ) {
+    const candidates = [primary, secondary].filter((window) => {
+      return window?.windowSeconds === seconds;
+    });
+    if (
+      positional &&
+      positional.windowSeconds !== FIVE_HOUR_SECONDS &&
+      positional.windowSeconds !== WEEK_SECONDS
+    ) {
+      candidates.push(positional);
+    }
+    return selectUsageWindow(candidates);
+  }
+  const fiveHour = forPeriod(FIVE_HOUR_SECONDS, primary);
+  const weekly = forPeriod(WEEK_SECONDS, secondary);
 
   if (!fiveHour && !weekly) {
     return null;
@@ -328,7 +310,7 @@ export async function fetchCodexUsageMetadata(
     parsed.data.rate_limit?.secondary_window,
     receivedAtMs,
   );
-  const resetWindow = codexResetWindow(primary.reset, secondary.reset);
+  const resetWindow = codexResetWindow(primary, secondary);
   const expiry = resetCreditExpiry();
   return {
     accountEmail: extractCodexAccountEmailFromIdToken(args.idToken),
@@ -336,10 +318,7 @@ export async function fetchCodexUsageMetadata(
     workspaceName: workspaceNameFromUsage(parsed.data),
     subscriptionResetPeriod: codexWindowPeriod(resetWindow?.windowSeconds),
     subscriptionNextResetAt: resetWindow?.resetAt ?? null,
-    subscriptionUsage: subscriptionUsageFromRateLimit(
-      primary.usage,
-      secondary.usage,
-    ),
+    subscriptionUsage: subscriptionUsageFromRateLimit(primary, secondary),
     subscriptionCredits: subscriptionCreditsFromUsage(parsed.data.credits),
     subscriptionResetCredits:
       parsed.data.rate_limit_reset_credits?.available_count ?? null,

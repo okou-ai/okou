@@ -1,8 +1,52 @@
+import type { SubscriptionUsageWindowMetadata } from "./model-provider-subscription-usage.types";
+
 const MINUTE_SECONDS = 60;
 const HOUR_SECONDS = 60 * MINUTE_SECONDS;
 const DAY_SECONDS = 24 * HOUR_SECONDS;
 export const FIVE_HOUR_SECONDS = 5 * HOUR_SECONDS;
 export const WEEK_SECONDS = 7 * DAY_SECONDS;
+
+// An explicit duration can retire an earlier window even without a reading.
+// Apply the provider's default only after checking for reported fields.
+export function providerUsageWindow(args: {
+  readonly usedPercent: number | null | undefined;
+  readonly resetAt: Date | null;
+  readonly windowSeconds: number | null | undefined;
+  readonly defaultWindowSeconds?: number;
+}): SubscriptionUsageWindowMetadata | null {
+  const usedPercent =
+    typeof args.usedPercent === "number"
+      ? Math.min(100, Math.max(0, args.usedPercent))
+      : null;
+  const windowSeconds = args.windowSeconds ?? null;
+  if (usedPercent === null && args.resetAt === null && windowSeconds === null) {
+    return null;
+  }
+  return {
+    usedPercent,
+    remainingPercent: usedPercent === null ? null : 100 - usedPercent,
+    resetAt: args.resetAt,
+    windowSeconds: windowSeconds ?? args.defaultWindowSeconds ?? null,
+  };
+}
+
+// Keep the provider's preference order among readings. Use a duration alone
+// only when none of the candidates supplies a percentage or deadline.
+export function selectUsageWindow(
+  candidates: readonly (SubscriptionUsageWindowMetadata | null)[],
+) {
+  let durationOnly: SubscriptionUsageWindowMetadata | null = null;
+  for (const window of candidates) {
+    if (!window) {
+      continue;
+    }
+    if (window.usedPercent !== null || window.resetAt !== null) {
+      return window;
+    }
+    durationOnly ??= window;
+  }
+  return durationOnly;
+}
 
 // Claude and Google identify fixed slots. Prefer a reported weekly reset.
 export function fixedWindowReset<T extends Date | string>(
