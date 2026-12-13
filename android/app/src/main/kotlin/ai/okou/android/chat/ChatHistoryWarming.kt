@@ -128,7 +128,7 @@ internal constructor(
         currentCoroutineContext().ensureActive()
         if (closed || !authorized() || selected() == threadId) return
         val baseline = cached.getValue(threadId)
-        val cursors = mapOf(threadId to (baseline.cursor ?: HistoryCursor()))
+        val cursors = mapOf(threadId to baseline.requestCursor)
         val batch = service.historyCatchUp(cursors)
         withContext(dispatcher) { batch.validate(cursors) }
         currentCoroutineContext().ensureActive()
@@ -162,7 +162,7 @@ internal constructor(
     private suspend fun warm(ids: List<String>, ticket: Long) {
         val cached = cache.historyBaselines(ids)
         requireCurrent(ticket)
-        val cursors = cached.mapValues { it.value.cursor ?: HistoryCursor() }
+        val cursors = cached.mapValues { it.value.requestCursor }
         val batch = service.historyCatchUp(cursors)
         withContext(dispatcher) { batch.validate(cursors) }
         requireCurrent(ticket)

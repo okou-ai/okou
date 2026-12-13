@@ -691,6 +691,103 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
     @Test
+    fun aLaterWarmBatchKeepsRepliesBeyondAnOverlappingCommit() = runTest {
+        reopenAfterOverlappingWarmWrites(rebuild = false)
+    }
+
+    @Test
+    fun aLaterWarmSnapshotCanRebuildBeyondAnOverlappingCommit() = runTest {
+        reopenAfterOverlappingWarmWrites(rebuild = true)
+    }
+
+    private suspend fun TestScope.reopenAfterOverlappingWarmWrites(rebuild: Boolean) {
+        val root = temporary.newFolder()
+        val store = cache(root)
+        val lease = store.open(identity) { true }
+        val original = history(CHAT_PERSONAL, 37..37)
+        val latest = history(CHAT_PERSONAL, (if (rebuild) 36 else 37)..39)
+        lease.saveHistory(original, 100)
+
+        // A push is committing 38 when the foreground warmer reads the previous WAL snapshot.
+        val entered = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val ids = listOf(CHAT_PERSONAL)
+        val push = async {
+            lease.appendWarmedHistories(
+                lease.historyBaselines(ids),
+                mapOf(CHAT_PERSONAL to history(CHAT_PERSONAL, 38..38).rows),
+                200,
+            ) {
+                entered.complete(Unit)
+                check(release.await(5, TimeUnit.SECONDS))
+                null
+            }
+        }
+        val foreground =
+            try {
+                entered.await()
+                lease.historyBaselines(ids)
+            } finally {
+                release.countDown()
+            }
+        push.await()
+        val baseline = foreground.getValue(CHAT_PERSONAL)
+        assertEquals(original.cursor, baseline.cursor)
+        assertEquals(38L, lease.loadHistory(CHAT_PERSONAL)?.checkpoint?.cursor?.seqId)
+        if (rebuild) {
+            lease.saveWarmedHistory(latest.copy(replaced = true), 300, baseline) { null }
+        } else {
+            lease.appendWarmedHistories(
+                foreground,
+                mapOf(CHAT_PERSONAL to latest.rows.drop(1)),
+                300,
+            ) {
+                null
+            }
+        }
+        store.close()
+
+        val reopened = cache(root).open(identity) { true }
+        val service = Service().apply { rowsRead = { _, _ -> throw IOException("offline") } }
+        val model = ConversationHistoryModel(service, reopened, backgroundScope, { true }, {}, {})
+        try {
+            model.open(thread())
+            val failed = model.uiState.first { it.phase == HistoryPhase.Failed }
+            assertEquals(latest.rows.map { it.id }, failed.transcript!!.messages.map { it.id })
+            assertEquals(latest.cursor, service.requested.single())
+            assertNull(failed.confirmation)
+        } finally {
+            model.close()
+            reopened.close()
+        }
+    }
+
+    @Test
+    fun overlappingWarmWritesCannotJoinDifferentEventsAtTheSameSequence() = runTest {
+        val lease = cache().open(identity) { true }
+        val ids = listOf(CHAT_PERSONAL)
+        val earlier = lease.historyBaselines(ids)
+        val later = lease.historyBaselines(ids)
+        val stored = history(CHAT_PERSONAL, 37..38)
+        lease.appendWarmedHistories(earlier, mapOf(CHAT_PERSONAL to stored.rows), 100) { null }
+        val conflicting = listOf(stored.rows.first(), row("different", 38), row("reply", 39))
+        lease.appendWarmedHistories(later, mapOf(CHAT_PERSONAL to conflicting), 200) { null }
+        assertEquals(stored, lease.loadHistory(CHAT_PERSONAL)?.checkpoint)
+    }
+
+    @Test
+    fun aColdWarmBatchCanContinueFromANewlySavedEmptySnapshot() = runTest {
+        val lease = cache().open(identity) { true }
+        val earlier = lease.warmBaselineFor(CHAT_PERSONAL)
+        val later = lease.historyBaselines(listOf(CHAT_PERSONAL))
+        val empty = HistoryCheckpoint(CHAT_PERSONAL, emptyList(), HistoryCursor(), replaced = true)
+        lease.saveWarmedHistory(empty, 100, earlier) { null }
+        val first = checkpoint()
+        lease.appendWarmedHistories(later, mapOf(CHAT_PERSONAL to first.rows), 200) { null }
+        assertEquals(first, lease.loadHistory(CHAT_PERSONAL)?.checkpoint)
+    }
+
+    @Test
     fun aWarmCommitCanAdvancePastANetworkResultThatFailedToPersist() = runTest {
         reopenAfterFailedAppend(warmed = 37..40, expected = 37..40)
     }

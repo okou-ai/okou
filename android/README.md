@@ -220,11 +220,17 @@ at that same cursor. A partial catch-up cannot roll the conversation back.
 
 Warming requests register each chat before reading the cache, even for a
 chat with no stored rows. A successful catch-up retires older requests for
-that chat even when it returns no events. A foreground network confirmation
-retires all outstanding warming requests for the chat even if the cursor and
-timestamp stay the same or the save fails. Finishing a local save cannot
-override a later denial. A local read failure only invalidates the incremental cursor.
-Selecting a chat does not reconfirm access.
+that chat even when it returns no events. Push and foreground warming can
+start from the same cursor. A missing history and an empty history both
+start at zero. If one write advances the cursor, the other response must
+contain the stored event ID at the stored sequence. A batch appends only
+the remaining rows. A full snapshot can also rebuild the prefix.
+
+A foreground network confirmation retires all outstanding warming requests
+for the chat even if the cursor and timestamp stay the same or the save
+fails. Finishing a local save cannot override a later denial. A local read
+failure only invalidates the incremental cursor. Selecting a chat does not
+reconfirm access.
 
 Confirmed deletion and thread-local 403/404 retire earlier requests and
 clear the timeline and reading position together. A successful DELETE takes

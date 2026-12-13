@@ -2004,6 +2004,9 @@ are reached through Find.
   or after background sync. Verify the cached conversation appears without
   waiting for the write and includes the new reply once saved, even if the
   foreground request fails.
+- Return to the app while a push is saving a reply. Let the next sync
+  receive that reply and a second one. Reopen offline and verify that
+  both replies appear once, in order.
 - Open a cached chat and delete it on another device. When the deletion
   arrives, verify that both the open transcript and the saved position
   disappear and remain absent after restart. A list refresh that merely

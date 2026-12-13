@@ -93,6 +93,19 @@ internal class HistoryWarmBaseline(
     val request: Request,
 ) {
     class Request(val order: Long)
+
+    // An absent history and a confirmed empty history both fetch from the beginning.
+    val requestCursor = cursor ?: HistoryCursor()
+
+    // Two warmers can read the same WAL snapshot. If one has since committed, the
+    // other can continue only where its validated rows include that exact cursor.
+    fun continuationIndex(current: HistoryCursor?, rows: List<HistoryEvent>): Int? {
+        if (current == null) return if (cursor == null) 0 else null
+        if (current == requestCursor) return 0
+        val start = firstHistoryRowAfter(rows, current.seqId)
+        val overlap = rows.getOrNull(start - 1) ?: return null
+        return start.takeIf { overlap.seqId == current.seqId && overlap.id == current.eventId }
+    }
 }
 
 /** The message can start past the reading edge when a status row is partially visible below it. */
@@ -770,7 +783,7 @@ internal constructor(
             writeHistory(checkpoint, confirmedAt, warming = setOf(checkpoint.threadId)) { stored ->
                 selected() != checkpoint.threadId &&
                     acceptsWarmRead(checkpoint.threadId, expected) &&
-                    warmCursor(stored) == expected.cursor
+                    expected.continuationIndex(warmCursor(stored), checkpoint.rows) != null
             }
         }
 
@@ -841,9 +854,10 @@ internal constructor(
                         if (rows.isEmpty() || selected() == threadId) continue
                         val baseline = expected.getValue(threadId)
                         if (!acceptsWarmRead(threadId, baseline)) continue
-                        val stored = dao.historyScope(key, threadId)
-                        if (warmCursor(stored) != baseline.cursor) continue
-                        if (baseline.cursor == null) {
+                        val current = warmCursor(dao.historyScope(key, threadId))
+                        val start = baseline.continuationIndex(current, rows) ?: continue
+                        if (start == rows.size) continue
+                        if (current == null) {
                             removal(threadId)
                                 ?.takeIf { it.isCompleted }
                                 ?.let { repairs[threadId] = it }
@@ -861,7 +875,8 @@ internal constructor(
                                 last.seqId,
                             ),
                         )
-                        dao.writeHistoryRows(threadId, rows.asSequence())
+                        val tail = if (start == 0) rows else rows.subList(start, rows.size)
+                        dao.writeHistoryRows(threadId, tail.asSequence())
                         written.add(threadId)
                     }
                     written.isNotEmpty()
