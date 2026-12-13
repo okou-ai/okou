@@ -190,3 +190,37 @@ pub fn is_allowed_origin(origin: &str) -> bool {
         _ => false,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::net::{TcpListener, TcpStream};
+
+    #[tokio::test]
+    async fn pump_flushes_final_frame_and_returns_serve_reason() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let client_task = tokio::spawn(async move {
+            let tcp = TcpStream::connect(addr).await.unwrap();
+            let (mut ws, _) = tokio_tungstenite::client_async(format!("ws://{addr}"), tcp)
+                .await
+                .unwrap();
+            let msg = ws.next().await.unwrap().unwrap();
+            assert_eq!(msg, Message::Binary(b"goodbye".to_vec().into()));
+        });
+        let (server_tcp, _) = listener.accept().await.unwrap();
+        let ws = tokio_tungstenite::accept_async(server_tcp).await.unwrap();
+        let reason = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            pump(ws, false, |mut io| async move {
+                io.write_all(b"goodbye").await.unwrap();
+                io.flush().await.unwrap();
+                "access_revoked".to_string()
+            }),
+        )
+        .await
+        .expect("pump must finish promptly");
+        assert_eq!(reason, "access_revoked");
+        client_task.await.unwrap();
+    }
+}
