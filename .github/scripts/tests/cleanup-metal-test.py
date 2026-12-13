@@ -1892,10 +1892,8 @@ class CleanupTests(unittest.TestCase):
                 continue
             if marker not in cmdline:
                 continue
-            try:
+            with contextlib.suppress(ProcessLookupError):
                 os.killpg(pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
 
     @contextlib.contextmanager
     def stripe_controller(self, **options):

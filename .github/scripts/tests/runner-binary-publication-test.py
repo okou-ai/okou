@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise publication recovery and cancellation through the transport command."""
 
+import contextlib
 import hashlib
 import json
 import os
@@ -273,10 +274,8 @@ class PublicationTests(unittest.TestCase):
                 try:
                     process.communicate(timeout=3)
                 except subprocess.TimeoutExpired:
-                    try:
+                    with contextlib.suppress(ProcessLookupError):
                         os.killpg(process.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
                     process.communicate()
                 self.fail(
                     f"publication timed out after 12s ({mode}/{stage}): {progress}"
