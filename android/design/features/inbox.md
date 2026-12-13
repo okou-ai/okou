@@ -210,7 +210,10 @@ list slot over 200ms standard easing, with these group rules:
 - When restoring the last match removes a Project from Archived, close
   its header with its children. The departing header is visual only. If
   another match arrives during the exit, show the Project and its new
-  match without reserving an extra row for the restored chat.
+  match without reserving an extra row for the restored chat. If the
+  Project itself becomes archived during the restore, all its children
+  belong in Archived. Return the chat and any closing header or separator
+  together from their current positions.
 
 If the row stays in the current filter, return it from the drag offset over
 200ms standard easing. Reverse an interrupted exit from its current offset
@@ -712,7 +715,10 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   departing header must not open a new chat. Repeat while a new archived
   match arrives in the same Project. Check that the following row never
   moves below its original position. In an archived Project the child and
-  header both stay in place.
+  header both stay in place. Archive the Project through sync during
+  a child's restore. Verify that the child and header return smoothly
+  and keep their original bounds. Repeat with a pinned sibling and with
+  the child partly above the screen.
 - In Archived, restore two matches in one Project in quick succession.
   Reverse the first write as the second swipe commits. Check that the
   following row moves up to the remaining chat without bouncing. Repeat

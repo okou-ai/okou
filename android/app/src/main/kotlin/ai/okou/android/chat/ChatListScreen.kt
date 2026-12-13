@@ -277,19 +277,20 @@ internal fun ChatListScreen(
         swipingRows[thread.id]?.takeIf { it.hidden != true && it.projectId == thread.projectId }
 
     var retained = swipes
+    var exiting = swipes
     for ((id, swipe) in swipes) {
         val current = swipe.currentRow()
         val projectId = swipe.thread.projectId
-        val exit =
-            swipe.leavesFilter && current != null && current.archived != swipe.thread.archived
-        val waitingForProjection =
-            swipe.leavesFilter &&
-                current != null &&
-                !exit &&
-                state.pendingRowActions[id] == swipe.action
-        val project =
-            if (exit && projectId != null) currentGroups.firstOrNull { it.project?.id == projectId }
+        val projectGroup =
+            if (swipe.leavesFilter && projectId != null)
+                currentGroups.firstOrNull { it.project?.id == projectId }
             else null
+        // Archived includes every child if sync archives the Project during a restore.
+        val canExit = swipe.leavesFilter && projectGroup?.project?.archived != true
+        val exit = canExit && current != null && current.archived != swipe.thread.archived
+        val waitingForProjection =
+            canExit && current != null && !exit && state.pendingRowActions[id] == swipe.action
+        val project = projectGroup.takeIf { exit }
         val hasPendingChild = projectId in pendingByProject
         val needsAction =
             project != null && hasConfirmedChatList && !hasPendingChild && project.threads.isEmpty()
@@ -308,6 +309,7 @@ internal fun ChatListScreen(
             }
         val retain = current != null && !superseded
         if (!retain) retained = retained - id
+        if (!retain || !exit) exiting = exiting - id
         val keepAction = swipe.replacesProjectChat && needsAction
         key(id) {
             // Layout can run before the new effect starts. A final-frame reversal
@@ -338,21 +340,18 @@ internal fun ChatListScreen(
                 .filter { it.leavesFilter }
                 .groupBy { it.thread.projectId }
                 .mapValues { (_, group) ->
-                    val (returning, exiting) =
-                        group.partition { it.currentRow()?.archived == it.thread.archived }
-                    if (returning.isEmpty() || exiting.isEmpty()) emptyList()
-                    else exiting + returning
+                    val (leaving, returning) = group.partition { it.thread.id in exiting }
+                    if (returning.isEmpty() || leaving.isEmpty()) emptyList()
+                    else leaving + returning
                 }
     // Keep the original filter membership for the moving slot, but use the latest row content.
     val listThreads =
-        if (archiveSwipes.isEmpty()) state.threads
+        if (exiting.isEmpty()) state.threads
         else
-            remember(state.threads, archiveSwipes) {
+            remember(state.threads, exiting) {
                 state.threads.map { row ->
-                    val swipe = archiveSwipes[row.id]
-                    if (swipe?.leavesFilter == true && row.archived != swipe.thread.archived)
-                        row.copy(archived = swipe.thread.archived)
-                    else row
+                    val swipe = exiting[row.id]
+                    if (swipe == null) row else row.copy(archived = swipe.thread.archived)
                 }
             }
     val groups =
@@ -720,12 +719,9 @@ internal fun ChatListScreen(
                     val project = group.project
                     val pending = section.provisionalChats
                     val overlap = overlaps[group.projectId].orEmpty()
+                    // A header that started closing reverses with its children on sync.
                     val closingChildren =
-                        if (
-                            state.filter == ChatListFilter.Archived &&
-                                project != null &&
-                                project.archived != true
-                        )
+                        if (state.filter == ChatListFilter.Archived && project != null)
                             group.threads.closingSwipes(archiveSwipes)
                         else null
                     if (project != null) {

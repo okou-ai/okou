@@ -859,6 +859,79 @@ internal class ChatListInterruptedSwipeTest : ChatListInteractionFixture() {
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 internal class ChatListSwipeReturnTest : ChatListInteractionFixture() {
     @Test
+    fun archivingTheProjectDuringRestoreBringsBackTheChildAndHeaderTogether() {
+        assertProjectArchivedDuringRestore()
+    }
+
+    @Test
+    fun archivingTheProjectDuringRestoreBringsBackTheSeparatorBelowAPin() {
+        assertProjectArchivedDuringRestore(withPin = true)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun archivingTheProjectDuringRestoreKeepsTheClippedChildInView() {
+        assertProjectArchivedDuringRestore(clip = 12.dp)
+    }
+
+    private fun assertProjectArchivedDuringRestore(withPin: Boolean = false, clip: Dp = 0.dp) {
+        val child = chat(MENU_CHAT_A, "Child").copy(projectId = MENU_PROJECT, archived = true)
+        val pin =
+            chat(MENU_CHAT_C, "Pin", MENU_TEST_DATE).copy(projectId = MENU_PROJECT, archived = true)
+        val initial =
+            projectList(
+                    *listOfNotNull(pin.takeIf { withPin }, child).toTypedArray(),
+                    chat(MENU_CHAT_B, "Next").copy(archived = true),
+                    *Array(8) { chat("next-$it", "Next $it").copy(archived = true) },
+                )
+                .copy(filter = ChatListFilter.Archived)
+        val state = mutableStateOf(initial)
+        setChatListContent(
+            state,
+            expandProjects = setOf(MENU_PROJECT),
+            performRowAction = { id, action ->
+                assertEquals(ChatRowAction.Unarchive, action)
+                state.value =
+                    initial.copy(
+                        threads =
+                            initial.threads.map {
+                                if (it.id == id) it.copy(archived = false) else it
+                            },
+                        pendingRowActions = mapOf(id to action),
+                    )
+                true
+            },
+        )
+        if (clip > 0.dp) scrollFromChatTop(child.id, clip)
+        val row = compose.onNodeWithTag("chat_${child.id}")
+        val original = row.getUnclippedBoundsInRoot()
+        val positions = swipeAndTrackNextRow {
+            compose.runOnIdle {
+                state.value =
+                    state.value.copy(
+                        projectList =
+                            initial.projectList.copy(
+                                rows = initial.projects.map { it.copy(archived = true) },
+                            ),
+                    )
+            }
+        }
+        val lowest = positions.min()
+        val returning = positions.drop(positions.indexOf(lowest))
+        assertTrue(
+            "Unexpected reversal: $positions",
+            returning.zipWithNext().all { (a, b) -> a <= b },
+        )
+        val boundary = if (withPin || clip > 0.dp) original.bottom else original.top
+        assertTrue(
+            "Expected a gradual return: $positions",
+            returning.any { it > lowest && it < boundary },
+        )
+        assertEquals(original.bottom, positions.last())
+        assertEquals(original, row.assertIsDisplayed().getUnclippedBoundsInRoot())
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
     fun archiveRollbackKeepsTheLastChatAboveTheFloatingAction() {
         assertRollbackAtEnd()
