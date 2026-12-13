@@ -33,7 +33,9 @@ function endsUrl(
     );
   }
   if ((char === ")" && before !== "(") || (char === "]" && before !== "[")) {
-    return !/[\p{L}\p{N}/?#&=_%+-]/u.test(content.charAt(index + 1));
+    // The next Unicode code point can span two UTF-16 code units.
+    const next = content.slice(index + 1, index + 3);
+    return !/^[\p{L}\p{N}/?#&=_%+-]/u.test(next);
   }
   return true;
 }

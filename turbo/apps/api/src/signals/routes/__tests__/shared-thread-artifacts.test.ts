@@ -1430,6 +1430,8 @@ describe("shared-thread-artifacts", () => {
       const text = [
         `HTTPS://example.org${path}`,
         `[report](https://example.org/files(v2)${path})`,
+        `https://example.org/docs)𠀀${path}`,
+        "https://example.org/docs]𝟚/artifacts/ab12cd34ef.pdf",
         "hTtP://example.org/artifacts/ab12cd34ef.pdf",
         "https://example.org/files(v2(draft))/artifacts/ab12cd34ef.pdf",
         "https://[2001:db8::1]/artifacts/ab12cd34ef.pdf",
