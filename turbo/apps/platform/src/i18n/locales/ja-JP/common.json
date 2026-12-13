@@ -5307,7 +5307,6 @@
     "saveChanges": "変更を保存"
   },
   "projects": {
-    "archiveProject": "アーカイブ",
     "attachLocalFolder": "ローカルフォルダを関連付ける",
     "back": "Back",
     "clearLocalFolder": "フォルダをクリア",
@@ -5350,7 +5349,6 @@
     "removeFromNewChat": "{{name}}を削除",
     "rename": "Rename",
     "renameProject": "Rename Project",
-    "restoreProject": "プロジェクトを復元",
     "save": "Save",
     "saveError": "Could not save Project",
     "saving": "Saving…",

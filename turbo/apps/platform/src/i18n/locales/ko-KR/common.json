@@ -5307,7 +5307,6 @@
     "saveChanges": "변경 사항 저장"
   },
   "projects": {
-    "archiveProject": "보관",
     "attachLocalFolder": "로컬 폴더 연결",
     "back": "Back",
     "clearLocalFolder": "폴더 지우기",
@@ -5350,7 +5349,6 @@
     "removeFromNewChat": "{{name}} 제거",
     "rename": "Rename",
     "renameProject": "Rename Project",
-    "restoreProject": "프로젝트 복원",
     "save": "Save",
     "saveError": "Could not save Project",
     "saving": "Saving…",

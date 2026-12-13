@@ -265,10 +265,10 @@ function ProjectMenu({
             )}
             {project.archived
               ? t(($) => {
-                  return $.projects.restoreProject;
+                  return $.chat.sidebar.unarchive;
                 })
               : t(($) => {
-                  return $.projects.archiveProject;
+                  return $.chat.sidebar.archive;
                 })}
             <ChatThreadMenuShortcut shortcut={toggleArchive.binding} />
           </DropdownMenuItem>

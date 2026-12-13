@@ -5307,7 +5307,6 @@
     "saveChanges": "Simpan perubahan"
   },
   "projects": {
-    "archiveProject": "Arsipkan",
     "attachLocalFolder": "Tautkan folder lokal",
     "back": "Back",
     "clearLocalFolder": "Hapus folder",
@@ -5350,7 +5349,6 @@
     "removeFromNewChat": "Hapus {{name}}",
     "rename": "Rename",
     "renameProject": "Rename Project",
-    "restoreProject": "Pulihkan proyek",
     "save": "Save",
     "saveError": "Could not save Project",
     "saving": "Saving…",
