@@ -40,7 +40,8 @@ Persistence:
   body with --instruction or --instruction-file; SKILL.md is synthesized from
   the name, description, and instruction. --dir uploads supplementary files only
   and rejects a SKILL.md. Editing or creating folders under
-  /home/user/.agents/skills changes only this runtime and will not sync back.
+  /home/user/.agents/skills changes only this runtime and will not persist or
+  sync back.
 
 Automations:
   Use workflow automation commands for schedules, monitoring, reminders, and
