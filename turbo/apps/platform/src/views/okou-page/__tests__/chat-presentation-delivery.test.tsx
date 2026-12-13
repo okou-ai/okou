@@ -45,6 +45,12 @@ const labels = [
   "Convert to video",
 ] as const;
 
+function expectedPrompt(label: string) {
+  return label === "Convert to video"
+    ? "Turn this PPTX into a narrated video. Use the language I specified for narration or, if I didn’t specify one, the language of our conversation so far. Check the speaker notes and this chat for a usable script. If you find one, use it for the narration and sync each slide to it. Otherwise, ask if I want you to write a slide-by-slide script and wait for me to approve it before making the video."
+    : label;
+}
+
 function staffAuth() {
   return {
     user: { id: "test-user-123", fullName: "Test User" },
@@ -174,7 +180,7 @@ test.each([
     });
     click(await findButton(expected[0]!));
     expect(screen.getByRole("textbox", { name: "Message" })).toHaveTextContent(
-      expected[0]!,
+      expectedPrompt(expected[0]!),
     );
     expect(
       analytics.events
@@ -337,11 +343,12 @@ test("inserts editable plain requests without submitting or replacing an existin
   const footer = await openPresentation();
   const composer = screen.getByRole("textbox", { name: "Message" });
   for (const label of labels) {
+    const prompt = expectedPrompt(label);
     await fill(composer, "");
     click(await findButton(label));
-    expect(composer.textContent?.trim()).toBe(label);
+    expect(composer.textContent?.trim()).toBe(prompt);
     click(await findButton(label));
-    expect(composer.textContent?.trim()).toBe(label);
+    expect(composer.textContent?.trim()).toBe(prompt);
     expect(footer).toBeInTheDocument();
   }
   await fill(composer, "Keep my existing sentence.");

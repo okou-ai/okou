@@ -2449,7 +2449,8 @@
     "presentationActions": {
       "animation": "Tambahkan animasi",
       "notes": "Tambahkan catatan pembicara",
-      "video": "Konversi ke video"
+      "video": "Konversi ke video",
+      "videoPrompt": "Ubah PPTX ini menjadi video presentasi dengan narasi suara. Gunakan bahasa yang saya tentukan untuk narasi. Jika saya belum menentukannya, gunakan bahasa percakapan kita sejauh ini. Cari naskah yang sesuai di catatan pembicara dan percakapan ini. Jika ada, gunakan naskah itu untuk narasi dan sesuaikan waktu tampil setiap slide dengan narasi. Jika tidak ada, tanyakan apakah saya ingin Anda menulis naskah untuk tiap slide dan tunggu persetujuan saya atas naskah tersebut sebelum membuat video."
     },
     "promptDocumentTitle": "Prompt",
     "queue": {
