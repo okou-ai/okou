@@ -11,6 +11,24 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.31.2](https://github.com/okou-ai/okou/compare/api-v3.31.1...api-v3.31.2) (2026-12-13)
+
+
+### Refactoring
+
+* **api:** share model provider sign-in sessions ([#55999](https://github.com/okou-ai/okou/issues/55999)) ([4716a82](https://github.com/okou-ai/okou/commit/4716a821fe54dfbf326b7659c90187390c2b7d86))
+* retire remote-devices feature switch and legacy remote auth ([#55976](https://github.com/okou-ai/okou/issues/55976)) ([bab3b29](https://github.com/okou-ai/okou/commit/bab3b293041e5f39b81201c343b428d9593a3045))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.26.3
+    * @okouai/core bumped to 8.951.2
+    * @okouai/db bumped to 3.13.3
+    * @okouai/pi-agent-runtime bumped to 1.55.5
+
 ## [3.31.1](https://github.com/okou-ai/okou/compare/api-v3.31.0...api-v3.31.1) (2026-12-13)
 
 

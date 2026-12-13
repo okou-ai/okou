@@ -1,5 +1,26 @@
 # Changelog
 
+## [11.15.0](https://github.com/okou-ai/okou/compare/cli-v11.14.2...cli-v11.15.0) (2026-12-13)
+
+
+### Features
+
+* **cli:** add on-demand workflow and remote desktop guides ([#55995](https://github.com/okou-ai/okou/issues/55995)) ([556e937](https://github.com/okou-ai/okou/commit/556e937de84a36eef0a5639cfa1649dbb4b93e49))
+
+
+### Refactoring
+
+* retire remote-devices feature switch and legacy remote auth ([#55976](https://github.com/okou-ai/okou/issues/55976)) ([bab3b29](https://github.com/okou-ai/okou/commit/bab3b293041e5f39b81201c343b428d9593a3045))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.26.3
+    * @okouai/core bumped to 8.951.2
+    * @okouai/pi-agent-runtime bumped to 1.55.5
+
 ## [11.14.2](https://github.com/okou-ai/okou/compare/cli-v11.14.1...cli-v11.14.2) (2026-12-13)
 
 
