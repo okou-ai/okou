@@ -3309,7 +3309,6 @@
         "intro": "點選連線獲取驗證碼，然後在服務商的驗證頁面輸入它以授權訪問。",
         "openPage": "開啟驗證頁面",
         "selectOption": "選擇{{option}}",
-        "starting": "正在啟動…",
         "verificationCode": "驗證碼",
         "waiting": "等待授權中，請保持此視窗開啟。"
       },
@@ -3860,7 +3859,9 @@
       "viewReference": "檢視操作圖解"
     },
     "toasts": {
-      "connected": "{{connector}}已連線"
+      "connected": "{{connector}}已連線",
+      "connectedSuccessfully": "已成功連線至 {{connector}}",
+      "enabledSuccessfully": "已成功啟用 {{connector}}"
     }
   },
   "documentTemplates": {

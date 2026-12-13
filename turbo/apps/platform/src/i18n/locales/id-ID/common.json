@@ -3309,7 +3309,6 @@
         "intro": "Hubungkan untuk mendapatkan kode verifikasi, lalu gunakan kode itu di halaman verifikasi penyedia untuk menyetujui akses.",
         "openPage": "Buka halaman verifikasi",
         "selectOption": "Pilih {{option}}",
-        "starting": "Memulai...",
         "verificationCode": "Kode verifikasi",
         "waiting": "Menunggu persetujuan. Tetap buka dialog ini."
       },
@@ -3860,7 +3859,9 @@
       "viewReference": "Lihat panduan penyiapan"
     },
     "toasts": {
-      "connected": "{{connector}} terhubung"
+      "connected": "{{connector}} terhubung",
+      "connectedSuccessfully": "{{connector}} berhasil dihubungkan",
+      "enabledSuccessfully": "{{connector}} berhasil diaktifkan"
     }
   },
   "documentTemplates": {

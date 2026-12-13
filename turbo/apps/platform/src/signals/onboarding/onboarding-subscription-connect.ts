@@ -11,7 +11,6 @@ import {
 import {
   codexDeviceAuthDialogStatePersonal$,
   codexDeviceAuthFlowStatePersonal$,
-  codexDeviceAuthStartOperationPersonal$,
   codexDeviceAuthRunOperationPersonal$,
   openCodexDeviceAuthDialogPersonal$,
 } from "../okou-page/settings/codex-device-auth.ts";
@@ -46,35 +45,27 @@ export type OnboardingSubscriptionStatus =
   /** The provider list could not be read, so the account is unknown. */
   | "unconfirmed";
 
-export const onboardingSubscriptionOperation$ = computed((get) => {
+// Claude owns the short startup. Codex owns startup and subsequent polling.
+export const onboardingSubscriptionOperation$ = computed(
+  (get): Promise<void | boolean> | null => {
+    const { provider } = get(sourcesFirstDraft$);
+    if (provider === null) {
+      return null;
+    }
+    return provider === "codex"
+      ? get(codexDeviceAuthRunOperationPersonal$)
+      : get(claudeCodeDeviceAuthStartOperationPersonal$);
+  },
+);
+
+export const onboardingSubscriptionFlowStatus$ = computed((get) => {
   const { provider } = get(sourcesFirstDraft$);
   if (provider === null) {
-    return null;
+    return "idle";
   }
-  // Codex owns a full authorization run; Claude intentionally owns a short
-  // startup, followed by independent code submissions in its dialog.
   return provider === "codex"
-    ? get(codexDeviceAuthRunOperationPersonal$)
-    : get(claudeCodeDeviceAuthStartOperationPersonal$);
-});
-
-export const onboardingSubscriptionStartOperation$ = computed((get) => {
-  const { provider } = get(sourcesFirstDraft$);
-  if (provider === null) {
-    return null;
-  }
-  // Observe retries in the same provider dialog as well as its initial start.
-  return provider === "codex"
-    ? get(codexDeviceAuthStartOperationPersonal$)
-    : get(claudeCodeDeviceAuthStartOperationPersonal$);
-});
-
-/** Either personal dialog being open is this step's own work in progress. */
-const personalDeviceAuthOpen$ = computed((get) => {
-  return {
-    codex: get(codexDeviceAuthDialogStatePersonal$).open,
-    claudeCode: get(claudeCodeDeviceAuthDialogStatePersonal$).open,
-  } satisfies Record<SubscriptionProvider, boolean>;
+    ? get(codexDeviceAuthFlowStatePersonal$).status
+    : get(claudeCodeDeviceAuthFlowStatePersonal$).status;
 });
 
 function hasConnectedAccount(
@@ -97,11 +88,11 @@ export const onboardingSubscriptionStatus$ = computed(
       return "idle";
     }
     // Subscribe to session changes before awaiting the account read.
-    const dialogOpen = get(personalDeviceAuthOpen$)[provider];
-    const sessionStatus =
+    const dialogOpen =
       provider === "codex"
-        ? get(codexDeviceAuthFlowStatePersonal$).status
-        : get(claudeCodeDeviceAuthFlowStatePersonal$).status;
+        ? get(codexDeviceAuthDialogStatePersonal$).open
+        : get(claudeCodeDeviceAuthDialogStatePersonal$).open;
+    const sessionStatus = get(onboardingSubscriptionFlowStatus$);
     const { subscriptions } = await get(thirdPartySubscriptions$);
 
     if (hasConnectedAccount(subscriptions, provider)) {

@@ -28,7 +28,7 @@ import {
 import {
   connectOnboardingSubscription$,
   onboardingSubscriptionStatus$,
-  onboardingSubscriptionStartOperation$,
+  onboardingSubscriptionFlowStatus$,
   onboardingSubscriptionOperation$,
   type OnboardingSubscriptionStatus,
 } from "../../signals/onboarding/onboarding-subscription-connect.ts";
@@ -232,7 +232,7 @@ function SubscriptionConnect({
   const pageSignal = useGet(pageSignal$);
   const connect = useSet(connectOnboardingSubscription$);
   const statusLoadable = useLoadable(onboardingSubscriptionStatus$);
-  const startup = useLoadable(onboardingSubscriptionStartOperation$);
+  const flowStatus = useGet(onboardingSubscriptionFlowStatus$);
   const operation = useLoadable(onboardingSubscriptionOperation$);
   // A provider list that cannot be read leaves the account unknown, which is
   // its own answer: never the connected one.
@@ -245,11 +245,9 @@ function SubscriptionConnect({
   const status: OnboardingSubscriptionStatus =
     accountStatus === "connected"
       ? "connected"
-      : startup.state === "loading"
+      : flowStatus === "idle" && operation.state === "loading"
         ? "connecting"
-        : startup.state === "hasError" ||
-            operation.state === "hasError" ||
-            (startup.state === "hasData" && startup.data === false) ||
+        : operation.state === "hasError" ||
             (operation.state === "hasData" && operation.data === false)
           ? "failed"
           : accountStatus;

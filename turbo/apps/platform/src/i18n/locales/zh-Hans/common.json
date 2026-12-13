@@ -3309,7 +3309,6 @@
         "intro": "点击连接获取验证码，然后在服务商的验证页面输入它以授权访问。",
         "openPage": "打开验证页面",
         "selectOption": "选择{{option}}",
-        "starting": "正在启动…",
         "verificationCode": "验证码",
         "waiting": "等待授权中，请保持此窗口打开。"
       },
@@ -3860,7 +3859,9 @@
       "viewReference": "查看操作图解"
     },
     "toasts": {
-      "connected": "{{connector}}已连接"
+      "connected": "{{connector}}已连接",
+      "connectedSuccessfully": "已成功连接 {{connector}}",
+      "enabledSuccessfully": "已成功启用 {{connector}}"
     }
   },
   "documentTemplates": {

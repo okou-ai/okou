@@ -3332,7 +3332,6 @@
         "intro": "Connect to get a verification code, then use it on the provider's verification page to approve access.",
         "openPage": "Open verification page",
         "selectOption": "Select {{option}}",
-        "starting": "Starting...",
         "verificationCode": "Verification code",
         "waiting": "Waiting for approval. Keep this dialog open."
       },
@@ -3883,7 +3882,9 @@
       "viewReference": "View setup reference"
     },
     "toasts": {
-      "connected": "{{connector}} connected"
+      "connected": "{{connector}} connected",
+      "connectedSuccessfully": "{{connector}} connected successfully",
+      "enabledSuccessfully": "{{connector}} enabled successfully"
     }
   },
   "documentTemplates": {

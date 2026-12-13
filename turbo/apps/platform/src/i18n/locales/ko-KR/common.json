@@ -3309,7 +3309,6 @@
         "intro": "인증 코드를 받으려면 연결하고, 제공자의 인증 페이지에서 사용하여 접근 권한을 승인하세요.",
         "openPage": "인증 페이지 열기",
         "selectOption": "{{option}} 선택",
-        "starting": "시작 중...",
         "verificationCode": "인증 코드",
         "waiting": "승인 대기 중입니다. 이 대화창을 열어 두세요."
       },
@@ -3860,7 +3859,9 @@
       "viewReference": "설정 가이드 보기"
     },
     "toasts": {
-      "connected": "{{connector}} 연결됨"
+      "connected": "{{connector}} 연결됨",
+      "connectedSuccessfully": "{{connector}} 연결 완료",
+      "enabledSuccessfully": "{{connector}} 활성화 완료"
     }
   },
   "documentTemplates": {

@@ -3334,7 +3334,6 @@
         "intro": "सत्यापन कोड प्राप्त करने के लिए कनेक्ट करें, फिर पहुंच स्वीकृत करने के लिए प्रोवाइडर के सत्यापन पृष्ठ पर इसका उपयोग करें।",
         "openPage": "सत्यापन पृष्ठ खोलें",
         "selectOption": "{{option}} चुनें",
-        "starting": "प्रारंभ...",
         "verificationCode": "सत्यापन कोड",
         "waiting": "अनुमोदन के लिए प्रतीक्षा। इस संवाद को खुला रखें."
       },
@@ -3885,7 +3884,9 @@
       "viewReference": "सेटअप संदर्भ देखें"
     },
     "toasts": {
-      "connected": "{{connector}} कनेक्ट हुआ"
+      "connected": "{{connector}} कनेक्ट हुआ",
+      "connectedSuccessfully": "{{connector}} सफलतापूर्वक कनेक्ट हुआ",
+      "enabledSuccessfully": "{{connector}} सफलतापूर्वक सक्षम हुआ"
     }
   },
   "documentTemplates": {

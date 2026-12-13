@@ -3334,7 +3334,6 @@
         "intro": "Stellen Sie eine Verbindung her, um einen Bestätigungscode zu erhalten, und verwenden Sie ihn dann auf der Bestätigungsseite des Anbieters, um den Zugriff zu genehmigen.",
         "openPage": "Verifizierungsseite öffnen",
         "selectOption": "Wählen Sie {{option}}",
-        "starting": "Beginnt...",
         "verificationCode": "Bestätigungscode",
         "waiting": "Warten auf Genehmigung. Lassen Sie diesen Dialog geöffnet."
       },
@@ -3885,7 +3884,9 @@
       "viewReference": "Einrichtungshilfe anzeigen"
     },
     "toasts": {
-      "connected": "{{connector}} verbunden"
+      "connected": "{{connector}} verbunden",
+      "connectedSuccessfully": "{{connector}} erfolgreich verbunden",
+      "enabledSuccessfully": "{{connector}} erfolgreich aktiviert"
     }
   },
   "documentTemplates": {

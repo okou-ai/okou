@@ -205,14 +205,16 @@ export function QuestConnectorPicker({
     }
     detach(
       connect(
-        connector.slug,
-        direct.authMethod,
         {
-          connectorLabel: connector.label,
-          connectorIcon: connector.icon,
-          // The quest is about giving the assistant something to work on, so
-          // the agents this workspace can already see get the new connector.
-          ...accountOptions,
+          connectorSlug: connector.slug,
+          method: direct.authMethod,
+          options: {
+            connectorLabel: connector.label,
+            connectorIcon: connector.icon,
+            // The quest is about giving the assistant something to work on, so
+            // the agents this workspace can already see get the new connector.
+            ...accountOptions,
+          },
         },
         pageSignal,
       ),

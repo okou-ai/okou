@@ -1,10 +1,16 @@
-import { isV2ModelAvailable } from "@okouai/api-contracts/contracts/v2-model-helpers";
+import type { PersonalSubscriptionProviderType } from "@okouai/api-contracts/contracts/model-provider-types";
+import {
+  isV2ModelAvailable,
+  v2ModelAvailability,
+  v2ModelProviderToSubscriptionType,
+} from "@okouai/api-contracts/contracts/v2-model-helpers";
+import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { command, computed, type Computed } from "ccstate";
 import { findUserModel, userModels$ } from "../external/user-models.ts";
 import {
-  personalModelProvider$,
-  reloadPersonalModelProvider$,
-} from "./model-first-personal-oauth.ts";
+  reloadThirdPartySubscriptions$,
+  thirdPartySubscriptions$,
+} from "../external/third-party-subscriptions.ts";
 import { openAntigravitySignIn$ } from "./settings/antigravity-device-auth.ts";
 import { openClaudeCodeDeviceAuthDialogPersonal$ } from "./settings/claude-code-device-auth.ts";
 import { openCodexDeviceAuthDialogPersonal$ } from "./settings/codex-device-auth.ts";
@@ -23,11 +29,8 @@ export function createPersonalModelProviderAuthSignals(
     }
     const models = await get(userModels$);
     const runModel = findUserModel(models, selectedModel);
-    if (runModel) {
-      return isV2ModelAvailable(runModel);
-    }
-    const status = (await get(personalModelProvider$))[selectedModel];
-    return status === undefined || status.status === "connected";
+    // The account list cannot supply a model missing from the catalog.
+    return !runModel || isV2ModelAvailable(runModel);
   });
 
   const configure$ = command(
@@ -39,20 +42,46 @@ export function createPersonalModelProviderAuthSignals(
       }
       // Remote notices refresh only the cheap runModel projection. An explicit
       // configuration action needs the latest account before choosing a target.
-      set(reloadPersonalModelProvider$);
-      const status = (await get(personalModelProvider$))[selectedModel];
+      set(reloadThirdPartySubscriptions$);
+      const [models, personal] = await Promise.all([
+        get(userModels$),
+        get(thirdPartySubscriptions$),
+      ]);
       signal.throwIfAborted();
-      if (status === undefined || status.status === "connected") {
+      if (isAutoSelectedModel(selectedModel)) {
         return;
       }
-      const authArgs =
-        status.status === "needs_reconnect"
-          ? {
-              mode: "reconnect" as const,
-              modelProviderId: status.credentialId,
-            }
-          : { mode: "connect" as const };
-      switch (status.providerType) {
+      // Keep the last eligible entry for an exact catalog key.
+      let target:
+        | { providerType: PersonalSubscriptionProviderType; reconnect: boolean }
+        | undefined;
+      for (const model of models.models) {
+        if (model.id !== selectedModel) {
+          continue;
+        }
+        const providerType = v2ModelProviderToSubscriptionType(model.provider);
+        const availability = v2ModelAvailability(model);
+        if (providerType !== null && availability !== "plan_restricted") {
+          target = {
+            providerType,
+            reconnect: availability === "reconnect_required",
+          };
+        }
+      }
+      if (!target) {
+        return;
+      }
+      const { providerType, reconnect } = target;
+      const provider = personal.subscriptions.find((candidate) => {
+        return candidate.type === providerType && candidate.isActive !== false;
+      });
+      if (provider && !provider.needsReconnect && !reconnect) {
+        return;
+      }
+      const authArgs = provider
+        ? { mode: "reconnect" as const, modelProviderId: provider.id }
+        : { mode: "connect" as const };
+      switch (providerType) {
         case "claude-code-oauth-token": {
           await set(openClaudeCodeDeviceAuthDialogPersonal$, authArgs, signal);
           return;

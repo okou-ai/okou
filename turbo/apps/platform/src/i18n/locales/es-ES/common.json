@@ -3396,7 +3396,6 @@
         "intro": "Conéctate para obtener un código de verificación y luego úsalo en la página de verificación del proveedor para aprobar el acceso.",
         "openPage": "Abrir página de verificación",
         "selectOption": "Seleccionar {{option}}",
-        "starting": "Iniciando...",
         "verificationCode": "Código de verificación",
         "waiting": "Esperando aprobación. Mantén este diálogo abierto."
       },
@@ -3950,7 +3949,9 @@
       "viewReference": "Ver guía de configuración"
     },
     "toasts": {
-      "connected": "{{connector}} conectado"
+      "connected": "{{connector}} conectado",
+      "connectedSuccessfully": "Se ha conectado {{connector}} correctamente",
+      "enabledSuccessfully": "Se ha habilitado {{connector}} correctamente"
     }
   },
   "documentTemplates": {
