@@ -192,7 +192,11 @@ impl Pipe {
               Some(_)=tasks.join_next()=>{},
               socket=self.accept(&mut carrier),if tasks.len()<MAX_STREAMS=>{
                  let mut socket=socket.map_err(|_|"Local listener closed")?;
-                 let mut stream=poll_fn(|cx|conn.poll_new_outbound(cx)).await.map_err(|_|"Cannot open stream")?.compat();
+                 let mut stream=timeout(Duration::from_secs(10),poll_fn(|cx|conn.poll_new_outbound(cx)))
+                     .await
+                     .map_err(|_|"Cannot open stream")?
+                     .map_err(|_|"Cannot open stream")?
+                     .compat();
                  let open=self.open.clone();
                  tasks.spawn(async move {
                      write_json(&mut stream,&open).await?;

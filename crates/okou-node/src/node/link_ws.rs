@@ -137,12 +137,20 @@ where
                 sink.send(message).await.map_err(|_| "link closed")?;
             }
         };
-        let serve = async { Ok::<_, &str>(run(transport).await) };
+        let serve = run(transport);
+        tokio::pin!(transmit);
+        tokio::pin!(serve);
         tokio::select! {
             Some(reason) = receive => reason,
-            result = async { tokio::try_join!(serve, transmit) } => match result {
-                Ok((reason, ())) => reason,
+            result = &mut transmit => match result {
+                Ok(()) => serve.await,
                 Err(reason) => reason.into(),
+            },
+            reason = &mut serve => {
+                // Give transmit a short window to flush any final control frame (e.g. Goaway/Error)
+                // without hanging indefinitely if the peer stopped reading.
+                let _ = tokio::time::timeout(std::time::Duration::from_secs(1), &mut transmit).await;
+                reason
             }
         }
     };
