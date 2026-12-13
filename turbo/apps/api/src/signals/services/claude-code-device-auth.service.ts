@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
+import { throwOAuthError } from "@okouai/connectors/auth-providers/oauth/error";
 import { command } from "ccstate";
 import { object, string } from "zod";
 
@@ -57,17 +58,6 @@ async function readJsonResponse(response: Response): Promise<unknown> {
     throw new Error("Claude Code OAuth returned invalid JSON");
   }
   return parsed;
-}
-
-async function readErrorMessage(
-  response: Response,
-  fallback: string,
-): Promise<string> {
-  const text = await response.text();
-  const trimmed = text.trim();
-  return trimmed
-    ? `${fallback}: ${trimmed.slice(0, 500)}`
-    : `${fallback} with status ${response.status}`;
 }
 
 export function parseClaudeCodeInput(args: {
@@ -149,9 +139,7 @@ export async function exchangeClaudeCodeAuthorizationCode(
   }
 
   if (!response.ok) {
-    throw new Error(
-      await readErrorMessage(response, "Claude Code token exchange failed"),
-    );
+    await throwOAuthError("Claude Code", "exchange", response);
   }
 
   const parsed = claudeCodeOAuthTokenResponseSchema.safeParse(

@@ -679,6 +679,33 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
     expect(connected.body).toMatchObject({ status: "complete", created: true });
   });
 
+  it.each([
+    [400, "invalid_grant", 400, "BAD_REQUEST"],
+    [400, "invalid_client", 503, "CLAUDE_CODE_DEVICE_AUTH_UNAVAILABLE"],
+    [502, "invalid_grant", 503, "CLAUDE_CODE_DEVICE_AUTH_UNAVAILABLE"],
+  ] as const)(
+    "auth-device.bdd-023 maps Claude token exchange %i %s to HTTP %i",
+    async (status, error, expectedStatus, code) => {
+      const user = newUser();
+      server.use(
+        http.post("https://platform.claude.com/v1/oauth/token", () => {
+          return HttpResponse.json({ error }, { status });
+        }),
+      );
+      const started = await api.requestClaudeCodeStart(user, "personal", [200]);
+      if (started.status !== 200) {
+        throw new Error("Expected a started Claude Code sign-in");
+      }
+      const result = await api.requestClaudeCodeComplete(
+        user,
+        started.body.sessionToken,
+        `auth_code_test#${stateOf(started.body.browserUrl)}`,
+        [expectedStatus],
+      );
+      expect(result.body).toMatchObject({ error: { code } });
+    },
+  );
+
   it("auth-device.bdd-022 keeps a late token exchange from linking a cancelled account", async () => {
     const user = newUser();
     const started = await api.requestClaudeCodeStart(user, "personal", [200]);
