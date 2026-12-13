@@ -54,6 +54,7 @@ export enum FeatureSwitchKey {
   ChatFollowupV2 = "chatFollowupV2",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
   StrictModelProviderFirewall = "strictModelProviderFirewall",
+  NodeWebRtc = "nodeWebRtc",
   RemoteServicePermissions = "remoteServicePermissions",
   RemoteHostStatus = "remoteHostStatus",
   BrowserRemoteDesktop = "browserRemoteDesktop",

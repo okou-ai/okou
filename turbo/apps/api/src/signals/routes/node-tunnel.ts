@@ -1,4 +1,7 @@
-import { servicePermissionsEnabled$ } from "../services/remote-service-feature";
+import {
+  nodeWebRtcEnabled$,
+  servicePermissionsEnabled$,
+} from "../services/remote-service-feature";
 import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
 import { randomBytes, randomUUID } from "node:crypto";
 import { sandboxNodeRoutes } from "./sandbox-node";
@@ -13,7 +16,10 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
-import { publishComputerUsePipeWake } from "../external/realtime";
+import {
+  createNodeWebRtcTokens,
+  publishComputerUsePipeWake,
+} from "../external/realtime";
 import { notFound } from "../../lib/error";
 import {
   resolveBrowserNodeAccess$,
@@ -78,6 +84,7 @@ type NodeAccess =
       readonly status: "allowed";
       readonly hostId: string;
       readonly connectionGeneration: number;
+      readonly webRtc: boolean;
       readonly localPort: number | null;
       readonly maxTtlSeconds: number | undefined;
       readonly accessDeadline: number | undefined;
@@ -169,6 +176,7 @@ const resolveNodeAccess$ = command(
             status: "allowed",
             hostId: access.hostId,
             connectionGeneration: access.connectionGeneration,
+            webRtc: access.webRtc,
             localPort: access.localPort,
             maxTtlSeconds: access.maxTtlSeconds,
             accessDeadline: access.accessDeadline,
@@ -208,6 +216,7 @@ const resolveNodeAccess$ = command(
           status: "allowed",
           hostId: access.hostId,
           connectionGeneration: access.connectionGeneration,
+          webRtc: access.webRtc,
           localPort: access.localPort,
           maxTtlSeconds: access.maxTtlSeconds,
           accessDeadline: access.accessDeadline,
@@ -391,6 +400,12 @@ const wakePipe$ = command(
           )
         : access.maxTtlSeconds,
     });
+    const useWebRtc = access.webRtc && (await get(nodeWebRtcEnabled$));
+    signal.throwIfAborted();
+    const rtc = useWebRtc
+      ? await createNodeWebRtcTokens(grant.pipeId, grant.exp)
+      : undefined;
+    signal.throwIfAborted();
     const relayUrl = pipeRelayUrl();
     const published = await publishComputerUsePipeWake(
       {
@@ -405,6 +420,7 @@ const wakePipe$ = command(
         port: grant.port,
         exp: grant.exp,
         hostSig: grant.hostSig,
+        ...(rtc ? { webRtcToken: rtc.host } : {}),
         ...(desktop ? { desktop } : {}),
         mode: "tunnel",
         relayUrl,
@@ -431,6 +447,7 @@ const wakePipe$ = command(
         port: grant.port,
         exp: grant.exp,
         clientSig: grant.clientSig,
+        ...(rtc ? { webRtcToken: rtc.client } : {}),
         relayUrl,
       },
     };

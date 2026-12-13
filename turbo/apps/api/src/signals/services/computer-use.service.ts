@@ -1,3 +1,4 @@
+import { NODE_WEBRTC_CAPABILITY } from "@okouai/api-contracts/contracts/node-tunnel";
 import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
 import {
   computerAccessAllowed,
@@ -897,6 +898,7 @@ export const resolveAgentNodeAccess$ = command(
         readonly status: "allowed";
         readonly hostId: string;
         readonly connectionGeneration: number;
+        readonly webRtc: boolean;
         readonly localPort: number | null;
         readonly maxTtlSeconds?: number;
         readonly accessDeadline?: number;
@@ -934,6 +936,7 @@ export const resolveAgentNodeAccess$ = command(
       status: "allowed" as const,
       hostId: host.id,
       connectionGeneration: host.connectionGeneration,
+      webRtc: host.supportedCapabilities.includes(NODE_WEBRTC_CAPABILITY),
       localPort: host.localPort,
     };
     const device = await set(
@@ -1039,6 +1042,7 @@ export const resolveBrowserNodeAccess$ = command(
         readonly status: "allowed";
         readonly hostId: string;
         readonly connectionGeneration: number;
+        readonly webRtc: boolean;
         readonly localPort: number | null;
         readonly maxTtlSeconds?: number;
         readonly accessDeadline?: number;
@@ -1122,6 +1126,7 @@ export const resolveBrowserNodeAccess$ = command(
         status: "allowed",
         hostId: host.id,
         connectionGeneration: host.connectionGeneration,
+        webRtc: host.supportedCapabilities.includes(NODE_WEBRTC_CAPABILITY),
         localPort: host.localPort,
         accessDeadline: Math.floor(device.accessExpiresAt.getTime() / 1000),
         maxTtlSeconds: remainingSeconds,
@@ -1131,6 +1136,7 @@ export const resolveBrowserNodeAccess$ = command(
       status: "allowed",
       hostId: host.id,
       connectionGeneration: host.connectionGeneration,
+      webRtc: host.supportedCapabilities.includes(NODE_WEBRTC_CAPABILITY),
       localPort: host.localPort,
     };
   },

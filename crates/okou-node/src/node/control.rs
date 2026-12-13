@@ -152,7 +152,14 @@ pub fn start_pipe(ctx: &Arc<NodeContext>, payload: &serde_json::Value, seen: &mu
     let ctx = ctx.clone();
     let cancel = ctx.session_token();
     tokio::spawn(async move {
-        let reason = link_relay::run_relay_tunnel(&request.host_url, ctx, cancel).await;
+        let reason = link_relay::run_woken_tunnel(
+            &request.host_url,
+            &request.pipe_id,
+            request.web_rtc_token,
+            ctx,
+            cancel,
+        )
+        .await;
         tracing::info!(%reason, "Relay tunnel session closed");
     });
 }

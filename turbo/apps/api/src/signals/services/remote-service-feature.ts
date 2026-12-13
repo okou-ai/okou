@@ -10,3 +10,7 @@ export const servicePermissionsEnabled$ = computed(async (get) => {
     await get(context$),
   );
 });
+
+export const nodeWebRtcEnabled$ = computed(async (get) => {
+  return isFeatureEnabled(FeatureSwitchKey.NodeWebRtc, await get(context$));
+});

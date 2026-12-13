@@ -23,11 +23,27 @@ export interface TunnelLink {
   close(reason: string, mode?: "normal" | "abort"): void;
 }
 
-class SocketTransport extends AbstractMessageStream {
+export function createTunnelMux(
+  transport: AbstractMessageStream,
+  host: boolean,
+): TunnelLink["mux"] {
+  return yamux({
+    maxInboundStreams: host ? MAX_STREAMS + 1 : 0,
+    maxOutboundStreams: host ? 0 : MAX_STREAMS + 1,
+    streamOptions: { maxStreamWindowSize: 1024 * 1024 },
+  })().createStreamMuxer(transport);
+}
+
+export class SocketTransport extends AbstractMessageStream {
   private monitor?: ReturnType<typeof setInterval>;
 
   constructor(
-    private readonly socket: WebSocket,
+    private readonly socket: {
+      readonly readyState: number;
+      readonly bufferedAmount: number;
+      send(data: Uint8Array<ArrayBuffer>): void;
+      close(): void;
+    },
     inbound: boolean,
   ) {
     super({
@@ -131,11 +147,7 @@ function connect(
         return;
       }
       // Yamux sends its first RTT probe immediately, so wait for a peer.
-      mux = yamux({
-        maxInboundStreams: host ? MAX_STREAMS + 1 : 0,
-        maxOutboundStreams: host ? 0 : MAX_STREAMS + 1,
-        streamOptions: { maxStreamWindowSize: 1024 * 1024 },
-      })().createStreamMuxer(transport);
+      mux = createTunnelMux(transport, host);
       clearTimeout(timer);
       signal.removeEventListener("abort", abort);
       resolve({ mux, closed, close });

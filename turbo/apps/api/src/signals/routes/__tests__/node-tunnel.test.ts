@@ -49,7 +49,7 @@ describe("node tunnel routes", () => {
     const owner = member();
     const nodeHost = await desktops.startComputerUseHost(owner, {
       hostName: "Node Mac",
-      supportedCapabilities: ["node.tunnel.v2"],
+      supportedCapabilities: ["node.tunnel.v2", "node.webrtc.v1"],
       localPort: 43_127,
     });
     const legacyHost = await desktops.startComputerUseHost(owner, {
@@ -224,6 +224,7 @@ describe("node tunnel routes", () => {
     );
     expect(pipe.body).toMatchObject({ mode: "tunnel", port: 1 });
     expect("hostSig" in pipe.body).toBeFalsy();
+    expect(pipe.body.webRtcToken).toBeUndefined();
     const wakes = publishedChannelMessages(
       context.mocks,
       computerUsePipeWakeEvent,
@@ -237,6 +238,9 @@ describe("node tunnel routes", () => {
       mode: "tunnel",
       relayUrl: pipe.body.relayUrl,
     });
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.NodeWebRtc]: true,
+    });
     const {
       body: { authorization, grant, pairingKey },
     } = await accept(
@@ -246,6 +250,31 @@ describe("node tunnel routes", () => {
       }),
       [200],
     );
+    const hostToken = object({ webRtcToken: string() }).parse(
+      publishedChannelMessages(context.mocks, computerUsePipeWakeEvent).at(-1)
+        ?.payload,
+    ).webRtcToken;
+    const offer = `okou-rtc-${grant.pipeId}-offer`;
+    const answer = `okou-rtc-${grant.pipeId}-answer`;
+    const signaling = (token: string) => {
+      const claims = object({
+        "x-ably-capability": string(),
+        iat: number(),
+        exp: number(),
+      }).parse(decodeSegment(token.split(".")[1]));
+      expect(claims.exp).toBeLessThanOrEqual(
+        Math.min(grant.exp, claims.iat + 30),
+      );
+      return JSON.parse(claims["x-ably-capability"]);
+    };
+    expect(signaling(string().parse(grant.webRtcToken))).toStrictEqual({
+      [offer]: ["publish"],
+      [answer]: ["history"],
+    });
+    expect(signaling(hostToken)).toStrictEqual({
+      [offer]: ["history"],
+      [answer]: ["publish"],
+    });
     const desktopClaims = decodeSegment(authorization.ticket.split(".")[1]);
     expect(desktopClaims).toMatchObject({
       aud: nodeHost.hostId,
