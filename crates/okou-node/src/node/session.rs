@@ -445,8 +445,7 @@ async fn serve_stream(
         }
         Target::Service(scope) => {
             write_json(&mut stream, &Control::Opened).await?;
-            services::serve_tunnel(&mut stream, ctx, scope, &kind).await?;
-            stream.shutdown().await?;
+            services::serve_tunnel(stream, ctx, scope, kind).await?;
         }
     }
     Ok(())

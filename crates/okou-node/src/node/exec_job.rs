@@ -29,13 +29,12 @@ use crate::activity_log::{
 };
 use crate::config::ensure_private_dir;
 use crate::node::exec::{
-    AbortOnDrop, ExecRequest, KILL_GRACE, STDIN_BUFFER_BYTES, UPGRADE_PROTOCOL, parse_signal,
-    signal_name, write_stdin,
+    AbortOnDrop, ExecRequest, KILL_GRACE, STDIN_BUFFER_BYTES, parse_signal, signal_name,
+    write_stdin,
 };
 use crate::node::exec_codec::{
     self, Decoder, ErrorPayload, ExitPayload, StartedPayload, TruncatedPayload,
 };
-use crate::node::http;
 use crate::node::shell::ShellEnv;
 
 const TAIL_INTERVAL: Duration = Duration::from_millis(25);
@@ -277,16 +276,44 @@ impl ActivePgid {
     }
 }
 
-pub(crate) async fn serve<S>(
-    mut io: S,
+/// Removes a prepared job directory if the HTTP upgrade is aborted before
+/// `run` hands the directory lifecycle to [`JobFiles`].
+struct PendingDir(Option<PathBuf>);
+
+impl PendingDir {
+    fn disarm(&mut self) -> PathBuf {
+        self.0.take().unwrap_or_default()
+    }
+}
+
+impl Drop for PendingDir {
+    fn drop(&mut self) {
+        if let Some(dir) = self.0.take() {
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
+}
+
+pub(crate) struct PreparedJob {
+    job_id: String,
+    dir: PendingDir,
+    stdout_path: PathBuf,
+    stderr_path: PathBuf,
+    stdout_reader: tokio::fs::File,
+    stderr_reader: tokio::fs::File,
+    cwd: PathBuf,
+    command: std::process::Command,
+    request: ExecRequest,
+    script: String,
+    labels: ActivityLabels,
+}
+
+pub(crate) fn prepare(
     request: ExecRequest,
     script: String,
     labels: ActivityLabels,
     shell: Arc<ShellEnv>,
-) -> io::Result<()>
-where
-    S: AsyncRead + AsyncWrite + Unpin + Send,
-{
+) -> Result<PreparedJob, String> {
     let job_id = uuid::Uuid::new_v4().to_string();
     let root = jobs_root();
     let dir = root.join(&job_id);
@@ -302,8 +329,7 @@ where
         Ok(files) => files,
         Err(err) => {
             let _ = fs::remove_dir_all(&dir);
-            let message = format!("Could not prepare the command output files: {err}");
-            return http::write_error(&mut io, 500, "internal", &message).await;
+            return Err(format!("Could not prepare the command output files: {err}"));
         }
     };
 
@@ -328,118 +354,142 @@ where
         });
     }
 
-    http::write_head(
-        &mut io,
-        101,
-        &[
-            ("Upgrade", UPGRADE_PROTOCOL.to_string()),
-            ("Connection", "Upgrade".to_string()),
-        ],
-    )
-    .await?;
-    io.flush().await?;
+    Ok(PreparedJob {
+        job_id,
+        dir: PendingDir(Some(dir)),
+        stdout_path,
+        stderr_path,
+        stdout_reader,
+        stderr_reader,
+        cwd,
+        command,
+        request,
+        script,
+        labels,
+    })
+}
 
-    let ActivityLabels {
-        reason,
-        thread_id,
-        thread_title,
-    } = labels;
-    let record = PipeActivityRecord {
-        id: job_id,
-        kind: "exec",
-        status: "running",
-        reason,
-        thread_id,
-        thread_title,
-        command: Some(script),
-        cwd: Some(cwd.display().to_string()),
-        started_at: now_iso8601(),
-        ..Default::default()
-    };
-    let mut child = match Command::from(command).spawn() {
-        Ok(child) => child,
-        Err(err) => {
-            let _ = fs::remove_dir_all(&dir);
-            let message = format!("Could not start command: {err}");
-            append_activity_record(&PipeActivityRecord {
-                status: "failed",
-                finished_at: Some(now_iso8601()),
-                error: Some(message.clone()),
-                ..record
-            });
-            let payload = ErrorPayload {
-                code: "spawn_failed".to_string(),
-                message,
-            };
-            io.write_all(&exec_codec::encode_json(exec_codec::ERROR, &payload))
-                .await?;
-            io.flush().await?;
-            return io.shutdown().await;
+impl PreparedJob {
+    pub(crate) async fn run<S>(self, mut io: S) -> io::Result<()>
+    where
+        S: AsyncRead + AsyncWrite + Unpin + Send,
+    {
+        let Self {
+            job_id,
+            mut dir,
+            stdout_path,
+            stderr_path,
+            stdout_reader,
+            stderr_reader,
+            cwd,
+            command,
+            request,
+            script,
+            labels,
+        } = self;
+
+        let ActivityLabels {
+            reason,
+            thread_id,
+            thread_title,
+        } = labels;
+        let record = PipeActivityRecord {
+            id: job_id,
+            kind: "exec",
+            status: "running",
+            reason,
+            thread_id,
+            thread_title,
+            command: Some(script),
+            cwd: Some(cwd.display().to_string()),
+            started_at: now_iso8601(),
+            ..Default::default()
+        };
+        let mut child = match Command::from(command).spawn() {
+            Ok(child) => child,
+            Err(err) => {
+                drop(dir);
+                let message = format!("Could not start command: {err}");
+                append_activity_record(&PipeActivityRecord {
+                    status: "failed",
+                    finished_at: Some(now_iso8601()),
+                    error: Some(message.clone()),
+                    ..record
+                });
+                let payload = ErrorPayload {
+                    code: "spawn_failed".to_string(),
+                    message,
+                };
+                io.write_all(&exec_codec::encode_json(exec_codec::ERROR, &payload))
+                    .await?;
+                io.flush().await?;
+                return io.shutdown().await;
+            }
+        };
+        let pid = child.id().unwrap_or_default();
+        let active_pgid = ActivePgid::new(libc::pid_t::try_from(pid).unwrap_or_default());
+        let record = PipeActivityRecord {
+            pid: Some(pid),
+            remote_stdout_path: Some(stdout_path.display().to_string()),
+            remote_stderr_path: Some(stderr_path.display().to_string()),
+            ..record
+        };
+        append_activity_record(&record);
+
+        let files = JobFiles::new(dir.disarm());
+        let mut relay_end = RelayEnd {
+            files: files.clone(),
+            delivered_all: false,
+        };
+        let stdin = child.stdin.take();
+        let (exit_tx, exit_rx) = watch::channel(None);
+        tokio::spawn(supervise(
+            child,
+            request.timeout_ms.map(Duration::from_millis),
+            active_pgid.clone(),
+            record,
+            files,
+            exit_tx,
+        ));
+
+        let started = StartedPayload {
+            pid,
+            stdout_path: stdout_path.display().to_string(),
+            stderr_path: stderr_path.display().to_string(),
+        };
+        let mut tails = [
+            Tail {
+                message: exec_codec::STDOUT,
+                name: "stdout",
+                path: stdout_path,
+                file: stdout_reader,
+                sent: 0,
+                truncated: false,
+            },
+            Tail {
+                message: exec_codec::STDERR,
+                name: "stderr",
+                path: stderr_path,
+                file: stderr_reader,
+                sent: 0,
+                truncated: false,
+            },
+        ];
+        let limit = request.max_transfer_bytes.unwrap_or(u64::MAX);
+        let (mut reader, mut writer) = tokio::io::split(io);
+        // Client messages are read independently of output, so a SIGNAL reaches
+        // the command even while the client is slow to read its output.
+        let delivered = tokio::select! {
+            biased;
+            sent = send_output(&mut writer, &started, &mut tails, limit, exit_rx) => sent.is_ok(),
+            () = receive_input(&mut reader, stdin, active_pgid) => false,
+        };
+        if delivered {
+            relay_end.delivered_all = tails.iter().all(|tail| !tail.truncated);
+            let _ = writer.shutdown().await;
         }
-    };
-    let pid = child.id().unwrap_or_default();
-    let active_pgid = ActivePgid::new(libc::pid_t::try_from(pid).unwrap_or_default());
-    let record = PipeActivityRecord {
-        pid: Some(pid),
-        remote_stdout_path: Some(stdout_path.display().to_string()),
-        remote_stderr_path: Some(stderr_path.display().to_string()),
-        ..record
-    };
-    append_activity_record(&record);
-
-    let files = JobFiles::new(dir);
-    let mut relay_end = RelayEnd {
-        files: files.clone(),
-        delivered_all: false,
-    };
-    let stdin = child.stdin.take();
-    let (exit_tx, exit_rx) = watch::channel(None);
-    tokio::spawn(supervise(
-        child,
-        request.timeout_ms.map(Duration::from_millis),
-        active_pgid.clone(),
-        record,
-        files,
-        exit_tx,
-    ));
-
-    let started = StartedPayload {
-        pid,
-        stdout_path: stdout_path.display().to_string(),
-        stderr_path: stderr_path.display().to_string(),
-    };
-    let mut tails = [
-        Tail {
-            message: exec_codec::STDOUT,
-            name: "stdout",
-            path: stdout_path,
-            file: stdout_reader,
-            sent: 0,
-            truncated: false,
-        },
-        Tail {
-            message: exec_codec::STDERR,
-            name: "stderr",
-            path: stderr_path,
-            file: stderr_reader,
-            sent: 0,
-            truncated: false,
-        },
-    ];
-    let limit = request.max_transfer_bytes.unwrap_or(u64::MAX);
-    let (mut reader, mut writer) = tokio::io::split(io);
-    // Client messages are read independently of output, so a SIGNAL reaches
-    // the command even while the client is slow to read its output.
-    let delivered = tokio::select! {
-        biased;
-        sent = send_output(&mut writer, &started, &mut tails, limit, exit_rx) => sent.is_ok(),
-        () = receive_input(&mut reader, stdin, active_pgid) => false,
-    };
-    if delivered {
-        relay_end.delivered_all = tails.iter().all(|tail| !tail.truncated);
-        let _ = writer.shutdown().await;
+        Ok(())
     }
-    Ok(())
 }
 
 /// Sends STARTED, the output files as they grow, and EXIT once the command
@@ -693,5 +743,26 @@ mod tests {
         assert_eq!(*pgid.0.lock().unwrap(), Some(12345));
         pgid.clear();
         assert_eq!(*pgid.0.lock().unwrap(), None);
+    }
+
+    #[test]
+    fn pending_dir_cleans_up_until_disarmed() {
+        let root = tempfile::tempdir().unwrap();
+        let aborted = root.path().join("aborted");
+        fs::create_dir(&aborted).unwrap();
+        {
+            let _guard = PendingDir(Some(aborted.clone()));
+            assert!(aborted.exists());
+        }
+        assert!(!aborted.exists(), "undisarmed PendingDir must clean up");
+
+        let handed_off = root.path().join("handed-off");
+        fs::create_dir(&handed_off).unwrap();
+        let disarmed_path = {
+            let mut guard = PendingDir(Some(handed_off.clone()));
+            guard.disarm()
+        };
+        assert_eq!(disarmed_path, handed_off);
+        assert!(handed_off.exists(), "disarmed PendingDir must not clean up");
     }
 }

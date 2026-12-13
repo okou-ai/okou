@@ -113,7 +113,6 @@ futures-util = { version = "0.3", default-features = false }
 getrandom = { version = "0.4", default-features = false }
 hex = { version = "0.4", default-features = false }
 hmac = { version = "0.13.0", default-features = false }
-httparse = { version = "1", default-features = false }
 http-body = { version = "1", default-features = false }
 httpmock = { version = "0.9", default-features = false }
 hyper = { version = "1", default-features = false }
