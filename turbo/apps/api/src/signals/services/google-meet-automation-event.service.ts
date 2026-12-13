@@ -566,10 +566,6 @@ function googleMeetTriggerContext(args: {
   return {
     workflowName: args.workflowName,
     eventType: "google-meet-transcript-generated",
-    trigger: `Google Meet generated transcript ${args.event.transcriptName} for a meeting organized by the connected account (cloud event ${args.event.cloudEventId}).`,
-    notes: [
-      "Not included below: the transcript text. Connected Google Meet tools return transcript metadata and entries.",
-    ],
     event: {
       automationId: args.automationId,
       eventType: GOOGLE_MEET_TRANSCRIPT_GENERATED_EVENT_TYPE,

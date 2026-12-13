@@ -630,12 +630,6 @@ function googleCalendarTriggerContext(args: {
   readonly event: CalendarEventContext;
   readonly eventChangeKey: string;
 }): WorkflowAutomationContext {
-  const changed =
-    args.event.changeType === "created"
-      ? "was created"
-      : args.event.changeType === "updated"
-        ? "was updated"
-        : "was cancelled";
   return {
     workflowName: args.workflowName,
     eventType:
@@ -644,10 +638,6 @@ function googleCalendarTriggerContext(args: {
         : args.event.changeType === "updated"
           ? "google-calendar-event-updated"
           : "google-calendar-event-cancelled",
-    trigger: `Google Calendar event ${args.event.eventId} on calendar ${args.event.calendarId} ${changed} (change ${args.eventChangeKey}).`,
-    notes: [
-      "Connected Google Calendar tools return further calendar event detail.",
-    ],
     event: {
       automationId: args.automationId,
       eventChangeKey: args.eventChangeKey,

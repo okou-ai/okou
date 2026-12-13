@@ -762,21 +762,12 @@ function gmailTriggerContext(args: {
   readonly emailAddress: string;
   readonly message: GmailMessageContext;
 }): WorkflowAutomationContext {
-  const matched =
-    args.automationConfig.event === "label_applied"
-      ? `Gmail label "${args.automationConfig.labelName}" was applied to a message`
-      : "a new inbound Gmail message arrived";
   return {
     workflowName: args.workflowName,
     eventType:
       args.automationConfig.event === "label_applied"
         ? "gmail-label-applied"
         : "gmail-new-message",
-    trigger: `${matched} on ${args.emailAddress} (Gmail message ${args.message.messageId}).`,
-    notes: [
-      "Not included below: the email body. Connected Gmail tools return the message and thread content.",
-      "Sending is a user action. This automation prepares drafts; the user sends them.",
-    ],
     event: {
       automationId: args.automationId,
       event: args.automationConfig.event,

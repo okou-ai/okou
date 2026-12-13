@@ -1875,9 +1875,6 @@ const retryPendingEvent$ = command(
   },
 );
 
-const NOTION_PAGE_BODY_NOTE =
-  "Not included below: the Notion page body and child blocks. Connected Notion tools and the Notion API return them for the page id below.";
-
 function notionChildPageTriggerContext(args: {
   readonly workflowName: string;
   readonly automationId: string;
@@ -1891,8 +1888,6 @@ function notionChildPageTriggerContext(args: {
   return {
     workflowName: args.workflowName,
     eventType: "notion-child-page-created",
-    trigger: `Notion child page ${args.page.id} was created under the configured parent page (latest change ${args.latestEventAt.toISOString()}).`,
-    notes: [NOTION_PAGE_BODY_NOTE],
     event: {
       automationId: args.automationId,
       event: args.config.event,
@@ -1928,8 +1923,6 @@ function notionDatabaseItemTriggerContext(args: {
   return {
     workflowName: args.workflowName,
     eventType: "notion-database-item-created",
-    trigger: `Notion database item ${args.page.id} was created in the configured database (latest change ${args.latestEventAt.toISOString()}).`,
-    notes: [NOTION_PAGE_BODY_NOTE],
     event: {
       automationId: args.automationId,
       event: args.config.event,
@@ -1985,8 +1978,6 @@ function notionPageContentUpdatedTriggerContext(args: {
   return {
     workflowName: args.workflowName,
     eventType: "notion-page-content-updated",
-    trigger: `Notion page ${args.page.id} content was updated (latest change ${args.latestEventAt.toISOString()}).`,
-    notes: [NOTION_PAGE_BODY_NOTE],
     event: {
       automationId: args.automationId,
       event: args.config.event,
