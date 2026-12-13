@@ -45,9 +45,9 @@ const PENDING_QUEST_KEYS: ReadonlySet<GetStartedQuestKey> = new Set([
 ]);
 
 const reloadVersion$ = state(0);
-const menuVersion$ = state(0);
-// Older APIs do not have the progress route. Only those clients need the
-// campaign and independent daily receipt to construct the closed entry.
+const menuVersion$ = state<{ page: number; reload: number } | null>(null);
+// New App -> old API. Remove the 404 path and client-side reconciliation
+// together when pre-progress APIs no longer serve or qualify for rollback.
 export const getStartedProgress$ = computed(async (get) => {
   get(reloadVersion$);
   await get(authenticatedIdentity$);
@@ -125,7 +125,12 @@ const campaignStatus$ = computed(
 // must not fetch the panel until a surface actually needs it.
 const getStartedStatus$ = computed(
   async (get): Promise<GetStartedStatus | null> => {
+    // Dismissal must not replace a newer panel count with an old home count.
+    // A page change or realtime refresh retires the panel snapshot.
+    const menu = get(menuVersion$);
     if (
+      (menu?.page === get(pageVersion$) &&
+        menu.reload === get(reloadVersion$)) ||
       get(getStartedMenuOpen$) ||
       get(questIntroKey$) ||
       get(agentPhoneConnectDialogOpen$) ||
@@ -165,9 +170,7 @@ export const setGetStartedMenuOpen$ = command(({ get, set }, open: boolean) => {
   set(menuOpenPageVersion$, open ? get(pageVersion$) : null);
   if (open) {
     set(reloadSlackOrg$);
-    set(menuVersion$, (version) => {
-      return version + 1;
-    });
+    set(menuVersion$, { page: get(pageVersion$), reload: get(reloadVersion$) });
   }
 });
 

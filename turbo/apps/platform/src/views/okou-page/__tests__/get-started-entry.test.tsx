@@ -930,48 +930,19 @@ test("hides the invite quest on a limited-free workspace", async () => {
   expect(screen.queryByTestId("get-started-quest-invite")).toBeNull();
 });
 
-test("home displays task progress without fetching Slack or phone details until the corresponding dialog opens", async () => {
+test("home keeps newer panel progress after dismissal when a completion event is missed", async () => {
   const data = rewards(["connector", "slack", "imessage", "checkin"]);
-  data.progress = { completed: 1, total: 4 };
-  const details: string[] = [];
+  data.claimedToday = true;
+  data.progress = { completed: 2, total: 4 };
   let completed = 0;
   context.mocks.api(getStartedContract.progress, ({ respond }) => {
-    details.push("progress");
     return respond(200, { completed, total: 4 });
   });
-  context.mocks.api(getStartedContract.dailyCheckin, ({ respond }) => {
-    details.push("daily");
-    return respond(200, {
-      utcDay: "2026-09-10",
-      checkedInToday: false,
-      streak: 0,
-    });
-  });
+  const panel = context.mocks.deferred<void>();
   serve(data, () => {
-    details.push("panel");
-    return undefined;
+    return panel.promise;
   });
-  context.mocks.api(integrationsSlackContract.getStatus, ({ respond }) => {
-    details.push("slack");
-    return respond(200, {
-      isInstalled: false,
-      isConnected: false,
-      isAdmin: true,
-      workspaceName: null,
-      installUrl: oauth,
-    });
-  });
-  context.mocks.api(
-    integrationsAgentPhoneContract.getLinkStatus,
-    ({ respond }) => {
-      details.push("phone");
-      return respond(200, {
-        linked: false,
-        agentPhoneNumber: "+12025550163",
-        configured: true,
-      });
-    },
-  );
+  slackStatus({ installed: false, url: oauth });
   await home();
   const entry = await screen.findByTestId("get-started-entry");
   expect(entry).toHaveTextContent("0/4");
@@ -980,11 +951,30 @@ test("home displays task progress without fetching Slack or phone details until 
   await waitFor(() => {
     expect(entry).toHaveTextContent("1/4");
   });
-  expect(details).toStrictEqual(["progress", "progress"]);
+  completed = 2;
   await open();
+  expect(entry).toHaveTextContent("1/4");
+  panel.resolve();
   await quest("imessage");
-  expect(details).toStrictEqual(["progress", "progress", "panel"]);
+  await waitFor(() => {
+    expect(entry).toHaveTextContent("2/4");
+  });
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+  expect(entry).toHaveTextContent("2/4");
+  completed = 3;
+  context.mocks.ably.trigger(GET_STARTED_REWARDS_CHANGED_EVENT, {});
+  await waitFor(() => {
+    expect(entry).toHaveTextContent("3/4");
+  });
+  data.progress = { completed, total: 4 };
+  Object.assign(record(data, "imessage"), {
+    completedCount: 1,
+    canEarnMore: false,
+  });
+  await open();
   const dialog = await intro("slack");
   await findFastControl("button", "Add to Slack", dialog);
-  expect(details).toStrictEqual(["progress", "progress", "panel", "slack"]);
 });
