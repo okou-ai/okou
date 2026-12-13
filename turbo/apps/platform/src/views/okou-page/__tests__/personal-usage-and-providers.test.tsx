@@ -691,3 +691,59 @@ test("personal-providers-tab-013 submitting the code adds the Pro identity and b
     row.getByRole("progressbar", { name: /Week remaining/u }),
   ).toHaveAttribute("aria-valuenow", "76");
 });
+
+test("ChatGPT fallback usage in Models omits rings for hourly and daily resets while preserving five-hour and weekly resets", async () => {
+  mockNow(new Date(march), context.signal);
+  const resetAt = "2026-03-22T00:00:00Z";
+  const hourly = personalAccount("ChatGPT", 1, {
+    subscriptionUsage: null,
+    subscriptionCredits: null,
+    subscriptionResetPeriod: "hourly",
+    subscriptionNextResetAt: resetAt,
+  });
+  const daily = personalAccount("ChatGPT", 2, {
+    subscriptionUsage: null,
+    subscriptionCredits: null,
+    subscriptionResetPeriod: "daily",
+    subscriptionNextResetAt: resetAt,
+  });
+  const fiveHour = personalAccount("ChatGPT", 3, {
+    subscriptionUsage: null,
+    subscriptionCredits: null,
+    subscriptionResetPeriod: "5-hour window",
+    subscriptionNextResetAt: resetAt,
+  });
+  const weekly = personalAccount("ChatGPT", 4, {
+    subscriptionUsage: null,
+    subscriptionCredits: null,
+    subscriptionResetPeriod: "weekly",
+    subscriptionNextResetAt: resetAt,
+  });
+  context.mocks.data.personalModelProviders([hourly, daily, fiveHour, weekly]);
+  await models();
+  const codex = await providerGroup("ChatGPT (Codex)");
+  await codex.findByText("member4@example.test");
+
+  for (const member of [hourly, daily]) {
+    const row = codex.getByTestId("oauth-account-" + member.id);
+    const usageCell = queryAllByRoleFast("cell", row)[2]!;
+    expect(within(usageCell).getByText("—")).toBeInTheDocument();
+    expect(within(usageCell).queryByRole("progressbar")).toBeNull();
+  }
+
+  const fiveHourRow = within(codex.getByTestId("oauth-account-" + fiveHour.id));
+  expect(
+    fiveHourRow.getByRole("progressbar", { name: /5h remaining/u }),
+  ).toBeInTheDocument();
+  expect(
+    fiveHourRow.queryByRole("progressbar", { name: /Week remaining/u }),
+  ).toBeNull();
+
+  const weeklyRow = within(codex.getByTestId("oauth-account-" + weekly.id));
+  expect(
+    weeklyRow.getByRole("progressbar", { name: /Week remaining/u }),
+  ).toBeInTheDocument();
+  expect(
+    weeklyRow.queryByRole("progressbar", { name: /5h remaining/u }),
+  ).toBeNull();
+});

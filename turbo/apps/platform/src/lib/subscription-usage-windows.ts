@@ -5,6 +5,53 @@ type SubscriptionUsage = NonNullable<
 >;
 type SubscriptionUsageWindow = NonNullable<SubscriptionUsage["fiveHour"]>;
 
+const FIVE_HOUR_WINDOW_SECONDS = 18_000;
+const WEEK_WINDOW_SECONDS = 604_800;
+
+export function fallbackSubscriptionUsage(
+  provider: ModelProviderResponse,
+): SubscriptionUsage | null {
+  if (subscriptionUsageWindows(provider.subscriptionUsage).length > 0) {
+    return provider.subscriptionUsage ?? null;
+  }
+  if (provider.needsReconnect) {
+    return null;
+  }
+
+  const resetAt = provider.subscriptionNextResetAt?.trim();
+  if (!resetAt) {
+    return null;
+  }
+
+  switch (provider.subscriptionResetPeriod?.trim().toLowerCase()) {
+    case "weekly": {
+      return {
+        fiveHour: null,
+        weekly: {
+          usedPercent: null,
+          remainingPercent: null,
+          resetAt,
+          windowSeconds: WEEK_WINDOW_SECONDS,
+        },
+      };
+    }
+    case "5-hour window": {
+      return {
+        fiveHour: {
+          usedPercent: null,
+          remainingPercent: null,
+          resetAt,
+          windowSeconds: FIVE_HOUR_WINDOW_SECONDS,
+        },
+        weekly: null,
+      };
+    }
+    default: {
+      return null;
+    }
+  }
+}
+
 export function subscriptionUsageWindows(
   usage: SubscriptionUsage | null | undefined,
 ): readonly {

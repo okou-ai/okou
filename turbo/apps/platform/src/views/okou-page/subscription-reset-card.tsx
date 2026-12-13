@@ -23,6 +23,7 @@ import type {
   ResetOutcome,
   SubscriptionResetSignals,
 } from "../../signals/chat-page/subscription-reset-block.ts";
+import { fallbackSubscriptionUsage } from "../../lib/subscription-usage-windows.ts";
 import {
   numberFormat$,
   zonedDateTimeFormat$,
@@ -31,7 +32,6 @@ import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ChatCard } from "./components/chat-card.tsx";
 import {
-  fallbackSubscriptionUsage,
   formatAccountUsageReset,
   SubscriptionUsageRings,
 } from "./components/preferences/subscription-usage-rings.tsx";
