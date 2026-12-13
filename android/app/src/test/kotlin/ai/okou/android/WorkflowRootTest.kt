@@ -2330,8 +2330,8 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
         val paneBounds = compose.onNodeWithTag("connector-detail").getUnclippedBoundsInRoot()
         val errorBounds = error.getUnclippedBoundsInRoot()
         assertEquals(24.dp, errorBounds.top - paneBounds.top)
-        assertEquals(12.dp, errorBounds.left - paneBounds.left)
-        assertEquals(12.dp, paneBounds.right - errorBounds.right)
+        assertEquals(20.dp, errorBounds.left - paneBounds.left)
+        assertEquals(20.dp, paneBounds.right - errorBounds.right)
         compose.onNodeWithContentDescription("Back").performClick()
 
         waitFor("View connections")

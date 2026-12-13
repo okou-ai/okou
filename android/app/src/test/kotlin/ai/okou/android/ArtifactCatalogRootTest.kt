@@ -1749,8 +1749,8 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
                 )
         val label = feedback.getUnclippedBoundsInRoot()
         val area = compose.onNodeWithTag("artifact_read_error_area").getUnclippedBoundsInRoot()
-        assertEquals(12.dp, label.left - area.left)
-        assertEquals(12.dp, area.right - label.right)
+        assertEquals(16.dp, label.left - area.left)
+        assertEquals(16.dp, area.right - label.right)
         assertEquals(24.dp, label.top - area.top)
         val layouts = mutableListOf<TextLayoutResult>()
         feedback.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
