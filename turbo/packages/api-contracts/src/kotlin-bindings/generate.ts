@@ -353,7 +353,9 @@ export function renderKotlinProductionFiles(): ReadonlyMap<string, string> {
           "internal val imageToolOptions = listOf(",
           ...[
             ...pickerIds,
-            ...IMAGE_MODEL_IDS.filter((id) => !pickerIds.has(id)),
+            ...IMAGE_MODEL_IDS.filter((id) => {
+              return !pickerIds.has(id);
+            }),
           ].map((id) => {
             return (
               "    ImageToolOption(" +
@@ -365,7 +367,9 @@ export function renderKotlinProductionFiles(): ReadonlyMap<string, string> {
                 ].map(quote),
                 String(isImageModelRestrictedForPlan(id, null)),
                 String(
-                  imageModelPickerOptions(id).some((item) => item.value === id),
+                  imageModelPickerOptions(id).some((item) => {
+                    return item.value === id;
+                  }),
                 ),
               ].join(", ") +
               "),"
