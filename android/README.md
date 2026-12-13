@@ -233,8 +233,13 @@ failure only invalidates the incremental cursor. Selecting a chat does not
 reconfirm access.
 
 Confirmed deletion and thread-local 403/404 retire earlier requests and
-clear the timeline and reading position together. A successful DELETE takes
-effect before list readback. A DELETE that returns 404 or loses its response
+clear the timeline and reading position together. This includes chat detail
+reads when recovering accepted sends and checking ambiguous read receipts.
+A newer successful detail read supersedes older background detail checks
+for the same chat. A denial from a pending history read still applies.
+
+A successful DELETE takes effect before list readback.
+A DELETE that returns 404 or loses its response
 requires confirmation from the list. A new `deleted` event also clears
 history when another device deleted the chat or a local response was lost
 and the first readback was inconclusive. A snapshot alone can omit hidden

@@ -291,7 +291,12 @@ Clear both as soon as the server acknowledges deletion, even while the list
 is refreshing. If deletion returns 404 or the response is lost, wait for
 the list to confirm the chat is gone. A deletion event from another client
 or a later sync also clears the chat. A list snapshot can omit hidden chats,
-so its omission alone does not establish deletion. Start the next sync from the beginning.
+so its omission alone does not establish deletion. A chat detail check during
+send recovery or read status reconciliation can also confirm loss of access.
+Clear the timeline and reading position on a current 403 or 404 from that
+check. Keep both through temporary failures. After removal, sync the
+entire history on the next visit.
+
 A late background result cannot undo a newer access decision, even when
 there are no new messages. A pending local save cannot override a later
 denial. If a later background sync confirms access and saves fresh

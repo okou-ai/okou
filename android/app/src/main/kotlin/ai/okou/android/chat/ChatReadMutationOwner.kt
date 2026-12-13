@@ -26,6 +26,7 @@ internal class ChatReadMutationOwner(
     private val restartIndicatorsAfterBulkRead: () -> Unit,
     private val indicatorsReading: () -> Boolean,
     private val readIndicatorsAfterWrite: suspend ((String) -> Boolean) -> Unit,
+    private val readDetail: suspend (String) -> ThreadDetail?,
 ) {
     private val readWrites = mutableMapOf<String, Job>()
     private val indicatorReadReceipts = mutableMapOf<String, ChatTimestamp>()
@@ -311,7 +312,7 @@ internal class ChatReadMutationOwner(
 
     private suspend fun readThreadForConfirmation(threadId: String): ThreadDetail? =
         try {
-            service.threadDetail(threadId).also { requireCurrent() }
+            readDetail(threadId).also { requireCurrent() }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {

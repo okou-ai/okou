@@ -602,6 +602,25 @@ class ConversationHistoryModel(
         }
     }
 
+    // Send recovery and read receipts use the same chat endpoint as the open conversation.
+    // A superseded denial is inconclusive even for the provisional chat in the list.
+    internal suspend fun readBackgroundDetail(threadId: String): ThreadDetail? {
+        val request = cache.beginDetailRead(threadId)
+        return try {
+            val detail = service.threadDetail(threadId)
+            currentCoroutineContext().ensureActive()
+            if (!retired && authorized()) cache.confirmDetailRead(threadId, request)
+            detail
+        } catch (error: ApiFailure.Http) {
+            currentCoroutineContext().ensureActive()
+            if (error.status != 403 && error.status != 404) throw error
+            if (retired || !authorized() || !cache.acceptsHistoryRead(threadId, request))
+                return null
+            evictHistory(threadId, error, request)
+            throw error
+        }
+    }
+
     private fun refreshDetail() {
         val thread = mutable.value.thread ?: return
         if (retired || !authorized() || detailJob?.isActive == true) return
@@ -609,11 +628,13 @@ class ConversationHistoryModel(
         publish(mutable.value.copy(detailPhase = ChatReadPhase.Loading, detailFailure = null))
         detailJob = scope.launch {
             try {
+                val request = cache.beginDetailRead(thread.id)
                 val detail =
                     readWithBoundedRetry({ !retired && authorized() && current(ticket) }) {
                         service.threadDetail(thread.id)
                     }
                 requireCurrent(ticket)
+                cache.confirmDetailRead(thread.id, request)
                 publish(mutable.value.copy(detail = detail, detailPhase = ChatReadPhase.Ready))
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -671,18 +692,18 @@ class ConversationHistoryModel(
         error: ApiFailure.Http,
     ) {
         if (retired || !authorized()) return
-        evictHistory(baseline.threadId, error, baseline).await().getOrThrow()
+        evictHistory(baseline.threadId, error, baseline.request).await().getOrThrow()
     }
 
     // Decide once before yielding Main. The workspace owns cleanup even if the warmer stops.
     private fun evictHistory(
         threadId: String,
         error: Exception?,
-        baseline: HistoryWarmBaseline? = null,
+        request: HistoryReadRequest? = null,
     ): Deferred<Result<Unit>> =
         scope.async(start = CoroutineStart.UNDISPATCHED) {
             try {
-                cache.deleteHistory(threadId, baseline, readingWrite) {
+                cache.deleteHistory(threadId, request, readingWrite) {
                     followups.remove(threadId)
                     runUsage?.forget(threadId)
                     recent.remove(threadId)

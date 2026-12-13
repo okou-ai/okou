@@ -53,6 +53,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -98,6 +99,13 @@ internal abstract class ChatListModelTestFixture {
     protected val identity =
         WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
     protected val json = Json { ignoreUnknownKeys = true }
+
+    protected fun historyCheckpoint(id: String) =
+        HistoryCheckpoint(
+            id,
+            listOf(HistoryEvent.decode(historyEventWire(thread = id))),
+            HistoryCursor(HISTORY_LAST_EVENT, 37),
+        )
 
     protected fun page(seq: Long = 17) =
         json.decodeFromString<ChatEvents>(
@@ -538,14 +546,7 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
         withCatchUpModel(service, chatCache = disk) { model ->
             model.refresh()
             advanceUntilIdle()
-            model.cache.saveHistory(
-                HistoryCheckpoint(
-                    CHAT_PERSONAL,
-                    listOf(HistoryEvent.decode(historyEventWire())),
-                    HistoryCursor(HISTORY_LAST_EVENT, 37),
-                ),
-                1234,
-            )
+            model.cache.saveHistory(historyCheckpoint(CHAT_PERSONAL), 1234)
             model.cache.saveReadingAnchor(CHAT_PERSONAL, position)
             model.cache.saveReadingAnchor(CHAT_IN_PROJECT, position)
             model.history.open(model.uiState.value.threads.single())
@@ -1060,10 +1061,18 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
                     else replacementDetail.await()
                 }
             }
-        withCatchUpModel(service) { model ->
+        val root = temporary.newFolder()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val disk = cache(root, dispatcher)
+        val position = ConversationAnchor(HISTORY_LAST_EVENT, 12f)
+        withCatchUpModel(service, chatCache = disk) { model ->
             model.refresh()
             runCurrent()
             assertEquals(listOf(CHAT_PERSONAL), model.uiState.value.threads.map { it.id })
+            val id = preview.threadId
+            model.cache.saveHistory(historyCheckpoint(id), 1234)
+            model.cache.saveReadingAnchor(id, position)
+            model.cache.saveReadingAnchor(CHAT_PERSONAL, position)
             model.retainAcceptedNewChats(listOf(preview), restored = true)
             runCurrent()
             assertEquals(1, detailReads)
@@ -1081,10 +1090,70 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
             runCurrent()
             assertEquals(listOf(preview), model.uiState.value.acceptedNewChats)
             assertEquals(2, detailReads)
+            assertNotNull(model.cache.loadHistory(id))
+            assertEquals(position, model.history.restoreReadingAnchor(id))
 
             replacementDetail.completeExceptionally(ApiFailure.Http(404, null, null, null))
             runCurrent()
             assertTrue(model.uiState.value.acceptedNewChats.isEmpty())
+            assertNull(model.history.restoreReadingAnchor(id))
+        }
+        disk.close()
+        cache(root, dispatcher)
+            .open(identity) { true }
+            .use {
+                assertNull(it.loadHistory(preview.threadId))
+                assertNull(it.loadReadingAnchor(preview.threadId))
+                assertEquals(position, it.loadReadingAnchor(CHAT_PERSONAL))
+            }
+    }
+
+    @Test
+    fun aNewerDetailCheckSupersedesOnlyAnOlderDetailDenial() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val response = CompletableDeferred<ThreadDetail>()
+        val source =
+            object : Service() {
+                override suspend fun threadDetail(threadId: String): ThreadDetail {
+                    if (started.complete(Unit)) return response.await()
+                    return ThreadDetail(null)
+                }
+            }
+        withCatchUpModel(source) { model ->
+            val id = CHAT_IN_PROJECT
+            val history = historyCheckpoint(id)
+            model.cache.saveHistory(history, 1234)
+            val warming = model.cache.warmBaselineFor(id)
+            val earlier = async { model.acceptedChatIsMissing(id) }
+            started.await()
+            assertEquals(false, model.acceptedChatIsMissing(id))
+            response.completeExceptionally(ApiFailure.Http(404, null, null, null))
+            assertNull(earlier.await())
+            assertEquals(history, model.cache.loadHistory(id)?.checkpoint)
+            model.history.denyWarmRead(warming)
+            assertNull(model.cache.loadHistory(id))
+        }
+    }
+
+    @Test
+    fun acceptedChatCheckClearsHistoryOnForbiddenButKeepsItOnServiceFailure() = runTest {
+        var status = 503
+        val source =
+            object : Service() {
+                override suspend fun threadDetail(threadId: String): ThreadDetail =
+                    throw ApiFailure.Http(status, null, null, null)
+            }
+        withCatchUpModel(source) { model ->
+            val id = CHAT_IN_PROJECT
+            val history = historyCheckpoint(id)
+            model.cache.saveHistory(history, 1234)
+            assertNull(model.acceptedChatIsMissing(id))
+            assertEquals(history, model.cache.loadHistory(id)?.checkpoint)
+            status = 403
+            // Forbidden revokes cached content without proving that the chat was deleted.
+            assertNull(model.acceptedChatIsMissing(id))
+            advanceUntilIdle()
+            assertNull(model.cache.loadHistory(id))
         }
     }
 
@@ -2383,12 +2452,7 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
                 }
             val cache = cache(temporary.newFolder(), StandardTestDispatcher(testScheduler))
             val position = ConversationAnchor("event", 24f)
-            val history =
-                HistoryCheckpoint(
-                    CHAT_PERSONAL,
-                    listOf(HistoryEvent.decode(historyEventWire(thread = CHAT_PERSONAL))),
-                    HistoryCursor(HISTORY_LAST_EVENT, 37),
-                )
+            val history = historyCheckpoint(CHAT_PERSONAL)
             cache
                 .open(identity) { true }
                 .use {
@@ -6065,6 +6129,70 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
             assertNull(confirmed.failedRowAction)
             assertNull(confirmed.rowUndo)
             assertEquals(1, writes)
+        }
+    }
+
+    @Test
+    fun aDeniedReadCursorCheckClearsTheOpenHistoryAndPosition() = runTest {
+        checkCursorDenial(reconfirmed = false)
+    }
+
+    @Test
+    fun aLateReadCursorDenialCannotEraseAReconfirmedHistory() = runTest {
+        checkCursorDenial(reconfirmed = true)
+    }
+
+    private suspend fun TestScope.checkCursorDenial(reconfirmed: Boolean) {
+        val started = CompletableDeferred<Unit>()
+        val response = CompletableDeferred<ThreadDetail>()
+        var verifying = false
+        val source =
+            object : Service() {
+                    override suspend fun markUnread(threadId: String): ReadState =
+                        throw ApiFailure.Network(IOException("Response lost"))
+
+                    override suspend fun threadDetail(threadId: String): ThreadDetail {
+                        if (verifying && started.complete(Unit)) return response.await()
+                        return ThreadDetail(null)
+                    }
+
+                    override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
+                        HistoryPage(emptyList(), cursor, false)
+                }
+                .apply { statusRead = { Indicators(emptyMap(), emptyMap()) } }
+        withCatchUpModel(source) { model ->
+            model.refresh()
+            runCurrent()
+            val chat = model.uiState.value.threads.single()
+            val checkpoint = historyCheckpoint(chat.id)
+            model.cache.saveHistory(checkpoint, 1234)
+            val position = ConversationAnchor(HISTORY_LAST_EVENT, 12f)
+            model.cache.saveReadingAnchor(chat.id, position)
+            model.history.open(chat)
+            model.history.uiState.first { it.phase == HistoryPhase.Ready }
+            assertEquals(position, model.history.restoreReadingAnchor(chat.id))
+            verifying = true
+            assertTrue(model.performRowAction(chat.id, ChatRowAction.MarkUnread))
+            started.await()
+            if (reconfirmed) {
+                model.history.refresh()
+                model.history.uiState.first { it.phase == HistoryPhase.Ready }
+            }
+            response.completeExceptionally(ApiFailure.Http(404, null, null, null))
+            advanceUntilIdle()
+            assertEquals(reconfirmed, model.history.uiState.value.transcript != null)
+            assertEquals(
+                if (reconfirmed) position else null,
+                model.history.restoreReadingAnchor(chat.id),
+            )
+            assertEquals(
+                if (reconfirmed) checkpoint else null,
+                model.cache.loadHistory(chat.id)?.checkpoint,
+            )
+            assertEquals(
+                if (reconfirmed) position else null,
+                model.cache.loadReadingAnchor(chat.id),
+            )
         }
     }
 

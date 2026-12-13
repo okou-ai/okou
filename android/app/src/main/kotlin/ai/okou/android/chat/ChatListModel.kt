@@ -485,8 +485,9 @@ class ChatListModel(
             },
             indicatorsReading = { indicatorsJob?.isActive == true },
             readIndicatorsAfterWrite = ::readIndicatorsAfterWrite,
+            readDetail = { history.readBackgroundDetail(it) },
         )
-    val history =
+    val history: ConversationHistoryModel =
         ConversationHistoryModel(
             service,
             cache,
@@ -1378,9 +1379,9 @@ class ChatListModel(
         requireCurrent()
         if (!remoteAccessVerified()) return null
         return try {
-            service.threadDetail(id)
+            val detail = history.readBackgroundDetail(id)
             requireCurrent()
-            false
+            if (detail == null) null else false
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
