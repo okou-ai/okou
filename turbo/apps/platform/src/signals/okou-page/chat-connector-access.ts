@@ -11,6 +11,10 @@ import { createChatConnectorAccountManagerSignals } from "./chat-connector-accou
 import { createConnectorAccountAccessSettingsSignals } from "./settings/connector-accounts.ts";
 import { pageSignal$ } from "../page-signal.ts";
 
+interface ChatPermissionsTarget extends ConnectorPermissionsTarget {
+  readonly trigger?: HTMLElement;
+}
+
 export interface ChatConnectorMenuTarget {
   readonly target: ConnectorAccountTarget;
   readonly label: string;
@@ -136,7 +140,7 @@ function createConnectionsPanel(
 
 /** Opening the composer's connector menu owns its member account reads. */
 export function createChatConnectorAccessSignals() {
-  const permissions$ = state<ConnectorPermissionsTarget | null>(null);
+  const permissions$ = state<ChatPermissionsTarget | null>(null);
   const permissionSignals$ = computed((get) => {
     const entry = get(permissions$);
     return entry
@@ -144,7 +148,7 @@ export function createChatConnectorAccessSignals() {
       : null;
   });
   const setPermissions$ = command(
-    ({ get, set }, target: ConnectorPermissionsTarget | null) => {
+    ({ get, set }, target: ChatPermissionsTarget | null) => {
       const current = get(permissionSignals$);
       if (current) {
         set(current.close$);

@@ -447,19 +447,16 @@ test("Find a Node connection in a chat and inspect the scope of device access wi
   expect(editor).toHaveTextContent("Keep this draft");
 });
 
-test("Inspect account access inline and open the connector-wide permissions dialog from the sidebar", async () => {
+test("Open connector permissions directly from a collapsed sidebar row and return to the filtered list", async () => {
   context.mocks.browser.matchMedia(false);
   const { panel } = await openConnectionsSidebar();
   const sidebar = within(panel);
   await fill(sidebar.getByRole("searchbox"), "permissions");
   expect(queryFastControl("button", /Office Mac/, panel)).toBeNull();
-  click(await findFastControl("button", /GitHub/, panel));
-  await expect(
-    findFastControl("button", "Work access, Allow, Always", panel),
-  ).resolves.toBeInTheDocument();
+  const connector = await findFastControl("button", /GitHub/, panel);
   const permissionButton = await findFastControl(
     "button",
-    "Permissions",
+    "GitHub permissions",
     panel,
   );
   await userEvent.click(permissionButton);
@@ -477,4 +474,22 @@ test("Inspect account access inline and open the connector-wide permissions dial
   await waitFor(() => {
     expect(permissionButton).toHaveFocus();
   });
+  expect(connector).toHaveAttribute("aria-expanded", "false");
+});
+
+test("Manage accounts from the expanded sidebar alongside per-account access", async () => {
+  const { panel } = await openConnectionsSidebar();
+  click(await findFastControl("button", /GitHub/, panel));
+  await expect(
+    findFastControl("button", "Work access, Allow, Always", panel),
+  ).resolves.toBeInTheDocument();
+  await expect(
+    findFastControl("button", "Personal access, Allow, Always", panel),
+  ).resolves.toBeInTheDocument();
+  await userEvent.click(
+    await findFastControl("button", "Manage accounts", panel),
+  );
+  await expect(
+    screen.findByRole("dialog", { name: "Manage GitHub accounts" }),
+  ).resolves.toBeInTheDocument();
 });
