@@ -341,9 +341,9 @@
     "results": "Résultats des outils",
     "secondsAgo": "Il y a 30 s",
     "speedHistory": "Débit de sortie",
-    "title": "Contexte",
+    "title": "Contexte utilisé",
     "tokens": "{{input}} / {{limit}} jetons",
-    "total": "Total",
+    "total": "Total des tokens",
     "user": "Messages utilisateur"
   },
   "appShell": {

@@ -341,9 +341,9 @@
     "results": "Resultados das ferramentas",
     "secondsAgo": "Há 30 s",
     "speedHistory": "Velocidade de saída",
-    "title": "Contexto",
+    "title": "Contexto usado",
     "tokens": "{{input}} / {{limit}} tokens",
-    "total": "Total",
+    "total": "Total de tokens",
     "user": "Mensagens do usuário"
   },
   "appShell": {

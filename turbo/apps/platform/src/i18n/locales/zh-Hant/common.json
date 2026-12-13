@@ -327,9 +327,9 @@
     "results": "工具結果",
     "secondsAgo": "30 秒前",
     "speedHistory": "輸出速度",
-    "title": "上下文",
+    "title": "上下文使用率",
     "tokens": "{{input}} / {{limit}} tokens",
-    "total": "總計",
+    "total": "Token 總數",
     "user": "使用者訊息"
   },
   "appShell": {

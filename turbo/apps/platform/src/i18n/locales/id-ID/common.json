@@ -327,9 +327,9 @@
     "results": "Hasil alat",
     "secondsAgo": "30 dtk lalu",
     "speedHistory": "Kecepatan output",
-    "title": "Konteks",
+    "title": "Konteks terpakai",
     "tokens": "{{input}} / {{limit}} token",
-    "total": "Total",
+    "total": "Total token",
     "user": "Pesan pengguna"
   },
   "appShell": {

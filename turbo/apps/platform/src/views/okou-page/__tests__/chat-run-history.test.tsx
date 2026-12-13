@@ -441,7 +441,8 @@ test("the thinking indicator shows live usage and releases it when the run finis
   expect(indicator).toContainElement(within(pane).getByText("360+ tokens"));
   const user = userEvent.setup({ delay: null });
   await user.hover(speed);
-  const total = await screen.findByText("Total");
+  const panel = within(await screen.findByRole("dialog"));
+  const total = panel.getByText("Total tokens");
   expect(total.parentElement).toHaveTextContent("360");
   expect(screen.getByText("Peak 72.0 t/s")).toBeVisible();
   expect(screen.getByText("Average TTFT").parentElement).toHaveTextContent(
@@ -451,7 +452,9 @@ test("the thinking indicator shows live usage and releases it when the run finis
     "40.0 t/s",
   );
   expect(screen.getByText("Tool calls").parentElement).toHaveTextContent("12");
-  await user.hover(within(pane).getByText("42%"));
+  const contextRow = panel.getByText("Context used");
+  expect(contextRow.parentElement).toHaveTextContent("42%");
+  click(contextRow);
   await expect(screen.findByText("420 / 1,000 tokens")).resolves.toBeVisible();
   expect(screen.getByText("75%")).toBeVisible();
   service.completeRun();
