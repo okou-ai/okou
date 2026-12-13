@@ -4177,6 +4177,8 @@ internal fun OkouApp(
                                     // Retain opening state across the phone Pop exit after clearing
                                     // selection because Compose updates this lambda's captures
                                     // live.
+                                    val previewVisit =
+                                        retainLivePageContent(interactive, artifactVisit)
                                     val retainedArtifactId =
                                         retainLivePageContent(interactive, detailHubArtifactId)
                                     val retainedFromAllSearch =
@@ -4196,7 +4198,7 @@ internal fun OkouApp(
                                                     ?.state
                                                     ?.collectAsStateWithLifecycle()
                                                     ?.value ?: remember { ArtifactCatalogState() },
-                                            page = artifactPage,
+                                            page = previewVisit.page,
                                             selectedId = retainedArtifactId,
                                             fromAllSearch = retainedFromAllSearch,
                                             openingIsImage = retainedOpeningImage,
@@ -4238,9 +4240,16 @@ internal fun OkouApp(
                                         )
                                     }
                                     if (retainedArtifactId != null) {
-                                        artifactVisit.previews.SaveableStateProvider(
+                                        previewVisit.previews.Content(
                                             retainedArtifactId,
-                                            artifactContent,
+                                            retain = {
+                                                hubArtifacts.retainsPreview(
+                                                    previewVisit,
+                                                    retainedArtifactId,
+                                                    navigation.artifacts?.searchResultId,
+                                                )
+                                            },
+                                            content = artifactContent,
                                         )
                                     } else {
                                         artifactContent()

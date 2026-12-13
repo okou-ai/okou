@@ -6,12 +6,16 @@ import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.state.WorkspaceTarget
 import android.graphics.Insets
 import android.view.WindowInsets
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -22,9 +26,11 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -212,6 +218,58 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             compose.mainClock.autoAdvance = true
         }
         compose.onNodeWithText(fixture.summary.title).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun phoneHubArtifactReopenedMidExitStillSavesStateAcrossSourceReturn() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        val respond = app.fixture.commandResponse
+        val longBody = (1..40).joinToString("\n\n") { "Section $it: launch readiness note" }
+        app.fixture.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/artifact-bytes/summary") {
+                MockResponse()
+                    .setResponseCode(200)
+                    .setHeader("Content-Type", "text/markdown; charset=utf-8")
+                    .setBody(longBody)
+            } else respond(request)
+        }
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        openArtifactsHub()
+        awaitText(fixture.summary.title)
+        compose.onNodeWithText(fixture.summary.title).performClick()
+        awaitText("Section 1: launch readiness note", partial = true)
+
+        // Reopen the same artifact before the phone Pop exit finishes so SaveableStateProvider
+        // stays mounted; clearArtifactSelection must not have detached its registry prematurely.
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithContentDescription("Back to artifacts").performClick()
+            compose.mainClock.advanceTimeBy(80)
+            compose.onNodeWithText(fixture.summary.title).performClick()
+            compose.mainClock.advanceTimeBy(250)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        awaitText("Section 1: launch readiness note", partial = true)
+        val scroll =
+            compose.onNode(
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
+                    hasAnyDescendant(hasTestTag("artifact_preview_surface")),
+            )
+        fun scrollOffset(): Float =
+            scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        scroll.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, 56f)) }
+        val scrolledOffset = scrollOffset()
+        assertTrue("Expected artifact preview to scroll, saw $scrolledOffset", scrolledOffset > 0f)
+
+        compose.onNodeWithTag("artifact_source_conversation").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
+        compose.onNodeWithContentDescription("Back to artifact preview").performClick()
+        awaitText("Section 1: launch readiness note", partial = true)
+        assertEquals(scrolledOffset, scrollOffset(), 1f)
     }
 
     private fun checkPositionInMotion(
