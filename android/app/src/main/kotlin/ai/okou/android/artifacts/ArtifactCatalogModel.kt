@@ -47,6 +47,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 
+internal const val ArtifactCatalogSearchDebounceMillis = 250L
+
 internal enum class ArtifactProblem {
     Denied,
     Missing,
@@ -1130,7 +1132,7 @@ internal constructor(
             )
         }
         catalogJob = viewModelScope.launch {
-            if (debounce) delay(250)
+            if (debounce) delay(ArtifactCatalogSearchDebounceMillis)
             var base = current.catalog
             if (base == null && threadId != null && cache != null) {
                 catalogWrite?.join()
