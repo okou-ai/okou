@@ -204,6 +204,9 @@ list slot over 200ms standard easing, with these group rules:
   remain, even if the surviving pins are above the viewport. Close it with
   the last chat on either side. A closed separator stays closed while a
   returning chat takes the place of one leaving on the opposite side.
+- If one chat returns as another leaves on the same side of the separator,
+  keep the separator at full height while they occupy at least one row
+  together. Apply the same rule to the Project header in Archived.
 - When restoring the last match removes a Project from Archived, close
   its header with its children. The departing header is visual only. If
   another match arrives during the exit, show the Project and its new
@@ -707,6 +710,10 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   match arrives in the same Project. Check that the following row never
   moves below its original position. In an archived Project the child and
   header both stay in place.
+- In Archived, restore two matches in one Project in quick succession.
+  Reverse the first write as the second swipe commits. Check that the
+  following row moves up to the remaining chat without bouncing. Repeat
+  in Inbox with two pins above a chat and two ordinary chats below a pin.
 - Create, rename, reorder, archive and restore a Project with an empty
   or expanded child group and hidden neighbors. Confirming Project deletion
   closes the dialog immediately, removes the Project group with no inline

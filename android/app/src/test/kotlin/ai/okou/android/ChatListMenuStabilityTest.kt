@@ -315,6 +315,96 @@ internal class ChatListArchiveSwipeTest : ChatListInteractionFixture() {
     }
 
     @Test
+    fun reversingTheFirstRestoreKeepsTheArchivedProjectHeaderInPlace() {
+        assertBoundaryHandoff(
+            projectList(
+                    chat(MENU_CHAT_C, "First").copy(projectId = MENU_PROJECT, archived = true),
+                    chat(MENU_CHAT_A, "Second").copy(projectId = MENU_PROJECT, archived = true),
+                    chat(MENU_CHAT_B, "Next").copy(archived = true),
+                )
+                .copy(filter = ChatListFilter.Archived),
+        )
+    }
+
+    @Test
+    fun reversingTheFirstOfTwoPinsKeepsTheDividerInPlace() {
+        assertBoundaryHandoff(twoPins())
+    }
+
+    @Test
+    fun reversingAnOrdinaryChatBelowAPinKeepsTheDividerInPlace() {
+        assertBoundaryHandoff(
+            projectList(
+                chat("pin", "Pin", MENU_TEST_DATE).copy(projectId = MENU_PROJECT),
+                chat(MENU_CHAT_C, "First").copy(projectId = MENU_PROJECT),
+                chat(MENU_CHAT_A, "Second").copy(projectId = MENU_PROJECT),
+                chat(MENU_CHAT_B, "Next"),
+            ),
+        )
+    }
+
+    @Test
+    fun returningPinAndDividerSettleTogetherAfterTheSecondSwipeStarts() {
+        assertBoundaryHandoff(twoPins(), framesBeforeRollback = 1)
+    }
+
+    private fun twoPins() =
+        projectList(
+            chat(MENU_CHAT_C, "First", MENU_TEST_DATE),
+            chat(MENU_CHAT_A, "Second", MENU_TEST_DATE),
+            chat(MENU_CHAT_B, "Next"),
+        )
+
+    private fun assertBoundaryHandoff(initial: ChatListUiState, framesBeforeRollback: Int = 0) {
+        val state = mutableStateOf(initial)
+        fun setArchived(id: String, archived: Boolean) {
+            state.value =
+                state.value.copy(
+                    threads =
+                        state.value.threads.map {
+                            if (it.id == id) it.copy(archived = archived) else it
+                        },
+                )
+        }
+        setChatListContent(
+            state,
+            expandProjects = setOf(MENU_PROJECT),
+            performRowAction = { id, action ->
+                setArchived(id, action == ChatRowAction.Archive)
+                true
+            },
+        )
+        val first = compose.onNodeWithTag("chat_$MENU_CHAT_C")
+        val second = compose.onNodeWithTag("chat_$MENU_CHAT_A")
+        val next = compose.onNodeWithTag("chat_$MENU_CHAT_B")
+        val original = first.getUnclippedBoundsInRoot()
+        val target = next.getUnclippedBoundsInRoot().top - (original.bottom - original.top)
+        val positions =
+            swipeAndTrackNextRow(first = MENU_CHAT_C, interruptAt = 5) { advance ->
+                second.performTouchInput {
+                    swipe(center, center - Offset(96.dp.toPx(), 0f), durationMillis = 48)
+                }
+                advance(framesBeforeRollback)
+                compose.runOnIdle {
+                    setArchived(MENU_CHAT_C, initial.filter == ChatListFilter.Archived)
+                }
+            }
+        if (framesBeforeRollback == 0) assertSmoothClose(positions, target)
+        else {
+            assertEquals(target, positions.last())
+            val lowest = positions.min()
+            assertTrue(lowest < target)
+            val returning = positions.drop(positions.indexOf(lowest))
+            assertTrue(
+                "Unexpected reversal: $positions",
+                returning.zipWithNext().all { (a, b) -> a <= b },
+            )
+        }
+        assertEquals(original, first.assertIsDisplayed().getUnclippedBoundsInRoot())
+        second.assertDoesNotExist()
+    }
+
+    @Test
     fun syncedChatTakesTheProjectSlotDuringArchive() {
         assertIncomingChild(ChatListFilter.Inbox)
     }
