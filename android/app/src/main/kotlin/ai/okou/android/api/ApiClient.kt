@@ -52,6 +52,7 @@ import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.SetMorningBriefPreference
 import ai.okou.android.api.generated.SetProactiveSuggestionsPreference
 import ai.okou.android.api.generated.SetThreadModelRequest
+import ai.okou.android.api.generated.SubscriptionTokenUsageQuery
 import ai.okou.android.api.generated.UnregisterAndroidPushRequest
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
 import ai.okou.android.api.generated.UpdateDefaultModelPreference
@@ -61,6 +62,7 @@ import ai.okou.android.api.generated.UpdateInstructionsRequest
 import ai.okou.android.api.generated.UpdatePreferencesRequest
 import ai.okou.android.api.generated.UpdateWorkflowAutomationRequest
 import ai.okou.android.api.generated.UpdateWorkflowRequest
+import ai.okou.android.api.generated.UsageSubscriptionTokens
 import ai.okou.android.api.generated.UserPreferences
 import ai.okou.android.api.generated.WorkflowsQuery
 import ai.okou.android.api.generated.artifactCatalog
@@ -69,6 +71,7 @@ import ai.okou.android.api.generated.forYouCards
 import ai.okou.android.api.generated.forYouSummary
 import ai.okou.android.api.generated.historyRows
 import ai.okou.android.api.generated.resolveArtifactReference
+import ai.okou.android.api.generated.subscriptionTokenUsage
 import ai.okou.android.api.generated.workflows
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.HistoryCursor
@@ -354,6 +357,12 @@ class ApiClient(
     suspend fun recoveryBilling() = read { recoveryBilling(it) }
 
     suspend fun usagePackCredits() = read { usagePackCredits(it) }
+
+    suspend fun subscriptionTokenUsage(
+        query: SubscriptionTokenUsageQuery,
+    ): UsageSubscriptionTokens = read {
+        subscriptionTokenUsage(it, query)
+    }
 
     suspend fun activateModelAccount(accountId: String) = write {
         activateModelAccount(it, accountId, ActivateModelAccountRequest)

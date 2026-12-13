@@ -15515,6 +15515,71 @@ data class UsagePackCredits(
     val `bonusCredits`: Long,
 )
 
+@Serializable
+data class UsageSubscriptionTokensPeriod(
+    val `start`: String,
+    val `end`: String,
+)
+
+@Serializable
+enum class UsageSubscriptionTokensGranularity {
+    @SerialName("hour") HOUR,
+    @SerialName("day") DAY,
+}
+
+@Serializable
+data class UsageSubscriptionTokensTotals(
+    val `totalTokens`: Double,
+    val `inputTokens`: Double,
+    val `outputTokens`: Double,
+    val `cacheReadTokens`: Double,
+    val `cacheWriteTokens`: Double,
+    val `requests`: Double,
+)
+
+@Serializable
+data class UsageSubscriptionTokensModelsItem(
+    val `modelKey`: String,
+    val `label`: String,
+    val `totalTokens`: Double,
+    val `inputTokens`: Double,
+    val `outputTokens`: Double,
+    val `cacheReadTokens`: Double,
+    val `cacheWriteTokens`: Double,
+    val `requests`: Double,
+)
+
+@Serializable
+data class UsageSubscriptionTokensBucketsItemByModelItem(
+    val `modelKey`: String,
+    val `totalTokens`: Double,
+    val `inputTokens`: Double,
+    val `outputTokens`: Double,
+    val `cacheReadTokens`: Double,
+    val `cacheWriteTokens`: Double,
+    val `requests`: Double,
+)
+
+@Serializable
+data class UsageSubscriptionTokensBucketsItem(
+    val `bucketStart`: String,
+    val `bucketKey`: String,
+    val `label`: String,
+    val `totalTokens`: Double,
+    val `requests`: Double,
+    val `byModel`: List<UsageSubscriptionTokensBucketsItemByModelItem>,
+)
+
+@Serializable
+data class UsageSubscriptionTokens(
+    val `period`: UsageSubscriptionTokensPeriod?,
+    val `granularity`: UsageSubscriptionTokensGranularity,
+    val `timezone`: String,
+    val `totals`: UsageSubscriptionTokensTotals,
+    val `models`: List<UsageSubscriptionTokensModelsItem>,
+    val `buckets`: List<UsageSubscriptionTokensBucketsItem>,
+)
+
 @Serializable data object ActivateModelAccountRequest
 
 @Serializable
@@ -19784,6 +19849,21 @@ data class ForYouCardsQuery(
     val `type`: ForYouCardsQueryType? = null,
     val `creditExpiry`: ForYouCardsQueryCreditExpiry? = null,
     val `cursor`: String? = null,
+)
+
+@Serializable
+enum class SubscriptionTokenUsageQueryRange {
+    @SerialName("today") TODAY,
+    @SerialName("yesterday") YESTERDAY,
+    @SerialName("24h") VALUE_24H,
+    @SerialName("7d") VALUE_7D,
+    @SerialName("billingPeriod") BILLINGPERIOD,
+}
+
+@Serializable
+data class SubscriptionTokenUsageQuery(
+    val `range`: SubscriptionTokenUsageQueryRange,
+    val `tz`: String,
 )
 
 @Serializable(with = HistoryRowsQuerySerializer::class) sealed interface HistoryRowsQuery

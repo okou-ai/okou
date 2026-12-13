@@ -80,15 +80,24 @@ internal fun SettingsRead<*>.isStale(nowMillis: Long): Boolean {
 }
 
 @Serializable
-internal data class ConversationSwitches(val debug: Boolean = false, val fork: Boolean = false)
+internal data class ConversationSwitches(
+    val debug: Boolean = false,
+    val fork: Boolean = false,
+    val usageSubscriptionTokens: Boolean = false,
+)
 
 private fun conversationSwitches(enabled: Set<String>) =
-    ConversationSwitches(debug = "_debug" in enabled, fork = "chatThreadFork" in enabled)
+    ConversationSwitches(
+        debug = "_debug" in enabled,
+        fork = "chatThreadFork" in enabled,
+        usageSubscriptionTokens = "usageSubscriptionTokens" in enabled,
+    )
 
-private val debugVisibleDestinations =
+private val switchVisibleDestinations =
     setOf(
         SettingsDestination.Overview,
         SettingsDestination.Instructions,
+        SettingsDestination.ModelUsage,
         SettingsDestination.DeveloperOptions,
         SettingsDestination.FeatureSwitches,
     )
@@ -215,7 +224,7 @@ internal constructor(
     private var conversationVisible = false
 
     private val settingsDebugObserved: Boolean
-        get() = visible in debugVisibleDestinations
+        get() = visible in switchVisibleDestinations
 
     private val debugObserved: Boolean
         get() = settingsDebugObserved || conversationVisible
@@ -230,6 +239,37 @@ internal constructor(
             ::applyFeatureSwitchStates,
             clock = monotonicTimeSource(monotonicMillis),
         )
+
+    internal val modelUsage =
+        ModelUsageSettings(
+            viewModelScope,
+            service,
+            authorized,
+            ::reportSessionFailure,
+            ::markUsageSubscriptionTokensDisabled,
+            clock = monotonicTimeSource(monotonicMillis),
+        )
+
+    private fun markUsageSubscriptionTokensDisabled() {
+        if (!authorized()) return
+        conversationOptionsRead?.cancel()
+        conversationOptionsRead = null
+        debugRestore?.cancel()
+        debugRestore = null
+        debugRestored = true
+        val current = mutable.value.conversationOptions.value ?: ConversationSwitches()
+        val updated = current.copy(usageSubscriptionTokens = false)
+        val confirmed = ConfirmedSetting(updated, nowMillis())
+        mutable.update {
+            it.copy(conversationOptions = SettingsRead(confirmed.value, readAt = confirmed.readAt))
+        }
+        cache?.save(
+            identity,
+            WorkspaceSettingsResource.ConversationSwitches.cacheKey,
+            ConversationSwitches.serializer(),
+            confirmed,
+        )
+    }
 
     private fun applyFeatureSwitchStates(effective: Map<String, Boolean>) {
         if (!authorized()) return
@@ -873,6 +913,7 @@ internal constructor(
         ) {
             if (!fromDefaultModel) defaultModel.evictCatalogOptions()
             if (!fromBuiltInTools) builtInTools?.evictCatalog()
+            modelUsage.evictSnapshots()
         }
         if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
         if (!authorized()) {
@@ -940,6 +981,7 @@ internal constructor(
         defaultModel.synchronizeAfterSessionFailure()
         builtInTools?.synchronizeAfterSessionFailure()
         featureSwitches.synchronizeAfterSessionFailure()
+        modelUsage.synchronizeAfterSessionFailure()
     }
 }
 

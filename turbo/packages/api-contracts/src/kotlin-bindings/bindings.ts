@@ -69,6 +69,7 @@ import {
   billingStatusContract,
   billingUsagePackCreditsContract,
 } from "../contracts/billing";
+import { usageSubscriptionTokensContract } from "../contracts/usage-subscription-tokens";
 import { artifactAccessContract } from "../contracts/artifact-access";
 import { sharedThreadVisibilityContract } from "../contracts/shared-thread-visibility";
 import { artifactCatalogContract } from "../contracts/artifact-catalog";
@@ -761,6 +762,11 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "usagePackCredits",
     response: "UsagePackCredits",
     route: billingUsagePackCreditsContract.get,
+  },
+  {
+    name: "subscriptionTokenUsage",
+    response: "UsageSubscriptionTokens",
+    route: usageSubscriptionTokensContract.get,
   },
   {
     name: "activateModelAccount",
@@ -1719,6 +1725,11 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
       purchasedCredits: true,
       bonusCredits: true,
     }),
+    direction: "output",
+  },
+  {
+    name: "UsageSubscriptionTokens",
+    schema: usageSubscriptionTokensContract.get.responses[200],
     direction: "output",
   },
   {

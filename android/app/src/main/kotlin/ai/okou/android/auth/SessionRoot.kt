@@ -48,6 +48,7 @@ import ai.okou.android.settings.ConversationDebugVisibility
 import ai.okou.android.settings.DefaultModelSetting
 import ai.okou.android.settings.DeveloperOptionsPage
 import ai.okou.android.settings.EmailSubscriptionSetting
+import ai.okou.android.settings.ModelUsagePage
 import ai.okou.android.settings.ProactiveSettingsPage
 import ai.okou.android.settings.SettingsDetailStatus
 import ai.okou.android.settings.WorkspaceSettingsDataPage
@@ -196,6 +197,10 @@ internal fun SessionRoot(
                             }
                         } else null
                     val settingsModel = ready?.settings ?: entries?.settings
+                    val activeTimezone =
+                        ready?.preferences?.uiState?.collectAsStateWithLifecycle()?.value?.timezone
+                            ?: state.cachedPreferences?.timezone
+                            ?: java.util.TimeZone.getDefault().id
                     val switches =
                         settingsModel?.conversationSwitches?.collectAsStateWithLifecycle()?.value
                     val pendingNotification = notificationTaps?.let { inbox ->
@@ -221,15 +226,7 @@ internal fun SessionRoot(
                         workflowDirectoryReadAnnouncements =
                             entries?.workflowDirectoryReadAnnouncements,
                         workflowDetailReadAnnouncements = entries?.workflowDetailReadAnnouncements,
-                        workflowTimezone =
-                            ready
-                                ?.preferences
-                                ?.uiState
-                                ?.collectAsStateWithLifecycle()
-                                ?.value
-                                ?.timezone
-                                ?: state.cachedPreferences?.timezone
-                                ?: java.util.TimeZone.getDefault().id,
+                        workflowTimezone = activeTimezone,
                         projectExpansion =
                             ready?.projectExpansion
                                 ?: opened?.projectExpansion
@@ -248,6 +245,7 @@ internal fun SessionRoot(
                                 state,
                                 identity.workspaceId,
                                 workspace,
+                                activeTimezone,
                                 open,
                                 close,
                                 switchWorkspace,
@@ -488,6 +486,7 @@ private fun WorkspaceSettingsContent(
     state: SessionUiState,
     workspaceId: String,
     workspace: WorkspaceMembership?,
+    activeTimezone: String,
     open: (SettingsDestination) -> Unit,
     close: () -> Unit,
     switchWorkspace: (String) -> Unit,
@@ -508,6 +507,11 @@ private fun WorkspaceSettingsContent(
     val developerOptionsUnavailable =
         settingsState != null &&
             (settingsState.conversationOptions.value?.debug == false ||
+                settingsState.conversationOptions.initialFailure)
+    val showModelUsage = settingsState?.conversationOptions?.value?.usageSubscriptionTokens == true
+    val modelUsageUnavailable =
+        settingsState != null &&
+            (settingsState.conversationOptions.value?.usageSubscriptionTokens == false ||
                 settingsState.conversationOptions.initialFailure)
     val tools = settings?.builtInTools
     val showBuiltInTools = settings == null || tools != null
@@ -543,6 +547,7 @@ private fun WorkspaceSettingsContent(
         settings,
         waitingForSettings,
         developerOptionsUnavailable,
+        modelUsageUnavailable,
     ) {
         if (
             destination in
@@ -553,6 +558,12 @@ private fun WorkspaceSettingsContent(
         ) {
             returnFocus.featureSwitches = false
             returnFocus.page = SettingsDestination.Account
+            open(SettingsDestination.Overview)
+        } else if (
+            destination == SettingsDestination.ModelUsage &&
+                (modelUsageUnavailable || (settings == null && !waitingForSettings))
+        ) {
+            returnFocus.page = SettingsDestination.ModelAccounts
             open(SettingsDestination.Overview)
         }
     }
@@ -570,6 +581,7 @@ private fun WorkspaceSettingsContent(
                         when (page) {
                             SettingsDestination.BuiltInTools -> showBuiltInTools
                             SettingsDestination.DeveloperOptions -> showDeveloperOptions
+                            SettingsDestination.ModelUsage -> showModelUsage
                             else -> true
                         }
                     if (rowAvailable) {
@@ -583,6 +595,7 @@ private fun WorkspaceSettingsContent(
     val hasPageContent =
         when (destination) {
             SettingsDestination.ModelAccounts,
+            SettingsDestination.ModelUsage,
             SettingsDestination.CreditBalance -> settings != null
             SettingsDestination.BuiltInTools -> tools != null
             SettingsDestination.ProactiveServices -> proactive != null
@@ -610,6 +623,16 @@ private fun WorkspaceSettingsContent(
                 actionsEnabled,
                 startupReadFailed,
             )
+        SettingsDestination.ModelUsage -> {
+            if (showModelUsage) {
+                ModelUsagePage(
+                    workspaceName = workspaceName,
+                    model = settings.modelUsage,
+                    timezone = activeTimezone,
+                    startupReadFailed = startupReadFailed,
+                )
+            }
+        }
         SettingsDestination.Account ->
             AccountSettings(
                 account,
@@ -697,6 +720,15 @@ private fun WorkspaceSettingsContent(
                         modifier = focusFor(SettingsDestination.ModelAccounts),
                         onClick = { openPage(SettingsDestination.ModelAccounts) },
                     )
+                    if (showModelUsage) {
+                        HorizontalDivider()
+                        SettingsRow(
+                            stringResource(R.string.settings_model_usage),
+                            leading = { SettingsIcon(R.drawable.ic_monitoring) },
+                            modifier = focusFor(SettingsDestination.ModelUsage),
+                            onClick = { openPage(SettingsDestination.ModelUsage) },
+                        )
+                    }
                 },
                 tools =
                     if (showBuiltInTools) {

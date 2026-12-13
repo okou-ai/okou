@@ -33,12 +33,14 @@ import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant4
 import ai.okou.android.api.generated.SetThreadModelRequest
+import ai.okou.android.api.generated.SubscriptionTokenUsageQuery
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
 import ai.okou.android.api.generated.UpdateDefaultModelPreference
 import ai.okou.android.api.generated.UpdateInstructionsRequest
 import ai.okou.android.api.generated.UpdatePreferencesRequest
 import ai.okou.android.api.generated.UpdateWorkflowAutomationRequest
 import ai.okou.android.api.generated.UpdateWorkflowRequest
+import ai.okou.android.api.generated.UsageSubscriptionTokens
 import ai.okou.android.api.generated.UserPreferences
 import ai.okou.android.api.uploadChatAttachment
 import ai.okou.android.artifacts.ArtifactQuery
@@ -160,6 +162,8 @@ interface WorkspaceSession :
         get() = null
 
     suspend fun usagePackCredits(): ai.okou.android.api.generated.UsagePackCredits
+
+    suspend fun subscriptionTokenUsage(query: SubscriptionTokenUsageQuery): UsageSubscriptionTokens
 
     suspend fun activateModelAccount(
         accountId: String,
@@ -465,6 +469,9 @@ class CanonicalWorkspaceSession(
     override suspend fun recoveryBilling() = api.recoveryBilling()
 
     override suspend fun usagePackCredits() = api.usagePackCredits()
+
+    override suspend fun subscriptionTokenUsage(query: SubscriptionTokenUsageQuery) =
+        api.subscriptionTokenUsage(query)
 
     override suspend fun activateModelAccount(accountId: String) =
         api.activateModelAccount(accountId)

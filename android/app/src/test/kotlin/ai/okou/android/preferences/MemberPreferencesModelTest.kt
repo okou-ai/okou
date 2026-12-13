@@ -54,6 +54,11 @@ class MemberPreferencesModelTest {
         override suspend fun usagePackCredits(): ai.okou.android.api.generated.UsagePackCredits =
             error("Credits are outside this fixture")
 
+        override suspend fun subscriptionTokenUsage(
+            query: ai.okou.android.api.generated.SubscriptionTokenUsageQuery,
+        ): ai.okou.android.api.generated.UsageSubscriptionTokens =
+            error("Model usage is outside this fixture")
+
         override suspend fun featureSwitches():
             ai.okou.android.api.generated.EnabledFeatureSwitches =
             error("Feature switches are outside this fixture")

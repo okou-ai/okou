@@ -1,0 +1,157 @@
+package ai.okou.android.settings
+
+import ai.okou.android.ChatListApiFixture
+import ai.okou.android.MainActivity
+import ai.okou.android.SettingsApiFixture
+import ai.okou.android.TestOkouApplication
+import ai.okou.android.openChatListSettings
+import ai.okou.android.testPreferences
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+class ModelUsageApplication : TestOkouApplication() {
+    internal val transport = ChatListApiFixture()
+    internal val fixture =
+        SettingsApiFixture(transport).apply {
+            enabledFeatureSwitches = listOf("usageSubscriptionTokens")
+        }
+
+    override fun onCreate() {
+        chatService = transport.service
+        recoveryService = transport.service
+        initialPreferences = testPreferences().copy(timezone = "Asia/Tokyo")
+        super.onCreate()
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS-w400dp-h800dp",
+    application = ModelUsageApplication::class,
+)
+class ModelUsageUiTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    private val app
+        get() = compose.activity.application as ModelUsageApplication
+
+    @After
+    fun close() {
+        val application = app
+        compose.activityRule.scenario.close()
+        application.transport.close()
+        InstrumentationRegistry.getInstrumentation().resetInTouchMode()
+    }
+
+    private fun openModelUsage(keyboard: Boolean = false) {
+        if (keyboard) {
+            InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+            compose.activityRule.scenario.recreate()
+        }
+        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
+        compose.openChatListSettings()
+        compose.waitUntilExactlyOneExists(hasText("Model usage"), 10_000)
+        val row = compose.onNodeWithText("Model usage").performScrollTo()
+        if (keyboard) {
+            row.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            row.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        } else {
+            row.performClick()
+        }
+        compose.waitUntilExactlyOneExists(hasText("170K"), 10_000)
+    }
+
+    @Test
+    fun modelUsageRowIsHiddenWhenFeatureSwitchIsDisabled() {
+        app.fixture.enabledFeatureSwitches = emptyList()
+        compose.activityRule.scenario.recreate()
+        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
+        compose.openChatListSettings()
+        compose.waitUntilExactlyOneExists(hasText("Model accounts"), 10_000)
+        compose.onNodeWithText("Model usage").assertDoesNotExist()
+        assertTrue(app.fixture.modelUsageReads.isEmpty())
+    }
+
+    @Test
+    fun navigateToModelUsageUsesMemberTimezoneSwitchesRangesAndRestoresKeyboardFocus() {
+        openModelUsage(keyboard = true)
+        assertEquals(listOf("today" to "Asia/Tokyo"), app.fixture.modelUsageReads.toList())
+        compose.onNodeWithText("Total tokens").assertIsDisplayed()
+        compose.onNodeWithText("170K").assertIsDisplayed()
+        compose.onNodeWithText("Cache hit rate").assertIsDisplayed()
+        compose.onNodeWithText("65.5%").assertIsDisplayed()
+        compose.onNodeWithText("Claude Sonnet 4").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("GPT-5.4").performScrollTo().assertIsDisplayed()
+
+        compose.onNodeWithText("Last 7 days").performScrollTo().performClick()
+        compose.waitUntil(10_000) {
+            app.fixture.modelUsageReads.any { it == ("7d" to "Asia/Tokyo") }
+        }
+        compose.onNodeWithText("Last 7 days").assertIsSelected()
+
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Model usage") and isFocused(), 10_000)
+    }
+
+    @Test
+    fun chartKeyboardSelectionShowsInlineDetailStripAndModelRowHighlights() {
+        openModelUsage()
+        val chart = compose.onNodeWithContentDescription("Today: 170K tokens").performScrollTo()
+        chart.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+        chart.performKeyInput { pressKey(Key.DirectionRight) }
+
+        compose.waitUntilExactlyOneExists(hasText("09:00"), 5_000)
+        compose.onNodeWithText("90K tokens", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.onNodeWithText("09:00").assertDoesNotExist()
+
+        val claudeRow = compose.onNodeWithText("Claude Sonnet 4").performScrollTo()
+        claudeRow.performClick()
+        claudeRow.assertIsSelected()
+        claudeRow.performClick()
+    }
+
+    @Test
+    fun http404AutoExitsToOverviewAndHidesModelUsageRow() {
+        openModelUsage()
+        app.fixture.modelUsageStatus = 404
+        compose.onNodeWithText("Yesterday").performScrollTo().performClick()
+        compose.waitUntilExactlyOneExists(hasText("Default model"), 10_000)
+        compose.onNodeWithText("Model usage").assertDoesNotExist()
+    }
+
+    @Test
+    fun emptyBillingPeriodShowsDistinctEmptyMessage() {
+        app.fixture.modelUsageEmptyBillingPeriod = true
+        openModelUsage()
+        compose.onNodeWithText("Billing period").performScrollTo().performClick()
+        compose.waitUntilExactlyOneExists(
+            hasText("No active billing period for subscription token usage."),
+            10_000,
+        )
+        compose.onNodeWithText("By model").assertDoesNotExist()
+    }
+}

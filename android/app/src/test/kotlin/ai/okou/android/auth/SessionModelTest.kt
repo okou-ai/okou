@@ -101,6 +101,10 @@ abstract class SessionModelTestFixture {
 
         override suspend fun usagePackCredits() = canonical.usagePackCredits()
 
+        override suspend fun subscriptionTokenUsage(
+            query: ai.okou.android.api.generated.SubscriptionTokenUsageQuery,
+        ) = canonical.subscriptionTokenUsage(query)
+
         override suspend fun featureSwitches() = canonical.featureSwitches()
 
         override suspend fun labFeatureSwitches() = canonical.labFeatureSwitches()

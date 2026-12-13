@@ -69,6 +69,13 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
     private val redeemedResetKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     @Volatile var billingStatus = 200
     @Volatile var usagePackStatus = 200
+    @Volatile var modelUsageStatus = 200
+    @Volatile var modelUsageEmptyBillingPeriod = false
+    @Volatile
+    var modelUsageResponse:
+        ((range: String, tz: String) -> ai.okou.android.api.generated.UsageSubscriptionTokens)? =
+        null
+    val modelUsageReads = CopyOnWriteArrayList<Pair<String, String>>()
     @Volatile var emailSubscribed = false
     @Volatile var emailDelivery = "available"
     @Volatile var emailReadStatus = 200
@@ -227,6 +234,22 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                             """{"totalCredits":860,"purchasedCredits":800,"bonusCredits":60,"creditGrants":[]}""",
                         )
                 }
+                path == "/api/usage/subscription-tokens" -> {
+                    val range = request.requestUrl?.queryParameter("range").orEmpty()
+                    val tz = request.requestUrl?.queryParameter("tz").orEmpty()
+                    modelUsageReads += range to tz
+                    if (modelUsageStatus != 200) failed(modelUsageStatus)
+                    else {
+                        val payload =
+                            modelUsageResponse?.invoke(range, tz) ?: defaultModelUsage(range, tz)
+                        jsonResponse(
+                            Json.encodeToString(
+                                ai.okou.android.api.generated.UsageSubscriptionTokens.serializer(),
+                                payload,
+                            ),
+                        )
+                    }
+                }
                 path == "/api/billing/status" -> {
                     billingReads.incrementAndGet()
                     if (billingStatus != 200) failed(billingStatus)
@@ -311,6 +334,159 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
 
     private fun window(remaining: Int, seconds: Int, reset: Instant) =
         """{"usedPercent":${100 - remaining},"remainingPercent":$remaining,"windowSeconds":$seconds,"resetAt":"$reset"}"""
+
+    private fun defaultModelUsage(
+        range: String,
+        tz: String,
+    ): ai.okou.android.api.generated.UsageSubscriptionTokens {
+        val granularity =
+            if (range in setOf("7d", "billingPeriod")) {
+                ai.okou.android.api.generated.UsageSubscriptionTokensGranularity.DAY
+            } else {
+                ai.okou.android.api.generated.UsageSubscriptionTokensGranularity.HOUR
+            }
+        if (range == "billingPeriod" && modelUsageEmptyBillingPeriod) {
+            return ai.okou.android.api.generated.UsageSubscriptionTokens(
+                period = null,
+                granularity = granularity,
+                timezone = tz,
+                totals =
+                    ai.okou.android.api.generated.UsageSubscriptionTokensTotals(
+                        totalTokens = 0.0,
+                        inputTokens = 0.0,
+                        outputTokens = 0.0,
+                        cacheReadTokens = 0.0,
+                        cacheWriteTokens = 0.0,
+                        requests = 0.0,
+                    ),
+                models = emptyList(),
+                buckets = emptyList(),
+            )
+        }
+        val period =
+            ai.okou.android.api.generated.UsageSubscriptionTokensPeriod(
+                start = "2026-12-13T00:00:00.000Z",
+                end = "2026-12-13T23:59:59.000Z",
+            )
+        val models =
+            listOf(
+                ai.okou.android.api.generated.UsageSubscriptionTokensModelsItem(
+                    modelKey = "claude-sonnet-4",
+                    label = "Claude Sonnet 4",
+                    totalTokens = 125_000.0,
+                    inputTokens = 20_000.0,
+                    outputTokens = 15_000.0,
+                    cacheReadTokens = 80_000.0,
+                    cacheWriteTokens = 10_000.0,
+                    requests = 12.0,
+                ),
+                ai.okou.android.api.generated.UsageSubscriptionTokensModelsItem(
+                    modelKey = "gpt-5.4",
+                    label = "GPT-5.4",
+                    totalTokens = 45_000.0,
+                    inputTokens = 15_000.0,
+                    outputTokens = 10_000.0,
+                    cacheReadTokens = 15_000.0,
+                    cacheWriteTokens = 5_000.0,
+                    requests = 6.0,
+                ),
+            )
+        val labels =
+            if (
+                granularity == ai.okou.android.api.generated.UsageSubscriptionTokensGranularity.DAY
+            ) {
+                listOf("Dec 11", "Dec 12", "Dec 13")
+            } else {
+                listOf("09:00", "10:00", "11:00")
+            }
+        val buckets =
+            listOf(
+                ai.okou.android.api.generated.UsageSubscriptionTokensBucketsItem(
+                    bucketStart = "2026-12-13T09:00:00.000Z",
+                    bucketKey = "b0",
+                    label = labels[0],
+                    totalTokens = 90_000.0,
+                    requests = 10.0,
+                    byModel =
+                        listOf(
+                            ai.okou.android.api.generated
+                                .UsageSubscriptionTokensBucketsItemByModelItem(
+                                    modelKey = "claude-sonnet-4",
+                                    totalTokens = 65_000.0,
+                                    inputTokens = 10_000.0,
+                                    outputTokens = 10_000.0,
+                                    cacheReadTokens = 40_000.0,
+                                    cacheWriteTokens = 5_000.0,
+                                    requests = 7.0,
+                                ),
+                            ai.okou.android.api.generated
+                                .UsageSubscriptionTokensBucketsItemByModelItem(
+                                    modelKey = "gpt-5.4",
+                                    totalTokens = 25_000.0,
+                                    inputTokens = 10_000.0,
+                                    outputTokens = 5_000.0,
+                                    cacheReadTokens = 7_500.0,
+                                    cacheWriteTokens = 2_500.0,
+                                    requests = 3.0,
+                                ),
+                        ),
+                ),
+                ai.okou.android.api.generated.UsageSubscriptionTokensBucketsItem(
+                    bucketStart = "2026-12-13T10:00:00.000Z",
+                    bucketKey = "b1",
+                    label = labels[1],
+                    totalTokens = 0.0,
+                    requests = 0.0,
+                    byModel = emptyList(),
+                ),
+                ai.okou.android.api.generated.UsageSubscriptionTokensBucketsItem(
+                    bucketStart = "2026-12-13T11:00:00.000Z",
+                    bucketKey = "b2",
+                    label = labels[2],
+                    totalTokens = 80_000.0,
+                    requests = 8.0,
+                    byModel =
+                        listOf(
+                            ai.okou.android.api.generated
+                                .UsageSubscriptionTokensBucketsItemByModelItem(
+                                    modelKey = "claude-sonnet-4",
+                                    totalTokens = 60_000.0,
+                                    inputTokens = 10_000.0,
+                                    outputTokens = 5_000.0,
+                                    cacheReadTokens = 40_000.0,
+                                    cacheWriteTokens = 5_000.0,
+                                    requests = 5.0,
+                                ),
+                            ai.okou.android.api.generated
+                                .UsageSubscriptionTokensBucketsItemByModelItem(
+                                    modelKey = "gpt-5.4",
+                                    totalTokens = 20_000.0,
+                                    inputTokens = 5_000.0,
+                                    outputTokens = 5_000.0,
+                                    cacheReadTokens = 7_500.0,
+                                    cacheWriteTokens = 2_500.0,
+                                    requests = 3.0,
+                                ),
+                        ),
+                ),
+            )
+        return ai.okou.android.api.generated.UsageSubscriptionTokens(
+            period = period,
+            granularity = granularity,
+            timezone = tz,
+            totals =
+                ai.okou.android.api.generated.UsageSubscriptionTokensTotals(
+                    totalTokens = 170_000.0,
+                    inputTokens = 35_000.0,
+                    outputTokens = 25_000.0,
+                    cacheReadTokens = 95_000.0,
+                    cacheWriteTokens = 15_000.0,
+                    requests = 18.0,
+                ),
+            models = models,
+            buckets = buckets,
+        )
+    }
 
     private fun failed(status: Int): MockResponse =
         jsonResponse("""{"error":{"code":"UNAVAILABLE","message":"Unavailable"}}""")

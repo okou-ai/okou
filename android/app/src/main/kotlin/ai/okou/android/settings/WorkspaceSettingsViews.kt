@@ -120,6 +120,14 @@ internal fun WorkspaceSettingsProgress(
         )
         return
     }
+    if (destination == SettingsDestination.ModelUsage) {
+        val state by model.modelUsage.state.collectAsStateWithLifecycle()
+        ContentReadProgress(
+            R.string.settings_refreshing_model_usage,
+            visible = state.data.refreshing,
+        )
+        return
+    }
     val label =
         when (destination) {
             SettingsDestination.ModelAccounts -> R.string.settings_refreshing_model_accounts
@@ -152,6 +160,7 @@ internal fun WorkspaceSettingsVisibility(
             model.visible(null)
             model.builtInTools?.leaveSettings()
             model.proactive?.leaveSettings()
+            model.modelUsage.leaveSettings()
         }
     }
 }
@@ -191,6 +200,15 @@ internal fun WorkspaceSettingsFeedback(
                     R.string.settings_accounts_update_failed,
                     model::dismissRefreshFailure,
                 )
+            SettingsDestination.ModelUsage -> {
+                val usageState by model.modelUsage.state.collectAsStateWithLifecycle()
+                settingsRefreshError(
+                    snackbar,
+                    usageState.data.refreshFailure,
+                    R.string.settings_model_usage_refresh_failed,
+                    model.modelUsage::dismissRefreshFailure,
+                )
+            }
             SettingsDestination.CreditBalance ->
                 settingsRefreshError(
                     snackbar,
