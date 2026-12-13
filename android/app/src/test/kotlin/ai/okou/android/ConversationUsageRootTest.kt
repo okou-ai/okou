@@ -279,7 +279,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         val actions = compose.onNodeWithTag("conversation_reply_actions").getUnclippedBoundsInRoot()
         val finishMark =
             compose.onNodeWithTag("conversation_finish_mark").getUnclippedBoundsInRoot()
-        assertEquals(8f, (actions.top - prompt.bottom).value, 1f)
+        assertEquals(20f, (actions.top - prompt.bottom).value, 1f)
         assertEquals(16f, (finishMark.top - actions.bottom).value, 1f)
         compose.onNodeWithContentDescription("Copy reply").assertDoesNotExist()
         compose.onNodeWithContentDescription("Credit usage").performClick()

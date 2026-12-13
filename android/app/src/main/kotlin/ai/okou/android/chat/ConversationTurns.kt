@@ -285,8 +285,11 @@ internal fun conversationTurns(
                     null
                 }
             val last = getOrNull(firstRowOfTurn)
-            if (last != null && turnActions != null) {
-                this[firstRowOfTurn] = last.copy(turnActions = turnActions)
+            val actionHost = last?.takeIf {
+                it.message.hasReplyBody() || it.message.isTurnFeedback()
+            }
+            if (actionHost != null && turnActions != null) {
+                this[firstRowOfTurn] = actionHost.copy(turnActions = turnActions)
             }
             if (latestTurn && (input != null || terminal != null || latestReply != null)) {
                 if (terminal?.status == "run.completed") {
@@ -295,7 +298,7 @@ internal fun conversationTurns(
                             last?.key,
                             end,
                             terminalSequence = terminal.sourceSeqId,
-                            turnActions = if (last == null) turnActions else null,
+                            turnActions = if (actionHost == null) turnActions else null,
                         )
                 }
                 latestTurn = false

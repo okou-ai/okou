@@ -254,6 +254,12 @@ class ConversationRunDebugRootTest {
         debugButton.assertIsDisplayed()
         copyButton.assertIsDisplayed()
         compose.onNodeWithContentDescription("Share reply").assertDoesNotExist()
+        val actions = compose.onNodeWithTag("conversation_reply_actions").getUnclippedBoundsInRoot()
+        val activity =
+            compose
+                .onNodeWithText(app.getString(R.string.conversation_replying))
+                .getUnclippedBoundsInRoot()
+        assertEquals(16f, (activity.top - actions.bottom).value, 1f)
         assertEquals(
             32f,
             (copyButton.getUnclippedBoundsInRoot().left -
@@ -352,8 +358,15 @@ class ConversationRunDebugRootTest {
         debugButtons.assertCountEquals(1)
         compose.onAllNodes(hasTestTag("conversation_reply_actions")).assertCountEquals(1)
         val viewport = compose.onNodeWithTag("conversation").getUnclippedBoundsInRoot()
+        val header = compose.onNodeWithTag("conversation_reply_header").getUnclippedBoundsInRoot()
         val actions = compose.onNodeWithTag("conversation_reply_actions").getUnclippedBoundsInRoot()
-        assertEquals(12f, (viewport.bottom - actions.bottom).value, 1f)
+        val processing =
+            compose
+                .onNodeWithText(app.getString(R.string.conversation_processing))
+                .getUnclippedBoundsInRoot()
+        assertEquals(4f, (actions.top - header.bottom).value, 1f)
+        assertEquals(16f, (processing.top - actions.bottom).value, 1f)
+        assertEquals(19f, (viewport.bottom - processing.bottom).value, 1f)
 
         val shadowApp = shadowOf(app)
         compose.runOnIdle { shadowApp.checkActivities(true) }
@@ -365,7 +378,7 @@ class ConversationRunDebugRootTest {
         }
 
         // First streamed reply arrives: action ownership moves from activity row to reply with zero
-        // duplicate action bars.
+        // duplicate action bars and keeps actions above the live activity row.
         app.transport.setHistoryEvents(
             CHAT_PERSONAL,
             listOf(
@@ -385,6 +398,14 @@ class ConversationRunDebugRootTest {
         debugButtons.assertCountEquals(1)
         val copyButton = compose.onNode(hasContentDescription("Copy reply") and hasClickAction())
         copyButton.assertIsDisplayed()
+        val replyActions =
+            compose.onNodeWithTag("conversation_reply_actions").getUnclippedBoundsInRoot()
+        val replying =
+            compose
+                .onNodeWithText(app.getString(R.string.conversation_replying))
+                .getUnclippedBoundsInRoot()
+        assertEquals(16f, (replying.top - replyActions.bottom).value, 1f)
+        assertEquals(19f, (viewport.bottom - replying.bottom).value, 1f)
         assertEquals(
             32f,
             (copyButton.getUnclippedBoundsInRoot().left -
@@ -399,6 +420,7 @@ class ConversationRunDebugRootTest {
     fun debugSwitchDisabledHidesActionBarDuringProcessingTurn() {
         app.settings.enabledFeatureSwitches = emptyList()
         val liveRunId = "55555555-5555-4555-8555-555555555555"
+        val longPrompt = (1..24).joinToString("\\n") { "Working quietly line $it" }
         app.transport.setHistoryEvents(
             CHAT_PERSONAL,
             listOf(
@@ -407,7 +429,7 @@ class ConversationRunDebugRootTest {
                     1,
                     type = "input.prompt",
                     payload =
-                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Working quietly"}]}}""",
+                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$longPrompt"}]}}""",
                     run = liveRunId,
                 ),
             ),
@@ -418,6 +440,14 @@ class ConversationRunDebugRootTest {
 
         compose.onNodeWithTag("conversation_reply_actions").assertDoesNotExist()
         compose.onNodeWithContentDescription("View run logs").assertDoesNotExist()
+        val viewport = compose.onNodeWithTag("conversation").getUnclippedBoundsInRoot()
+        val header = compose.onNodeWithTag("conversation_reply_header").getUnclippedBoundsInRoot()
+        val processing =
+            compose
+                .onNodeWithText(app.getString(R.string.conversation_processing))
+                .getUnclippedBoundsInRoot()
+        assertEquals(20f, (processing.top - header.bottom).value, 1f)
+        assertEquals(19f, (viewport.bottom - processing.bottom).value, 1f)
     }
 
     @OptIn(ExperimentalTestApi::class)
@@ -457,12 +487,79 @@ class ConversationRunDebugRootTest {
         val debugButton =
             compose.onNode(hasContentDescription("View run logs") and hasClickAction())
         debugButton.assertIsDisplayed()
-        assertEquals(8f, (actions.top - prompt.bottom).value, 1f)
+        assertEquals(20f, (actions.top - prompt.bottom).value, 1f)
         assertEquals(16f, (finishMark.top - actions.bottom).value, 1f)
 
         debugButton.performClick()
         val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
         assertEquals("https://debug.okou.ai/runs/$completedRunId", intent.dataString)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun debugSwitchEnabledOmitsOrphanedActionsOnBareUserSteersAndMidHistoryEmptyRuns() {
+        app.settings.enabledFeatureSwitches = listOf("_debug")
+        val earlierRunId = "88888888-8888-4888-8888-888888888888"
+        val liveRunId = "99999999-9999-4999-8999-999999999999"
+        val secondSteerId = "51385000-0000-4000-8000-000000000084"
+        app.transport.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                historyEventWire(
+                    "51385000-0000-4000-8000-000000000081",
+                    1,
+                    type = "input.prompt",
+                    payload =
+                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Silent completed turn"}]}}""",
+                    run = earlierRunId,
+                ),
+                historyEventWire(
+                    "51385000-0000-4000-8000-000000000082",
+                    2,
+                    type = "run.completed",
+                    payload = "null",
+                    run = earlierRunId,
+                ),
+                historyEventWire(
+                    "51385000-0000-4000-8000-000000000083",
+                    3,
+                    type = "input.prompt",
+                    payload =
+                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"First steered prompt"}]}}""",
+                    run = liveRunId,
+                ),
+                historyEventWire(
+                    secondSteerId,
+                    4,
+                    type = "input.prompt",
+                    payload =
+                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Second steered prompt"}]}}""",
+                    run = liveRunId,
+                ),
+            ),
+        )
+
+        openPersonalChat(expectedText = app.getString(R.string.conversation_processing))
+        waitForDebugState(expected = true)
+
+        val debugButtons =
+            compose.onAllNodes(hasContentDescription("View run logs") and hasClickAction())
+        debugButtons.assertCountEquals(1)
+        compose.onAllNodes(hasTestTag("conversation_reply_actions")).assertCountEquals(1)
+        val secondSteer = compose.onNodeWithTag("message_$secondSteerId").getUnclippedBoundsInRoot()
+        val header = compose.onNodeWithTag("conversation_reply_header").getUnclippedBoundsInRoot()
+        val actions = compose.onNodeWithTag("conversation_reply_actions").getUnclippedBoundsInRoot()
+        val processing =
+            compose
+                .onNodeWithText(app.getString(R.string.conversation_processing))
+                .getUnclippedBoundsInRoot()
+        assertTrue(header.top >= secondSteer.bottom)
+        assertEquals(4f, (actions.top - header.bottom).value, 1f)
+        assertEquals(16f, (processing.top - actions.bottom).value, 1f)
+
+        debugButtons[0].performClick()
+        val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+        assertEquals("https://debug.okou.ai/runs/$liveRunId", intent.dataString)
     }
 
     @OptIn(ExperimentalTestApi::class)

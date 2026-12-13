@@ -111,8 +111,47 @@ class ConversationReplyUsageTest {
                 nextModelNotice = null,
             )
         assertEquals(
-            mapOf("event-3" to steeredRun),
+            mapOf(ConversationCompletionKey to steeredRun),
             runUsageAnchors(steeredTimeline, steeredTranscript.terminatedRunIds),
+        )
+
+        // Once a later turn starts, the earlier steered run falls back to its latest assistant
+        // reply instead of anchoring usage on a bare user prompt.
+        val laterRun = "later-run"
+        val supersededTranscript =
+            projectHistory(
+                HistoryCheckpoint(
+                    CHAT_PERSONAL,
+                    listOf(
+                        row(1, "input.prompt"),
+                        row(2, "output.message"),
+                        row(3, "input.prompt"),
+                        row(4, "run.completed"),
+                        row(5, "input.prompt", laterRun),
+                        row(6, "output.message", laterRun),
+                        row(7, "run.completed", laterRun),
+                    ),
+                    HistoryCursor("event-7", 7),
+                ),
+            )
+        val supersededTurns =
+            conversationTurns(
+                supersededTranscript.messages,
+                supersededTranscript.liveRunIds.toSet(),
+            )
+        val supersededTimeline =
+            conversationTimeline(
+                content = supersededTurns.messages,
+                activity = null,
+                activeMessage = null,
+                replying = false,
+                completion = supersededTurns.completion,
+                summarizeRun = null,
+                nextModelNotice = null,
+            )
+        assertEquals(
+            mapOf("event-6" to laterRun, "event-2" to steeredRun),
+            runUsageAnchors(supersededTimeline, supersededTranscript.terminatedRunIds),
         )
 
         val promptlessTranscript =
