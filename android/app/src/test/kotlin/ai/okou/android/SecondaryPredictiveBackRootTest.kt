@@ -454,7 +454,13 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
             if (CHAT_PERSONAL in request.body.clone().readUtf8()) sourceRequests.add("catch-up")
             catchUp(request)
         }
-        app.fixture.historyReply = "[Project update](/chats/$CHAT_IN_PROJECT)"
+        val image = InlineImageFixture(app.fixture)
+        val imageSource = "/artifacts/${image.readyReference}"
+        image.install(
+            latest =
+                "[Project update](/chats/$CHAT_IN_PROJECT)\n\n![${image.readyAlt}]($imageSource)",
+            earlier = false,
+        )
         app.fixture.setHistoryEvents(
             CHAT_IN_PROJECT,
             listOf(
@@ -466,10 +472,13 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         )
         openChat()
         awaitText("Project update", partial = true)
+        val images = ready.chatArtifacts.inlineImages
+        waitUntilMainIdle(8_000) { images.thumbnail(CHAT_PERSONAL, imageSource) != null }
         val list = compose.onNodeWithTag("chat_list")
         val startBounds = list.getUnclippedBoundsInRoot()
         compose.onNodeWithText("Project update", substring = true).performFirstLinkClick()
         awaitText("Peer transcript")
+        val beforeImages = image.references.toList()
         val conversation = compose.onNodeWithTag("conversation")
         val back = PredictiveBackGesture(compose)
         val before = sourceRequests.toList()
@@ -480,15 +489,27 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         source.assertExists()
         compose.onNodeWithText("Project update", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Peer transcript").assertIsDisplayed()
+        val cachedImage =
+            compose.onNode(
+                hasContentDescription(image.readyAlt) and hasClickAction(),
+                useUnmergedTree = true,
+            )
+        cachedImage.assertExists()
+        compose.runOnIdle { images.invalidate(setOf(CHAT_PERSONAL)) }
+        cachedImage.assertDoesNotExist()
         back.cancel()
         source.assertDoesNotExist()
         assertEquals(before, sourceRequests.toList())
         back.assertShrinks(conversation)
         source.assertExists()
+        cachedImage.assertDoesNotExist()
         assertEquals(before, sourceRequests.toList())
+        assertEquals(beforeImages, image.references.toList())
         assertEquals(startBounds, list.getUnclippedBoundsInRoot())
         back.commit()
         awaitText("Project update", partial = true)
+        waitUntilMainIdle(8_000) { images.thumbnail(CHAT_PERSONAL, imageSource) != null }
+        assertTrue(image.references.size > beforeImages.size)
         assertEquals(startBounds, list.getUnclippedBoundsInRoot())
     }
 

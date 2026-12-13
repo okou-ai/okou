@@ -243,6 +243,10 @@ internal class InlineArtifactImages(
         if (request.source in denied.value) unavailableEntry.state
         else render(entries[request]?.value)?.copy(newlyLoaded = false)
 
+    // A Back preview must see revocations without subscribing to a slot that triggers reads.
+    fun observeCached(request: InlineImageRequest) =
+        entryChanges.map { get(request) }.distinctUntilChanged()
+
     fun observeThumbnail(threadId: String, source: String) =
         entryChanges.map { thumbnail(threadId, source) }.distinctUntilChanged()
 

@@ -2,9 +2,11 @@ package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactKind
+import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageState
 import ai.okou.android.artifacts.InlineImageStatus
@@ -83,6 +85,18 @@ import kotlinx.coroutines.flow.first
 private val imageCorner = 12.dp
 
 @Composable
+internal fun InlineArtifactImages.visibleImageState(
+    request: InlineImageRequest,
+): InlineImageState? {
+    val interactive = LocalDestinationInteractive.current
+    return remember(this, request, interactive) {
+            if (interactive) observe(request) else observeCached(request)
+        }
+        .collectAsStateWithLifecycle(initialValue = get(request))
+        .value
+}
+
+@Composable
 internal fun ConversationInlineImage(
     alt: String,
     source: String?,
@@ -111,13 +125,7 @@ internal fun ConversationInlineImage(
                     InlineImageRequest(artifacts.threadId, source, width)
                 }
             var visible by remember { mutableStateOf(false) }
-            val result =
-                if (visible) {
-                    val loaded by
-                        remember(reader, request) { reader.observe(request) }
-                            .collectAsStateWithLifecycle(initialValue = reader.get(request))
-                    loaded
-                } else reader.get(request)
+            val result = if (visible) reader.visibleImageState(request) else reader.get(request)
             VisibleImage(
                 result,
                 visible,
