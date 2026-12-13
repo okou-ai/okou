@@ -161,8 +161,10 @@ Browse inline images and videos together in document order, excluding
 media with an active outer link. Back from a reader, viewer or linked
 destination restores the document page, scroll position and keyboard
 focus at the opener. When a paragraph or table cell contains several
-links, focus returns to the exact link that opened the destination.
-Discard child content when document access is lost.
+links, focus returns to the exact link that opened the destination. After
+following several file links into a chat, return through the files in
+reverse order. If a file changes or becomes unavailable, stop there and
+discard the remaining path.
 
 ### Loading neighboring results
 
@@ -474,6 +476,10 @@ cancelling system UI restores item, zoom, scroll and focus.
   with a table and long code on a trip to the adjacent file.
 - Follow a file link below a paragraph of local times at the end of a
   document. Go back and verify the times and link keep their positions.
+- Follow two file links and then a chat link. Press Back three times and
+  verify the opening link has focus at each step. Repeat after replacing
+  the middle file while in chat. Back should show the updated file and
+  skip its former child.
 - Open a published website from its preview in the system browser. Fail
   the launch and verify the preview Snackbar appears while the existing
   preview content and action stay available.

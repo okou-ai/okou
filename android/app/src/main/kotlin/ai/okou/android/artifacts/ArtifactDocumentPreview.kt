@@ -40,6 +40,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import okio.ByteString
 
 internal data class ArtifactDocumentActions(
     val media: ChatArtifactActions,
@@ -52,9 +53,32 @@ internal data class ArtifactDocumentActions(
 
 internal data class ArtifactDocumentPreview(
     val artifactId: String,
+    val revision: ByteString,
     val openingFocus: String,
     val visit: ArtifactPreviewVisit?,
 )
+
+/** A chat detour can dispose the viewer at any depth. The visit owns its next step. */
+internal class ArtifactDocumentNavigation {
+    var preview by mutableStateOf<ArtifactDocumentPreview?>(null)
+        private set
+
+    fun open(step: ArtifactDocumentPreview) {
+        preview = step
+    }
+
+    fun close(opened: ArtifactDocumentPreview) {
+        if (preview === opened) preview = opened.copy(visit = null)
+    }
+
+    fun restored(returning: ArtifactDocumentPreview?) {
+        if (preview === returning) clear()
+    }
+
+    fun clear() {
+        preview = null
+    }
+}
 
 internal fun artifactDocumentImageScope(id: String): String = "document:$id"
 
@@ -93,12 +117,16 @@ internal fun ArtifactDocumentLayers(
                 )
             }
         else null
-    val open = model.documentPreview?.takeIf { it.artifactId == documentId }
+    val navigation = model.documentNavigation
+    val open =
+        navigation.preview?.takeIf {
+            it.artifactId == documentId && it.revision == document?.revision
+        }
     val visit = open?.visit
     val target = code?.visit?.target
     val destination = visit ?: target ?: DocumentPage
     val back = {
-        if (target != null) code.close() else if (open != null) model.closeDocumentPreview(open)
+        if (target != null) code.close() else if (open != null) navigation.close(open)
     }
     val reading = rememberArtifactPageHolder()
     LivePageHost(
@@ -135,7 +163,7 @@ internal fun ArtifactDocumentLayers(
                 entry.description,
                 wide,
                 back,
-                current = { model.documentPreview?.visit === page },
+                current = { navigation.preview?.visit === page },
                 initiallyExpanded = expanded,
             )
         } else if (page is ArtifactPreviewVisit) {
@@ -196,7 +224,7 @@ private fun rememberDocumentActions(
     val restore =
         (returning?.openingFocus ?: chatFocus).takeIf { LocalDestinationInteractive.current }
     val restored = {
-        model.restoreDocumentFocus(returning)
+        model.documentNavigation.restored(returning)
         chatFocus = null
     }
     fun open(visit: ArtifactPreviewVisit, focus: String) {

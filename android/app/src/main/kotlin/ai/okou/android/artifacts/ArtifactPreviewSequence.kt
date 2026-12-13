@@ -94,6 +94,7 @@ internal class ArtifactPreviewVisit(
     val initialLink = entries[start].source
     val opensImage = entries[start].isImage
     val readingHistory = ArtifactPreviewPageHistory()
+    val documentNavigation = ArtifactDocumentNavigation()
     var selectedIndex = start
     var entries by mutableStateOf(entries)
         private set
@@ -144,6 +145,7 @@ internal class ArtifactPreviewVisit(
     }
 
     fun denyAccess() {
+        documentNavigation.clear()
         receivedPage = null
         edge = ArtifactPreviewEdge.Denied
     }

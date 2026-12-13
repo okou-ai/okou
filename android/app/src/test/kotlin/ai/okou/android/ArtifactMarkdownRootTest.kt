@@ -250,6 +250,73 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
     @Test
+    fun chatDetourPreservesTheFullDocumentPath() = withHardwareKeyboard {
+        openChatThroughLinkedDocuments()
+        val back = compose.onNodeWithContentDescription("Back to artifact preview")
+        back.performClick()
+        assertLinkFocused("Discussion")
+        back.performClick()
+        assertLinkFocused("Overview")
+        back.performClick()
+        assertLinkFocused("Checklist")
+    }
+
+    @Test
+    fun returningFromChatStopsAtAReplacedDocument() {
+        openChatThroughLinkedDocuments()
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/artifact-bytes/checklist")
+                MockResponse().setBody("Updated checklist")
+            else respond(request)
+        }
+        val back = compose.onNodeWithContentDescription("Back to artifact preview")
+        back.performClick()
+        awaitText("Updated checklist")
+        compose.onNodeWithText("Discussion", substring = true).assertDoesNotExist()
+        back.performClick()
+        awaitText("Checklist")
+    }
+
+    @Test
+    fun returningFromChatStopsAtARevokedDocument() {
+        openChatThroughLinkedDocuments()
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/api/artifact-references/checklist1.md")
+                MockResponse().setResponseCode(403)
+            else respond(request)
+        }
+        val back = compose.onNodeWithContentDescription("Back to artifact preview")
+        back.performClick()
+        awaitText("You don’t have access to this artifact")
+        compose.onNodeWithText("Discussion", substring = true).assertDoesNotExist()
+        back.performClick()
+        awaitText("Checklist")
+    }
+
+    private fun openChatThroughLinkedDocuments() {
+        openDocument(
+            markdown =
+                "[Checklist](/artifacts/checklist1.md)\n\n[Discussion](/chats/$CHAT_PERSONAL)",
+        )
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/artifact-bytes/checklist")
+                MockResponse().setBody("[Overview](/artifacts/artifacts2.md)")
+            else respond(request)
+        }
+        fun follow(label: String) {
+            awaitText(label, partial = true)
+            compose.onNodeWithText(label, substring = true).performFirstLinkClick()
+        }
+        follow("Checklist")
+        follow("Overview")
+        follow("Discussion")
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
+    }
+
+    @Test
     fun returningFromBeyondTheNeighborRestoresTheDiagramAndLastLine() {
         val fixture =
             openDocument(
@@ -457,15 +524,16 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         }
     }
 
+    private fun assertLinkFocused(text: String) {
+        awaitText(text, partial = true)
+        val link =
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.LinkTestMarker) and
+                hasAnyAncestor(hasText(text, substring = true))
+        compose.onNode(link, useUnmergedTree = true).assertIsFocused()
+    }
+
     @Test
     fun artifactAndChatLinksReturnToTheirDocument() = withHardwareKeyboard {
-        fun assertLinkFocused(text: String) {
-            awaitText(text, partial = true)
-            val link =
-                SemanticsMatcher.keyIsDefined(SemanticsProperties.LinkTestMarker) and
-                    hasAnyAncestor(hasText(text, substring = true))
-            compose.onNode(link, useUnmergedTree = true).assertIsFocused()
-        }
         openDocument(
             markdown =
                 "[Checklist](/artifacts/checklist1.md)\n\n[Original chat](/chats/$CHAT_PERSONAL)\n\n" +

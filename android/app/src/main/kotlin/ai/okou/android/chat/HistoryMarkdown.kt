@@ -96,6 +96,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
+import okio.ByteString.Companion.encodeUtf8
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
 import org.commonmark.ext.gfm.tables.TableBlock
 import org.commonmark.ext.gfm.tables.TableCell
@@ -2154,6 +2155,8 @@ internal class ArtifactMarkdownDocument(
     // Restore the scroll offset against the localized text on the first measure.
     private val hasTime = source.mayContainMarkdownTime()
     private val initialFormat = if (hasTime) timeFormat?.invoke() else null
+    // A return path can outlive the loaded file. Keep only its revision in navigation.
+    val revision = source.encodeUtf8().sha256()
     private val blocks = parse(initialFormat)
     val images = blocks.previewPages(DocumentBlock) { true }
     // A linked image is still loaded inline even though it has no gallery entry.
