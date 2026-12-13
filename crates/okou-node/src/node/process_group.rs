@@ -274,23 +274,20 @@ mod tests {
         !process_alive(pid)
     }
 
-    /// Ensures a test-spawned detached process or background child is cleaned
-    /// up even if an assertion fails.
-    struct CleanupPid {
-        pid: libc::pid_t,
-        reap: bool,
-    }
+    /// Ensures a test-spawned detached session leader is killed and reaped
+    /// even if an assertion fails. Only valid for a direct, unreaped child
+    /// spawned with [`DropPolicy::Detach`] so its PGID cannot be reused before
+    /// `waitpid(2)` completes.
+    struct CleanupDetachedGroup(libc::pid_t);
 
-    impl Drop for CleanupPid {
+    impl Drop for CleanupDetachedGroup {
         fn drop(&mut self) {
-            if self.pid > 0 {
-                ProcessGroupHandle::from_raw_pgid(self.pid).signal(ProcessSignal::Kill);
-                if self.reap {
-                    // SAFETY: `self.pid` is a direct child spawned by this test
-                    // whose `ManagedProcessGroup` was dropped with `Detach`.
-                    unsafe {
-                        libc::waitpid(self.pid, std::ptr::null_mut(), 0);
-                    }
+            if self.0 > 0 {
+                ProcessGroupHandle::from_raw_pgid(self.0).signal(ProcessSignal::Kill);
+                // SAFETY: `self.0` is a direct, unreaped child spawned by this
+                // test whose `ManagedProcessGroup` was dropped with `Detach`.
+                unsafe {
+                    libc::waitpid(self.0, std::ptr::null_mut(), 0);
                 }
             }
         }
@@ -388,10 +385,6 @@ mod tests {
             .expect("missing READY prefix")
             .parse()
             .unwrap();
-        let _cleanup = CleanupPid {
-            pid: bg_pid,
-            reap: false,
-        };
         assert!(process_alive(bg_pid));
 
         let status = tokio::time::timeout(
@@ -411,8 +404,15 @@ mod tests {
             .await
             .expect("stdout should reach EOF once background child is killed")
             .unwrap();
+        let bg_exited = wait_for_exit(bg_pid).await;
+        if !bg_exited {
+            // SAFETY: `bg_pid` was just observed alive after teardown failed.
+            unsafe {
+                libc::kill(bg_pid, libc::SIGKILL);
+            }
+        }
         assert!(
-            wait_for_exit(bg_pid).await,
+            bg_exited,
             "background descendant {bg_pid} survived SIGKILL escalation"
         );
     }
@@ -485,10 +485,6 @@ mod tests {
             .expect("missing READY prefix")
             .parse()
             .unwrap();
-        let _cleanup = CleanupPid {
-            pid: bg_pid,
-            reap: false,
-        };
 
         drop(group);
         assert_eq!(handle.pgid(), None);
@@ -502,8 +498,15 @@ mod tests {
             wait_for_exit(leader_pgid).await,
             "session leader {leader_pgid} survived KillGroup drop"
         );
+        let bg_exited = wait_for_exit(bg_pid).await;
+        if !bg_exited {
+            // SAFETY: `bg_pid` was just observed alive after drop teardown failed.
+            unsafe {
+                libc::kill(bg_pid, libc::SIGKILL);
+            }
+        }
         assert!(
-            wait_for_exit(bg_pid).await,
+            bg_exited,
             "background descendant {bg_pid} survived KillGroup drop"
         );
     }
@@ -521,10 +524,7 @@ mod tests {
                 .unwrap();
         let handle = group.handle();
         let pgid = handle.pgid().unwrap();
-        let _cleanup = CleanupPid {
-            pid: pgid,
-            reap: true,
-        };
+        let _cleanup = CleanupDetachedGroup(pgid);
         let mut stdout = BufReader::new(group.take_stdout().unwrap());
         let mut line = String::new();
         tokio::time::timeout(Duration::from_secs(5), stdout.read_line(&mut line))
