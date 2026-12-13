@@ -978,3 +978,29 @@ test("home keeps newer panel progress after dismissal when a completion event is
   const dialog = await intro("slack");
   await findFastControl("button", "Add to Slack", dialog);
 });
+
+test("dismissing a loading menu keeps focus and applies the newer progress without reopening", async () => {
+  const data = rewards(["connector", "checkin"]);
+  data.progress = { completed: 1, total: 2 };
+  context.mocks.api(getStartedContract.progress, ({ respond }) => {
+    return respond(200, { completed: 0, total: 2 });
+  });
+  const panel = context.mocks.deferred<void>();
+  serve(data, () => {
+    return panel.promise;
+  });
+  await home();
+  const entry = await open();
+  expect(entry).toHaveTextContent("0/2");
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(entry).toHaveFocus();
+  });
+  panel.resolve();
+  await waitFor(() => {
+    expect(entry).toHaveTextContent("1/2");
+  });
+  expect(entry).toHaveFocus();
+  expect(screen.queryByRole("menu")).toBeNull();
+});
