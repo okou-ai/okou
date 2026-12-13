@@ -111,6 +111,10 @@ set -euo pipefail
   echo "unexpected lscpu invocation: $*" >&2
   exit 1
 }
+if [ -n "${MOCK_CONTENDER_START_FIFO:-}" ]; then
+  IFS= read -r marker <"$MOCK_CONTENDER_START_FIFO"
+  [ "$marker" = select ]
+fi
 printf '%s\n' "$MOCK_LSCPU_OUTPUT"
 FAKE_LSCPU
 
@@ -214,6 +218,9 @@ if [ -n "${MOCK_CHILD_ENTER_FIFO:-}" ]; then
   printf 'entered\n' >"$MOCK_CHILD_ENTER_FIFO"
   IFS= read -r release <"$MOCK_CHILD_RELEASE_FIFO"
   [ "$release" = release ]
+elif [ -n "${MOCK_HOLDER_RELEASE_FIFO:-}" ]; then
+  # Selection is now observable. The holder need not wait for our result collection.
+  printf 'release\n' >"$MOCK_HOLDER_RELEASE_FIFO"
 fi
 echo "native fairness result: ${MOCK_NATIVE_STATUS:-0}"
 exit "${MOCK_NATIVE_STATUS:-0}"
@@ -284,6 +291,8 @@ run_invocation() {
     MOCK_LSCPU_OUTPUT="$online_cpus" \
     MOCK_CHILD_ENTER_FIFO="${MOCK_CHILD_ENTER_FIFO:-}" \
     MOCK_CHILD_RELEASE_FIFO="${MOCK_CHILD_RELEASE_FIFO:-}" \
+    MOCK_CONTENDER_START_FIFO="${MOCK_CONTENDER_START_FIFO:-}" \
+    MOCK_HOLDER_RELEASE_FIFO="${MOCK_HOLDER_RELEASE_FIFO:-}" \
     MOCK_SSH_FAILURES="${MOCK_SSH_FAILURES:-0}" \
     MOCK_NATIVE_STATUS="${MOCK_NATIVE_STATUS:-0}" \
     MOCK_NATIVE_TEST_MISSING="${MOCK_NATIVE_TEST_MISSING:-0}" \
@@ -296,7 +305,7 @@ run_invocation() {
     TEST_BIN="$test_bin" \
     GITHUB_RUN_ID="$run_id" \
     GITHUB_RUN_ATTEMPT=1 \
-    timeout 15 bash "$fairness_script"
+    timeout --verbose 15 bash "$fairness_script"
 }
 
 assert_selected_cpu() {
@@ -443,32 +452,72 @@ test_repaired_holder() (
   local contender_errors="${case_root}/contender.err"
   local entered_fifo="${case_root}/child-entered"
   local release_fifo="${case_root}/child-release"
-  local holder_job_ref contender_job_ref holder_pid="" entry_fd release_fd marker
+  local start_fifo="${case_root}/contender-start"
+  local holder_job_ref contender_job_ref entry_fd holder_release_fd start_fd marker
+  local holder_pid="" contender_pid="" holder_status=0 contender_status=0
 
-  cleanup_case() {
+  report_invocation() {
+    local role=$1 status=$2 worker=unknown
+    local dir="${case_root}/${role}"
+    if [ -f "$dir/unit-status" ]; then
+      worker=$(<"$dir/unit-status")
+    fi
+    echo "  $role: wrapper=$status worker=$worker" >&2
+    if [ -d "$dir/durable" ]; then
+      echo "  durable result directory still present" >&2
+    fi
+    sed -n -e '/^timeout: sending signal /p' \
+      -e '/^HOST_CPU_SELECTED_CPU=/p' -e '/^native fairness result: /p' \
+      -e '/^durable runner behavior unit was not collected$/p' \
+      "$dir.out" "$dir.err" >&2
+  }
+
+  finish_invocations() {
+    # Unblock both gates if a readiness or lock assertion failed.
+    if [ "$1" = abort ]; then
+      printf 'abort\n' >&"$start_fd"
+      printf 'release\n' >&"$holder_release_fd"
+    fi
+    if [ -n "$contender_pid" ]; then
+      wait "$contender_pid" || contender_status=$?
+      contender_pid=""
+    fi
+    if [ "$contender_status" -ne 0 ]; then
+      # A failed contender may never have reached its delegated child.
+      printf 'release\n' >&"$holder_release_fd"
+    fi
     if [ -n "$holder_pid" ]; then
-      kill "$holder_pid" 2>/dev/null || true
-      wait "$holder_pid" 2>/dev/null || true
+      wait "$holder_pid" || holder_status=$?
+      holder_pid=""
+    fi
+    if [ "$1" = abort ] || [ "$holder_status" -ne 0 ] || [ "$contender_status" -ne 0 ]; then
+      report_invocation holder "$holder_status"
+      report_invocation contender "$contender_status"
     fi
   }
-  trap cleanup_case EXIT
 
   prepare_case "$case_root"
-  mkfifo "$entered_fifo" "$release_fifo"
+  mkfifo "$entered_fifo" "$release_fifo" "$start_fifo"
   exec {entry_fd}<>"$entered_fifo"
-  exec {release_fd}<>"$release_fifo"
+  exec {holder_release_fd}<>"$release_fifo"
+  exec {start_fd}<>"$start_fifo"
   holder_job_ref=$(job_ref_for_start_index repaired-holder 103 0 2)
   contender_job_ref=$(job_ref_for_start_index repaired-contender 104 0 2)
 
+  # Stage concurrently, but only let the contender enumerate CPUs after both lock probes.
+  trap 'finish_invocations abort' EXIT
   MOCK_CHILD_ENTER_FIFO="$entered_fifo" \
     MOCK_CHILD_RELEASE_FIFO="$release_fifo" \
     run_invocation "$case_root" holder "$holder_job_ref" 103 \
     >"$holder_output" 2>"$holder_errors" &
   holder_pid=$!
-  IFS= read -r -t 5 marker <&"$entry_fd" || {
-    sed 's/^/  /' "$holder_errors" >&2
+  MOCK_CONTENDER_START_FIFO="$start_fifo" \
+    MOCK_HOLDER_RELEASE_FIFO="$release_fifo" \
+    run_invocation "$case_root" contender "$contender_job_ref" 104 \
+    >"$contender_output" 2>"$contender_errors" &
+  contender_pid=$!
+  IFS= read -r -t 5 marker <&"$entry_fd" ||
     fail "repaired holder child did not start"
-  }
   [ "$marker" = entered ] || fail "invalid repaired holder entry marker"
   assert_selected_cpu "${case_root}/holder" 1 \
     "first repaired invocation did not select the first candidate"
@@ -477,28 +526,21 @@ test_repaired_holder() (
   assert_lock_held "${case_root}/locks/interim/cpu-1.lock" \
     "repaired holder did not retain the interim lock"
 
-  run_invocation "$case_root" contender "$contender_job_ref" 104 \
-    >"$contender_output" 2>"$contender_errors" || {
-    sed 's/^/  /' "$contender_errors" >&2
+  printf 'select\n' >&"$start_fd"
+  finish_invocations normal
+  trap - EXIT
+  [ "$holder_status" -eq 0 ] || fail "repaired holder failed after child release"
+  [ "$contender_status" -eq 0 ] ||
     fail "contender failed while another repaired invocation held CPU 1"
-  }
   assert_selected_cpu "${case_root}/contender" 2 \
     "another repaired holder did not force rotation"
 
-  printf 'release\n' >&"$release_fd"
-  wait "$holder_pid" || {
-    sed 's/^/  /' "$holder_errors" >&2
-    fail "repaired holder failed after child release"
-  }
-  holder_pid=""
   assert_existing_lock_available \
     "${case_root}/locks/pre-r5c/cpu-1.lock" \
     "repaired holder retained the pre-R5c lock after exit"
   assert_existing_lock_available \
     "${case_root}/locks/interim/cpu-1.lock" \
     "repaired holder retained the interim lock after exit"
-  cleanup_case
-  trap - EXIT
 )
 
 test_all_busy_failure() (
