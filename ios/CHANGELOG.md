@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.94.3](https://github.com/okou-ai/okou/compare/ios-v0.94.2...ios-v0.94.3) (2026-12-13)
+
+
+### Refactoring
+
+* **api:** retire legacy chat connector access compatibility ([#56027](https://github.com/okou-ai/okou/issues/56027)) ([1719958](https://github.com/okou-ai/okou/commit/1719958719f6ff1d9da821c8f70b943ad9249a7b))
+
 ## [0.94.2](https://github.com/okou-ai/okou/compare/ios-v0.94.1...ios-v0.94.2) (2026-12-13)
 
 

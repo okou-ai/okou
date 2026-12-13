@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.41.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.40.2...guest-contracts-v0.41.0) (2026-12-13)
+
+
+### Features
+
+* share remote nodes with scoped relay access and run-owned sandbox nodes ([#56055](https://github.com/okou-ai/okou/issues/56055)) ([ba2669a](https://github.com/okou-ai/okou/commit/ba2669a9b1089778fa76cb57c244370e584d07f2))
+
 ## [0.40.2](https://github.com/okou-ai/okou/compare/guest-contracts-v0.40.1...guest-contracts-v0.40.2) (2026-12-13)
 
 ## [0.40.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.40.0...guest-contracts-v0.40.1) (2026-12-13)

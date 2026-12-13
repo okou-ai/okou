@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.135.0](https://github.com/okou-ai/okou/compare/android-v0.134.0...android-v0.135.0) (2026-12-13)
+
+
+### Features
+
+* **android:** show subscription model token usage in settings ([#56036](https://github.com/okou-ai/okou/issues/56036)) ([653ab6d](https://github.com/okou-ai/okou/commit/653ab6d33a46d3822f1ab69601b13c5c3dd65de2))
+* share remote nodes with scoped relay access and run-owned sandbox nodes ([#56055](https://github.com/okou-ai/okou/issues/56055)) ([ba2669a](https://github.com/okou-ai/okou/commit/ba2669a9b1089778fa76cb57c244370e584d07f2))
+
+
+### Bug Fixes
+
+* **android:** align built-in tool settings with web ([#56024](https://github.com/okou-ai/okou/issues/56024)) ([c06a789](https://github.com/okou-ai/okou/commit/c06a789eec889c71662313acc66f44dead371e80))
+* **android:** place turn actions above activity and refine textless turn ownership ([#56029](https://github.com/okou-ai/okou/issues/56029)) ([0765be5](https://github.com/okou-ai/okou/commit/0765be56d32875818ecceec396f68ace96774f26))
+
+
+### Performance Improvements
+
+* **android:** coalesce draft writes and unblock chat cache reads ([#55852](https://github.com/okou-ai/okou/issues/55852)) ([83a4c29](https://github.com/okou-ai/okou/commit/83a4c2960acc304dfbf02dcf3658e0d72c4874df))
+
 ## [0.134.0](https://github.com/okou-ai/okou/compare/android-v0.133.6...android-v0.134.0) (2026-12-13)
 
 
