@@ -17,7 +17,6 @@ import android.graphics.Bitmap
 import android.util.Log
 import android.util.LruCache
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
@@ -154,7 +153,6 @@ internal constructor(
     private val cache: ChatCacheStore.Lease? = null,
     catalogChanges: Flow<ChatChanges> = emptyFlow(),
     unavailableChat: Flow<String?> = emptyFlow(),
-    warmedChatEvictions: Flow<String> = emptyFlow(),
     private val wallMillis: () -> Long = System::currentTimeMillis,
     private val snapshotClock: TimeSource = MemorySnapshotClock,
     private val onCatalogDenied: () -> Unit = {},
@@ -179,18 +177,14 @@ internal constructor(
     )
 
     private val catalogs = LinkedHashMap<ArtifactQuery, CachedCatalog>(8, 0.75f, true)
-    // The active query and seven recent ones share the eight-catalog budget.
-    private val recentCatalogs = mutableStateListOf<ArtifactCatalogState>()
 
     private data class RecentPreview(
         val state: ArtifactPreviewState,
         val imageKey: MemoryCache.Key?,
         val isFittedImage: Boolean = false,
-        val lastUse: Long,
     )
 
-    private val previews = mutableStateMapOf<String, RecentPreview>()
-    private var previewOrder = 0L
+    private val previews = LinkedHashMap<String, RecentPreview>(3, 0.75f, true)
 
     private data class ThumbnailKey(val url: String, val item: String?, val revision: String?)
 
@@ -254,15 +248,12 @@ internal constructor(
         viewModelScope.launch {
             unavailableChat.collect { threadId ->
                 missingThread = threadId
-                if (threadId != null) onChatUnavailable(threadId)
+                if (threadId != null) {
+                    inlineImages.invalidate(setOf(threadId))
+                    evictChatCatalog(threadId)
+                }
             }
         }
-        viewModelScope.launch { warmedChatEvictions.collect(::onChatUnavailable) }
-    }
-
-    private fun onChatUnavailable(threadId: String) {
-        inlineImages.invalidate(setOf(threadId))
-        evictChatCatalog(threadId)
     }
 
     private fun startCatalogReads(currentQuery: ArtifactQuery) {
@@ -403,54 +394,21 @@ internal constructor(
         }
     }
 
-    /** Back observes eviction without changing the active query or recency. */
-    internal fun peekCachedCatalog(query: ArtifactQuery): ArtifactCatalogState? =
-        recentCatalogs.firstOrNull {
-            it.query == query
-        }
-
-    private fun rememberCatalog(current: ArtifactCatalogState) {
-        val related = current.relatedChats
-        val workflows = current.workflows
-        if (current.catalog == null && related.confirmed == null && workflows.confirmed == null)
-            return
-        recentCatalogs +=
-            ArtifactCatalogState(
-                query = current.query,
-                catalog = current.catalog,
-                relatedChats =
-                    RelatedChatResourcesState(
-                        confirmed = related.confirmed,
-                        failure =
-                            related.failure?.takeIf { it == RelatedChatReadFailure.AccessLost },
-                    ),
-                workflows = WorkflowResourcesState(confirmed = workflows.confirmed),
-            )
-        if (recentCatalogs.size > 7) {
-            val retained = previewVisit?.query
-            recentCatalogs.removeAt(recentCatalogs.indexOfFirst { it.query != retained })
-        }
-    }
-
     internal fun query(next: ArtifactQuery, debounce: Boolean) {
-        val current = mutable.value
-        if (next == current.query) return
+        if (next == mutable.value.query) return
         catalogJob?.cancel()
         relatedRefresh.cancel()
         workflowRefresh.cancel()
-        val cached = peekCachedCatalog(next)
-        if (cached != null) recentCatalogs.remove(cached)
-        rememberCatalog(current)
         mutable.update {
             it.copy(
                 query = next,
-                catalog = cached?.catalog,
+                catalog = freshCatalog(next),
                 failedRead = null,
                 refreshFailure = null,
                 reading = null,
                 initialReadRound = null,
-                relatedChats = cached?.relatedChats ?: RelatedChatResourcesState(),
-                workflows = cached?.workflows ?: WorkflowResourcesState(),
+                relatedChats = RelatedChatResourcesState(),
+                workflows = WorkflowResourcesState(),
             )
         }
         readCatalog(debounce = debounce)
@@ -596,25 +554,23 @@ internal constructor(
         if (documentImages?.artifactId in ids) documentImages = null
     }
 
-    internal fun peekCachedPreview(id: String): ArtifactPreviewState? {
-        val recent = previews[id] ?: return null
-        val bitmap = recent.imageKey?.let(service.images::cachedBitmap) ?: return recent.state
-        val image = ArtifactContent.Image(bitmap, recent.imageKey)
-        val content =
-            if (recent.state.content is ArtifactContent.WebsiteCover)
-                ArtifactContent.WebsiteCover(image)
-            else image
-        return recent.state.copy(content = content)
-    }
-
-    private fun initialPreview(id: String, item: ArtifactItem?): ArtifactPreviewState {
-        previews[id]?.let { previews[id] = it.copy(lastUse = ++previewOrder) }
-        return peekCachedPreview(id)
+    private fun initialPreview(id: String, item: ArtifactItem?): ArtifactPreviewState =
+        previews[id]?.let { recent ->
+            val bitmap = recent.imageKey?.let(service.images::cachedBitmap)
+            if (bitmap == null) recent.state
+            else {
+                val image = ArtifactContent.Image(bitmap, recent.imageKey)
+                val content =
+                    if (recent.state.content is ArtifactContent.WebsiteCover)
+                        ArtifactContent.WebsiteCover(image)
+                    else image
+                recent.state.copy(content = content)
+            }
+        }
             ?: run {
                 val info = if (item == null) knownMessageSiteInfo(id) else null
                 ArtifactPreviewState(id, item ?: info?.item, info = info)
             }
-    }
 
     internal fun prepareNeighbors(visit: ArtifactPreviewVisit, index: Int, ready: Boolean) {
         if (previewVisit !== visit || visit.edge == ArtifactPreviewEdge.Denied) return
@@ -706,25 +662,22 @@ internal constructor(
     }
 
     private fun rememberPreview(preview: ArtifactPreviewState, fitted: MemoryCache.Key? = null) {
-        val order = ++previewOrder
         previews[preview.id] =
             when (val content = preview.content) {
                 is ArtifactContent.Image ->
-                    RecentPreview(preview.copy(content = null), content.memoryKey, lastUse = order)
+                    RecentPreview(preview.copy(content = null), content.memoryKey)
                 is ArtifactContent.WebsiteCover ->
                     RecentPreview(
                         preview.copy(content = ArtifactContent.WebsiteCover(null)),
                         content.image?.memoryKey,
-                        lastUse = order,
                     )
-                else ->
-                    RecentPreview(preview, fitted, isFittedImage = fitted != null, lastUse = order)
+                else -> RecentPreview(preview, fitted, isFittedImage = fitted != null)
             }
         if (fitted == null) {
             val documents = previews.values.filterNot { it.isFittedImage }
-            if (documents.size > 3) previews.remove(documents.minBy { it.lastUse }.state.id)
+            if (documents.size > 3) previews.remove(documents.first().state.id)
         }
-        if (previews.size > 64) previews.remove(previews.values.minBy { it.lastUse }.state.id)
+        if (previews.size > 64) previews.remove(previews.keys.first())
     }
 
     internal fun retainedExternalImageId(): String? =
@@ -1268,6 +1221,7 @@ internal constructor(
                 evictChatCatalog(it, ArtifactCatalogFailure.Missing)
                 return
             }
+            catalogs.remove(query)
         }
         val failure =
             when {
@@ -1294,20 +1248,14 @@ internal constructor(
         failure: ArtifactCatalogFailure = ArtifactCatalogFailure.ChatUnavailable,
     ) {
         val query = ArtifactQuery(chatThreadId = threadId)
-        val index = recentCatalogs.indexOfFirst { it.query == query }
-        if (index >= 0)
-            recentCatalogs[index] = ArtifactCatalogState(query = query, failedRead = failure)
+        catalogs.remove(query)
         (previews.values.map { it.state } +
                 listOfNotNull(mutable.value.preview) +
                 mutable.value.adjacentPreviews.values)
             .filter { it.isFullScreenMedia && it.info?.sourceChatId == threadId }
             .distinctBy { it.id }
             .forEach(::forgetImage)
-        // Only retain previews known to come from a different chat.
-        previews.values.removeAll {
-            val source = it.state.info?.sourceChatId
-            source == null || source == threadId
-        }
+        previews.clear()
         cache?.let {
             storeCatalog {
                 it.deleteArtifactCatalog(threadId)
@@ -1354,7 +1302,7 @@ internal constructor(
         previewVisit?.denyAccess()
         sourceReturnVisit?.denyAccess()
         cancelPreviewReads()
-        recentCatalogs.clear()
+        catalogs.clear()
         previews.clear()
         thumbnails.evictAll()
         thumbnailRevision++
@@ -1952,6 +1900,7 @@ internal suspend fun <T> retryArtifactOperation(
 
 private fun ArtifactPreviewState.withoutSave(): ArtifactPreviewState =
     copy(access = access?.copy(save = null, previewOnly = true))
+
 private fun <K, V> LinkedHashMap<K, V>.remember(
     key: K,
     value: V,

@@ -18,6 +18,7 @@ import ai.okou.android.isKeyboardFocus
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberReducedMotion
+import ai.okou.android.retainLivePageContent
 import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.state.ConversationSharePosition
 import ai.okou.android.state.rememberConversationSharePosition
@@ -203,9 +204,7 @@ internal fun ConversationRoute(
         CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
             val selected = model.uiState.collectAsStateWithLifecycle().value
             val state =
-                if (!interactive && historyAvailable && selected.thread?.id != threadId)
-                    model.peekCachedConversation(threadId) ?: ConversationUiState()
-                else selected
+                retainLivePageContent(interactive || selected.thread?.id == threadId, selected)
             val mailModel = LocalMailDrafts.current.takeIf { historyAvailable }
             val mailSwitches = mailModel?.switches?.collectAsStateWithLifecycle()?.value
             val showMailCards = mailModel != null || LocalConversationCardModelsPending.current

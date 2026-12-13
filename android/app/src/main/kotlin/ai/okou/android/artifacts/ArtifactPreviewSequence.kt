@@ -113,18 +113,6 @@ internal class ArtifactPreviewVisit(
     fun mediaState(source: String): ArtifactPreviewMediaState =
         mediaStates.getOrPut(source) { ArtifactPreviewMediaState() }
 
-    // A catalog file can resolve to a video or image. Keep the correct frame on the way
-    // back from its source chat even if another preview has since replaced the media.
-    fun rememberResolvedKind(index: Int, kind: ArtifactKind) {
-        val entry = entries[index]
-        val item = entry.item ?: return
-        if (item.kind == kind) return
-        entries =
-            entries.toMutableList().apply {
-                this[index] = entry.copy(item = item.copy(kind = kind))
-            }
-    }
-
     fun consumeInitialAutoPlay(index: Int): Boolean {
         if (!pendingAutoPlay || index != initialIndex) return false
         pendingAutoPlay = false
@@ -249,12 +237,12 @@ internal fun ArtifactPreviewSequence(
     val selected = selectedEntry.source
     val restoreSourceFocus = page.restoreSourceArtifactId == selected
     val catalog by model.state.collectAsStateWithLifecycle()
-    val interactive = LocalDestinationInteractive.current
-    val state = retainLivePageContent(interactive || model.previewVisit === visit, catalog)
-    fun previewFor(id: String) =
-        state.preview(id) ?: if (!interactive) model.peekCachedPreview(id) else null
-    val current =
-        if (interactive) state.preview?.takeIf { it.id == selected } else previewFor(selected)
+    val state =
+        retainLivePageContent(
+            LocalDestinationInteractive.current || model.previewVisit === visit,
+            catalog,
+        )
+    val current = state.preview?.takeIf { it.id == selected }
     val revoked = model.previewVisitProblem(selected)
     val image = current?.item?.kind?.let { it == ArtifactKind.Image } ?: selectedEntry.isImage
     val video = current?.item?.kind?.let { it == ArtifactKind.Video } ?: selectedEntry.isVideo
@@ -303,7 +291,6 @@ internal fun ArtifactPreviewSequence(
         }
     fun openSource(source: ConfirmedChat) {
         if (onSource == null) return
-        current?.item?.let { visit.rememberResolvedKind(settledPage, it.kind) }
         export.leavePreview()
         page.restoreSourceArtifactId = selected
         onSource(source)
@@ -356,7 +343,7 @@ internal fun ArtifactPreviewSequence(
             ) { index, zoom, viewer, pagingActions, modifier, animationScale ->
                 val entry = visit.entries[index]
                 val active = index == pager.settledPage
-                val read = previewFor(entry.source)
+                val read = state.preview(entry.source)
                 val problem = model.previewVisitProblem(entry.source)
                 val preview =
                     if (problem == null || read?.problem != null) read

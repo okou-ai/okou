@@ -152,8 +152,8 @@ Settings.
 Within the detail pane, predictive Back returns from Chat resources,
 Full-screen code, an inline artifact, and Find results to the conversation.
 It also returns from a resource preview to the resource list, from a document
-image sequence to the document, and from a chat detour to its originating
-chat, For You, artifact, or recovery source. Direct workflow and connector
+image sequence to the document, and from a chat detour to For You, an
+artifact, or a recovery source. Direct workflow and connector
 details preview their source. Connector permissions without pending changes
 preview Connector Detail, or return to the Chat Options entry when opened
 directly. A clean workflow editor previews its detail page, and a chat
@@ -173,25 +173,10 @@ media, or fetch a mail batch for the revealed page.
 If a resource list gains another page while a file is open, dragging Back
 shows the loaded rows. Cancelling keeps the file open without fetching that
 page. Once Back commits, resume paging when the last loaded row is visible.
-Use only cached thumbnails and video posters on a page revealed by Back.
-If a poster failed to load before opening its source chat, cancelling Back
-must not retry it. Returning to the video resumes normal loading.
-
-Follow a link from chat A to chat B and drag Back. Show A's available
-messages from the current workspace cache, or the normal conversation
-frame if they have been evicted. If a background check removes A's history
-during the gesture because access was lost, immediately remove A's messages
-and cached resources from the preview, even if A is still listed. Keep B
-selected and keep previews known to belong to other chats. Cancelling
-must not refresh A or mark it read. Commit to resume A and its normal refresh.
-If the link started in A's resources, opening and closing B's resources
-must leave A's cached rows and document available during Back. Reveal the
-original selection without switching catalogs or starting another read.
-When the cached content is gone, keep the page frame until Back commits.
-Use the known media type even if the catalog listed a video as a generic file.
-If A is hidden or removed while dragging Back from B, dismiss the preview
-of A, including its resources or inline artifact. Keep B selected when the
-gesture ends. A fresh Back handles the unavailable chat on release.
+Use only cached thumbnails, video posters, and chat inline images on a page
+revealed by Back. Cancelling must not retry a missing image or poster, and
+cache invalidation drops the revealed image immediately. Committing Back
+resumes normal loading.
 
 From a document image, reveal the document at its reading position, even
 in a mixed gallery. Pause video when the drag starts and keep its surface
@@ -210,12 +195,12 @@ input until the gesture commits. Cancelling keeps the search field, selection,
 query and result position. Completing closes Search using the same return behavior
 as its toolbar Back button. In a wide layout Search keeps this priority when
 Conversation Find shows results or a selected match. Returning from a selected
-Find match to results, same-chat anchor jumps, share selection, and the
-composer's workflow picker keep their Back behavior on release. A dirty
-workflow editor asks to discard changes on release. A workflow write or
-handoff keeps its existing Back guard. Connector permissions with pending
-changes ask to discard on release. While saving, Back keeps the page open.
-These guarded actions show no page preview.
+Find match to results, cross-chat linked detours, same-chat anchor jumps,
+share selection, and the composer's workflow picker keep their Back behavior
+on release. A dirty workflow editor asks to discard changes on release. A
+workflow write or handoff keeps its existing Back guard. Connector permissions
+with pending changes ask to discard on release. While saving, Back keeps the
+page open. These guarded actions show no page preview.
 The IME, menus, dialogs, full-screen image viewer and sheets, including
 Personal Instructions, take precedence. IME insets
 pause the page preview. Once Android delivers Back to the page, complete the

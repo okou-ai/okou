@@ -3308,31 +3308,8 @@ internal fun OkouApp(
         )
     val detailViewport =
         IntSize(window.width - (listWidth.takeIf { showList || expandedCode } ?: 0), window.height)
-    @Composable
     fun contextualBackPage(): WorkspaceDetailPage? {
-        if (linkedFrom != null) {
-            val source = rememberWorkspaceChatNavigation(listState, linkedFrom.threadId).value
-            if (source.thread == null) return null
-            val origin = linkedFrom.navigation
-            if (origin.chatResourcesId != null)
-                return WorkspaceDetailPage.Resources(origin.chatResourcesId)
-            val main = mainPage(navigationTarget(origin))
-            val link = origin.chatArtifactLink ?: return main
-            val preview = linkedFrom.preview
-            if (
-                (link == RetainedExternalImagePreview || link == MermaidChatImageSource) &&
-                    preview == null
-            )
-                return null
-            return WorkspaceDetailPage.InlineArtifact(
-                checkNotNull(origin.inlineArtifactPageKey()),
-                main.key,
-                preview?.initialLink ?: link,
-                linkedFrom.threadId,
-                preview,
-                preview?.opensImage == true,
-            )
-        }
+        if (linkedFrom != null) return null
         val recoveryOrigin = recoveryNewChatOrigin
         return when {
             recoveryOrigin != null && target is WorkspaceTarget.NewChat ->
@@ -3368,11 +3345,8 @@ internal fun OkouApp(
                         contextualBackPage()
                             ?.takeUnless { it.key == detailRoute.key }
                             ?.let {
-                                val depth =
-                                    if (linkedFrom != null) (linkDepth - 1).coerceAtLeast(0)
-                                    else linkDepth
                                 LivePredictiveBackSpec(
-                                    WorkspaceDetailRoute(it, depth, linkGeneration),
+                                    WorkspaceDetailRoute(it, linkDepth, linkGeneration),
                                     ::back,
                                 )
                             }
@@ -4318,6 +4292,12 @@ internal fun OkouApp(
                             val resourcesId = page.threadId
                             val history = chats.history
                             val conversation by history.uiState.collectAsStateWithLifecycle()
+                            val resourcesHistory =
+                                retainLivePageContent(
+                                    LocalDestinationInteractive.current ||
+                                        conversation.thread?.id == resourcesId,
+                                    conversation,
+                                )
                             if (LocalDestinationInteractive.current) {
                                 LifecycleResumeEffect(history, resourcesId) {
                                     history.invalidate(resourcesId)
@@ -4349,16 +4329,10 @@ internal fun OkouApp(
                                         )
                                     },
                                     history =
-                                        conversation.takeIf {
+                                        resourcesHistory.takeIf {
                                             it.thread?.id == resourcesId
-                                        }
-                                            ?: history.peekCachedConversation(resourcesId)
-                                            ?: ConversationUiState(),
+                                        } ?: ConversationUiState(),
                                     resourceFocusKey = linkFocusKey,
-                                    returnVisit =
-                                        linkedFrom?.preview?.takeIf {
-                                            linkedFrom.navigation.chatResourcesId == resourcesId
-                                        },
                                     availableRelatedChats = availableChats,
                                     threads = threads,
                                     onSource = ::showArtifactSource,
@@ -4589,18 +4563,7 @@ internal fun OkouApp(
                                                     )
                                                 },
                                             findTarget = findVisit?.target.takeIf { currentMain },
-                                            linkPosition =
-                                                if (currentMain) linkPosition
-                                                else
-                                                    remember(linkedFrom) {
-                                                        linkedFrom
-                                                            ?.takeIf { it.threadId == target.id }
-                                                            ?.let {
-                                                                ConversationLinkPosition(
-                                                                    source = it.source,
-                                                                )
-                                                            }
-                                                    },
+                                            linkPosition = linkPosition.takeIf { currentMain },
                                             onLink = ::openMessageLink,
                                             onBrowserUnavailable = ::reportBrowserUnavailable,
                                             onCopyFeedback = {

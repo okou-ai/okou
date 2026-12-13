@@ -25,8 +25,6 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlinx.coroutines.runBlocking
-import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -445,7 +443,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
 
     @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
-    fun linkedChatRevealsItsSourceWithoutMovingTheWideList() {
+    fun linkedChatHandlesBackOnReleaseWithoutMovingTheWideList() {
         val sourceRequests = CopyOnWriteArrayList<String>()
         app.fixture.beforeHistoryResponse = { request ->
             val path = checkNotNull(request.requestUrl).encodedPath
@@ -456,13 +454,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
             if (CHAT_PERSONAL in request.body.clone().readUtf8()) sourceRequests.add("catch-up")
             catchUp(request)
         }
-        val image = InlineImageFixture(app.fixture)
-        val imageSource = "/artifacts/${image.readyReference}"
-        image.install(
-            latest =
-                "[Project update](/chats/$CHAT_IN_PROJECT)\n\n![${image.readyAlt}]($imageSource)",
-            earlier = false,
-        )
+        app.fixture.historyReply = "[Project update](/chats/$CHAT_IN_PROJECT)"
         app.fixture.setHistoryEvents(
             CHAT_IN_PROJECT,
             listOf(
@@ -474,77 +466,68 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         )
         openChat()
         awaitText("Project update", partial = true)
-        val images = ready.chatArtifacts.inlineImages
-        waitUntilMainIdle(8_000) { images.thumbnail(CHAT_PERSONAL, imageSource) != null }
         val list = compose.onNodeWithTag("chat_list")
         val startBounds = list.getUnclippedBoundsInRoot()
         compose.onNodeWithText("Project update", substring = true).performFirstLinkClick()
         awaitText("Peer transcript")
-        val beforeImages = image.references.toList()
         val conversation = compose.onNodeWithTag("conversation")
+        val conversationBounds = conversation.getUnclippedBoundsInRoot()
         val back = PredictiveBackGesture(compose)
         val before = sourceRequests.toList()
         assertTrue(before.isNotEmpty())
         val source =
             compose.onNodeWithText("Project update", substring = true, useUnmergedTree = true)
-        back.assertShrinks(conversation)
-        source.assertExists()
-        compose.onNodeWithText("Project update", substring = true).assertDoesNotExist()
+        back.start()
+        assertEquals(conversationBounds, conversation.getUnclippedBoundsInRoot())
+        source.assertDoesNotExist()
         compose.onNodeWithText("Peer transcript").assertIsDisplayed()
+        back.cancel()
+        assertEquals(before, sourceRequests.toList())
+        assertEquals(startBounds, list.getUnclippedBoundsInRoot())
+        back.start()
+        assertEquals(conversationBounds, conversation.getUnclippedBoundsInRoot())
+        source.assertDoesNotExist()
+        back.commit()
+        awaitText("Project update", partial = true)
+        assertEquals(startBounds, list.getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    fun resourcesBackKeepsConversationInlineImagesCacheOnlyUntilCommit() {
+        val image = InlineImageFixture(app.fixture)
+        val imageSource = "/artifacts/${image.readyReference}"
+        image.install(
+            latest = "![${image.readyAlt}]($imageSource)",
+            earlier = false,
+        )
+        openChat()
+        val images = ready.chatArtifacts.inlineImages
+        waitUntilMainIdle(8_000) { images.thumbnail(CHAT_PERSONAL, imageSource) != null }
+        val beforeImages = image.references.toList()
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        compose.onNodeWithText("Chat resources").performClick()
+        val resources = compose.onNodeWithTag("chat_artifact_resources").assertIsDisplayed()
+        val back = PredictiveBackGesture(compose)
         val cachedImage =
             compose.onNode(
                 hasContentDescription(image.readyAlt) and hasClickAction(),
                 useUnmergedTree = true,
             )
+        back.assertShrinks(resources)
         cachedImage.assertExists()
         compose.runOnIdle { images.invalidate(setOf(CHAT_PERSONAL)) }
         cachedImage.assertDoesNotExist()
         back.cancel()
-        source.assertDoesNotExist()
-        assertEquals(before, sourceRequests.toList())
-        back.assertShrinks(conversation)
-        source.assertExists()
-        cachedImage.assertDoesNotExist()
-        assertEquals(before, sourceRequests.toList())
+        resources.assertIsDisplayed()
         assertEquals(beforeImages, image.references.toList())
-        assertEquals(startBounds, list.getUnclippedBoundsInRoot())
+
+        back.assertShrinks(resources)
+        cachedImage.assertDoesNotExist()
+        assertEquals(beforeImages, image.references.toList())
         back.commit()
-        awaitText("Project update", partial = true)
+        compose.onNodeWithTag("conversation").assertIsDisplayed()
         waitUntilMainIdle(8_000) { images.thumbnail(CHAT_PERSONAL, imageSource) != null }
         assertTrue(image.references.size > beforeImages.size)
-        assertEquals(startBounds, list.getUnclippedBoundsInRoot())
-    }
-
-    @Test
-    fun linkedChatPreviewDropsTheTranscriptWhenHistoryAccessIsLost() {
-        app.fixture.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(
-                historyEventWire(
-                    payload = """{"content":"[Project update](/chats/$CHAT_IN_PROJECT)"}""",
-                ),
-            ),
-        )
-        openChat()
-        awaitText("Project update", partial = true)
-        compose.onNodeWithText("Project update", substring = true).performFirstLinkClick()
-        awaitText("Native history", partial = true)
-        val back = PredictiveBackGesture(compose)
-        back.assertShrinks(compose.onNodeWithTag("conversation"))
-        val source =
-            compose.onNodeWithText("Project update", substring = true, useUnmergedTree = true)
-        source.assertExists()
-
-        val chats = ready.chats
-        app.fixture.historyCatchUp = {
-            jsonResponse("""{"events":{},"notFoundThreads":["$CHAT_PERSONAL"]}""")
-        }
-        app.fixture.historySnapshot = { MockResponse().setResponseCode(403) }
-        runBlocking { chats.warming.warmThread(CHAT_PERSONAL) }
-        waitUntilMainIdle(10_000) { chats.history.peekCachedConversation(CHAT_PERSONAL) == null }
-        source.assertDoesNotExist()
-        back.cancel()
-        compose.onNodeWithText("Native history", substring = true).assertIsDisplayed()
     }
 
     @Test

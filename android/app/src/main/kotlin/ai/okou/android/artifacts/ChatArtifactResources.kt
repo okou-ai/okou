@@ -29,6 +29,7 @@ import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.restoreDirectoryFocus
+import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.DirectoryOpeningRow
@@ -111,15 +112,16 @@ internal fun ChatArtifactResources(
     onResourceFocusTaken: () -> Unit,
     onOpenLink: (ConversationLink, String) -> Unit,
     onOpenWorkflow: ((String, String) -> Unit)?,
-    returnVisit: ArtifactPreviewVisit? = null,
     viewport: IntSize = currentWindowSizeDp(),
     handleRootBack: Boolean = true,
 ) {
     val current by model.state.collectAsStateWithLifecycle()
     val query = remember(threadId) { ArtifactQuery(chatThreadId = threadId) }
     val state =
-        if (current.query == query) current
-        else model.peekCachedCatalog(query) ?: ArtifactCatalogState(query = query)
+        retainLivePageContent(
+            LocalDestinationInteractive.current || current.query == query,
+            current,
+        )
     val page = rememberArtifactPageState { id ->
         model.state.value.preview(id)?.info?.item?.kind
     }
@@ -127,7 +129,8 @@ internal fun ChatArtifactResources(
     val inputMode = LocalInputModeManager.current
     val saveLauncher = rememberArtifactSaveLauncher(model, page)
     val position = rememberLazyListState()
-    val failure = state.failedRead
+    val matchesQuery = state.query == query
+    val failure = state.failedRead.takeIf { matchesQuery }
     val unavailable =
         when {
             history.phase == HistoryPhase.Missing -> ArtifactCatalogFailure.ChatUnavailable
@@ -137,10 +140,7 @@ internal fun ChatArtifactResources(
             else -> null
         }
     val selected = page.selectedId.takeIf { unavailable == null }
-    val visit =
-        if (LocalDestinationInteractive.current) model.previewVisit
-        else returnVisit ?: model.previewVisit
-    val gallery = visit?.takeIf { it.initialLink == selected }
+    val gallery = model.previewVisit?.takeIf { it.initialLink == selected }
     val refreshAnnouncements = remember(model, query) { PaneReadAnnouncements() }
     val references = history.transcript?.resources.takeIf { unavailable == null }
     val workflowIds = references?.workflowIds.orEmpty().takeIf { onOpenWorkflow != null }.orEmpty()
@@ -250,7 +250,6 @@ internal fun ChatArtifactResources(
                     scopeTitle = stringResource(R.string.chat_resources),
                     openingIsImage = entry.opensImage,
                     openingIsVideo = opening?.isVideo == true,
-                    visit = gallery,
                 )
             ResourcesPage.List ->
                 ChatResourcesList(
@@ -329,7 +328,8 @@ private fun ChatResourcesList(
 ) {
     val rowFocus = remember { FocusRequester() }
     val backFocus = remember { FocusRequester() }
-    val failure = state.failedRead
+    val matchesQuery = state.query == query
+    val failure = state.failedRead.takeIf { matchesQuery }
     val references = history.transcript?.resources
     val workflowIds = references?.workflowIds.orEmpty().takeIf { onOpenWorkflow != null }.orEmpty()
     fun recordOpeningRow(key: String) {
@@ -337,16 +337,16 @@ private fun ChatResourcesList(
         val row = position.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
         page.openingRow = row?.let { DirectoryOpeningRow(it.index, it.offset) }
     }
-    val result = state.page
+    val result = state.page.takeIf { matchesQuery }
     val artifacts = result?.items.orEmpty()
-    val reading = state.reading
-    val related = state.relatedChats
-    val workflows = state.workflows.takeIf { workflowIds.isNotEmpty() }
+    val reading = state.reading.takeIf { matchesQuery }
+    val related = state.relatedChats.takeIf { matchesQuery }
+    val workflows = state.workflows.takeIf { matchesQuery && workflowIds.isNotEmpty() }
     val refreshSnackbar =
         rememberResourcesRefreshFeedback(
-            state.refreshFailure,
+            state.refreshFailure.takeIf { matchesQuery },
             workflows?.refreshFailure,
-            related.refreshFailure,
+            related?.refreshFailure,
             refreshAnnouncements,
         )
     val workflowRows = workflows?.confirmed?.items.orEmpty().filter { it.id in workflowIds }
@@ -360,28 +360,28 @@ private fun ChatResourcesList(
         (references?.origin as? ChatResourceOrigin.Forwarded)?.takeIf {
             it.threadId != threadId &&
                 it.threadId in availableRelatedChats &&
-                related.failure != RelatedChatReadFailure.AccessLost &&
-                related.confirmed?.unavailable(it.threadId) != true
+                related?.failure != RelatedChatReadFailure.AccessLost &&
+                related?.confirmed?.unavailable(it.threadId) != true
         }
     val relatedRows =
-        remember(related.confirmed, availableRelatedChats, forwarded) {
-            related.confirmed?.rows().orEmpty().filter {
+        remember(related?.confirmed, availableRelatedChats, forwarded) {
+            related?.confirmed?.rows().orEmpty().filter {
                 it.threadId in availableRelatedChats && it.threadId != forwarded?.threadId
             }
         }
     val relatedError =
-        when (related.failure) {
+        when (related?.failure) {
             RelatedChatReadFailure.Temporary -> R.string.chat_resources_related_load_failed
             RelatedChatReadFailure.AccessLost -> R.string.chat_resources_related_access_lost
             null -> null
         }
     val showRelatedSkeleton =
         rememberContentReadSkeleton(
-            related.readStart.takeIf {
-                related.confirmed == null && (result != null || failure != null)
+            related?.readStart.takeIf {
+                related?.confirmed == null && (result != null || failure != null)
             },
         )
-    val showSkeleton = rememberArtifactCatalogSkeleton(state)
+    val showSkeleton = rememberArtifactCatalogSkeleton(state.takeIf { matchesQuery })
     val historyStale =
         references != null && history.phase == HistoryPhase.Loading && history.refreshStartedStale
     val dates = rememberLocalActivityDates()
@@ -392,7 +392,7 @@ private fun ChatResourcesList(
             references != null &&
             externalTitle == null &&
             forwarded == null &&
-            related.confirmed?.created != null &&
+            related?.confirmed?.created != null &&
             related.confirmed.communicating != null &&
             relatedRows.isEmpty() &&
             relatedError == null &&
@@ -433,8 +433,8 @@ private fun ChatResourcesList(
                         workflows?.failed == true)
             restoreRow.startsWith("related:") ->
                 forwarded?.threadId == restoreRow.substringAfter(':') ||
-                    related.confirmed != null ||
-                    related.failure != null ||
+                    related?.confirmed != null ||
+                    related?.failure != null ||
                     history.phase == HistoryPhase.Failed
             restoreRow == "origin-external" -> historySettled
             else -> result != null || failure != null
@@ -444,7 +444,7 @@ private fun ChatResourcesList(
     val artifactsRefreshing =
         reading == ArtifactCatalogRead.Refreshing || reading == ArtifactCatalogRead.SyncingStale
     val workflowsRefreshing = workflows?.checking == true || workflows?.syncingStale == true
-    val relatedRefreshing = related.checking || related.syncingStale
+    val relatedRefreshing = related?.checking == true || related?.syncingStale == true
     val returnRefreshing =
         when (val key = returnRow?.key) {
             null -> false
@@ -814,7 +814,7 @@ private fun ChatResourcesList(
                     R.string.chat_resources_syncing,
                     visible =
                         reading == ArtifactCatalogRead.SyncingStale ||
-                            related.syncingStale ||
+                            related?.syncingStale == true ||
                             workflows?.syncingStale == true ||
                             historyStale,
                 )

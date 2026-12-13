@@ -11,9 +11,6 @@ import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.markContentReadStart
 import android.util.Log
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -28,9 +25,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -137,29 +132,8 @@ class ConversationHistoryModel(
     )
 
     private var confirmed: ConfirmedTimeline? = null
-
     // The active timeline is kept separately. Only inactive visits count toward this limit.
-    private data class RecentConversation(
-        val thread: ConfirmedChat,
-        val timeline: ConfirmedTimeline,
-    )
-
-    // A background eviction must update an open Back preview even when selection is unchanged.
-    private var recent by mutableStateOf<Map<String, RecentConversation>>(emptyMap())
-    private val warmedEvictions = MutableSharedFlow<String>()
-    internal val warmedChatEvictions = warmedEvictions.asSharedFlow()
-
-    /** A Back preview neither consumes the entry nor provides a read confirmation. */
-    internal fun peekCachedConversation(threadId: String): ConversationUiState? {
-        if (!current(generation) || threadId in accessEvictions) return null
-        val cached = recent[threadId] ?: return null
-        return ConversationUiState(
-            thread = cached.thread,
-            transcript = cached.timeline.transcript,
-            source = ChatListSource.Cache,
-        )
-    }
-
+    private val recent = linkedMapOf<String, ConfirmedTimeline>()
     private val reading = linkedMapOf<String, ConversationAnchor?>()
     private var readingWrite: Job? = null
 
@@ -295,22 +269,15 @@ class ConversationHistoryModel(
         visit?.close()
         visit = null
         output.visible(false)
-        val retained = recent.toMutableMap()
-        val restored = retained.remove(thread.id)?.timeline
-        val previous = mutable.value.thread
-        val timeline = confirmed
-        if (
-            previous != null && timeline != null && timeline.retentionCost <= recentTimelineBudget
-        ) {
-            retained[previous.id] = RecentConversation(previous, timeline)
+        val restored = recent.remove(thread.id)
+        confirmed
+            ?.takeIf { it.retentionCost <= recentTimelineBudget }
+            ?.let {
+                recent[it.history.checkpoint.threadId] = it
+            }
+        while (recent.size > 3 || recent.values.sumOf { it.retentionCost } > recentTimelineBudget) {
+            recent.remove(recent.keys.first())
         }
-        while (
-            retained.size > 3 ||
-                retained.values.sumOf { it.timeline.retentionCost } > recentTimelineBudget
-        ) {
-            retained.remove(retained.keys.first())
-        }
-        recent = retained
         confirmed = restored
         publish(
             ConversationUiState(
@@ -954,7 +921,7 @@ class ConversationHistoryModel(
         readQueues.clear()
         followups.clear()
         confirmed = null
-        recent = emptyMap()
+        recent.clear()
         dirty.clear()
         missingThreads.clear()
         mutable.value = ConversationUiState(generation = generation)
