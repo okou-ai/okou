@@ -119,25 +119,22 @@ export function codexWindowPeriod(
   return `${seconds}-second window`;
 }
 
-// Prefer the longest window, then the earliest reset. Connect uses provider
-// dates and the account cache uses the corresponding serialized windows.
+// Prefer the longest window with a reset, then the earliest reset. Connect
+// uses provider dates and the account cache uses serialized windows.
 export function codexResetWindow<
   T extends {
     readonly windowSeconds: number | null;
     readonly resetAt: Date | string | null;
   },
 >(primary: T | null, secondary: T | null): T | null {
-  if (!primary || !secondary) {
-    return primary ?? secondary;
+  const left = primary?.resetAt ? primary : null;
+  const right = secondary?.resetAt ? secondary : null;
+  if (!left?.resetAt || !right?.resetAt) {
+    return left ?? right;
   }
-  const duration =
-    (primary.windowSeconds ?? 0) - (secondary.windowSeconds ?? 0);
+  const duration = (left.windowSeconds ?? 0) - (right.windowSeconds ?? 0);
   if (duration !== 0) {
-    return duration > 0 ? primary : secondary;
+    return duration > 0 ? left : right;
   }
-  return secondary.resetAt &&
-    (!primary.resetAt ||
-      new Date(secondary.resetAt) < new Date(primary.resetAt))
-    ? secondary
-    : primary;
+  return new Date(right.resetAt) < new Date(left.resetAt) ? right : left;
 }

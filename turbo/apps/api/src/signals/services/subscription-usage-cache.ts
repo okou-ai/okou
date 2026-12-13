@@ -308,12 +308,15 @@ function matchWindow(
   const update = current ?? ended;
   const replaced = update !== undefined && differentDuration(previous, update);
   const retireReset = replaced || ended !== undefined;
+  const resetAt =
+    update?.resetAt?.toISOString() ?? (retireReset ? null : previous.resetAt);
   return {
     update,
-    resetAt:
-      update?.resetAt?.toISOString() ?? (retireReset ? null : previous.resetAt),
+    resetAt,
     priorAmount: replaced ? undefined : boundAmount(previous, current, elapsed),
-    replacedResetAt: retireReset ? previous.resetAt : null,
+    retiredAmount: replaced && previous.amount !== undefined,
+    replacedResetAt:
+      retireReset || resetAt !== previous.resetAt ? previous.resetAt : null,
   };
 }
 
@@ -323,11 +326,8 @@ function observeWindow(
   startedAtMs: number,
   defaultWindowSeconds: number | null,
 ) {
-  const { update, resetAt, priorAmount, replacedResetAt } = matchWindow(
-    previous,
-    candidates,
-    startedAtMs,
-  );
+  const { update, resetAt, priorAmount, retiredAmount, replacedResetAt } =
+    matchWindow(previous, candidates, startedAtMs);
   // Only use Claude's nominal duration when the live window has none.
   const windowSeconds =
     update?.windowSeconds ??
@@ -352,6 +352,7 @@ function observeWindow(
           }
         : null,
     priorAmount,
+    retiredAmount,
     priorMeasuredAfterMs: previous.measuredAfterMs,
     reportedAtMs,
     reported: Boolean(update?.resetAt),
@@ -428,7 +429,7 @@ function retainedResetFields(
   long: ResetWindow | null,
 ) {
   const next = account.subscriptionNextResetAt;
-  if (!next || next.getTime() <= nowMs || short?.reported || long?.reported) {
+  if (!next || next.getTime() <= nowMs) {
     return undefined;
   }
   const selected = next.toISOString();
@@ -460,11 +461,6 @@ function subscriptionResetFields(
   short: ResetWindow | null = null,
   long: ResetWindow | null = null,
 ) {
-  const retained = retainedResetFields(account, nowMs, short, long);
-  if (retained) {
-    return retained;
-  }
-
   function live(window: ResetWindow | null) {
     return window?.resetAt && Date.parse(window.resetAt) > nowMs
       ? window
@@ -480,6 +476,10 @@ function subscriptionResetFields(
       secondary?.reported ? secondary : null,
     );
   }
+  const retained = retainedResetFields(account, nowMs, short, long);
+  if (retained) {
+    return retained;
+  }
   return selectWindowReset(account.type, primary, secondary);
 }
 
@@ -493,6 +493,7 @@ function mergeUsage(
     return {
       subscriptionUsage: stored.snapshot?.subscriptionUsage,
       refreshed: undefined,
+      invalidated: false,
       reset: undefined,
     };
   }
@@ -515,6 +516,7 @@ function mergeUsage(
   const refreshed = short.measured || long.measured ? observation : undefined;
   return {
     refreshed,
+    invalidated: short.retiredAmount || long.retiredAmount,
     reset: subscriptionResetFields(stored.account, nowMs, short, long),
     subscriptionUsage: {
       fiveHour: storeWindow(short, refreshed),
@@ -687,7 +689,7 @@ export function subscriptionCacheUpdate(args: {
 }) {
   const { account, observed, nowMs } = args;
   const stored = storedSubscription(account);
-  const { subscriptionUsage, refreshed, reset } = mergeUsage(
+  const { subscriptionUsage, refreshed, invalidated, reset } = mergeUsage(
     stored,
     nowMs,
     observed,
@@ -718,13 +720,13 @@ export function subscriptionCacheUpdate(args: {
     observedAtMs:
       observedAtMs !== cachedAt?.getTime() ? observedAtMs : undefined,
     // A failed read may preserve a warm quota, but cannot make an expired
-    // snapshot fresh by removing the window that made it due.
+    // or retired measurement fresh by dropping the window that made it due.
     lastRead: {
       id: args.readId,
       retainedUsageId: refreshed ? undefined : subscriptionUsageReadId(account),
       outcome: refreshed
         ? "refreshed"
-        : freshQuota(stored, nowMs)
+        : !invalidated && freshQuota(stored, nowMs)
           ? "preserved"
           : "miss",
     },

@@ -23,6 +23,7 @@ import {
 } from "../me-model-providers-list";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { createRouteMocks } from "./helpers/route-test";
+import { credentials as codexCredentials } from "./helpers/codex-reset-credit-expiry";
 import { createBddApi } from "./helpers/api-bdd";
 import {
   createAuthDeviceApiActions,
@@ -2950,4 +2951,142 @@ describe("DB-backed subscription usage cache", () => {
       lastRefreshErrorCode: "refresh_token_reused",
     });
   });
+
+  it.each(["already elapsed", "elapsed during I/O"] as const)(
+    "preserves a persisted weekly reset when a refresh reports only an %s five-hour window",
+    async (timing) => {
+      const start = Date.UTC(2030, 0, 1, 12, 0, 0);
+      mockNow(start);
+      createRouteMocks(context).clerk.session(
+        `user_preserve_weekly_${randomUUID()}`,
+        `org_preserve_weekly_${randomUUID()}`,
+      );
+      const weeklyReset = start + 86_400_000;
+      const weeklyResetIso = new Date(weeklyReset).toISOString();
+      let reads = 0;
+      server.use(
+        http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+          reads += 1;
+          if (reads === 1) {
+            return HttpResponse.json({
+              plan_type: "pro",
+              rate_limit: {
+                secondary_window: {
+                  used_percent: 20,
+                  limit_window_seconds: 604_800,
+                  reset_at: weeklyReset / 1000,
+                },
+              },
+            });
+          }
+          if (reads === 2) {
+            if (timing === "elapsed during I/O") {
+              mockNow(start + 2000);
+              return HttpResponse.json({
+                rate_limit: {
+                  primary_window: {
+                    limit_window_seconds: 18_000,
+                    reset_at: (start + 1500) / 1000,
+                  },
+                },
+              });
+            }
+            return HttpResponse.json({
+              rate_limit: {
+                primary_window: {
+                  limit_window_seconds: 18_000,
+                  reset_at: start / 1000,
+                },
+              },
+            });
+          }
+          return HttpResponse.json({ error: "unavailable" }, { status: 503 });
+        }),
+      );
+
+      await accept(
+        app()(personalModelProvidersMainContract).upsert({
+          headers,
+          body: {
+            type: "codex-oauth-token",
+            authMethod: "auth_json",
+            secrets: { CODEX_AUTH_JSON: codexCredentials().raw },
+          },
+        }),
+        [201],
+      );
+
+      mockNow(start + 1000);
+      const expected = {
+        subscriptionResetPeriod: "weekly",
+        subscriptionNextResetAt: weeklyResetIso,
+      };
+      await expect(firstProvider()).resolves.toMatchObject(expected);
+      await expect(firstSubscription()).resolves.toMatchObject(expected);
+      expect(reads).toBe(3);
+    },
+  );
+
+  it.each(["duration only", "duration and reset"] as const)(
+    "refreshes on the next ordinary read after a measurement-free duration replacement (%s)",
+    async (variant) => {
+      const start = Date.UTC(2030, 0, 1, 12, 0, 0);
+      mockNow(start);
+      await connectCodexAccount(createBddApi(context).user(), randomUUID());
+      const replacedReset = start + 1_800_000;
+      const weeklyReset = start + 86_400_000;
+      const reads = mockCodexRateLimits([
+        {
+          primary_window: {
+            used_percent: 40,
+            limit_window_seconds: 18_000,
+            reset_at: start / 1000 + 3600,
+          },
+          secondary_window: {
+            used_percent: 20,
+            limit_window_seconds: 604_800,
+            reset_at: weeklyReset / 1000,
+          },
+        },
+        {
+          primary_window:
+            variant === "duration only"
+              ? { limit_window_seconds: 3600 }
+              : {
+                  limit_window_seconds: 3600,
+                  reset_at: replacedReset / 1000,
+                },
+        },
+        {
+          primary_window: {
+            used_percent: 15,
+            limit_window_seconds: 3600,
+            reset_at: replacedReset / 1000,
+          },
+          secondary_window: {
+            used_percent: 25,
+            limit_window_seconds: 604_800,
+            reset_at: weeklyReset / 1000,
+          },
+        },
+      ]);
+
+      await expect(firstProvider()).resolves.toMatchObject({
+        subscriptionUsage: {
+          fiveHour: { windowSeconds: 18_000, remainingPercent: 60 },
+          weekly: { windowSeconds: 604_800, remainingPercent: 80 },
+        },
+      });
+      mockNow(start + 1000);
+      await firstSubscription(true);
+      mockNow(start + 2000);
+      await expect(firstProvider()).resolves.toMatchObject({
+        subscriptionUsage: {
+          fiveHour: { windowSeconds: 3600, remainingPercent: 85 },
+          weekly: { windowSeconds: 604_800, remainingPercent: 75 },
+        },
+      });
+      expect(reads()).toBe(3);
+    },
+  );
 });
