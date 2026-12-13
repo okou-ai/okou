@@ -143,6 +143,11 @@
     <string name="conversation_action_unavailable_title">Action indisponible</string>
     <string name="conversation_action_unavailable_description">Cette action n’appartient pas à cette discussion ou n’est plus valide.</string>
     <string name="chat_remote_access">Accès à un appareil distant</string>
+    <string name="chat_remote_service_exec">Exécuter des commandes</string>
+    <string name="chat_remote_service_fs">Accéder aux fichiers</string>
+    <string name="chat_remote_service_forward">Rediriger tout port TCP accessible</string>
+    <string name="chat_remote_service_desktop">Bureau à distance</string>
+    <string name="chat_remote_service_resources">Ressources</string>
     <string name="chat_remote_authorization_unavailable">Ce lien d’accès à distance n’est plus valide. Demandez à Okou de solliciter l’accès à l’appareil distant.</string>
     <string name="chat_remote_allow">Autoriser pendant 1 heure</string>
     <string name="chat_remote_checking">Vérification de la demande…</string>

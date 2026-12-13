@@ -7,6 +7,8 @@ import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
+import ai.okou.android.LivePageHost
+import ai.okou.android.LivePredictiveBackSpec
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouCircularProgressIndicator
@@ -21,8 +23,7 @@ import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspacePageDirection
-import ai.okou.android.WorkspacePageHost
-import ai.okou.android.WorkspacePredictiveBackSpec
+import ai.okou.android.WorkspacePageTransition
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolFilterButton
@@ -35,6 +36,7 @@ import ai.okou.android.contentFade
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.restoreDirectoryFocus
+import ai.okou.android.retainLivePageContent
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.state.WorkflowConnectorVisit
 import ai.okou.android.state.WorkflowDraftAction
@@ -83,7 +85,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -188,7 +189,15 @@ internal fun WorkflowDetailHost(
     handleRootBack: Boolean = handleSystemBack,
     viewport: IntSize = currentWindowSizeDp(),
 ) {
-    val state = state ?: remember { WorkflowState() }
+    val interactive = LocalDestinationInteractive.current
+    val rawState = state ?: remember { WorkflowState() }
+    val state =
+        retainLivePageContent(
+            interactive ||
+                rawState.detail?.id == route.id ||
+                rawState.detailFailure == WorkflowReadFailure.Unavailable,
+            rawState,
+        )
     val editing = state.editing
     val detail = state.detail?.takeIf { it.id == route.id }
     val waitingForDetail = detail == null || model == null
@@ -204,7 +213,6 @@ internal fun WorkflowDetailHost(
                     readScope = Unit,
                 )
             }
-    val interactive = LocalDestinationInteractive.current
     SideEffect {
         if (interactive) {
             detailReadAnnouncements.retainWorkflowReads(
@@ -292,7 +300,7 @@ internal fun WorkflowDetailHost(
     }
     val showDiscardDialog =
         (discard || pendingDiscardAction != null) && editing != null && detail != null
-    if (showDiscardDialog) {
+    if (interactive && showDiscardDialog) {
         OkouConfirmationDialog(
             title = stringResource(R.string.workflow_discard_title),
             confirm = stringResource(R.string.workflow_discard),
@@ -318,32 +326,31 @@ internal fun WorkflowDetailHost(
         }
     }
 
-    WorkspacePageHost(
-        WorkflowPage(route.id, editing?.draft?.pageKey.takeIf { detail != null && model != null }),
+    LivePageHost(
+        WorkflowPage(route.id, editing.takeUnless { waitingForDetail }),
         viewport,
         modifier.fillMaxSize(),
-        retainBackPreviews = true,
-        captureBackPreview = editing == null && !waitingForDetail,
         predictiveBack =
-            if (cleanEditorBack) WorkspacePredictiveBackSpec("detail:${route.id}", ::exitEditor)
+            if (cleanEditorBack) LivePredictiveBackSpec(WorkflowPage(route.id, null), ::exitEditor)
             else null,
-        direction = { from, to ->
+        transition = { from, to ->
             when {
                 from.workflowId != to.workflowId -> null
-                from.editorKey == null && to.editorKey != null -> WorkspacePageDirection.Push
-                from.editorKey != null && to.editorKey == null -> WorkspacePageDirection.Pop
+                from.editor == null && to.editor != null ->
+                    WorkspacePageTransition(WorkspacePageDirection.Push)
+                from.editor != null && to.editor == null ->
+                    WorkspacePageTransition(WorkspacePageDirection.Pop)
                 else -> null
             }
         },
-        contentKey = {
-            it.editorKey?.let { key -> "editor:${it.workflowId}:$key" } ?: "detail:${it.workflowId}"
-        },
-    ) {
+        contentKey = { it.workflowId to it.editor?.draft?.pageKey },
+    ) { page ->
+        val editor = page.editor
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            if (!wide || editing != null) {
+            if (!wide || editor != null) {
                 WorkspaceDetailTopBar(
                     title =
-                        if (editing != null) stringResource(R.string.workflow_edit)
+                        if (editor != null) stringResource(R.string.workflow_edit)
                         else stringResource(R.string.workspace_workflows),
                     onBack = ::back,
                     backEnabled = !state.writing,
@@ -361,10 +368,10 @@ internal fun WorkflowDetailHost(
                             feedback = detailFeedback,
                         )
                     }
-                editing != null ->
+                editor != null ->
                     WorkflowEditor(
                         detail,
-                        editing,
+                        editor,
                         state,
                         model,
                         wide,
@@ -388,18 +395,23 @@ internal fun WorkflowDetailHost(
                         feedback = detailFeedback,
                         onTab = { if (it != route.tab) changeRoute(route.copy(tab = it)) },
                         editorReturnFocus =
-                            savedRuleId?.let(::ruleEditorFocusKey) ?: editorReturnFocus,
+                            (savedRuleId?.let(::ruleEditorFocusKey) ?: editorReturnFocus).takeIf {
+                                editing == null
+                            },
                         savedRuleId = savedRuleId,
                         onEditorFocusRestored = {
                             editorReturnFocus = null
                             savedRuleId?.let(model::ruleSaveFocusRestored)
                         },
                         onEdit = { edit, focused ->
+                            model.edit(edit)
                             editorReturnFocus =
-                                if (focused || (edit as? WorkflowEdit.Rule)?.id != null)
+                                if (
+                                    model.state.value.editing != null &&
+                                        (focused || (edit as? WorkflowEdit.Rule)?.id != null)
+                                )
                                     edit.focusKey
                                 else null
-                            model.edit(edit)
                         },
                         onToggle = model::toggle,
                         onViewConnection = onViewConnection,
@@ -420,7 +432,7 @@ internal fun WorkflowDetailHost(
     }
 }
 
-private data class WorkflowPage(val workflowId: String?, val editorKey: String?)
+private data class WorkflowPage(val workflowId: String?, val editor: WorkflowEditSession?)
 
 private val WorkflowEdit.pageKey: String
     get() =
@@ -1131,12 +1143,12 @@ private fun WorkflowDetailPane(
             ruleRevealed = true
         }
     }
-    LaunchedEffect(restoreSectionAction, tab, position, tabsHeight, topClearance) {
+    LaunchedWhenInteractive(restoreSectionAction, tab, position, tabsHeight, topClearance) {
         if (!restoreSectionAction) {
             sectionRevealed = false
-            return@LaunchedEffect
+            return@LaunchedWhenInteractive
         }
-        if (tabsHeight == 0) return@LaunchedEffect
+        if (tabsHeight == 0) return@LaunchedWhenInteractive
         val sectionKey =
             when (tab) {
                 WorkflowTab.Instructions -> "workflow_instructions_section"

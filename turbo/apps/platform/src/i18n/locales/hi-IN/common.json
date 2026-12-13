@@ -318,7 +318,7 @@
     "averageTtft": "औसत TTFT",
     "calls": "टूल कॉल",
     "now": "अभी",
-    "peak": "अधिकतम {{rate}} t/s",
+    "peak": "अधिकतम {{rate}}",
     "rate": "{{rate}} t/s",
     "secondsAgo": "30 से. पहले",
     "speedHistory": "आउटपुट गति",
@@ -5325,15 +5325,16 @@
     "title": "रिमोट डिवाइस",
     "unavailable": "यह डिवाइस उपलब्ध नहीं है।",
     "usage": {
-      "cpu": "निष्क्रिय CPU",
-      "disk": "खाली डिस्क",
-      "gpu": "निष्क्रिय GPU",
+      "cpuLabel": "CPU",
+      "cpuUsage": "CPU उपयोग",
+      "diskUsed": "इस्तेमाल की गई डिस्क",
+      "download": "↓ डाउनलोड",
       "load": "लोड",
-      "memory": "उपलब्ध मेमोरी",
-      "node": "okou-node",
-      "processCpu": "CPU {{percent}}%",
-      "traffic": "↑ {{up}}/s · ↓ {{down}}/s",
-      "unavailable": "संसाधन उपलब्ध नहीं हैं"
+      "memoryUsage": "मेमोरी उपयोग",
+      "memoryUsed": "इस्तेमाल की गई मेमोरी",
+      "network": "नेटवर्क",
+      "unavailable": "संसाधन उपलब्ध नहीं हैं",
+      "upload": "↑ अपलोड"
     },
     "wholeOrganization": "पूरा संगठन"
   },

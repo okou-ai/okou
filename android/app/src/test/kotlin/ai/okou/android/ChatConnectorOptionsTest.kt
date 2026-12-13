@@ -1229,6 +1229,8 @@ class DirectConnectorMotionTest : ChatConnectorOptionsTestFixture() {
         waitTag("connector-detail")
         val back = PredictiveBackGesture(compose)
         back.assertShrinks(compose.onNodeWithTag("connector-detail"))
+        compose.onNodeWithTag("connector-directory", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("connector-directory").assertDoesNotExist()
         back.commit()
         query.assertTextContains("Calendar")
         filter.assert(selectedFilters)
@@ -1288,6 +1290,31 @@ class DirectConnectorMotionTest : ChatConnectorOptionsTestFixture() {
         }
         compose.onNodeWithTag("connector-detail").assertDoesNotExist()
         waitTag(repairTag)
+    }
+
+    @Test
+    fun phoneHubConnectorKeepsDetailVisibleWhileExiting() {
+        waitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        openContextualConnectors()
+        val calendar = compose.onNodeWithTag("connector-$CONNECTOR_CALENDAR")
+        waitTag("connector-$CONNECTOR_CALENDAR")
+        calendar.performClick()
+        waitTag("connector-detail")
+        waitText("team@example.com")
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.mainClock.advanceTimeBy(80)
+            compose.onNodeWithTag("connector-detail", useUnmergedTree = true).assertExists()
+            compose.onNodeWithText("team@example.com", useUnmergedTree = true).assertExists()
+            compose.mainClock.advanceTimeBy(250)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.onNodeWithTag("connector-detail").assertDoesNotExist()
+        waitTag("connector-$CONNECTOR_CALENDAR")
     }
 
     private fun openContextualConnectors() {

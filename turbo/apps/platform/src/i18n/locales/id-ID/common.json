@@ -318,7 +318,7 @@
     "averageTtft": "TTFT rata-rata",
     "calls": "Panggilan alat",
     "now": "Kini",
-    "peak": "Puncak {{rate}} t/s",
+    "peak": "Puncak {{rate}}",
     "rate": "{{rate}} t/s",
     "secondsAgo": "30 dtk lalu",
     "speedHistory": "Kecepatan output",
@@ -5296,15 +5296,16 @@
     "title": "Perangkat jarak jauh",
     "unavailable": "Perangkat ini tidak tersedia.",
     "usage": {
-      "cpu": "CPU menganggur",
-      "disk": "Disk kosong",
-      "gpu": "GPU menganggur",
+      "cpuLabel": "CPU",
+      "cpuUsage": "Penggunaan CPU",
+      "diskUsed": "Disk terpakai",
+      "download": "↓ Unduh",
       "load": "Beban",
-      "memory": "Memori tersedia",
-      "node": "okou-node",
-      "processCpu": "CPU {{percent}}%",
-      "traffic": "↑ {{up}}/s · ↓ {{down}}/s",
-      "unavailable": "Sumber daya tidak tersedia"
+      "memoryUsage": "Penggunaan memori",
+      "memoryUsed": "Memori terpakai",
+      "network": "Jaringan",
+      "unavailable": "Sumber daya tidak tersedia",
+      "upload": "↑ Unggah"
     },
     "wholeOrganization": "Seluruh organisasi"
   },

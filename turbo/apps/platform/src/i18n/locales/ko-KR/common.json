@@ -318,7 +318,7 @@
     "averageTtft": "평균 TTFT",
     "calls": "도구 호출",
     "now": "현재",
-    "peak": "최고 {{rate}} t/s",
+    "peak": "최고 {{rate}}",
     "rate": "{{rate}} t/s",
     "secondsAgo": "30초 전",
     "speedHistory": "출력 속도",
@@ -5296,15 +5296,16 @@
     "title": "원격 기기",
     "unavailable": "이 기기를 사용할 수 없습니다.",
     "usage": {
-      "cpu": "CPU 유휴율",
-      "disk": "디스크 여유 공간",
-      "gpu": "GPU 유휴율",
+      "cpuLabel": "CPU",
+      "cpuUsage": "CPU 사용률",
+      "diskUsed": "디스크 사용량",
+      "download": "↓ 다운로드",
       "load": "부하",
-      "memory": "사용 가능한 메모리",
-      "node": "okou-node",
-      "processCpu": "CPU {{percent}}%",
-      "traffic": "↑ {{up}}/s · ↓ {{down}}/s",
-      "unavailable": "리소스 정보를 가져올 수 없습니다"
+      "memoryUsage": "메모리 사용률",
+      "memoryUsed": "메모리 사용량",
+      "network": "네트워크",
+      "unavailable": "리소스 정보를 가져올 수 없습니다",
+      "upload": "↑ 업로드"
     },
     "wholeOrganization": "조직 전체"
   },

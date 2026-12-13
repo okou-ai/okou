@@ -318,7 +318,7 @@
     "averageTtft": "Ø TTFT",
     "calls": "Toolaufrufe",
     "now": "Jetzt",
-    "peak": "Spitze {{rate}} t/s",
+    "peak": "Spitze {{rate}}",
     "rate": "{{rate}} t/s",
     "secondsAgo": "Vor 30 s",
     "speedHistory": "Ausgabetempo",
@@ -5325,15 +5325,16 @@
     "title": "Remote-Geräte",
     "unavailable": "Dieses Gerät ist nicht verfügbar.",
     "usage": {
-      "cpu": "CPU frei",
-      "disk": "Freier Speicherplatz",
-      "gpu": "GPU frei",
+      "cpuLabel": "CPU",
+      "cpuUsage": "CPU-Auslastung",
+      "diskUsed": "Belegter Speicherplatz",
+      "download": "↓ Download",
       "load": "Last",
-      "memory": "Freier Speicher",
-      "node": "okou-node",
-      "processCpu": "CPU {{percent}}%",
-      "traffic": "↑ {{up}}/s · ↓ {{down}}/s",
-      "unavailable": "Ressourcen nicht verfügbar"
+      "memoryUsage": "Speicherauslastung",
+      "memoryUsed": "Belegter Arbeitsspeicher",
+      "network": "Netzwerk",
+      "unavailable": "Ressourcen nicht verfügbar",
+      "upload": "↑ Upload"
     },
     "wholeOrganization": "Gesamte Organisation"
   },

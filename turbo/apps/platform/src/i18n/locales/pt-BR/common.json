@@ -332,7 +332,7 @@
     "averageTtft": "TTFT médio",
     "calls": "Chamadas de ferramentas",
     "now": "Agora",
-    "peak": "Pico {{rate}} t/s",
+    "peak": "Pico {{rate}}",
     "rate": "{{rate}} t/s",
     "secondsAgo": "Há 30 s",
     "speedHistory": "Velocidade de saída",
@@ -5397,15 +5397,16 @@
     "title": "Dispositivos remotos",
     "unavailable": "Este dispositivo está indisponível.",
     "usage": {
-      "cpu": "CPU ociosa",
-      "disk": "Disco livre",
-      "gpu": "GPU ociosa",
+      "cpuLabel": "CPU",
+      "cpuUsage": "Uso da CPU",
+      "diskUsed": "Disco usado",
+      "download": "↓ Recebimento",
       "load": "Carga",
-      "memory": "Memória disponível",
-      "node": "okou-node",
-      "processCpu": "CPU {{percent}}%",
-      "traffic": "↑ {{up}}/s · ↓ {{down}}/s",
-      "unavailable": "Recursos indisponíveis"
+      "memoryUsage": "Uso de memória",
+      "memoryUsed": "Memória usada",
+      "network": "Rede",
+      "unavailable": "Recursos indisponíveis",
+      "upload": "↑ Envio"
     },
     "wholeOrganization": "Toda a organização"
   },

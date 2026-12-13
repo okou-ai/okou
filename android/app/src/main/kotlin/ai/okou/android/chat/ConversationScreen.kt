@@ -18,6 +18,7 @@ import ai.okou.android.isKeyboardFocus
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberReducedMotion
+import ai.okou.android.retainLivePageContent
 import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.state.ConversationSharePosition
 import ai.okou.android.state.rememberConversationSharePosition
@@ -201,7 +202,9 @@ internal fun ConversationRoute(
         if (interactive) Lifecycle.State.RESUMED else Lifecycle.State.STARTED,
     ) {
         CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
-            val state = model.uiState.collectAsStateWithLifecycle().value
+            val selected = model.uiState.collectAsStateWithLifecycle().value
+            val state =
+                retainLivePageContent(interactive || selected.thread?.id == threadId, selected)
             val mailModel = LocalMailDrafts.current.takeIf { historyAvailable }
             val mailSwitches = mailModel?.switches?.collectAsStateWithLifecycle()?.value
             val showMailCards = mailModel != null || LocalConversationCardModelsPending.current
@@ -243,14 +246,16 @@ internal fun ConversationRoute(
             val firstReadFailed = !hasContent && thread != null && state.initialReadFailed
             val waitingForHistory = historyAvailable && !hasContent && !firstReadFailed && !missing
             val visit =
-                (readVisit
-                        ?: rememberConversationReadVisit(
-                            model,
-                            threadId,
-                            state.generation,
-                            interactive && historyAvailable,
-                        ))
-                    .value
+                if (!interactive) null
+                else
+                    (readVisit
+                            ?: rememberConversationReadVisit(
+                                model,
+                                threadId,
+                                state.generation,
+                                interactive && historyAvailable,
+                            ))
+                        .value
             val activeRun = if (controls == null) transcript?.activeRunId else controls.currentRunId
             val execution =
                 when {

@@ -318,7 +318,7 @@
     "averageTtft": "平均 TTFT",
     "calls": "ツール呼び出し",
     "now": "現在",
-    "peak": "最大 {{rate}} t/s",
+    "peak": "最大 {{rate}}",
     "rate": "{{rate}} t/s",
     "secondsAgo": "30 秒前",
     "speedHistory": "出力速度",
@@ -5296,15 +5296,16 @@
     "title": "リモートデバイス",
     "unavailable": "このデバイスは利用できません。",
     "usage": {
-      "cpu": "CPU アイドル率",
-      "disk": "ディスク空き容量",
-      "gpu": "GPU アイドル率",
+      "cpuLabel": "CPU",
+      "cpuUsage": "CPU 使用率",
+      "diskUsed": "ディスク使用量",
+      "download": "↓ ダウンロード",
       "load": "負荷",
-      "memory": "空きメモリ",
-      "node": "okou-node",
-      "processCpu": "CPU {{percent}}%",
-      "traffic": "↑ {{up}}/s · ↓ {{down}}/s",
-      "unavailable": "リソース情報を取得できません"
+      "memoryUsage": "メモリ使用率",
+      "memoryUsed": "メモリ使用量",
+      "network": "ネットワーク",
+      "unavailable": "リソース情報を取得できません",
+      "upload": "↑ アップロード"
     },
     "wholeOrganization": "組織全体"
   },

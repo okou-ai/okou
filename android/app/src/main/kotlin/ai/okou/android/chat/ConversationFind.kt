@@ -222,6 +222,7 @@ internal class ConversationFindVisit(
 
     fun onInputFocusChanged(focused: Boolean) {
         inputFocused = focused
+        if (focused) returnFocus.cancel()
     }
 
     suspend fun search(
@@ -744,11 +745,14 @@ internal fun ConversationFind(
     val returnRow = returnRequest?.rowKey?.let(groups::findRowPosition)
     val canChooseAlternative =
         returnRequest != null && returnRow == null && !results.isNullOrEmpty()
-    Column(
-        Modifier.fillMaxSize()
-            .restoreDirectoryFocus(
+    // On a live return with a hardware keyboard, Back can acquire focus before the
+    // restored query finishes. Only moving into the query should cancel the pending row.
+    val restoreResult =
+        if (results == null) Modifier
+        else
+            Modifier.restoreDirectoryFocus(
                 visit.returnFocus,
-                ready = results != null,
+                ready = true,
                 position = visit.position,
                 row = resultFocus,
                 fallback = inputFocus,
@@ -762,7 +766,8 @@ internal fun ConversationFind(
                 },
                 revealRow = returnRow,
             )
-            .testTag("conversation_find"),
+    Column(
+        Modifier.fillMaxSize().then(restoreResult).testTag("conversation_find"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(

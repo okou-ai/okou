@@ -332,7 +332,7 @@
     "averageTtft": "TTFT moyen",
     "calls": "Appels d’outils",
     "now": "Maintenant",
-    "peak": "Pic {{rate}} t/s",
+    "peak": "Pic {{rate}}",
     "rate": "{{rate}} t/s",
     "secondsAgo": "Il y a 30 s",
     "speedHistory": "Débit de sortie",
@@ -5397,15 +5397,16 @@
     "title": "Appareils distants",
     "unavailable": "Cet appareil est indisponible.",
     "usage": {
-      "cpu": "CPU libre",
-      "disk": "Disque libre",
-      "gpu": "GPU libre",
+      "cpuLabel": "CPU",
+      "cpuUsage": "Utilisation du processeur",
+      "diskUsed": "Disque utilisé",
+      "download": "↓ Réception",
       "load": "Charge",
-      "memory": "Mémoire disponible",
-      "node": "okou-node",
-      "processCpu": "CPU {{percent}}%",
-      "traffic": "↑ {{up}}/s · ↓ {{down}}/s",
-      "unavailable": "Ressources indisponibles"
+      "memoryUsage": "Utilisation de la mémoire",
+      "memoryUsed": "Mémoire utilisée",
+      "network": "Réseau",
+      "unavailable": "Ressources indisponibles",
+      "upload": "↑ Envoi"
     },
     "wholeOrganization": "Toute l’organisation"
   },

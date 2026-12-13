@@ -60,8 +60,8 @@ internal val LocalDestinationInteractive = compositionLocalOf { true }
 
 /** Defer the first load during a Back preview, then keep the same resource through its exit. */
 @Composable
-internal fun rememberDestinationActivated(vararg keys: Any?): Boolean {
-    val interactive = LocalDestinationInteractive.current
+internal fun rememberDestinationActivated(vararg keys: Any?, enabled: Boolean = true): Boolean {
+    val interactive = enabled && LocalDestinationInteractive.current
     var activated by remember(*keys) { mutableStateOf(interactive) }
     if (interactive && !activated) SideEffect { activated = true }
     return interactive || activated
@@ -275,12 +275,17 @@ internal fun <T : Any> LivePageHost(
     contentKey: (T) -> Any = { it },
     predictiveBack: LivePredictiveBackSpec<T>? = null,
     backVisitKey: Any? = null,
+    pauseOnDrag: Boolean = false,
     transition: (from: T, to: T) -> WorkspacePageTransition?,
     content: @Composable (T) -> Unit,
 ) {
     val targetKey = contentKey(target)
     val back = predictiveBack?.let {
-        WorkspacePredictiveBackSpec(contentKey(it.previous), it.onBack)
+        WorkspacePredictiveBackSpec(
+            contentKey(it.previous),
+            it.onBack,
+            fadeOnly = transition(target, it.previous)?.motion == WorkspacePageMotion.FadeThrough,
+        )
     }
     val gesture =
         rememberWorkspacePredictiveBack(targetKey, enabled, back, routeVisitKey = backVisitKey)
@@ -331,7 +336,9 @@ internal fun <T : Any> LivePageHost(
                     } else Modifier
                 val maxLifecycle =
                     when {
-                        active -> Lifecycle.State.RESUMED
+                        // Media must pause immediately. Other pages must not restart foreground
+                        // work (such as checking conversation cards) on a cancelled gesture.
+                        active && !(pauseOnDrag && gesture.dragging) -> Lifecycle.State.RESUMED
                         underlay != null -> Lifecycle.State.STARTED
                         else -> Lifecycle.State.CREATED
                     }

@@ -143,14 +143,20 @@ class ConversationLinksTest {
 
     @Test
     fun remoteDeviceApprovalChatUrlDoesNotMisrouteAsPlainChatJump() {
-        val query =
-            "remoteDeviceApproval=11111111-1111-4111-8111-111111111111&actionId=22222222-2222-4222-8222-222222222222&reason=Build"
-        for (slash in listOf("", "/")) {
-            val approval = "/chats/$CHAT_IN_PROJECT$slash?$query"
-            assertEquals(
-                ConversationLink.Web("${BuildConfig.WEB_ORIGIN}$approval".toHttpUrl()),
-                conversationLink(approval),
+        val queries =
+            listOf(
+                "remoteConnectionApproval=11111111-1111-4111-8111-111111111111&actionId=22222222-2222-4222-8222-222222222222&reason=Build",
+                "remoteConnectionApproval=11111111-1111-4111-8111-111111111111&remoteService=exec&actionId=22222222-2222-4222-8222-222222222222&reason=Build",
+                "remoteDeviceApproval=11111111-1111-4111-8111-111111111111&actionId=22222222-2222-4222-8222-222222222222&reason=Build",
             )
+        for (query in queries) {
+            for (slash in listOf("", "/")) {
+                val approval = "/chats/$CHAT_IN_PROJECT$slash?$query"
+                assertEquals(
+                    ConversationLink.Web("${BuildConfig.WEB_ORIGIN}$approval".toHttpUrl()),
+                    conversationLink(approval),
+                )
+            }
         }
         assertNull(
             ChatResourceOrigin.External("slack", "/connectors/github/connect", null).sourceLink(),

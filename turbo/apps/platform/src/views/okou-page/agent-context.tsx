@@ -10,95 +10,19 @@ import {
   oneDecimalFormat$,
   percentFormat$,
 } from "../../signals/locale-formatters.ts";
+import { RateChart } from "./rate-chart.tsx";
 
-function Rate({ value }: { value: number }) {
+function useTokenRate() {
   const { t } = useTranslation();
   const decimal = useGet(oneDecimalFormat$);
-  return (
-    <span>
-      {t(
-        ($) => {
-          return $.agentContext.rate;
-        },
-        { rate: decimal.format(value) },
-      )}
-    </span>
-  );
-}
-
-function SpeedChart({ points }: { points: readonly number[] }) {
-  const { t } = useTranslation();
-  const format = useGet(oneDecimalFormat$);
-  const current = points.at(-1);
-  if (current === undefined) {
-    throw new Error("Missing live speed samples");
-  }
-  const peak = Math.max(...points);
-  const y = (value: number) => {
-    return peak === 0 ? 55 : 55 - (value / peak) * 50;
+  return (value: number) => {
+    return t(
+      ($) => {
+        return $.agentContext.rate;
+      },
+      { rate: decimal.format(value) },
+    );
   };
-  const line = points
-    .map((value, index) => {
-      return `${index * 8},${y(value)}`;
-    })
-    .join(" ");
-  const label = t(($) => {
-    return $.agentContext.speedHistory;
-  });
-  return (
-    <div className="space-y-1">
-      <div className="flex items-baseline justify-between gap-2 text-xs">
-        <span className="text-muted-foreground">{label}</span>
-        <Rate value={current} />
-      </div>
-      <svg
-        role="img"
-        aria-label={label}
-        viewBox="-4 0 240 60"
-        className="w-full text-primary"
-      >
-        <path
-          d="M0 5H232 M0 30H232 M0 55H232"
-          className="stroke-border"
-          strokeDasharray="3 3"
-        />
-        <polygon
-          points={`0,55 ${line} 232,55`}
-          fill="currentColor"
-          fillOpacity="0.09"
-        />
-        <polyline
-          points={line}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.75"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
-        <circle cx="232" cy={y(current)} r="3" fill="currentColor" />
-      </svg>
-      <div className="flex justify-between text-xs text-muted-foreground">
-        <span>
-          {t(($) => {
-            return $.agentContext.secondsAgo;
-          })}
-        </span>
-        <span>
-          {t(
-            ($) => {
-              return $.agentContext.peak;
-            },
-            { rate: format.format(peak) },
-          )}
-        </span>
-        <span>
-          {t(($) => {
-            return $.agentContext.now;
-          })}
-        </span>
-      </div>
-    </div>
-  );
 }
 
 function UsageRows({
@@ -110,6 +34,7 @@ function UsageRows({
   context: LiveRunDiagnostics["context"];
   rates: NonNullable<LiveRunDiagnostics["liveRates"]>;
 }) {
+  const formatRate = useTokenRate();
   const percent = useGet(percentFormat$);
   const total = usage
     ? usage.input + usage.cacheRead + usage.cacheCreation + usage.output
@@ -120,7 +45,13 @@ function UsageRows({
   return (
     <div className="space-y-1.5">
       <div className="mb-2.5 border-b pb-2.5">
-        <SpeedChart points={rates.tps} />
+        <RateChart
+          points={rates.tps}
+          label={t(($) => {
+            return $.agentContext.speedHistory;
+          })}
+          formatRate={formatRate}
+        />
       </div>
       {total !== undefined ? (
         <div className="flex justify-between gap-2">
@@ -149,9 +80,11 @@ function UsageRows({
               return $.agentContext.averageRate;
             })}
           </span>
-          <Rate
-            value={(usage.timing.generated * 1000) / usage.timing.generationMs}
-          />
+          <span>
+            {formatRate(
+              (usage.timing.generated * 1000) / usage.timing.generationMs,
+            )}
+          </span>
         </div>
       ) : null}
       {rates.averageTtftMs !== undefined ? (
@@ -187,6 +120,7 @@ export function ThinkingUsageRow({
   className: string;
   diagnostics$: Computed<LiveRunDiagnostics | null>;
 }) {
+  const formatRate = useTokenRate();
   const data = useGet(diagnostics$);
   const rates = data?.liveRates;
   const rate = rates?.tps.at(-1);
@@ -199,7 +133,7 @@ export function ThinkingUsageRow({
         {children}
         {rate > 0 ? (
           <span className="ml-1 shrink-0 whitespace-nowrap text-sm tabular-nums text-muted-foreground/80 group-hover/thinking:text-foreground group-aria-expanded/thinking:text-foreground">
-            <Rate value={rate} />
+            {formatRate(rate)}
           </span>
         ) : null}
       </PopoverTrigger>

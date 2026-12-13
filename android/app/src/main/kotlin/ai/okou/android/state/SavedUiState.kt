@@ -1404,7 +1404,7 @@ internal class HubArtifactVisit(
     val page: ArtifactPageState,
     val position: LazyListState,
     val returnFocus: DirectoryReturnFocus,
-    val previews: SaveableStateHolder,
+    val previews: WorkspacePageState,
 ) {
     fun reset(selectedId: String?) {
         selectedId?.let { previews.removeState(it) }
@@ -1440,6 +1440,22 @@ internal class HubArtifactNavigation(
     // A detour keeps the source visit in its original slot while the other slot is active.
     val active: HubArtifactVisit
         get() = if (useSecondWorkspaceVisit.value != (detour.value != null)) second else first
+
+    fun retainsPreview(
+        visit: HubArtifactVisit,
+        id: String,
+        activeSearchResultId: String?,
+    ): Boolean {
+        if (visit === active) return (activeSearchResultId ?: active.page.selectedId) == id
+        val currentDetour = detour.value ?: return false
+        val suspended = if (active === first) second else first
+        if (visit !== suspended) return false
+        return when (currentDetour) {
+            is HubArtifactDetour.ManageConnectors ->
+                (currentDetour.source.artifacts?.searchResultId ?: visit.page.selectedId) == id
+            is HubArtifactDetour.WorkflowDraft -> currentDetour.artifactId == id
+        }
+    }
 
     fun suspendForConnectors(navigation: WorkspaceNavigation) {
         detour.value = HubArtifactDetour.ManageConnectors(navigation)
@@ -1488,7 +1504,7 @@ private fun rememberHubArtifactVisit(
     val page = rememberArtifactPageState(resolvedPreviewKind = resolvedPreviewKind)
     val position = rememberLazyListState()
     val returnFocus = rememberDirectoryReturnFocus()
-    val previews = rememberArtifactPageHolder()
+    val previews = rememberWorkspacePageState()
     return remember(search, page, position, returnFocus, previews) {
         HubArtifactVisit(search, page, position, returnFocus, previews)
     }

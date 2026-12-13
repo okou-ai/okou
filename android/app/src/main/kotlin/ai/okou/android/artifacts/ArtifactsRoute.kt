@@ -8,6 +8,7 @@ import ai.okou.android.R
 import ai.okou.android.WorkspaceDetailEmptyPlaceholder
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.rememberContentPresentationSkeleton
+import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
@@ -131,7 +132,12 @@ internal fun ArtifactDetailPane(
                 if (!fromAllSearch) R.string.artifact_return_list
                 else R.string.chat_search_close_artifact_preview
             val openingFilter =
-                gallery?.query?.filter ?: page.catalogOpening?.query?.filter ?: ArtifactFilter.All
+                retainLivePageContent(
+                    LocalDestinationInteractive.current,
+                    gallery?.query?.filter
+                        ?: page.catalogOpening?.query?.filter
+                        ?: ArtifactFilter.All,
+                )
             val scopeTitle =
                 stringResource(
                     when {
@@ -251,7 +257,12 @@ internal fun ArtifactSelectionPreview(
     openingIsImage: Boolean = false,
     openingIsVideo: Boolean = false,
 ) {
-    val gallery = model.previewVisit?.takeIf { it.initialLink == selectedId }
+    // Back clears the shared selection before the outgoing preview finishes drawing.
+    val interactive = LocalDestinationInteractive.current
+    val gallery =
+        retainLivePageContent(interactive, model.previewVisit)?.takeIf {
+            it.initialLink == selectedId
+        }
     if (gallery != null) {
         key(gallery) {
             ArtifactPreviewSequence(
@@ -272,7 +283,10 @@ internal fun ArtifactSelectionPreview(
     key(selectedId) {
         val id = selectedId
         val restoreSourceFocus = page.restoreSourceArtifactId == id
-        val preview = state.preview?.takeIf { it.id == id }
+        val preview =
+            retainLivePageContent(interactive || state.preview?.id == id, state.preview)?.takeIf {
+                it.id == id
+            }
         val original = preview?.access?.save.takeUnless { preview?.problem.isImageUnavailable }
         val imagePreview = preview ?: ArtifactPreviewState(id, null)
         val export =

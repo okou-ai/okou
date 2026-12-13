@@ -7,14 +7,15 @@ import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.InteractiveLifecycleStartEffect
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
+import ai.okou.android.LivePageHost
+import ai.okou.android.LivePredictiveBackSpec
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspacePageDirection
-import ai.okou.android.WorkspacePageHost
-import ai.okou.android.WorkspacePredictiveBackSpec
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.chat.ChatResourceOrigin
@@ -28,6 +29,7 @@ import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.restoreDirectoryFocus
+import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.DirectoryOpeningRow
@@ -113,8 +115,13 @@ internal fun ChatArtifactResources(
     viewport: IntSize = currentWindowSizeDp(),
     handleRootBack: Boolean = true,
 ) {
-    val state by model.state.collectAsStateWithLifecycle()
+    val current by model.state.collectAsStateWithLifecycle()
     val query = remember(threadId) { ArtifactQuery(chatThreadId = threadId) }
+    val state =
+        retainLivePageContent(
+            LocalDestinationInteractive.current || current.query == query,
+            current,
+        )
     val page = rememberArtifactPageState { id ->
         model.state.value.preview(id)?.info?.item?.kind
     }
@@ -194,21 +201,24 @@ internal fun ChatArtifactResources(
         when {
             unavailable != null -> ResourcesPage.Unavailable(unavailable)
             selected != null ->
-                ResourcesPage.Preview(selected, opening?.isImage ?: (gallery?.opensImage == true))
+                ResourcesPage.Preview(
+                    selected,
+                    opensImage = opening?.isImage ?: (gallery?.opensImage == true),
+                    opensVideo = opening?.isVideo == true,
+                )
             else -> ResourcesPage.List
         }
     val showingPreview = destination is ResourcesPage.Preview
     LiveDestinationBackHandler(enabled = handleRootBack && !showingPreview, onBack = ::back)
-    WorkspacePageHost(
+    LivePageHost<ResourcesPage>(
         destination,
         viewport,
         Modifier.fillMaxSize(),
         // Opening-kind metadata chooses motion without changing the preview's state identity.
         contentKey = { if (it is ResourcesPage.Preview) it.id else it },
-        retainBackPreviews = true,
-        captureBackPreview = destination == ResourcesPage.List,
+        pauseOnDrag = showingPreview,
         predictiveBack =
-            if (showingPreview) WorkspacePredictiveBackSpec(ResourcesPage.List, onBack = ::back)
+            if (showingPreview) LivePredictiveBackSpec(ResourcesPage.List, onBack = ::back)
             else null,
         transition = { from, to ->
             when {
@@ -219,11 +229,11 @@ internal fun ChatArtifactResources(
                 else -> null
             }
         },
-    ) {
-        when (destination) {
+    ) { entry ->
+        when (entry) {
             is ResourcesPage.Unavailable ->
                 UnavailableResources(
-                    destination.failure,
+                    entry.failure,
                     focusReturn,
                     position,
                     wide,
@@ -234,7 +244,7 @@ internal fun ChatArtifactResources(
                     model,
                     state,
                     page,
-                    destination.id,
+                    entry.id,
                     wide,
                     saveLauncher,
                     ::back,
@@ -242,8 +252,8 @@ internal fun ChatArtifactResources(
                     threads = threads,
                     onSource = onSource,
                     scopeTitle = stringResource(R.string.chat_resources),
-                    openingIsImage = opening?.isImage == true,
-                    openingIsVideo = opening?.isVideo == true,
+                    openingIsImage = entry.opensImage,
+                    openingIsVideo = entry.opensVideo,
                 )
             ResourcesPage.List ->
                 ChatResourcesList(
@@ -269,7 +279,11 @@ internal fun ChatArtifactResources(
 private sealed interface ResourcesPage {
     data object List : ResourcesPage
 
-    data class Preview(val id: String, val opensImage: Boolean) : ResourcesPage
+    data class Preview(
+        val id: String,
+        val opensImage: Boolean,
+        val opensVideo: Boolean = false,
+    ) : ResourcesPage
 
     data class Unavailable(val failure: ArtifactCatalogFailure) : ResourcesPage
 }
