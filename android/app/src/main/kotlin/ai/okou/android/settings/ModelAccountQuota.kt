@@ -1,6 +1,8 @@
 package ai.okou.android.settings
 
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 
 internal enum class QuotaPeriod {
@@ -28,12 +30,19 @@ internal fun RecoverySubscriptionsSubscriptionsItem.availableResetCredits(): Lon
         subscriptionResetSupported == true && !needsReconnect && it > 0L
     }
 
+private val resetCreditExpiringSoonWindow = 24.hours
+
 internal fun RecoverySubscriptionsSubscriptionsItem.resetCreditExpiresAt(
     nowMillis: Long,
 ): Instant? =
     parseReset(subscriptionResetCreditsNextExpiresAt)?.takeIf {
         it.toEpochMilliseconds() > nowMillis
     }
+
+internal fun Instant.isResetCreditExpiringSoon(nowMillis: Long): Boolean {
+    val remaining = this - Instant.fromEpochMilliseconds(nowMillis)
+    return remaining > Duration.ZERO && remaining <= resetCreditExpiringSoonWindow
+}
 
 internal fun RecoverySubscriptionsSubscriptionsItem.quotas(): List<ModelAccountQuota> {
     val week = subscriptionUsage?.weekly

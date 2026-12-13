@@ -793,10 +793,12 @@ private fun ModelAccountResetSection(
     val countText = NumberFormat.getIntegerInstance(locale).format(credits)
     val expiration: @Composable (Modifier) -> Unit = { modifier ->
         if (expiresAt != null) {
+            val expiringSoon = expiresAt.isResetCreditExpiringSoon(nowMillis)
             Text(
                 expiryLabel(expiresAt, locale, nowMillis),
                 modifier,
-                color = colors.onSurfaceVariant,
+                color = if (expiringSoon) colors.error else colors.onSurfaceVariant,
+                fontWeight = if (expiringSoon) FontWeight.Medium else null,
                 style = typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
             )
         }

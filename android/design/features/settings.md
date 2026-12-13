@@ -279,7 +279,10 @@ display provider credits separately as amount, unlimited or unavailable.
 Reset count is a separate allowance. For an eligible connected account that
 confirms reset support, does not require reconnection, and has at least one
 remaining reset credit, show `Resets available` with its aligned count, any future expiration
-time using tabular digits in `bodyMedium` (`OnSurfaceVariant`), and a default
+time using tabular digits in `bodyMedium` (`OnSurfaceVariant` ordinarily, or
+`Error` with `Medium` weight when the remaining duration is 24 hours or less,
+measured by time remaining rather than calendar day so cross-midnight
+expirations within 24 hours are emphasized), and a default
 Material 3 `TextButton` (`Reset usage`, at least `48dp` touch height with `2dp`
 keyboard focus outline) inside the details region, separate from the selectable
 account row. Hide the reset block for unsupported providers, reconnect-required
@@ -697,7 +700,10 @@ installed catalog.
   windows stack, with credits and reset controls still readable and reachable.
 - On Model accounts, verify eligible active and standby ChatGPT accounts with
   positive reset credits show remaining resets, future expiration time (omitted
-  when absent or past), and `Reset usage` while Claude, Google AI,
+  when absent or past; styled in `Error` with `Medium` weight when remaining
+  duration is 24 hours or less—including cross-midnight expirations—and in
+  `OnSurfaceVariant` regular weight when more than 24 hours remain), and
+  `Reset usage` while Claude, Google AI,
   reconnect-required, missing, and zero-credit accounts omit the reset block.
   Verify confirmation cancellation restores focus, confirmation dismisses the
   dialog and shows `Resetting…` in place without switching the active account
