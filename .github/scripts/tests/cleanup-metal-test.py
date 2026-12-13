@@ -143,11 +143,32 @@ if args[2]=='-c':
   (failure == 'reset-once' or (prior_lost and host == 'metal-b')) and session_count == 1
  ):
   with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as worker:
-   assert json.loads(worker.stdout.readline()) == {'ready': [int(n) for n in args[5:]]}
-   sys.stdout.write('{"ready":')
-   sys.stdout.flush()
-   worker.stdin.close()
-   worker.wait(timeout=5)
+   def readiness_timeout(_signum, _frame):
+    (root / 'worker-ready-timeout').touch()
+    sys.exit('worker readiness timed out')
+
+   try:
+    # Bound the whole line, even if the worker writes only a prefix.
+    signal.signal(signal.SIGALRM, readiness_timeout)
+    signal.alarm(10)
+    ready = worker.stdout.readline()
+    signal.alarm(0)
+    if json.loads(ready) != {'ready': [int(n) for n in args[5:]]}:
+     sys.exit('invalid worker readiness')
+    sys.stdout.write('{"ready":')
+    sys.stdout.flush()
+    (root / 'partial-ready').touch()
+    worker.stdin.close()
+    worker.wait(timeout=5)
+   except subprocess.TimeoutExpired:
+    (root / 'worker-exit-timeout').touch()
+    sys.exit('worker exit timed out after partial readiness')
+   finally:
+    signal.alarm(0)
+    # Popen.__exit__ would otherwise wait indefinitely after a timeout.
+    if worker.poll() is None:
+     worker.kill()
+     worker.wait(timeout=5)
   sys.exit(255)
  retiring_b = prior_lost and host == 'metal-b' and session_count == 2
  if retiring_b:
@@ -188,18 +209,20 @@ import time
 from pathlib import Path
 
 args = sys.argv[1:]
-if len(args) == 3 and args[1] == "master":
-    probe = Path(args[2]).read_text()
+if len(args) == 2 and args[0] == "master":
+    probe = Path(args[1]).read_text()
     failure = os.environ.get("READY_FAILURE")
+    root = Path(os.environ["FIXTURE"])
     if failure in ("prior-lost", "prior-lost-command", "prior-lost-repeat") and "metal-a.vm3.ai" in probe:
-        root = Path(os.environ["FIXTURE"])
         (root / "diagnosing-a").write_text("ready\n")
         # Keep the wrapper alive briefly after the native command closes.
         time.sleep(1.5)
     elif failure == "reset-once" and "metal-b.vm3.ai" in probe:
         # Reproduce diagnostics finishing after the former five-second exit wait.
+        (root / "diagnosing-b").touch()
         time.sleep(6)
-os.execv(sys.executable, [sys.executable, *args])
+        (root / "delay-complete").touch()
+os.execv(sys.executable, [sys.executable, os.environ["FIXTURE_RENDERER"], *args])
 """
 
 CLOCK = r"""import os,sys,threading,time
@@ -471,30 +494,74 @@ class CleanupTests(unittest.TestCase):
         )
         return result, json.loads(result.stdout) if result.returncode == 0 else None
 
+    def controller_progress(self):
+        # Only report fixture counts and milestones, never arguments or raw logs.
+        def calls(name):
+            path = self.root / name
+            return path.read_bytes().count(b"\n") if path.exists() else 0
+
+        milestones = [
+            name
+            for name in (
+                "worker-ready-timeout",
+                "partial-ready",
+                "worker-exit-timeout",
+                "diagnosing-b",
+                "delay-complete",
+            )
+            if (self.root / name).exists()
+        ]
+        return (
+            f"ssh(a,b)=({calls('metal-a/ssh.log')},{calls('metal-b/ssh.log')}), "
+            f"milestones={milestones}, "
+            f"github={calls('github.log')}, "
+            f"systemctl(a,b)=({calls('metal-a/systemctl.log')},{calls('metal-b/systemctl.log')})"
+        )
+
     def controller(self, *args, **env):
-        return subprocess.run(
+        with subprocess.Popen(
             [sys.executable, str(TOOLS / "cleanup-metal-runners.py"), *args],
             env={**self.env, **env},
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            timeout=30,
-            check=False,
-        )
+        ) as process:
+            try:
+                output, errors = process.communicate(timeout=30)
+            except subprocess.TimeoutExpired:
+                raise self.failureException(
+                    f"cleanup controller timed out: {self.controller_progress()}"
+                ) from None
+            finally:
+                if process.poll() is None:
+                    # The controller owns separate SSH groups. Let it retire them.
+                    process.terminate()
+                    try:
+                        process.communicate(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=5)
+            return subprocess.CompletedProcess(
+                process.args, process.returncode, output, errors
+            )
 
     def guarded_controller(self, **env):
         bin_dir = self.root / "bin"
         fake_ssh = (bin_dir / "ssh").rename(bin_dir / "real-ssh")
         (bin_dir / "ssh").symlink_to(TOOLS / "cloudflare-ssh-command.sh")
-        python = bin_dir / "python3"
-        python.write_text(f"#!{sys.executable}\n{BLOCKED_DIAGNOSTICS}")
-        python.chmod(0o755)
+        # Delay only the renderer. Shadowing python3 also starts a second
+        # interpreter for every gh, ssh and systemctl fixture invocation.
+        for helper in TOOLS.glob("cloudflare-ssh-*.sh"):
+            (bin_dir / helper.name).symlink_to(helper)
+        (bin_dir / "cloudflare-ssh-log.py").write_text(BLOCKED_DIAGNOSTICS)
         transport_state = self.root / "transport"
         transport_state.mkdir()
         return self.controller(
             METAL_HOSTS="metal-a.vm3.ai,metal-b.vm3.ai",
             RUNNER_TEMP=str(self.root),
             OKOU_CLOUDFLARE_SSH_REAL_SSH=str(fake_ssh),
-            OKOU_CLOUDFLARE_SSH_SCRIPTS_DIR=str(TOOLS),
+            OKOU_CLOUDFLARE_SSH_SCRIPTS_DIR=str(bin_dir),
+            FIXTURE_RENDERER=str(TOOLS / "cloudflare-ssh-log.py"),
             OKOU_CLOUDFLARE_SSH_STATE_DIR=str(transport_state),
             **env,
         )
@@ -1284,9 +1351,11 @@ class CleanupTests(unittest.TestCase):
             for host in ("metal-a", "metal-b")
         ]
         result = self.guarded_controller(READY_FAILURE="reset-once")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue(all(not file.exists() for file in files))
-        self.assertIn('"cleaned": 1', result.stdout)
+        progress = self.controller_progress()
+        self.assertEqual(result.returncode, 0, progress)
+        self.assertTrue((self.root / "delay-complete").exists(), progress)
+        self.assertTrue(all(not file.exists() for file in files), progress)
+        self.assertTrue('"cleaned": 1' in result.stdout, progress)
         self.assertEqual(
             (self.root / "metal-a/ssh.log").read_text(), "inventory\nsession\n"
         )
