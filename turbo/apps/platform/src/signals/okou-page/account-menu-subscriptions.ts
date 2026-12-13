@@ -4,6 +4,7 @@ import type {
   ModelProviderType,
 } from "@okouai/api-contracts/contracts/model-providers";
 import {
+  fallbackSubscriptionUsage,
   formatSubscriptionPlan,
   subscriptionUsageWindowRemainingPercent,
   subscriptionUsageWindows,
@@ -169,32 +170,4 @@ export function accountMenuSubscriptionUsageRows(
       },
     ];
   });
-}
-
-function fallbackSubscriptionUsage(
-  provider: ModelProviderResponse,
-): AccountMenuSubscriptionUsage | null {
-  if (subscriptionUsageWindows(provider.subscriptionUsage).length > 0) {
-    return provider.subscriptionUsage ?? null;
-  }
-  if (provider.needsReconnect) {
-    return null;
-  }
-
-  const resetAt = provider.subscriptionNextResetAt?.trim();
-  if (!resetAt) {
-    return null;
-  }
-
-  const resetPeriod = provider.subscriptionResetPeriod?.trim().toLowerCase();
-  const window = {
-    usedPercent: null,
-    remainingPercent: null,
-    resetAt,
-    windowSeconds: resetPeriod?.includes("5") ? 18_000 : 604_800,
-  };
-
-  return resetPeriod?.includes("5")
-    ? { fiveHour: window, weekly: null }
-    : { fiveHour: null, weekly: window };
 }

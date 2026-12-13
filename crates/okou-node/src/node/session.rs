@@ -59,15 +59,14 @@ impl LinkKind {
 
 const LINK_ERROR: &str = "Ticket does not authorize this transport";
 
-/// One Desktop activity record per forwarded port, like the legacy forward
-/// pipe: `running` at the session's first stream to the port, `succeeded`
-/// when the session ends.
+/// One Desktop activity record per destination, from first open to session end.
 #[derive(Default)]
-struct ForwardActivity(HashMap<u16, PipeActivityRecord>);
+struct ForwardActivity(HashMap<String, PipeActivityRecord>);
 
 impl ForwardActivity {
-    fn opened(&mut self, port: u16, labels: ActivityLabels) {
-        if self.0.contains_key(&port) {
+    fn opened(&mut self, host: &str, port: u16, labels: ActivityLabels) {
+        let key = format!("{host}:{port}");
+        if self.0.contains_key(&key) {
             return;
         }
         let record = PipeActivityRecord {
@@ -77,13 +76,16 @@ impl ForwardActivity {
             reason: labels.reason,
             thread_id: labels.thread_id,
             thread_title: labels.thread_title,
-            host: Some("localhost".to_string()),
+            host: Some(match host {
+                ip if ip.contains(':') => format!("[{ip}]"),
+                name => name.to_string(),
+            }),
             port: Some(port),
             started_at: now_iso8601(),
             ..Default::default()
         };
         append_activity_record(&record);
-        self.0.insert(port, record);
+        self.0.insert(key, record);
     }
 }
 
@@ -374,32 +376,29 @@ async fn serve_stream(
         return Ok(());
     }
     match target {
-        Target::Tcp(port) => {
-            let mut socket = match timeout(
-                TARGET_CONNECT_TIMEOUT,
-                TcpStream::connect(("127.0.0.1", port)),
-            )
-            .await
-            {
-                Ok(Ok(socket)) => socket,
-                Ok(Err(err)) => {
-                    reject(
-                        &mut stream,
-                        "refused",
-                        &format!("Connection refused: {err}"),
-                    )
-                    .await;
-                    return Ok(());
-                }
-                Err(_) => {
-                    reject(&mut stream, "timeout", "Target did not accept within 10 s").await;
-                    return Ok(());
-                }
-            };
+        Target::Tcp { host, port } => {
+            let mut socket =
+                match timeout(TARGET_CONNECT_TIMEOUT, TcpStream::connect((host, port))).await {
+                    Ok(Ok(socket)) => socket,
+                    Ok(Err(err)) => {
+                        reject(
+                            &mut stream,
+                            "refused",
+                            &format!("Connection refused: {err}"),
+                        )
+                        .await;
+                        return Ok(());
+                    }
+                    Err(_) => {
+                        reject(&mut stream, "timeout", "Target did not accept within 10 s").await;
+                        return Ok(());
+                    }
+                };
             forwards
                 .lock()
                 .unwrap_or_else(|err| err.into_inner())
                 .opened(
+                    host,
                     port,
                     ActivityLabels::new(
                         open.reason.as_deref(),
@@ -427,6 +426,7 @@ async fn serve_stream(
                         .lock()
                         .unwrap_or_else(|err| err.into_inner())
                         .opened(
+                            "localhost",
                             5900,
                             ActivityLabels::new(Some("Remote desktop"), None, None),
                         );

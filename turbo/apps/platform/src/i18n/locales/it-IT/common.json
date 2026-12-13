@@ -5404,14 +5404,14 @@
     "serviceLabels": {
       "desktop": "Desktop remoto",
       "exec": "Esegui comandi",
-      "forward": "Inoltro porte",
+      "forward": "Inoltra qualsiasi porta TCP raggiungibile",
       "fs": "Accedi ai file",
       "resources": "Risorse"
     },
     "shared": "Condiviso",
     "shareDevice": "Condividi computer",
     "sharedWithMe": "Condiviso con me",
-    "sharingHelp": "I membri possono autorizzare i propri agenti a eseguire comandi, accedere ai file e inoltrare porte locali. Solo tu gestisci la condivisione.",
+    "sharingHelp": "I membri possono autorizzare i propri agenti a eseguire comandi, accedere ai file e inoltrare qualsiasi porta TCP raggiungibile da questo computer. Solo tu gestisci la condivisione.",
     "slow": "Latenza alta",
     "specificMembers": "Membri specifici",
     "title": "Dispositivi remoti",

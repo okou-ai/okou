@@ -1,6 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import { test, expect } from "vitest";
 import { setupPage, click } from "../../../__tests__/page-helper.ts";
+import { mockNow } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { personalModelProviderAccountsByIdContract as accounts } from "@okouai/api-contracts/contracts/personal-model-providers";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
@@ -253,4 +254,26 @@ test("subscription-reset-card-015 reloads live credits when runModelsChanged arr
   await expect(
     frame.findByLabelText("0 resets", { selector: "button" }),
   ).resolves.toBeDisabled();
+});
+
+test("A daily ChatGPT reset without live usage keeps card recovery timing without attributing it to the weekly ring", async () => {
+  mockNow(new Date("2026-11-01T02:00:00Z"), context.signal);
+  await standalone(
+    account({
+      subscriptionUsage: null,
+      subscriptionCredits: null,
+      subscriptionResetPeriod: "daily",
+      subscriptionNextResetAt: "2026-11-01T14:00:00Z",
+    }),
+  );
+  const main = within(await screen.findByRole("main"));
+  await main.findByText(/Resets in 12h/u);
+  click(
+    await main.findByLabelText("member1@example.test Week remaining", {
+      selector: "button",
+    }),
+  );
+  const pop = within(await screen.findByRole("dialog"));
+  expect(pop.getByText("--")).toBeInTheDocument();
+  expect(pop.getByText("Reset time unavailable")).toBeInTheDocument();
 });

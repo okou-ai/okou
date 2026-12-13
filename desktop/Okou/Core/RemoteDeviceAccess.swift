@@ -91,7 +91,7 @@ extension ServicePolicy {
     case .exec: return "Run commands"
     case .fs: return "Access files"
     case .resources: return "View resources"
-    case .forward: return "Port forwarding"
+    case .forward: return "Forward any reachable TCP port"
     case .desktop: return "Remote desktop"
     default: return service.rawValue
     }

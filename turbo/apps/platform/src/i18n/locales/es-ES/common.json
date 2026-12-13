@@ -5404,14 +5404,14 @@
     "serviceLabels": {
       "desktop": "Escritorio remoto",
       "exec": "Ejecutar comandos",
-      "forward": "Reenvío de puertos",
+      "forward": "Reenviar cualquier puerto TCP accesible",
       "fs": "Acceder a archivos",
       "resources": "Recursos"
     },
     "shared": "Compartido",
     "shareDevice": "Compartir equipo",
     "sharedWithMe": "Compartido conmigo",
-    "sharingHelp": "Los miembros pueden autorizar a sus agentes a ejecutar comandos, acceder a archivos y reenviar puertos locales. Solo tú gestionas el uso compartido.",
+    "sharingHelp": "Los miembros pueden autorizar a sus agentes a ejecutar comandos, acceder a archivos y reenviar cualquier puerto TCP accesible desde este equipo. Solo tú gestionas el uso compartido.",
     "slow": "Latencia alta",
     "specificMembers": "Miembros específicos",
     "title": "Dispositivos remotos",

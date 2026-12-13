@@ -25,39 +25,23 @@ type SubscriptionUsage = NonNullable<
 >;
 type SubscriptionUsageWindow = NonNullable<SubscriptionUsage["fiveHour"]>;
 
-export function fallbackSubscriptionUsage(
-  provider: ModelProviderResponse,
-): SubscriptionUsage | null {
-  if (subscriptionUsageWindows(provider.subscriptionUsage).length > 0) {
-    return provider.subscriptionUsage ?? null;
-  }
-  const resetAt = provider.subscriptionNextResetAt?.trim();
-  if (!resetAt) {
-    return null;
-  }
-  const resetPeriod = provider.subscriptionResetPeriod?.trim().toLowerCase();
-  const window = {
-    usedPercent: null,
-    remainingPercent: null,
-    resetAt,
-    windowSeconds: resetPeriod?.includes("5") ? 18_000 : 604_800,
-  };
-  return resetPeriod?.includes("5")
-    ? { fiveHour: window, weekly: null }
-    : { fiveHour: null, weekly: window };
-}
-
 export function formatAccountUsageReset(
   provider: ModelProviderResponse,
   dateFormat: Intl.DateTimeFormat,
   numberFormat: Intl.NumberFormat,
 ) {
-  const usage = fallbackSubscriptionUsage(provider);
-  return formatSubscriptionUsageReset(
-    usage?.fiveHour?.resetAt ?? usage?.weekly?.resetAt ?? null,
-    dateFormat,
-    numberFormat,
-  );
+  const liveUsage =
+    provider.subscriptionUsage &&
+    subscriptionUsageWindows(provider.subscriptionUsage).length > 0
+      ? provider.subscriptionUsage
+      : null;
+  const resetAt =
+    liveUsage !== null
+      ? (liveUsage.fiveHour?.resetAt ?? liveUsage.weekly?.resetAt ?? null)
+      : provider.needsReconnect
+        ? null
+        : (provider.subscriptionNextResetAt ?? null);
+  return formatSubscriptionUsageReset(resetAt, dateFormat, numberFormat);
 }
 
 function unknownUsageWindows(): {

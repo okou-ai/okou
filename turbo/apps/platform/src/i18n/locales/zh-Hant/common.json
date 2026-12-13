@@ -5301,14 +5301,14 @@
     "serviceLabels": {
       "desktop": "遠端桌面",
       "exec": "執行命令",
-      "forward": "連接埠轉送",
+      "forward": "轉送任意可連線的 TCP 連接埠",
       "fs": "存取檔案",
       "resources": "資源"
     },
     "shared": "已分享",
     "shareDevice": "分享電腦",
     "sharedWithMe": "分享給我的",
-    "sharingHelp": "成員可自行授權自己的 Agent 在這台電腦上執行命令、存取檔案及轉送本機連接埠。只有你能管理分享。",
+    "sharingHelp": "成員可自行授權自己的 Agent 在這台電腦上執行命令、存取檔案及轉送這台電腦可連線的任意 TCP 連接埠。只有你能管理分享。",
     "slow": "延遲高",
     "specificMembers": "指定成員",
     "title": "遠端裝置",
