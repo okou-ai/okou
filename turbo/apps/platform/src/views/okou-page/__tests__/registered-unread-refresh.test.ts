@@ -74,7 +74,7 @@ async function refreshUnreadHistory(outcome: "available" | "upgrade required") {
   await setupPage({
     ...pageOptions,
     context,
-    path: "/workflows",
+    path: "/",
   });
   await openUnreadHistory();
   refreshing = true;

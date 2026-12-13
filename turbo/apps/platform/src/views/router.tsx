@@ -1,7 +1,11 @@
 import type { ReactNode } from "react";
 import { useGet } from "ccstate-react";
 import { page$, pageLayout$ } from "../signals/react-router.ts";
-import { SidebarLayout } from "./okou-page/sidebar-layout.tsx";
+import {
+  AppLayout,
+  ChatWorkspace,
+  PageLayout,
+} from "./okou-page/sidebar-layout.tsx";
 import { StandaloneLayout } from "./okou-page/directed-shared.tsx";
 
 function PageSlot() {
@@ -11,8 +15,18 @@ function PageSlot() {
 
 function LayoutHost({ children }: { children: ReactNode }) {
   const layout = useGet(pageLayout$);
-  if (layout === "sidebar") {
-    return <SidebarLayout>{children}</SidebarLayout>;
+  if (layout === "sidebar" || layout === "chat" || layout === "custom") {
+    return (
+      <AppLayout>
+        {layout === "chat" ? (
+          <ChatWorkspace>{children}</ChatWorkspace>
+        ) : layout === "sidebar" ? (
+          <PageLayout>{children}</PageLayout>
+        ) : (
+          children
+        )}
+      </AppLayout>
+    );
   }
   if (layout === "standalone") {
     return <StandaloneLayout>{children}</StandaloneLayout>;

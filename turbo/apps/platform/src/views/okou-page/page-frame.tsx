@@ -1,0 +1,271 @@
+import type { CSSProperties, ReactNode } from "react";
+import { useGet, useSet } from "ccstate-react";
+import { cn } from "@okouai/ui";
+import { useTranslation } from "react-i18next";
+
+import {
+  CHAT_THREAD_SIDEBAR_DEFAULT_SHARE,
+  CHAT_THREAD_SIDEBAR_MIN_THREAD_WIDTH,
+  CHAT_THREAD_SIDEBAR_MIN_WIDTH,
+  chatThreadSidebarDefaultWidth,
+  chatThreadSidebarResizing$,
+  chatThreadSidebarResizeHandleRef$,
+  chatThreadSidebarWidths$,
+} from "../../signals/chat-page/chat-thread-sidebar-layout.ts";
+import { ResizeSeam } from "./resize-seam.tsx";
+import {
+  CHAT_LIST_MAX_WIDTH,
+  CHAT_LIST_MIN_WIDTH,
+  chatListResizeHandleRef$,
+  chatListResizing$,
+  chatListWidth$,
+  storedChatListHidden$,
+} from "../../signals/okou-page/unified-chat-workspace.ts";
+import { Collapsible } from "@base-ui/react/collapsible";
+
+import {
+  WorkspaceInset,
+  SHEET_PANE_LEADING_CORNERS,
+  SHEET_PANE_CORNERS,
+} from "./workspace-inset.tsx";
+import { workspaceResizing$ } from "../../signals/chat-page/workspace-resize.ts";
+
+function sidebarWidthValue(width: number | null): string {
+  const preferred =
+    width === null
+      ? `${Math.round(CHAT_THREAD_SIDEBAR_DEFAULT_SHARE * 100)}%`
+      : `${width}px`;
+  return `clamp(${CHAT_THREAD_SIDEBAR_MIN_WIDTH}px, ${preferred}, calc(100% - ${CHAT_THREAD_SIDEBAR_MIN_THREAD_WIDTH}px))`;
+}
+
+function rightSidebarLayout(
+  width: number | null,
+  resizing: boolean,
+  animateEntry: boolean,
+  open: boolean,
+): { style: CSSProperties; transition: string } {
+  const widthValue = sidebarWidthValue(width);
+  return {
+    style: { "--chat-thread-sidebar-width": widthValue } as CSSProperties,
+    transition:
+      resizing || !animateEntry
+        ? "transition-none"
+        : cn(
+            "transition-[flex-basis,width] motion-reduce:transition-none",
+            open ? "duration-[180ms]" : "duration-[240ms]",
+          ),
+  };
+}
+
+function RightResizeSeam({
+  widthKey,
+  width,
+  resizing,
+}: {
+  readonly widthKey: string;
+  readonly width: number | null;
+  readonly resizing: boolean;
+}) {
+  const { t } = useTranslation();
+  const resizeHandleRef = useSet(chatThreadSidebarResizeHandleRef$);
+
+  // Rendered after the panel and placed on its leading edge, so ordinary
+  // paint order puts the target above both panes without a z-index. The
+  // panel's own border draws the resting line.
+  return (
+    <ResizeSeam
+      ref={resizeHandleRef}
+      label={t(($) => {
+        return $.chat.threadSidebar.resize;
+      })}
+      valueMin={CHAT_THREAD_SIDEBAR_MIN_WIDTH}
+      valueNow={width}
+      resizing={resizing}
+      className="absolute inset-y-0 right-[var(--chat-thread-sidebar-width)] hidden xl:block"
+      widthKey={widthKey}
+    />
+  );
+}
+
+function LeftResizeSeam() {
+  const { t } = useTranslation();
+  const width = useGet(chatListWidth$);
+  const resizing = useGet(chatListResizing$);
+  const ref = useSet(chatListResizeHandleRef$);
+  const hidden = useGet(storedChatListHidden$);
+  return (
+    <ResizeSeam
+      ref={ref}
+      label={t(($) => {
+        return $.appShell.sidebar.resizeChatList;
+      })}
+      valueMin={hidden ? 0 : CHAT_LIST_MIN_WIDTH}
+      valueMax={CHAT_LIST_MAX_WIDTH}
+      valueNow={hidden ? 0 : width}
+      resizing={resizing}
+      // In flow between the list and the workspace, the divider's own hairline
+      // is the line. Its 12px target reaches into the later workspace, so it
+      // paints one step above it; shared modal/menu portals still paint above
+      // the shell. Collapsed, it drops its hairline so the workspace meets the
+      // sheet's own edge, which is then the line, and the list can only grow.
+      // It then spans only that edge's straight run: inset by the sheet's
+      // corner radius at both ends, its line and target stop where the
+      // corners begin to curve.
+      className="z-1 border-l border-border group-data-[chat-list=collapsed]/workspace-sheet:my-(--radius-2xl) group-data-[chat-list=collapsed]/workspace-sheet:cursor-e-resize group-data-[chat-list=collapsed]/workspace-sheet:border-l-0"
+    />
+  );
+}
+
+function LeftSidebar({ children }: { readonly children: ReactNode }) {
+  const hidden = useGet(storedChatListHidden$);
+  const width = useGet(chatListWidth$);
+  const resizing = useGet(workspaceResizing$);
+  return (
+    <Collapsible.Root open={!hidden} className="hidden shrink-0 md:flex">
+      <Collapsible.Panel
+        render={(props, state) => {
+          return (
+            <div
+              {...props}
+              data-sidebar-layout-owner="chat-list"
+              data-sidebar-layout-resizing={resizing ? "true" : undefined}
+              data-sidebar-layout-starting={
+                state.transitionStatus === "starting" ? "" : undefined
+              }
+            />
+          );
+        }}
+        inert={hidden}
+        className={cn(
+          "flex overflow-hidden w-[var(--chat-list-width)] data-[starting-style]:w-0 data-[ending-style]:w-0",
+          resizing
+            ? "transition-none"
+            : "motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-out",
+        )}
+        style={
+          {
+            "--chat-list-width": `${String(width)}px`,
+          } as CSSProperties
+        }
+      >
+        {children}
+      </Collapsible.Panel>
+      <LeftResizeSeam />
+    </Collapsible.Root>
+  );
+}
+
+export interface RightSidebar {
+  readonly content: ReactNode;
+  readonly open: boolean;
+  readonly widthKey?: string;
+  readonly animateEntry?: boolean;
+  readonly fullscreen?: boolean;
+}
+
+interface FrameProps {
+  readonly children: ReactNode;
+  readonly header: ReactNode;
+  readonly footer: ReactNode;
+  readonly pwaNavigation: boolean;
+  readonly leftSidebar?: ReactNode;
+  readonly rightSidebar?: RightSidebar;
+}
+
+function SplitPane({
+  children,
+  header,
+  footer,
+  pwaNavigation,
+  rightSidebar,
+}: FrameProps & { readonly rightSidebar: RightSidebar }) {
+  const {
+    open,
+    widthKey = "default",
+    animateEntry = true,
+    fullscreen,
+  } = rightSidebar;
+  const width =
+    useGet(chatThreadSidebarWidths$)[widthKey] ??
+    chatThreadSidebarDefaultWidth(widthKey);
+  const resizing = useGet(chatThreadSidebarResizing$);
+  const workspaceResizing = useGet(workspaceResizing$);
+  const { style, transition } = rightSidebarLayout(
+    width,
+    workspaceResizing,
+    animateEntry,
+    open,
+  );
+
+  return (
+    <div
+      // Keep both canvas paints outside cn() so neither displaces the other.
+      className={`flex min-h-0 min-w-0 flex-1 flex-col bg-workspace-canvas bg-workspace-canvas-image bg-[length:100%_100%] ${SHEET_PANE_CORNERS}`}
+      style={style}
+    >
+      {header}
+      <div className="relative flex min-h-0 min-w-0 flex-1">
+        <WorkspaceInset
+          surface="transparent"
+          className={cn(
+            SHEET_PANE_LEADING_CORNERS,
+            open ? "hidden xl:flex xl:basis-0" : "md:rounded-r-2xl",
+          )}
+        >
+          {children}
+        </WorkspaceInset>
+        <div
+          data-testid="chat-thread-sidebar-pane"
+          data-sidebar-layout-owner="panel"
+          data-sidebar-layout-resizing={workspaceResizing ? "true" : undefined}
+          className={cn(
+            "flex min-h-0 min-w-0 overflow-hidden md:rounded-2xl xl:rounded-l-none",
+            pwaNavigation && !fullscreen && "[--okou-safe-b:0px]",
+            transition,
+            open
+              ? "flex-1 basis-0 xl:w-[var(--chat-thread-sidebar-width)] xl:flex-none xl:basis-[var(--chat-thread-sidebar-width)] xl:border-l xl:border-border"
+              : "pointer-events-none w-0 flex-none basis-0",
+          )}
+          aria-hidden={!open}
+        >
+          {rightSidebar.content}
+        </div>
+        {open && (
+          <RightResizeSeam
+            widthKey={widthKey}
+            width={width}
+            resizing={resizing}
+          />
+        )}
+      </div>
+      {footer}
+    </div>
+  );
+}
+
+// Keep the same main slot across viewport changes so rotation preserves the
+// transcript's scroll anchor. Fixed panels must still compete inside #root.
+export function PageFrame(props: FrameProps) {
+  const { leftSidebar, rightSidebar, pwaNavigation, header, children, footer } =
+    props;
+  const collapsed = useGet(storedChatListHidden$);
+  const hasLeft = !pwaNavigation && Boolean(leftSidebar);
+  return (
+    <div
+      data-slot="workspace-sheet"
+      data-chat-list={hasLeft && !collapsed ? "expanded" : "collapsed"}
+      className="group/workspace-sheet flex min-h-0 min-w-0 flex-1 md:my-2 md:mr-2 md:rounded-2xl md:border md:border-border md:has-[[data-sidebar-layout-owner=chat-list]]:overflow-clip"
+    >
+      {hasLeft && <LeftSidebar>{leftSidebar}</LeftSidebar>}
+      {rightSidebar ? (
+        <SplitPane {...props} rightSidebar={rightSidebar} />
+      ) : (
+        <WorkspaceInset>
+          {header}
+          {children}
+          {footer}
+        </WorkspaceInset>
+      )}
+    </div>
+  );
+}

@@ -1,6 +1,5 @@
 import { ProjectCreateButton } from "../projects/project-row.tsx";
-import { Collapsible } from "@base-ui/react/collapsible";
-import type { ComponentProps, CSSProperties, ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -15,7 +14,7 @@ import {
 import { Button, ShortcutTooltipGroup, cn } from "@okouai/ui";
 import { settingsIconAssetUrl } from "./components/settings/settings-icon-assets.ts";
 import {
-  sidebarOff$,
+  showChatListToggle$,
   toggleSidebarOff$,
   handleAccountAction$,
 } from "../../signals/okou-page/nav.ts";
@@ -44,17 +43,9 @@ import { threeColumnSidebarChatThreadScrollSignals } from "../../signals/chat-pa
 
 import { ThreeColumnSearchDialog } from "./sidebar-dialogs.tsx";
 import { SidebarUpgradeCard } from "./sidebar-upgrade.tsx";
-import { ResizeSeam } from "./resize-seam.tsx";
-import {
-  CHAT_LIST_MAX_WIDTH,
-  CHAT_LIST_MIN_WIDTH,
-  chatListResizeHandleRef$,
-  chatListResizing$,
-  chatListWidth$,
-} from "../../signals/okou-page/unified-chat-workspace.ts";
+import { chatListWidth$ } from "../../signals/okou-page/unified-chat-workspace.ts";
 import { detachedNavigateTo$ } from "../../signals/route.ts";
 import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
-import { workspaceResizing$ } from "../../signals/chat-page/workspace-resize.ts";
 
 type NavIcon = (props: { size?: number; className?: string }) => ReactNode;
 
@@ -390,7 +381,7 @@ function LabeledNavRailFrame({
   readonly workspaceSwitcher: ReactNode;
   readonly accountMenu: ReactNode;
 }) {
-  const chatListHidden = useGet(sidebarOff$);
+  const showChatListToggle = useGet(showChatListToggle$);
   const { t } = useTranslation();
   return (
     <aside
@@ -400,7 +391,7 @@ function LabeledNavRailFrame({
       className={RAIL_FRAME}
     >
       <div className="mb-3 shrink-0">{workspaceSwitcher}</div>
-      {chatListHidden && (
+      {showChatListToggle && (
         <div className="mb-3 shrink-0">
           <ShortcutTooltipGroup
             side="right"
@@ -527,36 +518,7 @@ function ChatListHeader() {
   );
 }
 
-function ChatListResizeSeam() {
-  const { t } = useTranslation();
-  const width = useGet(chatListWidth$);
-  const resizing = useGet(chatListResizing$);
-  const ref = useSet(chatListResizeHandleRef$);
-  const hidden = useGet(sidebarOff$);
-  return (
-    <ResizeSeam
-      ref={ref}
-      label={t(($) => {
-        return $.appShell.sidebar.resizeChatList;
-      })}
-      valueMin={hidden ? 0 : CHAT_LIST_MIN_WIDTH}
-      valueMax={CHAT_LIST_MAX_WIDTH}
-      valueNow={hidden ? 0 : width}
-      resizing={resizing}
-      // In flow between the list and the workspace, the divider's own hairline
-      // is the line. Its 12px target reaches into the later workspace, so it
-      // paints one step above it; shared modal/menu portals still paint above
-      // the shell. Collapsed, it drops its hairline so the workspace meets the
-      // sheet's own edge, which is then the line, and the list can only grow.
-      // It then spans only that edge's straight run: inset by the sheet's
-      // corner radius at both ends, its line and target stop where the
-      // corners begin to curve.
-      className="z-1 border-l border-border group-data-[chat-list=collapsed]/workspace-sheet:my-(--radius-2xl) group-data-[chat-list=collapsed]/workspace-sheet:cursor-e-resize group-data-[chat-list=collapsed]/workspace-sheet:border-l-0"
-    />
-  );
-}
-
-function ChatListColumn() {
+export function ChatListColumn() {
   const width = useGet(chatListWidth$);
   return (
     <aside
@@ -584,46 +546,6 @@ function ChatListColumn() {
         <SidebarUpgradeCard />
       </div>
     </aside>
-  );
-}
-
-/** The chat list and its divider: the leading part of the workspace sheet. */
-export function ChatListPane() {
-  const hidden = useGet(sidebarOff$);
-  const width = useGet(chatListWidth$);
-  const resizing = useGet(workspaceResizing$);
-  return (
-    <Collapsible.Root open={!hidden} className="hidden shrink-0 md:flex">
-      <Collapsible.Panel
-        render={(props, state) => {
-          return (
-            <div
-              {...props}
-              data-sidebar-layout-owner="chat-list"
-              data-sidebar-layout-resizing={resizing ? "true" : undefined}
-              data-sidebar-layout-starting={
-                state.transitionStatus === "starting" ? "" : undefined
-              }
-            />
-          );
-        }}
-        inert={hidden}
-        className={cn(
-          "flex overflow-hidden w-[var(--chat-list-width)] data-[starting-style]:w-0 data-[ending-style]:w-0",
-          resizing
-            ? "transition-none"
-            : "motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-out",
-        )}
-        style={
-          {
-            "--chat-list-width": `${String(width)}px`,
-          } as CSSProperties
-        }
-      >
-        <ChatListColumn />
-      </Collapsible.Panel>
-      <ChatListResizeSeam />
-    </Collapsible.Root>
   );
 }
 

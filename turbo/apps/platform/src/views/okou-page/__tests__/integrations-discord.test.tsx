@@ -136,7 +136,7 @@ test("integrations-discord-013 leaving a waiting authorization closes consent an
   await visit();
   click(await findDiscordButton("Connect"));
   await remote.pending.promise;
-  click(await screen.findByText("New chat"));
+  click(await findAction("link", "Okou"));
   await waitFor(() => {
     return expect(tab.closed).toBeTruthy();
   });

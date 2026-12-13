@@ -626,7 +626,7 @@ test("a temporary Drive account stays available on the tab across composers and 
   });
   await setupPage({ context, path: "/workflows" });
   await screen.findByRole("heading", { name: "Workflows" });
-  click(await findFastControl("link", /^New chat/));
+  click(await findFastControl("link", "Okou"));
   await findComposerEditor();
 
   await clickUploadFromDrive();
@@ -636,7 +636,7 @@ test("a temporary Drive account stays available on the tab across composers and 
 
   window.history.back();
   await screen.findByRole("heading", { name: "Workflows" });
-  click(await findFastControl("link", /^New chat/));
+  click(await findFastControl("link", "Okou"));
   await findComposerEditor();
   const reopened = await openAddMenu();
   click(await findFastControl("menuitem", "Switch account", reopened));
@@ -761,7 +761,7 @@ test("leaving the composer closes Google Picker and ignores a late selection", a
   await expect(
     screen.findByRole("heading", { name: "Workflows" }),
   ).resolves.toBeInTheDocument();
-  click(await findFastControl("link", /^New chat/));
+  click(await findFastControl("link", "Okou"));
   await findComposerEditor();
   const picker = await launchPicker();
 
