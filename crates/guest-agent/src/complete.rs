@@ -61,38 +61,26 @@ struct CompletePayload<'a> {
 
 // Snapshot independently of viewer presence. Older runners and failed reads
 // must not delay or prevent the ordinary completion callback.
-async fn read_diagnostics() -> std::io::Result<Option<serde_json::Value>> {
-    use runner_rpc_proto::{Request, Response, ResponseReader, VERSION};
-    let mut stream = runner_rpc_client::connect_vsock().await?;
-    runner_rpc_proto::write_request(
-        &mut stream,
-        &Request {
-            version: VERSION,
-            method: "run.diagnostics".into(),
-            params: serde_json::value::to_raw_value(&serde_json::json!({}))?,
-            remaining_ms: None,
-        },
-    )
-    .await?;
-    let mut responses = ResponseReader::new(stream);
-    if let Some(Response::Result { data }) = responses.next().await? {
-        let value: serde_json::Value = serde_json::from_str(data.get())?;
-        if value.get("usage").is_some() || value.get("context").is_some() {
-            return Ok(Some(value));
-        }
-    }
-    Ok(None)
+async fn read_diagnostics<F: Future<Output = std::io::Result<tokio::net::UnixStream>>>(
+    connect: impl FnOnce() -> F,
+) -> Option<serde_json::Value> {
+    let rpc = runner_rpc_client::call("run.diagnostics", serde_json::json!({}), connect);
+    // Stop waiting for this optional snapshot without changing the RPC transport budget.
+    let response = tokio::time::timeout(std::time::Duration::from_millis(500), rpc)
+        .await
+        .ok()?;
+    let runner_rpc_proto::Response::Result { data } = response else {
+        return None;
+    };
+    let value: serde_json::Value = serde_json::from_str(data.get()).ok()?;
+    (value.get("usage").is_some() || value.get("context").is_some()).then_some(value)
 }
 
 async fn final_diagnostics(enabled: bool) -> Option<serde_json::Value> {
     if !enabled {
         return None;
     }
-    tokio::time::timeout(std::time::Duration::from_millis(500), read_diagnostics())
-        .await
-        .ok()
-        .and_then(Result::ok)
-        .flatten()
+    read_diagnostics(runner_rpc_client::connect_vsock).await
 }
 
 fn as_optional(value: &str) -> Option<&str> {
