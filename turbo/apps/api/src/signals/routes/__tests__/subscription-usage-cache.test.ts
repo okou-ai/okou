@@ -88,6 +88,20 @@ async function connectCodexAccount(
   return completed.body.provider.id;
 }
 
+function mockCodexRateLimits(limits: readonly Record<string, unknown>[]) {
+  let reads = 0;
+  server.use(
+    http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+      const rateLimit = limits[reads];
+      reads += 1;
+      return HttpResponse.json({ rate_limit: rateLimit });
+    }),
+  );
+  return () => {
+    return reads;
+  };
+}
+
 describe("DB-backed subscription usage cache", () => {
   it("serves cached usage within 5 minutes, refreshes after TTL, and supports force refresh", async () => {
     const start = Date.UTC(2030, 0, 1, 12, 0, 0);
@@ -1196,79 +1210,145 @@ describe("DB-backed subscription usage cache", () => {
     },
   );
 
-  it("labels a Codex reset when the next read supplies only its duration", async () => {
+  it.each(["reset", "duration"] as const)(
+    "labels a Codex reset when the %s arrives first",
+    async (first) => {
+      const start = Date.UTC(2030, 0, 1);
+      mockNow(start);
+      await connectCodexAccount(createBddApi(context).user(), randomUUID());
+      const duration = { primary_window: { limit_window_seconds: 18_000 } };
+      const deadline = { primary_window: { reset_at: start / 1000 + 60 } };
+      const reads = mockCodexRateLimits(
+        first === "reset" ? [deadline, duration] : [duration, deadline],
+      );
+
+      const reset = new Date(start + 60_000).toISOString();
+      await expect(firstProvider()).resolves.toMatchObject({
+        subscriptionNextResetAt: first === "reset" ? reset : null,
+        subscriptionResetPeriod: null,
+      });
+      mockNow(start + 1000);
+      await expect(firstSubscription()).resolves.toMatchObject({
+        subscriptionNextResetAt: reset,
+        subscriptionResetPeriod: "5-hour window",
+        subscriptionUsage: null,
+        subscriptionUsageCachedAt: null,
+      });
+      expect(reads()).toBe(2);
+    },
+  );
+
+  it("does not renew an unmeasured duration when weekly quota refreshes", async () => {
     const start = Date.UTC(2030, 0, 1);
     mockNow(start);
     await connectCodexAccount(createBddApi(context).user(), randomUUID());
-    let reads = 0;
-    server.use(
-      http.get("https://chatgpt.com/backend-api/wham/usage", () => {
-        reads += 1;
-        return HttpResponse.json({
-          rate_limit: {
-            primary_window:
-              reads === 1
-                ? { reset_at: start / 1000 + 60 }
-                : { limit_window_seconds: 18_000 },
-          },
-        });
-      }),
-    );
-
-    const reset = new Date(start + 60_000).toISOString();
-    await expect(firstProvider()).resolves.toMatchObject({
-      subscriptionNextResetAt: reset,
-      subscriptionResetPeriod: null,
+    const reads = mockCodexRateLimits([
+      {
+        primary_window: { limit_window_seconds: 3600 },
+        secondary_window: { used_percent: 10, limit_window_seconds: 604_800 },
+      },
+      { secondary_window: { used_percent: 20, limit_window_seconds: 604_800 } },
+      { primary_window: { used_percent: 25 } },
+    ]);
+    const initial = await firstProvider();
+    expect(initial?.subscriptionUsage).toMatchObject({
+      fiveHour: null,
+      weekly: { remainingPercent: 90 },
     });
-    mockNow(start + 1000);
-    await expect(firstSubscription()).resolves.toMatchObject({
-      subscriptionNextResetAt: reset,
+    await expect(firstSubscription()).resolves.toStrictEqual(initial);
+    mockNow(start + CACHE_TTL_MS - 1000);
+    const refreshed = await firstSubscription(true);
+    expect(refreshed?.subscriptionUsage?.weekly?.remainingPercent).toBe(80);
+    mockNow(start + CACHE_TTL_MS);
+    await expect(firstProvider()).resolves.toStrictEqual(refreshed);
+    expect(reads()).toBe(2);
+    await expect(firstSubscription(true)).resolves.toMatchObject({
+      subscriptionUsage: {
+        fiveHour: { remainingPercent: 75, windowSeconds: null },
+      },
+    });
+    expect(reads()).toBe(3);
+  });
+
+  it("keeps a reset-only window when a previous cycle arrives late", async () => {
+    const start = Date.UTC(2030, 0, 1);
+    mockNow(start);
+    await connectCodexAccount(createBddApi(context).user(), randomUUID());
+    const reads = mockCodexRateLimits([
+      {
+        primary_window: {
+          limit_window_seconds: 18_000,
+          reset_at: start / 1000 + 60,
+        },
+      },
+      {
+        primary_window: {
+          limit_window_seconds: 3600,
+          reset_at: start / 1000 - 1,
+        },
+      },
+      { primary_window: { used_percent: 100 } },
+      { primary_window: { used_percent: 10 } },
+    ]);
+
+    const resetAt = new Date(start + 60_000).toISOString();
+    const summary = {
+      subscriptionNextResetAt: resetAt,
       subscriptionResetPeriod: "5-hour window",
       subscriptionUsage: null,
       subscriptionUsageCachedAt: null,
+    };
+    await expect(firstProvider()).resolves.toMatchObject(summary);
+    mockNow(start + 1000);
+    await expect(firstSubscription()).resolves.toMatchObject(summary);
+    mockNow(start + 2000);
+    await expect(firstProvider()).resolves.toMatchObject({
+      subscriptionUsage: {
+        fiveHour: { windowSeconds: 18_000, remainingPercent: 0, resetAt },
+      },
     });
-    expect(reads).toBe(2);
+    mockNow(start + 60_000);
+    await expect(firstSubscription()).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: { remainingPercent: 90 } },
+    });
+    expect(reads()).toBe(4);
   });
 
   it("keeps exhaustion when a delayed reset predates the amount", async () => {
     const start = Date.UTC(2030, 0, 1);
-    mockNow(start);
+    mockNow(start + 3);
     await connectCodexAccount(createBddApi(context).user(), randomUUID());
-    let reads = 0;
-    server.use(
-      http.get("https://chatgpt.com/backend-api/wham/usage", () => {
-        reads += 1;
-        return HttpResponse.json({
-          rate_limit: {
-            primary_window:
-              reads === 1
-                ? {
-                    used_percent: 100,
-                    limit_window_seconds: 18_000,
-                    reset_at: start / 1000 + 60,
-                  }
-                : {
-                    limit_window_seconds: reads === 2 ? null : 3600,
-                    reset_at: start / 1000 - 1,
-                  },
-          },
-        });
-      }),
-    );
+    const reads = mockCodexRateLimits([
+      {
+        primary_window: {
+          used_percent: 100,
+          limit_window_seconds: 18_000,
+          reset_at: start / 1000 + 60,
+        },
+      },
+      { primary_window: { limit_window_seconds: 18_000 } },
+      { primary_window: { reset_at: start / 1000 } },
+      {
+        primary_window: { limit_window_seconds: 3600, reset_at: start / 1000 },
+      },
+    ]);
 
     const expected = {
       subscriptionNextResetAt: new Date(start + 60_000).toISOString(),
       subscriptionResetPeriod: "5-hour window",
       subscriptionUsage: { fiveHour: { remainingPercent: 0 } },
-      subscriptionUsageCachedAt: new Date(start).toISOString(),
+      subscriptionUsageCachedAt: new Date(start + 3).toISOString(),
     };
     await expect(firstProvider()).resolves.toMatchObject(expected);
+    // A worker five milliseconds behind confirms only the duration.
+    mockNow(start - 2);
+    await expect(firstSubscription(true)).resolves.toMatchObject(expected);
     mockNow(start + 1000);
     await expect(firstSubscription(true)).resolves.toMatchObject(expected);
     mockNow(start + 2000);
     await expect(firstSubscription(true)).resolves.toMatchObject(expected);
     await expect(firstProvider()).resolves.toMatchObject(expected);
-    expect(reads).toBe(3);
+    expect(reads()).toBe(4);
   });
 
   it("retries after a reset when the provider only updates the other deadline", async () => {

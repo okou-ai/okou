@@ -20,6 +20,7 @@ const SUBSCRIPTION_RESET_PERIOD_MAX_LENGTH = 64;
 const SUBSCRIPTION_USAGE_CACHE_TTL_MS = 5 * 60 * 1000;
 
 const cachedWindowSchema = modelProviderSubscriptionUsageWindowSchema.extend({
+  reportedAtMs: number().optional(),
   priorAmount: modelProviderSubscriptionUsageWindowSchema
     .omit({ windowSeconds: true })
     .extend({ observedAtMs: number(), cachedAtMs: number() })
@@ -104,16 +105,13 @@ function amountDeadline(amount: Amount) {
   return amount.remainingPercent === 0 ? reset : Math.min(reset, ttl);
 }
 
-// A window has one duration and a latest reset. Its percentage can expire
-// earlier. Use this same view for admission, refresh and the final response.
-function windowAt(
+// A complete reading shares the snapshot's timestamps. Partial updates
+// can date the percentage and window metadata independently.
+function storedWindow(
   { snapshot, observedAtMs, cachedAtMs }: StoredSubscription,
   period: "fiveHour" | "weekly",
-  nowMs: number,
 ) {
   const value = snapshot?.subscriptionUsage?.[period];
-  const resetAt =
-    value?.resetAt && Date.parse(value.resetAt) > nowMs ? value.resetAt : null;
   let amount = value?.priorAmount;
   if (
     value &&
@@ -129,12 +127,34 @@ function windowAt(
       cachedAtMs,
     };
   }
-  const active = amount && amountDeadline(amount) > nowMs ? amount : undefined;
   return {
-    windowSeconds: value && (active || resetAt) ? value.windowSeconds : null,
+    value,
+    amount,
+    reportedAtMs: value?.reportedAtMs ?? amount?.observedAtMs ?? observedAtMs,
+  };
+}
+
+// Use the same live window for admission, refresh and the final response.
+function windowAt(
+  stored: StoredSubscription,
+  period: "fiveHour" | "weekly",
+  nowMs: number,
+) {
+  const { value, amount, reportedAtMs } = storedWindow(stored, period);
+  const resetAt =
+    value?.resetAt && Date.parse(value.resetAt) > nowMs ? value.resetAt : null;
+  const active = amount && amountDeadline(amount) > nowMs ? amount : undefined;
+  // A duration can arrive before its reset or percentage. Bound it by
+  // the same TTL, without treating it as a measurement or a reset.
+  const current =
+    value &&
+    (active || resetAt || (!value.resetAt && fresh(reportedAtMs, nowMs)));
+  return {
+    windowSeconds: current ? value.windowSeconds : null,
+    reportedAtMs: current ? reportedAtMs : undefined,
     resetAt,
     amount: active,
-    expired: Boolean(value && (amount ? !active : !resetAt)),
+    expired: amount ? !active : Boolean(value?.resetAt && !resetAt),
   };
 }
 
@@ -203,8 +223,8 @@ function usageWindow(
 function matchWindow(previous: WindowState, incoming: UsageWindow | null) {
   const update =
     incoming?.resetAt &&
-    previous.amount &&
-    Date.parse(incoming.resetAt) < previous.amount.observedAtMs
+    previous.reportedAtMs !== undefined &&
+    Date.parse(incoming.resetAt) < previous.reportedAtMs
       ? null
       : incoming;
   const replaced =
@@ -245,6 +265,11 @@ function observeWindow(
         ? usageWindow(windowSeconds, resetAt, update)
         : null,
     priorAmount,
+    // A partial report on a lagging worker must not let older cycles
+    // overwrite retained data. The amount still has its own deadline.
+    reportedAtMs: update
+      ? Math.max(startedAtMs, previous.reportedAtMs ?? startedAtMs)
+      : previous.reportedAtMs,
     reported: Boolean(update?.resetAt),
     replacedResetAt,
   };
@@ -268,18 +293,19 @@ function storeWindow(
   // sibling can carry forward. A failed refresh leaves ordinary hits intact.
   const amount =
     !refreshed || priorAmount?.remainingPercent === 0 ? priorAmount : undefined;
-  if (!amount && !resetAt) {
+  if (!amount && !resetAt && windowSeconds === null) {
     return null;
   }
-  if (
+  const shared =
     !refreshed &&
     amount &&
     amount.cachedAtMs === previousCachedAtMs &&
-    amount.resetAt === resetAt
-  ) {
-    return usageWindow(windowSeconds, resetAt, amount);
-  }
-  return { ...usageWindow(windowSeconds, resetAt), priorAmount: amount };
+    amount.resetAt === resetAt;
+  return {
+    ...usageWindow(windowSeconds, resetAt, shared ? amount : undefined),
+    reportedAtMs: window.reportedAtMs,
+    priorAmount: shared ? undefined : amount,
+  };
 }
 
 interface ResetWindow {

@@ -3,6 +3,9 @@ import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/mode
 type Usage = NonNullable<ModelProviderResponse["subscriptionUsage"]>;
 
 interface CachedWindow extends NonNullable<Usage["fiveHour"]> {
+  // A duration or reset can arrive without a percentage, independently
+  // of the account's last quota measurement.
+  readonly reportedAtMs?: number;
   // The window owns its duration and most recently reported reset. An
   // earlier amount may have a shorter lifetime or a different timestamp.
   // Leave the shared percentages null in that case for older readers.
