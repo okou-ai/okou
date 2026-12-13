@@ -20,7 +20,7 @@ use okou_gateway::service::{
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "okou-gateway",
+    name = "okou-node",
     version = GATEWAY_VERSION,
     about = "Okou device host daemon for Linux and macOS (remote execution, directories, and TCP forwarding)"
 )]
@@ -111,7 +111,7 @@ fn main() -> ExitCode {
     {
         Ok(rt) => rt,
         Err(err) => {
-            eprintln!("okou-gateway: failed to start async runtime: {err}");
+            eprintln!("okou-node: failed to start async runtime: {err}");
             return ExitCode::FAILURE;
         }
     };
@@ -119,7 +119,7 @@ fn main() -> ExitCode {
     match runtime.block_on(dispatch(cli.command)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
-            eprintln!("okou-gateway: {message}");
+            eprintln!("okou-node: {message}");
             ExitCode::FAILURE
         }
     }
@@ -267,7 +267,7 @@ async fn run_login(
                     path.display()
                 );
                 println!(
-                    "Run `okou-gateway run` to start in the foreground, or `okou-gateway install` to configure a background service."
+                    "Run `okou-node run` to start in the foreground, or `okou-node install` to configure a background service."
                 );
                 return Ok(());
             }
@@ -288,7 +288,7 @@ async fn run_foreground(
     let path = config_path().map_err(|err| err.to_string())?;
     let cfg = GatewayConfig::load_or_default(&path).map_err(|err| err.to_string())?;
     let credential = cfg.resolved_credential().ok_or_else(|| {
-        "Not enrolled. Run `okou-gateway login` (or set OKOU_GATEWAY_TOKEN).".to_string()
+        "Not enrolled. Run `okou-node login` (or set OKOU_GATEWAY_TOKEN).".to_string()
     })?;
     let token_manager =
         Arc::new(TokenManager::static_token(credential).map_err(|err| err.to_string())?);
@@ -300,7 +300,7 @@ async fn run_foreground(
     let shutdown_for_signals = shutdown.clone();
     tokio::spawn(async move {
         wait_for_shutdown_signal().await;
-        tracing::info!("Shutdown signal received; stopping okou-gateway");
+        tracing::info!("Shutdown signal received; stopping okou-node");
         shutdown_for_signals.cancel();
     });
 
@@ -346,7 +346,7 @@ async fn wait_for_shutdown_signal() {
 fn run_install(name: Option<String>) -> Result<(), String> {
     let home = home_dir().map_err(|err| err.to_string())?;
     let executable = std::env::current_exe()
-        .map_err(|err| format!("Failed to locate okou-gateway binary: {err}"))?;
+        .map_err(|err| format!("Failed to locate okou-node binary: {err}"))?;
     let path = install_user_service(
         &home,
         &InstallOptions {

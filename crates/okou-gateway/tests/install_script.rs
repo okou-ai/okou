@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 #[tokio::test]
 async fn install_script_downloads_verifies_checksum_and_installs_binary() {
     let temp = tempfile::tempdir().unwrap();
-    let binary_bytes = b"#!/bin/sh\necho 'okou-gateway 0.62.0'\n".to_vec();
+    let binary_bytes = b"#!/bin/sh\necho 'okou-node 0.62.0'\n".to_vec();
 
     let arch = std::env::consts::ARCH;
     let os = match std::env::consts::OS {
@@ -58,7 +58,8 @@ async fn install_script_downloads_verifies_checksum_and_installs_binary() {
     let install_dir = temp.path().join("bin");
     let script_path = format!("{}/install.sh", env!("CARGO_MANIFEST_DIR"));
 
-    let output = Command::new("sh")
+    let mut installer = Command::new("sh");
+    installer
         .arg(&script_path)
         .env("HOME", temp.path())
         .env("OKOU_GATEWAY_INSTALL_DIR", &install_dir)
@@ -72,9 +73,8 @@ async fn install_script_downloads_verifies_checksum_and_installs_binary() {
                 "{}/releases/download/okou-gateway-v0.62.0",
                 server.base_url()
             ),
-        )
-        .output()
-        .unwrap();
+        );
+    let output = installer.output().unwrap();
 
     assert!(
         output.status.success(),
@@ -83,14 +83,23 @@ async fn install_script_downloads_verifies_checksum_and_installs_binary() {
         String::from_utf8_lossy(&output.stderr)
     );
 
-    let installed = install_dir.join("okou-gateway");
+    let installed = install_dir.join("okou-node");
     assert!(installed.is_file());
     let version_out = Command::new(&installed).arg("--version").output().unwrap();
     assert!(version_out.status.success());
     assert_eq!(
         String::from_utf8_lossy(&version_out.stdout).trim(),
-        "okou-gateway 0.62.0"
+        "okou-node 0.62.0"
     );
+
+    // An existing service still starts its original executable after upgrading.
+    let previous = install_dir.join("okou-gateway");
+    fs::rename(&installed, &previous).unwrap();
+    fs::write(&previous, b"old version").unwrap();
+    assert!(installer.output().unwrap().status.success());
+    let upgraded = Command::new(&previous).arg("--version").output().unwrap();
+    assert!(upgraded.status.success());
+    assert_eq!(upgraded.stdout, version_out.stdout);
 
     // Tampered checksum must fail closed without writing the binary.
     let bad_server = MockServer::start_async().await;
@@ -128,7 +137,7 @@ async fn install_script_downloads_verifies_checksum_and_installs_binary() {
         "stderr: {}",
         String::from_utf8_lossy(&bad_out.stderr)
     );
-    assert!(!bad_install_dir.join("okou-gateway").exists());
+    assert!(!bad_install_dir.join("okou-node").exists());
 
     // Confirm no tar dependency is needed: ensure the installed bytes match verbatim.
     assert_eq!(fs::read(&installed).unwrap(), binary_bytes);

@@ -1303,10 +1303,10 @@ jobs:
           EXPECTED_VERSION: ${{ needs.release-please.outputs.okou_gateway_version }}
         run: |
           set -euo pipefail
-          output=$("crates/target/${TARGET_TRIPLE}/release/okou-gateway" --version)
+          output=$("crates/target/${TARGET_TRIPLE}/release/okou-node" --version)
           echo "Binary version: ${output}"
           case "$output" in
-            *"${EXPECTED_VERSION}"*) ;;
+            "okou-node ${EXPECTED_VERSION}") ;;
             *)
               echo "Unexpected binary version output: ${output} (expected ${EXPECTED_VERSION})" >&2
               exit 1

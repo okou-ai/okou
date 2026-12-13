@@ -137,7 +137,7 @@ pub async fn run_gateway(
         generation,
         uses_presence,
         host_name = %options.host_name,
-        "okou-gateway registered"
+        "okou-node registered"
     );
 
     let fatal_tx = Arc::new(tokio::sync::Mutex::new(Option::<String>::None));

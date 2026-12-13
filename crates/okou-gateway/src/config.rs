@@ -12,7 +12,7 @@ pub const PROD_OAUTH_ISSUER: &str = "https://clerk.okou.ai";
 pub const PROD_OAUTH_CLIENT_ID: &str = "FisY1lP8QRoJRT2H";
 pub const DEV_OAUTH_ISSUER: &str = "https://informed-calf-6.clerk.accounts.dev";
 pub const DEV_OAUTH_CLIENT_ID: &str = "RiFwZMIOtSyQVaC7";
-// Used only once in memory during `okou-gateway login` to enroll this host and
+// Used only once in memory during `okou-node login` to enroll this host and
 // mint a per-host credential; no offline_access refresh token is requested or stored.
 pub const GATEWAY_OAUTH_SCOPE: &str = "openid profile user:org:read okou:gateway:host";
 pub const GATEWAY_VERSION: &str = env!("CARGO_PKG_VERSION");

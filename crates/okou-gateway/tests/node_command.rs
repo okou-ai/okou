@@ -22,7 +22,7 @@ fn reports_readiness_and_exits_when_the_parent_closes_stdin() {
         env!("CARGO_MANIFEST_DIR"),
         "/../../fixtures/node-tunnel/tickets.json"
     );
-    let mut child = Command::new(env!("CARGO_BIN_EXE_okou-gateway"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_okou-node"))
         .args([
             "node",
             "--app-version",
@@ -133,7 +133,7 @@ fn stdin_wakes_start_tunnels_that_end_with_revocation_and_with_the_parent() {
         env!("CARGO_MANIFEST_DIR"),
         "/../../fixtures/node-tunnel/tickets.json"
     );
-    let mut child = Command::new(env!("CARGO_BIN_EXE_okou-gateway"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_okou-node"))
         .args([
             "node",
             "--app-version",

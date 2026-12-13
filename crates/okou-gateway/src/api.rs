@@ -12,13 +12,13 @@ const DEVICE_CODE_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:device_co
 
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
-    #[error("Unauthorized: sign in again with `okou-gateway login`")]
+    #[error("Unauthorized: sign in again with `okou-node login`")]
     Unauthorized,
     #[error("Computer Use is unavailable for this workspace")]
     Forbidden,
     #[error("Host connection is no longer valid")]
     ConnectionInvalid,
-    #[error("okou-gateway must be updated to {minimum_supported_version} or later")]
+    #[error("okou-node must be updated to {minimum_supported_version} or later")]
     UpgradeRequired { minimum_supported_version: String },
     #[error("HTTP {status}: {message}")]
     Http { status: u16, message: String },

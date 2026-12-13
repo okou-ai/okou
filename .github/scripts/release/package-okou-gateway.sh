@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Stage a built okou-gateway binary for one Rust target triple with a matching
+# Stage a built okou-node binary for one Rust target triple with a matching
 # .sha256 checksum file.
 #
 # Usage:
 #   bash .github/scripts/release/package-okou-gateway.sh <target-triple> <output-dir>
 #
 # Expects:
-#   crates/target/<target-triple>/release/okou-gateway
+#   crates/target/<target-triple>/release/okou-node
 #
 # Writes:
 #   <output-dir>/okou-gateway-<os>-<arch>
@@ -40,7 +40,7 @@ case "$target_triple" in
     ;;
 esac
 
-binary_path="crates/target/${target_triple}/release/okou-gateway"
+binary_path="crates/target/${target_triple}/release/okou-node"
 if [ ! -f "$binary_path" ] || [ ! -s "$binary_path" ]; then
   echo "Missing or empty built binary: ${binary_path}" >&2
   exit 1

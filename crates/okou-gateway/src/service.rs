@@ -155,30 +155,30 @@ mod tests {
     #[test]
     fn renders_systemd_and_launchd_files() {
         let opts = InstallOptions {
-            executable: PathBuf::from("/usr/local/bin/okou-gateway"),
+            executable: PathBuf::from("/usr/local/bin/okou-node"),
             host_name: Some("dev-box".to_string()),
         };
         let unit = render_systemd_unit(&opts).unwrap();
-        assert!(unit.contains("ExecStart=\"/usr/local/bin/okou-gateway\" run --name \"dev-box\""));
+        assert!(unit.contains("ExecStart=\"/usr/local/bin/okou-node\" run --name \"dev-box\""));
         assert!(unit.contains("Restart=always"));
 
         let plist =
             render_launchd_plist(&opts, Path::new("/Users/test/Library/Logs/Okou")).unwrap();
         assert!(plist.contains("<string>ai.okou.gateway</string>"));
-        assert!(plist.contains("<string>/usr/local/bin/okou-gateway</string>"));
+        assert!(plist.contains("<string>/usr/local/bin/okou-node</string>"));
         assert!(plist.contains("<string>dev-box</string>"));
     }
 
     #[test]
     fn rejects_newline_injection_and_escapes_systemd_specifiers() {
         let injected = InstallOptions {
-            executable: PathBuf::from("/usr/local/bin/okou-gateway"),
+            executable: PathBuf::from("/usr/local/bin/okou-node"),
             host_name: Some("box\nExecStartPost=/bin/evil".to_string()),
         };
         assert!(render_systemd_unit(&injected).is_err());
 
         let with_percent = InstallOptions {
-            executable: PathBuf::from("/usr/local/bin/okou-gateway"),
+            executable: PathBuf::from("/usr/local/bin/okou-node"),
             host_name: Some("dev-%u".to_string()),
         };
         let unit = render_systemd_unit(&with_percent).unwrap();

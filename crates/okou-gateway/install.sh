@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install okou-gateway for Linux (x86_64, aarch64) or macOS (arm64, x86_64).
+# Install okou-node for Linux (x86_64, aarch64) or macOS (arm64, x86_64).
 #
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/okou-ai/okou/main/crates/okou-gateway/install.sh | sh
@@ -121,7 +121,7 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-echo "Downloading okou-gateway v${VERSION} (${OS}/${ARCH})..."
+echo "Downloading okou-node v${VERSION} (${OS}/${ARCH})..."
 curl -fsSL --retry 3 "${BASE_URL}/${ASSET}" -o "${TMP_DIR}/${ASSET}"
 curl -fsSL --retry 3 "${BASE_URL}/SHA256SUMS" -o "${TMP_DIR}/SHA256SUMS"
 
@@ -169,22 +169,27 @@ fi
 
 mkdir -p "$INSTALL_DIR"
 chmod 755 "${TMP_DIR}/${ASSET}"
-mv -f "${TMP_DIR}/${ASSET}" "${INSTALL_DIR}/okou-gateway"
+mv -f "${TMP_DIR}/${ASSET}" "${INSTALL_DIR}/okou-node"
 
-echo "Installed okou-gateway to ${INSTALL_DIR}/okou-gateway"
-"${INSTALL_DIR}/okou-gateway" --version 2>/dev/null || true
+# Existing services and scripts may still start the previous executable path.
+if [ -f "${INSTALL_DIR}/okou-gateway" ]; then
+  ln -sf okou-node "${INSTALL_DIR}/okou-gateway"
+fi
+
+echo "Installed okou-node to ${INSTALL_DIR}/okou-node"
+"${INSTALL_DIR}/okou-node" --version 2>/dev/null || true
 
 case ":${PATH}:" in
   *":${INSTALL_DIR}:"*) ;;
   *)
     echo ""
-    echo "Add ${INSTALL_DIR} to your PATH to run okou-gateway directly:"
+    echo "Add ${INSTALL_DIR} to your PATH to run okou-node directly:"
     echo "  export PATH=\"${INSTALL_DIR}:\$PATH\""
     ;;
 esac
 
 echo ""
 echo "Next steps:"
-echo "  okou-gateway login    # authorize this host in your browser"
-echo "  okou-gateway run      # run in the foreground"
-echo "  okou-gateway install  # install user background service (systemd / launchd)"
+echo "  okou-node login    # authorize this host in your browser"
+echo "  okou-node run      # run in the foreground"
+echo "  okou-node install  # install user background service (systemd / launchd)"

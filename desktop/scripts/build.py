@@ -203,9 +203,9 @@ def resolve_okou_gateway_binary():
         "okou-gateway",
         env=env,
     )
-    binary = REPO_ROOT / "crates/target/aarch64-apple-darwin/release/okou-gateway"
+    binary = REPO_ROOT / "crates/target/aarch64-apple-darwin/release/okou-node"
     if not binary.is_file():
-        raise ValueError(f"Built okou-gateway binary is missing: {binary}")
+        raise ValueError(f"Built okou-node binary is missing: {binary}")
     return binary
 
 
