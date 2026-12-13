@@ -18,6 +18,9 @@ def check_signatures(code, response, call):
     if not methods:
         raise ValueError("No CanonicalApi methods found in the Release APK")
 
+    # Raw collections and unbounded wildcards (*) also lose the element
+    # serializer. Parameterized collections have '<' instead of ';' here.
+    erased = ("Ljava/lang/Object;", "Ljava/util/List;", "Ljava/util/Map;", "*")
     invalid = []
     for method in methods:
         annotation = re.search(
@@ -30,7 +33,7 @@ def check_signatures(code, response, call):
         payload = args.partition(f"L{response}<")[2]
         if result.startswith(f"L{call}<"):
             payload = result.removeprefix(f"L{call}<")
-        if not payload.startswith("L") or "Ljava/lang/Object;" in payload:
+        if not payload.startswith("L") or any(marker in payload for marker in erased):
             route = re.search(r'value = "(/[^"]+)"', method)
             invalid.append(route[1] if route else method.splitlines()[0])
 

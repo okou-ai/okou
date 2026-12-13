@@ -37,10 +37,22 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
     .end annotation
 .end method
 """
+
+        def with_payload(payload):
+            return suspend.replace("Ljava/util/List<Litem;>;", payload) + binary
+
         check(suspend + binary, "r", "call")
-        for payload in ("Ljava/lang/Object;", "Ljava/util/List<Ljava/lang/Object;>;"):
-            with self.assertRaisesRegex(ValueError, "/api/items"):
-                check(suspend.replace("Ljava/util/List<Litem;>;", payload) + binary, "r", "call")
+        check(with_payload("Ljava/util/Map<Ljava/lang/String;Litem;>;"), "r", "call")
+        for payload in (
+            "Ljava/lang/Object;",
+            "Ljava/util/List<Ljava/lang/Object;>;",
+            "Ljava/util/List;",
+            "Ljava/util/Map;",
+            "Ljava/util/List<*>;",
+            "Ljava/util/Map<Ljava/lang/String;*>;",
+        ):
+            with self.subTest(payload=payload), self.assertRaisesRegex(ValueError, "/api/items"):
+                check(with_payload(payload), "r", "call")
         for broken in (binary.replace("Lbody;", "Ljava/lang/Object;"),
                        binary.replace("Ldalvik/annotation/Signature;", "Lother;")):
             with self.assertRaisesRegex(ValueError, r"b\("):
