@@ -415,12 +415,14 @@ function useListConnectHandlers(
           },
           connectBrowserAuth: (authMethod) => {
             return connect(
-              connectorSlug,
-              authMethod,
               {
-                connectorLabel: item.label,
-                connectorIcon: item.icon,
-                ...accountOptions,
+                connectorSlug,
+                method: authMethod,
+                options: {
+                  connectorLabel: item.label,
+                  connectorIcon: item.icon,
+                  ...accountOptions,
+                },
               },
               pageSignal,
             );

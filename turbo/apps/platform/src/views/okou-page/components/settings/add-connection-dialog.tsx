@@ -33,7 +33,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@okouai/ui/components/ui/dialog";
-import type { ConnectorDeviceAuthStartOptions } from "@okouai/connectors/connector-config";
 import type {
   ConnectorAuthMethodId,
   ConnectorSlug,
@@ -168,40 +167,29 @@ type ConnectMethodContentEntry = {
   Content: ConnectMethodContentComponent;
 };
 
-function connectorOAuthDeviceAuthFlowIsActive(
-  state: BuiltinConnectorOAuthDeviceAuthState,
+type CodeFlow =
+  BuiltinConnectorOAuthDeviceAuthState | BuiltinConnectorExternalCodeState;
+
+function codeFlowIsActive(
+  state: CodeFlow,
   connectorSlug: ConnectorSlug,
 ): boolean {
   return state.connectorSlug === connectorSlug && state.status === "pending";
 }
 
-function connectorExternalCodeFlowIsActive(
-  state: BuiltinConnectorExternalCodeState,
-  connectorSlug: ConnectorSlug,
-): boolean {
-  return state.connectorSlug === connectorSlug && state.status === "pending";
-}
-
-function connectorOAuthDeviceAuthStateForMethod(
-  state: BuiltinConnectorOAuthDeviceAuthState,
+function codeFlowForMethod<Flow extends Exclude<CodeFlow, { status: "idle" }>>(
+  state: Flow | Extract<CodeFlow, { status: "idle" }>,
   connectorSlug: ConnectorSlug,
   authMethod: ConnectorAuthMethodId,
-): BuiltinConnectorOAuthDeviceAuthState | null {
-  if (state.connectorSlug !== connectorSlug || state.status === "idle") {
+) {
+  if (
+    state.connectorSlug !== connectorSlug ||
+    state.status === "idle" ||
+    state.authMethod !== authMethod
+  ) {
     return null;
   }
-  return state.authMethod === authMethod ? state : null;
-}
-
-function connectorExternalCodeStateForMethod(
-  state: BuiltinConnectorExternalCodeState,
-  connectorSlug: ConnectorSlug,
-  authMethod: ConnectorAuthMethodId,
-): BuiltinConnectorExternalCodeState | null {
-  if (state.connectorSlug !== connectorSlug || state.status === "idle") {
-    return null;
-  }
-  return state.authMethod === authMethod ? state : null;
+  return state;
 }
 
 // ---------------------------------------------------------------------------
@@ -487,12 +475,12 @@ function OAuthDeviceAuthCodePanel({
               className="mt-1 break-all font-mono text-2xl font-semibold tracking-normal"
               data-testid="connector-oauth-device-code"
             >
-              {state.userCode}
+              {state.approval.userCode}
             </p>
           </div>
           <CopyButton
             type="button"
-            text={state.userCode}
+            text={state.approval.userCode}
             className="-m-1 p-1.5 hover:bg-state-hover"
           />
         </div>
@@ -522,14 +510,16 @@ function OAuthDeviceAuthCodePanel({
   );
 }
 
-function defaultDeviceAuthStartOptionValues(
+/** Only currently declared options may be displayed or sent. */
+function selectedDeviceAuthStartOptions(
   startOptions: readonly PublicConnectorCatalogStartOption[],
+  saved: Record<string, string>,
 ): Record<string, string> {
   return Object.fromEntries(
     startOptions.flatMap((option) => {
-      return option.defaultValue === null
-        ? []
-        : ([[option.id, option.defaultValue]] as const);
+      const value =
+        deviceAuthStartOptionValue(saved, option.id) ?? option.defaultValue;
+      return value === null ? [] : ([[option.id, value]] as const);
     }),
   );
 }
@@ -541,35 +531,13 @@ function deviceAuthStartOptionValue(
   return Object.hasOwn(values, name) ? values[name] : undefined;
 }
 
-function selectedDeviceAuthStartOptions(
-  startOptions: readonly PublicConnectorCatalogStartOption[],
-  values: Record<string, string>,
-): ConnectorDeviceAuthStartOptions | undefined {
-  if (startOptions.length === 0) {
-    return undefined;
-  }
-  const selectedEntries = startOptions.flatMap((option) => {
-    const value =
-      deviceAuthStartOptionValue(values, option.id) ??
-      option.defaultValue ??
-      undefined;
-    return value === undefined ? [] : ([[option.id, value]] as const);
-  });
-  return selectedEntries.length === 0
-    ? undefined
-    : Object.fromEntries(selectedEntries);
-}
-
 function deviceAuthStartOptionsFilled(
   startOptions: readonly PublicConnectorCatalogStartOption[],
   values: Record<string, string>,
 ): boolean {
   return startOptions.every((option) => {
     return (
-      !option.required ||
-      Boolean(
-        deviceAuthStartOptionValue(values, option.id) ?? option.defaultValue,
-      )
+      !option.required || Boolean(deviceAuthStartOptionValue(values, option.id))
     );
   });
 }
@@ -606,11 +574,7 @@ function OAuthDeviceAuthStartOptionsForm({
             </label>
             <Select
               items={option.options}
-              value={
-                deviceAuthStartOptionValue(values, option.id) ??
-                option.defaultValue ??
-                null
-              }
+              value={deviceAuthStartOptionValue(values, option.id) ?? null}
               onValueChange={(value, details) => {
                 if (
                   value === null ||
@@ -658,7 +622,6 @@ function OAuthDeviceAuthStartContent({
   startOptions,
   values,
   message,
-  starting,
   startOptionsFilled,
   setValue,
   onStart,
@@ -669,7 +632,6 @@ function OAuthDeviceAuthStartContent({
   startOptions: readonly PublicConnectorCatalogStartOption[];
   values: Record<string, string>;
   message?: string;
-  starting: boolean;
   startOptionsFilled: boolean;
   setValue: (name: string, value: string) => void;
   onStart: (event: unknown) => void;
@@ -700,19 +662,15 @@ function OAuthDeviceAuthStartContent({
         type="button"
         variant="outline"
         onClick={onStart}
-        disabled={starting || !startOptionsFilled}
+        disabled={!startOptionsFilled}
         className="w-full"
       >
-        {starting
-          ? t(($) => {
-              return $.connectors.connectDialog.device.starting;
-            })
-          : t(
-              ($) => {
-                return $.connectors.connectDialog.device.connect;
-              },
-              { connector: connectorLabel },
-            )}
+        {t(
+          ($) => {
+            return $.connectors.connectDialog.device.connect;
+          },
+          { connector: connectorLabel },
+        )}
       </Button>
     </div>
   );
@@ -736,53 +694,9 @@ function OAuthDeviceAuthConnectMethodContent(props: ConnectMethodContentProps) {
   const connectorOAuthDeviceAuthStartOptionValuesFor = useGet(
     builtinConnectorOAuthDeviceAuthStartOptionValuesFor$,
   );
-  const startOptionValues = connectorOAuthDeviceAuthStartOptionValuesFor(
-    props.item.slug,
-    props.authMethod,
-  );
-  const effectiveStartOptionValues = {
-    ...defaultDeviceAuthStartOptionValues(startOptions),
-    ...startOptionValues,
-  };
-  const startOptionsFilled = deviceAuthStartOptionsFilled(
-    startOptions,
-    effectiveStartOptionValues,
-  );
-  const setStartOptionValue = (name: string, value: string) => {
-    setStartOptionValueCommand({
-      connectorSlug: props.item.slug,
-      authMethod: props.authMethod,
-      name,
-      value,
-    });
-  };
-  const current = connectorOAuthDeviceAuthStateForMethod(
-    state,
-    props.item.slug,
-    props.authMethod,
-  );
+  const current = codeFlowForMethod(state, props.item.slug, props.authMethod);
   const starting =
     operation.state === "loading" && current?.status !== "pending";
-
-  const start = onDomEventFn(async () => {
-    await connect(
-      {
-        connectorSlug: props.item.slug,
-        authMethod: props.authMethod,
-        origin: props.origin,
-        surface: "connect-modal",
-        options: {
-          connectorLabel: props.item.label,
-          ...props.accountOptions,
-        },
-        startOptions: selectedDeviceAuthStartOptions(
-          startOptions,
-          effectiveStartOptionValues,
-        ),
-      },
-      signal,
-    );
-  });
 
   if (starting) {
     return (
@@ -805,26 +719,42 @@ function OAuthDeviceAuthConnectMethodContent(props: ConnectMethodContentProps) {
     );
   }
 
-  if (
-    current?.status === "denied" ||
-    current?.status === "expired" ||
-    current?.status === "error"
-  ) {
-    return (
-      <OAuthDeviceAuthStartContent
-        connectorSlug={props.item.slug}
-        connectorLabel={props.item.label}
-        authMethod={props.authMethod}
-        startOptions={startOptions}
-        values={effectiveStartOptionValues}
-        message={current.message}
-        starting={starting}
-        startOptionsFilled={startOptionsFilled}
-        setValue={setStartOptionValue}
-        onStart={start}
-      />
+  const startOptionValues = connectorOAuthDeviceAuthStartOptionValuesFor(
+    props.item.slug,
+    props.authMethod,
+  );
+  const effectiveStartOptionValues = selectedDeviceAuthStartOptions(
+    startOptions,
+    startOptionValues,
+  );
+  const startOptionsFilled = deviceAuthStartOptionsFilled(
+    startOptions,
+    effectiveStartOptionValues,
+  );
+  const setStartOptionValue = (name: string, value: string) => {
+    setStartOptionValueCommand({
+      connectorSlug: props.item.slug,
+      authMethod: props.authMethod,
+      name,
+      value,
+    });
+  };
+  const start = onDomEventFn(async () => {
+    await connect(
+      {
+        connectorSlug: props.item.slug,
+        authMethod: props.authMethod,
+        origin: props.origin,
+        surface: "connect-modal",
+        options: {
+          connectorLabel: props.item.label,
+          ...props.accountOptions,
+        },
+        startOptions: effectiveStartOptionValues,
+      },
+      signal,
     );
-  }
+  });
 
   return (
     <OAuthDeviceAuthStartContent
@@ -834,9 +764,12 @@ function OAuthDeviceAuthConnectMethodContent(props: ConnectMethodContentProps) {
       startOptions={startOptions}
       values={effectiveStartOptionValues}
       message={
-        operation.state === "hasError" ? String(operation.error) : undefined
+        current
+          ? current.message
+          : operation.state === "hasError"
+            ? String(operation.error)
+            : undefined
       }
-      starting={starting}
       startOptionsFilled={startOptionsFilled}
       setValue={setStartOptionValue}
       onStart={start}
@@ -854,21 +787,15 @@ type ExternalCodeSubmitHandler = (event: FormEvent<HTMLFormElement>) => void;
 function ExternalCodeStartContent({
   connectorLabel,
   method,
-  current,
-  starting,
+  terminalMessage,
   onStart,
 }: {
   connectorLabel: string;
   method: PublicConnectorCatalogAuthMethodDetail;
-  current: BuiltinConnectorExternalCodeState | null;
-  starting: boolean;
+  terminalMessage?: string;
   onStart: ExternalCodeButtonHandler;
 }) {
   const { t } = useTranslation();
-  const terminalMessage =
-    current?.status === "expired" || current?.status === "error"
-      ? current.message
-      : null;
   return (
     <div className="flex flex-col gap-3">
       {method.description && <ConnectorHelpText text={method.description} />}
@@ -881,19 +808,14 @@ function ExternalCodeStartContent({
         type="button"
         variant="outline"
         onClick={onStart}
-        disabled={starting}
         className="w-full"
       >
-        {starting
-          ? t(($) => {
-              return $.connectors.connectDialog.device.starting;
-            })
-          : t(
-              ($) => {
-                return $.connectors.connectDialog.external.start;
-              },
-              { connector: connectorLabel },
-            )}
+        {t(
+          ($) => {
+            return $.connectors.connectDialog.external.start;
+          },
+          { connector: connectorLabel },
+        )}
       </Button>
     </div>
   );
@@ -1004,11 +926,7 @@ function ExternalCodeConnectMethodContent(props: ConnectMethodContentProps) {
   const openAuthorizationPage = useSet(
     openBuiltinConnectorExternalCodeAuthorizationPage$,
   );
-  const current = connectorExternalCodeStateForMethod(
-    state,
-    props.item.slug,
-    props.authMethod,
-  );
+  const current = codeFlowForMethod(state, props.item.slug, props.authMethod);
   const starting = operation.state === "loading";
 
   const start = onDomEventFn(async () => {
@@ -1091,8 +1009,7 @@ function ExternalCodeConnectMethodContent(props: ConnectMethodContentProps) {
       <ExternalCodeStartContent
         connectorLabel={props.item.label}
         method={props.method}
-        current={current}
-        starting={starting}
+        terminalMessage={current?.message}
         onStart={start}
       />
     </>
@@ -1401,14 +1318,8 @@ export function ConnectModal({
   const selectedConnectorSlug = item.slug;
 
   const connectFlowActive =
-    connectorOAuthDeviceAuthFlowIsActive(
-      connectorOAuthDeviceAuthState,
-      selectedConnectorSlug,
-    ) ||
-    connectorExternalCodeFlowIsActive(
-      connectorExternalCodeState,
-      selectedConnectorSlug,
-    );
+    codeFlowIsActive(connectorOAuthDeviceAuthState, selectedConnectorSlug) ||
+    codeFlowIsActive(connectorExternalCodeState, selectedConnectorSlug);
 
   const cancel = () => {
     cancelConnection();

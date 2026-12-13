@@ -34,7 +34,7 @@ import {
 } from "../okou-page/settings/connectors.ts";
 import {
   customConnectors$,
-  connectCustomConnectorAuthorizationAndSettle$,
+  connectCustomConnectorAuthorization$,
   resetCustomConnectorConnectInput$,
 } from "../okou-page/settings/custom-connectors.ts";
 import { resolvePlatformOriginForTarget } from "../api-base.ts";
@@ -410,15 +410,15 @@ export const completeExactReconnectChatAction$ = command(
   },
 );
 
-export const refreshCustomConnectorChatAccount$ = command(
+export const completeCustomConnectorChatAction$ = command(
   async (
     { get, set },
     active: ActiveCustomConnectorAction,
     signal: AbortSignal,
-  ): Promise<boolean> => {
+  ): Promise<void> => {
     signal.throwIfAborted();
     if (get(activeChatConnectorActionState$) !== active) {
-      return false;
+      return;
     }
     const connector = (await get(customConnectors$)).find((candidate) => {
       return candidate.slug === active.connectorSlug;
@@ -436,27 +436,12 @@ export const refreshCustomConnectorChatAccount$ = command(
         );
     signal.throwIfAborted();
     if (get(activeChatConnectorActionState$) !== active) {
-      return false;
+      return;
     }
     const connected = accountPage
       ? accountPage.defaultConnection?.connectionStatus === "connected"
       : customConnectorManagedStatusSchema.parse(connector).connected;
     set(active.recordConnection$, connector, connected);
-    return connected;
-  },
-);
-
-export const completeCustomConnectorChatAction$ = command(
-  async (
-    { get, set },
-    active: ActiveCustomConnectorAction,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const connected = await set(
-      refreshCustomConnectorChatAccount$,
-      active,
-      signal,
-    );
     signal.throwIfAborted();
     if (get(activeChatConnectorActionState$) !== active) {
       return;
@@ -563,9 +548,11 @@ function createCatalogConnectorActivation(
       directConnectMethod.kind === "browser-auth"
         ? await set(
             connectBuiltinConnectorOAuthAuthCode$,
-            descriptor.connectorSlug,
-            directConnectMethod.authMethod,
-            connectOptions,
+            {
+              connectorSlug: descriptor.connectorSlug,
+              method: directConnectMethod.authMethod,
+              options: connectOptions,
+            },
             signal,
           )
         : await set(
@@ -750,20 +737,26 @@ function createExactReconnectConnectorSignals(
       status.account.authMethod,
     );
     if (directConnectMethod?.kind === "browser-auth") {
-      await set(
+      const result = await set(
         connectBuiltinConnectorOAuthAuthCode$,
-        descriptor.connectorSlug,
-        directConnectMethod.authMethod,
         {
-          account: { intent: "reconnect", connectionId: status.account.id },
-          connectorLabel: status.connector.label,
-          connectorIcon: status.connector.icon,
-          onSuccess: (_connectionId, attemptSignal) => {
-            return set(runConnectorActionCallback$, descriptor, attemptSignal);
+          connectorSlug: descriptor.connectorSlug,
+          method: directConnectMethod.authMethod,
+          options: {
+            account: { intent: "reconnect", connectionId: status.account.id },
+            connectorLabel: status.connector.label,
+            connectorIcon: status.connector.icon,
           },
         },
         signal,
       );
+      if (result) {
+        const { attemptSignal } = result;
+        attemptSignal.throwIfAborted();
+        await set(runConnectorActionCallback$, descriptor, attemptSignal);
+        signal.throwIfAborted();
+        attemptSignal.throwIfAborted();
+      }
       return;
     }
     set(resetBuiltinManualGrantForm$, descriptor.connectorSlug);
@@ -825,17 +818,18 @@ export function createCustomReconnectConnectorSignals(
     }
     const { account, connector } = status;
     if (connector.authMode === "oauth" || connector.authMode === "automatic") {
-      await set(
-        connectCustomConnectorAuthorizationAndSettle$,
+      const result = await set(
+        connectCustomConnectorAuthorization$,
         {
           id: connector.id,
           account: { intent: "reconnect", connectionId: account.id },
-          onSuccess: (_connectionId, attemptSignal) => {
-            return set(finishConnection$, attemptSignal);
-          },
         },
         signal,
       );
+      if (result) {
+        result.attemptSignal.throwIfAborted();
+        await set(finishConnection$, result.attemptSignal);
+      }
       return;
     }
     set(resetCustomConnectorConnectInput$);
@@ -953,17 +947,18 @@ function createCustomConnectorSignals(
       if (!accountOptions) {
         return;
       }
-      await set(
-        connectCustomConnectorAuthorizationAndSettle$,
+      const result = await set(
+        connectCustomConnectorAuthorization$,
         {
           id: connector.id,
           account: accountOptions.account,
-          onSuccess: (_connectionId, attemptSignal) => {
-            return set(completeDirectAuthorization$, attemptSignal);
-          },
         },
         signal,
       );
+      if (result) {
+        result.attemptSignal.throwIfAborted();
+        await set(completeDirectAuthorization$, result.attemptSignal);
+      }
       return;
     }
 

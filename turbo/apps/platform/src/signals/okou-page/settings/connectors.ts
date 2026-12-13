@@ -22,10 +22,6 @@ import {
 } from "@okouai/api-contracts/client/connectors";
 import { builtinConnectorAutomaticResponseSchema } from "@okouai/api-contracts/validators/connectors";
 
-import type {
-  InitClientArgs,
-  InitClientReturn,
-} from "@okouai/api-contracts/client/types";
 import {
   builtinConnectorOauthDeviceAuthSessionPollResponseSchema,
   builtinConnectorExternalCodeSessionCompleteResponseSchema,
@@ -45,12 +41,7 @@ import {
 import { pageSignal$ } from "../../page-signal.ts";
 import { replaceSearchParams$, searchParams$ } from "../../route.ts";
 import { apiClient$, type ApiClientFactory } from "../../api-client.ts";
-import {
-  resetSignal,
-  waitLoopUntil,
-  withCleanup,
-  settle,
-} from "../../utils.ts";
+import { resetSignal, waitLoopUntil, settle } from "../../utils.ts";
 import { waitAblyPayloadLoopUntil$ } from "../../realtime.ts";
 
 import { connectedConnectorTargetKeys$ } from "../connector-accounts.ts";
@@ -84,17 +75,13 @@ type PostConnectOptions = {
 };
 type BrowserAuthPostConnectOptions = PostConnectOptions & {
   readonly connectorIcon: PublicConnectorCatalogIcon;
-  readonly onSuccess?: ConnectorConnectSuccess;
 };
 
-export interface BuiltinConnectorConnectionResult {
+/** The initiating surface must finish its work under the same attempt. */
+export interface ConfirmedConnectorConnection {
+  readonly attemptSignal: AbortSignal;
   readonly connectionId: string;
 }
-
-export type ConnectorConnectSuccess = (
-  connectionId: string,
-  signal: AbortSignal,
-) => void | Promise<void>;
 
 const resolveConnectorPostConnectOptions$ = command(
   async (
@@ -140,7 +127,6 @@ const resolveConnectorPostConnectOptions$ = command(
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
-type ConnectorConnectLaunchMode = "browser-auth" | "no-auth" | "modal";
 type BrowserAuthGrantKind = "auth-code" | "openid-auth" | "automatic";
 
 type ConnectorCatalogBrowserAuthMethodDetail =
@@ -210,133 +196,26 @@ export function getOnlyAvailableCatalogBrowserAuthMethodDetail(connector: {
   return method;
 }
 
-function isNoAuthGrantKind(grantKind: ConnectorStatusGrantKind): boolean {
-  return grantKind === "none";
-}
-
-function getConnectorStatusAuthMethod(
-  connector: PlatformConnectorCatalogConnectItem,
-  authMethod: ConnectorAuthMethodId,
-): PublicConnectorCatalogAuthMethodDetail | null {
-  return (
-    connector.authMethods.find((method) => {
-      return method.id === authMethod;
-    }) ?? null
-  );
-}
-
-function getConnectorStatusAuthMethodsByGrantKind(
-  connector: PlatformConnectorCatalogConnectItem,
-  grantKind: ConnectorStatusGrantKind,
-): PublicConnectorCatalogAuthMethodDetail[] {
-  return connector.authMethods.filter((method) => {
-    return method.grantKind === grantKind;
-  });
-}
-
 export function getOnlyManualBuiltinConnectorStatusAuthMethod(
   connector: PlatformConnectorCatalogConnectItem,
 ): PublicConnectorCatalogAuthMethodDetail | null {
-  const methods = getConnectorStatusAuthMethodsByGrantKind(connector, "manual");
-  return methods.length === 1 ? (methods[0] ?? null) : null;
-}
-
-export function hasBuiltinConnectorStatusProviderDrivenConnectMethod(
-  connector: PlatformConnectorCatalogConnectItem,
-): boolean {
-  return connector.authMethods.some((method) => {
-    return (
-      method.grantKind === "auth-code" ||
-      method.grantKind === "openid-auth" ||
-      method.grantKind === "automatic" ||
-      method.grantKind === "device-auth" ||
-      method.grantKind === "external-code" ||
-      method.grantKind === "managed"
-    );
+  const manual = connector.authMethods.filter((method) => {
+    return method.grantKind === "manual";
   });
-}
-export function getBuiltinConnectorStatusConnectLaunchMode(
-  connector: PlatformConnectorCatalogConnectItem,
-): ConnectorConnectLaunchMode {
-  return (
-    getBuiltinConnectorStatusDirectConnectMethod(connector)?.kind ?? "modal"
-  );
-}
-
-function getAvailableStatusAuthCodeAuthMethod(
-  connector: PlatformConnectorCatalogConnectItem,
-  authMethod: string,
-): ConnectorAuthMethodId | null {
-  const parsed = connectorAuthMethodIdSchema.safeParse(authMethod);
-  if (!parsed.success) {
-    return null;
-  }
-  const method = getConnectorStatusAuthMethod(connector, parsed.data);
-  if (method?.grantKind !== "auth-code") {
-    return null;
-  }
-  return parsed.data;
-}
-
-function getOnlyAvailableStatusAuthCodeAuthMethod(
-  connector: PlatformConnectorCatalogConnectItem,
-): ConnectorAuthMethodId | null {
-  const authMethod = connector.singleAuthCodeAuthMethodId;
-  const [method] = connector.authMethods;
-  if (
-    connector.authMethods.length !== 1 ||
-    !authMethod ||
-    method?.id !== authMethod
-  ) {
-    return null;
-  }
-  return getAvailableStatusAuthCodeAuthMethod(connector, authMethod);
-}
-function getOnlyAvailableStatusBrowserAuthMethod(
-  connector: PlatformConnectorCatalogConnectItem,
-): ConnectorAuthMethodId | null {
-  const [method] = connector.authMethods;
-  if (connector.authMethods.length !== 1 || !method) {
-    return null;
-  }
-  if (method?.grantKind === "auth-code") {
-    return getOnlyAvailableStatusAuthCodeAuthMethod(connector);
-  }
-  return isBrowserAuthGrantKind(method.grantKind) ? method.id : null;
+  return manual.length === 1 ? manual[0] : null;
 }
 
 export function getOnlyAvailableBuiltinConnectorStatusBrowserAuthMethodDetail(
   connector: PlatformConnectorCatalogConnectItem,
 ): PublicConnectorCatalogAuthMethodDetail | null {
-  const authMethod = getOnlyAvailableStatusBrowserAuthMethod(connector);
-  return authMethod
-    ? getConnectorStatusAuthMethod(connector, authMethod)
-    : null;
-}
-
-function getAvailableStatusNoAuthMethod(
-  connector: PlatformConnectorCatalogConnectItem,
-  authMethod: string,
-): ConnectorAuthMethodId | null {
-  const parsed = connectorAuthMethodIdSchema.safeParse(authMethod);
-  if (!parsed.success) {
+  const method = getOnlyAvailableCatalogBrowserAuthMethodDetail(connector);
+  if (!method || !method.id) {
     return null;
   }
-  const method = getConnectorStatusAuthMethod(connector, parsed.data);
-  if (!method || !isNoAuthGrantKind(method.grantKind)) {
-    return null;
-  }
-  return parsed.data;
-}
-
-export function getOnlyAvailableBuiltinConnectorStatusNoAuthMethod(
-  connector: PlatformConnectorCatalogConnectItem,
-): ConnectorAuthMethodId | null {
-  const [method] = connector.authMethods;
-  if (connector.authMethods.length !== 1 || !method) {
-    return null;
-  }
-  return getAvailableStatusNoAuthMethod(connector, method.id);
+  return method.grantKind === "auth-code" &&
+    !connectorAuthMethodIdSchema.safeParse(method.id).success
+    ? null
+    : method;
 }
 
 export function getBuiltinConnectorStatusDirectConnectMethod(
@@ -344,25 +223,27 @@ export function getBuiltinConnectorStatusDirectConnectMethod(
   reconnectAuthMethod?: ConnectorAuthMethodId,
 ): ConnectorStatusDirectConnectMethod | null {
   if (reconnectAuthMethod !== undefined) {
-    const method = getConnectorStatusAuthMethod(connector, reconnectAuthMethod);
-    if (!method) {
-      return null;
-    }
-    if (isBrowserAuthGrantKind(method.grantKind)) {
+    const method = connector.authMethods.find((candidate) => {
+      return candidate.id === reconnectAuthMethod;
+    });
+    if (method && isBrowserAuthGrantKind(method.grantKind)) {
       return { kind: "browser-auth", authMethod: method };
     }
-    return isNoAuthGrantKind(method.grantKind)
+    return method?.grantKind === "none"
       ? { kind: "no-auth", authMethod: method.id }
       : null;
   }
-  const browserAuthMethod =
+  const browser =
     getOnlyAvailableBuiltinConnectorStatusBrowserAuthMethodDetail(connector);
-  if (browserAuthMethod) {
-    return { kind: "browser-auth", authMethod: browserAuthMethod };
+  if (browser) {
+    return { kind: "browser-auth", authMethod: browser };
   }
-  const noAuthMethod =
-    getOnlyAvailableBuiltinConnectorStatusNoAuthMethod(connector);
-  return noAuthMethod ? { kind: "no-auth", authMethod: noAuthMethod } : null;
+  const [method] = connector.authMethods;
+  if (connector.authMethods.length !== 1 || method?.grantKind !== "none") {
+    return null;
+  }
+  const id = connectorAuthMethodIdSchema.safeParse(method.id);
+  return id.success ? { kind: "no-auth", authMethod: id.data } : null;
 }
 
 function connectorTokenExpiresAtMs(
@@ -604,21 +485,17 @@ const internalSelectedConnectorSlug$ = state<ConnectorSlug | null>(null);
 type ActiveConnectorOAuthDeviceAuthState = {
   readonly connectorSlug: ConnectorSlug;
   readonly authMethod: ConnectorAuthMethodId;
-  readonly requestId: string;
-  readonly sessionId: string;
-  readonly sessionToken: string;
-  readonly userCode: string;
-  readonly verificationUri: string;
-  readonly verificationUriComplete?: string;
-  readonly expiresAtMs: number;
-  readonly pollIntervalMs: number;
+  readonly approval: {
+    readonly userCode: string;
+    readonly verificationUri: string;
+    readonly verificationUriComplete?: string;
+  };
   readonly errorMessage: string | null;
 };
 
 type ActiveConnectorExternalCodeState = {
   readonly connectorSlug: ConnectorSlug;
   readonly authMethod: ConnectorAuthMethodId;
-  readonly requestId: string;
   readonly sessionId: string;
   readonly sessionToken: string;
   readonly authorizationUrl: string;
@@ -863,11 +740,6 @@ export const builtinManualGrantFormValuesFor$ = computed((get) => {
   };
 });
 
-type FinishConnectorConnectionOptions = PostConnectOptions & {
-  readonly clearSelectedConnector?: boolean;
-  readonly toastMessage?: string | null;
-};
-
 async function readCompletedBuiltinConnectorAccount(
   createClient: ApiClientFactory,
   connectorSlug: ConnectorSlug,
@@ -888,212 +760,144 @@ async function readCompletedBuiltinConnectorAccount(
   );
 }
 
-const finishConnectorConnection$ = command(
+const resetBuiltinConnectorConnectionSignal$ = resetSignal();
+export const cancelBuiltinConnectorConnection$ = command(({ set }) => {
+  set(resetBuiltinConnectorConnectionSignal$);
+});
+
+interface GrantParams {
+  readonly connectorSlug: ConnectorSlug;
+  readonly authMethod: ConnectorAuthMethodId;
+  readonly options: PostConnectOptions;
+}
+
+/** Both direct grants require the exact operated account before reporting success. */
+const grantConnector$ = command(
+  async (
+    { get, set },
+    args: GrantParams,
+    grant:
+      | { readonly kind: "manual"; readonly values: Record<string, string> }
+      | { readonly kind: "no-auth" },
+    parentSignal: AbortSignal,
+  ): Promise<ConfirmedConnectorConnection | false> => {
+    const { connectorSlug, authMethod } = args;
+    const signal = set(resetBuiltinConnectorConnectionSignal$, parentSignal);
+    const options = await set(
+      resolveConnectorPostConnectOptions$,
+      connectorSlug,
+      args.options,
+      signal,
+    );
+    signal.throwIfAborted();
+    const createClient = get(apiClient$);
+    const request = {
+      params: { connectorSlug },
+      body: { account: options.account, authMethod },
+    };
+    const result =
+      grant.kind === "no-auth"
+        ? await accept(
+            createClient(builtinConnectorNoAuthGrantContract).connect({
+              ...request,
+              fetchOptions: { signal },
+            }),
+            [200],
+          )
+        : await accept(
+            createClient(builtinConnectorManualGrantContract).connect({
+              ...request,
+              fetchOptions: { signal },
+              body: {
+                ...request.body,
+                values: sanitizeTokenInputRecord(grant.values),
+              },
+            }),
+            [200],
+          );
+    signal.throwIfAborted();
+    const { connectionId } = connectorCompletedOperationResponseSchema.parse(
+      result.body,
+    );
+    if (
+      !(await readCompletedBuiltinConnectorAccount(
+        createClient,
+        connectorSlug,
+        connectionId,
+        options.account,
+        signal,
+      ))
+    ) {
+      return false;
+    }
+    signal.throwIfAborted();
+    const label = options.connectorLabel ?? connectorSlug;
+    toast.success(
+      grant.kind === "no-auth"
+        ? i18n.t(
+            ($) => {
+              return $.connectors.toasts.enabledSuccessfully;
+            },
+            { connector: label },
+          )
+        : i18n.t(
+            ($) => {
+              return $.connectors.toasts.connectedSuccessfully;
+            },
+            { connector: label },
+          ),
+      {
+        id: `connector-connected-${connectorSlug}`,
+      },
+    );
+    signal.throwIfAborted();
+    return { connectionId, attemptSignal: signal };
+  },
+);
+
+export const submitBuiltinManualGrant$ = command(
+  (
+    { set },
+    args: GrantParams & { readonly inputValues: Record<string, string> },
+    signal: AbortSignal,
+  ) => {
+    return set(
+      grantConnector$,
+      args,
+      { kind: "manual", values: args.inputValues },
+      signal,
+    );
+  },
+);
+
+export const connectBuiltinConnectorNoAuth$ = command(
+  ({ set }, args: GrantParams, signal: AbortSignal) => {
+    return set(grantConnector$, args, { kind: "no-auth" }, signal);
+  },
+);
+
+const finishCodeConnection$ = command(
   (
     { set },
     connectorSlug: ConnectorSlug,
-    options: FinishConnectorConnectionOptions,
+    options: PostConnectOptions,
     signal: AbortSignal,
-  ): boolean => {
+  ) => {
     signal.throwIfAborted();
-    if (options.toastMessage !== null) {
-      toast.success(
-        options.toastMessage ??
-          i18n.t(
-            ($) => {
-              return $.connectors.toasts.connected;
-            },
-            { connector: options.connectorLabel ?? connectorSlug },
-          ),
-        {
-          id: `connector-connected-${connectorSlug}`,
+    toast.success(
+      i18n.t(
+        ($) => {
+          return $.connectors.toasts.connected;
         },
-      );
-    }
-    if (options.clearSelectedConnector) {
-      set(internalSelectedConnectorSlug$, null);
-    }
-    return true;
-  },
-);
-
-// ---------------------------------------------------------------------------
-// Submit manual connector grant command
-// ---------------------------------------------------------------------------
-
-type SubmitManualGrantParams = {
-  readonly connectorSlug: ConnectorSlug;
-  readonly authMethod: ConnectorAuthMethodId;
-  readonly inputValues: Record<string, string>;
-  readonly options: PostConnectOptions;
-  readonly onSuccess?: ConnectorConnectSuccess;
-};
-
-export const submitBuiltinManualGrant$ = command(
-  async (
-    { get, set },
-    {
-      connectorSlug,
-      authMethod,
-      inputValues,
-      options: requestedOptions,
-      onSuccess,
-    }: SubmitManualGrantParams,
-    parentSignal: AbortSignal,
-  ): Promise<BuiltinConnectorConnectionResult | false> => {
-    const signal = set(resetBuiltinConnectorConnectionSignal$, parentSignal);
-    const options = await set(
-      resolveConnectorPostConnectOptions$,
-      connectorSlug,
-      requestedOptions,
-      signal,
-    );
-    const createClient = get(apiClient$);
-    const connectorClient = createClient(builtinConnectorManualGrantContract);
-    const result = await accept(
-      connectorClient.connect({
-        params: { connectorSlug },
-        body: {
-          account: options.account,
-          authMethod,
-          values: sanitizeTokenInputRecord(inputValues),
-        },
-        fetchOptions: { signal },
-      }),
-      [200],
-    );
-    signal.throwIfAborted();
-    const { connectionId } = connectorCompletedOperationResponseSchema.parse(
-      result.body,
-    );
-    if (
-      !(await readCompletedBuiltinConnectorAccount(
-        createClient,
-        connectorSlug,
-        connectionId,
-        options.account,
-        signal,
-      ))
-    ) {
-      return false;
-    }
-    set(
-      finishConnectorConnection$,
-      connectorSlug,
+        { connector: options.connectorLabel ?? connectorSlug },
+      ),
       {
-        ...options,
-        toastMessage: `${options.connectorLabel ?? connectorSlug} connected successfully`,
+        id: `connector-connected-${connectorSlug}`,
       },
-      signal,
     );
-    signal.throwIfAborted();
-    await onSuccess?.(connectionId, signal);
-    signal.throwIfAborted();
-    return { connectionId };
+    set(internalSelectedConnectorSlug$, null);
   },
 );
-
-/** Keep manual grant submission busy until its continuation has settled. */
-export const submitBuiltinManualGrantAndSettle$ = command(
-  async (
-    { set },
-    args: SubmitManualGrantParams & {
-      readonly onSuccess: ConnectorConnectSuccess;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    await set(submitBuiltinManualGrant$, args, signal);
-  },
-);
-
-// ---------------------------------------------------------------------------
-// Enable no-auth connector grant command
-// ---------------------------------------------------------------------------
-
-type ConnectNoAuthParams = {
-  readonly connectorSlug: ConnectorSlug;
-  readonly authMethod: ConnectorAuthMethodId;
-  readonly options: PostConnectOptions;
-  readonly onSuccess?: ConnectorConnectSuccess;
-};
-
-export const connectBuiltinConnectorNoAuth$ = command(
-  async (
-    { get, set },
-    {
-      connectorSlug,
-      authMethod,
-      options: requestedOptions,
-      onSuccess,
-    }: ConnectNoAuthParams,
-    parentSignal: AbortSignal,
-  ): Promise<BuiltinConnectorConnectionResult | false> => {
-    const signal = set(resetBuiltinConnectorConnectionSignal$, parentSignal);
-    const options = await set(
-      resolveConnectorPostConnectOptions$,
-      connectorSlug,
-      requestedOptions,
-      signal,
-    );
-    const createClient = get(apiClient$);
-    const connectorClient = createClient(builtinConnectorNoAuthGrantContract);
-    const result = await accept(
-      connectorClient.connect({
-        params: { connectorSlug },
-        body: {
-          account: options.account,
-          authMethod,
-        },
-        fetchOptions: { signal },
-      }),
-      [200],
-    );
-    signal.throwIfAborted();
-    const { connectionId } = connectorCompletedOperationResponseSchema.parse(
-      result.body,
-    );
-    if (
-      !(await readCompletedBuiltinConnectorAccount(
-        createClient,
-        connectorSlug,
-        connectionId,
-        options.account,
-        signal,
-      ))
-    ) {
-      return false;
-    }
-    set(
-      finishConnectorConnection$,
-      connectorSlug,
-      {
-        ...options,
-        toastMessage: `${options.connectorLabel ?? connectorSlug} enabled successfully`,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    await onSuccess?.(connectionId, signal);
-    signal.throwIfAborted();
-    return { connectionId };
-  },
-);
-
-export const connectBuiltinConnectorNoAuthAndSettle$ = command(
-  async (
-    { set },
-    args: ConnectNoAuthParams & {
-      readonly onSuccess: ConnectorConnectSuccess;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    await set(connectBuiltinConnectorNoAuth$, args, signal);
-  },
-);
-
-// ---------------------------------------------------------------------------
-// Active device authorization session
-// ---------------------------------------------------------------------------
 
 export const builtinPollingOAuthDeviceAuthSlug$ = computed((get) => {
   const current = get(internalConnectorOAuthDeviceAuthState$);
@@ -1110,58 +914,9 @@ function secondsToMilliseconds(value: number): number {
 
 const OAUTH_DEVICE_AUTH_MIN_POLL_INTERVAL_MS = IN_VITEST ? 10 : 1000;
 
-type PollConnectorOAuthDeviceAuthArgs = {
-  readonly connectorSlug: ConnectorSlug;
-  readonly authMethod: ConnectorAuthMethodId;
-  readonly requestId: string;
-  readonly createClient: ApiClientFactory;
-  readonly options: PostConnectOptions;
-};
-
-type ConnectConnectorOAuthDeviceAuthParams = {
-  readonly onSuccess?: ConnectorConnectSuccess;
-  readonly connectorSlug: ConnectorSlug;
-  readonly authMethod: ConnectorAuthMethodId;
-  readonly options: PostConnectOptions;
+type DeviceAuthParams = GrantParams & {
   readonly startOptions?: ConnectorDeviceAuthStartOptions;
 };
-
-function connectorOAuthDeviceAuthStartBody(
-  args: ConnectConnectorOAuthDeviceAuthParams,
-) {
-  const optionEntries = Object.entries(args.startOptions ?? {});
-  return {
-    account: args.options.account,
-    authMethod: args.authMethod,
-    ...(optionEntries.length > 0
-      ? { options: Object.fromEntries(optionEntries) }
-      : {}),
-  };
-}
-
-type ConnectorOAuthDeviceAuthSessionClient = InitClientReturn<
-  typeof builtinConnectorOauthDeviceAuthSessionContract,
-  InitClientArgs
->;
-
-type PollConnectorOAuthDeviceAuthIterationArgs = Omit<
-  PollConnectorOAuthDeviceAuthArgs,
-  "createClient"
-> & {
-  readonly client: ConnectorOAuthDeviceAuthSessionClient;
-};
-
-type PollConnectorOAuthDeviceAuthIterationOutcome = {
-  readonly stop: boolean;
-  readonly connectionId?: string;
-  readonly expired?: true;
-};
-
-function createConnectorOAuthDeviceAuthRequestId(
-  connectorSlug: ConnectorSlug,
-): string {
-  return `${connectorSlug}-oauth-device-${now()}-${Math.random().toString(36).slice(2)}`;
-}
 
 function getOAuthDeviceAuthTerminalMessage(
   result: Extract<
@@ -1191,22 +946,6 @@ function getOAuthDeviceAuthTerminalMessage(
   }
 }
 
-function isCurrentConnectorOAuthDeviceAuthRequest(
-  state: BuiltinConnectorOAuthDeviceAuthState,
-  connectorSlug: ConnectorSlug,
-  authMethod: ConnectorAuthMethodId,
-  requestId: string,
-): state is ActiveConnectorOAuthDeviceAuthState & {
-  readonly status: "pending";
-} {
-  return (
-    state.status === "pending" &&
-    state.connectorSlug === connectorSlug &&
-    state.authMethod === authMethod &&
-    state.requestId === requestId
-  );
-}
-
 export const clearBuiltinConnectorOAuthDeviceAuth$ = command(({ set }) => {
   set(resetConnectorOAuthDeviceAuthFlowSignal$);
 
@@ -1232,7 +971,8 @@ export const openBuiltinConnectorOAuthDeviceAuthVerificationPage$ = command(
     }
 
     const verificationUrl =
-      current.verificationUriComplete ?? current.verificationUri;
+      current.approval.verificationUriComplete ??
+      current.approval.verificationUri;
     const verificationWindow = window.open(verificationUrl, "_blank");
     if (!verificationWindow) {
       set(internalConnectorOAuthDeviceAuthState$, {
@@ -1253,195 +993,71 @@ export const openBuiltinConnectorOAuthDeviceAuthVerificationPage$ = command(
   },
 );
 
-const pollConnectorOAuthDeviceAuthOnce$ = command(
-  async (
-    { get, set },
-    {
-      client,
+const startDeviceAuthorization$ = command(
+  async ({ get, set }, args: DeviceAuthParams, signal: AbortSignal) => {
+    const { connectorSlug, authMethod, startOptions } = args;
+    const client = get(apiClient$)(
+      builtinConnectorOauthDeviceAuthSessionContract,
+    );
+    const options = await set(
+      resolveConnectorPostConnectOptions$,
       connectorSlug,
-      authMethod,
-      requestId,
-      options,
-    }: PollConnectorOAuthDeviceAuthIterationArgs,
-    signal: AbortSignal,
-  ): Promise<PollConnectorOAuthDeviceAuthIterationOutcome> => {
-    const isCurrentRequest = (state: BuiltinConnectorOAuthDeviceAuthState) => {
-      return isCurrentConnectorOAuthDeviceAuthRequest(
-        state,
-        connectorSlug,
-        authMethod,
-        requestId,
-      );
-    };
-    const current = get(internalConnectorOAuthDeviceAuthState$);
-    if (!isCurrentRequest(current)) {
-      return { stop: true };
-    }
-
-    const remainingMs = current.expiresAtMs - now();
-    if (remainingMs <= 0) {
-      return { stop: true, expired: true };
-    }
-
-    const pollResponse = await accept(
-      client.poll({
-        params: { connectorSlug, sessionId: current.sessionId },
-        body: { sessionToken: current.sessionToken },
+      args.options,
+      signal,
+    );
+    signal.throwIfAborted();
+    const { body: session } = await accept(
+      client.create({
+        params: { connectorSlug },
+        body: {
+          account: options.account,
+          authMethod,
+          ...(startOptions && Object.keys(startOptions).length > 0
+            ? { options: startOptions }
+            : {}),
+        },
         fetchOptions: { signal },
       }),
       [200],
     );
     signal.throwIfAborted();
-
-    const latest = get(internalConnectorOAuthDeviceAuthState$);
-    if (!isCurrentRequest(latest)) {
-      return { stop: true };
-    }
-
-    signal.throwIfAborted();
-    const pollResult =
-      builtinConnectorOauthDeviceAuthSessionPollResponseSchema.parse(
-        pollResponse.body,
-      );
-    if (pollResult.status === "complete") {
-      const connectionId = pollResult.connectionId;
-      if (
-        !(await readCompletedBuiltinConnectorAccount(
-          get(apiClient$),
-          connectorSlug,
-          connectionId,
-          options.account,
-          signal,
-        ))
-      ) {
-        return { stop: true };
-      }
-      signal.throwIfAborted();
-      if (!isCurrentRequest(get(internalConnectorOAuthDeviceAuthState$))) {
-        return { stop: true };
-      }
-      set(
-        finishConnectorConnection$,
-        connectorSlug,
-        {
-          ...options,
-          clearSelectedConnector: true,
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-      if (!isCurrentRequest(get(internalConnectorOAuthDeviceAuthState$))) {
-        return { stop: true };
-      }
-      set(
-        internalConnectorOAuthDeviceAuthState$,
-        createIdleConnectorOAuthDeviceAuthState(),
-      );
-      return {
-        stop: true,
-        connectionId,
-      };
-    }
-
-    signal.throwIfAborted();
-
-    if (pollResult.status !== "pending") {
-      set(internalConnectorOAuthDeviceAuthState$, {
-        status: pollResult.status,
-        connectorSlug,
-        authMethod,
-        message: getOAuthDeviceAuthTerminalMessage(pollResult),
-      });
-      return { stop: true };
-    }
-
-    const pollIntervalMs = Math.max(
-      secondsToMilliseconds(pollResult.interval),
-      OAUTH_DEVICE_AUTH_MIN_POLL_INTERVAL_MS,
-    );
-    set(internalConnectorOAuthDeviceAuthState$, {
-      ...latest,
-      pollIntervalMs,
-      errorMessage: null,
-    });
-
-    return { stop: false };
+    return { client, options, session };
   },
 );
 
-const pollConnectorOAuthDeviceAuth$ = command(
+export const connectBuiltinConnectorOAuthDeviceAuth$ = command(
   async (
     { get, set },
-    {
-      connectorSlug,
-      authMethod,
-      requestId,
-      createClient,
-      options,
-    }: PollConnectorOAuthDeviceAuthArgs,
-    signal: AbortSignal,
-  ): Promise<BuiltinConnectorConnectionResult | false> => {
-    const client = createClient(builtinConnectorOauthDeviceAuthSessionContract);
-    const isCurrentRequest = (state: BuiltinConnectorOAuthDeviceAuthState) => {
-      return isCurrentConnectorOAuthDeviceAuthRequest(
-        state,
-        connectorSlug,
-        authMethod,
-        requestId,
-      );
-    };
-    let connectionId: string | null = null;
-    let expired = false;
-
-    await waitLoopUntil(
-      async (sig) => {
-        sig.throwIfAborted();
-        if (!isCurrentRequest(get(internalConnectorOAuthDeviceAuthState$))) {
-          return true;
-        }
-        const outcome = await set(
-          pollConnectorOAuthDeviceAuthOnce$,
-          {
-            client,
-            connectorSlug,
-            authMethod,
-            requestId,
-            options,
-          },
-          sig,
-        );
-        sig.throwIfAborted();
-        if (outcome.connectionId) {
-          connectionId = outcome.connectionId;
-        }
-        if (outcome.expired) {
-          expired = true;
-        }
-        if (outcome.stop) {
-          return true;
-        }
-        const current = get(internalConnectorOAuthDeviceAuthState$);
-        if (!isCurrentRequest(current)) {
-          return true;
-        }
-        const remainingMs = current.expiresAtMs - now();
-        if (remainingMs <= 0) {
-          expired = true;
-          return true;
-        }
-        await delay(Math.min(current.pollIntervalMs, remainingMs), {
-          signal: sig,
-        });
-        sig.throwIfAborted();
-        return false;
-      },
-      0,
+    args: DeviceAuthParams,
+    parentSignal: AbortSignal,
+  ): Promise<ConfirmedConnectorConnection | false> => {
+    const { connectorSlug, authMethod } = args;
+    const signal = set(resetConnectorOAuthDeviceAuthFlowSignal$, parentSignal);
+    set(
+      internalConnectorOAuthDeviceAuthState$,
+      createIdleConnectorOAuthDeviceAuthState(connectorSlug),
+    );
+    const { client, options, session } = await set(
+      startDeviceAuthorization$,
+      args,
       signal,
     );
     signal.throwIfAborted();
+    const expiresAt = now() + secondsToMilliseconds(session.expiresIn);
+    const approval = {
+      userCode: session.userCode,
+      verificationUri: session.verificationUri,
+      verificationUriComplete: session.verificationUriComplete,
+    };
+    set(internalConnectorOAuthDeviceAuthState$, {
+      status: "pending",
+      connectorSlug,
+      authMethod,
+      approval,
+      errorMessage: null,
+    });
 
-    const latest = get(internalConnectorOAuthDeviceAuthState$);
-    if (expired && isCurrentRequest(latest)) {
+    const expire = () => {
       set(internalConnectorOAuthDeviceAuthState$, {
         status: "expired",
         connectorSlug,
@@ -1450,175 +1066,101 @@ const pollConnectorOAuthDeviceAuth$ = command(
           return $.connectors.connectDialog.errors.expired;
         }),
       });
-    }
-    return connectionId ? { connectionId } : false;
-  },
-);
-
-const connectConnectorOAuthDeviceAuth$ = command(
-  async (
-    { get, set },
-    args: ConnectConnectorOAuthDeviceAuthParams,
-    signal: AbortSignal,
-  ): Promise<BuiltinConnectorConnectionResult | false> => {
-    const { connectorSlug, authMethod } = args;
-    const requestId = createConnectorOAuthDeviceAuthRequestId(connectorSlug);
-    const operation = (async (): Promise<
-      BuiltinConnectorConnectionResult | false
-    > => {
-      const flowSignal = set(resetConnectorOAuthDeviceAuthFlowSignal$, signal);
-
-      set(
-        internalConnectorOAuthDeviceAuthState$,
-        createIdleConnectorOAuthDeviceAuthState(connectorSlug),
-      );
-
-      const startOperation = (async () => {
-        const createClient = get(apiClient$);
-        const client = createClient(
-          builtinConnectorOauthDeviceAuthSessionContract,
-        );
-        const options = await set(
-          resolveConnectorPostConnectOptions$,
-          connectorSlug,
-          args.options,
-          flowSignal,
-        );
-        const startResponse = await accept(
-          client.create({
-            params: { connectorSlug },
-            body: connectorOAuthDeviceAuthStartBody({ ...args, options }),
-            fetchOptions: { signal: flowSignal },
+      return true;
+    };
+    // The polling owner is aborted on replacement, connector change and close.
+    // Only the code and verification page belong in the visible dialog.
+    let connected: ConfirmedConnectorConnection | false = false;
+    await waitLoopUntil(
+      async (loopSignal) => {
+        if (now() >= expiresAt) {
+          return expire();
+        }
+        const response = await accept(
+          client.poll({
+            params: { connectorSlug, sessionId: session.sessionId },
+            body: { sessionToken: session.sessionToken },
+            fetchOptions: { signal: loopSignal },
           }),
           [200],
         );
-        flowSignal.throwIfAborted();
-        const startResult = startResponse.body;
-
-        set(internalConnectorOAuthDeviceAuthState$, {
-          status: "pending",
-          connectorSlug,
-          authMethod,
-          requestId,
-          sessionId: startResult.sessionId,
-          sessionToken: startResult.sessionToken,
-          userCode: startResult.userCode,
-          verificationUri: startResult.verificationUri,
-          verificationUriComplete: startResult.verificationUriComplete,
-          expiresAtMs: now() + secondsToMilliseconds(startResult.expiresIn),
-          pollIntervalMs: Math.max(
-            secondsToMilliseconds(startResult.interval),
-            OAUTH_DEVICE_AUTH_MIN_POLL_INTERVAL_MS,
-          ),
-          errorMessage: null,
-        });
-
-        return { createClient, options };
-      })();
-      const { createClient, options } = await startOperation;
-      flowSignal.throwIfAborted();
-      const result = await set(
-        pollConnectorOAuthDeviceAuth$,
-        {
-          connectorSlug,
-          authMethod,
-          requestId,
-          createClient,
-          options,
-        },
-        flowSignal,
-      );
-      if (result) {
-        flowSignal.throwIfAborted();
-        await args.onSuccess?.(result.connectionId, flowSignal);
-        flowSignal.throwIfAborted();
-      }
-      return result;
-    })();
-    // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-    return await withCleanup(operation, () => {
-      set(internalConnectorOAuthDeviceAuthState$, (current) => {
-        if (
-          current.connectorSlug !== connectorSlug ||
-          current.status !== "pending" ||
-          current.authMethod !== authMethod ||
-          current.requestId !== requestId
-        ) {
-          return current;
+        loopSignal.throwIfAborted();
+        const result =
+          builtinConnectorOauthDeviceAuthSessionPollResponseSchema.parse(
+            response.body,
+          );
+        if (result.status === "complete") {
+          const { connectionId } = result;
+          if (
+            await readCompletedBuiltinConnectorAccount(
+              get(apiClient$),
+              connectorSlug,
+              connectionId,
+              options.account,
+              loopSignal,
+            )
+          ) {
+            loopSignal.throwIfAborted();
+            set(finishCodeConnection$, connectorSlug, options, loopSignal);
+            loopSignal.throwIfAborted();
+            set(
+              internalConnectorOAuthDeviceAuthState$,
+              createIdleConnectorOAuthDeviceAuthState(),
+            );
+            connected = { connectionId, attemptSignal: signal };
+          }
+          return true;
         }
-        return createIdleConnectorOAuthDeviceAuthState(connectorSlug);
-      });
-    });
-  },
-);
-
-const connectConnectorOAuthDeviceAuthAndSettleCommand$ = command(
-  async (
-    { set },
-    args: {
-      readonly connectorSlug: ConnectorSlug;
-      readonly authMethod: ConnectorAuthMethodId;
-      readonly onSuccess: ConnectorConnectSuccess;
-      readonly options: PostConnectOptions;
-      readonly startOptions?: ConnectorDeviceAuthStartOptions;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    await set(
-      connectConnectorOAuthDeviceAuth$,
-      {
-        connectorSlug: args.connectorSlug,
-        authMethod: args.authMethod,
-        options: args.options,
-        startOptions: args.startOptions,
-        onSuccess: args.onSuccess,
+        if (result.status !== "pending") {
+          set(internalConnectorOAuthDeviceAuthState$, {
+            status: result.status,
+            connectorSlug,
+            authMethod,
+            message: getOAuthDeviceAuthTerminalMessage(result),
+          });
+          return true;
+        }
+        const current = get(internalConnectorOAuthDeviceAuthState$);
+        if (current.status === "pending" && current.errorMessage !== null) {
+          set(internalConnectorOAuthDeviceAuthState$, {
+            ...current,
+            errorMessage: null,
+          });
+        }
+        const remaining = expiresAt - now();
+        if (remaining <= 0) {
+          return expire();
+        }
+        const interval = Math.max(
+          secondsToMilliseconds(result.interval),
+          OAUTH_DEVICE_AUTH_MIN_POLL_INTERVAL_MS,
+        );
+        await delay(Math.min(interval, remaining), { signal: loopSignal });
+        loopSignal.throwIfAborted();
+        return false;
       },
+      0,
       signal,
-    );
+    ).finally(() => {
+      // A late rejection may arrive after a new code is already on screen.
+      const current = get(internalConnectorOAuthDeviceAuthState$);
+      if (current.status === "pending" && current.approval === approval) {
+        set(
+          internalConnectorOAuthDeviceAuthState$,
+          createIdleConnectorOAuthDeviceAuthState(connectorSlug),
+        );
+      }
+    });
+    signal.throwIfAborted();
+    return connected;
   },
 );
-
-export const connectBuiltinConnectorOAuthDeviceAuthAndSettle$ =
-  connectConnectorOAuthDeviceAuthAndSettleCommand$;
-
-// ---------------------------------------------------------------------------
-// External-code authorization flow state
-// ---------------------------------------------------------------------------
 
 type ConnectConnectorExternalCodeParams = {
   readonly connectorSlug: ConnectorSlug;
   readonly authMethod: ConnectorAuthMethodId;
   readonly account: PlatformConnectorAccountMutationIntent;
 };
-
-type CompleteConnectorExternalCodeParams = {
-  readonly onSuccess?: ConnectorConnectSuccess;
-  readonly connectorSlug: ConnectorSlug;
-  readonly authMethod: ConnectorAuthMethodId;
-  readonly options: PostConnectOptions;
-};
-
-function createConnectorExternalCodeRequestId(
-  connectorSlug: ConnectorSlug,
-): string {
-  return `${connectorSlug}-external-code-${now()}-${Math.random().toString(36).slice(2)}`;
-}
-
-function isCurrentConnectorExternalCodeRequest(
-  state: BuiltinConnectorExternalCodeState,
-  connectorSlug: ConnectorSlug,
-  authMethod: ConnectorAuthMethodId,
-  requestId: string,
-): state is ActiveConnectorExternalCodeState & {
-  readonly status: "pending";
-} {
-  return (
-    state.status === "pending" &&
-    state.connectorSlug === connectorSlug &&
-    state.authMethod === authMethod &&
-    state.requestId === requestId
-  );
-}
 
 export const clearBuiltinConnectorExternalCode$ = command(({ set }) => {
   set(resetConnectorExternalCodeFlowSignal$);
@@ -1687,78 +1229,49 @@ export const openBuiltinConnectorExternalCodeAuthorizationPage$ = command(
   },
 );
 
-const connectConnectorExternalCodeCommand$ = command(
+export const connectBuiltinConnectorExternalCode$ = command(
   async (
     { get, set },
     args: ConnectConnectorExternalCodeParams,
-    signal: AbortSignal,
-  ): Promise<boolean> => {
+    parentSignal: AbortSignal,
+  ) => {
     const { connectorSlug, authMethod } = args;
-    const requestId = createConnectorExternalCodeRequestId(connectorSlug);
-    const operation = (async (): Promise<boolean> => {
-      const flowSignal = set(resetConnectorExternalCodeFlowSignal$, signal);
-      set(
-        internalConnectorExternalCodeState$,
-        createIdleConnectorExternalCodeState(connectorSlug),
-      );
-
-      const createClient = get(apiClient$);
-      const client = createClient(builtinConnectorExternalCodeSessionContract);
-      const options = await set(
-        resolveConnectorPostConnectOptions$,
-        connectorSlug,
-        args,
-        flowSignal,
-      );
-      const startResponse = await accept(
-        client.create({
-          params: { connectorSlug },
-          body: {
-            account: options.account,
-            authMethod,
-          },
-          fetchOptions: { signal: flowSignal },
-        }),
-        [200],
-      );
-      flowSignal.throwIfAborted();
-      const startResult = startResponse.body;
-
-      set(internalConnectorExternalCodeState$, {
-        status: "pending",
-        connectorSlug,
-        authMethod,
-        requestId,
-        sessionId: startResult.sessionId,
-        sessionToken: startResult.sessionToken,
-        authorizationUrl: startResult.authorizationUrl,
-        expiresAtMs: now() + secondsToMilliseconds(startResult.expiresIn),
-        code: "",
-        errorMessage: null,
-        account: options.account,
-      });
-      return true;
-    })();
-    // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-    return await withCleanup(operation, () => {
-      set(internalConnectorExternalCodeState$, (current) => {
-        if (
-          !signal.aborted ||
-          current.connectorSlug !== connectorSlug ||
-          current.status !== "pending" ||
-          current.authMethod !== authMethod ||
-          current.requestId !== requestId
-        ) {
-          return current;
-        }
-        return createIdleConnectorExternalCodeState(connectorSlug);
-      });
+    const signal = set(resetConnectorExternalCodeFlowSignal$, parentSignal);
+    set(
+      internalConnectorExternalCodeState$,
+      createIdleConnectorExternalCodeState(connectorSlug),
+    );
+    const client = get(apiClient$)(builtinConnectorExternalCodeSessionContract);
+    const options = await set(
+      resolveConnectorPostConnectOptions$,
+      connectorSlug,
+      args,
+      signal,
+    );
+    signal.throwIfAborted();
+    const { body } = await accept(
+      client.create({
+        params: { connectorSlug },
+        body: { account: options.account, authMethod },
+        fetchOptions: { signal },
+      }),
+      [200],
+    );
+    signal.throwIfAborted();
+    set(internalConnectorExternalCodeState$, {
+      status: "pending",
+      connectorSlug,
+      authMethod,
+      sessionId: body.sessionId,
+      sessionToken: body.sessionToken,
+      authorizationUrl: body.authorizationUrl,
+      expiresAtMs: now() + secondsToMilliseconds(body.expiresIn),
+      code: "",
+      errorMessage: null,
+      account: options.account,
     });
   },
 );
-
-export const connectBuiltinConnectorExternalCode$ =
-  connectConnectorExternalCodeCommand$;
 
 function connectorExternalCodeRequiredMessage(connector: string): string {
   return i18n.t(
@@ -1769,12 +1282,12 @@ function connectorExternalCodeRequiredMessage(connector: string): string {
   );
 }
 
-const completeConnectorExternalCode$ = command(
+export const completeBuiltinConnectorExternalCode$ = command(
   async (
     { get, set },
-    args: CompleteConnectorExternalCodeParams,
-    signal: AbortSignal,
-  ): Promise<BuiltinConnectorConnectionResult | false> => {
+    args: GrantParams,
+    parentSignal: AbortSignal,
+  ): Promise<ConfirmedConnectorConnection | false> => {
     const { connectorSlug, authMethod, options } = args;
     const current = get(internalConnectorExternalCodeState$);
     if (
@@ -1813,7 +1326,7 @@ const completeConnectorExternalCode$ = command(
       errorMessage: null,
     });
 
-    const flowSignal = set(resetConnectorExternalCodeFlowSignal$, signal);
+    const signal = set(resetConnectorExternalCodeFlowSignal$, parentSignal);
     const createClient = get(apiClient$);
     const client = createClient(builtinConnectorExternalCodeSessionContract);
     const completeResult = await accept(
@@ -1823,21 +1336,13 @@ const completeConnectorExternalCode$ = command(
           sessionToken: current.sessionToken,
           code,
         },
-        fetchOptions: { signal: flowSignal },
+        fetchOptions: { signal },
       }),
       [200, 400],
     );
     signal.throwIfAborted();
-    flowSignal.throwIfAborted();
     const latest = get(internalConnectorExternalCodeState$);
-    if (
-      !isCurrentConnectorExternalCodeRequest(
-        latest,
-        connectorSlug,
-        authMethod,
-        current.requestId,
-      )
-    ) {
+    if (latest.status !== "pending") {
       return false;
     }
 
@@ -1859,58 +1364,20 @@ const completeConnectorExternalCode$ = command(
         connectorSlug,
         connectionId,
         current.account,
-        flowSignal,
+        signal,
       ))
     ) {
       return false;
     }
-    set(
-      finishConnectorConnection$,
-      connectorSlug,
-      {
-        ...options,
-        account: current.account,
-        clearSelectedConnector: true,
-      },
-      flowSignal,
-    );
+    set(finishCodeConnection$, connectorSlug, options, signal);
     signal.throwIfAborted();
-    flowSignal.throwIfAborted();
     set(
       internalConnectorExternalCodeState$,
       createIdleConnectorExternalCodeState(),
     );
-    flowSignal.throwIfAborted();
-    await args.onSuccess?.(connectionId, flowSignal);
-    signal.throwIfAborted();
-    flowSignal.throwIfAborted();
-    return { connectionId };
+    return { connectionId, attemptSignal: signal };
   },
 );
-
-const completeConnectorExternalCodeAndSettleCommand$ = command(
-  async (
-    { set },
-    args: CompleteConnectorExternalCodeParams & {
-      readonly onSuccess: ConnectorConnectSuccess;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    await set(
-      completeConnectorExternalCode$,
-      {
-        connectorSlug: args.connectorSlug,
-        authMethod: args.authMethod,
-        options: args.options,
-        onSuccess: args.onSuccess,
-      },
-      signal,
-    );
-  },
-);
-
-export const completeBuiltinConnectorExternalCodeAndSettle$ =
-  completeConnectorExternalCodeAndSettleCommand$;
 
 // ---------------------------------------------------------------------------
 // Standalone mode detection
@@ -1932,120 +1399,103 @@ async function waitForOAuthAuthCodePopupClosed(
 ): Promise<"popupClosed"> {
   signal.throwIfAborted();
 
-  let closed = false;
   await waitLoopUntil(
     () => {
-      if (authWindow.closed) {
-        closed = true;
-        return true;
-      }
-      return false;
+      return authWindow.closed;
     },
     OAUTH_AUTH_CODE_POPUP_CLOSED_POLL_MS,
     signal,
   );
-
   signal.throwIfAborted();
-  if (!closed) {
-    throw new Error("OAuth auth code popup wait ended before popup closed");
-  }
   return "popupClosed";
 }
 
 const resetOAuthAuthCodeWaitSignal$ = resetSignal();
 
-type ActiveConnectorOAuthAuthCodeWaitState = {
-  readonly flowId: string;
+interface BrowserAttempt {
   readonly connectorSlug: ConnectorSlug;
   readonly account: PlatformConnectorAccountMutationIntent;
   readonly oauthAttemptId: string;
-};
-
-type ConnectorOAuthAuthCodeWaitState =
-  | (ActiveConnectorOAuthAuthCodeWaitState & {
-      readonly status: "waiting";
-    })
-  | (ActiveConnectorOAuthAuthCodeWaitState & {
-      readonly status: "completed";
-      readonly connectionId: string;
-    });
-
-const internalConnectorOAuthAuthCodeWaitState$ =
-  state<ConnectorOAuthAuthCodeWaitState | null>(null);
-
-function connectorOAuthAuthCodeWaitIsCurrent(
-  waitState: ConnectorOAuthAuthCodeWaitState | null,
-  flowId: string,
-  oauthAttemptId: string,
-): waitState is ConnectorOAuthAuthCodeWaitState {
-  return (
-    waitState?.flowId === flowId && waitState.oauthAttemptId === oauthAttemptId
-  );
 }
 
-const refreshConnectorOAuthAuthCodeCompletion$ = command(
-  async (
-    { get, set },
-    flowId: string,
-    oauthAttemptId: string,
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    const current = get(internalConnectorOAuthAuthCodeWaitState$);
-    if (!connectorOAuthAuthCodeWaitIsCurrent(current, flowId, oauthAttemptId)) {
+const activeAuthorization$ = state<{
+  readonly attempt: BrowserAttempt;
+  readonly connectionId: string | null;
+} | null>(null);
+
+// Realtime delivers one change at a time. Only a receipt for this attempt
+// can settle the wait, even when a different account changes in another tab.
+const onActiveConnectorChanged$ = command(
+  async ({ get, set }, payload: unknown, signal: AbortSignal) => {
+    const active = get(activeAuthorization$);
+    if (
+      !active ||
+      !isConnectorChangedPayloadFor(payload, active.attempt.connectorSlug)
+    ) {
       return false;
     }
-    if (current.status === "completed") {
-      return true;
-    }
-
+    const { attempt } = active;
     const connectionId = await readConnectorOAuthCompletion(
       get(apiClient$),
-      { kind: "builtin", connectorSlug: current.connectorSlug },
-      current.account,
-      current.oauthAttemptId,
+      { kind: "builtin", connectorSlug: attempt.connectorSlug },
+      attempt.account,
+      attempt.oauthAttemptId,
       signal,
     );
     signal.throwIfAborted();
-
-    const latest = get(internalConnectorOAuthAuthCodeWaitState$);
-    if (!connectorOAuthAuthCodeWaitIsCurrent(latest, flowId, oauthAttemptId)) {
-      return false;
-    }
-    if (latest.status === "completed") {
-      return true;
-    }
     if (connectionId === null) {
       return false;
     }
-
-    set(internalConnectorOAuthAuthCodeWaitState$, {
-      ...latest,
-      status: "completed",
-      connectionId,
-    });
+    set(activeAuthorization$, { attempt, connectionId });
     return true;
   },
 );
 
-const onActiveConnectorChanged$ = command(
+const waitForConnectorAuthorization$ = command(
   async (
     { get, set },
-    payload: unknown,
+    attempt: BrowserAttempt,
+    authWindow: Window | null,
     signal: AbortSignal,
-  ): Promise<boolean> => {
-    const current = get(internalConnectorOAuthAuthCodeWaitState$);
-    if (
-      !current ||
-      !isConnectorChangedPayloadFor(payload, current.connectorSlug)
-    ) {
-      return false;
-    }
-    return await set(
-      refreshConnectorOAuthAuthCodeCompletion$,
-      current.flowId,
-      current.oauthAttemptId,
-      signal,
+  ): Promise<string | null> => {
+    const waitSignal = set(resetOAuthAuthCodeWaitSignal$, signal);
+    set(activeAuthorization$, { attempt, connectionId: null });
+    const changed = set(
+      waitAblyPayloadLoopUntil$,
+      {
+        topic: "connector:changed",
+        loopCommand$: onActiveConnectorChanged$,
+      },
+      waitSignal,
     );
+    const wait =
+      authWindow === null
+        ? changed
+        : Promise.race([
+            changed,
+            waitForOAuthAuthCodePopupClosed(authWindow, waitSignal),
+          ]);
+    let connectionId: string | null = null;
+    const outcome = await wait.finally(() => {
+      const active = get(activeAuthorization$);
+      if (active?.attempt === attempt) {
+        connectionId = active.connectionId;
+        set(activeAuthorization$, null);
+        set(resetOAuthAuthCodeWaitSignal$, signal);
+      }
+    });
+    signal.throwIfAborted();
+    // The popup may close before the change notification arrives.
+    if (outcome === "popupClosed" && connectionId === null) {
+      return await readConnectorOAuthCompletion(
+        get(apiClient$),
+        { kind: "builtin", connectorSlug: attempt.connectorSlug },
+        attempt.account,
+        attempt.oauthAttemptId,
+        signal,
+      );
+    }
+    return connectionId;
   },
 );
 
@@ -2053,41 +1503,28 @@ const onActiveConnectorChanged$ = command(
 // Connect command
 // ---------------------------------------------------------------------------
 
-const defaultConnectorProjectionMatchesAuthMethod$ = command(
-  async (
-    { get },
-    connectorSlug: ConnectorSlug,
-    authMethod: ConnectorAuthMethodId,
-    connectionId: string,
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    const page = await readConnectorAccountPage(
-      get(apiClient$),
-      { kind: "builtin", connectorSlug },
+interface BrowserGrantParams {
+  readonly connectorSlug: ConnectorSlug;
+  readonly method: PublicConnectorCatalogAuthMethodDetail;
+  readonly options: BrowserAuthPostConnectOptions;
+}
+
+const startConnectorBrowserAuthorization$ = command(
+  async ({ get, set }, args: BrowserGrantParams, signal: AbortSignal) => {
+    if (!isBrowserAuthGrantKind(args.method.grantKind)) {
+      throw new Error(
+        `${args.connectorSlug}/${args.method.id} does not support browser authorization`,
+      );
+    }
+    const options = await set(
+      resolveConnectorPostConnectOptions$,
+      args.connectorSlug,
+      args.options,
       signal,
     );
     signal.throwIfAborted();
-    const account = page.defaultConnection;
-    return (
-      account?.id === connectionId &&
-      account.authMethod === authMethod &&
-      account.connectionStatus === "connected"
-    );
-  },
-);
-
-const startConnectorBrowserAuthorization$ = command(
-  async (
-    { get },
-    args: {
-      readonly connectorSlug: ConnectorSlug;
-      readonly method: PublicConnectorCatalogAuthMethodDetail;
-      readonly options: PostConnectOptions;
-    },
-    signal: AbortSignal,
-  ) => {
     const body = {
-      account: args.options.account,
+      account: options.account,
       authMethod: args.method.id,
     };
     const request = {
@@ -2098,79 +1535,60 @@ const startConnectorBrowserAuthorization$ = command(
       const result = await accept(
         get(apiClient$)(builtinConnectorAutomaticContract, {
           apiBase: "api",
-        }).start({
-          ...request,
-          fetchOptions: { signal },
-        }),
+        }).start({ ...request, fetchOptions: { signal } }),
         [200],
       );
       signal.throwIfAborted();
       return {
-        ...result,
+        options,
         body: builtinConnectorAutomaticResponseSchema.parse(result.body),
       };
     }
     if (args.method.grantKind === "openid-auth") {
-      return await accept(
+      const result = await accept(
         get(apiClient$)(builtinConnectorOpenIdStartContract, {
           apiBase: "api",
-        }).start({
-          ...request,
-          fetchOptions: { signal },
-        }),
+        }).start({ ...request, fetchOptions: { signal } }),
         [200],
       );
+      signal.throwIfAborted();
+      return { options, body: result.body };
     }
-    return await accept(
+    const result = await accept(
       get(apiClient$)(builtinConnectorOauthStartContract).start({
         ...request,
         fetchOptions: { signal },
-        body: {
-          ...body,
-          callbackTarget: "app",
-        },
+        body: { ...body, callbackTarget: "app" },
       }),
       [200],
     );
+    signal.throwIfAborted();
+    return { options, body: result.body };
   },
 );
 
-const openConnectorOAuthAuthCodeWindow$ = command(
+export const connectBuiltinConnectorOAuthAuthCode$ = command(
   async (
-    { set },
-    args: {
-      readonly connectorSlug: ConnectorSlug;
-      readonly method: PublicConnectorCatalogAuthMethodDetail;
-      readonly connectorLabel: string;
-      readonly connectorIcon: PublicConnectorCatalogIcon;
-      readonly beforeStart: (
-        signal: AbortSignal,
-      ) => Promise<PostConnectOptions>;
-    },
-    signal: AbortSignal,
-  ): Promise<
-    | {
-        readonly kind: "authorization";
-        readonly authWindow: Window | null;
-        readonly oauthAttemptId: string;
-        readonly options: PostConnectOptions;
-      }
-    | {
-        readonly kind: "connected";
-        readonly connectionId: string;
-        readonly options: PostConnectOptions;
-      }
-  > => {
+    { get, set },
+    args: BrowserGrantParams,
+    parentSignal: AbortSignal,
+  ): Promise<ConfirmedConnectorConnection | false> => {
+    const { connectorSlug, method } = args;
+    const signal = set(resetBuiltinConnectorConnectionSignal$, parentSignal);
+    signal.throwIfAborted();
     const standalone = isStandaloneMode();
-    // In standalone (PWA) mode, omit popup features so iOS Safari opens the
-    // URL in the external browser instead of blocking it as a popup.
-    const popupFeatures = standalone ? undefined : "width=600,height=700";
-    const redirectingPath = connectorRedirectingPath({
-      connectorSlug: args.connectorSlug,
-      label: args.connectorLabel,
-      icon: args.connectorIcon,
-    });
-    const authWindow = window.open(redirectingPath, "_blank", popupFeatures);
+    // Open synchronously in the user gesture. iOS standalone needs the
+    // external browser, without desktop popup features.
+    const redirect = {
+      connectorSlug,
+      label: args.options.connectorLabel ?? connectorSlug,
+      icon: args.options.connectorIcon,
+    };
+    const authWindow = window.open(
+      connectorRedirectingPath(redirect),
+      "_blank",
+      standalone ? undefined : "width=600,height=700",
+    );
 
     if (!authWindow && !standalone) {
       throw new ConnectorConnectionError(
@@ -2187,332 +1605,85 @@ const openConnectorOAuthAuthCodeWindow$ = command(
     };
     signal.addEventListener("abort", closeWindow, { once: true });
 
-    let navigated = false;
-    let connectedWithoutAuthorization = false;
-    // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-    const started = await withCleanup(
-      (async () => {
-        if (!isBrowserAuthGrantKind(args.method.grantKind)) {
-          throw new Error(
-            `${args.connectorSlug}/${args.method.id} does not support browser authorization`,
-          );
-        }
-
-        const options = await args.beforeStart(signal);
-        signal.throwIfAborted();
-
-        const startResult = await set(
-          startConnectorBrowserAuthorization$,
-          { ...args, options },
-          signal,
-        );
-        signal.throwIfAborted();
-
-        if (
-          "result" in startResult.body &&
-          startResult.body.result === "connected"
-        ) {
-          connectedWithoutAuthorization = true;
+    let handedOff = false;
+    const launch = async () => {
+      const { options, body } = await set(
+        startConnectorBrowserAuthorization$,
+        args,
+        signal,
+      );
+      signal.throwIfAborted();
+      if ("result" in body && body.result === "connected") {
+        handedOff = true;
+        signal.removeEventListener("abort", closeWindow);
+        closeWindow();
+      } else if (authWindow) {
+        authWindow.location.href = body.authorizationUrl;
+        handedOff = true;
+      } else {
+        window.location.href = body.authorizationUrl;
+      }
+      return { options, body };
+    };
+    const { options, body } = await launch().finally(() => {
+      if (authWindow && !handedOff) {
+        if (signal.aborted) {
+          closeWindow();
+        } else {
           signal.removeEventListener("abort", closeWindow);
-          authWindow?.close();
-          return {
-            kind: "connected" as const,
-            options,
-            connectionId: startResult.body.connectionId,
-          };
+          authWindow.location.href = connectorRedirectingPath({
+            ...redirect,
+            status: "error",
+          });
         }
-
-        if (authWindow) {
-          authWindow.location.href = startResult.body.authorizationUrl;
-          navigated = true;
-        } else if (standalone) {
-          window.location.href = startResult.body.authorizationUrl;
-        }
-        return {
-          kind: "authorization" as const,
-          options,
-          oauthAttemptId: startResult.body.oauthAttemptId,
-        };
-      })(),
-      () => {
-        if (authWindow && !navigated && !connectedWithoutAuthorization) {
-          if (signal.aborted) {
-            authWindow.close();
-          } else {
-            signal.removeEventListener("abort", closeWindow);
-            authWindow.location.href = connectorRedirectingPath({
-              connectorSlug: args.connectorSlug,
-              label: args.connectorLabel,
-              icon: args.connectorIcon,
-              status: "error",
-            });
-          }
-        }
-      },
-    );
+      }
+    });
     signal.throwIfAborted();
 
-    return started.kind === "connected" ? started : { ...started, authWindow };
-  },
-);
-
-const finishAcceptedConnectorConnection$ = command(
-  async (
-    { get, set },
-    args: {
-      readonly connectorSlug: ConnectorSlug;
-      readonly method: PublicConnectorCatalogAuthMethodDetail;
-      readonly options: PostConnectOptions;
-      readonly connectionId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<BuiltinConnectorConnectionResult | false> => {
+    const connectionId =
+      "result" in body && body.result === "connected"
+        ? body.connectionId
+        : await set(
+            waitForConnectorAuthorization$,
+            {
+              connectorSlug,
+              account: options.account,
+              oauthAttemptId: body.oauthAttemptId,
+            },
+            authWindow,
+            signal,
+          );
+    signal.throwIfAborted();
     if (
+      connectionId === null ||
       !(await readCompletedBuiltinConnectorAccount(
         get(apiClient$),
-        args.connectorSlug,
-        args.connectionId,
-        args.options.account,
+        connectorSlug,
+        connectionId,
+        options.account,
         signal,
       ))
     ) {
       return false;
     }
-    const isConnected =
-      !args.options.useDefaultConnectorProjection ||
-      (await set(
-        defaultConnectorProjectionMatchesAuthMethod$,
-        args.connectorSlug,
-        args.method.id,
-        args.connectionId,
-        signal,
-      ));
-    if (!isConnected) {
-      return false;
-    }
-    set(
-      finishConnectorConnection$,
-      args.connectorSlug,
-      {
-        ...args.options,
-        clearSelectedConnector: true,
-        toastMessage: null,
-      },
-      signal,
-    );
-    return { connectionId: args.connectionId };
-  },
-);
-
-const completeConnectorOAuthAuthCodeFlow$ = command(
-  async (
-    { get, set },
-    args: {
-      readonly flowId: string;
-      readonly connectorSlug: ConnectorSlug;
-      readonly method: PublicConnectorCatalogAuthMethodDetail;
-      readonly options: PostConnectOptions;
-      readonly account: PlatformConnectorAccountMutationIntent;
-      readonly oauthStart: {
-        readonly authWindow: Window | null;
-        readonly oauthAttemptId: string;
-      };
-    },
-    signal: AbortSignal,
-  ): Promise<BuiltinConnectorConnectionResult | false> => {
-    const { flowId, connectorSlug, method, options, account, oauthStart } =
-      args;
-    set(internalConnectorOAuthAuthCodeWaitState$, {
-      status: "waiting",
-      flowId,
-      connectorSlug,
-      account,
-      oauthAttemptId: oauthStart.oauthAttemptId,
-    });
-
-    const waitSignal = set(resetOAuthAuthCodeWaitSignal$, signal);
-    const changedPromise = (async () => {
-      await set(
-        waitAblyPayloadLoopUntil$,
-        {
-          topic: "connector:changed",
-          loopCommand$: onActiveConnectorChanged$,
-        },
-        waitSignal,
-      );
-      return "connectorChanged" as const;
-    })();
-    // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-    const waitResult = await withCleanup(
-      oauthStart.authWindow === null
-        ? changedPromise
-        : Promise.race([
-            changedPromise,
-            waitForOAuthAuthCodePopupClosed(oauthStart.authWindow, waitSignal),
-          ]),
-      () => {
-        const cleanupOwned = connectorOAuthAuthCodeWaitIsCurrent(
-          get(internalConnectorOAuthAuthCodeWaitState$),
-          flowId,
-          oauthStart.oauthAttemptId,
-        );
-        if (cleanupOwned) {
-          set(resetOAuthAuthCodeWaitSignal$, signal);
-        }
-      },
-    );
     signal.throwIfAborted();
-
-    if (waitResult === "popupClosed") {
-      await set(
-        refreshConnectorOAuthAuthCodeCompletion$,
-        flowId,
-        oauthStart.oauthAttemptId,
+    if (options.useDefaultConnectorProjection) {
+      const page = await readConnectorAccountPage(
+        get(apiClient$),
+        { kind: "builtin", connectorSlug },
         signal,
       );
       signal.throwIfAborted();
-    }
-    const completed = get(internalConnectorOAuthAuthCodeWaitState$);
-    const result =
-      connectorOAuthAuthCodeWaitIsCurrent(
-        completed,
-        flowId,
-        oauthStart.oauthAttemptId,
-      ) && completed.status === "completed"
-        ? await set(
-            finishAcceptedConnectorConnection$,
-            {
-              connectorSlug,
-              method,
-              options,
-              connectionId: completed.connectionId,
-            },
-            signal,
-          )
-        : false;
-    return result;
-  },
-);
-
-const resetBuiltinConnectorConnectionSignal$ = resetSignal();
-export const cancelBuiltinConnectorConnection$ = command(({ set }) => {
-  set(resetBuiltinConnectorConnectionSignal$);
-});
-
-const connectConnectorOAuthAuthCodeCommand$ = command(
-  async (
-    { set },
-    connectorSlug: ConnectorSlug,
-    method: PublicConnectorCatalogAuthMethodDetail,
-    options: BrowserAuthPostConnectOptions,
-    parentSignal: AbortSignal,
-  ): Promise<BuiltinConnectorConnectionResult | false> => {
-    const signal = set(resetBuiltinConnectorConnectionSignal$, parentSignal);
-    signal.throwIfAborted();
-    const flowId = `${connectorSlug}-connect-${now()}-${Math.random().toString(36).slice(2)}`;
-    const release = () => {
-      set(internalConnectorOAuthAuthCodeWaitState$, (current) => {
-        return current?.flowId === flowId ? null : current;
-      });
-    };
-    signal.addEventListener("abort", release, { once: true });
-
-    const operation = (async (): Promise<
-      BuiltinConnectorConnectionResult | false
-    > => {
-      const oauthStart = await set(
-        openConnectorOAuthAuthCodeWindow$,
-        {
-          connectorSlug,
-          method,
-          connectorLabel: options.connectorLabel ?? connectorSlug,
-          connectorIcon: options.connectorIcon,
-          beforeStart: async (sig) => {
-            const resolvedOptions = await set(
-              resolveConnectorPostConnectOptions$,
-              connectorSlug,
-              options,
-              sig,
-            );
-            return resolvedOptions;
-          },
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-      const result =
-        oauthStart.kind === "connected"
-          ? await set(
-              finishAcceptedConnectorConnection$,
-              {
-                connectorSlug,
-                method,
-                options: oauthStart.options,
-                connectionId: oauthStart.connectionId,
-              },
-              signal,
-            )
-          : await set(
-              completeConnectorOAuthAuthCodeFlow$,
-              {
-                flowId,
-                connectorSlug,
-                method,
-                options: oauthStart.options,
-                account: oauthStart.options.account,
-                oauthStart,
-              },
-              signal,
-            );
-      if (result) {
-        signal.throwIfAborted();
-        await options.onSuccess?.(result.connectionId, signal);
-        signal.throwIfAborted();
+      const account = page.defaultConnection;
+      if (
+        account?.id !== connectionId ||
+        account.authMethod !== method.id ||
+        account.connectionStatus !== "connected"
+      ) {
+        return false;
       }
-      return result;
-    })();
-    // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-    return await withCleanup(operation, () => {
-      signal.removeEventListener("abort", release);
-      release();
-    });
+    }
+    set(internalSelectedConnectorSlug$, null);
+    return { connectionId, attemptSignal: signal };
   },
 );
-
-export const connectBuiltinConnectorOAuthAuthCode$ =
-  connectConnectorOAuthAuthCodeCommand$;
-
-// ---------------------------------------------------------------------------
-// Connect via browser authorization, then run onSuccess callback.
-// ---------------------------------------------------------------------------
-
-const connectConnectorOAuthAuthCodeAndSettleCommand$ = command(
-  async (
-    { set },
-    args: {
-      readonly connectorSlug: ConnectorSlug;
-      readonly method: PublicConnectorCatalogAuthMethodDetail;
-      readonly onSuccess: ConnectorConnectSuccess;
-      readonly options: BrowserAuthPostConnectOptions;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    await set(
-      connectBuiltinConnectorOAuthAuthCode$,
-      args.connectorSlug,
-      args.method,
-      {
-        ...args.options,
-        onSuccess: async (connectionId, attemptSignal) => {
-          await args.options.onSuccess?.(connectionId, attemptSignal);
-          attemptSignal.throwIfAborted();
-          await args.onSuccess(connectionId, attemptSignal);
-        },
-      },
-      signal,
-    );
-  },
-);
-
-export const connectBuiltinConnectorOAuthAuthCodeAndSettle$ =
-  connectConnectorOAuthAuthCodeAndSettleCommand$;

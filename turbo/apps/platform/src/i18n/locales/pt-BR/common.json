@@ -3357,7 +3357,6 @@
         "intro": "Conecte-se para obter um código de verificação e use-o na página de verificação do provedor para aprovar o acesso.",
         "openPage": "Abrir página de verificação",
         "selectOption": "Selecionar {{option}}",
-        "starting": "Iniciando...",
         "verificationCode": "Código de verificação",
         "waiting": "Aguardando aprovação. Mantenha esta caixa de diálogo aberta."
       },
@@ -3911,7 +3910,9 @@
       "viewReference": "Ver guia de configuração"
     },
     "toasts": {
-      "connected": "{{connector}} conectado"
+      "connected": "{{connector}} conectado",
+      "connectedSuccessfully": "{{connector}} conectado com sucesso",
+      "enabledSuccessfully": "{{connector}} ativado com sucesso"
     }
   },
   "documentTemplates": {

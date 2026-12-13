@@ -3270,7 +3270,6 @@
         "intro": "接続して確認コードを取得し、プロバイダーの確認ページでそれを使用してアクセスを承認します。",
         "openPage": "認証ページを開く",
         "selectOption": "{{option}} を選択します",
-        "starting": "開始中...",
         "verificationCode": "認証コード",
         "waiting": "承認を待っています。このダイアログは開いたままにしておきます。"
       },
@@ -3821,7 +3820,9 @@
       "viewReference": "設定ガイドを見る"
     },
     "toasts": {
-      "connected": "{{connector}} が接続されました"
+      "connected": "{{connector}} が接続されました",
+      "connectedSuccessfully": "{{connector}} に接続しました",
+      "enabledSuccessfully": "{{connector}} を有効にしました"
     }
   },
   "documentTemplates": {

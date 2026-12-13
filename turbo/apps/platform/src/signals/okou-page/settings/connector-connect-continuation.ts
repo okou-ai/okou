@@ -18,7 +18,6 @@ import {
   completeCatalogConnectorChatAction$,
   completeCustomConnectorChatAction$,
   completeExactReconnectChatAction$,
-  refreshCustomConnectorChatAccount$,
 } from "../../chat-page/connector-action-block.ts";
 import { completeDirectedConnectorAction$ } from "../../connectors-page/directed-connector-callback.ts";
 import {
@@ -44,18 +43,20 @@ import {
 } from "./connector-account-dialogs.ts";
 import {
   cancelCustomConnectorConnection$,
-  connectCustomConnectorAuthorizationAndSettle$,
+  connectCustomConnectorAuthorization$,
   submitCustomConnectorConnection$,
+  resetCustomConnectorConnectInput$,
 } from "./custom-connectors.ts";
 import {
+  type ConfirmedConnectorConnection,
   clearBuiltinConnectorExternalCode$,
   clearBuiltinConnectorOAuthDeviceAuth$,
-  completeBuiltinConnectorExternalCodeAndSettle$,
-  connectBuiltinConnectorNoAuthAndSettle$,
-  connectBuiltinConnectorOAuthAuthCodeAndSettle$,
-  connectBuiltinConnectorOAuthDeviceAuthAndSettle$,
+  completeBuiltinConnectorExternalCode$,
+  connectBuiltinConnectorNoAuth$,
+  connectBuiltinConnectorOAuthAuthCode$,
+  connectBuiltinConnectorOAuthDeviceAuth$,
   setSelectedBuiltinConnectorSlug$,
-  submitBuiltinManualGrantAndSettle$,
+  submitBuiltinManualGrant$,
 } from "./connectors.ts";
 
 /**
@@ -377,169 +378,60 @@ const finishConnectorConnect$ = command(
 type CommandArgs<Target> =
   Target extends Command<unknown, infer Args> ? Args : never;
 
-/** The settle command's arguments with its continuation replaced by an origin. */
-type ContinuedArgs<Target> = Omit<CommandArgs<Target>[0], "onSuccess"> & {
-  readonly origin: ConnectorConnectOrigin;
-  readonly surface?: ConnectorConnectSurface;
-};
-
-type ManualGrantArgs = ContinuedArgs<typeof submitBuiltinManualGrantAndSettle$>;
-type NoAuthArgs = ContinuedArgs<typeof connectBuiltinConnectorNoAuthAndSettle$>;
-type OAuthAuthCodeArgs = ContinuedArgs<
-  typeof connectBuiltinConnectorOAuthAuthCodeAndSettle$
->;
-type OAuthDeviceAuthArgs = ContinuedArgs<
-  typeof connectBuiltinConnectorOAuthDeviceAuthAndSettle$
->;
-type ExternalCodeArgs = ContinuedArgs<
-  typeof completeBuiltinConnectorExternalCodeAndSettle$
->;
-
-/** Each command stays busy until the origin's continuation has settled. */
-export const submitBuiltinManualGrantAndContinue$ = command(
-  async (
-    { set },
-    { origin, surface = "inline", ...args }: ManualGrantArgs,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const plan = set(resolveConnectorConnectPlan$, origin, {
-      slug: args.connectorSlug,
-      label: args.options.connectorLabel,
-    });
-    await set(
-      submitBuiltinManualGrantAndSettle$,
-      {
-        ...args,
-        onSuccess: (connectionId, attemptSignal) => {
-          return set(
-            finishConnectorConnect$,
-            plan,
-            surface,
-            connectionId,
-            attemptSignal,
-          );
-        },
-      },
-      signal,
-    );
+/** Snapshot the origin before starting. The same attempt owns both the
+ * confirmed account and the continuation, including any asynchronous close. */
+function createConnectorContinuation<
+  Args extends {
+    readonly connectorSlug: ConnectorSlug;
+    readonly options: { readonly connectorLabel?: string };
   },
-);
-
-export const connectBuiltinConnectorNoAuthAndContinue$ = command(
-  async (
-    { set },
-    { origin, surface = "inline", ...args }: NoAuthArgs,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const plan = set(resolveConnectorConnectPlan$, origin, {
-      slug: args.connectorSlug,
-      label: args.options.connectorLabel,
-    });
-    await set(
-      connectBuiltinConnectorNoAuthAndSettle$,
-      {
-        ...args,
-        onSuccess: (connectionId, attemptSignal) => {
-          return set(
-            finishConnectorConnect$,
-            plan,
-            surface,
-            connectionId,
-            attemptSignal,
-          );
-        },
+>(
+  connect$: Command<
+    Promise<ConfirmedConnectorConnection | false>,
+    [Args, AbortSignal]
+  >,
+) {
+  return command(
+    async (
+      { set },
+      args: Args & {
+        readonly origin: ConnectorConnectOrigin;
+        readonly surface?: ConnectorConnectSurface;
       },
-      signal,
-    );
-  },
-);
+      parentSignal: AbortSignal,
+    ) => {
+      const plan = set(resolveConnectorConnectPlan$, args.origin, {
+        slug: args.connectorSlug,
+        label: args.options.connectorLabel,
+      });
+      const result = await set(connect$, args, parentSignal);
+      if (result) {
+        const signal = result.attemptSignal;
+        signal.throwIfAborted();
+        await set(
+          finishConnectorConnect$,
+          plan,
+          args.surface ?? "inline",
+          result.connectionId,
+          signal,
+        );
+        signal.throwIfAborted();
+      }
+    },
+  );
+}
 
-export const connectBuiltinConnectorOAuthAuthCodeAndContinue$ = command(
-  async (
-    { set },
-    { origin, surface = "inline", ...args }: OAuthAuthCodeArgs,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const plan = set(resolveConnectorConnectPlan$, origin, {
-      slug: args.connectorSlug,
-      label: args.options.connectorLabel,
-    });
-    await set(
-      connectBuiltinConnectorOAuthAuthCodeAndSettle$,
-      {
-        ...args,
-        onSuccess: (connectionId, attemptSignal) => {
-          return set(
-            finishConnectorConnect$,
-            plan,
-            surface,
-            connectionId,
-            attemptSignal,
-          );
-        },
-      },
-      signal,
-    );
-  },
+export const submitBuiltinManualGrantAndContinue$ = createConnectorContinuation(
+  submitBuiltinManualGrant$,
 );
-
-export const connectBuiltinConnectorOAuthDeviceAuthAndContinue$ = command(
-  async (
-    { set },
-    { origin, surface = "inline", ...args }: OAuthDeviceAuthArgs,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const plan = set(resolveConnectorConnectPlan$, origin, {
-      slug: args.connectorSlug,
-      label: args.options.connectorLabel,
-    });
-    await set(
-      connectBuiltinConnectorOAuthDeviceAuthAndSettle$,
-      {
-        ...args,
-        onSuccess: (connectionId, attemptSignal) => {
-          return set(
-            finishConnectorConnect$,
-            plan,
-            surface,
-            connectionId,
-            attemptSignal,
-          );
-        },
-      },
-      signal,
-    );
-  },
-);
-
-export const completeBuiltinConnectorExternalCodeAndContinue$ = command(
-  async (
-    { set },
-    { origin, surface = "inline", ...args }: ExternalCodeArgs,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const plan = set(resolveConnectorConnectPlan$, origin, {
-      slug: args.connectorSlug,
-      label: args.options.connectorLabel,
-    });
-    await set(
-      completeBuiltinConnectorExternalCodeAndSettle$,
-      {
-        ...args,
-        onSuccess: (connectionId, attemptSignal) => {
-          return set(
-            finishConnectorConnect$,
-            plan,
-            surface,
-            connectionId,
-            attemptSignal,
-          );
-        },
-      },
-      signal,
-    );
-  },
-);
+export const connectBuiltinConnectorNoAuthAndContinue$ =
+  createConnectorContinuation(connectBuiltinConnectorNoAuth$);
+export const connectBuiltinConnectorOAuthAuthCodeAndContinue$ =
+  createConnectorContinuation(connectBuiltinConnectorOAuthAuthCode$);
+export const connectBuiltinConnectorOAuthDeviceAuthAndContinue$ =
+  createConnectorContinuation(connectBuiltinConnectorOAuthDeviceAuth$);
+export const completeBuiltinConnectorExternalCodeAndContinue$ =
+  createConnectorContinuation(completeBuiltinConnectorExternalCode$);
 
 // ---------------------------------------------------------------------------
 // Custom connectors
@@ -607,19 +499,6 @@ const resolveCustomConnectorConnectPlan$ = command(
         const host = get(composerConnectHosts$).get(origin.hostKey);
         return host ? { kind: "composer", host } : { kind: "none" };
       }
-    }
-  },
-);
-
-/** Follows any accepted connection, authorized for its target or not. */
-const continueCustomConnectorConnected$ = command(
-  async (
-    { set },
-    plan: CustomConnectorConnectPlan,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    if (plan.kind === "chat-action" && plan.action.kind === "custom") {
-      await set(refreshCustomConnectorChatAccount$, plan.action, signal);
     }
   },
 );
@@ -711,56 +590,46 @@ const closeCustomConnectorConnectSurface$ = command(
   },
 );
 
-type CustomConnectionArgs = Omit<
-  CommandArgs<typeof submitCustomConnectorConnection$>[0],
-  "onConnected" | "onSuccess" | "onClose"
-> & { readonly origin: CustomConnectorConnectOrigin };
-
-/** One loadable owns the connection, its continuation and the dialog close. */
+/** Verify the default account exactly once, at the point the chat action runs. */
 export const submitCustomConnectorConnectionAndContinue$ = command(
   async (
     { set },
-    { origin, ...args }: CustomConnectionArgs,
-    signal: AbortSignal,
-  ): Promise<void> => {
+    args: CommandArgs<typeof submitCustomConnectorConnection$>[0] & {
+      readonly origin: CustomConnectorConnectOrigin;
+    },
+    parentSignal: AbortSignal,
+  ) => {
     const plan = set(
       resolveCustomConnectorConnectPlan$,
-      origin,
+      args.origin,
       args.connector,
     );
-    await set(
+    const result = await set(
       submitCustomConnectorConnection$,
-      {
-        ...args,
-        onConnected: (_connectionId, attemptSignal) => {
-          return set(continueCustomConnectorConnected$, plan, attemptSignal);
-        },
-        onSuccess: (connectionId, attemptSignal) => {
-          return set(
-            continueCustomConnectorSucceeded$,
-            plan,
-            connectionId,
-            attemptSignal,
-          );
-        },
-        onClose: () => {
-          set(closeCustomConnectorConnectSurface$, origin, signal);
-        },
-      },
+      args,
+      parentSignal,
+    );
+    if (!result) {
+      return;
+    }
+    const signal = result.attemptSignal;
+    signal.throwIfAborted();
+    await set(
+      continueCustomConnectorSucceeded$,
+      plan,
+      result.connectionId,
       signal,
     );
+    signal.throwIfAborted();
+    set(resetCustomConnectorConnectInput$);
+    set(closeCustomConnectorConnectSurface$, args.origin, parentSignal);
   },
 );
 
 export const cancelCustomConnectorConnectionFrom$ = command(
-  (
-    { set },
-    origin: CustomConnectorConnectOrigin,
-    signal: AbortSignal,
-  ): void => {
-    set(cancelCustomConnectorConnection$, () => {
-      set(closeCustomConnectorConnectSurface$, origin, signal);
-    });
+  ({ set }, origin: CustomConnectorConnectOrigin, signal: AbortSignal) => {
+    set(cancelCustomConnectorConnection$);
+    set(closeCustomConnectorConnectSurface$, origin, signal);
   },
 );
 
@@ -768,35 +637,33 @@ export const cancelCustomConnectorConnectionFrom$ = command(
 export const connectCustomConnectorAuthorizationAndContinue$ = command(
   async (
     { set },
-    {
-      origin,
-      connector,
-      ...args
-    }: Omit<
-      CommandArgs<typeof connectCustomConnectorAuthorizationAndSettle$>[0],
-      "onSuccess" | "id"
+    args: Omit<
+      CommandArgs<typeof connectCustomConnectorAuthorization$>[0],
+      "id"
     > & {
       readonly origin: CustomConnectorConnectOrigin;
       readonly connector: ConnectedCustomConnector;
     },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const plan = set(resolveCustomConnectorConnectPlan$, origin, connector);
-    await set(
-      connectCustomConnectorAuthorizationAndSettle$,
-      {
-        ...args,
-        id: connector.id,
-        onSuccess: (connectionId, attemptSignal) => {
-          return set(
-            continueCustomConnectorSucceeded$,
-            plan,
-            connectionId,
-            attemptSignal,
-          );
-        },
-      },
-      signal,
+    parentSignal: AbortSignal,
+  ) => {
+    const plan = set(
+      resolveCustomConnectorConnectPlan$,
+      args.origin,
+      args.connector,
     );
+    const result = await set(
+      connectCustomConnectorAuthorization$,
+      { id: args.connector.id, account: args.account },
+      parentSignal,
+    );
+    if (result) {
+      result.attemptSignal.throwIfAborted();
+      await set(
+        continueCustomConnectorSucceeded$,
+        plan,
+        result.connectionId,
+        result.attemptSignal,
+      );
+    }
   },
 );

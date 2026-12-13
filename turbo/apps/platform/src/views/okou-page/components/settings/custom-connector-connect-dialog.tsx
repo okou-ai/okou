@@ -463,7 +463,6 @@ function CustomConnectorConnectDialogContent({
           connector,
           values,
           accountOptions,
-          accountMode,
           origin,
         },
         signal,

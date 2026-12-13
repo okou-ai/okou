@@ -3357,7 +3357,6 @@
         "intro": "Connettiti per ottenere un codice di verifica, quindi utilizzalo nella pagina di verifica del provider per approvare l'accesso.",
         "openPage": "Apri la pagina di verifica",
         "selectOption": "Seleziona {{option}}",
-        "starting": "A partire...",
         "verificationCode": "Codice di verifica",
         "waiting": "In attesa di approvazione. Tieni aperta questa finestra di dialogo."
       },
@@ -3911,7 +3910,9 @@
       "viewReference": "Visualizza guida alla configurazione"
     },
     "toasts": {
-      "connected": "{{connector}} connesso"
+      "connected": "{{connector}} connesso",
+      "connectedSuccessfully": "Connessione a {{connector}} riuscita",
+      "enabledSuccessfully": "Attivazione di {{connector}} riuscita"
     }
   },
   "documentTemplates": {

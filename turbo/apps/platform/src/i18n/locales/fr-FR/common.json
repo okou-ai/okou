@@ -3357,7 +3357,6 @@
         "intro": "Connectez-vous pour obtenir un code de vérification, puis utilisez-le sur la page de vérification du fournisseur pour approuver l'accès.",
         "openPage": "Ouvrir la page de vérification",
         "selectOption": "Sélectionnez {{option}}",
-        "starting": "Démarrage...",
         "verificationCode": "Code de vérification",
         "waiting": "En attente d'approbation. Gardez cette boîte de dialogue ouverte."
       },
@@ -3911,7 +3910,9 @@
       "viewReference": "Voir le guide de configuration"
     },
     "toasts": {
-      "connected": "{{connector}} connecté"
+      "connected": "{{connector}} connecté",
+      "connectedSuccessfully": "Connexion à {{connector}} réussie",
+      "enabledSuccessfully": "Activation de {{connector}} réussie"
     }
   },
   "documentTemplates": {

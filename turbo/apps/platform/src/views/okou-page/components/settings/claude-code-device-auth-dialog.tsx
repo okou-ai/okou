@@ -32,9 +32,9 @@ type ClaudeCodeDeviceAuthDialogState = {
 interface ClaudeCodeDeviceAuthScopeBundle {
   dialog: ClaudeCodeDeviceAuthDialogState;
   flow: ClaudeCodeDeviceAuthFlowState;
-  startLoadable: Loadable<boolean | null>;
+  startLoadable: Loadable<void | null>;
   close: (signal: AbortSignal) => Promise<void>;
-  run: (signal: AbortSignal) => Promise<boolean>;
+  run: (signal: AbortSignal) => Promise<void>;
   submit: (signal: AbortSignal) => Promise<boolean>;
   submitting: boolean;
   setAuthorizationCode: (value: string) => void;
@@ -131,7 +131,7 @@ function ClaudeCodeDeviceAuthBody({
   submitting,
 }: {
   flow: ClaudeCodeDeviceAuthFlowState;
-  startLoadable: Loadable<boolean | null>;
+  startLoadable: Loadable<void | null>;
   mode: "connect" | "reconnect";
   onStart: () => void;
   onSubmit: () => void;
