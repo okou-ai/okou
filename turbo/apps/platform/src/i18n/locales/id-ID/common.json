@@ -3003,7 +3003,6 @@
       "browseTimeout": "Waktu membaca folder habis.",
       "chooseComputer": "Pilih komputer",
       "computerOffline": "Komputer sedang offline.",
-      "confirm": "Selesai",
       "enterPath": "Masukkan jalur",
       "folderNotFound": "Folder tidak ditemukan.",
       "loadingFolders": "Memuat folder…",
@@ -3014,8 +3013,7 @@
       "permissionDenied": "Izin ditolak untuk folder ini.",
       "retry": "Coba lagi",
       "updateDesktopToBrowse": "Perbarui Okou Desktop untuk menelusuri folder.",
-      "upOneLevel": "Folder induk",
-      "useThisFolder": "Gunakan folder ini"
+      "upOneLevel": "Folder induk"
     }
   },
   "connectorChatAccess": {
@@ -5087,13 +5085,13 @@
     }
   },
   "projects": {
-    "attachLocalFolder": "Tautkan folder lokal",
     "back": "Back",
     "clearLocalFolder": "Hapus folder",
     "close": "Close",
     "collapse": "Ciutkan",
     "confirmDeleteThreads": "Permanently delete",
     "create": "Create Project",
+    "createAction": "Buat proyek",
     "delete": "Delete",
     "deleteChoiceDescription": "Delete just the Project to keep your threads, or delete it together with its threads.",
     "deleteProjectAndThreads_other": "Delete project and {{count}} threads",
@@ -5108,6 +5106,7 @@
     "expand": "Luaskan",
     "folderAlreadyLinked": "Folder ini sudah ditautkan ke \"{{name}}\".",
     "fromChat": "Create a Project from this chat",
+    "hidePath": "Sembunyikan jalur",
     "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "Folder lokal (opsional)",
     "localFolderAccessActive": "Akses aktif",
@@ -5133,6 +5132,8 @@
     "saveError": "Could not save Project",
     "saving": "Saving…",
     "search": "Search projects…",
+    "selectFolder": "Pilih folder",
+    "showPath": "Tampilkan jalur lengkap",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",
     "toggle": "Show or hide chats in {{name}}",
     "unavailable": "Project unavailable",

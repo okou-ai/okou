@@ -36,7 +36,7 @@ import { nowDate } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
-import { bodyResultOf, pathParamsOf } from "../context/request";
+import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import {
   publishChatThreadDetailChangedSafely,
@@ -164,7 +164,7 @@ const listForRun$ = command(async ({ get, set }, signal: AbortSignal) => {
     readRemoteDeviceDirectory$,
     auth,
     kinds,
-    active,
+    { active, inspect: get(queryOf(remoteDevicesContract.listForRun)).inspect },
     signal,
   );
   signal.throwIfAborted();

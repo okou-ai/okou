@@ -1,3 +1,4 @@
+import { networkQuality } from "@okouai/core/node-tunnel/network-quality";
 import { nodeTunnelServicesSchema } from "@okouai/api-contracts/contracts/node-tunnel";
 import { delegateNodePipe } from "../lib/api/domains/node-tunnel";
 import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
@@ -33,9 +34,9 @@ import {
 } from "../lib/remote/rsync-client";
 import { finalizeActionUrl } from "./connector/action-url";
 
-async function readDirectory() {
+async function readDirectory(inspect?: string) {
   const client = initClient(remoteDevicesContract, await getClientConfig());
-  const result = await client.listForRun();
+  const result = await client.listForRun({ query: { inspect } });
   if (result.status === 404) {
     throw new Error(
       "Remote device discovery is unavailable for this Run. Start a new Run with remote access enabled.",
@@ -60,6 +61,9 @@ async function readDirectory() {
         connections,
         managed,
         sharedWithMe,
+        sharing,
+        status,
+        ablyLatencyMs,
       }) => {
         const [connection] = connections;
         if (
@@ -76,6 +80,11 @@ async function readDirectory() {
             kind: connection.kind,
             displayName: connection.displayName,
             lastSeenAt: connection.lastSeenAt,
+            status,
+            ...(status === "online" && ablyLatencyMs !== undefined
+              ? { ablyLatencyMs, networkQuality: networkQuality(ablyLatencyMs) }
+              : {}),
+            sharing,
             accessAllowed,
             accessExpiresAt,
             services,
@@ -133,6 +142,25 @@ function displayAccess(device: ResolvedConnection) {
   return device.accessExpiresAt
     ? "Allowed until " + device.accessExpiresAt
     : "Always";
+}
+
+function describeConnection(device: ResolvedConnection) {
+  const { displayName, id, status, ablyLatencyMs, networkQuality, sharing } =
+    device;
+  const parts = [`${displayName} (${id})`];
+  if (status) parts.push(status);
+  if (ablyLatencyMs !== undefined)
+    parts.push(`Ably ${ablyLatencyMs} ms (${networkQuality})`);
+  if (device.sharedWithMe) parts.push("shared with me");
+  if (sharing) {
+    parts.push(
+      sharing.scope === "members"
+        ? `shared with: ${sharing.userIds.join(", ")}`
+        : `sharing: ${sharing.scope}`,
+    );
+  }
+  parts.push(displayAccess(device));
+  return parts.join(" · ");
 }
 
 function assertDeviceAccess(
@@ -294,12 +322,12 @@ export function createRemoteCommand(): Command {
   remote
     .command("list")
     .description(
-      "List Desktop, Okou Node and phone connections available to this Run",
+      "List connections available to this Run with status, latency and sharing when available",
     )
     .option("--json", "Print connection inventory as JSON")
     .action(
       withErrorHandler(async (options: { readonly json?: boolean }) => {
-        const { connections } = await readDirectory();
+        const { connections } = await readDirectory("all");
         if (options.json) {
           console.log(JSON.stringify({ connections }));
           return;
@@ -311,10 +339,7 @@ export function createRemoteCommand(): Command {
           return;
         }
         for (const device of connections) {
-          const access = displayAccess(device);
-          console.log(
-            `${device.kind}: ${device.displayName} (${device.id}) · ${access}`,
-          );
+          console.log(`${device.kind}: ${describeConnection(device)}`);
         }
         console.log(
           "Use --connection-id with `okou remote exec`, `okou remote upload`, `okou remote download`, or `okou remote pipe` (Desktop/Node). Request access with `okou remote request-access`. For unifiedAccess Macs request once without --service. For per-service connections add --service exec for commands and rsync transfers (also fs on managed nodes) or --service forward for pipe. Use okou remote resources with --service resources approval for a machine snapshot.",
@@ -383,11 +408,16 @@ export function createRemoteCommand(): Command {
     );
   remote
     .command("show")
+    .description(
+      "Show connection access, status, latency and sharing when available",
+    )
     .argument("<connection-id>")
     .option("--json")
     .action(
       withErrorHandler(async (id: string, options: { json?: boolean }) => {
-        const { connections } = await readDirectory();
+        const { connections } = await readDirectory(
+          uuid().parse(id).toLowerCase(),
+        );
         const connection = connections.find((item) => {
           return item.id === id.toLowerCase();
         });
@@ -395,7 +425,7 @@ export function createRemoteCommand(): Command {
         console.log(
           options.json
             ? JSON.stringify(connection)
-            : `${connection.displayName} (${connection.id}) · ${displayAccess(connection)}`,
+            : describeConnection(connection),
         );
       }),
     );

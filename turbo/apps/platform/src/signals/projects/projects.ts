@@ -6,6 +6,7 @@ import {
 } from "./project-expansion.ts";
 import {
   closeProjectDialog$,
+  projectDialog$,
   type ProjectDialog,
   type ProjectEditorFolder,
 } from "./project-ui.ts";
@@ -374,6 +375,10 @@ export const createProject$ = command(
       [201],
       signal,
     );
+    // A rejected folder binding must leave the selection editable, without
+    // publishing a provisional project that would block a retry as a duplicate.
+    const binding = folder ? await confirmation : null;
+    signal.throwIfAborted();
     set(owner.creates.edits$, (events) => {
       return [
         ...events,
@@ -389,18 +394,11 @@ export const createProject$ = command(
             updatedAt: createdAt,
           },
           confirmation,
-          confirmed: false,
+          confirmed: binding !== null,
         },
       ];
     });
     set(expandProject$, eventId);
-    if (dialog.fromComposer) {
-      // The page opens on the optimistic Project; a chat sent from it waits
-      // for the creation to be confirmed.
-      set(detachedNavigateTo$, ROUTES.project, {
-        pathParams: { projectId: eventId },
-      });
-    }
     const thread = get(eventDrivenChatThreads$).find((item) => {
       return item.id === fromThreadId;
     });
@@ -413,7 +411,15 @@ export const createProject$ = command(
         createdAt: thread.sortAt,
       });
     }
-    set(closeProjectDialog$, dialog);
+    if (get(projectDialog$) === dialog) {
+      set(closeProjectDialog$, dialog);
+      set(detachedNavigateTo$, ROUTES.project, {
+        pathParams: { projectId: eventId },
+      });
+    }
+    if (binding) {
+      return binding.body;
+    }
     const result = await confirmation;
     signal.throwIfAborted();
     set(owner.creates.edits$, (events) => {

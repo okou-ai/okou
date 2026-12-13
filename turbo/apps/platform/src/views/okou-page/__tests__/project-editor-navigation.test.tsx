@@ -58,7 +58,7 @@ async function save(dialog: HTMLElement, name: string) {
 const folder = (name: string) => {
   return findFastControl("button", "Show or hide chats in " + name);
 };
-test("projects-025 Creating, renaming and deleting a Project keeps the current conversation open", async () => {
+test("projects-025 Creating a Project opens its home and returning to the conversation preserves it through rename and deletion", async () => {
   const release = context.mocks.deferred<void>();
   const ws = await projectEditor(context, [], {
     path: "chat",
@@ -66,15 +66,22 @@ test("projects-025 Creating, renaming and deleting a Project keeps the current c
   });
   click(await findFastControl("button", "Create Project"));
   const create = await screen.findByRole("dialog", { name: "Create Project" });
-  await save(create, "Campaign");
-  await ws.creating;
+  await fill(within(create).getByRole("textbox"), "Campaign");
+  click(await findFastControl("button", "Create project", create));
+  const id = await ws.creating;
   await expect(folder("Campaign")).resolves.toHaveAttribute(
     "aria-expanded",
     "true",
   );
   expect(create).not.toBeInTheDocument();
-  expect(location.pathname).toBe("/chats/" + ws.ordinary);
+  await waitFor(() => {
+    expect(location.pathname).toBe("/projects/" + id);
+  });
   release.resolve();
+  click(await findFastControl("link", "Existing conversation"));
+  await waitFor(() => {
+    expect(location.pathname).toBe("/chats/" + ws.ordinary);
+  });
   const rename = await options("Campaign", "Rename");
   await save(rename, "Campaign two");
   await folder("Campaign two");

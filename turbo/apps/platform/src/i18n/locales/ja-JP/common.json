@@ -3003,7 +3003,6 @@
       "browseTimeout": "フォルダの読み込みがタイムアウトしました。",
       "chooseComputer": "コンピュータを選択",
       "computerOffline": "コンピューターはオフラインです。",
-      "confirm": "完了",
       "enterPath": "パスを入力",
       "folderNotFound": "フォルダが見つかりません。",
       "loadingFolders": "フォルダを読み込み中…",
@@ -3014,8 +3013,7 @@
       "permissionDenied": "このフォルダへのアクセス権限がありません。",
       "retry": "再試行",
       "updateDesktopToBrowse": "フォルダを参照するには Okou Desktop を更新してください。",
-      "upOneLevel": "親フォルダ",
-      "useThisFolder": "このフォルダを使用"
+      "upOneLevel": "親フォルダ"
     }
   },
   "connectorChatAccess": {
@@ -5087,13 +5085,13 @@
     }
   },
   "projects": {
-    "attachLocalFolder": "ローカルフォルダを関連付ける",
     "back": "Back",
     "clearLocalFolder": "フォルダをクリア",
     "close": "Close",
     "collapse": "折りたたむ",
     "confirmDeleteThreads": "Permanently delete",
     "create": "Create Project",
+    "createAction": "プロジェクトを作成",
     "delete": "Delete",
     "deleteChoiceDescription": "Delete just the Project to keep your threads, or delete it together with its threads.",
     "deleteProjectAndThreads_other": "Delete project and {{count}} threads",
@@ -5108,6 +5106,7 @@
     "expand": "展開",
     "folderAlreadyLinked": "このフォルダはすでに「{{name}}」に関連付けられています。",
     "fromChat": "Create a Project from this chat",
+    "hidePath": "パスを隠す",
     "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "ローカルフォルダ（任意）",
     "localFolderAccessActive": "アクセス有効",
@@ -5133,6 +5132,8 @@
     "saveError": "Could not save Project",
     "saving": "Saving…",
     "search": "Search projects…",
+    "selectFolder": "フォルダを選択",
+    "showPath": "フルパスを表示",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",
     "toggle": "Show or hide chats in {{name}}",
     "unavailable": "Project unavailable",

@@ -582,3 +582,83 @@ it("binds a request to the exact service even when another service is allowed", 
     new URL(action.authorizationUrl).searchParams.get("remoteService"),
   ).toBe("forward");
 });
+
+it("reports the owner's audience and live Ably quality in list and show", async () => {
+  vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
+  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+  const sharing = { scope: "members", userIds: ["user_alice", "user_bob"] };
+  server.use(
+    http.get(
+      "http://localhost:3000/api/run/remote-devices/directory",
+      ({ request }) => {
+        const inspect = new URL(request.url).searchParams.get("inspect");
+        if (inspect !== "all" && inspect !== desktopConnectionId)
+          return new HttpResponse(null, { status: 400 });
+        return HttpResponse.json({
+          chatThreadId,
+          devices: [
+            {
+              ...devices[0],
+              sharing,
+              status: "online",
+              ablyLatencyMs: inspect === "all" ? 100 : 0,
+            },
+            devices[1],
+          ],
+        });
+      },
+    ),
+  );
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const remote = createRemoteCommand();
+  await remote.parseAsync(["list", "--json"], { from: "user" });
+  expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual({
+    connections: [
+      {
+        ...connections[0],
+        sharing,
+        status: "online",
+        ablyLatencyMs: 100,
+        networkQuality: "fair",
+      },
+      connections[1],
+    ],
+  });
+  await remote.parseAsync(["show", desktopConnectionId], { from: "user" });
+  expect(log.mock.lastCall?.[0]).toContain(
+    "online · Ably 0 ms (fast) · shared with: user_alice, user_bob",
+  );
+});
+
+it("keeps incoming shares distinct from private and organization-wide hosts", async () => {
+  vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
+  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const remote = createRemoteCommand();
+  for (const [metadata, label] of [
+    [{ sharedWithMe: true }, "shared with me"],
+    [
+      { sharing: { scope: "private" }, status: "offline" },
+      "offline · sharing: private",
+    ],
+    [
+      {
+        sharing: { scope: "organization" },
+        status: "online",
+        ablyLatencyMs: 200,
+      },
+      "online · Ably 200 ms (slow) · sharing: organization",
+    ],
+  ] as const) {
+    server.use(
+      http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
+        return HttpResponse.json({
+          chatThreadId,
+          devices: [{ ...devices[0], ...metadata }],
+        });
+      }),
+    );
+    await remote.parseAsync(["list"], { from: "user" });
+    expect(log.mock.calls.at(-2)?.[0]).toContain(label);
+  }
+});
