@@ -140,6 +140,31 @@ class ModelUsagePresentationTest {
     }
 
     @Test
+    fun xAxisLabelLayoutNeverOverlapsUnderEdgeClampingInLtrOrRtl() {
+        val widths = List(6) { 70f }
+        for (rtl in listOf(false, true)) {
+            val placed =
+                layoutXAxisLabels(
+                    labelWidthsPx = widths,
+                    plotLeftPx = 20f,
+                    plotRightPx = 260f,
+                    minGapPx = 8f,
+                    rtl = rtl,
+                )
+            assertTrue("Expected at least two labels (rtl=$rtl)", placed.size >= 2)
+            val ordered = placed.sortedBy { it.leftPx }
+            for (i in 0 until ordered.lastIndex) {
+                val leftEnd = ordered[i].leftPx + widths[ordered[i].index]
+                val nextStart = ordered[i + 1].leftPx
+                assertTrue(
+                    "Labels overlapped in rtl=$rtl: $leftEnd + 8 > $nextStart",
+                    leftEnd + 8f <= nextStart,
+                )
+            }
+        }
+    }
+
+    @Test
     fun allSeriesColorsMeetNonTextContrastAcrossEveryThemePalette() {
         for (palette in UserPreferencesColorTheme.entries) {
             for (dark in listOf(false, true)) {

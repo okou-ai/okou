@@ -124,6 +124,8 @@ internal fun ModelUsageChart(
         remember(yTickLayouts) { yTickLayouts.maxOfOrNull { it.size.height }?.toFloat() ?: 0f }
     val xLabelHeight =
         remember(xLabelLayouts) { xLabelLayouts.maxOfOrNull { it.size.height }?.toFloat() ?: 0f }
+    val xLabelWidths = remember(xLabelLayouts) { xLabelLayouts.map { it.size.width.toFloat() } }
+    val topSegmentPath = remember { Path() }
     val latestSelected by rememberUpdatedState(selectedBucketIndex)
     val latestOnSelect by rememberUpdatedState(onSelectBucket)
 
@@ -380,25 +382,23 @@ internal fun ModelUsageChart(
                                 if (actualHeight > 0f) {
                                     if (isTopSegment) {
                                         val r = min(topRadiusPx, min(barWidth / 2f, actualHeight))
-                                        val path =
-                                            Path().apply {
-                                                addRoundRect(
-                                                    RoundRect(
-                                                        rect =
-                                                            Rect(
-                                                                left = barLeft,
-                                                                top = segmentTop,
-                                                                right = barLeft + barWidth,
-                                                                bottom = cursorBottom,
-                                                            ),
-                                                        topLeft = CornerRadius(r, r),
-                                                        topRight = CornerRadius(r, r),
-                                                        bottomRight = CornerRadius.Zero,
-                                                        bottomLeft = CornerRadius.Zero,
+                                        topSegmentPath.reset()
+                                        topSegmentPath.addRoundRect(
+                                            RoundRect(
+                                                rect =
+                                                    Rect(
+                                                        left = barLeft,
+                                                        top = segmentTop,
+                                                        right = barLeft + barWidth,
+                                                        bottom = cursorBottom,
                                                     ),
-                                                )
-                                            }
-                                        drawPath(path, color = drawColor)
+                                                topLeft = CornerRadius(r, r),
+                                                topRight = CornerRadius(r, r),
+                                                bottomRight = CornerRadius.Zero,
+                                                bottomLeft = CornerRadius.Zero,
+                                            ),
+                                        )
+                                        drawPath(topSegmentPath, color = drawColor)
                                     } else {
                                         drawRect(
                                             color = drawColor,
@@ -414,22 +414,20 @@ internal fun ModelUsageChart(
                 }
 
                 // Non-overlapping X-axis labels
-                val maxXLabelWidth = xLabelLayouts.maxOfOrNull { it.size.width }?.toFloat() ?: 0f
-                val labelStep =
-                    if (slotWidth > 0f) {
-                        ceil((maxXLabelWidth + 10.dp.toPx()) / slotWidth).toInt().coerceAtLeast(1)
-                    } else 1
                 val xLabelTop = plotBottom + 6.dp.toPx()
-                for (index in buckets.indices step labelStep) {
-                    val layout = xLabelLayouts[index]
-                    val visualSlot = if (rtl) count - 1 - index else index
-                    val centerX = plotLeft + (visualSlot + 0.5f) * slotWidth
-                    val labelX =
-                        (centerX - layout.size.width / 2f).coerceIn(
-                            plotLeft,
-                            (plotRight - layout.size.width).coerceAtLeast(plotLeft),
-                        )
-                    drawText(layout, topLeft = Offset(labelX, xLabelTop))
+                val positionedXLabels =
+                    layoutXAxisLabels(
+                        labelWidthsPx = xLabelWidths,
+                        plotLeftPx = plotLeft,
+                        plotRightPx = plotRight,
+                        minGapPx = 8.dp.toPx(),
+                        rtl = rtl,
+                    )
+                for (positioned in positionedXLabels) {
+                    drawText(
+                        xLabelLayouts[positioned.index],
+                        topLeft = Offset(positioned.leftPx, xLabelTop),
+                    )
                 }
             }
         }

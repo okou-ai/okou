@@ -350,10 +350,10 @@ without leading check icons. Keep a ten-minute monotonic in-memory LRU cache
 keyed by `(range, timezone)` in the workspace settings owner, discarding it on
 workspace or session change and resetting the selected range to `Today` when
 leaving Settings. On entry or range switch,
-show a fresh snapshot immediately while refreshing silently; when stale, show
-the retained snapshot with the shared top-bar progress indicator; on cold load,
-use the 250ms static skeleton matching the summary, chart, and model breakdown
-geometry. Use bounded retries for safe read failures. After terminal failure,
+show a fresh snapshot immediately while refreshing silently; when returning to
+foreground with a stale snapshot, keep it visible with the shared top-bar
+progress indicator; on cold load or expired re-entry, use the 250ms static
+skeleton matching the summary, chart, and model breakdown geometry. Use bounded retries for safe read failures. After terminal failure,
 show the shared `ContentReadFailure` when uncached or retain the last loaded
 snapshot with one actionless Settings Snackbar (`Couldn’t refresh model usage.
 Showing the last loaded usage.`).

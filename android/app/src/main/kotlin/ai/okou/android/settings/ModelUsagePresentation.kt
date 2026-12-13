@@ -7,6 +7,7 @@ import android.icu.text.CompactDecimalFormat
 import androidx.compose.ui.graphics.Color
 import java.text.NumberFormat
 import java.util.Locale
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.pow
@@ -194,6 +195,44 @@ internal fun buildBucketBreakdown(
         overflowCount = overflow.size,
         overflowTokens = overflow.sumOf { it.totalTokens },
     )
+}
+
+internal data class PositionedXLabel(val index: Int, val leftPx: Float)
+
+internal fun layoutXAxisLabels(
+    labelWidthsPx: List<Float>,
+    plotLeftPx: Float,
+    plotRightPx: Float,
+    minGapPx: Float,
+    rtl: Boolean,
+): List<PositionedXLabel> {
+    val count = labelWidthsPx.size
+    if (count == 0) return emptyList()
+    val plotWidth = (plotRightPx - plotLeftPx).coerceAtLeast(1f)
+    val slotWidth = plotWidth / count
+    val maxWidth = labelWidthsPx.maxOrNull() ?: 0f
+    val step = ceil((maxWidth + minGapPx) / slotWidth).toInt().coerceAtLeast(1)
+    val result = mutableListOf<PositionedXLabel>()
+    var previousRight = Float.NEGATIVE_INFINITY
+    var previousLeft = Float.POSITIVE_INFINITY
+    for (index in 0 until count step step) {
+        val width = labelWidthsPx[index]
+        val visualSlot = if (rtl) count - 1 - index else index
+        val centerX = plotLeftPx + (visualSlot + 0.5f) * slotWidth
+        val left =
+            (centerX - width / 2f).coerceIn(
+                plotLeftPx,
+                (plotRightPx - width).coerceAtLeast(plotLeftPx),
+            )
+        val right = left + width
+        val fits = if (rtl) right + minGapPx <= previousLeft else left >= previousRight + minGapPx
+        if (fits) {
+            result += PositionedXLabel(index = index, leftPx = left)
+            previousRight = right
+            previousLeft = left
+        }
+    }
+    return result
 }
 
 private fun compactTokenFormatter(locale: Locale): CompactDecimalFormat =
