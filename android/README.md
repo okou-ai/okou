@@ -496,8 +496,14 @@ After running the full `:app:testDebugUnitTest` suite, check the JVM class size 
 ### Release Smoke Tests
 
 The smoke test installs the R8-optimized APK signed with a disposable key. The
-shared publishing builder supplies the unsigned APK and R8 mapping. The harness
-verifies the signed payload and mapping, boots an isolated API 35 emulator and
+shared publishing builder supplies the unsigned APK and R8 mapping. After
+verifying the signed payload and mapping, the harness uses the SDK's
+`apkanalyzer` to check the Retrofit response signatures in the signed APK.
+If R8 erases a response type used only through reflection, keep the affected
+root in `app/src/main/keepRules/retrofit.keep`. The signature check runs on the
+host and makes no API calls.
+
+The harness then boots an isolated API 35 emulator and
 uses the launcher and platform UI Automator from the host to check initial startup
 and relaunch after stopping the process. CI uses the same public Sentry DSN as
 publishing. The harness blocks outbound IPv4 and IPv6 in the disposable guest
@@ -516,9 +522,13 @@ bash scripts/test-release.sh
 ```
 
 The emulator requires read/write access to `/dev/kvm` and port 5580. CI retains
-the unsigned APK and mapping for seven days. The
-`android-release-smoke-api35-<revision>` artifact contains the signed APK,
-payload verification receipt, UI hierarchy and emulator diagnostics.
+the `android-release-smoke-api35-<revision>` artifact for one day. If the
+signature check fails, the emulator has not started yet. To repeat the check
+without an emulator, extract `tested-app.apk` and the matching `*-mapping.txt.gz`
+from the same run, decompress the mapping as `mapping.txt` and run
+`python3 scripts/check-release-api.py tested-app.apk mapping.txt` from `android/`.
+The artifact also contains the payload verification receipt and any UI hierarchy
+and emulator diagnostics captured during the run.
 
 ## Components and Authority
 
