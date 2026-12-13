@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use base64::Engine as _;
+use chrono::{DateTime, SecondsFormat, Utc};
 use guest_agent::subscription_usage::{CodexSubscriptionUsageRequest, ProxyCaEnv, collect_codex};
 use guest_contracts::subscription_usage::{
     ResetCreditDetailsStatus, SUBSCRIPTION_USAGE_COMMAND, SUBSCRIPTION_USAGE_EXIT_FAILED,
@@ -643,6 +644,16 @@ async fn run_full_happy_path_and_isolation(codex_bin_override: Option<&Path>) ->
             "available_count": 2
         }
     });
+    let now_secs = Utc::now().timestamp();
+    let format_utc = |epoch_secs: i64| -> TestResult<String> {
+        let dt = DateTime::<Utc>::from_timestamp(epoch_secs, 0)
+            .ok_or("failed to format test UTC timestamp")?;
+        Ok(dt.to_rfc3339_opts(SecondsFormat::Secs, true))
+    };
+    let redeemed_expires_at = format_utc(now_secs + 5 * 86_400)?;
+    let earliest_expires_at = format_utc(now_secs + 15 * 86_400)?;
+    let later_expires_at = format_utc(now_secs + 30 * 86_400)?;
+
     let credits_body = json!({
         "available_count": 2,
         "credits": [
@@ -656,22 +667,22 @@ async fn run_full_happy_path_and_isolation(codex_bin_override: Option<&Path>) ->
             {
                 "id": "redeemed",
                 "status": "redeemed",
-                "expires_at": "2027-01-05T00:00:00Z",
-                "granted_at": "2026-12-01T00:00:00Z",
+                "expires_at": redeemed_expires_at,
+                "granted_at": "2020-01-01T00:00:00Z",
                 "reset_type": "weekly"
             },
             {
                 "id": "later",
                 "status": "available",
-                "expires_at": "2027-02-01T00:00:00Z",
-                "granted_at": "2026-12-01T00:00:00Z",
+                "expires_at": later_expires_at,
+                "granted_at": "2020-01-01T00:00:00Z",
                 "reset_type": "weekly"
             },
             {
                 "id": "earliest",
                 "status": "available",
-                "expires_at": "2027-01-15T00:00:00Z",
-                "granted_at": "2026-12-01T00:00:00Z",
+                "expires_at": earliest_expires_at,
+                "granted_at": "2020-01-01T00:00:00Z",
                 "reset_type": "weekly"
             }
         ]
@@ -761,7 +772,7 @@ async fn run_full_happy_path_and_isolation(codex_bin_override: Option<&Path>) ->
     assert_eq!(reset_credits.available_count, Some(2));
     assert_eq!(
         reset_credits.next_expires_at.as_deref(),
-        Some("2027-01-15T00:00:00Z")
+        Some(earliest_expires_at.as_str())
     );
     assert_eq!(
         reset_credits.details_status,
@@ -1159,9 +1170,17 @@ async fn run_concurrent_main_session_untouched(codex_bin_override: Option<&Path>
     main_stdin.write_all(b"\n").await?;
     main_stdin.flush().await?;
     let mut line = String::new();
-    main_reader.read_line(&mut line).await?;
-    let init_val: Value = serde_json::from_str(&line)?;
-    assert_eq!(init_val.get("id"), Some(&json!(1)));
+    let init_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        line.clear();
+        let read =
+            tokio::time::timeout_at(init_deadline, main_reader.read_line(&mut line)).await??;
+        assert!(read > 0, "main codex session closed before initialize");
+        let init_val: Value = serde_json::from_str(&line)?;
+        if init_val.get("id") == Some(&json!(1)) {
+            break;
+        }
+    }
     main_stdin
         .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"initialized\"}\n")
         .await?;
