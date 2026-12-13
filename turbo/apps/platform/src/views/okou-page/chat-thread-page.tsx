@@ -1,4 +1,4 @@
-import { ThinkingUsage } from "./agent-context.tsx";
+import { ThinkingUsageRow } from "./agent-context.tsx";
 import {
   chatRunReferenceHash,
   type ChatRunReference,
@@ -3651,6 +3651,7 @@ function ThinkingLabel({
 
   return (
     <ShimmerText
+      as="span"
       className={cn(CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS, "flex-initial")}
     >
       {serverThinkingLabel ? (
@@ -3698,13 +3699,12 @@ function InlineThinkingRow({
   thinkingLabel: string;
   serverThinkingLabel?: ServerThinkingLabel;
 }) {
-  return (
-    <div
-      className={cn(
-        CHAT_THREAD_RESPONSE_LINE_CLASS,
-        "flex items-center gap-0 py-0",
-      )}
-    >
+  const className = cn(
+    CHAT_THREAD_RESPONSE_LINE_CLASS,
+    "group/thinking flex w-full items-center gap-0 py-0 text-start",
+  );
+  const content = (
+    <>
       <span className={CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS}>
         <ThinkingLoader />
       </span>
@@ -3713,10 +3713,17 @@ function InlineThinkingRow({
         thinkingLabel={thinkingLabel}
         serverThinkingLabel={serverThinkingLabel}
       />
-      {!isQueued ? (
-        <ThinkingUsage diagnostics$={thread.liveDiagnostics$} />
-      ) : null}
-    </div>
+    </>
+  );
+  return isQueued ? (
+    <div className={className}>{content}</div>
+  ) : (
+    <ThinkingUsageRow
+      className={className}
+      diagnostics$={thread.liveDiagnostics$}
+    >
+      {content}
+    </ThinkingUsageRow>
   );
 }
 
