@@ -6,6 +6,9 @@ interface CachedWindow extends NonNullable<Usage["fiveHour"]> {
   // A duration or reset can arrive without a percentage, independently
   // of the account's last quota measurement.
   readonly reportedAtMs?: number;
+  // A slower worker measured the amount after seeing a later report.
+  // Keep that lower bound for reset ordering without moving the TTL.
+  readonly measuredAfterMs?: number;
   // The window owns its duration and most recently reported reset. An
   // earlier amount may have a shorter lifetime or a different timestamp.
   // Leave the shared percentages null in that case for older readers.

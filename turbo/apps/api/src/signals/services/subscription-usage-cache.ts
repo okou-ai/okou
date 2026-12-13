@@ -23,6 +23,7 @@ const SUBSCRIPTION_USAGE_CACHE_TTL_MS = 5 * 60 * 1000;
 
 const cachedWindowSchema = modelProviderSubscriptionUsageWindowSchema.extend({
   reportedAtMs: number().optional(),
+  measuredAfterMs: number().optional(),
   priorAmount: modelProviderSubscriptionUsageWindowSchema
     .omit({ windowSeconds: true })
     .extend({
@@ -136,7 +137,7 @@ function storedWindow(
   return {
     value,
     amount,
-    reportedAtMs: value?.reportedAtMs ?? amount?.observedAtMs ?? observedAtMs,
+    observedAtMs: amount?.observedAtMs ?? observedAtMs,
   };
 }
 
@@ -146,7 +147,7 @@ function windowAt(
   period: "fiveHour" | "weekly",
   nowMs: number,
 ) {
-  const { value, amount, reportedAtMs } = storedWindow(stored, period);
+  const { value, amount, observedAtMs } = storedWindow(stored, period);
   const resetAt =
     value?.resetAt && Date.parse(value.resetAt) > nowMs ? value.resetAt : null;
   const active = amount && amountDeadline(amount) > nowMs ? amount : undefined;
@@ -154,10 +155,15 @@ function windowAt(
   // the same TTL, without treating it as a measurement or a reset.
   const current =
     value &&
-    (active || resetAt || (!value.resetAt && fresh(reportedAtMs, nowMs)));
+    (active ||
+      resetAt ||
+      (!value.resetAt && fresh(value.reportedAtMs ?? observedAtMs, nowMs)));
   return {
     windowSeconds: current ? value.windowSeconds : null,
-    reportedAtMs: current ? reportedAtMs : undefined,
+    reportedAtMs: current
+      ? (value.reportedAtMs ?? value.measuredAfterMs ?? observedAtMs)
+      : undefined,
+    measuredAfterMs: value?.measuredAfterMs,
     resetAt,
     amount: active,
     expired: amount ? !active : Boolean(value?.resetAt && !resetAt),
@@ -233,14 +239,15 @@ function usageWindow(
 // A reset can predate the latest metadata but still end the cycle in
 // which the percentage was measured. It can only shorten that reading.
 function boundAmount(
-  amount: Amount | undefined,
+  { amount, measuredAfterMs }: WindowState,
   resetAt: string | null | undefined,
 ) {
   if (!amount || !resetAt) {
     return amount;
   }
   const resetMs = Date.parse(resetAt);
-  return resetMs >= amount.observedAtMs && resetMs <= amountDeadline(amount)
+  return resetMs >= (measuredAfterMs ?? amount.observedAtMs) &&
+    resetMs <= amountDeadline(amount)
     ? { ...amount, resetAt }
     : amount;
 }
@@ -262,9 +269,7 @@ function matchWindow(previous: WindowState, incoming: UsageWindow | null) {
   return {
     update,
     resetAt: update?.resetAt ?? (replaced ? null : previous.resetAt),
-    priorAmount: replaced
-      ? undefined
-      : boundAmount(previous.amount, matchingReset),
+    priorAmount: replaced ? undefined : boundAmount(previous, matchingReset),
     replacedResetAt: replaced ? previous.resetAt : null,
   };
 }
@@ -285,20 +290,26 @@ function observeWindow(
     previous.windowSeconds ??
     (update ? defaultWindowSeconds : null);
   const elapsed = resetAt !== null && Date.parse(resetAt) <= startedAtMs;
+  // The claim follows the report it read, even if this worker's clock
+  // lags. A later metadata update must not move the amount's own bound.
+  const reportedAtMs = update
+    ? Math.max(startedAtMs, previous.reportedAtMs ?? startedAtMs)
+    : previous.reportedAtMs;
   return {
     windowSeconds,
     resetAt,
     elapsed,
     measured:
       update && !elapsed && hasPercentage(update)
-        ? usageWindow(windowSeconds, resetAt, update)
+        ? {
+            ...usageWindow(windowSeconds, resetAt, update),
+            measuredAfterMs:
+              reportedAtMs !== startedAtMs ? reportedAtMs : undefined,
+          }
         : null,
     priorAmount,
-    // A partial report on a lagging worker must not let older cycles
-    // overwrite retained data. The amount still has its own deadline.
-    reportedAtMs: update
-      ? Math.max(startedAtMs, previous.reportedAtMs ?? startedAtMs)
-      : previous.reportedAtMs,
+    priorMeasuredAfterMs: previous.measuredAfterMs,
+    reportedAtMs,
     reported: Boolean(update?.resetAt),
     replacedResetAt,
   };
@@ -334,6 +345,7 @@ function storeWindow(
   return {
     ...usageWindow(windowSeconds, resetAt, shared ? amount : undefined),
     reportedAtMs: window.reportedAtMs,
+    measuredAfterMs: amount && window.priorMeasuredAfterMs,
     priorAmount: shared ? undefined : amount,
   };
 }
@@ -599,18 +611,18 @@ function persistedResetColumns(
   };
 }
 
-// The public timestamp orders forced refreshes even on a lagging worker.
-// It is assigned only on publication and never sets a reading's lifetime.
+// Ordinary reads may tie the previous version but must not roll it back.
+// Forced reads advance it. Neither adjustment sets a reading's lifetime.
 function publishedAt(prior: Date | null, refreshed?: ObservedSubscription) {
   if (!refreshed) {
     return prior;
   }
   const { forceRefresh, startedAtMs } = refreshed;
-  return new Date(
-    forceRefresh && prior
-      ? Math.max(startedAtMs, prior.getTime() + 1)
-      : startedAtMs,
-  );
+  if (!prior) {
+    return new Date(startedAtMs);
+  }
+  const minimum = prior.getTime() + (forceRefresh ? 1 : 0);
+  return new Date(Math.max(startedAtMs, minimum));
 }
 
 // The last attempt and the last measurement can differ across any

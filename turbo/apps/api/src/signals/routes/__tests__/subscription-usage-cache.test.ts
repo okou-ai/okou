@@ -1441,6 +1441,65 @@ describe("DB-backed subscription usage cache", () => {
     expect(reads()).toBe(4);
   });
 
+  it("keeps a lagging worker's measurement through delayed resets from the previous cycle", async () => {
+    const start = Date.UTC(2030, 0, 1);
+    mockNow(start + 3);
+    await connectCodexAccount(createBddApi(context).user(), randomUUID());
+    const reset = start + 60_000;
+    const reads = mockCodexRateLimits([
+      {
+        primary_window: {
+          used_percent: 50,
+          limit_window_seconds: 18_000,
+          reset_at: reset / 1000,
+        },
+      },
+      { primary_window: { used_percent: 100 } },
+      {
+        primary_window: { limit_window_seconds: 3600, reset_at: start / 1000 },
+      },
+      { primary_window: { limit_window_seconds: 18_000 } },
+      { secondary_window: { used_percent: 20 } },
+      { primary_window: { reset_at: start / 1000 } },
+      { primary_window: { used_percent: 10 } },
+    ]);
+
+    await firstProvider();
+    // This measurement follows the first read, even on a slower clock.
+    mockNow(start - 2);
+    const exhausted = {
+      subscriptionNextResetAt: new Date(reset).toISOString(),
+      subscriptionResetPeriod: "5-hour window",
+      subscriptionUsage: {
+        fiveHour: { remainingPercent: 0, windowSeconds: 18_000 },
+      },
+    };
+    await expect(firstSubscription(true)).resolves.toMatchObject(exhausted);
+    mockNow(start + 1000);
+    await expect(firstSubscription(true)).resolves.toMatchObject(exhausted);
+    // Updating the duration and then the weekly quota separates the
+    // original amount from both the metadata and the current measurement.
+    mockNow(start + 2000);
+    await firstSubscription(true);
+    mockNow(start + 3000);
+    await firstSubscription(true);
+    mockNow(start + 4000);
+    await expect(firstSubscription(true)).resolves.toMatchObject(exhausted);
+    await expect(firstProvider()).resolves.toMatchObject({
+      ...exhausted,
+      subscriptionUsage: {
+        ...exhausted.subscriptionUsage,
+        weekly: { remainingPercent: 80 },
+      },
+    });
+    expect(reads()).toBe(6);
+    mockNow(reset);
+    await expect(firstProvider()).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: { remainingPercent: 90 } },
+    });
+    expect(reads()).toBe(7);
+  });
+
   it.each([
     { used: 100, nextReset: true },
     { used: 50, nextReset: true },
@@ -1657,6 +1716,50 @@ describe("DB-backed subscription usage cache", () => {
       subscriptionUsage: { fiveHour: { remainingPercent: 80 } },
     });
     expect(reads).toBe(3);
+  });
+
+  it("keeps forced timestamps increasing across an ordinary refresh", async () => {
+    const reset = Date.UTC(2030, 0, 1);
+    mockNow(reset - 1);
+    await connectCodexAccount(createBddApi(context).user(), randomUUID());
+    const exhausted = {
+      primary_window: { used_percent: 100, reset_at: reset / 1000 },
+      secondary_window: { used_percent: 100, reset_at: reset / 1000 + 3600 },
+    };
+    const reads = mockCodexRateLimits([
+      exhausted,
+      exhausted,
+      exhausted,
+      { primary_window: { used_percent: 35 } },
+      { primary_window: { used_percent: 45 } },
+      { primary_window: { used_percent: 10 } },
+    ]);
+    // Three publications in the same millisecond put the public timestamp
+    // one millisecond ahead of the next ordinary read.
+    await firstProvider();
+    await firstSubscription(true);
+    const prior = await firstSubscription(true);
+    mockNow(reset);
+    const ordinary = await firstProvider();
+    expect(ordinary?.subscriptionUsage?.fiveHour?.remainingPercent).toBe(65);
+    expect(ordinary?.subscriptionUsageCachedAt).toBe(
+      prior?.subscriptionUsageCachedAt,
+    );
+    const forced = await firstSubscription(true);
+    expect(forced).toMatchObject({
+      subscriptionUsage: {
+        fiveHour: { remainingPercent: 55 },
+        weekly: { remainingPercent: 0 },
+      },
+      subscriptionUsageCachedAt: new Date(reset + 2).toISOString(),
+    });
+    await expect(firstProvider()).resolves.toStrictEqual(forced);
+    expect(reads()).toBe(5);
+    mockNow(reset + CACHE_TTL_MS);
+    await expect(firstProvider()).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: { remainingPercent: 90 } },
+    });
+    expect(reads()).toBe(6);
   });
 
   it("ages quota and credits from the read even when its published timestamp advances", async () => {
