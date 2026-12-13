@@ -152,6 +152,10 @@ zoomable diagram viewer on tap. Preserve each diagram's source visibility
 on return. Keep its space while it redraws so the content below it stays
 in place.
 
+Keep each document's reading position when paging away and back, even at
+the end of a long file. Hiding actions on a neighboring page must not
+change where the reader resumes.
+
 Browse inline images and videos together in document order, excluding
 media with an active outer link. Back from a reader, viewer or linked
 destination restores the document page, scroll position and keyboard
@@ -463,6 +467,9 @@ cancelling system UI restores item, zoom, scroll and focus.
 - Expand the source of a Mermaid diagram, follow a file link below it and
   go back. Repeat with a chat link at the end of the document. Verify the
   source is still visible and each link returns to its screen position.
+- Scroll to the last line below a table, long code and an expanded Mermaid
+  diagram. Swipe to the adjacent file and back. Verify the last line stays
+  in place and the source stays open.
 - Open a published website from its preview in the system browser. Fail
   the launch and verify the preview Snackbar appears while the existing
   preview content and action stay available.

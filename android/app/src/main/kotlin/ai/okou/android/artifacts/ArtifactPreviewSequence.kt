@@ -19,6 +19,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import androidx.activity.result.ActivityResultLauncher
 import androidx.annotation.StringRes
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -463,9 +464,18 @@ internal fun ArtifactPreviewSequence(
                                 } else Modifier
                             val audioMediaState =
                                 remember(visit, entry.source) { visit.mediaState(entry.source) }
+                            val actions = documentActions.takeIf { active }
+                            val position = rememberScrollState()
+                            // A neighbor omits interactive blocks and can be shorter. Let that
+                            // layout clamp its own scroll offset, never the reader's saved one.
+                            val passiveDocument =
+                                actions == null &&
+                                    (preview?.content as? ArtifactContent.Text)?.markdown != null
                             ArtifactPreview(
                                 preview ?: ArtifactPreviewState(entry.source, entry.item),
-                                rememberScrollState(),
+                                if (passiveDocument)
+                                    remember(position) { ScrollState(position.value) }
+                                else position,
                                 wide && !expanded.value,
                                 source,
                                 restoreSourceFocus = active && restoreSourceFocus,
@@ -480,7 +490,7 @@ internal fun ArtifactPreviewSequence(
                                 paging = pager.isScrollInProgress,
                                 localFile = entry.localFile,
                                 modifier = paging,
-                                documentActions = documentActions.takeIf { active },
+                                documentActions = actions,
                                 mediaState = audioMediaState,
                                 onRenewMediaAccess = { model.renewMediaAccess(entry.source) },
                             )

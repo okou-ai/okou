@@ -175,7 +175,8 @@ internal fun ConversationCodeCard(
     val horizontal = rememberScrollState()
     val returning = reader?.returning?.takeIf { it.target == target }
     val long = source.lineCount > ConversationCodePreviewLines
-    val renderer = reader?.mermaid.takeIf { source.isMermaid && source.closed }
+    val closedDiagram = source.isMermaid && source.closed
+    val renderer = reader?.mermaid.takeIf { closedDiagram }
     val request = renderer?.let {
         MermaidRenderRequest(
             source.text,
@@ -227,9 +228,10 @@ internal fun ConversationCodeCard(
             if (focus.requestFocus()) reader.restored(returning)
         }
     }
-    // A shorter first layout would clamp the restored scroll offset before the chart redraws.
+    // Keep the last height even while a pager neighbor has no renderer. A shorter first
+    // layout would clamp the restored scroll offset before the chart redraws.
     val card =
-        if (renderer == null) modifier
+        if (!closedDiagram) modifier
         else {
             val height = rememberMermaidCardHeightPx()
             if (result == null)

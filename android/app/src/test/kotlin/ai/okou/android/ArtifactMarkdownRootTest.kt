@@ -250,6 +250,29 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
     @Test
+    fun pagingBackKeepsTheLastLineBelowTableCodeAndExpandedDiagramInPlace() {
+        val code = (1..16).joinToString("\n") { "val item$it = $it" }
+        openDocument(
+            markdown =
+                "| Owner |\n|---|\n| Sam |\n\n" +
+                    "~~~kotlin\n$code\n~~~\n\n" +
+                    "~~~mermaid\nflowchart TD\nA[Draft] --> B[Review]\nB --> C[Publish]\n~~~\n\n" +
+                    "Document end",
+        )
+        awaitText("Show source")
+        compose.onNodeWithText("Show source").performScrollTo().performClick()
+        awaitText("Hide source")
+        val end = compose.onNodeWithText("Document end")
+        end.performScrollTo().assertIsDisplayed()
+        val original = end.getUnclippedBoundsInRoot()
+        end.performTouchInput { swipeRight() }
+        awaitText("Check the release notes")
+        compose.onNodeWithText("Check the release notes").performTouchInput { swipeLeft() }
+        awaitText("Hide source")
+        assertEquals(original, end.getUnclippedBoundsInRoot())
+    }
+
+    @Test
     fun documentRendersSelectableBlocksWithMaterialHeadingsAndTableCopy() {
         openDocument(
             markdown =
