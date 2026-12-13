@@ -428,13 +428,13 @@ internal fun AssistantFailureCard(reason: String?, content: @Composable () -> Un
 @Composable
 internal fun ConversationUnavailableActionCard(
     modifier: Modifier = Modifier,
-    retiredShell: Boolean = false,
+    retiredRemoteAccess: Boolean = false,
 ) {
     FailureFeedbackCard(
         title = R.string.conversation_action_unavailable_title,
         modifier = modifier,
         description =
-            if (retiredShell) R.string.chat_remote_shell_unavailable
+            if (retiredRemoteAccess) R.string.chat_remote_authorization_unavailable
             else R.string.conversation_action_unavailable_description,
         testTag = "conversation_unavailable_action_card",
     )

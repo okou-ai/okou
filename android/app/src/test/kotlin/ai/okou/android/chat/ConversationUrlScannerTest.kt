@@ -545,26 +545,27 @@ class ConversationUrlScannerTest {
     }
 
     @Test
-    fun remoteAuthorizationCardsMatchTrustedRoutesAndKeepTheirHandoffParameters() {
+    fun retiredComputerUseAuthorizationRoutesBecomeUnavailableWithRemoteGuidance() {
         val token = "vm0_computer_use_authorization_request_${"A".repeat(43)}"
         val path = "/computer-use/authorize/$token"
-        val source = "https://app.okou.ai$path?threadId=$threadId&callbackPrompt=Resume+%2B+check"
-        assertEquals(
-            ConversationActionBlock.RemoteAuthorization(source),
-            classifyConversationActionUrl(source, context),
-        )
-        assertEquals(source, (conversationLink(source) as ConversationLink.Web).url.toString())
-        assertNull(classifyConversationActionUrl("https://example.org$path", context))
-        val crossChat = "$path?threadId=$otherThreadId&callbackPrompt=Resume"
-        assertEquals(
-            ConversationActionBlock.Unavailable(crossChat),
-            classifyConversationActionUrl(crossChat, context),
-        )
-        val malformed = "/computer-use/authorize/invalid-authorization"
-        assertEquals(
-            ConversationActionBlock.Unavailable(malformed),
-            classifyConversationActionUrl(malformed, context),
-        )
+        val retiredUrls =
+            listOf(
+                path,
+                "https://app.okou.ai$path?threadId=$threadId&callbackPrompt=Resume+%2B+check",
+                "https://pr-42-app.vm7.ai$path/?callbackPrompt=Resume",
+                "$path?threadId=$otherThreadId&callbackPrompt=Resume",
+                "/computer-use/authorize/invalid-authorization",
+            )
+        for (source in retiredUrls) {
+            assertEquals(
+                ConversationActionBlock.Unavailable(source, retiredRemoteAccess = true),
+                classifyConversationActionUrl(source, context),
+            )
+            assertNull(source, conversationLink(source))
+        }
+        val external = "https://example.org$path"
+        assertNull(classifyConversationActionUrl(external, context))
+        assertTrue(conversationLink(external) is ConversationLink.Web)
     }
 
     @Test

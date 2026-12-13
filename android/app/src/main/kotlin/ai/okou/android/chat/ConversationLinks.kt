@@ -100,7 +100,7 @@ internal fun conversationLink(
         ) ?: return null
     val url = parsed.url
     val trusted = relative || TrustedPlatformUrls.isTrustedPlatformOrigin(url, webOrigin, apiOrigin)
-    if (trusted && isRetiredShellAuthorizationUrl(url)) return null
+    if (trusted && isRetiredRemoteAuthorizationUrl(url)) return null
     val threadId = chatLinkPath.matchEntire(parsed.rawPath)?.groupValues?.get(1)
     if (trusted && threadId != null && !isRemoteDeviceApprovalUrl(url)) {
         val fragment = url.fragment.orEmpty()

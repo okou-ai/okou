@@ -105,26 +105,40 @@ class ConversationLinksTest {
     }
 
     @Test
-    fun historicalShellRequestsStayUnavailableOnlyOnTrustedOrigins() {
-        val path = "/computer-use/shell/authorize/75000000-0000-4000-8000-000000000001"
+    fun historicalRemoteAuthorizationRequestsStayUnavailableOnlyOnTrustedOrigins() {
+        val shellPath = "/computer-use/shell/authorize/75000000-0000-4000-8000-000000000001"
+        val computerUsePath =
+            "/computer-use/authorize/vm0_computer_use_authorization_request_${"A".repeat(43)}"
         val callback = "?threadId=$CHAT_IN_PROJECT&callbackPrompt=Resume+%2B+check"
         val context = ConversationActionContext(CHAT_IN_PROJECT)
-        for (value in
-            listOf(
-                path,
-                "https://app.okou.ai$path$callback",
-                "https://pr-42-app.vm7.ai$path/$callback",
-                "$path?callbackPrompt=Continue",
-            )) {
-            assertEquals(
-                ConversationActionBlock.Unavailable(value, retiredShell = true),
-                classifyConversationActionUrl(value, context),
-            )
-            assertNull(value, conversationLink(value))
+        for (path in listOf(shellPath, computerUsePath)) {
+            for (value in
+                listOf(
+                    path,
+                    "https://app.okou.ai$path$callback",
+                    "https://pr-42-app.vm7.ai$path/$callback",
+                    "$path?callbackPrompt=Continue",
+                )) {
+                assertEquals(
+                    ConversationActionBlock.Unavailable(value, retiredRemoteAccess = true),
+                    classifyConversationActionUrl(value, context),
+                )
+                assertNull(value, conversationLink(value))
+            }
+            val external = "https://app.okou.ai.example.org$path$callback"
+            assertNull(classifyConversationActionUrl(external, context))
+            assertEquals(ConversationLink.Web(external.toHttpUrl()), conversationLink(external))
         }
-        val external = "https://app.okou.ai.example.org$path$callback"
-        assertNull(classifyConversationActionUrl(external, context))
-        assertEquals(ConversationLink.Web(external.toHttpUrl()), conversationLink(external))
+        val malformed = "/computer-use/authorize/invalid-authorization"
+        assertEquals(
+            ConversationActionBlock.Unavailable(malformed, retiredRemoteAccess = true),
+            classifyConversationActionUrl(malformed, context),
+        )
+        assertNull(conversationLink(malformed))
+        assertNull(conversationLink("/computer-use/authorize/../etc/passwd"))
+        val traversed = "https://app.okou.ai/foo/../computer-use/authorize/token"
+        assertNull(classifyConversationActionUrl(traversed, context))
+        assertNull(conversationLink(traversed))
     }
 
     @Test

@@ -433,20 +433,24 @@ class RemoteDeviceActionLayoutTest {
     }
 
     @Test
-    fun historicalShellLinksExplainHowToRequestAccessWithoutOfferingAnAction() {
-        val path = "/computer-use/shell/authorize/$actionId"
-        val url = "https://app.okou.ai$path?threadId=$threadId&callbackPrompt=Continue"
+    fun historicalRemoteAuthorizationLinksExplainHowToRequestAccessWithoutOfferingAnAction() {
+        val shellPath = "/computer-use/shell/authorize/$actionId"
+        val shellUrl = "https://app.okou.ai$shellPath?threadId=$threadId&callbackPrompt=Continue"
+        val computerUsePath =
+            "/computer-use/authorize/vm0_computer_use_authorization_request_${"A".repeat(43)}"
+        val computerUseUrl =
+            "https://app.okou.ai$computerUsePath?threadId=$threadId&callbackPrompt=Use+build+%2B+logs"
         val source =
             """
-            $path
+            $shellPath
 
-            Previous request: [Old approval]($url)
+            Previous request: [Old approval]($computerUseUrl)
 
-            | Request |
-            | --- |
-            | [Table approval]($url) |
+            | Shell | Computer Use |
+            | --- | --- |
+            | [Table shell]($shellUrl) | [Table computer use]($computerUseUrl) |
 
-            `$path`
+            `$computerUsePath`
             """
                 .trimIndent()
         compose.setContent {
@@ -455,8 +459,8 @@ class RemoteDeviceActionLayoutTest {
                     source = source,
                     style = MaterialTheme.typography.bodyLarge,
                     artifacts = null,
-                    messageId = "shell-history",
-                    artifactTurnKey = "shell-history",
+                    messageId = "remote-auth-history",
+                    artifactTurnKey = "remote-auth-history",
                     links = ConversationLinkActions({ _, _ -> error("Unexpected link") }, null, {}),
                     actionContext = ConversationActionContext(threadId),
                 )
@@ -464,23 +468,30 @@ class RemoteDeviceActionLayoutTest {
         }
         compose.onAllNodesWithText("Action unavailable").assertCountEquals(2)
         compose
-            .onAllNodesWithText("Ask Okou to request remote device access.", substring = true)
+            .onAllNodesWithText(
+                "This remote access link is no longer valid. Ask Okou to request remote device access.",
+            )
             .assertCountEquals(2)
+        compose.onAllNodesWithTag("remote_authorization_card").assertCountEquals(0)
         compose.onNodeWithText("Previous request: Old approval").assertIsDisplayed()
-        compose.onNodeWithText("Table approval").assertIsDisplayed()
-        compose.onNodeWithText(path).assertIsDisplayed()
+        compose.onNodeWithText("Table shell").assertIsDisplayed()
+        compose.onNodeWithText("Table computer use").assertIsDisplayed()
+        compose.onNodeWithText(computerUsePath).assertIsDisplayed()
         compose.onAllNodes(hasClickAction()).assertCountEquals(0)
     }
 
     @Test
-    fun legacyHandoffAndRemoteApprovalInATableOpenExactBrowserTargets() {
-        val legacy =
-            "https://app.okou.ai/computer-use/authorize/vm0_computer_use_authorization_request_${"A".repeat(43)}?threadId=$threadId&callbackPrompt=Use+build+%2B+logs"
+    fun remoteApprovalInATableOpensExactBrowserTargetWhileRetiredLinkStaysInert() {
+        val retiredPath =
+            "/computer-use/authorize/vm0_computer_use_authorization_request_${"A".repeat(43)}"
+        val retired =
+            "https://app.okou.ai$retiredPath?threadId=$threadId&callbackPrompt=Use+build+%2B+logs"
         val opened = mutableListOf<ConversationLink>()
         compose.setContent {
             OkouTheme(dark = false) {
                 HistoryMarkdown(
-                    source = "$legacy\n\n| Request |\n| --- |\n| [Table approval]($approval) |",
+                    source =
+                        "$retiredPath\n\n$retired\n\n| Request |\n| --- |\n| [Table approval]($approval) |",
                     style = MaterialTheme.typography.bodyLarge,
                     artifacts = null,
                     messageId = "remote-handoff",
@@ -490,14 +501,16 @@ class RemoteDeviceActionLayoutTest {
                 )
             }
         }
-        compose.onAllNodesWithTag("remote_authorization_card").assertCountEquals(1)
+        compose.onAllNodesWithTag("remote_authorization_card").assertCountEquals(0)
         compose.onAllNodesWithTag("remote_device_approval_card").assertCountEquals(0)
-        compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(0)
-        compose.onNodeWithText("Authorize Computer Use in your browser.").assertIsDisplayed()
-        compose.onNodeWithText("Continue authorization").performClick()
+        compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(2)
+        compose
+            .onAllNodesWithText(
+                "This remote access link is no longer valid. Ask Okou to request remote device access.",
+            )
+            .assertCountEquals(2)
+        compose.onNodeWithText("Continue authorization").assertDoesNotExist()
         compose.onNodeWithText("Table approval").performFirstLinkClick()
-        assertEquals(conversationLink(legacy), opened[0])
-        assertEquals(conversationLink(approval), opened[1])
-        assertEquals(legacy, (opened[0] as ConversationLink.Web).url.toString())
+        assertEquals(listOf(conversationLink(approval)), opened)
     }
 }

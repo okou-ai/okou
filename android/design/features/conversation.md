@@ -1211,7 +1211,7 @@ outline, and native text link interaction. Recognize both Markdown links
 relative paths (`/chats/`, `/artifacts/`, `/f/`, `/api/web/file-url?`,
 `/connectors/`, `/mail/drafts/`, `/subscriptions/`, `/browser/actions/`,
 `/browser/authorize/`, `/browsers/`, `/banking/access`, `/elicitation/`, `/computer-use/`,
-`/ssh/authorize/`, `/vnc/authorize/`, `/agents/`,
+`/agents/`,
 `/?settings=billing&billingView=`) outside fenced code blocks,
 indented code blocks, and inline code spans. In Markdown tables, keep bare
 artifact links and valid action links inline. Show an invalid action's URL or
@@ -1673,18 +1673,13 @@ membership scope. If the grant result itself is uncertain, show
 that it could not be confirmed and ask for a new request. Preserve valid action
 links as browser links inside tables.
 
-For a trusted Desktop Shell authorization link in an old reply, show the
-read-only `Action unavailable` card. Explain that the link is no longer valid
-and ask the user to have Okou request remote device access. Keep the link
-inert in tables and anywhere a card cannot appear. Preserve custom labels
-in the share preview without appending the destination. Never open a
-browser, reuse the old follow-up or treat the authorization ID as a device ID.
-
-Show a short authorization card for Computer Use, SSH and VNC
-links. `Continue authorization` opens the existing authorization page with
-its original parameters using the
-[external link rule](../shared/layout-and-navigation.md#external-links).
-That page owns authorization and its status feedback.
+For a trusted Desktop Shell or legacy Computer Use authorization link in an old
+reply, show the read-only `Action unavailable` card. Explain that the link is
+no longer valid and ask the user to have Okou request remote device access.
+Keep the link inert in tables and anywhere a card cannot appear. Preserve
+custom labels in the share preview without appending the destination. Never
+open a browser, execute a historical callback or infer a device ID from the
+retired token or authorization ID.
 
 ### Connector and permission requests
 
@@ -2025,10 +2020,11 @@ again. Keep the original follow-up text when retrying the same input.
   the conversation at that anchor. Compare remote-device approval links with
   and without a trailing slash. Both show the approval for the current chat.
   A Plan Upgrade link from a trusted platform host offers the upgrade action.
-- Open a reply with a bare relative Shell authorization link and a labeled
-  absolute link with a follow-up. Check that both cards show remote device
-  guidance without controls. Verify that the table label stays plain text,
-  code remains literal and a nearby SSH link still offers `Continue authorization`.
+- Open a reply with retired Desktop Shell and legacy Computer Use authorization
+  links (bare relative and labeled absolute with a follow-up). Check that both
+  cards show remote device guidance without controls. Verify that table labels
+  stay plain text, code remains literal and a valid remote-device approval link
+  in a table still opens its browser target.
 - Review a permission batch containing repeated pairs. Verify each pair is
   listed once in order. Add a malformed duplicate and verify the action
   becomes unavailable.
