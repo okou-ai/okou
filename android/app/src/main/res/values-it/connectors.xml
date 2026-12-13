@@ -22,7 +22,7 @@
     <string name="connector_connect">Connetti account</string>
     <string name="connector_add">Aggiungi account</string>
     <string name="connector_permissions">Autorizzazioni</string>
-    <string name="connector_permissions_scope">Si applica a tutti gli account e le chat di questo connettore in questa area di lavoro.</string>
+    <string name="connector_permissions_scope">Si applica a tutti gli account e le chat di questo connettore in questo spazio di lavoro.</string>
     <string name="connector_permissions_read_only">Collega un account per modificare queste autorizzazioni.</string>
     <string name="connector_permissions_search">Cerca autorizzazioni</string>
     <string name="connector_permissions_other">Altro</string>

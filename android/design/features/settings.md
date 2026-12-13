@@ -712,11 +712,11 @@ installed catalog.
   rollback, and a normal read can reconcile an applied change. Turn off a
   source with visible cards and verify For You refreshes its unread state
   and keeps those cards.
-- Verify the Proactive card, explanation, switch labels and order in light and
+- Verify the Proactive card, workspace scope, switch labels and order in light and
   dark native views and at 320dp and 200% font scale. Check wrapping,
   scroll reachability, one accessible switch per row, keyboard activation,
   and Back restoration. Verify all 12 locales have the labels, supporting
-  text, delivery explanation and save feedback.
+  text, workspace scope and save feedback.
 - Open Built-in tools from Settings and return with Back. Verify that the
   Tools group has one row and restores the source scroll and focus. With image
   generation off, verify that the disabled model row retains its confirmed

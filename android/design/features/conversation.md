@@ -1095,7 +1095,7 @@ created with the [shared compact panel transition](../shared/components.md#motio
 - Use fixtures to compare selection, Preview and Share reply with the public
   projection. Check a reference-only prompt and a mixed prompt with a long
   directory path, skill, quoted note, attachment, linked artifact and ordinary
-  URL. Verify the copy explanation, literal labels and Only me default. At
+  URL. Verify the snapshot summary, literal labels and Only me default. At
   320dp and 200% text in light and dark, check wrapping and scroll access,
   one accessible checkbox per message and no nested link actions.
 - Share a trigger with a long email subject. Check that its final words wrap
@@ -1110,10 +1110,10 @@ created with the [shared compact panel transition](../shared/components.md#motio
   path and as the directory mention `@Reports/artifacts` followed by the text
   `/ab12cd34ef.pdf`. Verify the literal text without a warning in a prompt
   and in a quoted note. Insert an attachment between the prompt parts and
-  check that its filename and the copy explanation remain visible.
+  check that its filename and the snapshot summary remain visible.
 - Put a skill immediately after an uploaded file URL ending in `#`. Check
   that `/review` remains visible without a warning, including in a quoted
-  note. Include a separate artifact link and verify the copy explanation.
+  note. Include a separate artifact link and verify the snapshot summary.
 - Place a project named `Reports/artifacts/ab12cd34ef.pdf` next to a workspace
   label. Check for a warning in both the prompt and a quoted note. Repeat
   with an upload URL containing `/./` and an R2 URL with no port, `:443`
