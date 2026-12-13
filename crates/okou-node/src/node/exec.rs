@@ -208,7 +208,7 @@ impl Drop for RunningExec {
     }
 }
 
-async fn terminate(child: &mut Child) {
+async fn terminate(child: &mut Child, pgid: &mut Option<libc::pid_t>) {
     signal_process_group(child, libc::SIGTERM);
     if tokio::time::timeout(KILL_GRACE, child.wait())
         .await
@@ -217,6 +217,7 @@ async fn terminate(child: &mut Child) {
         signal_process_group(child, libc::SIGKILL);
         let _ = child.wait().await;
     }
+    *pgid = None;
 }
 
 pub(crate) async fn serve<S>(
@@ -375,6 +376,7 @@ where
         &mut io,
         &mut child,
         exec_request.timeout_ms,
+        &mut running.pgid,
         &mut running.output,
     )
     .await;
@@ -392,7 +394,7 @@ where
             running.finish(status, Some(exit));
         }
         RunOutcome::Cancelled => {
-            terminate(&mut child).await;
+            terminate(&mut child, &mut running.pgid).await;
             running.finish("cancelled", None);
         }
     }
@@ -448,6 +450,7 @@ async fn run<S>(
     io: &mut S,
     child: &mut Child,
     timeout_ms: Option<u64>,
+    pgid: &mut Option<libc::pid_t>,
     output: &mut Output,
 ) -> RunOutcome
 where
@@ -574,7 +577,10 @@ where
             waited = child.wait(), if status.is_none() => {
                 kill_deadline = None;
                 match waited {
-                    Ok(exit) => status = Some(exit),
+                    Ok(exit) => {
+                        *pgid = None;
+                        status = Some(exit);
+                    }
                     Err(_) => return RunOutcome::Cancelled,
                 }
                 // The client may not read further; stop waiting for its input.
@@ -607,4 +613,39 @@ where
         stdout_bytes: None,
         stderr_bytes: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn run_clears_pgid_once_child_is_reaped() {
+        let mut command = ExecRequest::argv_command(
+            &["/bin/sh".into(), "-c".into(), "printf ok".into()],
+            std::path::Path::new("/tmp"),
+            None,
+        )
+        .unwrap();
+        let mut child = command.spawn().unwrap();
+        let mut pgid = child.id().and_then(|pid| libc::pid_t::try_from(pid).ok());
+        assert!(pgid.is_some());
+
+        let (mut server_io, mut client_io) = tokio::io::duplex(4096);
+        let drain = tokio::spawn(async move {
+            let mut buf = Vec::new();
+            let _ = client_io.read_to_end(&mut buf).await;
+            buf
+        });
+        let mut output = Output::new(false);
+        let outcome = run(&mut server_io, &mut child, None, &mut pgid, &mut output).await;
+        drop(server_io);
+        let _ = drain.await;
+
+        assert!(matches!(
+            outcome,
+            RunOutcome::Exited(ExitPayload { code: Some(0), .. })
+        ));
+        assert!(pgid.is_none(), "pgid must be cleared after child is reaped");
+    }
 }

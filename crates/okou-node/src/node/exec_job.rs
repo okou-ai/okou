@@ -232,10 +232,31 @@ fn create_output(path: &Path) -> io::Result<(File, tokio::fs::File)> {
 
 fn signal_group(pgid: libc::pid_t, signal: libc::c_int) {
     if pgid > 0 {
-        // SAFETY: killpg only signals the script's own process group.
+        // SAFETY: killpg only signals the script's own process group while un-reaped.
         unsafe {
             libc::killpg(pgid, signal);
         }
+    }
+}
+
+/// Guards a spawned script's process group ID so late `SIGNAL` frames cannot
+/// signal a reused PID after `supervise` reaps the child.
+struct ActivePgid(Mutex<Option<libc::pid_t>>);
+
+impl ActivePgid {
+    fn new(pgid: libc::pid_t) -> Arc<Self> {
+        Arc::new(Self(Mutex::new((pgid > 0).then_some(pgid))))
+    }
+
+    fn signal(&self, signal: libc::c_int) {
+        let guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(pgid) = *guard {
+            signal_group(pgid, signal);
+        }
+    }
+
+    fn clear(&self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 }
 
@@ -340,7 +361,7 @@ where
         }
     };
     let pid = child.id().unwrap_or_default();
-    let pgid = libc::pid_t::try_from(pid).unwrap_or_default();
+    let active_pgid = ActivePgid::new(libc::pid_t::try_from(pid).unwrap_or_default());
     let record = PipeActivityRecord {
         pid: Some(pid),
         remote_stdout_path: Some(stdout_path.display().to_string()),
@@ -359,7 +380,7 @@ where
     tokio::spawn(supervise(
         child,
         request.timeout_ms.map(Duration::from_millis),
-        pgid,
+        active_pgid.clone(),
         record,
         files,
         exit_tx,
@@ -395,7 +416,7 @@ where
     let delivered = tokio::select! {
         biased;
         sent = send_output(&mut writer, &started, &mut tails, limit, exit_rx) => sent.is_ok(),
-        () = receive_input(&mut reader, stdin, pgid) => false,
+        () = receive_input(&mut reader, stdin, active_pgid) => false,
     };
     if delivered {
         relay_end.delivered_all = tails.iter().all(|tail| !tail.truncated);
@@ -444,7 +465,7 @@ async fn send_output<W: AsyncWrite + Unpin>(
 async fn receive_input<R: AsyncRead + Unpin>(
     io: &mut R,
     stdin: Option<ChildStdin>,
-    pgid: libc::pid_t,
+    active_pgid: Arc<ActivePgid>,
 ) {
     // stdin is written by its own task; reading pauses while more than
     // STDIN_BUFFER_BYTES are queued, which holds back the tunnel window.
@@ -494,7 +515,7 @@ async fn receive_input<R: AsyncRead + Unpin>(
                 }
                 Ok(Some((exec_codec::SIGNAL, payload))) => {
                     if let Some(signal) = parse_signal(&String::from_utf8_lossy(&payload)) {
-                        signal_group(pgid, signal);
+                        active_pgid.signal(signal);
                     }
                 }
                 Ok(Some(_)) => {}
@@ -510,7 +531,7 @@ async fn receive_input<R: AsyncRead + Unpin>(
 async fn supervise(
     mut child: Child,
     timeout: Option<Duration>,
-    pgid: libc::pid_t,
+    active_pgid: Arc<ActivePgid>,
     record: PipeActivityRecord,
     files: Arc<JobFiles>,
     exit_tx: watch::Sender<Option<ExitPayload>>,
@@ -521,11 +542,11 @@ async fn supervise(
             Ok(status) => status,
             Err(_) => {
                 timed_out = true;
-                signal_group(pgid, libc::SIGTERM);
+                active_pgid.signal(libc::SIGTERM);
                 match tokio::time::timeout(KILL_GRACE, child.wait()).await {
                     Ok(status) => status,
                     Err(_) => {
-                        signal_group(pgid, libc::SIGKILL);
+                        active_pgid.signal(libc::SIGKILL);
                         child.wait().await
                     }
                 }
@@ -533,6 +554,7 @@ async fn supervise(
         },
         None => child.wait().await,
     };
+    active_pgid.clear();
     let status = status.ok();
     let code = status.and_then(|status| status.code());
     let signal = status.as_ref().and_then(signal_name);
@@ -624,5 +646,16 @@ mod tests {
             !active_dir.exists(),
             "expired job dir should be deleted after JobFiles is dropped"
         );
+    }
+
+    #[test]
+    fn active_pgid_clears_and_ignores_non_positive_ids() {
+        let invalid = ActivePgid::new(0);
+        assert_eq!(*invalid.0.lock().unwrap(), None);
+
+        let pgid = ActivePgid::new(12345);
+        assert_eq!(*pgid.0.lock().unwrap(), Some(12345));
+        pgid.clear();
+        assert_eq!(*pgid.0.lock().unwrap(), None);
     }
 }

@@ -112,6 +112,27 @@ struct Registration {
     agent_port: Option<u16>,
     context: bool,
 }
+
+fn registration_targets(registration: &Registration) -> Result<Vec<String>, &'static str> {
+    if registration.ports.contains(&0) || registration.agent_port == Some(0) {
+        return Err("Port must be non-zero");
+    }
+    let mut targets: Vec<_> = registration
+        .ports
+        .iter()
+        .map(|p| format!("tcp://127.0.0.1:{p}"))
+        .collect();
+    if registration.agent_port.is_some() {
+        targets.push("svc:agent".into());
+    }
+    if registration.context {
+        if !targets.is_empty() {
+            return Err("Context must be isolated");
+        }
+        targets.push("svc:agent:context".into());
+    }
+    Ok(targets)
+}
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Offer {
@@ -159,23 +180,7 @@ impl Node {
         let _permit = publisher
             .try_acquire()
             .map_err(|_| "Another publication is active")?;
-        if registration.ports.contains(&0) || registration.agent_port == Some(0) {
-            return Err("Port must be non-zero".into());
-        }
-        let mut targets: Vec<_> = registration
-            .ports
-            .iter()
-            .map(|p| format!("tcp://127.0.0.1:{p}"))
-            .collect();
-        if registration.agent_port.is_some() {
-            targets.push("svc:agent".into());
-        }
-        if registration.context {
-            if !targets.is_empty() {
-                return Err("Context must be isolated".into());
-            }
-            targets.push("svc:agent:context".into());
-        }
+        let targets = registration_targets(&registration)?;
         let (mut read, mut write) = control.split();
         let mut sessions = JoinSet::new();
         let result = tokio::select! {
@@ -519,6 +524,50 @@ mod tests {
         assert!(
             matches!(&reply, Control::Error { code, .. } if code == "refused"),
             "{reply:?}"
+        );
+    }
+
+    #[test]
+    fn registration_targets_rejects_zero_ports_and_mixed_context() {
+        assert_eq!(
+            registration_targets(&Registration {
+                ports: vec![0],
+                agent_port: None,
+                context: false,
+            }),
+            Err("Port must be non-zero")
+        );
+        assert_eq!(
+            registration_targets(&Registration {
+                ports: vec![8080],
+                agent_port: Some(0),
+                context: false,
+            }),
+            Err("Port must be non-zero")
+        );
+        assert_eq!(
+            registration_targets(&Registration {
+                ports: vec![8080],
+                agent_port: None,
+                context: true,
+            }),
+            Err("Context must be isolated")
+        );
+        assert_eq!(
+            registration_targets(&Registration {
+                ports: vec![8080],
+                agent_port: Some(9090),
+                context: false,
+            }),
+            Ok(vec!["tcp://127.0.0.1:8080".into(), "svc:agent".into()])
+        );
+        assert_eq!(
+            registration_targets(&Registration {
+                ports: vec![],
+                agent_port: None,
+                context: true,
+            }),
+            Ok(vec!["svc:agent:context".into()])
         );
     }
 }

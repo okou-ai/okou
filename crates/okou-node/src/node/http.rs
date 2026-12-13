@@ -132,9 +132,17 @@ impl<'a, R: AsyncRead + Unpin> BodyReader<'a, R> {
             }
         } else {
             let len = match request.header("content-length") {
-                Some(value) => value.parse::<u64>().map_err(|_| {
-                    io::Error::new(io::ErrorKind::InvalidData, "bad content-length")
-                })?,
+                Some(value) => {
+                    if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            "bad content-length",
+                        ));
+                    }
+                    value.parse::<u64>().map_err(|_| {
+                        io::Error::new(io::ErrorKind::InvalidData, "bad content-length")
+                    })?
+                }
                 None => 0,
             };
             BodyMode::Length(len)
@@ -417,6 +425,15 @@ mod tests {
 
     #[tokio::test]
     async fn read_to_end_enforces_limit_with_file_too_large() {
+        let signed_len = request_with_headers(&[("content-length", "+5")]);
+        let mut empty = tokio::io::empty();
+        assert_eq!(
+            BodyReader::new(&signed_len, &mut empty, Vec::new())
+                .err()
+                .map(|err| err.kind()),
+            Some(io::ErrorKind::InvalidData)
+        );
+
         let req = request_with_headers(&[("content-length", "100")]);
         let mut empty = tokio::io::empty();
         let mut reader = BodyReader::new(&req, &mut empty, Vec::new()).unwrap();
