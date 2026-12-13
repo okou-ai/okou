@@ -9,14 +9,10 @@ import { PrivateNetworkDialog } from "./private-network-dialog.tsx";
 import { privateNetworkDialogEnabled$ } from "../../signals/private-network-dialog.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import {
-  remoteDeviceCreation$,
   remoteDevicesEnabled$,
   selectedRemoteDeviceId$,
 } from "../../signals/remote-devices.ts";
-import {
-  CreateRemoteDeviceDialog,
-  SelectedRemoteDevice,
-} from "./remote-device-directory.tsx";
+import { SelectedRemoteDevice } from "./remote-device-directory.tsx";
 import {
   BuiltinConnectorAccountDialogs,
   useBuiltinConnectorConnectHandlers,
@@ -29,8 +25,6 @@ import {
   RemoteResourcePage,
   RemoteNetworkPage,
 } from "./remote-resource-page.tsx";
-import { remoteSetup$ } from "../../signals/remote-control-setup.ts";
-import { RemoteConnectionSetup } from "./remote-connection-setup.tsx";
 // TODO(#8609): split large components to comply with max-lines-per-function (128)
 // oxlint-disable max-lines-per-function
 import type { ReactNode } from "react";
@@ -919,7 +913,9 @@ function ConnectorCatalogHeader() {
           ($) => {
             return $.connectors.catalog.myOkouDescriptionWithCount;
           },
-          { value: numberFormat.format(connectorCatalogCount) },
+          {
+            value: numberFormat.format(connectorCatalogCount),
+          },
         )
       : t(($) => {
           return $.connectors.catalog.myOkouDescription;
@@ -1178,12 +1174,11 @@ function RemoteAccessDialogs() {
   const networkLocation = useGet(remoteNetworkLocation$);
   const scope = useGet(connectorsScope$);
   const session = useGet(authenticatedSessionKey$);
-  const setup = useGet(remoteSetup$);
+
   const resource = useGet(remoteResource$);
   const network = useGet(remoteNetworkPage$);
   const unifiedNetworkDialog = useLastResolved(privateNetworkDialogEnabled$);
   const devices = useLastResolved(remoteDevicesEnabled$);
-  const creating = useGet(remoteDeviceCreation$);
   const deviceId = useGet(selectedRemoteDeviceId$);
   const compactSettings = Boolean(
     settingsEnabled && (resource || networkLocation?.id),
@@ -1200,12 +1195,12 @@ function RemoteAccessDialogs() {
       />
     );
   }
-  if (devices && scope === "remote-control" && (deviceId || creating)) {
+  if (devices && scope === "remote-control" && deviceId) {
     return (
       <DialogFlow
         key={session}
-        maxWidth={creating ? "md" : "xl"}
-        height={creating ? "content" : 600}
+        maxWidth="xl"
+        height={600}
         finalFocus={() => {
           return (
             document.getElementById(`remote-device-${deviceId}`) ??
@@ -1213,29 +1208,16 @@ function RemoteAccessDialogs() {
           );
         }}
       >
-        {creating ? (
-          <CreateRemoteDeviceDialog />
-        ) : setup ? (
-          <RemoteConnectionSetup />
-        ) : resource ? (
-          <RemoteResourcePage />
-        ) : (
-          <SelectedRemoteDevice />
-        )}
+        <SelectedRemoteDevice />
       </DialogFlow>
     );
   }
-  return setup ? (
-    <RemoteConnectionSetup />
-  ) : resource ? (
-    <RemoteResourcePage />
-  ) : null;
+  return null;
 }
 
 export function ConnectorsPage() {
   const desktopEnabled = useLastResolved(desktopEnabled$);
   const desktopId = useGet(standaloneDesktopId$);
-  const setup = useGet(remoteSetup$);
   const resource = useGet(remoteResource$);
   const network = useGet(remoteNetworkPage$);
   if (desktopEnabled && desktopId) {
@@ -1243,9 +1225,7 @@ export function ConnectorsPage() {
   }
   return (
     <>
-      <ConnectorsDirectoryPage
-        covered={Boolean(network || setup || resource)}
-      />
+      <ConnectorsDirectoryPage covered={Boolean(network || resource)} />
       <RemoteAccessDialogs />
     </>
   );

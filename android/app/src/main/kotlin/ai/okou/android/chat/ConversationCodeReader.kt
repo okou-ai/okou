@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
@@ -45,6 +46,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -377,7 +380,31 @@ private fun CodePreviewFooter(
 }
 
 @Composable
-internal fun ConversationFullCode(
+internal fun rememberConversationFullCode(
+    back: () -> Unit,
+    expand: () -> Unit,
+): @Composable
+(ConversationHistoryModel, ConversationContent?, ConversationCodeVisit, Boolean) -> Unit {
+    val onBack = rememberUpdatedState(back)
+    val onExpand = rememberUpdatedState(expand)
+    return remember {
+        movableContentOf { history, presentation, visit, wide ->
+            key(visit.threadId, visit.target) {
+                ConversationFullCode(
+                    history,
+                    presentation,
+                    visit,
+                    wide,
+                    back = { onBack.value() },
+                    expand = { onExpand.value() },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConversationFullCode(
     history: ConversationHistoryModel,
     presentation: ConversationContent?,
     visit: ConversationCodeVisit,
@@ -421,7 +448,7 @@ internal fun ConversationFullCode(
     val code =
         rememberMarkdownLayout(body) { it?.let { conversationMarkdownCode(it, target.path) } }
     val retire = code == null && availableHistory?.phase?.let { it != HistoryPhase.Loading } == true
-    LaunchedEffect(retire) { if (retire) back() }
+    LaunchedWhenInteractive(retire) { if (retire) back() }
     FullCodePage(
         code.takeUnless { missing },
         wide,
@@ -454,11 +481,21 @@ private fun FullCodePage(
     val backFocus = remember { FocusRequester() }
     val input = LocalInputModeManager.current
     var expansionFocused by remember { mutableStateOf(false) }
-    LaunchedEffect(backFocus) {
+    val selection = remember { mutableStateOf(TextRange.Zero) }
+    var selectionBeforeToggle by remember { mutableStateOf<TextRange?>(null) }
+    LaunchedWhenInteractive(backFocus) {
         if (input.inputMode == InputMode.Keyboard) backFocus.requestFocus()
     }
-    LaunchedEffect(wide) {
-        if (!wide && expansionFocused) backFocus.requestFocus()
+    LaunchedWhenInteractive(wide, expansionFocused) {
+        if (!wide && expansionFocused) {
+            expansionFocused = false
+            backFocus.requestFocus()
+        }
+    }
+    LaunchedEffect(expanded) {
+        // Moving the reader can clear the text field's selection when its focus node detaches.
+        selectionBeforeToggle?.let { selection.value = it }
+        selectionBeforeToggle = null
     }
     Surface(Modifier.fillMaxSize().testTag("conversation_full_code"), color = colors.surface) {
         Column {
@@ -478,7 +515,10 @@ private fun FullCodePage(
                             else R.drawable.ic_fullscreen,
                             if (expanded) R.string.conversation_code_collapse
                             else R.string.conversation_code_expand,
-                            expand,
+                            {
+                                selectionBeforeToggle = selection.value.takeUnless { it.collapsed }
+                                expand()
+                            },
                             Modifier.onFocusChanged { if (it.isFocused) expansionFocused = true },
                         )
                     }
@@ -504,6 +544,7 @@ private fun FullCodePage(
                             colors.surface,
                             Modifier.fillMaxWidth().horizontalScroll(horizontal),
                             vertical,
+                            selection = selection,
                             onFocus = { expansionFocused = false },
                         )
                     }
@@ -526,11 +567,12 @@ private fun CodeText(
     background: Color,
     modifier: Modifier,
     vertical: ScrollState? = null,
+    selection: MutableState<TextRange> = remember { mutableStateOf(TextRange.Zero) },
     onFocus: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val display = remember(source) { codeDisplayText(source) }
-    var selected by remember { mutableStateOf(TextRange.Zero) }
+    var selected by selection
     var styled by
         remember(display, language, colors, background) {
             mutableStateOf(AnnotatedString(display))

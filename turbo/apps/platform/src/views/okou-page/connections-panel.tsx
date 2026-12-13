@@ -254,13 +254,12 @@ function DeviceCards({
             options={{
               searchParams: new URLSearchParams({
                 ...directoryParams,
-                setup: "add",
               }),
             }}
             className={buttonVariants({ variant: "quiet", size: "sm" })}
           >
             {t(($) => {
-              return $.remoteDevices.add;
+              return $.remoteDevices.manage;
             })}
           </Link>
         ))}

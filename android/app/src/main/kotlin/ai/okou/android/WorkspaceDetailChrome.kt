@@ -25,9 +25,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
@@ -194,16 +195,15 @@ internal fun WorkspaceTwoPaneLayout(
     hubDetail: Boolean = false,
     hubImagePreview: Boolean = false,
     composerKey: String? = null,
-    captureDetailBackPreview: Boolean = false,
     showingFullCode: Boolean = false,
     animateNavigation: Boolean = true,
-    predictiveBack: WorkspacePredictiveBackSpec? = null,
-    startPreview: WorkspaceBackPreview? = null,
+    predictiveBack: LivePredictiveBackSpec<WorkspacePane>? = null,
+    expandedCodeContent: (@Composable (Modifier) -> Unit)? = null,
     list: @Composable (Modifier) -> Unit,
     detail: @Composable (Modifier) -> Unit,
 ) {
     val expandedCode = listWidth != null && showingFullCode && !showList
-    val target =
+    val pane =
         when {
             expandedCode -> WorkspacePane.ExpandedCode
             showList && contextualHub -> WorkspacePane.ContextualHub
@@ -212,75 +212,70 @@ internal fun WorkspaceTwoPaneLayout(
             hubDetail -> WorkspacePane.HubDetail
             else -> WorkspacePane.Detail
         }
-    val viewport = currentWindowSizeDp()
-    val gesture = rememberWorkspacePredictiveBack(target, animateNavigation, predictiveBack)
-    val frame =
-        rememberWorkspacePageFrame(
-            WorkspacePage(target, composerKey),
-            viewport,
-            enabled = animateNavigation,
-            pageKey = WorkspacePage::pane,
-            predictiveBack = gesture,
-            transition = { from, to ->
-                when {
-                    listWidth == null -> workspacePhoneTransition(from, to)
-                    // A window-sized exit survives the detail pane shrinking on close.
-                    from.pane == WorkspacePane.ExpandedCode &&
-                        to.pane == WorkspacePane.Start &&
-                        !showingFullCode -> WorkspacePageTransition(WorkspacePageDirection.Pop)
-                    else -> null
+    val target = WorkspacePage(pane, composerKey, showDetail)
+    val back = predictiveBack?.let {
+        LivePredictiveBackSpec(
+            WorkspacePage(it.previous, composerKey, listWidth != null || !it.previous.start),
+            it.onBack,
+        )
+    }
+    val listPane = remember {
+        movableContentOf<@Composable (Modifier) -> Unit> { it(Modifier.fillMaxSize()) }
+    }
+    val detailPane = remember {
+        movableContentOf<@Composable (Modifier) -> Unit> { it(Modifier.fillMaxSize()) }
+    }
+    LivePageHost(
+        target,
+        currentWindowSizeDp(),
+        modifier.fillMaxSize(),
+        enabled = animateNavigation,
+        contentKey = WorkspacePage::pane,
+        predictiveBack = back,
+        // Keep the pane mounted when switching chats, but retire the previous chat's Back gesture.
+        backVisitKey = composerKey,
+        transition = { from, to ->
+            when {
+                listWidth == null -> workspacePhoneTransition(from, to)
+                from.pane == WorkspacePane.ExpandedCode &&
+                    to.pane == WorkspacePane.Start &&
+                    !showingFullCode -> WorkspacePageTransition(WorkspacePageDirection.Pop)
+                else -> null
+            }
+        },
+    ) { page ->
+        val active = page.pane == pane
+        val listContent = retainLivePageContent(active, list)
+        val detailContent = retainLivePageContent(active, detail)
+        Box(Modifier.fillMaxSize()) {
+            if (page.pane == WorkspacePane.ExpandedCode && expandedCodeContent != null) {
+                expandedCodeContent(Modifier.fillMaxSize())
+            } else {
+                if (page.pane.start) {
+                    val bounds =
+                        if (listWidth == null) Modifier.fillMaxSize()
+                        else Modifier.width((listWidth - 1).dp).fillMaxHeight()
+                    Box(bounds.align(Alignment.CenterStart)) { listPane(listContent) }
+                    if (listWidth != null) {
+                        VerticalDivider(
+                            modifier =
+                                Modifier.align(Alignment.CenterStart)
+                                    .offset(x = (listWidth - 1).dp),
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                        )
+                    }
                 }
-            },
-        )
-    val snapshots =
-        rememberWorkspaceSnapshots(
-            target,
-            frame.outgoing?.pane,
-            enabled =
-                animateNavigation &&
-                    (listWidth == null ||
-                        expandedCode ||
-                        frame.outgoing?.pane == WorkspacePane.ExpandedCode),
-            viewport = viewport,
-            retainBackPreviews = listWidth == null || expandedCode,
-            captureBackPreview =
-                target.start ||
-                    expandedCode ||
-                    (target == WorkspacePane.Detail && captureDetailBackPreview),
-            sharedBackPreview = startPreview,
-            direction = frame.direction,
-            underlayKey = gesture.previousKey,
-        )
-    Box(modifier.fillMaxSize().clipToBounds().workspaceBackUnderlay(gesture, snapshots.underlay)) {
-        WorkspacePageExit(frame, snapshots.outgoing)
-        Box(
-            Modifier.fillMaxSize()
-                .workspaceLivePageLayer(frame, gesture, snapshots.outgoing != null)
-                .then(
-                    if (listWidth == null || expandedCode) snapshots.recordModifier else Modifier,
-                ),
-        ) {
-            if (showList) {
-                val pane =
-                    if (listWidth == null) Modifier.fillMaxSize()
-                    else
-                        Modifier.width((listWidth - 1).dp)
-                            .fillMaxHeight()
-                            .align(Alignment.CenterStart)
-                Box(pane) { list(Modifier.fillMaxSize()) }
-            }
-            if (listWidth != null && showList) {
-                VerticalDivider(
-                    modifier = Modifier.align(Alignment.CenterStart).offset(x = (listWidth - 1).dp),
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                )
-            }
-            if (showDetail) {
-                Box(
-                    Modifier.fillMaxSize()
-                        .padding(start = if (showList && listWidth != null) listWidth.dp else 0.dp),
-                ) {
-                    detail(Modifier.fillMaxSize())
+                if (page.showDetail) {
+                    Box(
+                        Modifier.fillMaxSize()
+                            .padding(
+                                start =
+                                    if (page.pane.start && listWidth != null) listWidth.dp
+                                    else 0.dp,
+                            ),
+                    ) {
+                        detailPane(detailContent)
+                    }
                 }
             }
         }
@@ -296,7 +291,11 @@ internal enum class WorkspacePane(val start: Boolean) {
     ImagePreview(false),
 }
 
-private data class WorkspacePage(val pane: WorkspacePane, val composerKey: String?)
+private data class WorkspacePage(
+    val pane: WorkspacePane,
+    val composerKey: String?,
+    val showDetail: Boolean,
+)
 
 private fun workspacePhoneTransition(
     from: WorkspacePage,

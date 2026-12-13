@@ -24,6 +24,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -72,6 +73,26 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         back.commit()
         selection.assertDoesNotExist()
         compose.onNodeWithTag("conversation").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h720dp")
+    fun narrowChatTitleOnlyOpensTheModelPickerOutsideShareSelection() {
+        ConversationShareApiFixture(app.fixture)
+        DefaultModelApiFixture(app.fixture)
+        openConversation()
+        val selector = hasTestTag("chat-model-selector")
+        compose.waitUntilExactlyOneExists(selector and isEnabled(), 10_000)
+        compose.onNode(selector).assertIsDisplayed()
+
+        startShareSelection()
+        compose.onNode(selector).assertDoesNotExist()
+        compose.onNodeWithText("Share conversation").assertIsDisplayed()
+
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntilExactlyOneExists(selector and isEnabled(), 10_000)
+        compose.onNode(selector).performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("model-picker"), 10_000)
     }
 
     @Test

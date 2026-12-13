@@ -828,11 +828,11 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         val query = compose.onNodeWithTag("chat_search_query")
         val searchBar = compose.onNodeWithTag("chat_search_bar")
         val loading = compose.onNodeWithTag("workflow_loading")
+        compose.onNodeWithTag("workspace_search_entry").performClick()
+        val workflows = compose.onNodeWithTag("search_type_Workflows").performScrollTo()
         compose.mainClock.autoAdvance = false
         try {
-            compose.onNodeWithTag("workspace_search_entry").performClick()
-            compose.mainClock.advanceTimeByFrame()
-            compose.onNodeWithTag("search_type_Workflows").performScrollTo().performClick()
+            workflows.performClick()
             compose.mainClock.advanceTimeByFrame()
             query.assertIsDisplayed()
             compose.mainClock.advanceTimeBy(200)
@@ -3031,6 +3031,51 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
         compose
             .onNodeWithTag("message_input")
             .assertTextContains("/release-review Keep my existing draft")
+    }
+
+    @Test
+    fun predictiveBackFromDirectConnectorRevealsHubWorkflowDetail() {
+        openWorkflowDetail()
+        compose.onNodeWithTag("workflow_tab_automations").performClick()
+        waitFor("View connections")
+        compose.onNodeWithText("View connections").performClick()
+        waitForTag("connector-detail")
+
+        val connector = compose.onNodeWithTag("connector-detail")
+        val back = PredictiveBackGesture(compose)
+        back.assertShrinks(connector)
+        compose.onNodeWithTag("workflow_detail_title", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("chat_search", useUnmergedTree = true).assertDoesNotExist()
+
+        back.commit()
+        compose
+            .onNodeWithTag("workflow_detail_title")
+            .assertIsDisplayed()
+            .assertTextContains(app.fixture.releaseTitle)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h820dp")
+    fun widePredictiveBackFromDirectConnectorRevealsHubWorkflowDetail() {
+        openWorkflowDetail()
+        compose.onNodeWithTag("workflow_tab_automations").performClick()
+        waitFor("View connections")
+        val workflowBounds =
+            compose.onNodeWithTag("workflow_detail_title").getUnclippedBoundsInRoot()
+        compose.onNodeWithText("View connections").performClick()
+        waitForTag("connector-detail")
+
+        val connector = compose.onNodeWithTag("connector-detail")
+        val back = PredictiveBackGesture(compose)
+        back.assertShrinks(connector)
+        val revealedTitle = compose.onNodeWithTag("workflow_detail_title", useUnmergedTree = true)
+        assertEquals(workflowBounds, revealedTitle.getUnclippedBoundsInRoot())
+
+        back.commit()
+        assertEquals(
+            workflowBounds,
+            compose.onNodeWithTag("workflow_detail_title").getUnclippedBoundsInRoot(),
+        )
     }
 
     @Test

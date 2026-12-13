@@ -41,6 +41,7 @@ map_paths() {
   printf '%s' "$value"
 }
 
+if [ "$1" = -n ]; then shift; fi
 shift
 phase=cleanup
 if [ "$#" -eq 1 ]; then

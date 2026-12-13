@@ -601,9 +601,7 @@ page and source inside the same viewport. On cancel, reverse to the original
 position. On completion, keep the destination stationary and fade the
 departing page from its current geometry over 120–250ms, proportional to the
 remaining distance. Workspace Search uses its fade-through and toolbar
-geometry along the gesture when a compatible Home preview is available.
-Without a Home preview, Search stays at full opacity and width until Back
-completes, then uses the ordinary close transition. In-conversation Find
+geometry along the gesture, revealing live Home content. In-conversation Find
 results stay at a fixed horizontal position at 100% scale with unclipped corners, fading from
 100% to 55% opacity with standard easing as the gesture progresses. Cancel
 restores 100% opacity. Release fades from the current opacity to transparent
@@ -617,7 +615,8 @@ Use a 150ms (Short3) opacity transition for
 [Workspace Search categories](../features/inbox.md#workspace-search). Keep
 the destination's layout stable during the animation. Share chrome uses
 decelerating entry and accelerating exit. Tab and category bodies use standard
-easing. A departing snapshot has no interactive content. Same-category
+easing. Departing share chrome stays visible through its fade and yields
+input and focus immediately. Same-category
 keyword changes and Home list filters update directly.
 
 For [image viewer routes](../features/artifacts-and-sharing.md#image-viewer),

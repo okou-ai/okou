@@ -18,7 +18,6 @@ import { closeNodeTunnelsOnExit$ } from "./node-tunnel-transport.ts";
 import { initializeProjectEventSource$ } from "./projects/projects.ts";
 import { subscribeProjectArtifactCandidates$ } from "./projects/project-artifact-realtime.ts";
 import { setupRealtime$ } from "./realtime.ts";
-import { subscribeVncObservations$ } from "./vnc.ts";
 import { detach, Reason } from "./utils.ts";
 
 const runAppRealtimeDaemons$ = command(
@@ -39,7 +38,6 @@ const runAppRealtimeDaemons$ = command(
     set(setupBillingRealtime$, signal);
     set(setupUserModelsRealtime$, signal);
     set(subscribeCustomTemplatesChanged$, signal);
-    set(subscribeVncObservations$, signal);
     set(subscribeCloudflareAccessChanged$, signal);
     set(subscribeTailscaleChanged$, signal);
     set(subscribeProjectArtifactCandidates$, signal);

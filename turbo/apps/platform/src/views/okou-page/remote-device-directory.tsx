@@ -39,7 +39,6 @@ import {
   Laptop,
   Monitor,
   Pencil,
-  Plus,
   Smartphone,
   Terminal,
   Trash2,
@@ -56,35 +55,27 @@ import {
   relativeTimeFormat$,
 } from "../../signals/locale-formatters.ts";
 import { now } from "../../lib/time.ts";
-import { OKOU_DESKTOP_DOWNLOAD_URL } from "../../signals/okou-page/computer-use-hosts.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { openDeviceConnectionSetup$ } from "../../signals/remote-control-setup.ts";
 import {
   closeDeviceDetails$,
   deviceAccessAllowed,
   inlineDeviceRenameDraft$,
   lastAddedDeviceConnection$,
   closeRemoteDeviceRename$,
-  createRemoteDevice$,
   deleteRemoteDevice$,
   finishRemoteDeviceRenameClose$,
   invalidateRemoteDeviceDirectory$,
   mountRemoteDeviceRename$,
   openRemoteDeviceRename$,
-  remoteDeviceComputerUseGuideOpen$,
-  remoteDeviceCreation$,
   remoteDeviceDirectory$,
   remoteDeviceRenameDraft$,
   remoteDeviceRenameRequest$,
   renameRemoteDevice$,
   renameRemoteDeviceInline$,
   selectedRemoteDeviceId$,
-  setRemoteDeviceComputerUseGuideOpen$,
-  setRemoteDeviceCreationOpen$,
   updateInlineDeviceRename$,
   updateRemoteDeviceAccess$,
   remoteDeviceAccessPending$,
-  updateRemoteDeviceName$,
   updateRemoteDeviceRename$,
 } from "../../signals/remote-devices.ts";
 import {
@@ -93,10 +84,8 @@ import {
 } from "../../signals/remote-resource-detail.ts";
 import { searchParams$, updateSearchParams$ } from "../../signals/route.ts";
 import { detach, onDomEventFn, Reason } from "../../signals/utils.ts";
-import { ComputerUseDownloadDialog } from "./computer-use-download-dialog.tsx";
 import { AccessPolicyDropdown } from "./components/settings/connector-account-policy-control.tsx";
 import { connectorsSearch$ } from "../../signals/okou-page/settings/connectors.ts";
-import { RemoteDeviceConnectionActions } from "./remote-device-connection-actions.tsx";
 import { RemoteDirectoryCard } from "./remote-directory-card.tsx";
 import {
   RemoteCancelButton,
@@ -186,7 +175,9 @@ function remoteDeviceAccessUntilText(expiresAt: string): string {
     ($) => {
       return $.remoteDevices.accessUntil;
     },
-    { time: formatLocalDateTime(expiresAt) },
+    {
+      time: formatLocalDateTime(expiresAt),
+    },
   );
 }
 
@@ -210,7 +201,9 @@ export function RemoteDevicePolicyControl({
         ($) => {
           return $.connectorChatAccess.accountAccess;
         },
-        { account: device.displayName },
+        {
+          account: device.displayName,
+        },
       )}
       pending={pending}
       fullWidth={fullWidth}
@@ -289,81 +282,6 @@ function RemoteDeviceNameField({
         maxLength={deviceNameLimit}
       />
     </label>
-  );
-}
-
-export function CreateRemoteDeviceDialog() {
-  const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
-  const draft = useGet(remoteDeviceCreation$);
-  const setName = useSet(updateRemoteDeviceName$);
-  const setOpen = useSet(setRemoteDeviceCreationOpen$);
-  const [saving, save] = useLoadableSet(createRemoteDevice$);
-  return (
-    <DialogStep
-      scrollable={false}
-      onOpenChange={(open, details) => {
-        if (!open && saving.state === "loading") {
-          details.cancel();
-        } else if (!open) {
-          setOpen(false);
-        }
-      }}
-      contentClassName="flex flex-col"
-    >
-      <DialogHeader className="pr-7">
-        <DialogTitle>
-          {t(($) => {
-            return $.remoteDevices.add;
-          })}
-        </DialogTitle>
-        <DialogDescription>
-          {t(($) => {
-            return $.remoteDevices.addDescription;
-          })}
-        </DialogDescription>
-      </DialogHeader>
-      <form
-        className="flex min-h-0 flex-1 flex-col gap-4"
-        aria-busy={saving.state === "loading"}
-        onSubmit={onDomEventFn(async (event: FormEvent<HTMLFormElement>) => {
-          event.preventDefault();
-          await save(signal);
-        })}
-      >
-        <DialogBody className="-m-1 grid content-start gap-4 p-1">
-          <RemoteDeviceNameField
-            name={draft?.name ?? ""}
-            onChange={setName}
-            readOnly={saving.state === "loading"}
-          />
-          {saving.state === "hasError" && (
-            <p role="alert" className="text-sm text-destructive">
-              {t(($) => {
-                return $.remoteDevices.saveFailed;
-              })}
-            </p>
-          )}
-        </DialogBody>
-        <RemoteDialogFooter>
-          <RemoteCancelButton
-            onClick={() => {
-              return setOpen(false);
-            }}
-            disabled={saving.state === "loading"}
-          />
-          <Button
-            type="submit"
-            disabled={!draft?.name.trim()}
-            pending={saving.state === "loading"}
-          >
-            {t(($) => {
-              return $.remoteDevices.add;
-            })}
-          </Button>
-        </RemoteDialogFooter>
-      </form>
-    </DialogStep>
   );
 }
 
@@ -450,7 +368,6 @@ function RemoteDeviceConnectionRow({
       >
         {content}
       </Link>
-      <RemoteDeviceConnectionActions connection={connection} />
     </li>
   );
 }
@@ -577,7 +494,9 @@ function DeviceOptions({
                 ($) => {
                   return $.remoteDevices.moreOptions;
                 },
-                { name: device.displayName },
+                {
+                  name: device.displayName,
+                },
               )}
             />
           }
@@ -723,86 +642,6 @@ function InlineDeviceNameForm({
         </p>
       )}
     </form>
-  );
-}
-
-function AddDeviceConnectionActions({
-  hasComputerUse,
-}: {
-  readonly hasComputerUse: boolean;
-}) {
-  const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
-  const [opening, openSetup] = useLoadableSet(openDeviceConnectionSetup$);
-  const computerUseGuideOpen = useGet(remoteDeviceComputerUseGuideOpen$);
-  const setComputerUseGuideOpen = useSet(setRemoteDeviceComputerUseGuideOpen$);
-  const pending = opening.state === "loading";
-  const items = [
-    {
-      kind: "ssh" as const,
-      label: t(($) => {
-        return $.ssh.label;
-      }),
-    },
-    {
-      kind: "vnc" as const,
-      label: t(($) => {
-        return $.vnc.label;
-      }),
-    },
-  ];
-  return (
-    <>
-      <div className="flex items-center gap-1.5">
-        {!hasComputerUse && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={pending}
-            onClick={() => {
-              setComputerUseGuideOpen(true);
-            }}
-          >
-            <Plus size={14} aria-hidden />
-            {t(($) => {
-              return $.remoteControlSetup.computerUse;
-            })}
-          </Button>
-        )}
-        {items.map((item) => {
-          return (
-            <Button
-              key={item.kind}
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={pending}
-              onClick={() => {
-                detach(openSetup(item.kind, signal), Reason.DomCallback);
-              }}
-            >
-              <Plus size={14} aria-hidden />
-              {item.label}
-            </Button>
-          );
-        })}
-      </div>
-      {computerUseGuideOpen && (
-        <ComputerUseDownloadDialog
-          open
-          downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL}
-          onBack={() => {
-            setComputerUseGuideOpen(false);
-          }}
-          onOpenChange={(open) => {
-            if (!open) {
-              setComputerUseGuideOpen(false);
-            }
-          }}
-        />
-      )}
-    </>
   );
 }
 
@@ -961,7 +800,9 @@ function RemoteDeviceDetails({
                   ($) => {
                     return $.remoteDevices.connectionAddedAccessNudge;
                   },
-                  { connection: addedHere.displayName },
+                  {
+                    connection: addedHere.displayName,
+                  },
                 )}
               </span>
             </div>
@@ -974,11 +815,6 @@ function RemoteDeviceDetails({
                 return $.remoteDevices.connections;
               })}
             </h3>
-            <AddDeviceConnectionActions
-              hasComputerUse={device.connections.some(({ kind }) => {
-                return kind === "desktop";
-              })}
-            />
           </div>
           {device.connections.length ? (
             <ul className="divide-y divide-divider overflow-hidden rounded-xl border border-divider bg-card">
@@ -1076,7 +912,10 @@ function DeviceCard({
             ($) => {
               return $.remoteDevices.policy;
             },
-            { device: device.displayName, status: summary },
+            {
+              device: device.displayName,
+              status: summary,
+            },
           )}
         >
           <span

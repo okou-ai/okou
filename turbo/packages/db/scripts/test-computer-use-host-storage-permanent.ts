@@ -7,7 +7,6 @@ import { Client } from "pg";
 import { schema } from "../src/index";
 import { computerUseHosts } from "../src/runtime/computer-use-host";
 import { computerUseHosts as physicalHosts } from "../src/schema/computer-use-host";
-import { remoteDevices } from "../src/schema/remote-device";
 
 /** Current host storage contract on replayed and freshly generated schemas. */
 export async function validatePermanentComputerUseHostStorage(
@@ -45,38 +44,24 @@ export async function validatePermanentComputerUseHostStorage(
       ).rows[0]?.name,
       null,
     );
-    const [device] = await db
-      .insert(remoteDevices)
-      .values({ orgId, userId: values.userId, displayName: values.displayName })
-      .returning();
-    assert.ok(device);
-    assert.equal(device.accessAllowed, false);
-    assert.equal(device.accessExpiresAt, null);
     const [created] = await db
       .insert(computerUseHosts)
-      .values({ ...values, remoteDeviceId: device.id })
+      .values(values)
       .returning();
     assert.ok(created);
     assert.equal(created.connectionGeneration, 0);
     assert.equal(created.status, "online");
-    const [destination] = await db
-      .insert(remoteDevices)
-      .values({
-        orgId,
-        userId: values.userId,
-        displayName: "Destination",
-        accessAllowed: true,
-      })
-      .returning({ id: remoteDevices.id });
-    assert.ok(destination);
+    assert.equal(created.accessAllowed, false);
+    assert.equal(created.accessExpiresAt, null);
+    assert.equal("remoteDeviceId" in created, false);
     await db
       .update(computerUseHosts)
-      .set({ remoteDeviceId: destination.id })
+      .set({ accessAllowed: true })
       .where(eq(computerUseHosts.id, created.id));
 
     const [reconnected] = await db
       .insert(computerUseHosts)
-      .values({ ...values, remoteDeviceId: device.id })
+      .values(values)
       .onConflictDoUpdate({
         target: [
           computerUseHosts.orgId,
@@ -96,18 +81,8 @@ export async function validatePermanentComputerUseHostStorage(
     assert.equal(reconnected?.id, created.id);
     assert.equal(reconnected?.connectionGeneration, 1);
     assert.equal(reconnected?.sessionId, "sess_reconnected");
-    assert.equal(reconnected?.remoteDeviceId, destination.id);
+    assert.equal(reconnected?.accessAllowed, true);
     assert.deepEqual(reconnected?.createdAt, created.createdAt);
-    assert.equal(
-      (
-        await db
-          .select()
-          .from(remoteDevices)
-          .where(eq(remoteDevices.orgId, orgId))
-      ).length,
-      2,
-      "A move must preserve both device records",
-    );
     assert.deepEqual(
       await db.query.computerUseHosts.findFirst({
         where: eq(computerUseHosts.id, created.id),
@@ -119,25 +94,20 @@ export async function validatePermanentComputerUseHostStorage(
         .select()
         .from(physicalHosts)
         .where(eq(physicalHosts.id, created.id)),
-      [reconnected],
+      [{ ...reconnected, remoteDeviceId: null }],
       "Both exported mappings must generate legal current SQL",
     );
 
     const otherUserId = "another-owner";
-    const [otherDevice] = await db
-      .insert(remoteDevices)
-      .values({ orgId, userId: otherUserId, displayName: values.displayName })
-      .returning({ id: remoteDevices.id });
-    assert.ok(otherDevice);
     const [otherOwner] = await db
       .insert(computerUseHosts)
       .values({
         ...values,
         userId: otherUserId,
-        remoteDeviceId: otherDevice.id,
       })
       .returning();
     assert.ok(otherOwner);
+    assert.equal(otherOwner.accessAllowed, false);
     assert.notEqual(
       otherOwner.id,
       created.id,
@@ -160,11 +130,11 @@ export async function validatePermanentComputerUseHostStorage(
       .insert(computerUseHosts)
       .values({
         ...values,
-        remoteDeviceId: device.id,
         gatewayCredentialHash: credentialHash,
       })
       .returning();
     assert.ok(replacement);
+    assert.equal(replacement.accessAllowed, false);
     assert.equal(replacement.gatewayCredentialHash, credentialHash);
     assert.notEqual(
       replacement.id,
@@ -186,7 +156,6 @@ export async function validatePermanentComputerUseHostStorage(
       await db
         .delete(computerUseHosts)
         .where(eq(computerUseHosts.orgId, orgId));
-      await db.delete(remoteDevices).where(eq(remoteDevices.orgId, orgId));
     } finally {
       await client.end();
     }

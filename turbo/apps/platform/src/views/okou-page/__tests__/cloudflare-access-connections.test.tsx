@@ -7,8 +7,6 @@ import { findNamedLink } from "./chat-attachment-test-helpers.ts";
 import {
   mockRemoteInventory,
   REMOTE_TIMESTAMP,
-  sshHost,
-  vncHost,
   remoteId,
 } from "./connectors-remote-control-test-helpers.ts";
 import {
@@ -27,8 +25,6 @@ const context = testContext();
 test("connectors-cloudflare-access-001 Private network offers management for the listed Cloudflare configuration", async () => {
   const name = "Protected applications";
   mockRemoteInventory(context, {
-    ssh: [sshHost(1, "Shell host")],
-    vnc: [vncHost(1, "Desktop")],
     cloudflare: [
       {
         id: crypto.randomUUID(),

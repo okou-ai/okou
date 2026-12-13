@@ -67,7 +67,6 @@ import {
   prepareChatThreadInsert,
   createdChatThreadFromRow,
 } from "./chat-thread-create.service";
-import { initialRemoteAccessOwnershipPredicate } from "./chat-remote-access.service";
 
 export function chatThreadDraft(args: {
   readonly legacyMemberDraft?: boolean;
@@ -476,10 +475,9 @@ function createdThreadResult(thread: {
 
 function initialRemoteOwnershipSelection(args: CreateChatThreadArgs) {
   return {
-    owned: initialRemoteAccessOwnershipPredicate(
-      args,
-      args.initialRemoteAccessOverrides ?? [],
-    ).mapWith(pgBooleanDecoder),
+    owned: sql`${!args.initialRemoteAccessOverrides?.length}::boolean`.mapWith(
+      pgBooleanDecoder,
+    ),
   };
 }
 
@@ -549,7 +547,6 @@ export const createChatThread$ = command(
           orgId: args.orgId,
           eventId: args.eventId,
           thread: prepared.thread,
-          remoteOverrides: args.initialRemoteAccessOverrides ?? [],
           assistantMessage: args.initialAssistantMessage,
         }),
       ];

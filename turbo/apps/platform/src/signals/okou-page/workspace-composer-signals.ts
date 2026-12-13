@@ -20,7 +20,6 @@ import type { ChatEvent } from "../chat-page/chat-event-types.ts";
 import { createChatEventProjectionSignals } from "../chat-page/chat-event-projection-signals.ts";
 import { createComposerConnectorSignals } from "./connectors.ts";
 import { createComposerProjectSignals } from "../projects/composer-project.ts";
-import { createPendingRemoteAccessSignals } from "../remote-access.ts";
 import {
   chatPageModelSelection$,
   chatPageSelectedModelOauthAvailable$,
@@ -76,7 +75,6 @@ interface WorkspaceComposerOptions {
 function createSubmitMessage(
   draft: DraftSignals,
   connector: ReturnType<typeof createComposerConnectorSignals>,
-  pendingRemoteAccess: ReturnType<typeof createPendingRemoteAccessSignals>,
   options: WorkspaceComposerOptions,
 ) {
   return command(
@@ -99,7 +97,6 @@ function createSubmitMessage(
       const send = options.inPlace
         ? sendNewThreadWithoutNavigation$
         : sendNewThread$;
-      const initialRemoteAccessOverrides = get(pendingRemoteAccess.overrides$);
       const sent = await set(
         send,
         {
@@ -116,9 +113,6 @@ function createSubmitMessage(
                 options.onOptimisticSend?.(threadId, submission);
               }
             : undefined,
-          ...(initialRemoteAccessOverrides.length > 0
-            ? { initialRemoteAccessOverrides }
-            : {}),
           ...(initialPhoneUse ? { initialPhoneUse } : {}),
         },
         signal,
@@ -126,7 +120,6 @@ function createSubmitMessage(
       if (sent) {
         set(resetChatPageModelSelection$);
         set(connector.phoneAccess.resetPending$);
-        set(pendingRemoteAccess.reset$);
       }
       return sent;
     },
@@ -138,11 +131,9 @@ function createComposerSignalsWithDraft(
   options: WorkspaceComposerOptions = {},
 ) {
   const connector = createComposerConnectorSignals();
-  const pendingRemoteAccess = createPendingRemoteAccessSignals();
   const submitMessage$ = createSubmitMessage(
     workspaceDraft.draft,
     connector,
-    pendingRemoteAccess,
     options,
   );
 
@@ -154,7 +145,6 @@ function createComposerSignalsWithDraft(
   const composer = createComposerSignals({
     ...(project ? { project } : {}),
     connector,
-    pendingRemoteAccess,
     draft: {
       signals: workspaceDraft.draft,
       load$: options.inPlace ? noOpAction$ : workspaceDraft.load$,

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { phoneUseContract } from "@okouai/api-contracts/contracts/phone-use";
@@ -11,6 +12,7 @@ import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__
 import { mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { auditEventsRoutes } from "../audit-events";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { featureSwitchesRoutes } from "../feature-switches";
 import { phoneUseRoutes } from "../phone-use";
@@ -158,6 +160,53 @@ async function listDevices() {
 }
 
 describe("Phone Use native connection authority", () => {
+  it("finds a phone access grant by the phone's current name after a rename", async () => {
+    const owner = phoneUser(STAFF_ORG_ID);
+    const { device } = await registeredPhone(owner);
+    webSession(owner);
+    await accept(
+      featureSwitchesApi().update({
+        headers,
+        body: {
+          switches: {
+            [FeatureSwitchKey.RemoteDevices]: true,
+            [FeatureSwitchKey.AuditEvents]: true,
+          },
+        },
+      }),
+      [200],
+    );
+    const remote = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const params = { deviceId: device.id };
+    await accept(
+      remote.setAccess({ headers, params, body: { mode: "always" } }),
+      [200],
+    );
+    const displayName = "Field phone";
+    await accept(
+      remote.rename({ headers, params, body: { displayName } }),
+      [200],
+    );
+
+    const history = setupApp({ context, routes: auditEventsRoutes })(
+      auditEventsContract,
+    );
+    const result = await accept(
+      history.list({ headers, query: { q: displayName } }),
+      [200],
+    );
+    expect(result.body.events).toStrictEqual([
+      expect.objectContaining({
+        action: "device.access_changed",
+        connectionId: device.id,
+        connectionKind: "ios",
+        deviceName: displayName,
+      }),
+    ]);
+  });
+
   it("phone-use-006 hides a phone from another account and refuses its disconnect", async () => {
     const owner = phoneUser();
     const { device } = await registeredPhone(owner);
@@ -442,7 +491,7 @@ describe("Phone Use chat consent", () => {
 
       webSession(owner);
       const approved = await accept(
-        remoteDevicesApi.approve({
+        remoteDevicesApi.approveConnection({
           headers,
           params: { threadId },
           body: { deviceId: remoteDevice.id },

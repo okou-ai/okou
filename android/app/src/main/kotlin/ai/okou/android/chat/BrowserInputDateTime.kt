@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItem as Field
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlInputType as InputType
@@ -110,7 +111,7 @@ internal fun ConversationDateTimeActions(
         DialogProperties(
             securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit,
         )
-    when (picker.takeIf { enabled }) {
+    when (picker.takeIf { enabled && LocalDestinationInteractive.current }) {
         BrowserPicker.Date -> {
             val initialDate = date.orEmpty()
             val locale = LocalLocale.current.platformLocale

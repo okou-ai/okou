@@ -269,6 +269,35 @@ class ForYouPredictiveBackRootTest : ForYouRootFixture() {
     }
 
     @Test
+    fun sourceReturnRestoresSourceButtonFocusAfterPredictiveBackCommit() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            openFeed()
+            val source = compose.onNodeWithText(label(R.string.for_you_source), substring = true)
+            source.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus)
+            source.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+            val conversation = compose.onNodeWithTag("conversation")
+            compose.waitUntil(10_000) { conversation.fetchSemanticsNodeOrNull() != null }
+
+            val back = PredictiveBackGesture(compose)
+            back.start()
+            back.cancel()
+            conversation.assertIsDisplayed()
+
+            back.start()
+            back.commit()
+            awaitText(FIRST_SUGGESTION_TITLE)
+            compose
+                .onNodeWithText(label(R.string.for_you_source), substring = true)
+                .assertIsFocused()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun wideForYouStaysStillUntilBackReleases() {
         openFeed()

@@ -18,11 +18,9 @@ import type {
   ConvertTailscaleRequest,
 } from "@okouai/api-contracts/contracts/tailscale";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
-import type { CreateSshConnectionRequest } from "@okouai/api-contracts/contracts/ssh-connections";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { encryptStoredSecretValue } from "./crypto.utils";
-import { publishNetworkHostInvalidation$ } from "./network-config-invalidation.service";
 import {
   networkConfigListReads,
   networkReferencesQuery,
@@ -82,37 +80,6 @@ export async function prepareTailscaleConfig(
     tags: body.tags,
     ...(await encryptCredentials(body.credentials, context)),
   };
-}
-export function selectedSshTailscaleConnection(
-  transport: CreateSshConnectionRequest["transport"],
-) {
-  return transport?.type === "tailscale" || transport?.type === "tailscale_ssh"
-    ? transport
-    : undefined;
-}
-export function requestedTailscaleId(
-  transport: CreateSshConnectionRequest["transport"],
-  current: string | null = null,
-): string | null {
-  if (transport === undefined) {
-    return current;
-  }
-  if (transport.type !== "tailscale" && transport.type !== "tailscale_ssh") {
-    return null;
-  }
-  return "configId" in transport ? transport.configId : null;
-}
-export async function prepareInlineTailscaleConfig(
-  transport: CreateSshConnectionRequest["transport"],
-  context: FeatureSwitchContext,
-) {
-  if (
-    (transport?.type !== "tailscale" && transport?.type !== "tailscale_ssh") ||
-    !("create" in transport)
-  ) {
-    return undefined;
-  }
-  return await prepareTailscaleConfig(transport.create, context);
 }
 export function createTailscaleConfigList(owner$: Computed<Owner>) {
   return computed(async (get): Promise<TailscaleConfig[]> => {
@@ -209,7 +176,7 @@ export const createTailscaleConfig$ = command(
 
 const publishUpdateInvalidation$ = command(
   async (
-    { set },
+    _ctx,
     args: {
       readonly owner: Owner;
       readonly scope: "personal" | "organization";
@@ -217,10 +184,6 @@ const publishUpdateInvalidation$ = command(
     },
   ) => {
     await publishTailscaleClientInvalidation(args.owner, args.scope);
-    await set(publishNetworkHostInvalidation$, {
-      orgId: args.owner.orgId,
-      hosts: args.hosts,
-    });
   },
 );
 const updateTailscaleMetadata$ = command(
@@ -274,11 +237,9 @@ const updateTailscaleMetadata$ = command(
         )
         .returning({ ...metadata }),
     );
-    const metadataHosts = networkReferencesQuery(
-      "tailscale",
-      args.owner.orgId,
-      args.configId,
-    ).as("tailscale_metadata_hosts");
+    const metadataHosts = networkReferencesQuery().as(
+      "tailscale_metadata_hosts",
+    );
     // Host names are caller-only, nonlocking statement-snapshot observations,
     // not reviewed impact or revocation authority. Read changed config fields
     // from RETURNING: the base table retains the statement's initial snapshot.
@@ -479,11 +440,7 @@ export function createTailscaleImpactPreview(
     if (args.owner.orgRole !== "admin") {
       return tailscaleFailure("forbidden");
     }
-    const query = networkReferencesQuery(
-      "tailscale",
-      args.owner.orgId,
-      args.configId,
-    ).as("tailscale_impact_hosts");
+    const query = networkReferencesQuery().as("tailscale_impact_hosts");
     const hosts = await db.select().from(query);
     const others = hosts.filter((host) => {
       return host.userId !== args.owner.userId;

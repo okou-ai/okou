@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import java.nio.file.Files
@@ -310,6 +311,45 @@ class ChatPendingImageApplication : ChatListApplication() {
     application = ChatPendingImageApplication::class,
 )
 internal class ChatPendingImageViewerRootTest : ArtifactCatalogRootTestFixture() {
+    @Test
+    fun startingShareCancelsPendingDraftImagePreview() {
+        val pendingApp = app as ChatPendingImageApplication
+        val gallery = pendingApp.gallery
+        val thumbnail =
+            hasContentDescription(gallery.first) and
+                hasAnyAncestor(hasTestTag("chat-draft-attachments"))
+        try {
+            app.responseGate.countDown()
+            awaitText("Personal chat")
+            compose.onNodeWithText("Personal chat").performClick()
+            compose.waitUntilExactlyOneExists(thumbnail, 10_000)
+            compose.waitUntil(10_000) {
+                compose.runOnIdle { ready.chats.canShareConversation(CHAT_PERSONAL) }
+            }
+
+            // Select Share before the pending thumbnail tap can start its file lookup.
+            compose.onNode(thumbnail).performSemanticsAction(SemanticsActions.OnClick) { click ->
+                assertTrue(click())
+                assertTrue(ready.chats.shareConversation(CHAT_PERSONAL))
+            }
+            awaitText("Selected: 0")
+            compose.runOnIdle { assertNull(ready.composer.draftImageVisit) }
+
+            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            compose.waitUntilExactlyOneExists(thumbnail, 10_000)
+            compose.onNodeWithTag("artifact_image_transform").assertDoesNotExist()
+            compose.onNode(thumbnail).performClick()
+            compose.waitUntilExactlyOneExists(
+                hasTestTag("artifact_image_transform") and hasContentDescription(gallery.first),
+                10_000,
+            )
+        } finally {
+            pendingApp.accept.countDown()
+            compose.runOnIdle { compose.activity.viewModelStore.clear() }
+            pendingApp.closeJournal()
+        }
+    }
+
     @Test
     fun opensThePendingLocalImageAndKeepsItsPageWhenHistoryConfirmsTheSend() {
         val pendingApp = app as ChatPendingImageApplication

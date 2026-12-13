@@ -11,9 +11,9 @@ import {
   memberMemories,
   memoryVersions,
 } from "@okouai/db/schema/member-memory";
-import { phoneUseDevices, phoneUseGrants } from "@okouai/db/schema/phone-use";
+import { phoneUseDevices } from "@okouai/db/runtime/phone-use";
+import { phoneUseGrants } from "@okouai/db/schema/phone-use";
 import { projects } from "@okouai/db/schema/project";
-import { remoteDevices } from "@okouai/db/schema/remote-device";
 import { systemStoragePresignedUrlCache } from "@okouai/db/runtime/system-storage-presigned-url-cache";
 import { computed } from "ccstate";
 import {
@@ -277,15 +277,14 @@ function currentProjectOwner(needed?: SQL) {
 }
 
 const workspaceHost = alias(computerUseHosts, "workspace_host");
-const workspaceDevice = alias(remoteDevices, "workspace_device");
 
 const threadWorkspaceHostColumns = Object.freeze({
   connectionId: workspaceHost.id,
 });
 
 const threadWorkspaceDeviceColumns = Object.freeze({
-  deviceId: workspaceDevice.id,
-  computerName: workspaceDevice.displayName,
+  deviceId: workspaceHost.id,
+  computerName: workspaceHost.displayName,
 });
 
 function threadWorkspaceHostJoin(needed?: SQL) {
@@ -297,15 +296,6 @@ function threadWorkspaceHostJoin(needed?: SQL) {
     eq(workspaceHost.orgId, projects.orgId),
     eq(workspaceHost.userId, projects.userId),
     isNull(workspaceHost.revokedAt),
-  );
-}
-
-function threadWorkspaceDeviceJoin(needed?: SQL) {
-  return and(
-    needed,
-    eq(workspaceDevice.id, workspaceHost.remoteDeviceId),
-    eq(workspaceDevice.orgId, workspaceHost.orgId),
-    eq(workspaceDevice.userId, workspaceHost.userId),
   );
 }
 
@@ -475,7 +465,6 @@ function preparationSnapshotQuery(
     )
     .leftJoin(projects, currentProjectOwner(hasCapacity))
     .leftJoin(workspaceHost, threadWorkspaceHostJoin(hasCapacity))
-    .leftJoin(workspaceDevice, threadWorkspaceDeviceJoin(hasCapacity))
     .leftJoinLateral(phoneGrant, sql`true`)
     .leftJoin(
       memberMemories,
@@ -626,7 +615,7 @@ export function enqueuedChatPreparationSql(
         })},
         'threadWorkspaceHost', CASE WHEN ${isNotNull(workspaceHost.id)} THEN
           ${contextJsonProjection(threadWorkspaceHostColumns)} END,
-        'threadWorkspaceDevice', CASE WHEN ${isNotNull(workspaceDevice.id)} THEN
+        'threadWorkspaceDevice', CASE WHEN ${isNotNull(workspaceHost.id)} THEN
           ${contextJsonProjection(threadWorkspaceDeviceColumns)} END,
         'threadWorkspacePath', ${projects.path},
         'phoneUseGrant', CASE WHEN ${isNotNull(phoneGrant.grantId)} THEN
@@ -643,7 +632,6 @@ export function enqueuedChatPreparationSql(
     .from(chatThreads)
     .leftJoin(projects, currentProjectOwner())
     .leftJoin(workspaceHost, threadWorkspaceHostJoin())
-    .leftJoin(workspaceDevice, threadWorkspaceDeviceJoin())
     .leftJoinLateral(phoneGrant, sql`true`)
     .leftJoin(memberMemories, memberMemoryOwnerCondition(input))
     .leftJoin(memoryVersions, memberMemoryRevisionCondition)

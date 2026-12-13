@@ -4,7 +4,11 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.ControlFailureSnackbar
 import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LaunchedWhileInteractive
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
+import ai.okou.android.ScopedEntryLifecycleOwner
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
@@ -175,1325 +179,1437 @@ internal fun ConversationRoute(
     recovery: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
     // Deferred work must acknowledge this composition's confirmation, never a newer State.value.
-    val state = model.uiState.collectAsStateWithLifecycle().value
-    val mailModel = LocalMailDrafts.current.takeIf { visible && historyAvailable }
-    val mailSwitches = mailModel?.switches?.collectAsStateWithLifecycle()?.value
-    val showMailCards = mailModel != null || LocalConversationCardModelsPending.current
-    val mailLinkPresentation =
-        remember(showMailCards, mailSwitches?.batchEnabled) {
-            if (showMailCards) MailLinkPresentation(mailSwitches?.batchEnabled) else null
-        }
-    var mailReview by
-        remember(threadId, mailModel, overlayDismissEpoch) {
-            mutableStateOf<ConversationMailVisit?>(null)
-        }
-    var mailLinkRestore by
-        remember(threadId, mailModel, overlayDismissEpoch) { mutableStateOf<String?>(null) }
-    fun nativeMail(link: ConversationLink): MailReviewLink? {
-        val url = (link as? ConversationLink.Web)?.url ?: return null
-        // Resolve the action against the model even if this composition has not caught up yet.
-        return mailModel?.reviewLink(url.toString())
-    }
-    val sharing = shareVisit?.state?.collectAsStateWithLifecycle()?.value
-    val output = controls?.output ?: model.output.state.collectAsStateWithLifecycle().value
-    val input = if (controls == null) composer?.uiState?.collectAsStateWithLifecycle() else null
-    val localMessages by
-        remember(input, threadId) {
-            derivedStateOf { input?.value?.messagesFor(threadId).orEmpty() }
-        }
-    val thread = state.thread?.takeIf { historyAvailable && it.id == threadId }
-    val missing = thread != null && state.phase == HistoryPhase.Missing
-    val transcript = state.transcript.takeIf { thread != null }
-    val presentation =
-        controls?.presentation
-            ?: remember(transcript, output, threadId, localMessages) {
-                conversationContent(transcript, output, threadId, localMessages, emptySet())
-            }
-    val content = presentation.messages.takeUnless { missing }.orEmpty()
-    val queue = presentation.queue.takeUnless { missing }.orEmpty()
-    val hasContent = transcript != null || content.isNotEmpty() || queue.isNotEmpty()
-    val firstReadFailed = !hasContent && thread != null && state.initialReadFailed
-    val waitingForHistory = historyAvailable && !hasContent && !firstReadFailed && !missing
-    val visit =
-        (readVisit
-                ?: rememberConversationReadVisit(
-                    model,
-                    threadId,
-                    state.generation,
-                    visible && historyAvailable,
-                ))
-            .value
-    val activeRun = if (controls == null) transcript?.activeRunId else controls.currentRunId
-    val execution =
-        when {
-            transcript?.execution == HistoryExecution.Running && activeRun != null ->
-                HistoryExecution.Running
-            presentation.waitingToStart -> HistoryExecution.Queued
-            else -> null
-        }
-    val activeMessage =
-        remember(content, activeRun, execution) {
-            if (execution == null) null
-            else
-                content.lastOrNull {
-                    it.message.isUnclaimedPrompt() ||
-                        (execution == HistoryExecution.Running &&
-                            it.message.runId == activeRun &&
-                            (it.message.isOutputReply() || it.message.role == HistoryRole.User))
+    val interactive = visible && LocalDestinationInteractive.current
+    ScopedEntryLifecycleOwner(
+        if (interactive) Lifecycle.State.RESUMED else Lifecycle.State.STARTED,
+    ) {
+        CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
+            val state = model.uiState.collectAsStateWithLifecycle().value
+            val mailModel = LocalMailDrafts.current.takeIf { historyAvailable }
+            val mailSwitches = mailModel?.switches?.collectAsStateWithLifecycle()?.value
+            val showMailCards = mailModel != null || LocalConversationCardModelsPending.current
+            val mailLinkPresentation =
+                remember(showMailCards, mailSwitches?.batchEnabled) {
+                    if (showMailCards) MailLinkPresentation(mailSwitches?.batchEnabled) else null
                 }
-        }
-    val replying = activeMessage?.message?.isOutputReply() == true
-    val animateCurrentTurn =
-        visible &&
-            !missing &&
-            (execution == HistoryExecution.Queued ||
-                execution == HistoryExecution.Running && controls?.canStop != false)
-    val animatedReplyId =
-        activeMessage
-            ?.takeIf {
-                animateCurrentTurn &&
-                    execution == HistoryExecution.Running &&
-                    it.summary?.phase == ReplyPhase.Replying &&
-                    output.phase != RunOutputPhase.CatchingUp
-            }
-            ?.message
-            ?.id
-    val activity =
-        when (execution) {
-            HistoryExecution.Running ->
-                if (replying) R.string.conversation_replying else R.string.conversation_processing
-            HistoryExecution.Queued -> R.string.conversation_run_queued
-            else -> null
-        }
-    val summarizeRun = activeRun.takeIf {
-        execution == HistoryExecution.Running && !missing
-    }
-    LaunchedEffect(visit, summarizeRun) { visit?.showRunActivity(summarizeRun) }
-    val activityText =
-        visit?.activityText?.collectAsStateWithLifecycle()?.value?.takeIf {
-            it.runId == summarizeRun
-        }
-    val conversationRow by rememberConversationRow(listState, threadId)
-    val selectedChat = conversationRow.chat ?: thread
-    val modelEdits = conversationRow.modelEdits
-    val nextModelChange =
-        remember(transcript, selectedChat, modelEdits) {
-            selectedChat?.let { transcript?.activeModelChange(it.withModelEdits(modelEdits)) }
-        }
-    val nextModelNotice = nextModelChange?.let {
-        conversationModelNoticeLabel(it, modelOptions, preview = true)
-    }
-    val completion = presentation.completion.takeIf { !missing && activity == null }
-    // Request a follow-up only where it can be inserted, and show it only for the current key.
-    val followupKey = completion?.followupKey?.takeIf { onFollowup != null && shareVisit == null }
-    LaunchedEffect(visit, followupKey) { visit?.showFollowup(followupKey) }
-    // A cached transcript can be laid out before the foreground read visit attaches.
-    val followupResult =
-        visit?.followup?.collectAsStateWithLifecycle()?.value?.takeIf { it.key == followupKey }
-            ?: followupKey?.let { model.cachedFollowup(threadId, state.generation, it) }
-    val incomingTimeline =
-        remember(content, activity, activeMessage, completion, summarizeRun, nextModelNotice) {
-            val messages = content.asReversed()
-            buildList<ConversationTimelineRow> {
-                addAll(messages)
-                if (completion != null) {
-                    val index = messages.indexOfFirst { it.key == completion.anchorKey }
-                    add(index.coerceAtLeast(0), completion)
+            var mailReview by
+                remember(threadId, mailModel, overlayDismissEpoch) {
+                    mutableStateOf<ConversationMailVisit?>(null)
                 }
-                if (activity != null) {
-                    // Reverse layout places the status below its owning message.
-                    val anchorIndex = messages.indexOfFirst {
-                        it.key == activeMessage?.key ||
-                            (summarizeRun != null &&
-                                it.message.runId == summarizeRun &&
-                                it.message.isTurnFeedback())
+            var mailLinkRestore by
+                remember(threadId, mailModel, overlayDismissEpoch) { mutableStateOf<String?>(null) }
+            fun nativeMail(link: ConversationLink): MailReviewLink? {
+                val url = (link as? ConversationLink.Web)?.url ?: return null
+                // Resolve the action against the model even if this composition has not caught up
+                // yet.
+                return mailModel?.reviewLink(url.toString())
+            }
+            val sharing = shareVisit?.state?.collectAsStateWithLifecycle()?.value
+            val output = controls?.output ?: model.output.state.collectAsStateWithLifecycle().value
+            val input =
+                if (controls == null) composer?.uiState?.collectAsStateWithLifecycle() else null
+            val localMessages by
+                remember(input, threadId) {
+                    derivedStateOf { input?.value?.messagesFor(threadId).orEmpty() }
+                }
+            val thread = state.thread?.takeIf { historyAvailable && it.id == threadId }
+            val missing = thread != null && state.phase == HistoryPhase.Missing
+            val transcript = state.transcript.takeIf { thread != null }
+            val presentation =
+                controls?.presentation
+                    ?: remember(transcript, output, threadId, localMessages) {
+                        conversationContent(transcript, output, threadId, localMessages, emptySet())
                     }
-                    add(
-                        anchorIndex.coerceAtLeast(0),
-                        ConversationActivityRow(
-                            activity,
-                            !replying &&
-                                messages.getOrNull(anchorIndex)?.feedbackHeaderPhase == null,
-                            summarizeRun,
-                            nextModelNotice,
-                        ),
-                    )
+            val content = presentation.messages.takeUnless { missing }.orEmpty()
+            val queue = presentation.queue.takeUnless { missing }.orEmpty()
+            val hasContent = transcript != null || content.isNotEmpty() || queue.isNotEmpty()
+            val firstReadFailed = !hasContent && thread != null && state.initialReadFailed
+            val waitingForHistory = historyAvailable && !hasContent && !firstReadFailed && !missing
+            val visit =
+                (readVisit
+                        ?: rememberConversationReadVisit(
+                            model,
+                            threadId,
+                            state.generation,
+                            interactive && historyAvailable,
+                        ))
+                    .value
+            val activeRun = if (controls == null) transcript?.activeRunId else controls.currentRunId
+            val execution =
+                when {
+                    transcript?.execution == HistoryExecution.Running && activeRun != null ->
+                        HistoryExecution.Running
+                    presentation.waitingToStart -> HistoryExecution.Queued
+                    else -> null
                 }
-            }
-        }
-    val historyRound =
-        state.readRound.takeIf {
-            transcript != null && state.phase == HistoryPhase.Loading
-        }
-    var historyProgressShown by remember(model, historyRound) { mutableStateOf(false) }
-    val showHistoryProgress =
-        historyRound != null &&
-            (historyProgressShown ||
-                state.consecutiveReadFailures >= 3 ||
-                state.refreshStartedStale &&
-                    activity == null &&
-                    queue.isEmpty() &&
-                    controls?.recoveryInProgress != true &&
-                    content.none { it.preview?.sending == true })
-    val window = currentWindowSizeDp()
-    val messageInset = if (isAtLeastMediumWindowWidth(window.width)) 32.dp else 24.dp
-    val linkTarget = linkPosition?.destination
-    val searchMessage =
-        remember(transcript, searchMessageAnchor) {
-            searchMessageAnchor?.let { transcript?.searchMessage(it.sequence) }
-        }
-    val inlineImages = artifactActions?.images != null
-    val requestedSearchTarget =
-        if (searchMessage != null && searchMessageAnchor != null) {
-            key(searchMessageAnchor, searchMessage, inlineImages) {
-                val target by
-                    produceState<ConversationFindTarget?>(null) {
-                        value =
-                            withContext(Dispatchers.Default) {
-                                searchMessage.workspaceSearchTarget(
-                                    searchMessageAnchor.range,
-                                    inlineImages,
-                                )
-                            }
-                    }
-                target
-            }
-        } else null
-    var revealedSearchTarget by
-        remember(model, threadId) { mutableStateOf<ConversationFindTarget?>(null) }
-    val searchTarget =
-        if (searchMessageAnchor == null) revealedSearchTarget else requestedSearchTarget
-    val readingTarget = findTarget ?: linkTarget ?: searchTarget
-    // Keep cached history usable while a failed lookup awaits a retry.
-    val waitingForSearch =
-        searchMessageAnchor != null &&
-            searchTarget == null &&
-            !missing &&
-            state.phase != HistoryPhase.Failed
-    LaunchedEffect(model, thread?.id, searchMessageAnchor) {
-        val anchor = searchMessageAnchor ?: return@LaunchedEffect
-        if (thread != null && model.searchMessageIsMissing(threadId, anchor.sequence)) {
-            revealedSearchTarget = null
-            onSearchMessageResolved(anchor, false)
-        }
-    }
-    val searchPositioned = requestedSearchTarget?.positioned == true
-    LaunchedEffect(searchMessageAnchor, requestedSearchTarget, searchPositioned) {
-        if (searchMessageAnchor != null && requestedSearchTarget != null && searchPositioned) {
-            revealedSearchTarget = requestedSearchTarget
-            onSearchMessageResolved(searchMessageAnchor, true)
-        }
-    }
-    val targetMessageId =
-        remember(readingTarget, content) {
-            when {
-                readingTarget == null -> null
-                !readingTarget.isRun -> readingTarget.id
-                else ->
-                    content
-                        .asSequence()
-                        .flatMap { (it.earlier + it.message).asSequence() }
-                        .firstOrNull { it.runId == readingTarget.id }
-                        ?.id
-            }
-        }
-    key(model, threadId) {
-        val position = rememberLazyListState()
-        val timelineFocus = remember { FocusRequester() }
-        val returningCode = codeReading?.returning?.takeIf { it.threadId == threadId }
-        val inputMode = LocalInputModeManager.current
-        var returnFromKeyboardQueue by remember { mutableStateOf(false) }
-        LaunchedEffect(queueOpen) {
-            if (
-                !queueOpen &&
-                    queue.isEmpty() &&
-                    inputMode.inputMode.isKeyboardFocus(returnFromKeyboardQueue)
-            )
-                timelineFocus.requestFocus()
-            returnFromKeyboardQueue = queueOpen && queueOpenedFromKeyboard
-        }
-        // Defer status changes that would resize the row under an active reading gesture.
-        val committed = remember { ConversationBookkeeping(incomingTimeline) }
-        val completionAnchor = completion?.anchorKey
-        val holdTimeline by
-            remember(position, completionAnchor, incomingTimeline) {
-                derivedStateOf(structuralEqualityPolicy()) {
-                    position.isScrollInProgress &&
-                        position.canScrollBackward &&
-                        (position.firstVisibleRowIsStatus() ||
-                            position.firstVisibleMessage()?.let { message ->
-                                committed.timeline.finishChangedFor(message, completionAnchor)
-                            } == true)
-                }
-            }
-        val shareRows = sharing?.rows
-        val shareReady = sharing != null && sharing.progress != ConversationShareProgress.Preparing
-        val timeline =
-            if (shareReady) shareRows.orEmpty().asReversed()
-            else if (holdTimeline && !missing) committed.timeline else incomingTimeline
-        var originalSharePosition by rememberConversationSharePosition()
-        val restoringSharePosition = shareVisit == null && originalSharePosition != null
-        SideEffect {
-            if (shareVisit != null) {
-                val original =
-                    originalSharePosition
-                        ?: position.captureSharePosition().also {
-                            originalSharePosition = it
+            val activeMessage =
+                remember(content, activeRun, execution) {
+                    if (execution == null) null
+                    else
+                        content.lastOrNull {
+                            it.message.isUnclaimedPrompt() ||
+                                (execution == HistoryExecution.Running &&
+                                    it.message.runId == activeRun &&
+                                    (it.message.isOutputReply() ||
+                                        it.message.role == HistoryRole.User))
                         }
-                if (shareReady && !original.selectionPresented) {
-                    position.restoreSharePosition(timeline, original, incomingTimeline)
-                    originalSharePosition = original.copy(selectionPresented = true)
                 }
-            } else if (
-                originalSharePosition != null && (incomingTimeline.isNotEmpty() || missing)
-            ) {
-                position.restoreSharePosition(incomingTimeline, checkNotNull(originalSharePosition))
-                originalSharePosition = null
-            }
-        }
-        val runningRows =
-            if (execution == HistoryExecution.Running) setOf(TimelineActivity) else emptySet()
-        val runningFrame = rememberRunningWaveFrame(position, runningRows)
-        val scope = rememberCoroutineScope()
-        var initialReadingPosition by
-            remember(linkPosition) {
-                mutableStateOf<ReadingPosition?>(null)
-            }
-        var positioned by remember(linkPosition, searchTarget) { mutableStateOf(false) }
-        var transcriptShown by remember { mutableStateOf(false) }
-        var findViewport by remember { mutableStateOf<LayoutCoordinates?>(null) }
-        val previewId = content.lastOrNull()?.preview?.eventId
-        var lastPreviewId by remember { mutableStateOf(previewId) }
-        val newestReply =
-            remember(content) {
-                content
-                    .lastOrNull {
-                        it.message.role == HistoryRole.Assistant && it.message.blocks.isNotEmpty()
+            val replying = activeMessage?.message?.isOutputReply() == true
+            val animateCurrentTurn =
+                interactive &&
+                    !missing &&
+                    (execution == HistoryExecution.Queued ||
+                        execution == HistoryExecution.Running && controls?.canStop != false)
+            val animatedReplyId =
+                activeMessage
+                    ?.takeIf {
+                        animateCurrentTurn &&
+                            execution == HistoryExecution.Running &&
+                            it.summary?.phase == ReplyPhase.Replying &&
+                            output.phase != RunOutputPhase.CatchingUp
                     }
                     ?.message
                     ?.id
+            val activity =
+                when (execution) {
+                    HistoryExecution.Running ->
+                        if (replying) R.string.conversation_replying
+                        else R.string.conversation_processing
+                    HistoryExecution.Queued -> R.string.conversation_run_queued
+                    else -> null
+                }
+            val summarizeRun = activeRun.takeIf {
+                execution == HistoryExecution.Running && !missing
             }
-        val atEnd by
-            remember(position) {
-                derivedStateOf {
-                    position.layoutInfo.totalItemsCount > 0 && !position.canScrollBackward
+            LaunchedWhenInteractive(visit, summarizeRun) { visit?.showRunActivity(summarizeRun) }
+            val activityText =
+                visit?.activityText?.collectAsStateWithLifecycle()?.value?.takeIf {
+                    it.runId == summarizeRun
+                }
+            val conversationRow by rememberConversationRow(listState, threadId)
+            val selectedChat = conversationRow.chat ?: thread
+            val modelEdits = conversationRow.modelEdits
+            val nextModelChange =
+                remember(transcript, selectedChat, modelEdits) {
+                    selectedChat?.let {
+                        transcript?.activeModelChange(it.withModelEdits(modelEdits))
+                    }
+                }
+            val nextModelNotice = nextModelChange?.let {
+                conversationModelNoticeLabel(it, modelOptions, preview = true)
+            }
+            val completion = presentation.completion.takeIf { !missing && activity == null }
+            // Request a follow-up only where it can be inserted, and show it only for the current
+            // key.
+            val followupKey =
+                completion?.followupKey?.takeIf { onFollowup != null && shareVisit == null }
+            LaunchedWhenInteractive(visit, followupKey) { visit?.showFollowup(followupKey) }
+            // A cached transcript can be laid out before the foreground read visit attaches.
+            val followupResult =
+                visit?.followup?.collectAsStateWithLifecycle()?.value?.takeIf {
+                    it.key == followupKey
+                } ?: followupKey?.let { model.cachedFollowup(threadId, state.generation, it) }
+            val incomingTimeline =
+                remember(
+                    content,
+                    activity,
+                    activeMessage,
+                    completion,
+                    summarizeRun,
+                    nextModelNotice,
+                ) {
+                    val messages = content.asReversed()
+                    buildList<ConversationTimelineRow> {
+                        addAll(messages)
+                        if (completion != null) {
+                            val index = messages.indexOfFirst { it.key == completion.anchorKey }
+                            add(index.coerceAtLeast(0), completion)
+                        }
+                        if (activity != null) {
+                            // Reverse layout places the status below its owning message.
+                            val anchorIndex = messages.indexOfFirst {
+                                it.key == activeMessage?.key ||
+                                    (summarizeRun != null &&
+                                        it.message.runId == summarizeRun &&
+                                        it.message.isTurnFeedback())
+                            }
+                            add(
+                                anchorIndex.coerceAtLeast(0),
+                                ConversationActivityRow(
+                                    activity,
+                                    !replying &&
+                                        messages.getOrNull(anchorIndex)?.feedbackHeaderPhase ==
+                                            null,
+                                    summarizeRun,
+                                    nextModelNotice,
+                                ),
+                            )
+                        }
+                    }
+                }
+            val historyRound =
+                state.readRound.takeIf {
+                    transcript != null && state.phase == HistoryPhase.Loading
+                }
+            var historyProgressShown by remember(model, historyRound) { mutableStateOf(false) }
+            val showHistoryProgress =
+                historyRound != null &&
+                    (historyProgressShown ||
+                        state.consecutiveReadFailures >= 3 ||
+                        state.refreshStartedStale &&
+                            activity == null &&
+                            queue.isEmpty() &&
+                            controls?.recoveryInProgress != true &&
+                            content.none { it.preview?.sending == true })
+            val window = currentWindowSizeDp()
+            val messageInset = if (isAtLeastMediumWindowWidth(window.width)) 32.dp else 24.dp
+            val linkTarget = linkPosition?.destination
+            val searchMessage =
+                remember(transcript, searchMessageAnchor) {
+                    searchMessageAnchor?.let { transcript?.searchMessage(it.sequence) }
+                }
+            val inlineImages = artifactActions?.images != null
+            val requestedSearchTarget =
+                if (searchMessage != null && searchMessageAnchor != null) {
+                    key(searchMessageAnchor, searchMessage, inlineImages) {
+                        val target by
+                            produceState<ConversationFindTarget?>(null) {
+                                value =
+                                    withContext(Dispatchers.Default) {
+                                        searchMessage.workspaceSearchTarget(
+                                            searchMessageAnchor.range,
+                                            inlineImages,
+                                        )
+                                    }
+                            }
+                        target
+                    }
+                } else null
+            var revealedSearchTarget by
+                remember(model, threadId) { mutableStateOf<ConversationFindTarget?>(null) }
+            val searchTarget =
+                if (searchMessageAnchor == null) revealedSearchTarget else requestedSearchTarget
+            val readingTarget = findTarget ?: linkTarget ?: searchTarget
+            // Keep cached history usable while a failed lookup awaits a retry.
+            val waitingForSearch =
+                searchMessageAnchor != null &&
+                    searchTarget == null &&
+                    !missing &&
+                    state.phase != HistoryPhase.Failed
+            LaunchedWhenInteractive(model, thread?.id, searchMessageAnchor) {
+                val anchor = searchMessageAnchor ?: return@LaunchedWhenInteractive
+                if (thread != null && model.searchMessageIsMissing(threadId, anchor.sequence)) {
+                    revealedSearchTarget = null
+                    onSearchMessageResolved(anchor, false)
                 }
             }
-        val density = LocalDensity.current
-        val currentFeedback = feedback?.currentSnackbarData
-        val queueFeedback = feedback?.takeIf {
-            queueOpen &&
-                !missing &&
-                (currentFeedback?.visuals as? ControlFailureSnackbar)?.kind == RunControlKind.Revoke
-        }
-        val jumpDistance = with(density) { 80.dp.roundToPx() }
-        // Measure the tail and the nearest four rows, including their message spacing.
-        val recentKeys =
-            remember(timeline) { listOf(TimelineEnd) + timeline.take(4).map { it.key } }
-        val recentSizes = remember(position) { mutableStateMapOf<String, Int>() }
-        val pastJumpThreshold by
-            remember(position, jumpDistance, recentKeys) {
-                derivedStateOf { position.pastEnd(jumpDistance, recentKeys, recentSizes) }
+            val searchPositioned = requestedSearchTarget?.positioned == true
+            LaunchedWhenInteractive(searchMessageAnchor, requestedSearchTarget, searchPositioned) {
+                if (
+                    searchMessageAnchor != null && requestedSearchTarget != null && searchPositioned
+                ) {
+                    revealedSearchTarget = requestedSearchTarget
+                    onSearchMessageResolved(searchMessageAnchor, true)
+                }
             }
-        SideEffect { recentSizes.keys.retainAll(recentKeys.toSet()) }
-        LaunchedEffect(model, threadId, linkPosition, returningCode) {
-            val source = linkPosition?.source
-            initialReadingPosition =
-                ReadingPosition(
+            val targetMessageId =
+                remember(readingTarget, content) {
                     when {
-                        returningCode != null -> returningCode.anchor
-                        source != null -> source.anchor
-                        else -> model.restoreReadingAnchor(threadId)
-                    },
-                )
-        }
-        val foundIndex =
-            remember(targetMessageId, timeline) {
-                if (targetMessageId == null) -1
-                else
-                    timeline.indexOfFirst {
-                        it is ConversationMessage && it.includes(targetMessageId)
+                        readingTarget == null -> null
+                        !readingTarget.isRun -> readingTarget.id
+                        else ->
+                            content
+                                .asSequence()
+                                .flatMap { (it.earlier + it.message).asSequence() }
+                                .firstOrNull { it.runId == readingTarget.id }
+                                ?.id
                     }
-            }
-        val pendingFind = readingTarget?.takeUnless { it.positioned }
-        val restored = initialReadingPosition
-        val restoredAnchor = restored?.anchor.takeUnless { positioned }
-        val restoredIndex =
-            remember(restoredAnchor, timeline) {
-                restoredAnchor?.let { anchor ->
-                    timeline.indexOfFirst {
-                        it is ConversationMessage && it.includes(anchor.eventId)
+                }
+            key(model, threadId) {
+                val position = rememberLazyListState()
+                val timelineFocus = remember { FocusRequester() }
+                val returningCode = codeReading?.returning?.takeIf { it.threadId == threadId }
+                val inputMode = LocalInputModeManager.current
+                var returnFromKeyboardQueue by remember { mutableStateOf(false) }
+                LaunchedWhenInteractive(queueOpen) {
+                    if (
+                        !queueOpen &&
+                            queue.isEmpty() &&
+                            inputMode.inputMode.isKeyboardFocus(returnFromKeyboardQueue)
+                    )
+                        timelineFocus.requestFocus()
+                    returnFromKeyboardQueue = queueOpen && queueOpenedFromKeyboard
+                }
+                // Defer status changes that would resize the row under an active reading gesture.
+                val committed = remember { ConversationBookkeeping(incomingTimeline) }
+                val completionAnchor = completion?.anchorKey
+                val holdTimeline by
+                    remember(position, completionAnchor, incomingTimeline) {
+                        derivedStateOf(structuralEqualityPolicy()) {
+                            position.isScrollInProgress &&
+                                position.canScrollBackward &&
+                                (position.firstVisibleRowIsStatus() ||
+                                    position.firstVisibleMessage()?.let { message ->
+                                        committed.timeline.finishChangedFor(
+                                            message,
+                                            completionAnchor,
+                                        )
+                                    } == true)
+                        }
                     }
-                } ?: -1
-            }
-        // Keep cached rows readable while an absent target waits for catch-up.
-        val waitingForAnchor =
-            (pendingFind != null && foundIndex < 0 ||
-                restoredAnchor != null && restoredIndex < 0) && state.phase == HistoryPhase.Loading
-        val canPosition =
-            restored != null &&
-                !positioned &&
-                !waitingForAnchor &&
-                !waitingForSearch &&
-                (hasContent || missing)
-        val positionOnFirstMeasure =
-            canPosition && hasContent && !missing && !transcriptShown && pendingFind == null
-        val showTimeline =
-            !hasContent ||
-                missing ||
-                pendingFind != null ||
-                transcriptShown ||
-                positioned ||
-                positionOnFirstMeasure ||
-                restored != null && (waitingForAnchor || waitingForSearch)
-        val visibleTimeline = if (showTimeline) timeline else emptyList()
-        val usageStore = model.runUsage
-        val terminatedRuns =
-            transcript
-                ?.terminatedRunIds
-                ?.takeIf { usageStore != null && usageAuthorized && !missing }
-                .orEmpty()
-        val usageAnchors =
-            remember(visibleTimeline, terminatedRuns, shareVisit) {
-                if (terminatedRuns.isEmpty() || shareVisit != null) emptyMap()
-                else runUsageAnchors(visibleTimeline, terminatedRuns)
-            }
-        val latestUsageAnchors by rememberUpdatedState(usageAnchors)
-        val lifecycle = LocalLifecycleOwner.current.lifecycle
-        LaunchedEffect(
-            usageStore,
-            threadId,
-            position,
-            lifecycle,
-            visible,
-            usageAuthorized,
-            shareVisit,
-        ) {
-            if (usageStore == null || !visible || !usageAuthorized || shareVisit != null)
-                return@LaunchedEffect
-            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                val viewport = Any()
-                try {
-                    snapshotFlow {
-                        if (latestUsageAnchors.isEmpty()) emptyList()
+                val shareRows = sharing?.rows
+                val shareReady =
+                    sharing != null && sharing.progress != ConversationShareProgress.Preparing
+                val timeline =
+                    if (shareReady) shareRows.orEmpty().asReversed()
+                    else if (holdTimeline && !missing) committed.timeline else incomingTimeline
+                var originalSharePosition by rememberConversationSharePosition()
+                val restoringSharePosition = shareVisit == null && originalSharePosition != null
+                SideEffect {
+                    if (shareVisit != null) {
+                        val original =
+                            originalSharePosition
+                                ?: position.captureSharePosition().also {
+                                    originalSharePosition = it
+                                }
+                        if (shareReady && !original.selectionPresented) {
+                            position.restoreSharePosition(timeline, original, incomingTimeline)
+                            originalSharePosition = original.copy(selectionPresented = true)
+                        }
+                    } else if (
+                        originalSharePosition != null && (incomingTimeline.isNotEmpty() || missing)
+                    ) {
+                        position.restoreSharePosition(
+                            incomingTimeline,
+                            checkNotNull(originalSharePosition),
+                        )
+                        originalSharePosition = null
+                    }
+                }
+                val runningRows =
+                    if (execution == HistoryExecution.Running) setOf(TimelineActivity)
+                    else emptySet()
+                val runningFrame = rememberRunningWaveFrame(position, runningRows)
+                val scope = rememberCoroutineScope()
+                var initialReadingPosition by
+                    remember(linkPosition) {
+                        mutableStateOf<ReadingPosition?>(null)
+                    }
+                var positioned by remember(linkPosition, searchTarget) { mutableStateOf(false) }
+                var transcriptShown by remember { mutableStateOf(false) }
+                var findViewport by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                val previewId = content.lastOrNull()?.preview?.eventId
+                var lastPreviewId by remember { mutableStateOf(previewId) }
+                val newestReply =
+                    remember(content) {
+                        content
+                            .lastOrNull {
+                                it.message.role == HistoryRole.Assistant &&
+                                    it.message.blocks.isNotEmpty()
+                            }
+                            ?.message
+                            ?.id
+                    }
+                val atEnd by
+                    remember(position) {
+                        derivedStateOf {
+                            position.layoutInfo.totalItemsCount > 0 && !position.canScrollBackward
+                        }
+                    }
+                val density = LocalDensity.current
+                val currentFeedback = feedback?.currentSnackbarData
+                val queueFeedback = feedback?.takeIf {
+                    queueOpen &&
+                        !missing &&
+                        (currentFeedback?.visuals as? ControlFailureSnackbar)?.kind ==
+                            RunControlKind.Revoke
+                }
+                val jumpDistance = with(density) { 80.dp.roundToPx() }
+                // Measure the tail and the nearest four rows, including their message spacing.
+                val recentKeys =
+                    remember(timeline) { listOf(TimelineEnd) + timeline.take(4).map { it.key } }
+                val recentSizes = remember(position) { mutableStateMapOf<String, Int>() }
+                val pastJumpThreshold by
+                    remember(position, jumpDistance, recentKeys) {
+                        derivedStateOf { position.pastEnd(jumpDistance, recentKeys, recentSizes) }
+                    }
+                SideEffect { recentSizes.keys.retainAll(recentKeys.toSet()) }
+                LaunchedEffect(model, threadId, linkPosition, returningCode) {
+                    val source = linkPosition?.source
+                    initialReadingPosition =
+                        ReadingPosition(
+                            when {
+                                returningCode != null -> returningCode.anchor
+                                source != null -> source.anchor
+                                else -> model.restoreReadingAnchor(threadId)
+                            },
+                        )
+                }
+                val foundIndex =
+                    remember(targetMessageId, timeline) {
+                        if (targetMessageId == null) -1
                         else
-                            position.layoutInfo.visibleItemsInfo.mapNotNull {
-                                latestUsageAnchors[it.key]
+                            timeline.indexOfFirst {
+                                it is ConversationMessage && it.includes(targetMessageId)
                             }
                     }
-                        .collect { usageStore.show(threadId, viewport, it) }
-                } finally {
-                    usageStore.hide(viewport)
-                }
-            }
-        }
-        val usageResults =
-            usageStore
-                ?.state
-                ?.collectAsStateWithLifecycle()
-                ?.value
-                ?.takeIf { it.threadId == threadId && usageAuthorized && !missing }
-                ?.results
-                .orEmpty()
-        var usageSelection by
-            remember(threadId, overlayDismissEpoch) { mutableStateOf<String?>(null) }
-        val selectedUsage =
-            usageSelection
-                ?.takeIf { visible && it in terminatedRuns && shareVisit == null }
-                ?.let { usageResults[it]?.usage }
-        LaunchedEffect(usageSelection, selectedUsage) {
-            if (selectedUsage == null) usageSelection = null
-        }
-        fun shareReplyAction(entry: ConversationMessage): (() -> Boolean)? {
-            if (shareVisit != null) return null
-            val reply = entry.replyTarget ?: return null
-            val open = onShareReply ?: return null
-            if (
-                reply.phase == ReplyPhase.Replying ||
-                    transcript == null ||
-                    !reply.message.eligibleForConversationShare(transcript)
-            )
-                return null
-            return { open(reply.message.id) }
-        }
-        fun debugRunId(entry: ConversationMessage): String? =
-            if (!debugRunLinksEnabled || shareVisit != null || !entry.turnEnd) null
-            else
-                entry.message.runId?.takeIf { it.isNotBlank() }
-                    ?: entry.replyTarget?.message?.runId?.takeIf { it.isNotBlank() }
-        fun entryHasReplyActions(entry: ConversationMessage): Boolean {
-            if (shareVisit != null) return false
-            val usageRun = usageAnchors[entry.key]
-            return hasVisibleReplyActions(
-                reply = entry.replyTarget?.message,
-                canShare = shareReplyAction(entry) != null,
-                canFork = onForkReply != null && entry.replyTarget?.forkMessage != null,
-                usageRunId = usageRun,
-                usageResult = usageResults[usageRun],
-                debugRunId = debugRunId(entry),
-            )
-        }
-        val tail = timeline.firstOrNull()
-        val tailHasReplyActions = tail is ConversationMessage && entryHasReplyActions(tail)
-        // Reserve end space in the stable item so the reverse list's origin stays fixed.
-        val endSpacerHeight =
-            when {
-                tail is ConversationCompletion ->
-                    ConversationTaskEndSpace - ConversationCompletionEndInset
-                // Read confirmation requires the end item to be visible at the viewport edge.
-                tail is ConversationActivityRow && tail.modelNotice != null ->
-                    ConversationTaskEndSpace
-                tail is ConversationActivityRow ||
-                    tail is ConversationMessage &&
-                        tail.message.status == "run.cancelled" &&
-                        !tailHasReplyActions -> ConversationActivityEndInset
-                tail is ConversationMessage &&
-                    tail.message.isTurnFeedback() &&
-                    !tailHasReplyActions -> ConversationTaskEndSpace
-                tailHasReplyActions -> ConversationTaskEndSpace - ReplyActionEndInset
-                else -> DefaultTimelineEndClearance
-            }
-        val waitingForTimeline = waitingForHistory || !showTimeline
-        val showSkeleton =
-            waitingForTimeline &&
-                thread != null &&
-                key(threadId) {
-                    rememberContentPresentationSkeleton(
-                        state.readRound,
-                        preparing = !showTimeline,
-                        readScope = Unit,
-                    )
-                }
-        val jumpIndex = if (pendingFind == null) -1 else foundIndex
-        val row = (if (jumpIndex >= 0) jumpIndex else restoredIndex) + 1
-        val offset =
-            if (jumpIndex < 0 && restoredIndex >= 0 && restoredAnchor != null)
-                with(density) {
-                    restoredAnchor.offsetDp.dp.roundToPx() - DefaultTimelineEndClearance.roundToPx()
-                }
-            else 0
-        if (showTimeline && hasContent && !missing && !transcriptShown) {
-            SideEffect {
-                if (positionOnFirstMeasure) {
-                    // Set the scroll request as the transcript replaces the loading rows.
-                    position.requestScrollToItem(row, offset)
-                    positioned = true
-                }
-                transcriptShown = true
-            }
-        }
-        LaunchedEffect(
-            linkPosition,
-            searchTarget,
-            canPosition,
-            positionOnFirstMeasure,
-            pendingFind,
-            jumpIndex,
-            row,
-            offset,
-        ) {
-            if (!canPosition || positionOnFirstMeasure) return@LaunchedEffect
-            if (pendingFind == null) {
-                position.scrollToItem(row, offset)
-            } else {
-                // A reader's gesture can cancel the scroll without cancelling this entry.
-                coroutineScope { launch { position.scrollToItem(row, offset) }.join() }
-                if (jumpIndex < 0) pendingFind.finishPositioning()
-            }
-            positioned = true
-        }
-        if (onLinkUnavailable != null) {
-            val missingLinkTarget =
-                positioned && linkTarget != null && readingTarget === linkTarget && foundIndex < 0
-            val linkUnavailable = missing || firstReadFailed || missingLinkTarget
-            val confirmedUnavailable =
-                missing ||
-                    missingLinkTarget &&
-                        state.phase == HistoryPhase.Ready &&
-                        state.source == ChatListSource.Network
-            LaunchedEffect(linkUnavailable, confirmedUnavailable, linkPosition) {
-                if (linkUnavailable) onLinkUnavailable(confirmedUnavailable)
-            }
-        }
-        if (onNotificationRunUnavailable != null && linkTarget != null) {
-            // Share selection and deferred layout can omit rows from the conversation history.
-            val timelineHistory = if (controls == null) state else controls.confirmed
-            val latestTimelineHistory = rememberUpdatedState(timelineHistory)
-            val latestMissing = rememberUpdatedState(missing)
-            val latestReadingTarget = rememberUpdatedState(readingTarget)
-            val latestTargetMessageId = rememberUpdatedState(targetMessageId)
-            val latestOnNotificationRunUnavailable =
-                rememberUpdatedState(onNotificationRunUnavailable)
-            LaunchedEffect(model, thread?.id, linkTarget, visible) {
-                if (!visible || thread == null) return@LaunchedEffect
-                val confirmed = model.awaitConfirmedHistory(threadId) ?: return@LaunchedEffect
-                val hasRun = snapshotFlow {
-                    val history = latestTimelineHistory.value
-                    when {
-                        latestMissing.value -> true
-                        latestReadingTarget.value !== linkTarget -> null
-                        history?.generation == confirmed.generation &&
-                            (history.confirmation?.revision ?: 0L) >= confirmed.revision &&
-                            history.phase == HistoryPhase.Ready &&
-                            history.source == ChatListSource.Network ->
-                            latestTargetMessageId.value != null
-                        else -> null
+                val pendingFind = readingTarget?.takeUnless { it.positioned }
+                val restored = initialReadingPosition
+                val restoredAnchor = restored?.anchor.takeUnless { positioned }
+                val restoredIndex =
+                    remember(restoredAnchor, timeline) {
+                        restoredAnchor?.let { anchor ->
+                            timeline.indexOfFirst {
+                                it is ConversationMessage && it.includes(anchor.eventId)
+                            }
+                        } ?: -1
+                    }
+                // Keep cached rows readable while an absent target waits for catch-up.
+                val waitingForAnchor =
+                    (pendingFind != null && foundIndex < 0 ||
+                        restoredAnchor != null && restoredIndex < 0) &&
+                        state.phase == HistoryPhase.Loading
+                val canPosition =
+                    restored != null &&
+                        !positioned &&
+                        !waitingForAnchor &&
+                        !waitingForSearch &&
+                        (hasContent || missing)
+                val positionOnFirstMeasure =
+                    canPosition && hasContent && !missing && !transcriptShown && pendingFind == null
+                val showTimeline =
+                    !hasContent ||
+                        missing ||
+                        pendingFind != null ||
+                        transcriptShown ||
+                        positioned ||
+                        positionOnFirstMeasure ||
+                        restored != null && (waitingForAnchor || waitingForSearch)
+                val visibleTimeline = if (showTimeline) timeline else emptyList()
+                val usageStore = model.runUsage
+                val terminatedRuns =
+                    transcript
+                        ?.terminatedRunIds
+                        ?.takeIf { usageStore != null && usageAuthorized && !missing }
+                        .orEmpty()
+                val usageAnchors =
+                    remember(visibleTimeline, terminatedRuns, shareVisit) {
+                        if (terminatedRuns.isEmpty() || shareVisit != null) emptyMap()
+                        else runUsageAnchors(visibleTimeline, terminatedRuns)
+                    }
+                val latestUsageAnchors by rememberUpdatedState(usageAnchors)
+                val lifecycle = LocalLifecycleOwner.current.lifecycle
+                LaunchedWhileInteractive(
+                    usageStore,
+                    threadId,
+                    position,
+                    lifecycle,
+                    usageAuthorized,
+                    shareVisit,
+                ) {
+                    if (usageStore == null || !usageAuthorized || shareVisit != null)
+                        return@LaunchedWhileInteractive
+                    lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                        val viewport = Any()
+                        try {
+                            snapshotFlow {
+                                if (latestUsageAnchors.isEmpty()) emptyList()
+                                else
+                                    position.layoutInfo.visibleItemsInfo.mapNotNull {
+                                        latestUsageAnchors[it.key]
+                                    }
+                            }
+                                .collect { usageStore.show(threadId, viewport, it) }
+                        } finally {
+                            usageStore.hide(viewport)
+                        }
                     }
                 }
-                    .filterNotNull()
-                    .first()
-                if (!hasRun) latestOnNotificationRunUnavailable.value()
-            }
-        }
-        val awaitingFindPosition = foundIndex >= 0 && pendingFind != null
-        val revealTarget = pendingFind?.takeIf { positioned && foundIndex >= 0 }
-        if (revealTarget != null) {
-            val findRowKey = timeline[foundIndex].key
-            LaunchedEffect(position, findRowKey) {
-                // A folded reply may still be laying out when the reader scrolls away.
-                snapshotFlow { position.layoutInfo.visibleItemsInfo.none { it.key == findRowKey } }
-                    .first { it }
-                revealTarget.finishPositioning()
-            }
-        }
-        val revealFindHit: (suspend (LayoutCoordinates) -> Unit)? =
-            if (revealTarget != null) {
-                { hit ->
-                    try {
-                        val viewport = snapshotFlow {
-                            findViewport?.takeIf { it.isAttached }
+                val usageResults =
+                    usageStore
+                        ?.state
+                        ?.collectAsStateWithLifecycle()
+                        ?.value
+                        ?.takeIf { it.threadId == threadId && usageAuthorized && !missing }
+                        ?.results
+                        .orEmpty()
+                var usageSelection by
+                    remember(threadId, overlayDismissEpoch) { mutableStateOf<String?>(null) }
+                val selectedUsage =
+                    usageSelection
+                        ?.takeIf { interactive && it in terminatedRuns && shareVisit == null }
+                        ?.let { usageResults[it]?.usage }
+                LaunchedEffect(usageSelection, selectedUsage) {
+                    if (selectedUsage == null) usageSelection = null
+                }
+                fun shareReplyAction(entry: ConversationMessage): (() -> Boolean)? {
+                    if (shareVisit != null) return null
+                    val reply = entry.replyTarget ?: return null
+                    val open = onShareReply ?: return null
+                    if (
+                        reply.phase == ReplyPhase.Replying ||
+                            transcript == null ||
+                            !reply.message.eligibleForConversationShare(transcript)
+                    )
+                        return null
+                    return { open(reply.message.id) }
+                }
+                fun debugRunId(entry: ConversationMessage): String? =
+                    if (!debugRunLinksEnabled || shareVisit != null || !entry.turnEnd) null
+                    else
+                        entry.message.runId?.takeIf { it.isNotBlank() }
+                            ?: entry.replyTarget?.message?.runId?.takeIf { it.isNotBlank() }
+                fun entryHasReplyActions(entry: ConversationMessage): Boolean {
+                    if (shareVisit != null) return false
+                    val usageRun = usageAnchors[entry.key]
+                    return hasVisibleReplyActions(
+                        reply = entry.replyTarget?.message,
+                        canShare = shareReplyAction(entry) != null,
+                        canFork = onForkReply != null && entry.replyTarget?.forkMessage != null,
+                        usageRunId = usageRun,
+                        usageResult = usageResults[usageRun],
+                        debugRunId = debugRunId(entry),
+                    )
+                }
+                val tail = timeline.firstOrNull()
+                val tailHasReplyActions = tail is ConversationMessage && entryHasReplyActions(tail)
+                // Reserve end space in the stable item so the reverse list's origin stays fixed.
+                val endSpacerHeight =
+                    when {
+                        tail is ConversationCompletion ->
+                            ConversationTaskEndSpace - ConversationCompletionEndInset
+                        // Read confirmation requires the end item to be visible at the viewport
+                        // edge.
+                        tail is ConversationActivityRow && tail.modelNotice != null ->
+                            ConversationTaskEndSpace
+                        tail is ConversationActivityRow ||
+                            tail is ConversationMessage &&
+                                tail.message.status == "run.cancelled" &&
+                                !tailHasReplyActions -> ConversationActivityEndInset
+                        tail is ConversationMessage &&
+                            tail.message.isTurnFeedback() &&
+                            !tailHasReplyActions -> ConversationTaskEndSpace
+                        tailHasReplyActions -> ConversationTaskEndSpace - ReplyActionEndInset
+                        else -> DefaultTimelineEndClearance
+                    }
+                val waitingForTimeline = waitingForHistory || !showTimeline
+                val showSkeleton =
+                    waitingForTimeline &&
+                        thread != null &&
+                        key(threadId) {
+                            rememberContentPresentationSkeleton(
+                                state.readRound,
+                                preparing = !showTimeline,
+                                readScope = Unit,
+                            )
+                        }
+                val jumpIndex = if (pendingFind == null) -1 else foundIndex
+                val row = (if (jumpIndex >= 0) jumpIndex else restoredIndex) + 1
+                val offset =
+                    if (jumpIndex < 0 && restoredIndex >= 0 && restoredAnchor != null)
+                        with(density) {
+                            restoredAnchor.offsetDp.dp.roundToPx() -
+                                DefaultTimelineEndClearance.roundToPx()
+                        }
+                    else 0
+                if (showTimeline && hasContent && !missing && !transcriptShown) {
+                    SideEffect {
+                        if (positionOnFirstMeasure) {
+                            // Set the scroll request as the transcript replaces the loading rows.
+                            position.requestScrollToItem(row, offset)
+                            positioned = true
+                        }
+                        transcriptShown = true
+                    }
+                }
+                LaunchedEffect(
+                    linkPosition,
+                    searchTarget,
+                    canPosition,
+                    positionOnFirstMeasure,
+                    pendingFind,
+                    jumpIndex,
+                    row,
+                    offset,
+                ) {
+                    if (!canPosition || positionOnFirstMeasure) return@LaunchedEffect
+                    if (pendingFind == null) {
+                        position.scrollToItem(row, offset)
+                    } else {
+                        // A reader's gesture can cancel the scroll without cancelling this entry.
+                        coroutineScope { launch { position.scrollToItem(row, offset) }.join() }
+                        if (interactive && jumpIndex < 0) pendingFind.finishPositioning()
+                    }
+                    positioned = true
+                }
+                if (interactive && positioned && pendingFind != null && jumpIndex < 0) {
+                    LaunchedEffect(pendingFind) { pendingFind.finishPositioning() }
+                }
+                if (onLinkUnavailable != null) {
+                    val missingLinkTarget =
+                        positioned &&
+                            linkTarget != null &&
+                            readingTarget === linkTarget &&
+                            foundIndex < 0
+                    val linkUnavailable = missing || firstReadFailed || missingLinkTarget
+                    val confirmedUnavailable =
+                        missing ||
+                            missingLinkTarget &&
+                                state.phase == HistoryPhase.Ready &&
+                                state.source == ChatListSource.Network
+                    LaunchedWhenInteractive(linkUnavailable, confirmedUnavailable, linkPosition) {
+                        if (linkUnavailable) onLinkUnavailable(confirmedUnavailable)
+                    }
+                }
+                if (onNotificationRunUnavailable != null && linkTarget != null) {
+                    // Share selection and deferred layout can omit rows from the conversation
+                    // history.
+                    val timelineHistory = if (controls == null) state else controls.confirmed
+                    val latestTimelineHistory = rememberUpdatedState(timelineHistory)
+                    val latestMissing = rememberUpdatedState(missing)
+                    val latestReadingTarget = rememberUpdatedState(readingTarget)
+                    val latestTargetMessageId = rememberUpdatedState(targetMessageId)
+                    val latestOnNotificationRunUnavailable =
+                        rememberUpdatedState(onNotificationRunUnavailable)
+                    LaunchedWhileInteractive(model, thread?.id, linkTarget) {
+                        if (thread == null) return@LaunchedWhileInteractive
+                        val confirmed =
+                            model.awaitConfirmedHistory(threadId) ?: return@LaunchedWhileInteractive
+                        val hasRun = snapshotFlow {
+                            val history = latestTimelineHistory.value
+                            when {
+                                latestMissing.value -> true
+                                latestReadingTarget.value !== linkTarget -> null
+                                history?.generation == confirmed.generation &&
+                                    (history.confirmation?.revision ?: 0L) >= confirmed.revision &&
+                                    history.phase == HistoryPhase.Ready &&
+                                    history.source == ChatListSource.Network ->
+                                    latestTargetMessageId.value != null
+                                else -> null
+                            }
                         }
                             .filterNotNull()
                             .first()
-                        if (hit.isAttached) {
-                            val bounds = viewport.localBoundingBoxOf(hit, clipBounds = false)
-                            val targetTop =
-                                (viewport.size.height - bounds.height).coerceAtLeast(0f) / 2f
-                            // The timeline scrolls in reverse layout order.
-                            position.scrollBy(targetTop - bounds.top)
+                        if (!hasRun) latestOnNotificationRunUnavailable.value()
+                    }
+                }
+                val awaitingFindPosition = foundIndex >= 0 && pendingFind != null
+                val revealTarget = pendingFind?.takeIf {
+                    interactive && positioned && foundIndex >= 0
+                }
+                if (revealTarget != null) {
+                    val findRowKey = timeline[foundIndex].key
+                    LaunchedEffect(position, findRowKey) {
+                        // A folded reply may still be laying out when the reader scrolls away.
+                        snapshotFlow {
+                            position.layoutInfo.visibleItemsInfo.none { it.key == findRowKey }
                         }
-                    } finally {
+                            .first { it }
                         revealTarget.finishPositioning()
                     }
                 }
-            } else null
-        LaunchedEffect(readingTarget, pendingFind) {
-            if (pendingFind == null) readingTarget?.expireHighlight()
-        }
-        val readingReady = positioned && !awaitingFindPosition && !waitingForSearch
-        LaunchedEffect(positioned, previewId) {
-            // A newly submitted local preview is an action in this chat. A restored preview
-            // belongs to the original attempt and should leave the restored reading position.
-            if (
-                shareVisit == null && positioned && previewId != null && previewId != lastPreviewId
-            ) {
-                pendingFind?.finishPositioning()
-                position.scrollToItem(0)
-            }
-            lastPreviewId = previewId
-        }
-        val latestConfirmed =
-            remember(transcript, content) {
-                val id =
-                    transcript
-                        ?.messages
-                        ?.lastOrNull {
-                            it.visibleInConversation() && it.id !in transcript.pendingInputIds
-                        }
-                        ?.id
-                content.lastOrNull { it.includes(id) }?.key
-            }
-        val completingReply = latestConfirmed?.takeIf { it == completionAnchor }
-        val latestAtReadingEdge by
-            remember(position, latestConfirmed, completionAnchor) {
-                derivedStateOf {
-                    val laidOut = position.layoutInfo.visibleItemsInfo
-                    val latest = laidOut.firstOrNull { it.key == latestConfirmed }
-                    when {
-                        latest == null && latestConfirmed != null -> false
-                        atEnd -> laidOut.any { it.key == TimelineEnd }
-                        latest != null && latest.key == completionAnchor ->
-                            // Suggestions can fill a short viewport below the newest reply.
-                            position.firstVisibleItemIndex < latest.index ||
-                                position.firstVisibleItemIndex == latest.index &&
-                                    position.firstVisibleItemScrollOffset == 0
-                        else -> false
-                    }
-                }
-            }
-        val displayedConfirmation =
-            when {
-                shareVisit != null -> null
-                !readingReady || latestConfirmed == null || !latestAtReadingEdge -> null
-                state.confirmation != null -> state.confirmation
-                else ->
-                    state.cachedConfirmation?.let { cached ->
-                        val canConfirm by
-                            remember(listState, threadId, cached.readBoundary) {
-                                derivedStateOf(structuralEqualityPolicy()) {
-                                    listState.value.canConfirmCachedRead(
-                                        threadId,
-                                        cached.readBoundary,
-                                    )
+                val revealFindHit: (suspend (LayoutCoordinates) -> Unit)? =
+                    if (revealTarget != null) {
+                        { hit ->
+                            try {
+                                val viewport = snapshotFlow {
+                                    findViewport?.takeIf { it.isAttached }
                                 }
+                                    .filterNotNull()
+                                    .first()
+                                if (hit.isAttached) {
+                                    val bounds =
+                                        viewport.localBoundingBoxOf(hit, clipBounds = false)
+                                    val targetTop =
+                                        (viewport.size.height - bounds.height).coerceAtLeast(0f) /
+                                            2f
+                                    // The timeline scrolls in reverse layout order.
+                                    position.scrollBy(targetTop - bounds.top)
+                                }
+                            } finally {
+                                revealTarget.finishPositioning()
                             }
-                        cached.takeIf { canConfirm }
-                    }
-            }
-        LaunchedEffect(visit, displayedConfirmation) {
-            displayedConfirmation?.let { visit?.confirmDisplayed(it) }
-        }
-        val trackReply = readingReady && shareVisit == null && !restoringSharePosition
-        val replyBadge =
-            committed.replyBadge(
-                trackReply && visible && latestAtReadingEdge,
-                trackReply && (!atEnd || completingReply != null),
-                newestReply,
-            )
-        SideEffect {
-            val lateFollowup =
-                followupResult?.followup != null &&
-                    committed.waitingFollowupKey == followupResult.key
-            if (trackReply) {
-                // At the end, the reverse list stays anchored as the completion row grows.
-                if (!atEnd) {
-                    position.keepMessageWhenStatusMoves(
-                        committed.timeline,
-                        timeline,
-                        completionAnchor,
-                        keepOffset = lateFollowup,
-                    )
-                }
-            }
-            committed.timeline = timeline
-            committed.waitingFollowupKey = followupKey.takeIf { followupResult?.followup == null }
-            committed.commitReply(newestReply, replyBadge)
-        }
-        LaunchedEffect(model, thread?.id, position, readingReady, visible, density, shareVisit) {
-            if (!readingReady || !visible || thread == null || shareVisit != null)
-                return@LaunchedEffect
-            snapshotFlow {
-                when {
-                    position.isScrollInProgress -> null
-                    !position.canScrollBackward -> ReadingPosition(null)
-                    else ->
-                        position.firstVisibleMessage()?.let {
-                            ReadingPosition(it.readingAnchor(density))
                         }
+                    } else null
+                LaunchedWhileInteractive(readingTarget, pendingFind) {
+                    if (pendingFind == null) readingTarget?.expireHighlight()
                 }
-            }
-                .filterNotNull()
-                .collect { model.rememberReadingAnchor(threadId, it.anchor) }
-        }
-        val revealHiddenReply = atEnd && completingReply != null && !latestAtReadingEdge
-        val newReplyUnseen =
-            replyBadge.newReply || (!replyBadge.hasSeenLatest && conversationRow.unread)
-        val workflowOpen = workflowOverlay?.open == true
-        val jump =
-            when {
-                workflowOpen -> null
-                shareVisit != null -> null
-                missing || !readingReady -> null
-                newReplyUnseen && (position.canScrollBackward || revealHiddenReply) ->
-                    R.string.conversation_new_reply
-                atEnd || !position.canScrollBackward -> null
-                !pastJumpThreshold -> null
-                activity != null -> R.string.conversation_view_progress
-                else -> R.string.conversation_jump_latest
-            }
-        val restoringLink = mailLinkRestore ?: linkFocusKey
-        val linkRestored = {
-            if (mailLinkRestore != null) mailLinkRestore = null else onLinkFocusRestored()
-        }
-        val links =
-            if (onLink != null || mailModel != null) {
-                ConversationLinkActions(
-                    { link, key ->
-                        val anchor =
-                            position
-                                .firstVisibleMessage()
-                                ?.takeIf { position.canScrollBackward }
-                                ?.readingAnchor(density)
-                        val source = ConversationLinkSource(key, anchor)
-                        val review = nativeMail(link)
-                        if (review != null) {
-                            mailReview =
-                                ConversationMailVisit(
-                                    review,
-                                    link,
-                                    source,
-                                    awaitBatchSwitch =
-                                        review is MailReviewLink.Batch &&
-                                            mailModel?.switches?.value?.batchEnabled == null,
-                                )
-                        } else onLink?.invoke(link, source)
-                    },
-                    restoringLink.takeIf { readingReady },
-                    linkRestored,
-                    canOpenTriggerLink,
-                    isNativeMail = { nativeMail(it) != null },
-                    canOpenNonMail = onLink != null,
-                )
-            } else null
-        val browserUnavailable =
-            remember(onBrowserUnavailable, threadId) {
-                onBrowserUnavailable?.let { report -> { report(threadId) } }
-            }
-        val sourceFocus = artifactActions?.restoreKey ?: restoringLink
-        val imageReply = imageFocusReply(sourceFocus)
-        val attachmentMessage = attachmentFocusMessage(sourceFocus)
-        val returnMessage =
-            imageReply
-                ?: attachmentMessage
-                ?: artifactCardFocusTurn(sourceFocus)
-                ?: triggerFocusMessage(restoringLink)
-                ?: markdownLinkFocusReply(restoringLink)
-        if (returnMessage != null && readingReady) {
-            LaunchedEffect(sourceFocus, visibleTimeline) {
-                val index = visibleTimeline.indexOfFirst {
-                    it is ConversationMessage && it.includes(returnMessage)
-                }
-                val keyboardMode = inputMode.inputMode == InputMode.Keyboard
-                if (index < 0 && (!keyboardMode || timelineFocus.requestFocus())) {
-                    if (artifactActions?.restoreKey != null) artifactActions.restored()
-                    else linkRestored()
-                } else if (
-                    index >= 0 &&
-                        position.layoutInfo.visibleItemsInfo.none {
-                            it.key == visibleTimeline[index].key
-                        }
-                ) {
-                    position.scrollToItem(index + 1)
-                }
-            }
-        }
-        val visibleArtifacts =
-            if (returnMessage != null && !readingReady) artifactActions?.copy(restoreKey = null)
-            else artifactActions
-        if (codeReading != null && returningCode != null && readingReady) {
-            LaunchedEffect(returningCode, timeline) {
-                val index = timeline.indexOfFirst {
-                    it is ConversationMessage && it.includes(returningCode.target.messageId)
-                }
-                if (index < 0) {
-                    val keyboardMode = inputMode.inputMode == InputMode.Keyboard
-                    if (!keyboardMode || timelineFocus.requestFocus())
-                        codeReading.restored(returningCode)
-                } else if (
-                    position.layoutInfo.visibleItemsInfo.none { it.key == timeline[index].key }
-                ) {
-                    position.scrollToItem(index + 1)
-                }
-            }
-        }
-        val codeFocus = LocalFocusManager.current
-        val codeKeyboard = LocalSoftwareKeyboardController.current
-        val code = codeReading?.let { reading ->
-            ConversationCodeActions(
-                open = { target, previewOffsetPx ->
-                    val anchor = position.firstVisibleMessage()?.readingAnchor(density)
-                    codeFocus.clearFocus()
-                    codeKeyboard?.hide()
-                    reading.open(threadId, target, anchor, previewOffsetPx)
-                },
-                returning = returningCode.takeIf { readingReady },
-                restored = reading::restored,
-                feedback = { onCopyFeedback?.invoke(it) },
-                mermaid = reading.mermaid,
-            )
-        }
-        val settledForMotion =
-            visible &&
-                visit != null &&
-                !missing &&
-                showTimeline &&
-                readingReady &&
-                sourceFocus == null &&
-                returningCode == null
-        val reducedMotion = rememberReducedMotion()
-        val motion =
-            if (settledForMotion) {
-                // Use the read that produced the displayed rows, even when the route and its
-                // parent collect the history flow in different frames.
-                val presentedHistory = if (controls == null) state else controls.confirmed
-                key(visit) {
-                    rememberConversationMotion(
-                        ConversationMotionFrame(
-                            visibleTimeline,
-                            presentedHistory?.transcript,
-                            presentedHistory?.liveHistoryAfter,
-                            output,
-                            previewId,
-                            followupKey,
-                            hasFollowup = followupResult?.followup != null,
-                        ),
-                        following = !reducedMotion && atEnd && !position.isScrollInProgress,
-                    )
-                }
-            } else ConversationMotion.Immediate
-        // Let the restored viewport and its initial jump label lay out before enabling its fade.
-        var animateJump by
-            remember(visit, settledForMotion, reducedMotion) { mutableStateOf(false) }
-        LaunchedEffect(visit, settledForMotion, reducedMotion) {
-            if (settledForMotion && !reducedMotion) {
-                withFrameNanos {}
-                animateJump = true
-            }
-        }
-        val contentWidth = Modifier.widthIn(max = ConversationContentMaxWidth)
-        val avatarViewport = remember { LayoutBoundsHolder() }
-        val markdownTimeFormat = rememberMarkdownTimeFormat()
-        Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-            BoxWithConstraints(
-                Modifier.weight(1f).fillMaxWidth(),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-                val emptyViewport =
-                    (maxHeight - 24.dp - DefaultTimelineEndClearance).coerceAtLeast(0.dp)
-                LazyColumn(
-                    contentWidth
-                        .fillMaxSize()
-                        .testTag("conversation")
-                        .focusRequester(timelineFocus)
-                        .focusable()
-                        .then(
-                            if (animateCurrentTurn) Modifier.layoutBounds(avatarViewport)
-                            else Modifier,
-                        )
-                        .then(
-                            if (awaitingFindPosition)
-                                Modifier.onGloballyPositioned { findViewport = it }
-                            else Modifier,
-                        ),
-                    state = position,
-                    reverseLayout = true,
-                    contentPadding =
-                        PaddingValues(
-                            start = messageInset,
-                            end = messageInset,
-                            top = 24.dp,
-                        ),
-                    verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.Top),
-                ) {
-                    // A stable last item anchors the viewport even when a stream grows or the IME
-                    // resizes it.
-                    item(key = TimelineEnd) {
-                        Box(
-                            Modifier.fillMaxWidth().height(endSpacerHeight).onSizeChanged {
-                                recentSizes[TimelineEnd] = it.height
-                            },
-                        )
+                val readingReady = positioned && !awaitingFindPosition && !waitingForSearch
+                LaunchedEffect(positioned, previewId) {
+                    // A newly submitted local preview is an action in this chat. A restored preview
+                    // belongs to the original attempt and should leave the restored reading
+                    // position.
+                    if (
+                        shareVisit == null &&
+                            positioned &&
+                            previewId != null &&
+                            previewId != lastPreviewId
+                    ) {
+                        pendingFind?.finishPositioning()
+                        position.scrollToItem(0)
                     }
-                    itemsIndexed(visibleTimeline, key = { _, entry -> entry.key }) { index, entry ->
-                        val trackSize =
-                            Modifier.animateItem(null, motion.placement, null)
-                                .then(
-                                    if (index < 4)
-                                        Modifier.onSizeChanged {
-                                            recentSizes[entry.key] = it.height
+                    lastPreviewId = previewId
+                }
+                val latestConfirmed =
+                    remember(transcript, content) {
+                        val id =
+                            transcript
+                                ?.messages
+                                ?.lastOrNull {
+                                    it.visibleInConversation() &&
+                                        it.id !in transcript.pendingInputIds
+                                }
+                                ?.id
+                        content.lastOrNull { it.includes(id) }?.key
+                    }
+                val completingReply = latestConfirmed?.takeIf { it == completionAnchor }
+                val latestAtReadingEdge by
+                    remember(position, latestConfirmed, completionAnchor) {
+                        derivedStateOf {
+                            val laidOut = position.layoutInfo.visibleItemsInfo
+                            val latest = laidOut.firstOrNull { it.key == latestConfirmed }
+                            when {
+                                latest == null && latestConfirmed != null -> false
+                                atEnd -> laidOut.any { it.key == TimelineEnd }
+                                latest != null && latest.key == completionAnchor ->
+                                    // Suggestions can fill a short viewport below the newest reply.
+                                    position.firstVisibleItemIndex < latest.index ||
+                                        position.firstVisibleItemIndex == latest.index &&
+                                            position.firstVisibleItemScrollOffset == 0
+                                else -> false
+                            }
+                        }
+                    }
+                val displayedConfirmation =
+                    when {
+                        !interactive || shareVisit != null -> null
+                        !readingReady || latestConfirmed == null || !latestAtReadingEdge -> null
+                        state.confirmation != null -> state.confirmation
+                        else ->
+                            state.cachedConfirmation?.let { cached ->
+                                val canConfirm by
+                                    remember(listState, threadId, cached.readBoundary) {
+                                        derivedStateOf(structuralEqualityPolicy()) {
+                                            listState.value.canConfirmCachedRead(
+                                                threadId,
+                                                cached.readBoundary,
+                                            )
                                         }
+                                    }
+                                cached.takeIf { canConfirm }
+                            }
+                    }
+                LaunchedEffect(visit, displayedConfirmation) {
+                    displayedConfirmation?.let { visit?.confirmDisplayed(it) }
+                }
+                val trackReply = readingReady && shareVisit == null && !restoringSharePosition
+                val replyBadge =
+                    committed.replyBadge(
+                        trackReply && interactive && latestAtReadingEdge,
+                        trackReply && (!atEnd || completingReply != null),
+                        newestReply,
+                    )
+                SideEffect {
+                    val lateFollowup =
+                        followupResult?.followup != null &&
+                            committed.waitingFollowupKey == followupResult.key
+                    if (trackReply) {
+                        // At the end, the reverse list stays anchored as the completion row grows.
+                        if (!atEnd) {
+                            position.keepMessageWhenStatusMoves(
+                                committed.timeline,
+                                timeline,
+                                completionAnchor,
+                                keepOffset = lateFollowup,
+                            )
+                        }
+                    }
+                    committed.timeline = timeline
+                    committed.waitingFollowupKey = followupKey.takeIf {
+                        followupResult?.followup == null
+                    }
+                    committed.commitReply(newestReply, replyBadge)
+                }
+                LaunchedWhileInteractive(
+                    model,
+                    thread?.id,
+                    position,
+                    readingReady,
+                    density,
+                    shareVisit,
+                ) {
+                    if (!readingReady || thread == null || shareVisit != null)
+                        return@LaunchedWhileInteractive
+                    snapshotFlow {
+                        when {
+                            position.isScrollInProgress -> null
+                            !position.canScrollBackward -> ReadingPosition(null)
+                            else ->
+                                position.firstVisibleMessage()?.let {
+                                    ReadingPosition(it.readingAnchor(density))
+                                }
+                        }
+                    }
+                        .filterNotNull()
+                        .collect { model.rememberReadingAnchor(threadId, it.anchor) }
+                }
+                val revealHiddenReply = atEnd && completingReply != null && !latestAtReadingEdge
+                val newReplyUnseen =
+                    replyBadge.newReply || (!replyBadge.hasSeenLatest && conversationRow.unread)
+                val workflowOpen = workflowOverlay?.open == true
+                val jump =
+                    when {
+                        workflowOpen -> null
+                        shareVisit != null -> null
+                        missing || !readingReady -> null
+                        newReplyUnseen && (position.canScrollBackward || revealHiddenReply) ->
+                            R.string.conversation_new_reply
+                        atEnd || !position.canScrollBackward -> null
+                        !pastJumpThreshold -> null
+                        activity != null -> R.string.conversation_view_progress
+                        else -> R.string.conversation_jump_latest
+                    }
+                val restoringLink = mailLinkRestore ?: linkFocusKey
+                val linkRestored = {
+                    if (mailLinkRestore != null) mailLinkRestore = null else onLinkFocusRestored()
+                }
+                val links =
+                    if (onLink != null || mailModel != null) {
+                        ConversationLinkActions(
+                            { link, key ->
+                                val anchor =
+                                    position
+                                        .firstVisibleMessage()
+                                        ?.takeIf { position.canScrollBackward }
+                                        ?.readingAnchor(density)
+                                val source = ConversationLinkSource(key, anchor)
+                                val review = nativeMail(link)
+                                if (review != null) {
+                                    mailReview =
+                                        ConversationMailVisit(
+                                            review,
+                                            link,
+                                            source,
+                                            awaitBatchSwitch =
+                                                review is MailReviewLink.Batch &&
+                                                    mailModel?.switches?.value?.batchEnabled ==
+                                                        null,
+                                        )
+                                } else onLink?.invoke(link, source)
+                            },
+                            restoringLink.takeIf { interactive && readingReady },
+                            linkRestored,
+                            canOpenTriggerLink,
+                            isNativeMail = { nativeMail(it) != null },
+                            canOpenNonMail = onLink != null,
+                        )
+                    } else null
+                val browserUnavailable =
+                    remember(onBrowserUnavailable, threadId) {
+                        onBrowserUnavailable?.let { report -> { report(threadId) } }
+                    }
+                val sourceFocus = artifactActions?.restoreKey ?: restoringLink
+                val imageReply = imageFocusReply(sourceFocus)
+                val attachmentMessage = attachmentFocusMessage(sourceFocus)
+                val returnMessage =
+                    imageReply
+                        ?: attachmentMessage
+                        ?: artifactCardFocusTurn(sourceFocus)
+                        ?: triggerFocusMessage(restoringLink)
+                        ?: markdownLinkFocusReply(restoringLink)
+                if (interactive && returnMessage != null && readingReady) {
+                    LaunchedEffect(sourceFocus, visibleTimeline) {
+                        val index = visibleTimeline.indexOfFirst {
+                            it is ConversationMessage && it.includes(returnMessage)
+                        }
+                        val keyboardMode = inputMode.inputMode == InputMode.Keyboard
+                        if (index < 0 && (!keyboardMode || timelineFocus.requestFocus())) {
+                            if (artifactActions?.restoreKey != null) artifactActions.restored()
+                            else linkRestored()
+                        } else if (
+                            index >= 0 &&
+                                position.layoutInfo.visibleItemsInfo.none {
+                                    it.key == visibleTimeline[index].key
+                                }
+                        ) {
+                            position.scrollToItem(index + 1)
+                        }
+                    }
+                }
+                val visibleArtifacts =
+                    if (!interactive || (returnMessage != null && !readingReady)) {
+                        artifactActions?.copy(restoreKey = null)
+                    } else artifactActions
+                if (interactive && codeReading != null && returningCode != null && readingReady) {
+                    LaunchedEffect(returningCode, timeline) {
+                        val index = timeline.indexOfFirst {
+                            it is ConversationMessage && it.includes(returningCode.target.messageId)
+                        }
+                        if (index < 0) {
+                            val keyboardMode = inputMode.inputMode == InputMode.Keyboard
+                            if (!keyboardMode || timelineFocus.requestFocus())
+                                codeReading.restored(returningCode)
+                        } else if (
+                            position.layoutInfo.visibleItemsInfo.none {
+                                it.key == timeline[index].key
+                            }
+                        ) {
+                            position.scrollToItem(index + 1)
+                        }
+                    }
+                }
+                val codeFocus = LocalFocusManager.current
+                val codeKeyboard = LocalSoftwareKeyboardController.current
+                val code = codeReading?.let { reading ->
+                    ConversationCodeActions(
+                        open = { target, previewOffsetPx ->
+                            val anchor = position.firstVisibleMessage()?.readingAnchor(density)
+                            codeFocus.clearFocus()
+                            codeKeyboard?.hide()
+                            reading.open(threadId, target, anchor, previewOffsetPx)
+                        },
+                        returning = returningCode.takeIf { interactive && readingReady },
+                        restored = reading::restored,
+                        feedback = { onCopyFeedback?.invoke(it) },
+                        mermaid = reading.mermaid,
+                    )
+                }
+                val settledForMotion =
+                    interactive &&
+                        visit != null &&
+                        !missing &&
+                        showTimeline &&
+                        readingReady &&
+                        sourceFocus == null &&
+                        returningCode == null
+                val reducedMotion = rememberReducedMotion()
+                val motion =
+                    if (settledForMotion) {
+                        // Use the read that produced the displayed rows, even when the route and
+                        // its
+                        // parent collect the history flow in different frames.
+                        val presentedHistory = if (controls == null) state else controls.confirmed
+                        key(visit) {
+                            rememberConversationMotion(
+                                ConversationMotionFrame(
+                                    visibleTimeline,
+                                    presentedHistory?.transcript,
+                                    presentedHistory?.liveHistoryAfter,
+                                    output,
+                                    previewId,
+                                    followupKey,
+                                    hasFollowup = followupResult?.followup != null,
+                                ),
+                                following = !reducedMotion && atEnd && !position.isScrollInProgress,
+                            )
+                        }
+                    } else ConversationMotion.Immediate
+                // Let the restored viewport and its initial jump label lay out before enabling its
+                // fade.
+                var animateJump by
+                    remember(visit, settledForMotion, reducedMotion) { mutableStateOf(false) }
+                LaunchedEffect(visit, settledForMotion, reducedMotion) {
+                    if (settledForMotion && !reducedMotion) {
+                        withFrameNanos {}
+                        animateJump = true
+                    }
+                }
+                val contentWidth = Modifier.widthIn(max = ConversationContentMaxWidth)
+                val avatarViewport = remember { LayoutBoundsHolder() }
+                val markdownTimeFormat = rememberMarkdownTimeFormat()
+                Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    BoxWithConstraints(
+                        Modifier.weight(1f).fillMaxWidth(),
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
+                        val emptyViewport =
+                            (maxHeight - 24.dp - DefaultTimelineEndClearance).coerceAtLeast(0.dp)
+                        LazyColumn(
+                            contentWidth
+                                .fillMaxSize()
+                                .testTag("conversation")
+                                .focusRequester(timelineFocus)
+                                .focusable()
+                                .then(
+                                    if (animateCurrentTurn) Modifier.layoutBounds(avatarViewport)
                                     else Modifier,
                                 )
-                        val entrance = motion.entrance(entry, ConversationEntrance.Row)
-                        when (entry) {
-                            is ConversationCompletion -> {
-                                val anchored =
-                                    (timeline.getOrNull(index + 1) as? ConversationMessage)
-                                        ?.takeIf { it.key == entry.anchorKey }
-                                val completionTop =
-                                    if (anchored != null && entryHasReplyActions(anchored))
-                                        20.dp - ReplyActionEndInset
-                                    else 16.dp
-                                ConversationCompletionRow(
-                                    followupResult
-                                        ?.takeIf { it.key == entry.followupKey }
-                                        ?.followup,
-                                    trackSize
-                                        .padding(top = completionTop)
-                                        .conversationEntrance(entrance),
-                                    completedAtMillis = entry.completedAtMillis,
-                                    onFollowup = onFollowup,
-                                    followupModifier =
-                                        Modifier.conversationEntrance(
-                                            motion.followup(entry.followupKey),
-                                            lift = false,
-                                        ),
+                                .then(
+                                    if (awaitingFindPosition)
+                                        Modifier.onGloballyPositioned { findViewport = it }
+                                    else Modifier,
+                                ),
+                            state = position,
+                            reverseLayout = true,
+                            contentPadding =
+                                PaddingValues(
+                                    start = messageInset,
+                                    end = messageInset,
+                                    top = 24.dp,
+                                ),
+                            verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.Top),
+                        ) {
+                            // A stable last item anchors the viewport even when a stream grows or
+                            // the IME
+                            // resizes it.
+                            item(key = TimelineEnd) {
+                                Box(
+                                    Modifier.fillMaxWidth().height(endSpacerHeight).onSizeChanged {
+                                        recentSizes[TimelineEnd] = it.height
+                                    },
                                 )
                             }
-                            is ConversationActivityRow ->
-                                Column(
-                                    trackSize
-                                        .fillMaxWidth()
-                                        .padding(
-                                            top =
-                                                when {
-                                                    index == timeline.lastIndex -> 0.dp
-                                                    entry.showHeader -> 20.dp
-                                                    else -> 8.dp
-                                                },
+                            itemsIndexed(visibleTimeline, key = { _, entry -> entry.key }) {
+                                index,
+                                entry ->
+                                val trackSize =
+                                    Modifier.animateItem(null, motion.placement, null)
+                                        .then(
+                                            if (index < 4)
+                                                Modifier.onSizeChanged {
+                                                    recentSizes[entry.key] = it.height
+                                                }
+                                            else Modifier,
                                         )
-                                        .conversationEntrance(entrance),
-                                ) {
-                                    if (entry.showHeader) {
-                                        ConversationReplyHeader(
-                                            animateAvatarIn =
-                                                avatarViewport.takeIf {
-                                                    animateCurrentTurn && entry.runId == activeRun
-                                                },
-                                        )
-                                    }
-                                    ConversationActivity(
-                                        activityText?.takeIf { it.runId == entry.runId }?.text
-                                            ?: stringResource(entry.label),
-                                        queued = entry.label == R.string.conversation_run_queued,
-                                        runningFrame = runningFrame,
-                                        controls =
-                                            controls.takeIf { it?.currentRunId == entry.runId },
-                                        alignTail = index == 0 && entry.modelNotice == null,
-                                    )
-                                    entry.modelNotice?.let {
-                                        ConversationModelNotice(
-                                            it,
-                                            Modifier.padding(top = 8.dp),
-                                            preview = true,
-                                        )
-                                    }
-                                }
-                            is ConversationMessage -> {
-                                val entryKey = entry.key
-                                val awaitingFind by rememberUpdatedState(awaitingFindPosition)
-                                val beforeRichContentResize =
-                                    remember(position, entryKey) {
-                                        {
-                                            if (
-                                                !awaitingFind &&
-                                                    position.canScrollBackward &&
-                                                    !position.isScrollInProgress
-                                            ) {
-                                                position.keepReplyTop(entryKey)
-                                            }
-                                        }
-                                    }
-                                if (sharing != null && shareReady) {
-                                    val message = entry.message
-                                    CompositionLocalProvider(
-                                        LocalMarkdownTimeFormat provides markdownTimeFormat,
-                                        LocalBeforeMathResize provides beforeRichContentResize,
-                                    ) {
-                                        ConversationShareChoice(
-                                            message,
-                                            selected = message.id in sharing.selected,
-                                            onClick = { shareVisit.toggle(message.id) },
-                                            modifier =
-                                                Modifier.padding(
-                                                    top =
-                                                        if (index == timeline.lastIndex) 0.dp
-                                                        else 20.dp,
+                                val entrance = motion.entrance(entry, ConversationEntrance.Row)
+                                when (entry) {
+                                    is ConversationCompletion -> {
+                                        val anchored =
+                                            (timeline.getOrNull(index + 1) as? ConversationMessage)
+                                                ?.takeIf { it.key == entry.anchorKey }
+                                        val completionTop =
+                                            if (anchored != null && entryHasReplyActions(anchored))
+                                                20.dp - ReplyActionEndInset
+                                            else 16.dp
+                                        ConversationCompletionRow(
+                                            followupResult
+                                                ?.takeIf { it.key == entry.followupKey }
+                                                ?.followup,
+                                            trackSize
+                                                .padding(top = completionTop)
+                                                .conversationEntrance(entrance),
+                                            completedAtMillis = entry.completedAtMillis,
+                                            onFollowup = onFollowup,
+                                            followupModifier =
+                                                Modifier.conversationEntrance(
+                                                    motion.followup(entry.followupKey),
+                                                    lift = false,
                                                 ),
                                         )
                                     }
-                                    return@itemsIndexed
-                                }
-                                val highlight =
-                                    readingTarget
-                                        ?.takeIf { positioned && entry.includes(targetMessageId) }
-                                        ?.let {
-                                            ConversationFindHighlight(
-                                                it,
-                                                revealFindHit,
-                                                checkNotNull(targetMessageId),
-                                            )
-                                        }
-                                val previous = timeline.getOrNull(index + 1) as? ConversationMessage
-                                val statusWithReply =
-                                    entry.feedbackHeaderPhase == null &&
-                                        entry.message.runId != null &&
-                                        entry.message.runId == previous?.message?.runId &&
-                                        previous.message.hasReplyBody() &&
-                                        entry.message.isTurnFeedback()
-                                val followedByFinish =
-                                    (timeline.getOrNull(index - 1) as? ConversationCompletion)
-                                        ?.anchorKey == entry.key
-                                // Keep a message's lower edge independent of a new reply below it.
-                                Column(
-                                    trackSize
-                                        .padding(
-                                            top =
-                                                when {
-                                                    index == timeline.lastIndex -> 0.dp
-                                                    statusWithReply -> 8.dp
-                                                    else -> 20.dp
-                                                },
-                                        )
-                                        .conversationEntrance(entrance),
-                                ) {
-                                    entry.message.modelChange?.let {
-                                        ConversationModelNotice(
-                                            conversationModelNoticeLabel(
-                                                it,
-                                                modelOptions,
-                                                preview = false,
-                                            ),
-                                            Modifier.padding(bottom = 12.dp),
-                                        )
-                                    }
-                                    val rowActionContext =
-                                        remember(
-                                            threadId,
-                                            actionOrgId,
-                                            actionUserId,
-                                            mailLinkPresentation,
-                                        ) {
-                                            ConversationActionContext(
-                                                threadId = threadId,
-                                                orgId = actionOrgId,
-                                                userId = actionUserId,
-                                                mail = mailLinkPresentation,
-                                            )
-                                        }
-                                    CompositionLocalProvider(
-                                        LocalConversationBrowserUnavailable provides
-                                            browserUnavailable,
-                                        LocalConversationOverlayEpoch provides overlayDismissEpoch,
-                                        LocalConversationInputReceipts provides
-                                            transcript?.inputReceipts.orEmpty(),
-                                        LocalMarkdownTimeFormat provides markdownTimeFormat,
-                                        LocalBeforeMathResize provides beforeRichContentResize,
-                                    ) {
-                                        val shareAction = shareReplyAction(entry)
-                                        val usageRun = usageAnchors[entry.key]
-                                        val entryDebugRunId = debugRunId(entry)
-                                        val hasReplyActions =
-                                            shareVisit == null &&
-                                                hasVisibleReplyActions(
-                                                    reply = entry.replyTarget?.message,
-                                                    canShare = shareAction != null,
-                                                    canFork =
-                                                        onForkReply != null &&
-                                                            entry.replyTarget?.forkMessage != null,
-                                                    usageRunId = usageRun,
-                                                    usageResult = usageResults[usageRun],
-                                                    debugRunId = entryDebugRunId,
-                                                )
-                                        val spaceFinalFrame =
-                                            hasReplyActions ||
-                                                followedByFinish ||
-                                                (index == 0 && !entry.message.isTurnFeedback())
-                                        Box(
-                                            if (spaceFinalFrame) Modifier.spaceAfterFinalFrame()
-                                            else Modifier,
-                                        ) {
-                                            ConversationMessageRow(
-                                                entry,
-                                                artifactActions = visibleArtifacts,
-                                                retryRejectedSend =
-                                                    composer
-                                                        ?.takeIf {
-                                                            entry.preview?.rejectedSend != null
-                                                        }
-                                                        ?.let {
-                                                            {
-                                                                it.retryRejectedSend(
-                                                                    threadId,
-                                                                    entry.message.id,
-                                                                )
-                                                            }
+                                    is ConversationActivityRow ->
+                                        Column(
+                                            trackSize
+                                                .fillMaxWidth()
+                                                .padding(
+                                                    top =
+                                                        when {
+                                                            index == timeline.lastIndex -> 0.dp
+                                                            entry.showHeader -> 20.dp
+                                                            else -> 8.dp
                                                         },
-                                                findHighlight = highlight,
-                                                links = links,
-                                                code = code,
-                                                actionContext = rowActionContext,
-                                                animateAvatarIn =
-                                                    avatarViewport.takeIf {
-                                                        entry.message.id == animatedReplyId
+                                                )
+                                                .conversationEntrance(entrance),
+                                        ) {
+                                            if (entry.showHeader) {
+                                                ConversationReplyHeader(
+                                                    animateAvatarIn =
+                                                        avatarViewport.takeIf {
+                                                            animateCurrentTurn &&
+                                                                entry.runId == activeRun
+                                                        },
+                                                )
+                                            }
+                                            ConversationActivity(
+                                                activityText
+                                                    ?.takeIf { it.runId == entry.runId }
+                                                    ?.text ?: stringResource(entry.label),
+                                                queued =
+                                                    entry.label == R.string.conversation_run_queued,
+                                                runningFrame = runningFrame,
+                                                controls =
+                                                    controls.takeIf {
+                                                        it?.currentRunId == entry.runId
                                                     },
-                                                beforeEarlierRepliesResize = {
-                                                    if (
-                                                        !awaitingFindPosition &&
-                                                            !position.isScrollInProgress
-                                                    )
-                                                        position.keepReplyTop(entry.key)
-                                                },
-                                                beforeDiagramResize = beforeRichContentResize,
-                                                alignStoppedTail = index == 0 && !hasReplyActions,
-                                                failureContent = recovery,
-                                                motion = motion,
+                                                alignTail = index == 0 && entry.modelNotice == null,
                                             )
-                                        }
-                                        if (shareVisit == null) {
-                                            val reply = entry.replyTarget
-                                            if (
-                                                reply != null ||
-                                                    usageRun != null ||
-                                                    entryDebugRunId != null
-                                            ) {
-                                                ConversationReplyActions(
-                                                    reply?.message,
-                                                    visibleArtifacts,
-                                                    onCopyFeedback = { onCopyFeedback?.invoke(it) },
-                                                    onShare = shareAction,
-                                                    onFork =
-                                                        reply?.forkMessage?.let { output ->
-                                                            onForkReply?.let { open ->
-                                                                { open(output) }
-                                                            }
-                                                        },
-                                                    forkOpened =
-                                                        forkReplyId != null &&
-                                                            forkReplyId == reply?.forkMessage?.id,
-                                                    shareOpened =
-                                                        shareReplyId != null &&
-                                                            shareReplyId == reply?.message?.id,
-                                                    usageRunId = usageRun,
-                                                    usageResult = usageResults[usageRun],
-                                                    onUsage = { usageSelection = usageRun },
-                                                    usageOpened =
-                                                        usageRun != null &&
-                                                            usageRun == usageSelection,
-                                                    active = visible,
-                                                    debugRunId = entryDebugRunId,
+                                            entry.modelNotice?.let {
+                                                ConversationModelNotice(
+                                                    it,
+                                                    Modifier.padding(top = 8.dp),
+                                                    preview = true,
                                                 )
+                                            }
+                                        }
+                                    is ConversationMessage -> {
+                                        val entryKey = entry.key
+                                        val awaitingFind by
+                                            rememberUpdatedState(awaitingFindPosition)
+                                        val beforeRichContentResize =
+                                            remember(position, entryKey) {
+                                                {
+                                                    if (
+                                                        !awaitingFind &&
+                                                            position.canScrollBackward &&
+                                                            !position.isScrollInProgress
+                                                    ) {
+                                                        position.keepReplyTop(entryKey)
+                                                    }
+                                                }
+                                            }
+                                        if (sharing != null && shareReady) {
+                                            val message = entry.message
+                                            CompositionLocalProvider(
+                                                LocalMarkdownTimeFormat provides markdownTimeFormat,
+                                                LocalBeforeMathResize provides
+                                                    beforeRichContentResize,
+                                            ) {
+                                                ConversationShareChoice(
+                                                    message,
+                                                    selected = message.id in sharing.selected,
+                                                    onClick = { shareVisit.toggle(message.id) },
+                                                    modifier =
+                                                        Modifier.padding(
+                                                            top =
+                                                                if (index == timeline.lastIndex)
+                                                                    0.dp
+                                                                else 20.dp,
+                                                        ),
+                                                )
+                                            }
+                                            return@itemsIndexed
+                                        }
+                                        val highlight =
+                                            readingTarget
+                                                ?.takeIf {
+                                                    positioned && entry.includes(targetMessageId)
+                                                }
+                                                ?.let {
+                                                    ConversationFindHighlight(
+                                                        it,
+                                                        revealFindHit,
+                                                        checkNotNull(targetMessageId),
+                                                    )
+                                                }
+                                        val previous =
+                                            timeline.getOrNull(index + 1) as? ConversationMessage
+                                        val statusWithReply =
+                                            entry.feedbackHeaderPhase == null &&
+                                                entry.message.runId != null &&
+                                                entry.message.runId == previous?.message?.runId &&
+                                                previous.message.hasReplyBody() &&
+                                                entry.message.isTurnFeedback()
+                                        val followedByFinish =
+                                            (timeline.getOrNull(index - 1)
+                                                    as? ConversationCompletion)
+                                                ?.anchorKey == entry.key
+                                        // Keep a message's lower edge independent of a new reply
+                                        // below it.
+                                        Column(
+                                            trackSize
+                                                .padding(
+                                                    top =
+                                                        when {
+                                                            index == timeline.lastIndex -> 0.dp
+                                                            statusWithReply -> 8.dp
+                                                            else -> 20.dp
+                                                        },
+                                                )
+                                                .conversationEntrance(entrance),
+                                        ) {
+                                            entry.message.modelChange?.let {
+                                                ConversationModelNotice(
+                                                    conversationModelNoticeLabel(
+                                                        it,
+                                                        modelOptions,
+                                                        preview = false,
+                                                    ),
+                                                    Modifier.padding(bottom = 12.dp),
+                                                )
+                                            }
+                                            val rowActionContext =
+                                                remember(
+                                                    threadId,
+                                                    actionOrgId,
+                                                    actionUserId,
+                                                    mailLinkPresentation,
+                                                ) {
+                                                    ConversationActionContext(
+                                                        threadId = threadId,
+                                                        orgId = actionOrgId,
+                                                        userId = actionUserId,
+                                                        mail = mailLinkPresentation,
+                                                    )
+                                                }
+                                            CompositionLocalProvider(
+                                                LocalConversationBrowserUnavailable provides
+                                                    browserUnavailable,
+                                                LocalConversationOverlayEpoch provides
+                                                    overlayDismissEpoch,
+                                                LocalConversationInputReceipts provides
+                                                    transcript?.inputReceipts.orEmpty(),
+                                                LocalMarkdownTimeFormat provides markdownTimeFormat,
+                                                LocalBeforeMathResize provides
+                                                    beforeRichContentResize,
+                                            ) {
+                                                val shareAction = shareReplyAction(entry)
+                                                val usageRun = usageAnchors[entry.key]
+                                                val entryDebugRunId = debugRunId(entry)
+                                                val hasReplyActions =
+                                                    shareVisit == null &&
+                                                        hasVisibleReplyActions(
+                                                            reply = entry.replyTarget?.message,
+                                                            canShare = shareAction != null,
+                                                            canFork =
+                                                                onForkReply != null &&
+                                                                    entry.replyTarget
+                                                                        ?.forkMessage != null,
+                                                            usageRunId = usageRun,
+                                                            usageResult = usageResults[usageRun],
+                                                            debugRunId = entryDebugRunId,
+                                                        )
+                                                val spaceFinalFrame =
+                                                    hasReplyActions ||
+                                                        followedByFinish ||
+                                                        (index == 0 &&
+                                                            !entry.message.isTurnFeedback())
+                                                Box(
+                                                    if (spaceFinalFrame)
+                                                        Modifier.spaceAfterFinalFrame()
+                                                    else Modifier,
+                                                ) {
+                                                    ConversationMessageRow(
+                                                        entry,
+                                                        artifactActions = visibleArtifacts,
+                                                        retryRejectedSend =
+                                                            composer
+                                                                ?.takeIf {
+                                                                    entry.preview?.rejectedSend !=
+                                                                        null
+                                                                }
+                                                                ?.let {
+                                                                    {
+                                                                        it.retryRejectedSend(
+                                                                            threadId,
+                                                                            entry.message.id,
+                                                                        )
+                                                                    }
+                                                                },
+                                                        findHighlight = highlight,
+                                                        links = links,
+                                                        code = code,
+                                                        actionContext = rowActionContext,
+                                                        animateAvatarIn =
+                                                            avatarViewport.takeIf {
+                                                                entry.message.id == animatedReplyId
+                                                            },
+                                                        beforeEarlierRepliesResize = {
+                                                            if (
+                                                                !awaitingFindPosition &&
+                                                                    !position.isScrollInProgress
+                                                            )
+                                                                position.keepReplyTop(entry.key)
+                                                        },
+                                                        beforeDiagramResize =
+                                                            beforeRichContentResize,
+                                                        alignStoppedTail =
+                                                            index == 0 && !hasReplyActions,
+                                                        failureContent = recovery,
+                                                        motion = motion,
+                                                    )
+                                                }
+                                                if (shareVisit == null) {
+                                                    val reply = entry.replyTarget
+                                                    if (
+                                                        reply != null ||
+                                                            usageRun != null ||
+                                                            entryDebugRunId != null
+                                                    ) {
+                                                        ConversationReplyActions(
+                                                            reply?.message,
+                                                            visibleArtifacts,
+                                                            onCopyFeedback = {
+                                                                onCopyFeedback?.invoke(it)
+                                                            },
+                                                            onShare = shareAction,
+                                                            onFork =
+                                                                reply?.forkMessage?.let { output ->
+                                                                    onForkReply?.let { open ->
+                                                                        { open(output) }
+                                                                    }
+                                                                },
+                                                            forkOpened =
+                                                                forkReplyId != null &&
+                                                                    forkReplyId ==
+                                                                        reply?.forkMessage?.id,
+                                                            shareOpened =
+                                                                shareReplyId != null &&
+                                                                    shareReplyId ==
+                                                                        reply?.message?.id,
+                                                            usageRunId = usageRun,
+                                                            usageResult = usageResults[usageRun],
+                                                            onUsage = { usageSelection = usageRun },
+                                                            usageOpened =
+                                                                usageRun != null &&
+                                                                    usageRun == usageSelection,
+                                                            active = interactive,
+                                                            debugRunId = entryDebugRunId,
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
-                        }
-                    }
-                    if (visibleTimeline.isEmpty() && !shareReady) {
-                        item(key = TimelineInitial) {
-                            when {
-                                missing -> ContentReadFeedback(R.string.history_missing)
-                                waitingForTimeline -> if (showSkeleton) ConversationSkeleton()
-                                firstReadFailed -> ContentReadFeedback(R.string.history_failed)
-                                transcript != null && queue.isEmpty() -> {
-                                    if (transcript.pendingInputIds.isEmpty()) {
-                                        ContentEmpty(R.string.history_empty, emptyViewport)
-                                    } else {
-                                        Text(stringResource(R.string.history_empty))
+                            if (visibleTimeline.isEmpty() && !shareReady) {
+                                item(key = TimelineInitial) {
+                                    when {
+                                        missing -> ContentReadFeedback(R.string.history_missing)
+                                        waitingForTimeline ->
+                                            if (showSkeleton) ConversationSkeleton()
+                                        firstReadFailed ->
+                                            ContentReadFeedback(R.string.history_failed)
+                                        transcript != null && queue.isEmpty() -> {
+                                            if (transcript.pendingInputIds.isEmpty()) {
+                                                ContentEmpty(R.string.history_empty, emptyViewport)
+                                            } else {
+                                                Text(stringResource(R.string.history_empty))
+                                            }
+                                        }
                                     }
                                 }
+                            } else {
+                                // Keep an anchor above the oldest reply, too.
+                                item(key = TimelineStart) {}
                             }
                         }
+                        if (positioned && !atEnd && position.canScrollBackward) {
+                            val background = MaterialTheme.colorScheme.background
+                            Box(
+                                contentWidth
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .height(ReadingEdgeFadeHeight)
+                                    .testTag("conversation_reading_fade")
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(Color.Transparent, background),
+                                        ),
+                                    ),
+                            )
+                        }
+                        // The jump and feedback float over the transcript to preserve its reading
+                        // viewport.
+                        Column(
+                            contentWidth.align(Alignment.BottomCenter).fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            ConversationJumpOverlay(
+                                jump,
+                                animate = animateJump && !workflowOpen,
+                                compact = isShortWindowHeight(window.height),
+                            ) { selected ->
+                                scope.launch {
+                                    position.scrollToItem(0)
+                                    if (
+                                        selected == R.string.conversation_new_reply &&
+                                            completingReply != null &&
+                                            !latestAtReadingEdge
+                                    ) {
+                                        val replyIndex = timeline.indexOfFirst {
+                                            it.key == completingReply
+                                        }
+                                        if (replyIndex >= 0) position.scrollToItem(replyIndex + 1)
+                                    }
+                                    timelineFocus.requestFocus()
+                                }
+                            }
+                            if (feedback != null && queueFeedback == null) {
+                                // Adds 4dp to the jump's 4dp bottom inset for an 8dp gap above
+                                // Snackbar.
+                                WorkspaceFeedbackHost(
+                                    feedback,
+                                    Modifier.padding(top = 4.dp, bottom = feedbackBottomPadding)
+                                        .testTag("conversation_feedback"),
+                                    manageTimeout = false,
+                                    restorePaneFocus =
+                                        restorePaneFocus?.let { restore -> { restore() } },
+                                )
+                            }
+                        }
+                        if (positioned && findTarget != null && foundIndex < 0) {
+                            Text(
+                                stringResource(R.string.conversation_find_unavailable),
+                                contentWidth
+                                    .align(Alignment.TopCenter)
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                                    .semantics { liveRegion = LiveRegionMode.Polite },
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                        if (showTimeline) {
+                            if (showHistoryProgress && interactive && !historyProgressShown) {
+                                SideEffect { historyProgressShown = true }
+                            }
+                            key(model, threadId) {
+                                ContentReadProgress(
+                                    R.string.history_syncing,
+                                    visible = showHistoryProgress,
+                                    modifier =
+                                        Modifier.fillMaxWidth().testTag("history_sync_progress"),
+                                )
+                            }
+                        }
+                    }
+                }
+                if (queueOpen && !missing)
+                    ConversationQueueModal(
+                        queue,
+                        controls,
+                        queueFeedback,
+                        queuePosition ?: rememberLazyListState(),
+                        dismissQueue,
+                    )
+                if (selectedUsage != null) {
+                    ConversationUsagePanel(selectedUsage, onDismiss = { usageSelection = null })
+                }
+                val visit = mailReview
+                if (mailModel != null && visit != null && !missing) {
+                    val (review, link, source) = visit
+                    val dismiss = {
+                        mailReview = null
+                        mailLinkRestore = source.key
+                    }
+                    val enabled = mailSwitches?.batchEnabled
+                    if (review is MailReviewLink.Batch && enabled == false) {
+                        LaunchedWhenInteractive(visit) {
+                            dismiss()
+                            if (visit.awaitBatchSwitch) onLink?.invoke(link, source)
+                        }
+                    } else if (review is MailReviewLink.Batch && enabled == null) {
+                        MailBatchCapabilityPanel(mailModel, review.id, dismiss)
                     } else {
-                        // Keep an anchor above the oldest reply, too.
-                        item(key = TimelineStart) {}
-                    }
-                }
-                if (positioned && !atEnd && position.canScrollBackward) {
-                    val background = MaterialTheme.colorScheme.background
-                    Box(
-                        contentWidth
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .height(ReadingEdgeFadeHeight)
-                            .testTag("conversation_reading_fade")
-                            .background(
-                                Brush.verticalGradient(listOf(Color.Transparent, background)),
-                            ),
-                    )
-                }
-                // The jump and feedback float over the transcript to preserve its reading viewport.
-                Column(
-                    contentWidth.align(Alignment.BottomCenter).fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    ConversationJumpOverlay(
-                        jump,
-                        animate = animateJump && !workflowOpen,
-                        compact = isShortWindowHeight(window.height),
-                    ) { selected ->
-                        scope.launch {
-                            position.scrollToItem(0)
-                            if (
-                                selected == R.string.conversation_new_reply &&
-                                    completingReply != null &&
-                                    !latestAtReadingEdge
-                            ) {
-                                val replyIndex = timeline.indexOfFirst { it.key == completingReply }
-                                if (replyIndex >= 0) position.scrollToItem(replyIndex + 1)
+                        if (visit.awaitBatchSwitch) {
+                            LaunchedWhenInteractive(visit) {
+                                mailReview = visit.copy(awaitBatchSwitch = false)
                             }
-                            timelineFocus.requestFocus()
                         }
-                    }
-                    if (feedback != null && queueFeedback == null) {
-                        // Adds 4dp to the jump's 4dp bottom inset for an 8dp gap above Snackbar.
-                        WorkspaceFeedbackHost(
-                            feedback,
-                            Modifier.padding(top = 4.dp, bottom = feedbackBottomPadding)
-                                .testTag("conversation_feedback"),
-                            manageTimeout = false,
-                            restorePaneFocus = restorePaneFocus?.let { restore -> { restore() } },
+                        MailReviewPanel(
+                            mailModel,
+                            review,
+                            onUnavailable = {
+                                if (onLink == null) dismiss()
+                                else {
+                                    mailReview = null
+                                    onLink(link, source)
+                                }
+                            },
+                            dismiss = dismiss,
                         )
                     }
                 }
-                if (positioned && findTarget != null && foundIndex < 0) {
-                    Text(
-                        stringResource(R.string.conversation_find_unavailable),
-                        contentWidth
-                            .align(Alignment.TopCenter)
-                            .background(MaterialTheme.colorScheme.surface)
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                            .semantics { liveRegion = LiveRegionMode.Polite },
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-                if (showTimeline) {
-                    if (showHistoryProgress && visible && !historyProgressShown) {
-                        SideEffect { historyProgressShown = true }
-                    }
-                    key(model, threadId) {
-                        ContentReadProgress(
-                            R.string.history_syncing,
-                            visible = showHistoryProgress,
-                            modifier = Modifier.fillMaxWidth().testTag("history_sync_progress"),
-                        )
-                    }
-                }
-            }
-        }
-        if (queueOpen && !missing)
-            ConversationQueueModal(
-                queue,
-                controls,
-                queueFeedback,
-                queuePosition ?: rememberLazyListState(),
-                dismissQueue,
-            )
-        if (selectedUsage != null) {
-            ConversationUsagePanel(selectedUsage, onDismiss = { usageSelection = null })
-        }
-        val visit = mailReview
-        if (mailModel != null && visit != null && !missing) {
-            val (review, link, source) = visit
-            val dismiss = {
-                mailReview = null
-                mailLinkRestore = source.key
-            }
-            val enabled = mailSwitches?.batchEnabled
-            if (review is MailReviewLink.Batch && enabled == false) {
-                LaunchedEffect(visit) {
-                    dismiss()
-                    if (visit.awaitBatchSwitch) onLink?.invoke(link, source)
-                }
-            } else if (review is MailReviewLink.Batch && enabled == null) {
-                MailBatchCapabilityPanel(mailModel, review.id, dismiss)
-            } else {
-                if (visit.awaitBatchSwitch) {
-                    LaunchedEffect(visit) { mailReview = visit.copy(awaitBatchSwitch = false) }
-                }
-                MailReviewPanel(
-                    mailModel,
-                    review,
-                    onUnavailable = {
-                        if (onLink == null) dismiss()
-                        else {
-                            mailReview = null
-                            onLink(link, source)
-                        }
-                    },
-                    dismiss = dismiss,
-                )
             }
         }
     }

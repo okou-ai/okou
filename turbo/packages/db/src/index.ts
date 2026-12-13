@@ -1,11 +1,11 @@
+import * as phoneUseRuntime from "./runtime/phone-use";
 import * as auditEventSchema from "./schema/audit-event";
 import * as fileSchema from "./schema/file";
 import * as workspaceSchema from "./schema/workspace";
 import * as voiceTranscriptionSchema from "./schema/voice-transcription";
 import * as hostedSiteShareRateLimitSchema from "./schema/hosted-site-share-rate-limit";
 import * as larkOfficialAppTicketSchema from "./schema/lark-official-app-ticket";
-import * as remoteDeviceSchema from "./schema/remote-device";
-import * as phoneUseSchema from "./schema/phone-use";
+import { phoneUseGrants, phoneUseOperations } from "./schema/phone-use";
 import * as marketingContentGrantSchema from "./schema/marketing-content-grant";
 import * as projectSchema from "./schema/project";
 import * as projectEventSchema from "./schema/project-event";
@@ -59,8 +59,6 @@ import * as variableSchema from "./schema/variable";
 import * as connectorSchema from "./runtime/connector";
 import * as chatThreadConnectorSelectionSchema from "./schema/chat-thread-connector-selection";
 import * as connectorPermissionGrantSchema from "./schema/connector-permission-grant";
-import * as chatThreadSshAccessOverrideSchema from "./schema/chat-thread-ssh-access-override";
-import * as chatThreadVncAccessOverrideSchema from "./schema/chat-thread-vnc-access-override";
 import * as builtinConnectorExternalCodeSessionSchema from "./schema/connector-external-code-session";
 import * as modelProviderAuthSessionSchema from "./schema/model-provider-auth-session";
 import * as builtinConnectorOauthDeviceAuthorizationSessionSchema from "./schema/connector-oauth-device-authorization-session";
@@ -124,9 +122,7 @@ import * as builtInModelKeySchema from "./schema/built-in-model-key";
 import * as workflowSchema from "./schema/workflow";
 import * as workflowAutomationRuntime from "./runtime/workflow-automation";
 import * as workflowScheduleSkipSchema from "./schema/workflow-schedule-skip";
-import * as computerUseHostSchema from "./schema/computer-use-host";
-import * as vncAuthorizationSchema from "./schema/vnc-authorization";
-import * as sshAuthorizationSchema from "./schema/ssh-authorization";
+import { computerUseAuthorizationRequests } from "./schema/computer-use-host";
 import * as desktopShellAuthorizationSchema from "./schema/desktop-shell-authorization";
 import * as computerUseHostRuntime from "./runtime/computer-use-host";
 import * as userFeatureSwitchesSchema from "./schema/user-feature-switches";
@@ -174,18 +170,15 @@ import * as browserOwnerSchema from "./schema/browser-owner";
 import * as browserChatSessionSchema from "./schema/browser-chat-session";
 import * as presentationTemplateSchema from "./schema/presentation-template";
 import * as userTemplateSchema from "./schema/user-template";
-import * as sshConnectionSchema from "./runtime/ssh-connection";
-import * as sshCredentialSchema from "./schema/ssh-credential";
-import * as vncCredentialSchema from "./schema/vnc-credential";
-import * as vncConnectionSchema from "./schema/vnc-connection";
 import * as cloudflareAccessConfigSchema from "./schema/cloudflare-access-config";
 import * as tailscaleConfigSchema from "./schema/tailscale-config";
 
 export const schema = {
   ...auditEventSchema,
   ...larkOfficialAppTicketSchema,
-  ...phoneUseSchema,
-  ...remoteDeviceSchema,
+  phoneUseGrants,
+  phoneUseOperations,
+  ...phoneUseRuntime,
   ...marketingContentGrantSchema,
   ...projectSchema,
   ...projectEventSchema,
@@ -257,8 +250,6 @@ export const schema = {
   ...connectorSchema,
   ...chatThreadConnectorSelectionSchema,
   ...connectorPermissionGrantSchema,
-  ...chatThreadSshAccessOverrideSchema,
-  ...chatThreadVncAccessOverrideSchema,
   ...builtinConnectorExternalCodeSessionSchema,
   ...modelProviderAuthSessionSchema,
   ...builtinConnectorOauthDeviceAuthorizationSessionSchema,
@@ -305,11 +296,9 @@ export const schema = {
   ...workflowSchema,
   ...workflowAutomationRuntime,
   ...workflowScheduleSkipSchema,
-  ...computerUseHostSchema,
+  computerUseAuthorizationRequests,
   ...workspaceSchema,
   ...desktopShellAuthorizationSchema,
-  ...sshAuthorizationSchema,
-  ...vncAuthorizationSchema,
   ...computerUseHostRuntime,
   ...userFeatureSwitchesSchema,
   ...userDisabledPaidToolsSchema,
@@ -357,10 +346,6 @@ export const schema = {
   ...browserChatSessionSchema,
   ...presentationTemplateSchema,
   ...userTemplateSchema,
-  ...sshConnectionSchema,
-  ...sshCredentialSchema,
-  ...vncCredentialSchema,
-  ...vncConnectionSchema,
   ...cloudflareAccessConfigSchema,
   ...orgCustomConnectorCloudflareBindingSchema,
   ...tailscaleConfigSchema,

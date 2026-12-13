@@ -100,12 +100,6 @@ export function tailscaleConfigResponse(
     vncHosts: [],
   };
 }
-export function selectedTailscaleBindingId(
-  id: string | null,
-  creatingInline: boolean,
-) {
-  return creatingInline ? null : id;
-}
 export function changesTagMembership(
   tags: UpdateTailscaleRequest["tags"],
   current: TailscaleMetadata["tags"],

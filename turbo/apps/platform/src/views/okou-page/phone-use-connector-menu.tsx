@@ -1,6 +1,6 @@
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, Plug, Smartphone } from "lucide-react";
+import { Plug, Smartphone } from "lucide-react";
 import {
   Button,
   Dialog,
@@ -11,7 +11,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
   PopoverClose,
 } from "@okouai/ui";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -164,68 +163,6 @@ export function PhoneUseConnectorMenuSection({
   const enabled =
     useLastResolved(featureSwitches$)?.[FeatureSwitchKey.PhoneUse] === true;
   return enabled ? <PhoneUseDevices signals={signals} /> : null;
-}
-
-export function PhoneUseDeviceSetup() {
-  const { t } = useTranslation();
-  const enabled =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.PhoneUse];
-  if (!enabled) {
-    return null;
-  }
-  const choice = (
-    <Button
-      variant="outline"
-      className="h-auto min-h-14 justify-start gap-3 whitespace-normal rounded-lg border-divider p-3 text-left"
-    >
-      <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-divider/60 bg-gray-50">
-        <Smartphone size={18} aria-hidden />
-      </span>
-      <span className="grid min-w-0 flex-1 gap-1">
-        <span className="text-sm font-medium">
-          {t(($) => {
-            return $.chat.phoneUse.connectMyPhone;
-          })}
-        </span>
-        <span className="text-xs font-normal leading-relaxed text-muted-foreground">
-          {t(($) => {
-            return $.chat.phoneUse.setupDescription;
-          })}
-        </span>
-      </span>
-      <ChevronRight
-        size={14}
-        className="shrink-0 text-muted-foreground"
-        aria-hidden
-      />
-    </Button>
-  );
-  return (
-    <Dialog>
-      <DialogTrigger render={choice} />
-      <DialogContent maxWidth="md">
-        <DialogHeader>
-          <DialogTitle>
-            {t(($) => {
-              return $.chat.phoneUse.openApp;
-            })}
-          </DialogTitle>
-          <DialogDescription>
-            {t(($) => {
-              return $.chat.phoneUse.openAppDescription;
-            })}
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <DialogClose render={<Button />}>
-            {t(($) => {
-              return $.chat.phoneUse.done;
-            })}
-          </DialogClose>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
 }
 
 export function PhoneUseSetupDialog({

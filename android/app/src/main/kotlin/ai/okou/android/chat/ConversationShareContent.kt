@@ -2,6 +2,8 @@ package ai.okou.android.chat
 
 import ai.okou.android.ConfirmedShareLink
 import ai.okou.android.LatestCopyJob
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LiveTransitionContent
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
@@ -12,9 +14,9 @@ import ai.okou.android.ShareLinkNote
 import ai.okou.android.ShareLinkPanelActions
 import ai.okou.android.ShareLinkScopeChoices
 import ai.okou.android.ShareLinkTextInset
-import ai.okou.android.WorkspaceTransitionSnapshotHost
 import ai.okou.android.api.generated.ConversationShareVisibilityAudience
 import ai.okou.android.copyPlainTextWithFeedback
+import ai.okou.android.rememberReducedMotion
 import ai.okou.android.shareLinkScopeLabel
 import ai.okou.android.updateFocusOutline
 import android.content.ActivityNotFoundException
@@ -227,7 +229,7 @@ internal fun ConversationShareActions(
     val previewFocus = remember { FocusRequester() }
     var previewFocused by remember { mutableStateOf(false) }
     var restorePreviewFocus by remember { mutableStateOf(false) }
-    LaunchedEffect(state.panel) {
+    LaunchedWhenInteractive(state.panel, restorePreviewFocus) {
         if (state.panel == null && restorePreviewFocus) {
             restorePreviewFocus = false
             previewFocus.requestFocus()
@@ -292,14 +294,15 @@ internal fun ConversationShareChrome(
     conversationId: String?,
     sharing: Boolean,
     alignment: Alignment,
-    content: @Composable () -> Unit,
+    content: @Composable (Boolean) -> Unit,
 ) {
     val viewport = LocalWindowInfo.current.containerSize
+    val reducedMotion = rememberReducedMotion()
     val transition =
-        key(conversationId, viewport) {
+        key(conversationId, viewport, reducedMotion) {
             updateTransition(sharing, label = "Conversation share selection")
         }
-    WorkspaceTransitionSnapshotHost(
+    LiveTransitionContent(
         transition,
         enterMillis = OkouMotion.Short3,
         enterDelayMillis = 0,
@@ -307,9 +310,8 @@ internal fun ConversationShareChrome(
         contentAlignment = alignment,
         fillMaxSize = false,
         enabled = conversationId != null,
-    ) {
-        content()
-    }
+        content = content,
+    )
 }
 
 @Composable

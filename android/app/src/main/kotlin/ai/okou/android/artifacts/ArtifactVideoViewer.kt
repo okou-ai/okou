@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.ContentReadFailure
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
 import ai.okou.android.rememberContentReadSkeleton
@@ -289,14 +290,14 @@ internal fun VideoViewerPage(
             val focusOnEntry: (() -> Boolean)? =
                 if (!focusForPaging || remember(adjacent) { preserveEntryFocus() }) null
                 else ({ !preserveEntryFocus() })
-            if (focusOnEntry != null || onViewportFocusRestored != null) {
-                LaunchedEffect(focus, onViewportFocusRestored != null) {
-                    if (
-                        (onViewportFocusRestored != null || focusOnEntry?.invoke() == true) &&
-                            focus.requestFocus()
-                    ) {
-                        onViewportFocusRestored?.invoke()
-                    }
+            if (focusOnEntry != null) {
+                LaunchedWhenInteractive(focus) {
+                    if (focusOnEntry()) focus.requestFocus()
+                }
+            }
+            if (onViewportFocusRestored != null) {
+                LaunchedWhenInteractive(focus) {
+                    if (focus.requestFocus()) onViewportFocusRestored()
                 }
             }
             Modifier.focusRequester(focus).focusable().semantics {

@@ -4705,6 +4705,13 @@
       "when": 1797092631886,
       "tag": "1750_run_diagnostics",
       "breakpoints": true
+    },
+    {
+      "idx": 1751,
+      "version": "7",
+      "when": 1797125598757,
+      "tag": "1751_gateway_connection_access",
+      "breakpoints": true
     }
   ]
 }

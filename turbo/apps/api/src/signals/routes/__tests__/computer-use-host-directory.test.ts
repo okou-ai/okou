@@ -237,7 +237,24 @@ describe("standalone Computer Use host directory", () => {
 
       const device = await findDesktopDevice(context, member, boundHost.hostId);
       expect(device).toMatchObject({ accessAllowed: false });
-      await setDeviceAccess(context, member, device.id, { mode: "always" });
+      const client = setupApp({ context, routes: remoteDevicesRoutes })(
+        remoteDevicesContract,
+      );
+      const approval = {
+        headers: sessionHeaders(context, member),
+        params: { threadId: sent.body.threadId },
+        body: { deviceId: boundHost.hostId },
+      };
+      await accept(client.approve(approval), [404]);
+      await expect(
+        findDesktopDevice(context, member, boundHost.hostId),
+      ).resolves.toMatchObject({ accessAllowed: false });
+      const response = await accept(client.approveConnection(approval), [200]);
+      expect(response.body).toMatchObject({
+        id: boundHost.hostId,
+        accessAllowed: true,
+        accessExpiresAt: expect.any(String),
+      });
 
       mockClerkMembership(context, member, "org:member");
       const allowedDirectory = await api.listComputerUseHosts({
@@ -255,4 +272,53 @@ describe("standalone Computer Use host directory", () => {
       );
     },
   );
+  it("isolates Gateway grants and keeps a custom name across automatic registration", async () => {
+    const owner = createBddApi(context).user({ orgRole: "org:member" });
+    const api = createComputerUseBddApi(context);
+    const installationId = randomUUID();
+    const first = await api.startComputerUseHost(owner, {
+      installationId,
+      hostName: "Studio",
+    });
+    const second = await api.startComputerUseHost(owner, {
+      installationId: randomUUID(),
+      hostName: "Studio",
+    });
+    const client = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const headers = sessionHeaders(context, owner);
+    const params = { deviceId: first.hostId };
+    await expect(
+      findDesktopDevice(context, owner, first.hostId),
+    ).resolves.toMatchObject({
+      id: first.hostId,
+      accessAllowed: false,
+      accessExpiresAt: null,
+    });
+    await accept(
+      client.rename({
+        headers,
+        params,
+        body: { displayName: "Recording room" },
+      }),
+      [200],
+    );
+    await setDeviceAccess(context, owner, first.hostId, { mode: "always" });
+    const again = await api.startComputerUseHost(owner, {
+      installationId,
+      hostName: "Studio",
+    });
+    expect(again.hostId).toBe(first.hostId);
+    await expect(
+      findDesktopDevice(context, owner, again.hostId),
+    ).resolves.toMatchObject({
+      id: first.hostId,
+      displayName: "Recording room",
+      accessAllowed: true,
+    });
+    await expect(
+      findDesktopDevice(context, owner, second.hostId),
+    ).resolves.toMatchObject({ id: second.hostId, accessAllowed: false });
+  });
 });

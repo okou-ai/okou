@@ -23,14 +23,8 @@ KERNEL_VERSION=$(sed -n 's/^pub const KERNEL_VERSION: &str = "\([^"]*\)";$/\1/p'
 REMOTE="${METAL_USER}@${HOST}"
 EXECUTION_KEY="${JOB_REF}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 REMOTE_BIN="/tmp/runner-guest-rpc-${EXECUTION_KEY}"
-cleanup_upload() {
-  ssh "$REMOTE" sudo rm -f -- "$REMOTE_BIN"
-}
-trap cleanup_upload EXIT
-bash "$REPO_ROOT/.github/scripts/runner/stage-native-test-binary.sh" \
-  "$TEST_BIN" "$REMOTE" "$REMOTE_BIN"
-
-ssh "$REMOTE" sudo bash -s -- \
+exec python3 "$REPO_ROOT/.github/scripts/runner/run-native-test.py" \
+  "$TEST_BIN" "$REMOTE" "$REMOTE_BIN" ssh "$REMOTE" sudo bash -s -- \
   "$REMOTE_BIN" "$EXECUTION_KEY" "$DEFAULT_ROOTFS_HASH" "$DEFAULT_SNAPSHOT_HASH" \
   "$FC_VERSION" "$KERNEL_VERSION" <<'REMOTE_SCRIPT'
 set -euo pipefail

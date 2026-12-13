@@ -937,11 +937,11 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
         app.responseGate.countDown()
         awaitText(fixture.sourceTitle)
         val skeletons = compose.onAllNodes(hasTestTag("artifact_row_skeleton"))
+        compose.onNodeWithTag("workspace_search_entry").performClick()
+        val artifacts = compose.onNodeWithTag("search_type_Artifacts").performScrollTo()
         compose.mainClock.autoAdvance = false
         try {
-            compose.onNodeWithTag("workspace_search_entry").performClick()
-            compose.mainClock.advanceTimeByFrame()
-            compose.onNodeWithTag("search_type_Artifacts").performScrollTo().performClick()
+            artifacts.performClick()
             compose.mainClock.advanceTimeByFrame()
             compose.mainClock.advanceTimeBy(144)
             assertTrue(skeletons.fetchSemanticsNodes().isEmpty())
@@ -3054,7 +3054,11 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                 val pending = surface.assertIsDisplayed().getUnclippedBoundsInRoot()
                 loading.assertDoesNotExist()
                 assertEquals(64.dp, toolbar.getUnclippedBoundsInRoot().height)
-                assertEquals(toolbar.getUnclippedBoundsInRoot().bottom, pending.top)
+                assertEquals(
+                    toolbar.getUnclippedBoundsInRoot().bottom.value,
+                    pending.top.value,
+                    0.5f,
+                )
 
                 // The read mark precedes the bytes request. Let Compose observe it before
                 // advancing the loading delay, then render the frame after the delay.

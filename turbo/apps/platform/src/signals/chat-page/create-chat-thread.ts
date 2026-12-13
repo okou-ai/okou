@@ -202,7 +202,6 @@ import { getChatThreadTitleParts } from "./chat-thread-title.ts";
 import { compareCreatedAt } from "./compare-created-at.ts";
 import { createComputerUseAuthorizationCardSignalsRegistry } from "./computer-use-authorization-block.ts";
 import { createBrowserAuthorizationCardSignalsRegistry } from "./browser-authorization-block.ts";
-import { createHostAuthorizationCardSignalsRegistry } from "./host-authorization-block.ts";
 import { createConnectorAccountActionCardSignalsRegistry } from "./connector-account-action-block.ts";
 import { createRemoteDeviceApprovalRegistry } from "./remote-device-approval-block.ts";
 import { createConnectorCardSignalsRegistry } from "./connector-action-block.ts";
@@ -1186,12 +1185,6 @@ interface EventTreeRegistries {
   readonly browserAuthorizationCardSignals: ReturnType<
     typeof createBrowserAuthorizationCardSignalsRegistry
   >;
-  readonly vncAuthorizationCardSignals: ReturnType<
-    typeof createHostAuthorizationCardSignalsRegistry
-  >;
-  readonly sshAuthorizationCardSignals: ReturnType<
-    typeof createHostAuthorizationCardSignalsRegistry
-  >;
   readonly planUpgradeCardSignals: ReturnType<
     typeof createPlanUpgradeCardSignalsRegistry
   >;
@@ -1229,43 +1222,6 @@ function createPermissionCardRefRegistrar(cards: EventTreeRegistries) {
           descriptor.descriptor,
         ),
       };
-    },
-  );
-}
-
-type HostAuthorizationDescriptorBlock = Extract<
-  CardDescriptorBlock,
-  {
-    type: "ssh-authorization" | "vnc-authorization";
-  }
->;
-
-function createHostAuthorizationCardRefRegistrar(cards: EventTreeRegistries) {
-  return command(
-    (
-      { set },
-      descriptor: HostAuthorizationDescriptorBlock,
-    ): MarkdownCardRef => {
-      switch (descriptor.type) {
-        case "vnc-authorization": {
-          return {
-            kind: descriptor.type,
-            signals: set(
-              cards.vncAuthorizationCardSignals.register$,
-              descriptor.descriptor,
-            ),
-          };
-        }
-        case "ssh-authorization": {
-          return {
-            kind: descriptor.type,
-            signals: set(
-              cards.sshAuthorizationCardSignals.register$,
-              descriptor.descriptor,
-            ),
-          };
-        }
-      }
     },
   );
 }
@@ -1349,8 +1305,6 @@ function createCardRefRegistrar(
   cards: EventTreeRegistries,
 ): Command<MarkdownCardRef, [CardDescriptorBlock]> {
   const registerPermissionCardRef$ = createPermissionCardRefRegistrar(cards);
-  const registerHostAuthorizationCardRef$ =
-    createHostAuthorizationCardRefRegistrar(cards);
   const registerMailDraftCardRef$ = createMailDraftCardRefRegistrar(cards);
   const registerUserActionCardRef$ = createUserActionCardRefRegistrar(cards);
   return command(
@@ -1412,10 +1366,6 @@ function createCardRefRegistrar(
               descriptor.descriptor,
             ),
           };
-        }
-        case "ssh-authorization":
-        case "vnc-authorization": {
-          return set(registerHostAuthorizationCardRef$, descriptor);
         }
         case "plan-upgrade": {
           return {
@@ -1710,8 +1660,6 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       set(registries.connectorAccountActionCardSignals.subscribe$, signal);
       set(registries.remoteDeviceApprovalSignals.subscribe$, signal);
       set(registries.bankingCardSignals.subscribe$, signal);
-      set(registries.sshAuthorizationCardSignals.subscribe$, signal);
-      set(registries.vncAuthorizationCardSignals.subscribe$, signal);
       set(registries.computerUseAuthorizationCardSignals.subscribe$, signal);
       set(registries.browserUserActionCardSignals.subscribe$, signal);
       set(registries.browserAuthorizationCardSignals.subscribe$, signal);
@@ -1853,10 +1801,6 @@ function createPagedEventResources({
     createComputerUseAuthorizationCardSignalsRegistry(threadId);
   const browserAuthorizationCardSignals =
     createBrowserAuthorizationCardSignalsRegistry(chatActionContext);
-  const vncAuthorizationCardSignals =
-    createHostAuthorizationCardSignalsRegistry("vnc", threadId);
-  const sshAuthorizationCardSignals =
-    createHostAuthorizationCardSignalsRegistry("ssh", threadId);
   const planUpgradeCardSignals = createPlanUpgradeCardSignalsRegistry();
   const mermaidDiagrams = createMermaidDiagramRegistry(openDiagramLightbox$);
   const imageLoads = createImageLoadRegistry();
@@ -1877,8 +1821,6 @@ function createPagedEventResources({
       elicitationActionCardSignals,
       computerUseAuthorizationCardSignals,
       browserAuthorizationCardSignals,
-      sshAuthorizationCardSignals,
-      vncAuthorizationCardSignals,
       planUpgradeCardSignals,
       mailDraftCardSignals,
       mailDraftBatch,

@@ -33,7 +33,6 @@ import {
 } from "./auth.ts";
 import { isOrgAdmin$ } from "./org.ts";
 import { setAblyPayloadLoop$ } from "./realtime.ts";
-import { invalidateRemoteAccess$ } from "./remote-access-refresh.ts";
 import { onRef, resetSignal } from "./utils.ts";
 import {
   openRemoteNetworkEditor$,
@@ -88,7 +87,6 @@ export const invalidateCloudflareAccess$ = command(({ set }) => {
   set(reload$, (value) => {
     return value + 1;
   });
-  set(invalidateRemoteAccess$);
 });
 
 const cloudflareAccessConfigsData$ = computed(async (get) => {

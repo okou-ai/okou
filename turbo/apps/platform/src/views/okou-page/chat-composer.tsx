@@ -208,10 +208,6 @@ import {
   previewTextColorOn,
   safePreviewGround,
 } from "./presentation-html-preview.ts";
-import {
-  ThreadRemoteAccessDialog,
-  ThreadRemoteAccessSection,
-} from "./remote-access-controls.tsx";
 import { SCROLL_FADE_Y_WHEN_OVERFLOWING } from "./scroll-fade.ts";
 import {
   TEMPLATE_DETAIL_BODY,
@@ -1330,7 +1326,10 @@ function TemplatePreviewPage({
                       ($) => {
                         return $.artifacts.templates.slideThumbnail;
                       },
-                      { title: item.title, slideNumber: slideIndex + 1 },
+                      {
+                        title: item.title,
+                        slideNumber: slideIndex + 1,
+                      },
                     )}
                   />
                 </>
@@ -1442,7 +1441,10 @@ function TemplateDetailStage({
                     ($) => {
                       return $.artifacts.templates.slideThumbnail;
                     },
-                    { title, slideNumber: slideIndex + 1 },
+                    {
+                      title,
+                      slideNumber: slideIndex + 1,
+                    },
                   )
             }
             dataTestId={active ? `${title} detail HTML preview` : undefined}
@@ -2000,21 +2002,7 @@ function ComposerTemplatePreviewSlot({
 }
 
 function ComposerRemoteAccessMenu({ signals }: { signals: ComposerSignals }) {
-  const openRemoteAccessDialog = useSet(
-    signals.connector.openRemoteAccessDialog$,
-  );
-  return (
-    <>
-      <ThreadRemoteAccessSection
-        threadId={signals.threadId}
-        remoteAccess$={signals.remoteAccess$}
-        defaults$={signals.connector.resources.remoteHostDefaults$}
-        pendingRemoteAccess={signals.pendingRemoteAccess}
-        onOpen={openRemoteAccessDialog}
-      />
-      <PhoneUseConnectorMenuSection signals={signals.connector} />
-    </>
-  );
+  return <PhoneUseConnectorMenuSection signals={signals.connector} />;
 }
 
 /**
@@ -2265,7 +2253,9 @@ function formatVoiceMessageClock(elapsedTime: number): ReactNode {
     ($) => {
       return $.chat.voice.timeLeft;
     },
-    { time: formatVoiceClock(Math.max(0, Math.ceil(remaining / 1000))) },
+    {
+      time: formatVoiceClock(Math.max(0, Math.ceil(remaining / 1000))),
+    },
   );
   return remaining <= VOICE_MESSAGE_TIME_LEFT_WARNING_MS ? (
     <span className="text-destructive">{timeLeft}</span>
@@ -4135,9 +4125,6 @@ export function ChatComposer({
   const setLifecycleRef = useSet(signals.setLifecycleRef$);
   return (
     <>
-      {(!signals.threadId || signals.editor.forwardComposer) && (
-        <ThreadRemoteAccessDialog signals={signals} />
-      )}
       {/* The composer group's width, named once. The card is not the container
           itself: the model-scope notice and the pending-items strip are its
           siblings at exactly this width, and a control that reads a width it is
