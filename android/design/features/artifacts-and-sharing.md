@@ -153,8 +153,9 @@ on return. Keep its space while it redraws so the content below it stays
 in place.
 
 Keep each document's reading position when paging away and back, even at
-the end of a long file. Hiding actions on a neighboring page must not
-change where the reader resumes.
+the end of a long file. Preserve expanded diagrams and the reading position
+when a document leaves the neighboring pages and loads again. Show local
+times on the first layout so they do not move the opener after Back.
 
 Browse inline images and videos together in document order, excluding
 media with an active outer link. Back from a reader, viewer or linked
@@ -469,7 +470,9 @@ cancelling system UI restores item, zoom, scroll and focus.
   source is still visible and each link returns to its screen position.
 - Scroll to the last line below a table, long code and an expanded Mermaid
   diagram. Swipe to the adjacent file and back. Verify the last line stays
-  in place and the source stays open.
+  in place and the source stays open. Repeat across two pages.
+- Follow a file link below a paragraph of local times at the end of a
+  document. Go back and verify the times and link keep their positions.
 - Open a published website from its preview in the system browser. Fail
   the launch and verify the preview Snackbar appears while the existing
   preview content and action stay available.

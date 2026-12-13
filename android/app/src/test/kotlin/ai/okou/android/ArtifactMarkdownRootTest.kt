@@ -250,6 +250,56 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
     @Test
+    fun returningFromBeyondTheNeighborRestoresTheDiagramAndLastLine() {
+        val fixture =
+            openDocument(
+                markdown =
+                    "Introduction\n\n".repeat(18) +
+                        "~~~mermaid\nflowchart TD\nA[Draft] --> B[Review]\nB --> C[Publish]\n~~~\n\n" +
+                        "Document end",
+            )
+        awaitText("Show source")
+        compose.onNodeWithText("Show source").performScrollTo().performClick()
+        awaitText("Hide source")
+        val end = compose.onNodeWithText("Document end")
+        end.performScrollTo().assertIsDisplayed()
+        val original = end.getUnclippedBoundsInRoot()
+        val pager = compose.onNodeWithTag("image_viewer_pager")
+        end.performTouchInput { swipeLeft() }
+        compose.waitUntilExactlyOneExists(hasContentDescription(fixture.site.title), 10_000)
+        pager.performTouchInput { swipeLeft() }
+        compose.waitUntilExactlyOneExists(hasContentDescription(fixture.slides.title), 10_000)
+        pager.performTouchInput { swipeRight() }
+        compose.waitUntilExactlyOneExists(hasContentDescription(fixture.site.title), 10_000)
+        pager.performTouchInput { swipeRight() }
+        compose.waitUntilExactlyOneExists(hasContentDescription(fixture.summary.title), 10_000)
+        awaitText("Hide source")
+        assertEquals(original, end.getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    fun returnFromLinkedFileKeepsTheOpenerBelowLocalizedTimesInPlace() = withHardwareKeyboard {
+        val localTimes =
+            hasText("Timeline starts", substring = true) and hasText("2026", substring = true)
+        val event = "<time datetime=\"2026-02-02T18:30:00Z\">then</time>"
+        openDocument(
+            markdown =
+                "Introduction\n\n".repeat(18) +
+                    "Timeline starts at $event and continues at $event. Last update at $event.\n\n" +
+                    "[Checklist](/artifacts/checklist1.md)",
+        )
+        compose.waitUntilExactlyOneExists(localTimes, 10_000)
+        val link = compose.onNodeWithText("Checklist")
+        link.performScrollTo().assertIsDisplayed()
+        val original = link.getUnclippedBoundsInRoot()
+        link.performFirstLinkClick()
+        awaitText("Check the release notes")
+        compose.onNodeWithContentDescription("Back to artifact preview").performClick()
+        compose.waitUntilExactlyOneExists(localTimes, 10_000)
+        assertEquals(original, link.getUnclippedBoundsInRoot())
+    }
+
+    @Test
     fun pagingBackKeepsTheLastLineBelowTableCodeAndExpandedDiagramInPlace() {
         val code = (1..16).joinToString("\n") { "val item$it = $it" }
         openDocument(

@@ -27,6 +27,7 @@ import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.TrustedPlatformUrls
 import ai.okou.android.chat.chatTime
+import ai.okou.android.chat.markdownTimeFormat
 import ai.okou.android.workflows.workflowDisplayTitle
 import android.content.Context
 import android.graphics.Bitmap
@@ -218,10 +219,10 @@ internal constructor(
     private val api: ApiClient,
     private val transfers: SignedTransferClient,
     private val apiOrigin: String,
-    imageContext: () -> Context,
+    private val context: () -> Context,
 ) {
     internal val links = ArtifactLinkAccess(api)
-    internal val images = ArtifactImageFiles(imageContext, transfers)
+    internal val images = ArtifactImageFiles(context, transfers)
 
     private val usesProductionImageTransforms =
         listOf(apiOrigin, BuildConfig.WEB_ORIGIN).any {
@@ -533,7 +534,9 @@ internal constructor(
                 val markdown = type == "text/markdown" || extension in setOf("md", "markdown")
                 val document =
                     if (markdown)
-                        withContext(Dispatchers.Default) { ArtifactMarkdownDocument(text) }
+                        withContext(Dispatchers.Default) {
+                            ArtifactMarkdownDocument(text) { markdownTimeFormat(context()) }
+                        }
                     else null
                 ArtifactContent.Text(text, document)
             }

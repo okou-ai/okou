@@ -2137,7 +2137,10 @@ private class ReplyCopy(val imageLabel: String, val authorizedNames: Map<String,
 }
 
 /** The artifact loader builds one tree off the UI thread for rendering and viewer targets. */
-internal class ArtifactMarkdownDocument(private val source: String) {
+internal class ArtifactMarkdownDocument(
+    private val source: String,
+    timeFormat: (() -> MarkdownTimeFormat)? = null,
+) {
     private fun parse(format: MarkdownTimeFormat?) =
         historyMarkdownBlocks(
             source,
@@ -2148,8 +2151,10 @@ internal class ArtifactMarkdownDocument(private val source: String) {
             timeFormat = format,
         )
 
-    private val blocks = parse(null)
+    // Restore the scroll offset against the localized text on the first measure.
     private val hasTime = source.mayContainMarkdownTime()
+    private val initialFormat = if (hasTime) timeFormat?.invoke() else null
+    private val blocks = parse(initialFormat)
     val images = blocks.previewPages(DocumentBlock) { true }
     // A linked image is still loaded inline even though it has no gallery entry.
     val hasInlineMedia =
@@ -2159,9 +2164,10 @@ internal class ArtifactMarkdownDocument(private val source: String) {
 
     @Composable
     fun Content(style: TextStyle, actions: ArtifactDocumentActions?) {
+        val format =
+            if (hasTime) LocalMarkdownTimeFormat.current ?: rememberMarkdownTimeFormat() else null
         val content =
-            if (hasTime) {
-                val format = LocalMarkdownTimeFormat.current ?: rememberMarkdownTimeFormat()
+            if (format != initialFormat) {
                 var formatted by remember(this) { mutableStateOf(blocks) }
                 LaunchedEffect(this, format) {
                     formatted = withContext(Dispatchers.Default) { parse(format) }

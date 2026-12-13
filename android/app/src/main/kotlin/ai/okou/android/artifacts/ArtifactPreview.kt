@@ -21,6 +21,7 @@ import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.state.rememberArtifactBrowserFocusReturn
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
+import ai.okou.android.state.rememberArtifactPageHolder
 import ai.okou.android.state.rememberArtifactWebScroll
 import ai.okou.android.workspaceSearchFocusOutline
 import android.annotation.SuppressLint
@@ -471,6 +472,9 @@ private fun PreviewContent(
     val interactiveActive = active && LocalDestinationInteractive.current
     val surface = Modifier.fillMaxWidth().testTag("artifact_preview_surface")
     val colors = MaterialTheme.colorScheme
+    // A page can briefly show a placeholder while leaving or reentering the pager's
+    // prepared range. Keep block state until the document itself is composed again.
+    val documentState = rememberArtifactPageHolder()
     when {
         content is ArtifactContent.WebsiteCover -> {
             val cover = content.bitmap ?: return
@@ -489,7 +493,9 @@ private fun PreviewContent(
                 val style = MaterialTheme.typography.bodyLarge
                 val markup = content.markdown
                 if (markup != null) {
-                    markup.Content(style, documentActions)
+                    documentState.SaveableStateProvider("markdown") {
+                        markup.Content(style, documentActions)
+                    }
                 } else Text(content.text, Modifier.fillMaxWidth(), style = style)
             }
         hosted -> {
