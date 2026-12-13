@@ -1,6 +1,7 @@
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
 import { command, computed, state } from "ccstate";
+import pLimit from "p-limit";
 import { number, object, string, type infer as Infer } from "zod";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
@@ -28,16 +29,51 @@ const snapshot = object({
   nodeCpu: number().nullable(),
   nodeMemory: number().nullable(),
 });
-type ResourceSample = Infer<typeof snapshot> & {
+export type ResourceSample = Infer<typeof snapshot> & {
   readonly latency: number | null;
 };
 const current$ = state<
-  { id: string; sample: ResourceSample | null } | undefined
+  { id: string; sample: ResourceSample | null | undefined } | undefined
 >(undefined);
 
 export const nodeResources$ = computed((get) => {
   return get(current$);
 });
+
+type Usage = Pick<
+  ResourceSample,
+  "cpuIdle" | "memoryAvailable" | "memoryTotal"
+>;
+const summaries$ = state<ReadonlyMap<string, Usage | null | undefined>>(
+  new Map(),
+);
+export const resourceSummaries$ = computed((get) => {
+  return get(summaries$);
+});
+
+const updateSummary$ = command(
+  ({ get, set }, id: string, sample: Usage | null | undefined) => {
+    const next = new Map(get(summaries$));
+    if (sample === undefined) {
+      next.delete(id);
+    } else if (sample === null) {
+      next.set(id, null);
+    } else {
+      const { cpuIdle, memoryAvailable, memoryTotal } = sample;
+      const last = next.get(id);
+      if (
+        last &&
+        last.cpuIdle === cpuIdle &&
+        last.memoryAvailable === memoryAvailable &&
+        last.memoryTotal === memoryTotal
+      ) {
+        return;
+      }
+      next.set(id, { cpuIdle, memoryAvailable, memoryTotal });
+    }
+    set(summaries$, next);
+  },
+);
 
 // The node emits one JSON data line per event. A frame can span network chunks.
 async function* samples(body: ReadableStream<Uint8Array>) {
@@ -59,7 +95,12 @@ async function* samples(body: ReadableStream<Uint8Array>) {
 }
 
 const readResources$ = command(
-  async ({ get, set }, id: string, signal: AbortSignal) => {
+  async (
+    { get, set },
+    id: string,
+    mode: "summary" | "live",
+    signal: AbortSignal,
+  ) => {
     const issued = await accept(
       get(apiClient$)(nodeTunnelContract).createTicket({
         body: { connectionId: id, services: ["svc:resources"] },
@@ -104,8 +145,14 @@ const readResources$ = command(
       }
       for await (const value of samples(result.body)) {
         signal.throwIfAborted();
+        if (mode === "summary") {
+          return value;
+        }
         const [ping] = await Promise.allSettled([session.ping()]);
         signal.throwIfAborted();
+        if (get(summaries$).has(id)) {
+          set(updateSummary$, id, value);
+        }
         set(current$, {
           id,
           sample: {
@@ -124,25 +171,90 @@ const readResources$ = command(
   },
 );
 
+// Bound simultaneous tunnel handshakes. A list row reads one frame without
+// pinging the node or keeping a live subscription between refreshes.
+const limitSummaries$ = computed(() => {
+  return pLimit(3);
+});
+
+export const mountResourceSummary$ = onRef(
+  command(({ get, set }, element: HTMLElement, signal: AbortSignal) => {
+    const id = element.dataset.connectionId;
+    if (!id) {
+      return;
+    }
+    const limit = get(limitSummaries$);
+    // Register before the first read so an immediately opened preview can
+    // publish its live values even while the snapshot is still queued.
+    set(summaries$, new Map(get(summaries$)).set(id, undefined));
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(updateSummary$, id, undefined);
+      },
+      { once: true },
+    );
+    setLoop(
+      async () => {
+        await limit(async () => {
+          signal.throwIfAborted();
+          if (document.hidden || get(current$)?.id === id) {
+            return;
+          }
+          const previous = get(summaries$).get(id);
+          const request = AbortSignal.any([
+            signal,
+            AbortSignal.timeout(15_000),
+          ]);
+          const [read] = await Promise.allSettled([
+            set(readResources$, id, "summary", request),
+          ]);
+          signal.throwIfAborted();
+          // A live preview may have opened and closed during the handshake.
+          if (
+            get(current$)?.id !== id &&
+            get(summaries$).get(id) === previous
+          ) {
+            set(
+              updateSummary$,
+              id,
+              read.status === "fulfilled" && typeof read.value === "object"
+                ? read.value
+                : null,
+            );
+          }
+        });
+        return false;
+      },
+      30_000,
+      signal,
+      { testIntervalMs: 30_000 },
+    );
+  }),
+);
+
 const resetViewer$ = resetSignal();
 export const mountResources$ = onRef(
-  command(({ set }, element: HTMLElement, parent: AbortSignal) => {
+  command(({ get, set }, element: HTMLElement, parent: AbortSignal) => {
     const id = element.dataset.connectionId;
     if (!id) {
       return;
     }
     const follow = () => {
       const signal = set(resetViewer$, parent);
-      set(current$, undefined);
+      set(current$, { id, sample: undefined });
       if (document.hidden) {
         return;
       }
       setLoop(
         async () => {
           const [read] = await Promise.allSettled([
-            set(readResources$, id, signal),
+            set(readResources$, id, "live", signal),
           ]);
           signal.throwIfAborted();
+          if (get(summaries$).has(id)) {
+            set(updateSummary$, id, null);
+          }
           set(current$, { id, sample: null });
           return read.status === "fulfilled" && !read.value;
         },
@@ -153,7 +265,9 @@ export const mountResources$ = onRef(
     parent.addEventListener(
       "abort",
       () => {
-        set(current$, undefined);
+        if (get(current$)?.id === id) {
+          set(current$, undefined);
+        }
       },
       { once: true },
     );

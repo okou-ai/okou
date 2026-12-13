@@ -5337,10 +5337,12 @@
     "unavailable": "Dieses Gerät ist nicht verfügbar.",
     "usage": {
       "cpu": "CPU frei",
+      "cpuUsage": "CPU-Auslastung",
       "disk": "Freier Speicherplatz",
       "gpu": "GPU frei",
       "load": "Last",
       "memory": "Freier Speicher",
+      "memoryUsage": "Speicherauslastung",
       "node": "okou-node",
       "processCpu": "CPU {{percent}}%",
       "traffic": "↑ {{up}}/s · ↓ {{down}}/s",

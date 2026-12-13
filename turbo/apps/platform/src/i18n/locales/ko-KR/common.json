@@ -5308,10 +5308,12 @@
     "unavailable": "이 기기를 사용할 수 없습니다.",
     "usage": {
       "cpu": "CPU 유휴율",
+      "cpuUsage": "CPU 사용률",
       "disk": "디스크 여유 공간",
       "gpu": "GPU 유휴율",
       "load": "부하",
       "memory": "사용 가능한 메모리",
+      "memoryUsage": "메모리 사용률",
       "node": "okou-node",
       "processCpu": "CPU {{percent}}%",
       "traffic": "↑ {{up}}/s · ↓ {{down}}/s",

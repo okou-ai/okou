@@ -5308,10 +5308,12 @@
     "unavailable": "Perangkat ini tidak tersedia.",
     "usage": {
       "cpu": "CPU menganggur",
+      "cpuUsage": "Penggunaan CPU",
       "disk": "Disk kosong",
       "gpu": "GPU menganggur",
       "load": "Beban",
       "memory": "Memori tersedia",
+      "memoryUsage": "Penggunaan memori",
       "node": "okou-node",
       "processCpu": "CPU {{percent}}%",
       "traffic": "↑ {{up}}/s · ↓ {{down}}/s",

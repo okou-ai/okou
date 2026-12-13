@@ -5308,10 +5308,12 @@
     "unavailable": "此设备不可用。",
     "usage": {
       "cpu": "CPU 空闲率",
+      "cpuUsage": "CPU 使用率",
       "disk": "可用磁盘",
       "gpu": "GPU 空闲率",
       "load": "负载",
       "memory": "可用内存",
+      "memoryUsage": "内存使用率",
       "node": "okou-node",
       "processCpu": "CPU {{percent}}%",
       "traffic": "↑ {{up}}/s · ↓ {{down}}/s",

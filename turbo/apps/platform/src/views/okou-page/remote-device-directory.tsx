@@ -5,7 +5,7 @@ import {
   ServiceDialogContent,
   ServicePolicyControl,
 } from "./remote-service-permissions.tsx";
-import { NodeResources } from "./node-resources.tsx";
+import { NodeResources, ResourcePreview } from "./node-resources.tsx";
 import { desktopEnabled$, desktopHref } from "../../signals/remote-desktop.ts";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import type { ConnectorAccountPolicyChoice } from "@okouai/api-contracts/contracts/chat-connector-access";
@@ -566,7 +566,11 @@ interface DeviceOptionsProps {
   readonly row?: { readonly allowed: boolean; readonly summary: string };
   readonly device: RemoteDeviceDirectoryItem;
 }
-function DeviceMenuTrigger({ device, row }: DeviceOptionsProps) {
+function DeviceMenuTrigger({
+  device,
+}: {
+  readonly device: RemoteDeviceDirectoryItem;
+}) {
   const { t } = useTranslation();
   const mount = useSet(mountRemoteDeviceRename$);
   return (
@@ -575,46 +579,19 @@ function DeviceMenuTrigger({ device, row }: DeviceOptionsProps) {
       data-device-id={device.id}
       id={`device-options-${device.id}`}
       render={
-        row ? (
-          <button
-            type="button"
-            className="group flex w-full min-w-0 items-center gap-2 px-3 py-3 text-left @md:gap-3 hover:bg-state-hover focus-visible:bg-state-hover data-popup-open:bg-state-hover @md:px-4"
-          />
-        ) : (
-          <IconButton
-            className="size-8 shrink-0"
-            aria-label={t(
-              ($) => {
-                return $.remoteDevices.moreOptions;
-              },
-              {
-                name: device.displayName,
-              },
-            )}
-          />
-        )
+        <IconButton
+          className="size-8 shrink-0"
+          aria-label={t(
+            ($) => {
+              return $.remoteDevices.moreOptions;
+            },
+            { name: device.displayName },
+          )}
+        />
       }
     >
-      {row ? (
-        <DeviceRowContent device={device} {...row} />
-      ) : (
-        <MoreHorizontal size={16} aria-hidden />
-      )}
+      <MoreHorizontal size={16} aria-hidden />
     </DropdownMenuTrigger>
-  );
-}
-
-function ResourceMenuItem({ id }: { readonly id: string }) {
-  const { t } = useTranslation();
-  return (
-    <DropdownMenuItem
-      render={<Link pathname="/connectors" options={deviceLink(id)} />}
-    >
-      <Laptop aria-hidden />
-      {t(($) => {
-        return $.remoteDevices.serviceLabels.resources;
-      })}
-    </DropdownMenuItem>
   );
 }
 
@@ -638,15 +615,18 @@ function DeviceOptions({ device, row }: DeviceOptionsProps) {
       }}
     >
       <DropdownMenu>
-        <DeviceMenuTrigger device={device} row={row} />
+        {row ? (
+          <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-3 py-3 @md:flex @md:gap-3 @md:px-4">
+            <DeviceRowContent device={device} {...row} />
+            <DeviceMenuTrigger device={device} />
+          </div>
+        ) : (
+          <DeviceMenuTrigger device={device} />
+        )}
         <DropdownMenuContent
           align="end"
-          alignOffset={row ? 12 : 0}
           className={row ? "min-w-48" : undefined}
         >
-          {row && device.supportsResources && (
-            <ResourceMenuItem id={device.id} />
-          )}
           {row && (
             <DeviceActions
               pending={policy.pending}
@@ -927,6 +907,11 @@ function ViewDesktopLink({
   );
 }
 
+function CardResources({ id }: { readonly id: string }) {
+  const rows = useLastResolved(remoteHostStatusEnabled$);
+  return rows === false ? <NodeResources id={id} /> : null;
+}
+
 function RemoteDeviceDetails({
   device,
   time,
@@ -936,6 +921,7 @@ function RemoteDeviceDetails({
 }) {
   const { t } = useTranslation();
   const close = useSet(closeDeviceDetails$);
+
   const lastAdded = useGet(lastAddedDeviceConnection$);
   const allowed = deviceAccessAllowed(device, time);
   const addedHere = lastAdded?.deviceId === device.id ? lastAdded : null;
@@ -957,7 +943,7 @@ function RemoteDeviceDetails({
       </DialogHeader>
       <DialogBody className="-m-1 grid content-start gap-5 p-1">
         <div className="grid gap-4">
-          {device.supportsResources && <NodeResources id={device.id} />}
+          {device.supportsResources && <CardResources id={device.id} />}
           {device.sharedWithMe ? (
             <span className="text-sm text-muted-foreground">
               {t(($) => {
@@ -1119,11 +1105,34 @@ function NetworkQuality({ ms }: { readonly ms: number }) {
   );
 }
 
+function SharingLabel({
+  device,
+}: {
+  readonly device: RemoteDeviceDirectoryItem;
+}) {
+  const { t } = useTranslation();
+  if (
+    !device.sharedWithMe &&
+    (!device.sharing || device.sharing.scope === "private")
+  ) {
+    return null;
+  }
+  return (
+    <span className="max-w-[60%] truncate rounded-md bg-muted px-1.5 text-[11px]/4 font-medium text-muted-foreground">
+      {t(($) => {
+        return device.sharedWithMe
+          ? $.remoteDevices.sharedWithMe
+          : $.remoteDevices.shared;
+      })}
+    </span>
+  );
+}
+
 function DeviceStatus({
-  name,
+  device,
   paired,
 }: {
-  readonly name: string;
+  readonly device: RemoteDeviceDirectoryItem;
   readonly paired: RemoteDeviceConnection | undefined;
 }) {
   const { t } = useTranslation();
@@ -1138,8 +1147,11 @@ function DeviceStatus({
   const lastSeen = host?.lastSeenAt ?? paired?.lastSeenAt;
   return (
     <span className="grid min-w-0 flex-1 grid-cols-1 items-center gap-x-3 gap-y-1 @2xl:grid-cols-[minmax(0,1fr)_11rem]">
-      <span className="truncate text-sm font-medium" title={name}>
-        {name}
+      <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
+        <SharingLabel device={device} />
+        <span className="truncate" title={device.displayName}>
+          {device.displayName}
+        </span>
       </span>
       <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground @2xl:col-start-1">
         {host && (
@@ -1159,6 +1171,13 @@ function DeviceStatus({
                   return $.remoteDevices.offline;
                 })}
           </span>
+        )}
+        {device.supportsResources && host?.status !== "offline" && (
+          <ResourcePreview
+            id={device.id}
+            name={device.displayName}
+            online={online}
+          />
         )}
         {!online && lastSeen && (
           <span>
@@ -1201,22 +1220,10 @@ function DeviceRowContent({
       <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-divider/60 bg-gray-50">
         <Icon size={18} aria-hidden />
       </span>
-      <DeviceStatus name={device.displayName} paired={paired} />
-      {(device.sharedWithMe ||
-        (device.sharing && device.sharing.scope !== "private")) && (
-        <Badge>
-          {device.sharedWithMe
-            ? t(($) => {
-                return $.remoteDevices.sharedWithMe;
-              })
-            : t(($) => {
-                return $.remoteDevices.shared;
-              })}
-        </Badge>
-      )}
+      <DeviceStatus device={device} paired={paired} />
       <span
         className={cn(
-          "inline-flex max-w-[38%] items-center justify-end gap-1.5 text-right text-xs tabular-nums @2xl:w-44 @2xl:text-sm",
+          "col-span-2 col-start-2 row-start-2 inline-flex items-center gap-1.5 text-xs tabular-nums @md:max-w-[38%] @md:justify-end @md:text-right @2xl:w-44 @2xl:text-sm",
           !allowed && "text-muted-foreground",
         )}
         aria-label={t(
@@ -1238,9 +1245,6 @@ function DeviceRowContent({
               : t(($) => {
                   return $.remoteDevices.alwaysAllowed;
                 })}
-      </span>
-      <span className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground group-hover:bg-gray-50 group-data-popup-open:bg-gray-50">
-        <MoreHorizontal size={16} aria-hidden />
       </span>
     </>
   );

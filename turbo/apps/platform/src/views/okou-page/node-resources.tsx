@@ -1,8 +1,19 @@
-import { Skeleton, cn } from "@okouai/ui";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  Skeleton,
+  cn,
+} from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
+import { Cpu, MemoryStick } from "lucide-react";
+import { mobileChatViewport$ } from "../../signals/okou-page/pwa-navigation.ts";
 import { useTranslation } from "react-i18next";
 import {
+  type ResourceSample,
   mountResources$,
+  mountResourceSummary$,
+  resourceSummaries$,
   nodeResources$,
 } from "../../signals/node-resources.ts";
 
@@ -47,7 +58,88 @@ function Meter({
   );
 }
 
-export function NodeResources({ id }: { readonly id: string }) {
+export function ResourcePreview({
+  id,
+  name,
+  online,
+}: {
+  readonly id: string;
+  readonly name: string;
+  readonly online: boolean;
+}) {
+  const { t } = useTranslation();
+  const mobile = useGet(mobileChatViewport$);
+  const mount = useSet(mountResourceSummary$);
+  const data = useGet(resourceSummaries$).get(id);
+  const label = t(($) => {
+    return $.remoteDevices.serviceLabels.resources;
+  });
+  return (
+    <Popover>
+      <PopoverTrigger
+        ref={online ? mount : undefined}
+        data-connection-id={id}
+        title={
+          data === null
+            ? t(($) => {
+                return $.remoteDevices.usage.unavailable;
+              })
+            : undefined
+        }
+        openOnHover
+        delay={0}
+        className="-mx-1 -my-1 inline-flex items-center gap-3 rounded-md p-1 tabular-nums hover:bg-state-hover hover:text-foreground focus-visible:bg-state-hover aria-expanded:bg-state-hover aria-expanded:text-foreground"
+      >
+        <span className="sr-only">
+          {name} · {label}
+        </span>
+        {online ? (
+          <>
+            <span className="inline-flex items-center gap-1">
+              <Cpu size={14} aria-hidden />
+              <span className="sr-only">
+                {t(($) => {
+                  return $.remoteDevices.usage.cpuUsage;
+                })}
+              </span>
+              {data ? `${100 - data.cpuIdle}%` : "—"}
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <MemoryStick size={14} aria-hidden />
+              <span className="sr-only">
+                {t(($) => {
+                  return $.remoteDevices.usage.memoryUsage;
+                })}
+              </span>
+              {data && data.memoryTotal > 0
+                ? `${Math.round(100 * (1 - data.memoryAvailable / data.memoryTotal))}%`
+                : "—"}
+            </span>
+          </>
+        ) : (
+          label
+        )}
+      </PopoverTrigger>
+      <PopoverContent
+        aria-label={`${name} · ${label}`}
+        align="start"
+        side={mobile ? "bottom" : "right"}
+        sideOffset={8}
+        className="max-h-[var(--available-height)] w-80 max-w-[var(--available-width)] overflow-y-auto p-3"
+      >
+        <NodeResources id={id} name={name} />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+export function NodeResources({
+  id,
+  name,
+}: {
+  readonly id: string;
+  readonly name?: string;
+}) {
   const { t } = useTranslation();
   const mount = useSet(mountResources$);
   const current = useGet(nodeResources$);
@@ -56,12 +148,16 @@ export function NodeResources({ id }: { readonly id: string }) {
     <section
       ref={mount}
       data-connection-id={id}
-      className="@container grid gap-3 rounded-xl border border-border bg-card p-4 text-xs tabular-nums"
+      className={cn(
+        "@container grid gap-3 text-xs tabular-nums",
+        name === undefined && "rounded-xl border border-border bg-card p-4",
+      )}
     >
-      <h3 className="text-sm font-medium">
-        {t(($) => {
-          return $.remoteDevices.serviceLabels.resources;
-        })}
+      <h3 className="break-words text-sm font-medium">
+        {name ??
+          t(($) => {
+            return $.remoteDevices.serviceLabels.resources;
+          })}
       </h3>
       {data === undefined ? (
         <Skeleton className="h-24" />
@@ -92,7 +188,11 @@ export function NodeResources({ id }: { readonly id: string }) {
                 return $.remoteDevices.usage.memory;
               })}
               value={size(data.memoryAvailable)}
-              used={1 - data.memoryAvailable / data.memoryTotal}
+              used={
+                data.memoryTotal > 0
+                  ? 1 - data.memoryAvailable / data.memoryTotal
+                  : 0
+              }
               detail={`/ ${size(data.memoryTotal)}`}
             />
             {data.diskAvailable !== null &&
@@ -118,54 +218,63 @@ export function NodeResources({ id }: { readonly id: string }) {
               />
             )}
           </div>
-          <div className="flex flex-wrap justify-between gap-2 border-t border-border pt-2">
-            <span>
-              {[data.link.transport, data.link.colo, data.link.country]
-                .filter(Boolean)
-                .join(" · ")}
-            </span>
-            {data.latency !== null && (
-              <span>
-                {t(($) => {
-                  return $.remoteDesktop.latency;
-                })}{" "}
-                {t(
-                  ($) => {
-                    return $.remoteDevices.latencyMs;
-                  },
-                  { ms: data.latency },
-                )}
-              </span>
-            )}
-            <span>
-              {t(
-                ($) => {
-                  return $.remoteDevices.usage.traffic;
-                },
-                { up: size(data.tx), down: size(data.rx) },
-              )}
-            </span>
-          </div>
-          <div className="flex flex-wrap gap-3">
-            <span className="text-muted-foreground">
-              {t(($) => {
-                return $.remoteDevices.usage.node;
-              })}
-            </span>
-            {data.nodeCpu !== null && (
-              <span>
-                {t(
-                  ($) => {
-                    return $.remoteDevices.usage.processCpu;
-                  },
-                  { percent: data.nodeCpu },
-                )}
-              </span>
-            )}
-            {data.nodeMemory !== null && <span>{size(data.nodeMemory)}</span>}
-          </div>
+          <ResourceConnection data={data} />
         </>
       )}
     </section>
+  );
+}
+
+function ResourceConnection({ data }: { readonly data: ResourceSample }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <div className="flex flex-wrap justify-between gap-2 border-t border-border pt-2">
+        <span>
+          {[data.link.transport, data.link.colo, data.link.country]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
+        {data.latency !== null && (
+          <span>
+            {t(($) => {
+              return $.remoteDesktop.latency;
+            })}{" "}
+            {t(
+              ($) => {
+                return $.remoteDevices.latencyMs;
+              },
+              { ms: data.latency },
+            )}
+          </span>
+        )}
+        <span>
+          {t(
+            ($) => {
+              return $.remoteDevices.usage.traffic;
+            },
+            { up: size(data.tx), down: size(data.rx) },
+          )}
+        </span>
+      </div>
+      <div className="flex flex-wrap gap-3">
+        <span className="text-muted-foreground">
+          {t(($) => {
+            return $.remoteDevices.usage.node;
+          })}
+        </span>
+        {data.nodeCpu !== null && (
+          <span>
+            {t(
+              ($) => {
+                return $.remoteDevices.usage.processCpu;
+              },
+              { percent: data.nodeCpu },
+            )}
+          </span>
+        )}
+        {data.nodeMemory !== null && <span>{size(data.nodeMemory)}</span>}
+      </div>
+    </>
   );
 }

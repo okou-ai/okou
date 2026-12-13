@@ -5337,10 +5337,12 @@
     "unavailable": "यह डिवाइस उपलब्ध नहीं है।",
     "usage": {
       "cpu": "निष्क्रिय CPU",
+      "cpuUsage": "CPU उपयोग",
       "disk": "खाली डिस्क",
       "gpu": "निष्क्रिय GPU",
       "load": "लोड",
       "memory": "उपलब्ध मेमोरी",
+      "memoryUsage": "मेमोरी उपयोग",
       "node": "okou-node",
       "processCpu": "CPU {{percent}}%",
       "traffic": "↑ {{up}}/s · ↓ {{down}}/s",

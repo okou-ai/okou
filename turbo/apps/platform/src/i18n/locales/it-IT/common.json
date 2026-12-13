@@ -5409,10 +5409,12 @@
     "unavailable": "Questo dispositivo non è disponibile.",
     "usage": {
       "cpu": "CPU libera",
+      "cpuUsage": "Utilizzo CPU",
       "disk": "Disco libero",
       "gpu": "GPU libera",
       "load": "Carico",
       "memory": "Memoria disponibile",
+      "memoryUsage": "Utilizzo memoria",
       "node": "okou-node",
       "processCpu": "CPU {{percent}}%",
       "traffic": "↑ {{up}}/s · ↓ {{down}}/s",
