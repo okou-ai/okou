@@ -102,14 +102,24 @@ function AccountStatus({ account }: { account: ConnectorAccountConnection }) {
         )}
       >
         {account.reconnectReason === "configuration_invalid"
-          ? t("connectors.accounts.setupUnavailable")
+          ? t(($) => {
+              return $.connectors.accounts.setupUnavailable;
+            })
           : account.reconnectReason === "configuration_incomplete"
-            ? t("connectors.accounts.setupIncomplete")
+            ? t(($) => {
+                return $.connectors.accounts.setupIncomplete;
+              })
             : needsReconnect
-              ? t("connectors.accounts.reconnectRequired")
+              ? t(($) => {
+                  return $.connectors.accounts.reconnectRequired;
+                })
               : needsScopeReview
-                ? t("connectors.card.updatePermissions")
-                : t("connectors.accounts.connected")}
+                ? t(($) => {
+                    return $.connectors.card.updatePermissions;
+                  })
+                : t(($) => {
+                    return $.connectors.accounts.connected;
+                  })}
       </span>
     </span>
   );
@@ -153,7 +163,9 @@ function AccountActions({
             type="button"
             variant="quiet"
             size="icon"
-            aria-label={t("connectors.accounts.actions")}
+            aria-label={t(($) => {
+              return $.connectors.accounts.actions;
+            })}
           />
         }
       >
@@ -169,7 +181,9 @@ function AccountActions({
               return onReviewScopes(account);
             }}
           >
-            {t("connectors.card.reviewPermissions")}
+            {t(($) => {
+              return $.connectors.card.reviewPermissions;
+            })}
           </DropdownMenuItem>
         ) : null}
         {account.connectionStatus !== "reconnect-required" ? (
@@ -178,7 +192,9 @@ function AccountActions({
               return onReconnect(account);
             }}
           >
-            {t("connectors.actions.reconnect")}
+            {t(($) => {
+              return $.connectors.actions.reconnect;
+            })}
           </DropdownMenuItem>
         ) : null}
         <DropdownMenuItem
@@ -186,7 +202,9 @@ function AccountActions({
             return startRename(account);
           }}
         >
-          {t("connectors.accounts.rename")}
+          {t(($) => {
+            return $.connectors.accounts.rename;
+          })}
         </DropdownMenuItem>
         <DropdownMenuItem
           className="text-destructive focus:text-destructive"
@@ -194,7 +212,9 @@ function AccountActions({
             detach(prepareDisconnect(account, signal), Reason.DomCallback);
           }}
         >
-          {t("connectors.actions.disconnect")}
+          {t(($) => {
+            return $.connectors.actions.disconnect;
+          })}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -259,7 +279,9 @@ function AccountRow({
                   return onReconnect(account);
                 }}
               >
-                {t("connectors.actions.reconnect")}
+                {t(($) => {
+                  return $.connectors.actions.reconnect;
+                })}
               </Button>
             </>
           ) : null}
@@ -362,7 +384,9 @@ function AccountsCard({
       {messageKey ? <AccountsMessage messageKey={messageKey} /> : null}
       {policiesLoadable.state === "hasError" && (
         <p role="alert" className="pb-2 text-sm text-destructive">
-          {t("connectorChatAccess.memberPolicyLoadFailed")}
+          {t(($) => {
+            return $.connectorChatAccess.memberPolicyLoadFailed;
+          })}
         </p>
       )}
       {displayedRows.length > 0 ? (
@@ -379,7 +403,9 @@ function AccountsSkeleton() {
   return (
     <div
       role="status"
-      aria-label={t("connectors.accounts.loading")}
+      aria-label={t(($) => {
+        return $.connectors.accounts.loading;
+      })}
       className="overflow-hidden rounded-xl bg-card border border-surface-border"
     >
       <div aria-hidden="true">
@@ -419,8 +445,12 @@ function AccountsMessage({
   return (
     <p className="py-8 text-center text-sm text-muted-foreground">
       {messageKey === "accountsUnavailable"
-        ? t("connectors.accounts.accountsUnavailable")
-        : t("connectors.accounts.noAccountsFound")}
+        ? t(($) => {
+            return $.connectors.accounts.accountsUnavailable;
+          })
+        : t(($) => {
+            return $.connectors.accounts.noAccountsFound;
+          })}
     </p>
   );
 }
@@ -450,7 +480,9 @@ function RenameAccountForm({
     <form className="space-y-4 px-5 py-4" onSubmit={submit}>
       <div className="flex flex-col gap-1.5">
         <label className="text-sm font-medium" htmlFor="account-rename">
-          {t("connectors.accounts.accountName")}
+          {t(($) => {
+            return $.connectors.accounts.accountName;
+          })}
         </label>
         <Input
           ref={inputRef}
@@ -470,10 +502,14 @@ function RenameAccountForm({
             clear(listed);
           }}
         >
-          {t("connectors.actions.cancel")}
+          {t(($) => {
+            return $.connectors.actions.cancel;
+          })}
         </Button>
         <Button type="submit" disabled={renameLoadable.state === "loading"}>
-          {t("connectors.actions.save")}
+          {t(($) => {
+            return $.connectors.actions.save;
+          })}
         </Button>
       </div>
     </form>
@@ -505,21 +541,31 @@ function DisconnectAccountConfirmation() {
       <DialogContent maxWidth="md">
         <DialogHeader>
           <DialogTitle className="line-clamp-2 break-words pr-8 leading-snug">
-            {t("connectors.accounts.disconnectTitle", {
-              account: accountLabel(draft.account),
-            })}
+            {t(
+              ($) => {
+                return $.connectors.accounts.disconnectTitle;
+              },
+              { account: accountLabel(draft.account) },
+            )}
           </DialogTitle>
           <DialogDescription>
             {draft.explicitSelectionCount === 0
-              ? t("connectors.accounts.disconnectDescription")
-              : t("connectors.accounts.disconnectDescriptionWithCount", {
-                  value: draft.explicitSelectionCount,
-                })}
+              ? t(($) => {
+                  return $.connectors.accounts.disconnectDescription;
+                })
+              : t(
+                  ($) => {
+                    return $.connectors.accounts.disconnectDescriptionWithCount;
+                  },
+                  { value: draft.explicitSelectionCount },
+                )}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={clear}>
-            {t("connectors.actions.cancel")}
+            {t(($) => {
+              return $.connectors.actions.cancel;
+            })}
           </Button>
           <Button
             type="button"
@@ -530,8 +576,12 @@ function DisconnectAccountConfirmation() {
             }}
           >
             {disconnecting
-              ? t("connectors.actions.disconnecting")
-              : t("connectors.accounts.disconnectAccount")}
+              ? t(($) => {
+                  return $.connectors.actions.disconnecting;
+                })
+              : t(($) => {
+                  return $.connectors.accounts.disconnectAccount;
+                })}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -553,12 +603,16 @@ function ConnectorAccountSearch({ value }: { readonly value: string }) {
       <Input
         data-account-search
         className="pl-9"
-        aria-label={t("connectors.accounts.find")}
+        aria-label={t(($) => {
+          return $.connectors.accounts.find;
+        })}
         value={value}
         onChange={(event) => {
           return setSearch(event.target.value, signal);
         }}
-        placeholder={t("connectors.accounts.find")}
+        placeholder={t(($) => {
+          return $.connectors.accounts.find;
+        })}
       />
     </div>
   );
@@ -599,14 +653,20 @@ function ConnectorAccountManagerHeader({
         </span>
         <div className="min-w-0 flex-1">
           <DialogTitle className="break-words text-base leading-snug">
-            {t("connectors.accounts.managerTitle", {
-              connector: connectorLabel,
-            })}
+            {t(
+              ($) => {
+                return $.connectors.accounts.managerTitle;
+              },
+              { connector: connectorLabel },
+            )}
           </DialogTitle>
           <DialogDescription>
-            {t("connectorChatAccess.memberSettingsDescription", {
-              connector: connectorLabel,
-            })}
+            {t(
+              ($) => {
+                return $.connectorChatAccess.memberSettingsDescription;
+              },
+              { connector: connectorLabel },
+            )}
           </DialogDescription>
         </div>
       </div>
@@ -701,7 +761,9 @@ function LoadedConnectorAccountManagerDialog({
                 return detach(loadMore(signal), Reason.DomCallback);
               }}
             >
-              {t("connectors.accounts.loadMore")}
+              {t(($) => {
+                return $.connectors.accounts.loadMore;
+              })}
             </Button>
           ) : null}
         </div>
@@ -721,7 +783,9 @@ function LoadedConnectorAccountManagerDialog({
                 return leave(onAdd);
               }}
             >
-              {t("connectors.accounts.addAccount")}
+              {t(($) => {
+                return $.connectors.accounts.addAccount;
+              })}
             </Button>
           </DialogFooter>
         ) : null}

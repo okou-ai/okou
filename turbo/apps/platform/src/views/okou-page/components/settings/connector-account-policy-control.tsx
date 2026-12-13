@@ -49,9 +49,14 @@ export function AccountPolicyControl({
   if (!policy) {
     return null;
   }
-  const accessLabel = t("connectorChatAccess.accountAccess", {
-    account: label,
-  });
+  const accessLabel = t(
+    ($) => {
+      return $.connectorChatAccess.accountAccess;
+    },
+    {
+      account: label,
+    },
+  );
   return (
     <AccessPolicyDropdown
       policy={policy}
@@ -59,7 +64,9 @@ export function AccountPolicyControl({
       pending={saving.state === "loading"}
       error={
         saving.state === "hasError"
-          ? t("authorization.permission.errors.updateFailed")
+          ? t(($) => {
+              return $.authorization.permission.errors.updateFailed;
+            })
           : undefined
       }
       onChange={(choice) => {
@@ -75,10 +82,30 @@ function useAccessPolicyOptions(): readonly (readonly [
 ])[] {
   const { t } = useTranslation();
   return [
-    ["allow-always", t("connectors.permissions.allowDuration.always")],
-    ["allow-1h", t("connectors.permissions.allowDuration.oneHour")],
-    ["allow-24h", t("connectors.permissions.allowDuration.twentyFourHours")],
-    ["allow-7d", t("connectors.permissions.allowDuration.sevenDays")],
+    [
+      "allow-always",
+      t(($) => {
+        return $.connectors.permissions.allowDuration.always;
+      }),
+    ],
+    [
+      "allow-1h",
+      t(($) => {
+        return $.connectors.permissions.allowDuration.oneHour;
+      }),
+    ],
+    [
+      "allow-24h",
+      t(($) => {
+        return $.connectors.permissions.allowDuration.twentyFourHours;
+      }),
+    ],
+    [
+      "allow-7d",
+      t(($) => {
+        return $.connectors.permissions.allowDuration.sevenDays;
+      }),
+    ],
   ];
 }
 
@@ -166,8 +193,12 @@ export function AccessPolicyDropdown({
   const { t } = useTranslation();
   const durationUnits = useGet(durationUnitFormats$);
   const options = useAccessPolicyOptions();
-  const allow = t("connectors.permissions.actions.allow");
-  const deny = t("connectors.permissions.actions.deny");
+  const allow = t(($) => {
+    return $.connectors.permissions.actions.allow;
+  });
+  const deny = t(($) => {
+    return $.connectors.permissions.actions.deny;
+  });
   const status = policy.enabled ? allow : deny;
   const nowMs = now();
   const duration = policy.expiresAt
@@ -175,7 +206,9 @@ export function AccessPolicyDropdown({
       ? formatExpiry(policy.expiresAt, nowMs)
       : permissionGrantExpiryText(policy.expiresAt, nowMs)
     : policy.enabled
-      ? t("connectors.permissions.always")
+      ? t(($) => {
+          return $.connectors.permissions.always;
+        })
       : null;
   const visibleDuration = policy.expiresAt
     ? formatExpiry

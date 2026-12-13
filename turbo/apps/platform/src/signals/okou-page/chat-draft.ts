@@ -225,7 +225,14 @@ function throwStorageUploadFailure(
 ): never {
   signal.throwIfAborted();
   if (!isAbortError(error)) {
-    toast.error(i18n.t("chat.attachments.uploadFailed", { filename }));
+    toast.error(
+      i18n.t(
+        ($) => {
+          return $.chat.attachments.uploadFailed;
+        },
+        { filename },
+      ),
+    );
   }
   throw error;
 }
@@ -902,10 +909,18 @@ const UNAVAILABLE_ATTACHMENT_TOAST_ID = "chat-attachment-unavailable";
 function reportUnavailableAttachments(filenames: readonly string[]): string {
   const message =
     filenames.length === 1
-      ? i18n.t("chat.attachments.unavailable", { filename: filenames[0] })
-      : i18n.t("chat.attachments.unavailableCount", {
-          count: filenames.length,
-        });
+      ? i18n.t(
+          ($) => {
+            return $.chat.attachments.unavailable;
+          },
+          { filename: filenames[0] },
+        )
+      : i18n.t(
+          ($) => {
+            return $.chat.attachments.unavailableCount;
+          },
+          { count: filenames.length },
+        );
   toast.warning(message, { id: UNAVAILABLE_ATTACHMENT_TOAST_ID });
   return message;
 }

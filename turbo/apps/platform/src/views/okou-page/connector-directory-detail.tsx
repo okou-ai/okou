@@ -63,7 +63,9 @@ function ConnectorDetailHeader({
           onClick={onBack}
         >
           <ChevronLeft size={15} aria-hidden="true" />
-          {t("chat.connectors.back")}
+          {t(($) => {
+            return $.chat.connectors.back;
+          })}
         </Button>
       </div>
       <div className="flex shrink-0 flex-wrap items-start gap-3.5 px-6 pb-4 pt-4">
@@ -91,9 +93,12 @@ function ConnectorDetailHeader({
               "h-auto min-h-8 max-w-full basis-full whitespace-normal break-words sm:basis-auto",
             )}
           >
-            {t("connectors.accounts.managerTitle", {
-              connector: connector.label,
-            })}
+            {t(
+              ($) => {
+                return $.connectors.accounts.managerTitle;
+              },
+              { connector: connector.label },
+            )}
           </Link>
         ) : status !== "connected" && status !== "scope-mismatch" ? (
           <Button
@@ -105,8 +110,12 @@ function ConnectorDetailHeader({
             }}
           >
             {status === "not-connected"
-              ? t("connectors.actions.connect")
-              : t("connectors.actions.reconnect")}
+              ? t(($) => {
+                  return $.connectors.actions.connect;
+                })
+              : t(($) => {
+                  return $.connectors.actions.reconnect;
+                })}
           </Button>
         ) : null}
       </div>
@@ -150,7 +159,9 @@ export function ConnectorDetailPanel({
       />
       <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
         <h3 className="mb-2 text-xs font-medium text-muted-foreground">
-          {t("chat.connectors.directory.detailAccounts")}
+          {t(($) => {
+            return $.chat.connectors.directory.detailAccounts;
+          })}
         </h3>
         <div className="mb-5 rounded-xl border border-[hsl(var(--gray-400))]">
           <div className="flex items-center gap-3 px-4 py-2.5 text-sm">
@@ -162,14 +173,19 @@ export function ConnectorDetailPanel({
           connector.permissionSummary.hasPermissions && (
             <>
               <h3 className="mb-2 text-xs font-medium text-muted-foreground">
-                {t("chat.connectors.directory.detailPermissions")}
+                {t(($) => {
+                  return $.chat.connectors.directory.detailPermissions;
+                })}
               </h3>
               <div className="mb-5 rounded-xl border border-[hsl(var(--gray-400))]">
                 <div className="flex items-center gap-3 px-4 py-2.5">
                   <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
-                    {t("chat.connectors.directory.permissionCount", {
-                      count: connector.permissionSummary.permissionCount,
-                    })}
+                    {t(
+                      ($) => {
+                        return $.chat.connectors.directory.permissionCount;
+                      },
+                      { count: connector.permissionSummary.permissionCount },
+                    )}
                   </span>
                   {connector.permissionSummary.hasPermissions && (
                     <Button
@@ -181,7 +197,9 @@ export function ConnectorDetailPanel({
                       onClick={onConfigurePermissions}
                     >
                       <SlidersHorizontal size={14} aria-hidden="true" />
-                      {t("chat.connectors.directory.configure")}
+                      {t(($) => {
+                        return $.chat.connectors.directory.configure;
+                      })}
                     </Button>
                   )}
                 </div>
@@ -190,16 +208,26 @@ export function ConnectorDetailPanel({
           )}
 
         <h3 className="mb-2 text-xs font-medium text-muted-foreground">
-          {t("chat.connectors.directory.detailConnection")}
+          {t(($) => {
+            return $.chat.connectors.directory.detailConnection;
+          })}
         </h3>
         <div className="rounded-xl border border-[hsl(var(--gray-400))]">
           {authMethodLabel && (
-            <DetailRow label={t("chat.connectors.directory.detailMethod")}>
+            <DetailRow
+              label={t(($) => {
+                return $.chat.connectors.directory.detailMethod;
+              })}
+            >
               {authMethodLabel}
             </DetailRow>
           )}
           {categoryLabel && (
-            <DetailRow label={t("chat.connectors.directory.detailCategory")}>
+            <DetailRow
+              label={t(($) => {
+                return $.chat.connectors.directory.detailCategory;
+              })}
+            >
               {categoryLabel}
             </DetailRow>
           )}

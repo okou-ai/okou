@@ -4,7 +4,7 @@ import { chatThreadPinOrderContract } from "@okouai/api-contracts/contracts/chat
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { publishThreadListChanged } from "../external/realtime";
 import { isChatThreadPinOrder } from "@okouai/core/chat-thread-pin-order";
@@ -54,8 +54,16 @@ const reorderInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 204 as const, body: undefined };
 });
 
-const reorderRoute = bindOrgAuth({ requiredCapability: "chat-thread:write" });
-
 export const chatThreadPinOrderRoutes: readonly RouteEntry[] = [
-  reorderRoute(chatThreadPinOrderContract.reorder, reorderInner$),
+  {
+    route: chatThreadPinOrderContract.reorder,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "chat-thread:write",
+      },
+      reorderInner$,
+    ),
+  },
 ];

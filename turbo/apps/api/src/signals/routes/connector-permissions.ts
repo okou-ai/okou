@@ -4,7 +4,7 @@ import { command, computed } from "ccstate";
 
 import { badRequestMessage, notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { orgSessionRoute } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, queryOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
@@ -16,6 +16,11 @@ import {
 import { publishConnectorRuntimeSyncWakeups$ } from "../services/connector-runtime-wakeup.service";
 import { publishConnectorPermissionUpdatedSafely } from "../external/realtime";
 
+const ownerAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+  accept: ["session"],
+} as const;
 const missing = notFound("Connector account not found");
 const owner$ = computed((get) => {
   const auth = get(organizationAuthContext$);
@@ -71,6 +76,12 @@ const applyHandler$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 export const connectorPermissionsRoutes: readonly RouteEntry[] = [
-  orgSessionRoute(connectorPermissionsContract.get, getHandler$),
-  orgSessionRoute(connectorPermissionsContract.apply, applyHandler$),
+  {
+    route: connectorPermissionsContract.get,
+    handler: authRoute(ownerAuth, getHandler$),
+  },
+  {
+    route: connectorPermissionsContract.apply,
+    handler: authRoute(ownerAuth, applyHandler$),
+  },
 ];

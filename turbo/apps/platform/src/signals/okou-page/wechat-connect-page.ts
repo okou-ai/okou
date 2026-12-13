@@ -11,7 +11,12 @@ export const setupWechatConnectPage$ = command(
   async ({ set }, signal: AbortSignal) => {
     set(initWechat$);
     set(updatePage$, createElement(WechatConnectPage));
-    set(updateDocumentTitle$, i18n.t("works.wechat.title"));
+    set(
+      updateDocumentTitle$,
+      i18n.t(($) => {
+        return $.works.wechat.title;
+      }),
+    );
     await set(hideAppSkeleton$, signal);
   },
 );

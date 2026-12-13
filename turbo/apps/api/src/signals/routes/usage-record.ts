@@ -3,7 +3,7 @@ import { usageRecordContract } from "@okouai/api-contracts/contracts/usage-recor
 
 import { badRequestMessage } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { orgRoute } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { queryOf } from "../context/request";
 import { usageRecord$ } from "../services/usage-record.service";
 import type { RouteEntry } from "../route-entry";
@@ -54,5 +54,11 @@ const getUsageRecordInner$ = command(
 );
 
 export const usageRecordRoutes: readonly RouteEntry[] = [
-  orgRoute(usageRecordContract.get, getUsageRecordInner$),
+  {
+    route: usageRecordContract.get,
+    handler: authRoute(
+      { requireOrganization: true, missingOrganizationStatus: 401 },
+      getUsageRecordInner$,
+    ),
+  },
 ];

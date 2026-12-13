@@ -161,7 +161,12 @@ export function ToolSummary({
         <div className="flex-1 min-w-0 space-y-1">
           {durationText && (
             <div className="text-xs text-muted-foreground">
-              {t("activity.events.duration", { duration: durationText })}
+              {t(
+                ($) => {
+                  return $.activity.events.duration;
+                },
+                { duration: durationText },
+              )}
             </div>
           )}
 
@@ -251,13 +256,17 @@ function ToolInputDetails({
       return (
         <div className="font-mono text-xs">
           <span className="text-muted-foreground">
-            {t("activity.events.nameLabel")}{" "}
+            {t(($) => {
+              return $.activity.events.nameLabel;
+            })}{" "}
           </span>
           <span className="text-foreground">{skill}</span>
           {args && (
             <>
               <span className="text-muted-foreground ml-3">
-                {t("activity.events.argsLabel")}{" "}
+                {t(($) => {
+                  return $.activity.events.argsLabel;
+                })}{" "}
               </span>
               <span className="text-foreground">{args}</span>
             </>
@@ -375,7 +384,9 @@ function ToolResultDetails({
   if (!content || content.trim() === "") {
     return (
       <span className="text-xs text-muted-foreground italic">
-        {t("activity.events.emptyOutput")}
+        {t(($) => {
+          return $.activity.events.emptyOutput;
+        })}
       </span>
     );
   }
@@ -420,10 +431,15 @@ function ToolResultDetails({
           data-testid="tool-result-expand"
         >
           <summary className="list-none cursor-default text-xs text-muted-foreground hover:text-foreground">
-            {t("activity.events.remainingLines", {
-              count: remainingLines,
-              formattedCount: numberFormat.format(remainingLines),
-            })}
+            {t(
+              ($) => {
+                return $.activity.events.remainingLines;
+              },
+              {
+                count: remainingLines,
+                formattedCount: numberFormat.format(remainingLines),
+              },
+            )}
             {formattedBytes ? ` (${formattedBytes})` : ""}
           </summary>
           <pre className="text-xs text-foreground whitespace-pre-wrap break-all">

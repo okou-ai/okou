@@ -24,46 +24,74 @@ function connectorActionLabel(
 ): string {
   switch (action) {
     case "request.completed": {
-      return i18n.t("auditHistory.actions.requestCompleted");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.requestCompleted;
+      });
     }
     case "account.connected": {
-      return i18n.t("auditHistory.actions.accountConnected");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.accountConnected;
+      });
     }
     case "account.reconnected": {
-      return i18n.t("auditHistory.actions.accountReconnected");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.accountReconnected;
+      });
     }
     case "account.credentials_refreshed": {
-      return i18n.t("auditHistory.actions.accountCredentialsRefreshed");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.accountCredentialsRefreshed;
+      });
     }
     case "account.renamed": {
-      return i18n.t("auditHistory.actions.accountRenamed");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.accountRenamed;
+      });
     }
     case "account.default_changed": {
-      return i18n.t("auditHistory.actions.accountDefaultChanged");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.accountDefaultChanged;
+      });
     }
     case "account.access_changed": {
-      return i18n.t("auditHistory.actions.accountAccessChanged");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.accountAccessChanged;
+      });
     }
     case "account.selected": {
-      return i18n.t("auditHistory.actions.accountSelected");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.accountSelected;
+      });
     }
     case "account.disconnected": {
-      return i18n.t("auditHistory.actions.accountDisconnected");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.accountDisconnected;
+      });
     }
     case "account.reconnect_required": {
-      return i18n.t("auditHistory.actions.accountReconnectRequired");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.accountReconnectRequired;
+      });
     }
     case "permission.changed": {
-      return i18n.t("auditHistory.actions.permissionChanged");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.permissionChanged;
+      });
     }
     case "connector.created": {
-      return i18n.t("auditHistory.actions.connectorCreated");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.connectorCreated;
+      });
     }
     case "connector.updated": {
-      return i18n.t("auditHistory.actions.connectorUpdated");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.connectorUpdated;
+      });
     }
     case "connector.deleted": {
-      return i18n.t("auditHistory.actions.connectorDeleted");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.connectorDeleted;
+      });
     }
   }
 }
@@ -71,55 +99,89 @@ function connectorActionLabel(
 export function auditActionFilterLabel(action: AuditAction): string {
   switch (action) {
     case "device.created": {
-      return i18n.t("auditHistory.actions.deviceCreated");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.deviceCreated;
+      });
     }
     case "device.renamed": {
-      return i18n.t("auditHistory.actions.deviceRenamed");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.deviceRenamed;
+      });
     }
     case "device.access_changed": {
-      return i18n.t("auditHistory.actions.deviceAccessChanged");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.deviceAccessChanged;
+      });
     }
     case "device.deleted": {
-      return i18n.t("auditHistory.actions.deviceDeleted");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.deviceDeleted;
+      });
     }
     case "connection.created": {
-      return i18n.t("auditHistory.actions.connectionCreated");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.connectionCreated;
+      });
     }
     case "connection.updated": {
-      return i18n.t("auditHistory.actions.connectionUpdated");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.connectionUpdated;
+      });
     }
     case "connection.deleted": {
-      return i18n.t("auditHistory.actions.connectionDeleted");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.connectionDeleted;
+      });
     }
     case "connection.moved": {
-      return i18n.t("auditHistory.actions.connectionMoved");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.connectionMoved;
+      });
     }
     case "connection.host_key_reset": {
-      return i18n.t("auditHistory.actions.connectionHostKeyReset");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.connectionHostKeyReset;
+      });
     }
     case "connection.accessed": {
-      return i18n.t("auditHistory.actions.connectionAccessed");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.connectionAccessed;
+      });
     }
     case "connection.access_changed": {
-      return i18n.t("auditHistory.actions.connectionAccessChanged");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.connectionAccessChanged;
+      });
     }
     case "operation.completed": {
-      return i18n.t("auditHistory.actions.operationCompleted");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.operationCompleted;
+      });
     }
     case "session.started": {
-      return i18n.t("auditHistory.actions.sessionStarted");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.sessionStarted;
+      });
     }
     case "session.ended": {
-      return i18n.t("auditHistory.actions.sessionEnded");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.sessionEnded;
+      });
     }
     case "credential.created": {
-      return i18n.t("auditHistory.actions.credentialCreated");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.credentialCreated;
+      });
     }
     case "credential.updated": {
-      return i18n.t("auditHistory.actions.credentialUpdated");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.credentialUpdated;
+      });
     }
     case "credential.deleted": {
-      return i18n.t("auditHistory.actions.credentialDeleted");
+      return i18n.t(($) => {
+        return $.auditHistory.actions.credentialDeleted;
+      });
     }
     default: {
       return connectorActionLabel(action);
@@ -130,18 +192,26 @@ export function auditActionFilterLabel(action: AuditAction): string {
 export function auditEventHeading(event: AuditEvent): string {
   if (event.action === "request.completed") {
     if (event.outcome === "denied") {
-      return i18n.t("auditHistory.eventTitles.requestBlocked");
+      return i18n.t(($) => {
+        return $.auditHistory.eventTitles.requestBlocked;
+      });
     }
     if (event.outcome === "failure") {
-      return i18n.t("auditHistory.eventTitles.requestFailed");
+      return i18n.t(($) => {
+        return $.auditHistory.eventTitles.requestFailed;
+      });
     }
   }
   if (event.action === "operation.completed") {
     if (event.outcome === "denied") {
-      return i18n.t("auditHistory.eventTitles.operationBlocked");
+      return i18n.t(($) => {
+        return $.auditHistory.eventTitles.operationBlocked;
+      });
     }
     if (event.outcome === "failure") {
-      return i18n.t("auditHistory.eventTitles.operationFailed");
+      return i18n.t(($) => {
+        return $.auditHistory.eventTitles.operationFailed;
+      });
     }
   }
   if (
@@ -149,24 +219,36 @@ export function auditEventHeading(event: AuditEvent): string {
     typeof event.details.allowed === "boolean"
   ) {
     return event.details.allowed
-      ? i18n.t("auditHistory.eventTitles.deviceAccessApproved")
-      : i18n.t("auditHistory.eventTitles.deviceAccessRevoked");
+      ? i18n.t(($) => {
+          return $.auditHistory.eventTitles.deviceAccessApproved;
+        })
+      : i18n.t(($) => {
+          return $.auditHistory.eventTitles.deviceAccessRevoked;
+        });
   }
   if (
     event.action === "account.access_changed" &&
     typeof event.details.allowed === "boolean"
   ) {
     return event.details.allowed
-      ? i18n.t("auditHistory.eventTitles.accountAccessAllowed")
-      : i18n.t("auditHistory.eventTitles.accountAccessRevoked");
+      ? i18n.t(($) => {
+          return $.auditHistory.eventTitles.accountAccessAllowed;
+        })
+      : i18n.t(($) => {
+          return $.auditHistory.eventTitles.accountAccessRevoked;
+        });
   }
   if (
     event.action === "connection.access_changed" &&
     typeof event.details.allowed === "boolean"
   ) {
     return event.details.allowed
-      ? i18n.t("auditHistory.eventTitles.connectionAccessAllowed")
-      : i18n.t("auditHistory.eventTitles.connectionAccessRevoked");
+      ? i18n.t(($) => {
+          return $.auditHistory.eventTitles.connectionAccessAllowed;
+        })
+      : i18n.t(($) => {
+          return $.auditHistory.eventTitles.connectionAccessRevoked;
+        });
   }
   return auditActionFilterLabel(event.action);
 }
@@ -174,13 +256,19 @@ export function auditEventHeading(event: AuditEvent): string {
 export function auditOutcomeText(outcome: AuditOutcome): string {
   switch (outcome) {
     case "success": {
-      return i18n.t("auditHistory.outcomes.success");
+      return i18n.t(($) => {
+        return $.auditHistory.outcomes.success;
+      });
     }
     case "denied": {
-      return i18n.t("auditHistory.outcomes.denied");
+      return i18n.t(($) => {
+        return $.auditHistory.outcomes.denied;
+      });
     }
     case "failure": {
-      return i18n.t("auditHistory.outcomes.failure");
+      return i18n.t(($) => {
+        return $.auditHistory.outcomes.failure;
+      });
     }
   }
 }
@@ -191,13 +279,17 @@ export function auditActorText(
 ): string {
   switch (actorType) {
     case "user": {
-      return i18n.t("auditHistory.actors.user");
+      return i18n.t(($) => {
+        return $.auditHistory.actors.user;
+      });
     }
     case "agent": {
       return assistantName;
     }
     case "system": {
-      return i18n.t("auditHistory.actors.system");
+      return i18n.t(($) => {
+        return $.auditHistory.actors.system;
+      });
     }
   }
 }
@@ -205,16 +297,24 @@ export function auditActorText(
 export function auditTimeRangeText(range: AuditTimeRange): string {
   switch (range) {
     case "any": {
-      return i18n.t("auditHistory.timeRanges.any");
+      return i18n.t(($) => {
+        return $.auditHistory.timeRanges.any;
+      });
     }
     case "24h": {
-      return i18n.t("auditHistory.timeRanges.last24Hours");
+      return i18n.t(($) => {
+        return $.auditHistory.timeRanges.last24Hours;
+      });
     }
     case "7d": {
-      return i18n.t("auditHistory.timeRanges.last7Days");
+      return i18n.t(($) => {
+        return $.auditHistory.timeRanges.last7Days;
+      });
     }
     case "30d": {
-      return i18n.t("auditHistory.timeRanges.last30Days");
+      return i18n.t(($) => {
+        return $.auditHistory.timeRanges.last30Days;
+      });
     }
   }
 }
@@ -224,16 +324,24 @@ export function auditConnectionKindText(
 ): string {
   switch (kind) {
     case "ssh": {
-      return i18n.t("auditHistory.connectionKinds.ssh");
+      return i18n.t(($) => {
+        return $.auditHistory.connectionKinds.ssh;
+      });
     }
     case "vnc": {
-      return i18n.t("auditHistory.connectionKinds.vnc");
+      return i18n.t(($) => {
+        return $.auditHistory.connectionKinds.vnc;
+      });
     }
     case "desktop": {
-      return i18n.t("auditHistory.connectionKinds.desktop");
+      return i18n.t(($) => {
+        return $.auditHistory.connectionKinds.desktop;
+      });
     }
     case "ios": {
-      return i18n.t("auditHistory.connectionKinds.ios");
+      return i18n.t(($) => {
+        return $.auditHistory.connectionKinds.ios;
+      });
     }
   }
 }
@@ -241,13 +349,19 @@ export function auditConnectionKindText(
 export function auditJourneyScopeText(scope: AuditJourneyScopeKind): string {
   switch (scope) {
     case "mixed": {
-      return i18n.t("auditHistory.scopeBadges.mixed");
+      return i18n.t(($) => {
+        return $.auditHistory.scopeBadges.mixed;
+      });
     }
     case "connector": {
-      return i18n.t("auditHistory.scopeBadges.connector");
+      return i18n.t(($) => {
+        return $.auditHistory.scopeBadges.connector;
+      });
     }
     case "remote_device": {
-      return i18n.t("auditHistory.scopeBadges.remoteDevice");
+      return i18n.t(($) => {
+        return $.auditHistory.scopeBadges.remoteDevice;
+      });
     }
   }
 }
@@ -257,13 +371,19 @@ export function auditPermissionActionText(
 ): string {
   switch (action) {
     case "allow": {
-      return i18n.t("auditHistory.permissionActions.allow");
+      return i18n.t(($) => {
+        return $.auditHistory.permissionActions.allow;
+      });
     }
     case "deny": {
-      return i18n.t("auditHistory.permissionActions.deny");
+      return i18n.t(($) => {
+        return $.auditHistory.permissionActions.deny;
+      });
     }
     case "default": {
-      return i18n.t("auditHistory.permissionActions.default");
+      return i18n.t(($) => {
+        return $.auditHistory.permissionActions.default;
+      });
     }
   }
 }
@@ -279,14 +399,20 @@ export function formatAuditDayHeading(
     new Date(currentDate.getTime() - 24 * 60 * 60 * 1000),
   );
   if (key === todayKey) {
-    return i18n.t("auditHistory.dates.today", {
-      date: formatters.dayHeading.format(date),
-    });
+    return i18n.t(
+      ($) => {
+        return $.auditHistory.dates.today;
+      },
+      { date: formatters.dayHeading.format(date) },
+    );
   }
   if (key === yesterdayKey) {
-    return i18n.t("auditHistory.dates.yesterday", {
-      date: formatters.dayHeading.format(date),
-    });
+    return i18n.t(
+      ($) => {
+        return $.auditHistory.dates.yesterday;
+      },
+      { date: formatters.dayHeading.format(date) },
+    );
   }
   if (key.slice(0, 4) === todayKey.slice(0, 4)) {
     return formatters.dayHeading.format(date);

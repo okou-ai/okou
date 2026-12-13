@@ -7,7 +7,7 @@ import {
 } from "@okouai/api-contracts/contracts/realtime";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { publishUserSignal } from "../external/realtime";
 import { syncArtifactToGoogleDrive$ } from "../services/google-drive-artifact-sync.service";
@@ -47,14 +47,17 @@ const uploadFromChatInner$ = command(
   },
 );
 
-const uploadFromChatRoute = bindOrgAuth({
-  requiredCapability: "file:write",
-  accept: ["session", "pat", "agent"],
-});
-
 export const chatThreadsArtifactsSyncRoutes: readonly RouteEntry[] = [
-  uploadFromChatRoute(
-    artifactGoogleDriveContract.uploadFromChat,
-    uploadFromChatInner$,
-  ),
+  {
+    route: artifactGoogleDriveContract.uploadFromChat,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "file:write",
+        accept: ["session", "pat", "agent"],
+      },
+      uploadFromChatInner$,
+    ),
+  },
 ];

@@ -3,7 +3,7 @@ import { command } from "ccstate";
 import { integrationsTeamsMessageContract } from "@okouai/api-contracts/contracts/integrations";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { db$ } from "../external/db";
 import { sendTeamsMessage } from "../external/teams-bot-client";
@@ -80,11 +80,15 @@ const sendMessageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const teamsWriteRoute = bindOrgAuth({ requiredCapability: "teams:write" });
+const teamsWriteAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+  requiredCapability: "teams:write",
+} as const;
 
 export const integrationsTeamsMessageRoutes: readonly RouteEntry[] = [
-  teamsWriteRoute(
-    integrationsTeamsMessageContract.sendMessage,
-    sendMessageInner$,
-  ),
+  {
+    route: integrationsTeamsMessageContract.sendMessage,
+    handler: authRoute(teamsWriteAuth, sendMessageInner$),
+  },
 ];

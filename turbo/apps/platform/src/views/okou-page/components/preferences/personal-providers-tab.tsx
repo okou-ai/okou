@@ -79,10 +79,14 @@ function PersonalModelsHeading() {
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0 flex-1">
         <h2 className="text-xl font-semibold tracking-tight text-foreground">
-          {t("settings.models.personal.autoTitle")}
+          {t(($) => {
+            return $.settings.models.personal.autoTitle;
+          })}
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          {t("settings.models.personal.autoDescription")}
+          {t(($) => {
+            return $.settings.models.personal.autoDescription;
+          })}
         </p>
       </div>
     </div>
@@ -124,9 +128,15 @@ function OAuthAccountGroupsSection() {
   const groupTitles: Readonly<
     Record<PersonalSubscriptionProviderType, string>
   > = {
-    "codex-oauth-token": t("settings.models.personal.codexTitle"),
-    "claude-code-oauth-token": t("settings.models.personal.claudeTitle"),
-    antigravity: t("settings.models.antigravity.title"),
+    "codex-oauth-token": t(($) => {
+      return $.settings.models.personal.codexTitle;
+    }),
+    "claude-code-oauth-token": t(($) => {
+      return $.settings.models.personal.claudeTitle;
+    }),
+    antigravity: t(($) => {
+      return $.settings.models.antigravity.title;
+    }),
   };
   const accountGroups: readonly PersonalProviderAccountGroup[] = groupTypes.map(
     (type) => {
@@ -206,13 +216,17 @@ function AutoPersonalAccountsReadState({
       {failed ? (
         <div className="flex flex-col items-start gap-4" role="alert">
           <p className="text-sm text-muted-foreground">
-            {t("settings.models.personal.loadError")}
+            {t(($) => {
+              return $.settings.models.personal.loadError;
+            })}
           </p>
         </div>
       ) : (
         <div
           role="status"
-          aria-label={t("settings.models.personal.loadingAccounts")}
+          aria-label={t(($) => {
+            return $.settings.models.personal.loadingAccounts;
+          })}
           className="rounded-xl border border-surface-border bg-card p-4"
         >
           <Skeleton className="h-4 w-32" />
@@ -249,7 +263,9 @@ function ConnectPersonalAccountAction({
     >
       <Plus size={14} />
       <span className="sr-only @[400px]:not-sr-only">
-        {t("settings.models.personal.connectAccount")}
+        {t(($) => {
+          return $.settings.models.personal.connectAccount;
+        })}
       </span>
     </Button>
   );
@@ -345,7 +361,9 @@ function PersonalProviderAccountTable({
             </h4>
             {empty && (
               <p className="text-xs text-muted-foreground">
-                {t("settings.models.personal.noAccounts")}
+                {t(($) => {
+                  return $.settings.models.personal.noAccounts;
+                })}
               </p>
             )}
           </div>
@@ -427,7 +445,12 @@ function OAuthAccountTableRow({
   const identity =
     account.accountEmail ??
     account.workspaceName ??
-    t("settings.models.personal.accountFallback", { number: fallbackIndex });
+    t(
+      ($) => {
+        return $.settings.models.personal.accountFallback;
+      },
+      { number: fallbackIndex },
+    );
   const plan = formatSubscriptionPlan(account);
   const detail =
     account.workspaceName === identity ? null : account.workspaceName;
@@ -481,7 +504,9 @@ function OAuthAccountTableRow({
             disabled={actionPending}
             onClick={onReconnect}
           >
-            {t("settings.models.personal.reconnectAccount")}
+            {t(($) => {
+              return $.settings.models.personal.reconnectAccount;
+            })}
           </Button>
         ) : !account.needsReconnect &&
           subscriptionUsageWindows(usage).length > 0 ? (
@@ -558,8 +583,12 @@ function OAuthAccountActivateButton({
 }) {
   const { t } = useTranslation();
   const action = isActive
-    ? t("settings.models.personal.activeAccount")
-    : t("settings.models.personal.useAccount");
+    ? t(($) => {
+        return $.settings.models.personal.activeAccount;
+      })
+    : t(($) => {
+        return $.settings.models.personal.useAccount;
+      });
 
   return (
     <Button
@@ -596,8 +625,12 @@ function OAuthAccountIdentity({
   const numberFormat = useGet(numberFormat$);
   const twoDecimalMaxFormat = useGet(twoDecimalMaxFormat$);
   const statusLabel = account.needsReconnect
-    ? t("settings.models.personal.status.stale")
-    : t("settings.models.personal.status.connected");
+    ? t(($) => {
+        return $.settings.models.personal.status.stale;
+      })
+    : t(($) => {
+        return $.settings.models.personal.status.connected;
+      });
   const credits = account.subscriptionCredits;
   const creditBalance =
     !account.needsReconnect &&
@@ -697,12 +730,16 @@ function OAuthAccountMenu({
   const { t } = useTranslation();
   const menuItems = [
     {
-      label: t("settings.models.personal.reconnectAccount"),
+      label: t(($) => {
+        return $.settings.models.personal.reconnectAccount;
+      }),
       disabled: actionPending,
       onSelect: onReconnect,
     },
     {
-      label: t("settings.models.personal.disconnectAccount"),
+      label: t(($) => {
+        return $.settings.models.personal.disconnectAccount;
+      }),
       disabled: actionPending,
       onSelect: onDisconnect,
     },
@@ -717,7 +754,9 @@ function OAuthAccountMenu({
             variant="ghost"
             size="icon"
             className="h-8 w-8 shrink-0 rounded-lg text-muted-foreground hover:bg-state-hover hover:text-foreground"
-            aria-label={t("settings.shared.moreOptions")}
+            aria-label={t(($) => {
+              return $.settings.shared.moreOptions;
+            })}
           />
         }
       >
@@ -757,9 +796,12 @@ function PersonalAccountDisconnectDialogController() {
   const identity =
     dialog.account.accountEmail ??
     dialog.account.workspaceName ??
-    t("settings.models.personal.accountFallback", {
-      number: dialog.fallbackIndex,
-    });
+    t(
+      ($) => {
+        return $.settings.models.personal.accountFallback;
+      },
+      { number: dialog.fallbackIndex },
+    );
 
   const confirmDisconnect = () => {
     detach(disconnectAccount(pageSignal), Reason.DomCallback);
@@ -774,15 +816,25 @@ function PersonalAccountDisconnectDialogController() {
         }
       }}
     >
-      <DialogContent maxWidth="md" closeLabel={t("settings.shared.close")}>
+      <DialogContent
+        maxWidth="md"
+        closeLabel={t(($) => {
+          return $.settings.shared.close;
+        })}
+      >
         <DialogHeader>
           <DialogTitle className="line-clamp-2 break-words pr-8 leading-snug">
-            {t("settings.models.personal.disconnectTitle", {
-              account: identity,
-            })}
+            {t(
+              ($) => {
+                return $.settings.models.personal.disconnectTitle;
+              },
+              { account: identity },
+            )}
           </DialogTitle>
           <DialogDescription>
-            {t("settings.models.personal.disconnectDescription")}
+            {t(($) => {
+              return $.settings.models.personal.disconnectDescription;
+            })}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
@@ -794,7 +846,9 @@ function PersonalAccountDisconnectDialogController() {
               setDialog(null);
             }}
           >
-            {t("settings.shared.cancel")}
+            {t(($) => {
+              return $.settings.shared.cancel;
+            })}
           </Button>
           <Button
             type="button"
@@ -803,8 +857,12 @@ function PersonalAccountDisconnectDialogController() {
             onClick={confirmDisconnect}
           >
             {actionPending
-              ? t("settings.models.personal.disconnecting")
-              : t("settings.models.personal.disconnectAccount")}
+              ? t(($) => {
+                  return $.settings.models.personal.disconnecting;
+                })
+              : t(($) => {
+                  return $.settings.models.personal.disconnectAccount;
+                })}
           </Button>
         </DialogFooter>
       </DialogContent>

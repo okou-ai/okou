@@ -88,37 +88,55 @@ function useBatchCardBadge(
   const { t } = useTranslation();
   if (bounced > 0 && count === 1) {
     return {
-      badge: t("chat.mail.status.bounced"),
+      badge: t(($) => {
+        return $.chat.mail.status.bounced;
+      }),
       badgeStatus: "bounced",
     };
   }
   if (sent === count) {
     return {
-      badge: t("chat.mail.status.sent"),
+      badge: t(($) => {
+        return $.chat.mail.status.sent;
+      }),
       badgeStatus: "sent",
     };
   }
   if (queued === count) {
     return {
-      badge: t("chat.mail.status.queued"),
+      badge: t(($) => {
+        return $.chat.mail.status.queued;
+      }),
       badgeStatus: "queued",
     };
   }
   if (drafts === count) {
     return {
-      badge: t("chat.mail.status.draft"),
+      badge: t(($) => {
+        return $.chat.mail.status.draft;
+      }),
       badgeStatus: "draft",
     };
   }
   if (drafts > 0) {
     return {
-      badge: t("chat.mail.batch.draftCount", { count: drafts }),
+      badge: t(
+        ($) => {
+          return $.chat.mail.batch.draftCount;
+        },
+        { count: drafts },
+      ),
       badgeStatus: "draft",
     };
   }
   if (queued > 0) {
     return {
-      badge: t("chat.mail.batch.queuedCount", { count: queued }),
+      badge: t(
+        ($) => {
+          return $.chat.mail.batch.queuedCount;
+        },
+        { count: queued },
+      ),
       badgeStatus: "queued",
     };
   }
@@ -138,7 +156,12 @@ function useBatchCardBouncedCount(
   if (bounced === 0 || count === undefined || count < 2) {
     return null;
   }
-  return t("chat.mail.batch.bouncedCount", { count: bounced });
+  return t(
+    ($) => {
+      return $.chat.mail.batch.bouncedCount;
+    },
+    { count: bounced },
+  );
 }
 
 function useBatchCardLabels(
@@ -146,7 +169,9 @@ function useBatchCardLabels(
   preview: MailDraftBatchCardPreview | undefined,
 ) {
   const { t } = useTranslation();
-  const reviewLabel = t("chat.mail.batch.review");
+  const reviewLabel = t(($) => {
+    return $.chat.mail.batch.review;
+  });
   const title = resolved?.title ?? preview?.title ?? reviewLabel;
   const count = resolved?.mailDraftIds.length ?? preview?.count;
   const { drafts = 0, queued = 0, sent = 0, bounced = 0 } = preview ?? {};
@@ -158,14 +183,30 @@ function useBatchCardLabels(
     bounced,
   );
   const progress = [
-    count !== undefined && t("chat.mail.batch.emailCount", { count }),
+    count !== undefined &&
+      t(
+        ($) => {
+          return $.chat.mail.batch.emailCount;
+        },
+        { count },
+      ),
     sent > 0 &&
       sent !== count &&
-      t("chat.mail.batch.sentCount", { count: sent }),
+      t(
+        ($) => {
+          return $.chat.mail.batch.sentCount;
+        },
+        { count: sent },
+      ),
     queued > 0 &&
       queued !== count &&
       drafts > 0 &&
-      t("chat.mail.batch.queuedCount", { count: queued }),
+      t(
+        ($) => {
+          return $.chat.mail.batch.queuedCount;
+        },
+        { count: queued },
+      ),
   ]
     .filter(Boolean)
     .join(" · ");

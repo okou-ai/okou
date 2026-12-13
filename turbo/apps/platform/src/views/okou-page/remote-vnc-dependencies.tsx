@@ -13,7 +13,9 @@ export function RemoteVncProtectionNotice() {
   }
   return (
     <p className="text-sm text-muted-foreground">
-      {t("remoteControlSetup.sshDependency")}
+      {t(($) => {
+        return $.remoteControlSetup.sshDependency;
+      })}
     </p>
   );
 }

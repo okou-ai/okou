@@ -8,7 +8,7 @@ import {
 } from "@okouai/api-contracts/contracts/integrations-wechat-messages";
 import { wechatConnections, wechatMessages } from "@okouai/db/schema/wechat";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, queryOf } from "../context/request";
 import { writeDb$ } from "../external/db";
 import {
@@ -213,11 +213,14 @@ const readAuth = {
   missingOrganizationStatus: 401,
   requiredCapability: "wechat:read",
 } as const;
-const readRoute = bindAuth(readAuth);
-const sendRoute = bindAuth({ ...readAuth, requiredCapability: "wechat:write" });
-
 export const integrationsWechatMessagesRoutes: readonly RouteEntry[] = [
-  readRoute(contract.listChannels, channels$),
-  readRoute(contract.history, history$),
-  sendRoute(contract.sendMessage, send$),
+  { route: contract.listChannels, handler: authRoute(readAuth, channels$) },
+  { route: contract.history, handler: authRoute(readAuth, history$) },
+  {
+    route: contract.sendMessage,
+    handler: authRoute(
+      { ...readAuth, requiredCapability: "wechat:write" },
+      send$,
+    ),
+  },
 ];

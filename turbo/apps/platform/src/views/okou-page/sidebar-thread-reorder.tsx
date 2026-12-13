@@ -25,8 +25,12 @@ export function ThreadPinMoveMenuItems({
   if (!enabled || !pinned) {
     return null;
   }
-  const upLabel = t("chat.sidebar.movePinUp");
-  const downLabel = t("chat.sidebar.movePinDown");
+  const upLabel = t(($) => {
+    return $.chat.sidebar.movePinUp;
+  });
+  const downLabel = t(($) => {
+    return $.chat.sidebar.movePinDown;
+  });
   return (
     <>
       <DropdownMenuItem

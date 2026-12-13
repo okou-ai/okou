@@ -229,7 +229,11 @@ export function createSharePeopleSignals(
         set(reload$, (value) => {
           return value + 1;
         });
-        toast.success(i18n.t("artifacts.people.invitationProcessed"));
+        toast.success(
+          i18n.t(($) => {
+            return $.artifacts.people.invitationProcessed;
+          }),
+        );
       },
     ),
     0,
@@ -253,7 +257,11 @@ export function createSharePeopleSignals(
       set(reload$, (value) => {
         return value + 1;
       });
-      toast.success(i18n.t("artifacts.people.removed"));
+      toast.success(
+        i18n.t(($) => {
+          return $.artifacts.people.removed;
+        }),
+      );
     }),
     0,
   );

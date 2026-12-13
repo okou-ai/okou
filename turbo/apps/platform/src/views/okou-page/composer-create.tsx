@@ -112,8 +112,12 @@ function ComposerSelectedTask({
       },
       { returnObjects: true },
     ),
-    search: t("chat.capabilityHome.search.title"),
-    research: t("chat.capabilityHome.research.title"),
+    search: t(($) => {
+      return $.chat.capabilityHome.search.title;
+    }),
+    research: t(($) => {
+      return $.chat.capabilityHome.research.title;
+    }),
   };
   const label = labels[task];
   const Icon = TASK_ICONS[task];
@@ -122,7 +126,12 @@ function ComposerSelectedTask({
       icon={<Icon size={16} />}
       label={label}
       labelClassName={task === "presentation" ? "hidden" : TASK_CONTROL_LABEL}
-      removeLabel={t("chat.taskChips.removeTask", { task: label })}
+      removeLabel={t(
+        ($) => {
+          return $.chat.taskChips.removeTask;
+        },
+        { task: label },
+      )}
       onRemove={() => {
         selectTask(null);
       }}

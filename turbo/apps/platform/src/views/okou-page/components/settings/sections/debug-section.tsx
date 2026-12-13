@@ -47,14 +47,23 @@ function CaptureNetworkBodiesBlock() {
         </div>
         <div className="flex flex-1 flex-col gap-1 min-w-0">
           <Field.Label className="text-sm font-medium text-foreground">
-            {t("settings.preferences.debug.capture.title")}
+            {t(($) => {
+              return $.settings.preferences.debug.capture.title;
+            })}
           </Field.Label>
           <Field.Description className="text-sm text-muted-foreground">
             {enabled
-              ? t("settings.preferences.debug.capture.enabled", {
-                  count: remaining,
-                })
-              : t("settings.preferences.debug.capture.disabled")}
+              ? t(
+                  ($) => {
+                    return $.settings.preferences.debug.capture.enabled;
+                  },
+                  {
+                    count: remaining,
+                  },
+                )
+              : t(($) => {
+                  return $.settings.preferences.debug.capture.disabled;
+                })}
           </Field.Description>
         </div>
         <Switch

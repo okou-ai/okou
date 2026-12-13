@@ -26,17 +26,26 @@ export function formatSubscriptionCredits(
     return null;
   }
   const provider = type === "codex-oauth-token" ? "ChatGPT" : "Claude";
-  const label = i18n.t("settings.models.personal.creditsLabel", { provider });
+  const label = i18n.t(
+    ($) => {
+      return $.settings.models.personal.creditsLabel;
+    },
+    { provider },
+  );
   const value = credits?.unlimited
-    ? i18n.t("settings.models.personal.creditsUnlimited")
+    ? i18n.t(($) => {
+        return $.settings.models.personal.creditsUnlimited;
+      })
     : credits === null || credits.balance === null
       ? "—"
       : credits.balance > 0 && credits.balance < 0.01
         ? `< ${formats.number.format(0.01)}`
         : formats.twoDecimalMax.format(credits.balance);
-  const text = i18n.t("settings.models.personal.creditsBalance", {
-    provider,
-    value,
-  });
+  const text = i18n.t(
+    ($) => {
+      return $.settings.models.personal.creditsBalance;
+    },
+    { provider, value },
+  );
   return { label, value, text };
 }

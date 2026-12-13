@@ -2,7 +2,7 @@ import { onboardingStatusContract } from "@okouai/api-contracts/contracts/onboar
 import { command } from "ccstate";
 
 import { authContext$ } from "../auth/auth-context";
-import { bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import type { RouteEntry } from "../route-entry";
 import { memberOnboardingStatus } from "../services/onboarding.service";
 
@@ -13,8 +13,9 @@ const statusHandler$ = command(async ({ get }, signal: AbortSignal) => {
   return { status: 200 as const, body };
 });
 
-const statusRoute = bindAuth({});
-
 export const onboardingStatusRoutes: readonly RouteEntry[] = [
-  statusRoute(onboardingStatusContract.getStatus, statusHandler$),
+  {
+    route: onboardingStatusContract.getStatus,
+    handler: authRoute({}, statusHandler$),
+  },
 ];

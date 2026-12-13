@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { orgMembersContract } from "@okouai/api-contracts/contracts/org-member-routes";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import {
   removeOrgMember$,
@@ -70,9 +70,27 @@ const removeMemberInner$ = command(
   },
 );
 
-const adminWriteRoute = bindOrgAuth({ orgAdminOAuth: "write" });
-
 export const orgMembersRoutes: readonly RouteEntry[] = [
-  adminWriteRoute(orgMembersContract.updateRole, updateRoleInner$),
-  adminWriteRoute(orgMembersContract.removeMember, removeMemberInner$),
+  {
+    route: orgMembersContract.updateRole,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        orgAdminOAuth: "write",
+      },
+      updateRoleInner$,
+    ),
+  },
+  {
+    route: orgMembersContract.removeMember,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        orgAdminOAuth: "write",
+      },
+      removeMemberInner$,
+    ),
+  },
 ];

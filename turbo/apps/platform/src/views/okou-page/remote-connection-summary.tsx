@@ -48,7 +48,9 @@ export function RemoteConnectionSummary({
       <dl className="divide-y divide-divider rounded-xl border border-divider bg-gray-50 px-3.5 text-sm">
         <div className="flex items-baseline justify-between gap-4 py-2.5">
           <dt className="shrink-0 text-muted-foreground">
-            {t("remoteControlSetup.address")}
+            {t(($) => {
+              return $.remoteControlSetup.address;
+            })}
           </dt>
           <dd className="min-w-0 break-all text-right font-medium">
             {connection.host}:{connection.port}
@@ -56,14 +58,18 @@ export function RemoteConnectionSummary({
         </div>
         <div className="flex items-baseline justify-between gap-4 py-2.5">
           <dt className="shrink-0 text-muted-foreground">
-            {t("remoteControlSetup.connectionSettings")}
+            {t(($) => {
+              return $.remoteControlSetup.connectionSettings;
+            })}
           </dt>
           <dd className="min-w-0 text-right font-medium">{route}</dd>
         </div>
         {account && (
           <div className="flex items-baseline justify-between gap-4 py-2.5">
             <dt className="shrink-0 text-muted-foreground">
-              {t("remoteControlSetup.loginHeading")}
+              {t(($) => {
+                return $.remoteControlSetup.loginHeading;
+              })}
             </dt>
             <dd className="min-w-0 break-all text-right font-medium">
               {account}

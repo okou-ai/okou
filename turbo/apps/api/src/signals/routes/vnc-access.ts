@@ -4,7 +4,7 @@ import { command } from "ccstate";
 
 import { vncErrorResponse } from "../../lib/vnc-error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import type { RouteEntry } from "../route-entry";
 import { listRunVncHosts$ } from "../services/vnc-access.service";
@@ -33,11 +33,17 @@ const listHosts$ = command(async ({ get, set }, signal: AbortSignal) => {
     : unavailable;
 });
 
-const listHostsRoute = bindOrgAuth({
-  accept: ["agent"],
-  requiredCapability: "vnc:read",
-});
-
 export const vncAccessRoutes: readonly RouteEntry[] = [
-  listHostsRoute(vncHostsContract.list, listHosts$),
+  {
+    route: vncHostsContract.list,
+    handler: authRoute(
+      {
+        accept: ["agent"],
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "vnc:read",
+      },
+      listHosts$,
+    ),
+  },
 ];

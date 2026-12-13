@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { chatThreadComputerUseHostContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { orgRoute } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$ } from "../external/db";
 import { badRequestMessage, notFound } from "../../lib/error";
@@ -82,8 +82,11 @@ const updateComputerUseHostInner$ = command(
 );
 
 export const chatThreadComputerUseHostRoutes: readonly RouteEntry[] = [
-  orgRoute(
-    chatThreadComputerUseHostContract.update,
-    updateComputerUseHostInner$,
-  ),
+  {
+    route: chatThreadComputerUseHostContract.update,
+    handler: authRoute(
+      { requireOrganization: true, missingOrganizationStatus: 401 },
+      updateComputerUseHostInner$,
+    ),
+  },
 ];

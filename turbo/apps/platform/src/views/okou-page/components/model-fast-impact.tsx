@@ -8,9 +8,16 @@ export function ModelFastImpact({ runModel }: { runModel: V2ModelItem }) {
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
   if (runModel.fastMultiplier === undefined || runModel.provider !== "codex") {
-    return t("settings.models.picker.fastImpact.providerUsage");
+    return t(($) => {
+      return $.settings.models.picker.fastImpact.providerUsage;
+    });
   }
-  return t("settings.models.picker.fastImpact.subscriptionUsage", {
-    multiplier: numberFormat.format(runModel.fastMultiplier),
-  });
+  return t(
+    ($) => {
+      return $.settings.models.picker.fastImpact.subscriptionUsage;
+    },
+    {
+      multiplier: numberFormat.format(runModel.fastMultiplier),
+    },
+  );
 }

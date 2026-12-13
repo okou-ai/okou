@@ -69,8 +69,12 @@ function BrowserSessionStatus({ live }: { readonly live: boolean }) {
         )}
       />
       {live
-        ? t("browserSession.status.live")
-        : t("browserSession.status.stopped")}
+        ? t(($) => {
+            return $.browserSession.status.live;
+          })
+        : t(($) => {
+            return $.browserSession.status.stopped;
+          })}
     </span>
   );
 }
@@ -153,7 +157,9 @@ function BrowserSessionUnavailable({
             data-browser-session-status={
               authorizationRequired ? "unauthorized" : "suspended"
             }
-            aria-label={t("browserSession.openAction")}
+            aria-label={t(($) => {
+              return $.browserSession.openAction;
+            })}
           />
         ) : (
           <button
@@ -169,8 +175,12 @@ function BrowserSessionUnavailable({
             disabled={unavailable}
             aria-label={
               unavailable
-                ? t("browserSession.unavailable.title")
-                : t("browserSession.openAction")
+                ? t(($) => {
+                    return $.browserSession.unavailable.title;
+                  })
+                : t(($) => {
+                    return $.browserSession.openAction;
+                  })
             }
             onClick={() => {
               if (signals) {
@@ -189,13 +199,17 @@ function BrowserSessionUnavailable({
     >
       <span className="flex h-10 shrink-0 w-full items-center gap-2 border-b border-border/60 bg-background/95 px-3 py-2">
         <span className="min-w-0 flex-1 truncate text-sm font-medium">
-          {t("browserSession.cardTitle")}
+          {t(($) => {
+            return $.browserSession.cardTitle;
+          })}
         </span>
         {authorizationRequired ? null : <BrowserSessionStatus live={false} />}
       </span>
       {authorizationRequired ? (
         <span className="flex aspect-[16/10] items-center justify-center px-6 text-center text-sm text-muted-foreground">
-          {t("browserSession.authorizationRequired")}
+          {t(($) => {
+            return $.browserSession.authorizationRequired;
+          })}
         </span>
       ) : (
         <BrowserSessionPreview />
@@ -247,14 +261,24 @@ function BrowserSessionCardState({
             rel="noreferrer"
             data-browser-session-card
             data-browser-session-status={session.status}
-            aria-label={t("browserSession.open", { name: session.name })}
+            aria-label={t(
+              ($) => {
+                return $.browserSession.open;
+              },
+              { name: session.name },
+            )}
           />
         ) : (
           <button
             type="button"
             data-browser-session-card
             data-browser-session-status={session.status}
-            aria-label={t("browserSession.open", { name: session.name })}
+            aria-label={t(
+              ($) => {
+                return $.browserSession.open;
+              },
+              { name: session.name },
+            )}
             onClick={() => {
               // Select viewer acquisition before Start captures its async owner.
               openSidebar(signals.threadId);
@@ -273,7 +297,9 @@ function BrowserSessionCardState({
     >
       <span className="flex h-10 shrink-0 w-full items-center gap-2 border-b border-border/60 bg-background/95 px-3 py-2">
         <span className="min-w-0 flex-1 truncate text-sm font-medium">
-          {t("browserSession.cardTitle")}
+          {t(($) => {
+            return $.browserSession.cardTitle;
+          })}
         </span>
         <BrowserSessionStatus live={live} />
       </span>

@@ -38,46 +38,74 @@ function failureDescription(
 ): string {
   switch (reason) {
     case "access_rejected": {
-      return i18n.t("ssh.connectionStatus.accessRejected");
+      return i18n.t(($) => {
+        return $.ssh.connectionStatus.accessRejected;
+      });
     }
     case "access_tls_failure": {
-      return i18n.t("ssh.connectionStatus.accessTlsFailure");
+      return i18n.t(($) => {
+        return $.ssh.connectionStatus.accessTlsFailure;
+      });
     }
     case "access_protocol_failure": {
-      return i18n.t("ssh.connectionStatus.accessProtocolFailure");
+      return i18n.t(($) => {
+        return $.ssh.connectionStatus.accessProtocolFailure;
+      });
     }
     case "invalid_credential": {
-      return i18n.t("ssh.connectionStatus.invalidCredential");
+      return i18n.t(($) => {
+        return $.ssh.connectionStatus.invalidCredential;
+      });
     }
     case "unsupported_credential": {
-      return i18n.t("ssh.connectionStatus.unsupportedCredential");
+      return i18n.t(($) => {
+        return $.ssh.connectionStatus.unsupportedCredential;
+      });
     }
     case "credential_resource_limit": {
-      return i18n.t("ssh.connectionStatus.credentialResourceLimit");
+      return i18n.t(($) => {
+        return $.ssh.connectionStatus.credentialResourceLimit;
+      });
     }
     case "unsafe_destination": {
-      return i18n.t("ssh.connectionStatus.unsafeDestination");
+      return i18n.t(($) => {
+        return $.ssh.connectionStatus.unsafeDestination;
+      });
     }
     case "network_failure": {
-      return i18n.t("ssh.connectionStatus.networkFailure");
+      return i18n.t(($) => {
+        return $.ssh.connectionStatus.networkFailure;
+      });
     }
     case "host_key_mismatch": {
-      return i18n.t("ssh.connectionStatus.hostKeyMismatch");
+      return i18n.t(($) => {
+        return $.ssh.connectionStatus.hostKeyMismatch;
+      });
     }
     case "unsupported_host_key": {
-      return i18n.t("ssh.connectionStatus.unsupportedHostKey");
+      return i18n.t(($) => {
+        return $.ssh.connectionStatus.unsupportedHostKey;
+      });
     }
     case "authentication_failed": {
       if (tailscaleSsh) {
-        return i18n.t("ssh.tailscale.authenticationFailed");
+        return i18n.t(($) => {
+          return $.ssh.tailscale.authenticationFailed;
+        });
       }
-      return i18n.t("ssh.connectionStatus.authenticationFailed");
+      return i18n.t(($) => {
+        return $.ssh.connectionStatus.authenticationFailed;
+      });
     }
     case "protocol": {
-      return i18n.t("ssh.connectionStatus.protocol");
+      return i18n.t(($) => {
+        return $.ssh.connectionStatus.protocol;
+      });
     }
     case "timed_out": {
-      return i18n.t("ssh.connectionStatus.timedOut");
+      return i18n.t(($) => {
+        return $.ssh.connectionStatus.timedOut;
+      });
     }
   }
 }
@@ -121,9 +149,14 @@ export function SshHostWarning({
           dateTime={observation.observedAt}
           className="text-xs text-muted-foreground"
         >
-          {t("ssh.connectionStatus.observedAt", {
-            time: dateTimeFormat.format(new Date(observation.observedAt)),
-          })}
+          {t(
+            ($) => {
+              return $.ssh.connectionStatus.observedAt;
+            },
+            {
+              time: dateTimeFormat.format(new Date(observation.observedAt)),
+            },
+          )}
         </time>
       </div>
     </div>

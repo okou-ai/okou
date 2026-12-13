@@ -173,7 +173,9 @@ function UnavailableCredential({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {t("connectors.catalog.remoteControl.credentials")}
+            {t(($) => {
+              return $.connectors.catalog.remoteControl.credentials;
+            })}
           </DialogTitle>
         </DialogHeader>
         <DialogBody>
@@ -181,7 +183,9 @@ function UnavailableCredential({
             <LoadingSkeleton
               variant="cards"
               count={1}
-              label={t("remoteControlSetup.loading")}
+              label={t(($) => {
+                return $.remoteControlSetup.loading;
+              })}
             />
           ) : inventory?.state === "hasError" ? (
             selected.startsWith("ssh:") ? (
@@ -191,7 +195,9 @@ function UnavailableCredential({
             )
           ) : (
             <p className="text-sm text-muted-foreground">
-              {t("remoteControlSetup.resourceUnavailable")}
+              {t(($) => {
+                return $.remoteControlSetup.resourceUnavailable;
+              })}
             </p>
           )}
         </DialogBody>
@@ -293,13 +299,17 @@ export function RemoteCredentialsToolbar({
           id="connector-directory-search"
           value={search}
           onChange={setSearch}
-          label={t("remoteAccessDirectory.searchCredentials")}
+          label={t(($) => {
+            return $.remoteAccessDirectory.searchCredentials;
+          })}
         />
       </div>
       <div className="shrink-0">
         <DirectoryAddButton
           primary
-          label={t("ssh.credential.add")}
+          label={t(($) => {
+            return $.ssh.credential.add;
+          })}
           disabled={!firstAvailable}
           onClick={() => {
             if (!firstAvailable) {
@@ -352,7 +362,9 @@ export function RemoteCredentialsPanel() {
       })}
       {pending && (
         <LoadingSkeleton
-          label={t("remoteControlSetup.loading")}
+          label={t(($) => {
+            return $.remoteControlSetup.loading;
+          })}
           variant="cards"
           count={2}
         />

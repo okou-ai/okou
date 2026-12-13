@@ -50,20 +50,30 @@ function useOperationCopy(kind: TailscaleOperation | undefined) {
   switch (kind) {
     case "edit": {
       return {
-        title: t("tailscale.edit"),
+        title: t(($) => {
+          return $.tailscale.edit;
+        }),
         description: undefined,
       };
     }
     case "delete": {
       return {
-        title: t("remoteControlSetup.deleteNetwork"),
-        description: t("tailscale.deleteHelp"),
+        title: t(($) => {
+          return $.remoteControlSetup.deleteNetwork;
+        }),
+        description: t(($) => {
+          return $.tailscale.deleteHelp;
+        }),
       };
     }
     default: {
       return {
-        title: t("remoteNetworkScope.addTailscale"),
-        description: t("remoteNetworkScope.scopeDescription"),
+        title: t(($) => {
+          return $.remoteNetworkScope.addTailscale;
+        }),
+        description: t(($) => {
+          return $.remoteNetworkScope.scopeDescription;
+        }),
       };
     }
   }
@@ -101,7 +111,9 @@ function TailscaleImpact({
             return acknowledge(checked ? preview.impactSnapshot : null);
           }}
         />
-        {t("vnc.native.impactConfirm")}
+        {t(($) => {
+          return $.vnc.native.impactConfirm;
+        })}
       </label>
     </div>
   );
@@ -124,8 +136,13 @@ function TailscaleSaveNotice({
       <div className="grid gap-3 text-sm">
         <p role="alert" className="text-sm text-destructive">
           {error === "uncertain"
-            ? t("cloudflareAccess.deleteUncertain")
-            : (localizedTailscaleError(error ?? "") ?? t("tailscale.failed"))}
+            ? t(($) => {
+                return $.cloudflareAccess.deleteUncertain;
+              })
+            : (localizedTailscaleError(error ?? "") ??
+              t(($) => {
+                return $.tailscale.failed;
+              }))}
         </p>
       </div>
     );
@@ -134,8 +151,13 @@ function TailscaleSaveNotice({
     <div className="grid gap-3 text-sm">
       <p role="alert" className="text-sm text-destructive">
         {uncertain
-          ? t("tailscale.uncertain")
-          : (localizedTailscaleError(error ?? "") ?? t("tailscale.failed"))}
+          ? t(($) => {
+              return $.tailscale.uncertain;
+            })
+          : (localizedTailscaleError(error ?? "") ??
+            t(($) => {
+              return $.tailscale.failed;
+            }))}
       </p>
     </div>
   );
@@ -157,10 +179,19 @@ function TailscaleDeletionBody({
       {config.scope === "organization" && (
         <>
           {impact.state === "loading" && (
-            <LoadingSkeleton label={t("tailscale.loading")} variant="text" />
+            <LoadingSkeleton
+              label={t(($) => {
+                return $.tailscale.loading;
+              })}
+              variant="text"
+            />
           )}
           {impact.state === "hasError" && (
-            <LoadErrorRow message={t("tailscale.loadFailed")} />
+            <LoadErrorRow
+              message={t(($) => {
+                return $.tailscale.loadFailed;
+              })}
+            />
           )}
           {impact.state === "hasData" && impact.data && (
             <TailscaleImpact
@@ -174,7 +205,9 @@ function TailscaleDeletionBody({
         (impact.state === "hasData" &&
           (impact.data?.ownHostCount ?? 0) > 0)) && (
         <p role="alert" className="text-sm">
-          {t("vnc.native.inUse")}
+          {t(($) => {
+            return $.vnc.native.inUse;
+          })}
         </p>
       )}
     </div>
@@ -403,7 +436,9 @@ function TailscaleDialogForm({
           <RemoteFormFooter
             onBack={onBack}
             onCancel={ui.dismiss}
-            cancelLabel={t("cloudflareAccess.cancel")}
+            cancelLabel={t(($) => {
+              return $.cloudflareAccess.cancel;
+            })}
             cancelDisabled={busy}
             submitDisabled={submitDisabled}
             destructive={dialog.kind === "delete"}

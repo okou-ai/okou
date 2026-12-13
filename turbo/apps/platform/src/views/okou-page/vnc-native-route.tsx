@@ -33,15 +33,21 @@ export function VncNativeRoute({
     <span className="grid gap-1 text-sm text-muted-foreground">
       <span>
         {transport.type === "cloudflare_access"
-          ? t("cloudflareAccess.title")
-          : t("tailscale.title")}
+          ? t(($) => {
+              return $.cloudflareAccess.title;
+            })
+          : t(($) => {
+              return $.tailscale.title;
+            })}
       </span>
       {"configId" in transport && (
         <span className="break-words">
           {networks.state === "loading" ? (
             <LoadingSkeleton
               variant="text"
-              label={t("remoteControlSetup.loading")}
+              label={t(($) => {
+                return $.remoteControlSetup.loading;
+              })}
             />
           ) : (
             (networkName ??
@@ -54,14 +60,25 @@ export function VncNativeRoute({
         </span>
       )}
       {"needsRebind" in transport && (
-        <span role="status">{t("vnc.native.needsRebind")}</span>
+        <span role="status">
+          {t(($) => {
+            return $.vnc.native.needsRebind;
+          })}
+        </span>
       )}
       {transport.type === "cloudflare_access" && transport.originTls && (
         <span className="break-all">
-          {t("vnc.native.originTls")}: {transport.originTls.serverName} ·{" "}
+          {t(($) => {
+            return $.vnc.native.originTls;
+          })}
+          : {transport.originTls.serverName} ·{" "}
           {transport.originTls.trust.mode === "system"
-            ? t("vnc.security.system")
-            : t("vnc.security.custom")}
+            ? t(($) => {
+                return $.vnc.security.system;
+              })
+            : t(($) => {
+                return $.vnc.security.custom;
+              })}
         </span>
       )}
     </span>

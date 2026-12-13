@@ -4,7 +4,7 @@ import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
 import { notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { pathParamsOf } from "../context/request";
 import { db$ } from "../external/db";
@@ -78,12 +78,23 @@ const messages$ = command(async ({ get, set }, signal: AbortSignal) => {
     ),
   };
 });
-const eventReadRoute = bindOrgAuth({
+const options = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
   requiredCapability: "chat-event:read",
   oauthScope: "okou:chat:read",
-});
+} as const;
 export const chatRelationsRoutes: readonly RouteEntry[] = [
-  eventReadRoute(chatRelationsContract.children, children$),
-  eventReadRoute(chatRelationsContract.communications, communications$),
-  eventReadRoute(chatRelationsContract.messages, messages$),
+  {
+    route: chatRelationsContract.children,
+    handler: authRoute(options, children$),
+  },
+  {
+    route: chatRelationsContract.communications,
+    handler: authRoute(options, communications$),
+  },
+  {
+    route: chatRelationsContract.messages,
+    handler: authRoute(options, messages$),
+  },
 ];

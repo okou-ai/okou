@@ -1,7 +1,7 @@
 import { command } from "ccstate";
 import { integrationsGithubContract } from "@okouai/api-contracts/contracts/integrations-github";
 
-import { bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import {
   connectGithubUser$,
@@ -9,10 +9,10 @@ import {
 } from "../services/integrations-github.service";
 import type { RouteEntry } from "../route-entry";
 
-const githubReadRoute = bindAuth({
+const githubReadAuth = {
   requireOrganization: true,
   requiredCapability: "github:read",
-});
+} as const;
 
 const connectUserBody$ = bodyResultOf(integrationsGithubContract.connectUser);
 
@@ -32,15 +32,13 @@ const connectGithubUserInner$ = command(
   },
 );
 
-const connectGithubUserRoute = bindAuth({ requireOrganization: true });
-
 export const integrationsGithubRoutes: readonly RouteEntry[] = [
-  githubReadRoute(
-    integrationsGithubContract.getInstallation,
-    getGithubInstallation$,
-  ),
-  connectGithubUserRoute(
-    integrationsGithubContract.connectUser,
-    connectGithubUserInner$,
-  ),
+  {
+    route: integrationsGithubContract.getInstallation,
+    handler: authRoute(githubReadAuth, getGithubInstallation$),
+  },
+  {
+    route: integrationsGithubContract.connectUser,
+    handler: authRoute({ requireOrganization: true }, connectGithubUserInner$),
+  },
 ];

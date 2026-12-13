@@ -62,13 +62,18 @@ function AgentPhoneCardActions({
                 >
                   <span className="min-w-0 break-all">
                     {connectedPhone ??
-                      t("connectors.providerSettings.works.connected")}
+                      t(($) => {
+                        return $.connectors.providerSettings.works.connected;
+                      })}
                   </span>
                 </span>
               }
             />
             <TooltipContent>
-              {t("connectors.providerSettings.agentphone.authorizedSender")}
+              {t(($) => {
+                return $.connectors.providerSettings.agentphone
+                  .authorizedSender;
+              })}
             </TooltipContent>
           </Tooltip>
         </TooltipProvider>
@@ -80,7 +85,9 @@ function AgentPhoneCardActions({
           variant="quiet"
           size="icon-xs"
           className="shrink-0 rounded-md border border-border/60"
-          aria-label={t("connectors.providerSettings.agentphone.connectAria")}
+          aria-label={t(($) => {
+            return $.connectors.providerSettings.agentphone.connectAria;
+          })}
           onClick={onConnect}
         >
           <Link2 size={16} aria-hidden="true" />
@@ -96,7 +103,9 @@ function AgentPhoneCardActions({
                 variant="quiet"
                 size="icon-xs"
                 className="shrink-0"
-                aria-label={t("connectors.providerSettings.agentphone.options")}
+                aria-label={t(($) => {
+                  return $.connectors.providerSettings.agentphone.options;
+                })}
               >
                 <Settings size={16} />
               </Button>
@@ -108,7 +117,9 @@ function AgentPhoneCardActions({
           >
             <button
               type="button"
-              aria-label={t("connectors.actions.disconnect")}
+              aria-label={t(($) => {
+                return $.connectors.actions.disconnect;
+              })}
               disabled={disconnecting}
               className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-left hover:bg-state-hover hover:text-accent-foreground transition-colors disabled:opacity-50 disabled:pointer-events-none"
               onClick={() => {
@@ -116,8 +127,12 @@ function AgentPhoneCardActions({
               }}
             >
               {disconnecting
-                ? t("connectors.actions.disconnecting")
-                : t("connectors.actions.disconnect")}
+                ? t(($) => {
+                    return $.connectors.actions.disconnecting;
+                  })
+                : t(($) => {
+                    return $.connectors.actions.disconnect;
+                  })}
             </button>
           </PopoverContent>
         </Popover>
@@ -164,8 +179,12 @@ export function AgentPhoneCard() {
         <WorksChannelCardContent
           actionsPlacement={status?.linked ? "footer" : "header"}
           icon={<img src={imessageIconImg} alt="" className="size-5" />}
-          title={t("connectors.providerSettings.agentphone.phoneLabel")}
-          description={t("works.channelExamples.phone")}
+          title={t(($) => {
+            return $.connectors.providerSettings.agentphone.phoneLabel;
+          })}
+          description={t(($) => {
+            return $.works.channelExamples.phone;
+          })}
           actions={cardActions}
         />
       </div>

@@ -25,10 +25,12 @@ export function FeishuSetupProgress({
   const { t } = useTranslation();
   const selectStep = useSet(selectFeishuReviewStep$);
   const currentIndex = FEISHU_SETUP_STEPS.indexOf(step);
-  const progress = t("onboarding.common.stepProgress", {
-    current: currentIndex + 1,
-    total: FEISHU_SETUP_STEPS.length,
-  });
+  const progress = t(
+    ($) => {
+      return $.onboarding.common.stepProgress;
+    },
+    { current: currentIndex + 1, total: FEISHU_SETUP_STEPS.length },
+  );
   const items = FEISHU_SETUP_STEPS.map((value) => {
     return {
       value,

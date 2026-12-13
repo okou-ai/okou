@@ -45,8 +45,12 @@ function JsonPageRow({
         }}
       >
         {row.remaining === 0
-          ? t("artifacts.jsonPreview.allShown")
-          : t("artifacts.jsonPreview.more")}
+          ? t(($) => {
+              return $.artifacts.jsonPreview.allShown;
+            })
+          : t(($) => {
+              return $.artifacts.jsonPreview.more;
+            })}
       </Button>
     </div>
   );
@@ -66,8 +70,18 @@ function JsonRow({
   const indent = INDENTS[Math.min(row.depth, INDENTS.length - 1)];
   const container = node.type === "object" || node.type === "array";
   const label = row.expanded
-    ? t("artifacts.jsonPreview.collapse", { label: node.label })
-    : t("artifacts.jsonPreview.expand", { label: node.label });
+    ? t(
+        ($) => {
+          return $.artifacts.jsonPreview.collapse;
+        },
+        { label: node.label },
+      )
+    : t(
+        ($) => {
+          return $.artifacts.jsonPreview.expand;
+        },
+        { label: node.label },
+      );
   const literal = signals.source.text.slice(
     node.offset,
     node.offset + node.length,
@@ -114,12 +128,22 @@ function JsonRow({
                   : "[…]"}
             </span>{" "}
             {node.type === "object"
-              ? t("artifacts.jsonPreview.objectCount", {
-                  formattedCount: numberFormat.format(node.children.length),
-                })
-              : t("artifacts.jsonPreview.arrayCount", {
-                  formattedCount: numberFormat.format(node.children.length),
-                })}
+              ? t(
+                  ($) => {
+                    return $.artifacts.jsonPreview.objectCount;
+                  },
+                  {
+                    formattedCount: numberFormat.format(node.children.length),
+                  },
+                )
+              : t(
+                  ($) => {
+                    return $.artifacts.jsonPreview.arrayCount;
+                  },
+                  {
+                    formattedCount: numberFormat.format(node.children.length),
+                  },
+                )}
           </span>
         ) : (
           <span
@@ -138,9 +162,14 @@ function JsonRow({
       <CopyButton
         text={literal}
         showTooltip={false}
-        aria-label={t("artifacts.jsonPreview.copyNode", {
-          label: node.label,
-        })}
+        aria-label={t(
+          ($) => {
+            return $.artifacts.jsonPreview.copyNode;
+          },
+          {
+            label: node.label,
+          },
+        )}
         className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
       />
     </div>
@@ -262,7 +291,9 @@ function JsonLimitedStatus({
   const { t } = useTranslation();
   return limited ? (
     <p role="status" className="text-sm text-muted-foreground">
-      {t("artifacts.jsonPreview.limited")}
+      {t(($) => {
+        return $.artifacts.jsonPreview.limited;
+      })}
     </p>
   ) : null;
 }
@@ -290,7 +321,9 @@ export function JsonPreview({
             return selectView("tree");
           }}
         >
-          {t("artifacts.jsonPreview.tree")}
+          {t(($) => {
+            return $.artifacts.jsonPreview.tree;
+          })}
         </Button>
         <Button
           variant={sourceMode ? "neutral" : "quiet"}
@@ -300,7 +333,9 @@ export function JsonPreview({
             return selectView("source");
           }}
         >
-          {t("artifacts.jsonPreview.source")}
+          {t(($) => {
+            return $.artifacts.jsonPreview.source;
+          })}
         </Button>
         {!sourceMode && (
           <Button
@@ -310,13 +345,17 @@ export function JsonPreview({
               return collapseAll();
             }}
           >
-            {t("artifacts.jsonPreview.collapseAll")}
+            {t(($) => {
+              return $.artifacts.jsonPreview.collapseAll;
+            })}
           </Button>
         )}
         <CopyButton
           text={signals.source.text}
           showTooltip={false}
-          aria-label={t("artifacts.jsonPreview.copySource")}
+          aria-label={t(($) => {
+            return $.artifacts.jsonPreview.copySource;
+          })}
           className="ml-auto"
         />
       </div>
@@ -326,10 +365,16 @@ export function JsonPreview({
           className="m-0 shrink-0 border-b border-border px-4 py-3 text-sm text-muted-foreground"
         >
           {model.reason === "incomplete"
-            ? t("artifacts.jsonPreview.incomplete")
+            ? t(($) => {
+                return $.artifacts.jsonPreview.incomplete;
+              })
             : model.reason === "invalid"
-              ? t("artifacts.jsonPreview.invalid")
-              : t("artifacts.jsonPreview.complexity")}
+              ? t(($) => {
+                  return $.artifacts.jsonPreview.invalid;
+                })
+              : t(($) => {
+                  return $.artifacts.jsonPreview.complexity;
+                })}
         </p>
       )}
       <div className="min-h-0 flex-1 overflow-auto p-4">

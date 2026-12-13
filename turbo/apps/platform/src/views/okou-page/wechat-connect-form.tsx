@@ -40,7 +40,9 @@ export function WechatConnectForm({
               value={flow.attempt.qrContent}
               size={180}
               marginSize={2}
-              aria-label={t("works.wechat.title")}
+              aria-label={t(($) => {
+                return $.works.wechat.title;
+              })}
               data-testid="wechat-connect-qr"
             />
           </div>
@@ -51,11 +53,17 @@ export function WechatConnectForm({
         ) : null}
         {needsNewSession ? (
           <Button variant="outline" onClick={onStart} disabled={loading}>
-            {t("works.wechat.connect")}
+            {t(($) => {
+              return $.works.wechat.connect;
+            })}
           </Button>
         ) : null}
       </div>
-      <p className="text-xs text-muted-foreground">{t("works.wechat.scope")}</p>
+      <p className="text-xs text-muted-foreground">
+        {t(($) => {
+          return $.works.wechat.scope;
+        })}
+      </p>
     </>
   );
 }
@@ -80,8 +88,12 @@ function WechatVerificationForm({
       }}
     >
       <Input
-        aria-label={t("works.wechat.code")}
-        placeholder={t("works.wechat.code")}
+        aria-label={t(($) => {
+          return $.works.wechat.code;
+        })}
+        placeholder={t(($) => {
+          return $.works.wechat.code;
+        })}
         inputMode="numeric"
         autoComplete="one-time-code"
         maxLength={12}
@@ -91,7 +103,9 @@ function WechatVerificationForm({
         }}
       />
       <Button type="submit" disabled={!/^\d{4,12}$/u.test(code) || loading}>
-        {t("works.wechat.verify")}
+        {t(($) => {
+          return $.works.wechat.verify;
+        })}
       </Button>
     </form>
   );
@@ -101,13 +115,27 @@ function WechatFlowStatus({ failed }: { readonly failed: boolean }) {
   const { t } = useTranslation();
   const flow = useGet(wechatFlow$);
   const statusMessages = {
-    waiting: t("works.wechat.waiting"),
-    scanned: t("works.wechat.scanned"),
-    verification_required: t("works.wechat.verification_required"),
-    verification_blocked: t("works.wechat.verification_blocked"),
-    expired: t("works.wechat.expired"),
-    connected: t("works.wechat.connected"),
-    restart_required: t("works.wechat.restart_required"),
+    waiting: t(($) => {
+      return $.works.wechat.waiting;
+    }),
+    scanned: t(($) => {
+      return $.works.wechat.scanned;
+    }),
+    verification_required: t(($) => {
+      return $.works.wechat.verification_required;
+    }),
+    verification_blocked: t(($) => {
+      return $.works.wechat.verification_blocked;
+    }),
+    expired: t(($) => {
+      return $.works.wechat.expired;
+    }),
+    connected: t(($) => {
+      return $.works.wechat.connected;
+    }),
+    restart_required: t(($) => {
+      return $.works.wechat.restart_required;
+    }),
   };
   if (flow.status === "connected") {
     return null;
@@ -118,9 +146,13 @@ function WechatFlowStatus({ failed }: { readonly failed: boolean }) {
       className="text-center text-sm text-muted-foreground"
     >
       {failed
-        ? t("works.wechat.failed")
+        ? t(($) => {
+            return $.works.wechat.failed;
+          })
         : !flow.attempt
-          ? t("works.wechat.creating")
+          ? t(($) => {
+              return $.works.wechat.creating;
+            })
           : statusMessages[flow.status]}
     </p>
   );

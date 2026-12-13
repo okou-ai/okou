@@ -39,7 +39,11 @@ export const refreshDiscordOrg$ = command(
 
 export class DiscordPopupBlockedError extends Error {
   constructor() {
-    super(i18n.t("works.discord.popupBlocked"));
+    super(
+      i18n.t(($) => {
+        return $.works.discord.popupBlocked;
+      }),
+    );
     this.name = "DiscordPopupBlockedError";
   }
 }
@@ -139,7 +143,9 @@ export const startDiscordAuthorization$ = command(
                     body: {
                       error: {
                         ...completion.body.error,
-                        message: i18n.t("works.discord.cancelled"),
+                        message: i18n.t(($) => {
+                          return $.works.discord.cancelled;
+                        }),
                       },
                     },
                   }),

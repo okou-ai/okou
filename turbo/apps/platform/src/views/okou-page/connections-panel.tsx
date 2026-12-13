@@ -78,7 +78,9 @@ function DeviceDetails({
                   openDesktop(threadId, connection.id, device.displayName);
                 }}
               >
-                {t("remoteDesktop.view")}
+                {t(($) => {
+                  return $.remoteDesktop.view;
+                })}
               </Button>
             )}
           </div>
@@ -91,7 +93,9 @@ function DeviceDetails({
           fullWidth
         />
         <p className="mt-1 text-xs text-muted-foreground">
-          {t("remoteDevices.accessImmediateHelp")}
+          {t(($) => {
+            return $.remoteDevices.accessImmediateHelp;
+          })}
         </p>
       </div>
     </Card>
@@ -136,12 +140,18 @@ function DeviceCard({
       <span className="text-xs text-muted-foreground">
         {kinds.length
           ? kinds.map(connectionKindLabel).join(" · ")
-          : t("remoteDevices.noConnections")}
+          : t(($) => {
+              return $.remoteDevices.noConnections;
+            })}
       </span>
       <span className="text-xs">
         {enabled
-          ? t("authorization.computerUse.authorized")
-          : t("remoteDevices.off")}
+          ? t(($) => {
+              return $.authorization.computerUse.authorized;
+            })
+          : t(($) => {
+              return $.remoteDevices.off;
+            })}
       </span>
     </Button>
   );
@@ -201,17 +211,26 @@ function DeviceCards({
       {expiry}
       <div className="flex items-center gap-2">
         <h3 className="min-w-0 flex-1 text-sm font-medium">
-          {t("remoteDevices.title")}
+          {t(($) => {
+            return $.remoteDevices.title;
+          })}
         </h3>
         {allowed && (
           <span className="text-xs text-muted-foreground">
-            {t("remoteDevices.authorizedCount", { value: allowed.length })}
+            {t(
+              ($) => {
+                return $.remoteDevices.authorizedCount;
+              },
+              { value: allowed.length },
+            )}
           </span>
         )}
         <Link
           pathname="/connectors"
           options={deviceLink()}
-          aria-label={t("remoteDevices.manage")}
+          aria-label={t(($) => {
+            return $.remoteDevices.manage;
+          })}
           className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
         >
           <Settings2 size={16} />
@@ -225,7 +244,9 @@ function DeviceCards({
         !matches.length &&
         (term ? (
           <p className="p-2 text-sm text-muted-foreground">
-            {t("remoteDevices.noMatches")}
+            {t(($) => {
+              return $.remoteDevices.noMatches;
+            })}
           </p>
         ) : (
           <Link
@@ -238,13 +259,17 @@ function DeviceCards({
             }}
             className={buttonVariants({ variant: "quiet", size: "sm" })}
           >
-            {t("remoteDevices.add")}
+            {t(($) => {
+              return $.remoteDevices.add;
+            })}
           </Link>
         ))}
       <div className="grid grid-cols-2 gap-2">{cards}</div>
       {visible.length < matches.length && (
         <Button variant="quiet" size="sm" onClick={expand}>
-          {t("chat.resources.showMore")}
+          {t(($) => {
+            return $.chat.resources.showMore;
+          })}
         </Button>
       )}
     </section>
@@ -265,7 +290,9 @@ export function ConnectionsPanel({
   const add = useSet(signals.connector.openAddConnectorsDialog$);
   const connect = useSet(signals.computer.setComputerUseDownloadDialogOpen$);
   const trigger = useSet(signals.connector.setTriggerRef$);
-  const label = t("chat.connectors.findConnections");
+  const label = t(($) => {
+    return $.chat.connectors.findConnections;
+  });
   return (
     <div ref={mount} className="flex min-h-0 flex-1 flex-col">
       <div className="mx-4 my-3">
@@ -282,14 +309,18 @@ export function ConnectionsPanel({
       <PageScrollArea className="overscroll-contain px-4 pb-3">
         <DeviceCards thread={thread} search={search} />
         <h3 className="mt-4 border-t border-divider pt-4 text-sm font-medium">
-          {t("chat.connectors.title")}
+          {t(($) => {
+            return $.chat.connectors.title;
+          })}
         </h3>
         <SidebarConnectors signals={signals} search={search} />
       </PageScrollArea>
       <footer className="flex shrink-0 flex-wrap gap-1 border-t border-divider p-2">
         <Button ref={trigger} variant="quiet" size="sm" onClick={add}>
           <Plus size={16} />
-          {t("chat.connectors.addConnectors")}
+          {t(($) => {
+            return $.chat.connectors.addConnectors;
+          })}
         </Button>
         <Button
           variant="quiet"
@@ -299,7 +330,9 @@ export function ConnectionsPanel({
           }}
         >
           <Monitor size={16} />
-          {t("chat.computerUse.connectMyComputer")}
+          {t(($) => {
+            return $.chat.computerUse.connectMyComputer;
+          })}
         </Button>
       </footer>
     </div>

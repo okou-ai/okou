@@ -4,7 +4,7 @@ import { personalModelProvidersMainContract } from "@okouai/api-contracts/contra
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { orgRoute } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { badRequestMessage } from "../../lib/error";
 import { handleCodexAuthJsonPaste } from "../services/codex-auth-json-paste-handler";
@@ -132,5 +132,11 @@ const upsertInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 export const meModelProvidersUpsertRoutes: readonly RouteEntry[] = [
-  orgRoute(personalModelProvidersMainContract.upsert, upsertInner$),
+  {
+    route: personalModelProvidersMainContract.upsert,
+    handler: authRoute(
+      { requireOrganization: true, missingOrganizationStatus: 401 },
+      upsertInner$,
+    ),
+  },
 ];

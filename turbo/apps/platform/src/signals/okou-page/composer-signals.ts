@@ -378,7 +378,9 @@ interface CreateComposerSignalsOptions {
 }
 
 function forwardFeedbackPlaceholder(): string {
-  return i18n.t("chat.forward.composerPlaceholder");
+  return i18n.t(($) => {
+    return $.chat.forward.composerPlaceholder;
+  });
 }
 
 function createComposerFileInputSignals() {

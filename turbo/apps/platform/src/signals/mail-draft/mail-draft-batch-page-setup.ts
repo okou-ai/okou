@@ -21,7 +21,13 @@ export const setupMailDraftBatchPage$ = command(
       createElement(MailDraftBatchPage, { key: signals?.href, signals }),
       "standalone",
     );
-    set(updateDocumentTitle$, signals?.title ?? i18n.t("chat.mail.email"));
+    set(
+      updateDocumentTitle$,
+      signals?.title ??
+        i18n.t(($) => {
+          return $.chat.mail.email;
+        }),
+    );
     await set(hideAppSkeleton$, signal);
     signal.throwIfAborted();
     if (signals) {

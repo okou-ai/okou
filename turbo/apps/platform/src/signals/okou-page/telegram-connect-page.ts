@@ -40,7 +40,9 @@ export const setupTelegramConnectPage$ = command(
     set(updatePage$, createElement(TelegramConnectPage));
     set(
       updateDocumentTitle$,
-      i18n.t("connectors.providerConnect.telegram.connectTitle"),
+      i18n.t(($) => {
+        return $.connectors.providerConnect.telegram.connectTitle;
+      }),
     );
     await set(hideAppSkeleton$, signal);
   },

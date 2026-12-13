@@ -25,15 +25,23 @@ export function useConnectorAccountLabel(): (
   return (account) => {
     const fallback = (() => {
       if (account.authMethod === "api") {
-        return t("connectors.accounts.fallbackByMethod.api");
+        return t(($) => {
+          return $.connectors.accounts.fallbackByMethod.api;
+        });
       }
       if (account.authMethod === "api-token") {
-        return t("connectors.accounts.fallbackByMethod.api-token");
+        return t(($) => {
+          return $.connectors.accounts.fallbackByMethod["api-token"];
+        });
       }
       if (account.authMethod === "cli") {
-        return t("connectors.accounts.fallbackByMethod.cli");
+        return t(($) => {
+          return $.connectors.accounts.fallbackByMethod.cli;
+        });
       }
-      return t("connectors.accounts.fallbackUnnamed");
+      return t(($) => {
+        return $.connectors.accounts.fallbackUnnamed;
+      });
     })();
     return connectorAccountEffectiveLabel(account, fallback);
   };

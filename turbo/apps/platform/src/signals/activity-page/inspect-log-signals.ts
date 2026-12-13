@@ -11,11 +11,15 @@ const L = logger("InspectLogSignals");
 const MAX_INSPECT_LOG_FILE_SIZE_BYTES = 25 * 1024 * 1024;
 
 function invalidInspectLogMessage(): string {
-  return i18n.t("activity.inspect.errors.invalid");
+  return i18n.t(($) => {
+    return $.activity.inspect.errors.invalid;
+  });
 }
 
 function oversizedInspectLogMessage(): string {
-  return i18n.t("activity.inspect.errors.oversized");
+  return i18n.t(($) => {
+    return $.activity.inspect.errors.oversized;
+  });
 }
 
 export interface InspectLogData {

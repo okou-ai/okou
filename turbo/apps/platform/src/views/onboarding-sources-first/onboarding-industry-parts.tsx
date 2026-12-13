@@ -18,7 +18,9 @@ export function OnboardingSecurityLink() {
       rel="noopener noreferrer"
     >
       <ShieldCheck size={14} aria-hidden="true" />
-      {t("onboarding.sourcesFirst.sources.securityLink")}
+      {t(($) => {
+        return $.onboarding.sourcesFirst.sources.securityLink;
+      })}
     </a>
   );
 }

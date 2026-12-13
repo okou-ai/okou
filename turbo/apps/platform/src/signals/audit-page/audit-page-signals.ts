@@ -141,8 +141,12 @@ const fetchAuditPage$ = command(
         fetchSignal,
       );
       fetchSignal.throwIfAborted();
-      const fallbackConnector = i18n.t("auditHistory.fallbacks.connector");
-      const fallbackDevice = i18n.t("auditHistory.fallbacks.remoteDevice");
+      const fallbackConnector = i18n.t(($) => {
+        return $.auditHistory.fallbacks.connector;
+      });
+      const fallbackDevice = i18n.t(($) => {
+        return $.auditHistory.fallbacks.remoteDevice;
+      });
       if (get(internalObservedSession$) === session) {
         set(
           internalObservedResources$,

@@ -7,7 +7,7 @@ import { command } from "ccstate";
 import { welcomeChatThreadsContract } from "@okouai/api-contracts/contracts/welcome-chat-threads";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { publishThreadListChanged } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
@@ -57,8 +57,16 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
   return result;
 });
 
-const createRoute = bindOrgAuth({ requiredCapability: "chat-thread:write" });
-
 export const welcomeChatThreadRoutes: readonly RouteEntry[] = [
-  createRoute(welcomeChatThreadsContract.create, create$),
+  {
+    route: welcomeChatThreadsContract.create,
+    handler: authRoute(
+      {
+        requiredCapability: "chat-thread:write",
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+      },
+      create$,
+    ),
+  },
 ];

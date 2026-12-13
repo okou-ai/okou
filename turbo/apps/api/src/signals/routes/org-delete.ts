@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { orgDeleteContract } from "@okouai/api-contracts/contracts/org-routes";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { deleteOrg$ } from "../services/org-data.service";
 import type { RouteEntry } from "../route-entry";
@@ -34,15 +34,19 @@ const deleteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: result };
 });
 
-const deleteRoute = bindAuth({
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  // Deleting a workspace is a session-only action. Sandbox and agent
-  // tokens are already refused because this route declares no
-  // requiredCapability, so this closes the remaining hole: a CLI PAT.
-  accept: ["session"],
-});
-
 export const orgDeleteRoutes: readonly RouteEntry[] = [
-  deleteRoute(orgDeleteContract.delete, deleteInner$),
+  {
+    route: orgDeleteContract.delete,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        // Deleting a workspace is a session-only action. Sandbox and agent
+        // tokens are already refused because this route declares no
+        // requiredCapability, so this closes the remaining hole: a CLI PAT.
+        accept: ["session"],
+      },
+      deleteInner$,
+    ),
+  },
 ];

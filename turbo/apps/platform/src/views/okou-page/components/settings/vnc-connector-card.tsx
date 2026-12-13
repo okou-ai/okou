@@ -13,8 +13,12 @@ export function VncConnectorCard() {
   return (
     <ConnectorEntryCard
       icon={<Monitor size={20} aria-hidden="true" />}
-      label={t("vnc.label")}
-      description={t("vnc.description")}
+      label={t(($) => {
+        return $.vnc.label;
+      })}
+      description={t(($) => {
+        return $.vnc.description;
+      })}
       showDescription
       interactive
       action={
@@ -27,7 +31,9 @@ export function VncConnectorCard() {
               type: "vnc",
             }),
           }}
-          aria-label={t("vnc.manage")}
+          aria-label={t(($) => {
+            return $.vnc.manage;
+          })}
           className="absolute inset-0 z-10 rounded-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         />
       }

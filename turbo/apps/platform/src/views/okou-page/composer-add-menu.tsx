@@ -349,7 +349,9 @@ export function ComposerAddMenu({
   });
   const restoreFocus = useSet(signals.restoreFocus$);
   const setRestoreFocus = useSet(signals.setRestoreFocus$);
-  const label = t("chat.composer.add");
+  const label = t(($) => {
+    return $.chat.composer.add;
+  });
   return (
     <DropdownMenu
       onOpenChange={(open) => {

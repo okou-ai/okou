@@ -108,12 +108,16 @@ function OwnerRemoteHostDefaultToggle({
       )}
     >
       <span className="text-sm text-foreground">
-        {t("chat.remoteAccess.defaultEnabled")}
+        {t(($) => {
+          return $.chat.remoteAccess.defaultEnabled;
+        })}
       </span>
       {defaults.state === "hasError" ? (
         <div className="flex items-center gap-2">
           <span role="alert" className="text-xs text-destructive">
-            {t("chat.remoteAccess.loadFailed")}
+            {t(($) => {
+              return $.chat.remoteAccess.loadFailed;
+            })}
           </span>
         </div>
       ) : (
@@ -124,7 +128,9 @@ function OwnerRemoteHostDefaultToggle({
             saving.state === "loading" ||
             (!host && defaults.state === "loading")
           }
-          ariaLabel={t("chat.remoteAccess.defaultEnabled")}
+          ariaLabel={t(($) => {
+            return $.chat.remoteAccess.defaultEnabled;
+          })}
           onCheckedChange={onDomEventFn(async (checked) => {
             await update(protocol, connectionId, checked, signal);
           })}
@@ -229,9 +235,15 @@ export function AccessChoiceSelect({
   className?: string;
 }) {
   const { t } = useTranslation();
-  const defaultLabel = t("chat.remoteAccess.default");
-  const onLabel = t("chat.remoteAccess.on");
-  const offLabel = t("chat.remoteAccess.off");
+  const defaultLabel = t(($) => {
+    return $.chat.remoteAccess.default;
+  });
+  const onLabel = t(($) => {
+    return $.chat.remoteAccess.on;
+  });
+  const offLabel = t(($) => {
+    return $.chat.remoteAccess.off;
+  });
   const defaultOnLabel = `${defaultLabel} (${onLabel})`;
   const defaultOffLabel = `${defaultLabel} (${offLabel})`;
   const items = [
@@ -354,12 +366,20 @@ function HostChoiceSelect({
           {protocol.toUpperCase()}
           {" · "}
           {host.enabled
-            ? t("chat.remoteAccess.allowed")
-            : t("chat.remoteAccess.notAllowed")}
+            ? t(($) => {
+                return $.chat.remoteAccess.allowed;
+              })
+            : t(($) => {
+                return $.chat.remoteAccess.notAllowed;
+              })}
           {" · "}
           {host.source === "default"
-            ? t("chat.remoteAccess.default")
-            : t("chat.remoteAccess.fromChat")}
+            ? t(($) => {
+                return $.chat.remoteAccess.default;
+              })
+            : t(($) => {
+                return $.chat.remoteAccess.fromChat;
+              })}
         </p>
       </div>
       <div className="col-start-2 min-w-0 sm:col-start-3 sm:row-start-1">
@@ -441,7 +461,10 @@ function VncHostChoiceRow({
         });
         const needsSshAccess = host.enabled && sshHost?.enabled !== true;
         const name =
-          sshHost?.displayName ?? t("chat.remoteAccess.unavailableSsh");
+          sshHost?.displayName ??
+          t(($) => {
+            return $.chat.remoteAccess.unavailableSsh;
+          });
         return (
           <div
             key={connectionId}
@@ -460,10 +483,25 @@ function VncHostChoiceRow({
             )}
             <span className="min-w-0 break-words">
               {needsSshAccess
-                ? t("chat.remoteAccess.sshDisabled", { name })
+                ? t(
+                    ($) => {
+                      return $.chat.remoteAccess.sshDisabled;
+                    },
+                    { name },
+                  )
                 : sshHost?.enabled === true
-                  ? t("chat.remoteAccess.sshEnabled", { name })
-                  : t("chat.remoteAccess.requiresSsh", { name })}
+                  ? t(
+                      ($) => {
+                        return $.chat.remoteAccess.sshEnabled;
+                      },
+                      { name },
+                    )
+                  : t(
+                      ($) => {
+                        return $.chat.remoteAccess.requiresSsh;
+                      },
+                      { name },
+                    )}
             </span>
             {needsSshAccess && sshHost && (
               <Button
@@ -472,13 +510,20 @@ function VncHostChoiceRow({
                 pending={choiceActions.busy}
                 disabled={choiceActions.readOnly}
                 focusableWhenDisabled
-                aria-label={t("chat.remoteAccess.enableSsh", { name })}
+                aria-label={t(
+                  ($) => {
+                    return $.chat.remoteAccess.enableSsh;
+                  },
+                  { name },
+                )}
                 className="h-auto min-h-8 max-w-full whitespace-normal py-1.5 text-xs"
                 onClick={onDomEventFn(async () => {
                   await choiceActions.onChange("ssh", connectionId, true);
                 })}
               >
-                {t("chat.remoteAccess.enableInChat")}
+                {t(($) => {
+                  return $.chat.remoteAccess.enableInChat;
+                })}
               </Button>
             )}
           </div>
@@ -548,7 +593,9 @@ function OwnerThreadRemoteAccessSection({
     : defaultData
       ? countPendingEnabledHosts(defaultData, pendingOverrides)
       : null;
-  const title = t("chat.remoteAccess.title");
+  const title = t(($) => {
+    return $.chat.remoteAccess.title;
+  });
   return (
     <button
       type="button"
@@ -565,15 +612,24 @@ function OwnerThreadRemoteAccessSection({
           defaults.state === "hasError" ||
           (threadId &&
             (access.state === "hasError" || access.state === "hasData")) ? (
-            t("chat.remoteAccess.loadFailed")
+            t(($) => {
+              return $.chat.remoteAccess.loadFailed;
+            })
           ) : (
             <LoadingSkeleton
               variant="text"
-              label={t("chat.remoteAccess.loading")}
+              label={t(($) => {
+                return $.chat.remoteAccess.loading;
+              })}
             />
           )
         ) : (
-          t("chat.remoteAccess.enabledCount", { count: enabledCount })
+          t(
+            ($) => {
+              return $.chat.remoteAccess.enabledCount;
+            },
+            { count: enabledCount },
+          )
         )}
       </span>
       <ChevronRight size={14} className="shrink-0 text-muted-foreground" />
@@ -633,8 +689,12 @@ function OwnerThreadRemoteAccessDialog({
       close();
     }
   };
-  const title = t("chat.remoteAccess.title");
-  const closeLabel = t("workflows.common.close");
+  const title = t(($) => {
+    return $.chat.remoteAccess.title;
+  });
+  const closeLabel = t(($) => {
+    return $.workflows.common.close;
+  });
   const choices = open ? (
     <ThreadRemoteHostChoices
       signals={signals}
@@ -662,7 +722,9 @@ function OwnerThreadRemoteAccessDialog({
           <DialogHeader className="shrink-0 px-6 pb-3 pt-5 pr-14">
             <DialogTitle>{title}</DialogTitle>
             <p id={scopeId} className="text-xs text-muted-foreground">
-              {t("chat.remoteAccess.scope")}
+              {t(($) => {
+                return $.chat.remoteAccess.scope;
+              })}
             </p>
           </DialogHeader>
           {choices}
@@ -682,7 +744,9 @@ function OwnerThreadRemoteAccessDialog({
         <DrawerHeader className="pb-1">
           <DrawerTitle>{title}</DrawerTitle>
           <p id={scopeId} className="text-xs text-muted-foreground">
-            {t("chat.remoteAccess.scope")}
+            {t(($) => {
+              return $.chat.remoteAccess.scope;
+            })}
           </p>
         </DrawerHeader>
         {choices}
@@ -739,8 +803,12 @@ function RemoteAccessFilters({
             }}
           >
             {filter === "all"
-              ? t("chat.remoteAccess.all")
-              : t("chat.remoteAccess.allowed")}
+              ? t(($) => {
+                  return $.chat.remoteAccess.all;
+                })
+              : t(($) => {
+                  return $.chat.remoteAccess.allowed;
+                })}
             <span className="text-muted-foreground">
               {filter === "all" ? entries.length : allowed}
             </span>
@@ -773,8 +841,12 @@ function RemoteAccessNotices({
         >
           <span className="min-w-0 flex-1">
             {readFailed
-              ? t("chat.remoteAccess.loadFailed")
-              : t("chat.remoteAccess.saveUnconfirmed")}
+              ? t(($) => {
+                  return $.chat.remoteAccess.loadFailed;
+                })
+              : t(($) => {
+                  return $.chat.remoteAccess.saveUnconfirmed;
+                })}
           </span>
           <Button
             variant="outline"
@@ -782,7 +854,9 @@ function RemoteAccessNotices({
             pending={operation.state === "loading"}
             onClick={onReload}
           >
-            {t("chat.remoteAccess.reload")}
+            {t(($) => {
+              return $.chat.remoteAccess.reload;
+            })}
           </Button>
         </div>
       )}
@@ -805,14 +879,23 @@ function VncConfigurationNotice() {
         >
           <span className="min-w-0 flex-1">
             {vncFailed ? (
-              t("vnc.loadFailed")
+              t(($) => {
+                return $.vnc.loadFailed;
+              })
             ) : (
-              <LoadingSkeleton variant="text" label={t("vnc.loading")} />
+              <LoadingSkeleton
+                variant="text"
+                label={t(($) => {
+                  return $.vnc.loading;
+                })}
+              />
             )}
           </span>
           {vncFailed && (
             <Button variant="outline" size="sm" onClick={reloadVnc}>
-              {t("chat.remoteAccess.reload")}
+              {t(($) => {
+                return $.chat.remoteAccess.reload;
+              })}
             </Button>
           )}
         </div>
@@ -917,8 +1000,12 @@ function RemoteAccessInventory({
       <div className="px-3 py-6 text-center text-sm text-muted-foreground">
         <p>
           {filtered
-            ? t("chat.remoteAccess.noneAllowed")
-            : t("chat.remoteAccess.noConnections")}
+            ? t(($) => {
+                return $.chat.remoteAccess.noneAllowed;
+              })
+            : t(($) => {
+                return $.chat.remoteAccess.noConnections;
+              })}
         </p>
         {filtered && (
           <Button
@@ -932,7 +1019,9 @@ function RemoteAccessInventory({
               });
             }}
           >
-            {t("chat.remoteAccess.showAll")}
+            {t(($) => {
+              return $.chat.remoteAccess.showAll;
+            })}
           </Button>
         )}
       </div>
@@ -945,7 +1034,12 @@ function RemoteAccessInventory({
     });
   return (
     <>
-      <div role="list" aria-label={t("chat.remoteAccess.connections")}>
+      <div
+        role="list"
+        aria-label={t(($) => {
+          return $.chat.remoteAccess.connections;
+        })}
+      >
         {visible.map(({ protocol, host }) => {
           return (
             <div key={`${protocol}:${host.connectionId}`} role="listitem">
@@ -968,7 +1062,9 @@ function RemoteAccessInventory({
       </div>
       {showHint && (
         <p className="px-3 py-2 text-xs text-muted-foreground">
-          {t("chat.remoteAccess.filterHint")}
+          {t(($) => {
+            return $.chat.remoteAccess.filterHint;
+          })}
         </p>
       )}
     </>
@@ -988,16 +1084,28 @@ function RemoteAccessFooter({
 }) {
   const { t } = useTranslation();
   const text = refreshing
-    ? t("chat.remoteAccess.loading")
+    ? t(($) => {
+        return $.chat.remoteAccess.loading;
+      })
     : readFailed || operation.state === "hasError"
-      ? t("chat.remoteAccess.needsReload")
+      ? t(($) => {
+          return $.chat.remoteAccess.needsReload;
+        })
       : operation.state === "loading"
-        ? t("chat.remoteAccess.saving")
+        ? t(($) => {
+            return $.chat.remoteAccess.saving;
+          })
         : !threadId
-          ? t("chat.remoteAccess.draft")
+          ? t(($) => {
+              return $.chat.remoteAccess.draft;
+            })
           : operation.state === "hasData" && operation.data === "saved"
-            ? t("chat.remoteAccess.saved")
-            : t("chat.remoteAccess.autoSave");
+            ? t(($) => {
+                return $.chat.remoteAccess.saved;
+              })
+            : t(($) => {
+                return $.chat.remoteAccess.autoSave;
+              });
   return (
     <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-5 py-3 text-xs text-muted-foreground">
       <span role="status" className="flex min-w-0 flex-1 items-center gap-2">
@@ -1020,7 +1128,9 @@ function RemoteAccessFooter({
         }}
         className="shrink-0 rounded-md px-2 py-1.5 hover:bg-state-hover hover:text-foreground"
       >
-        {t("chat.remoteAccess.manage")}
+        {t(($) => {
+          return $.chat.remoteAccess.manage;
+        })}
       </Link>
     </div>
   );

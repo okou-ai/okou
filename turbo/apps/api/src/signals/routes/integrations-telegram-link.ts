@@ -9,7 +9,7 @@ import { telegramOfficialUserLinks } from "@okouai/db/schema/telegram-official-u
 import type { infer as zInfer } from "zod";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { orgRoute } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { waitUntil } from "../context/wait-until";
 import { bodyResultOf, queryOf } from "../context/request";
 import { writeDb$ } from "../external/db";
@@ -303,6 +303,18 @@ const linkInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 export const integrationsTelegramLinkRoutes: readonly RouteEntry[] = [
-  orgRoute(integrationsTelegramContract.link, linkInner$),
-  orgRoute(integrationsTelegramContract.unlink, unlinkInner$),
+  {
+    route: integrationsTelegramContract.link,
+    handler: authRoute(
+      { requireOrganization: true, missingOrganizationStatus: 401 },
+      linkInner$,
+    ),
+  },
+  {
+    route: integrationsTelegramContract.unlink,
+    handler: authRoute(
+      { requireOrganization: true, missingOrganizationStatus: 401 },
+      unlinkInner$,
+    ),
+  },
 ];

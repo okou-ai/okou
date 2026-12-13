@@ -44,11 +44,15 @@ function MixedSuggestionsChoice({
   const choices = [
     {
       value: "on",
-      label: t("myOkou.proactiveSettings.turnOn"),
+      label: t(($) => {
+        return $.myOkou.proactiveSettings.turnOn;
+      }),
     },
     {
       value: "off",
-      label: t("myOkou.proactiveSettings.turnOff"),
+      label: t(($) => {
+        return $.myOkou.proactiveSettings.turnOff;
+      }),
     },
   ];
   return (
@@ -65,9 +69,15 @@ function MixedSuggestionsChoice({
       <SelectTrigger
         variant="neutral"
         aria-describedby={descriptionId}
-        aria-label={t("settings.preferences.proactiveSuggestions.title")}
+        aria-label={t(($) => {
+          return $.settings.preferences.proactiveSuggestions.title;
+        })}
       >
-        <SelectValue placeholder={t("myOkou.proactiveSettings.choose")} />
+        <SelectValue
+          placeholder={t(($) => {
+            return $.myOkou.proactiveSettings.choose;
+          })}
+        />
       </SelectTrigger>
       <SelectContent>
         {choices.map((choice) => {
@@ -115,7 +125,9 @@ export function ProactiveSuggestionsSettings() {
         grouped
         inline
         iconContainerClassName="h-10 w-10 rounded-xl bg-primary/10 text-brand-text"
-        title={t("settings.preferences.proactiveSuggestions.title")}
+        title={t(($) => {
+          return $.settings.preferences.proactiveSuggestions.title;
+        })}
         descriptionId={descriptionId}
         description={suggestionDescriptions[partial ?? "suggestions"]}
         status={
@@ -137,7 +149,9 @@ export function ProactiveSuggestionsSettings() {
           ) : (
             <Switch
               aria-describedby={descriptionId}
-              aria-label={t("settings.preferences.proactiveSuggestions.title")}
+              aria-label={t(($) => {
+                return $.settings.preferences.proactiveSuggestions.title;
+              })}
               checked={value?.enabled ?? false}
               disabled={busy || value === undefined}
               onCheckedChange={change}

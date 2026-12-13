@@ -2,7 +2,7 @@ import { personalModelProvidersByTypeContract } from "@okouai/api-contracts/cont
 import { command } from "ccstate";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { orgRoute } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { pathParamsOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import { deleteUserModelProvider$ } from "../services/model-provider.service";
@@ -34,5 +34,11 @@ const deleteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 export const meModelProvidersDeleteRoutes: readonly RouteEntry[] = [
-  orgRoute(personalModelProvidersByTypeContract.delete, deleteInner$),
+  {
+    route: personalModelProvidersByTypeContract.delete,
+    handler: authRoute(
+      { requireOrganization: true, missingOrganizationStatus: 401 },
+      deleteInner$,
+    ),
+  },
 ];

@@ -5,7 +5,7 @@ import {
   organizationAuthContext$,
   requiredAuthContext$,
 } from "../auth/auth-context";
-import { authRoute, bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { badRequestMessage, notFound } from "../../lib/error";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
@@ -83,12 +83,13 @@ const playback$ = authRoute(
   }),
 );
 
-const transcribeRoute = bindAuth({
-  requireOrganization: true,
-  requiredCapability: "file:write",
-});
-
 export const transcribeRoutes: readonly RouteEntry[] = [
   { route: transcribeContract.playback, handler: playback$ },
-  transcribeRoute(transcribeContract.transcribe, transcribe$),
+  {
+    route: transcribeContract.transcribe,
+    handler: authRoute(
+      { requireOrganization: true, requiredCapability: "file:write" },
+      transcribe$,
+    ),
+  },
 ];

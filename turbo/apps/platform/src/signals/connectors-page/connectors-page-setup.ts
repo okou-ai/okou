@@ -41,7 +41,12 @@ export const setupConnectorsPage$ = command(
     const networkInitialization = set(setupRemoteNetworkEditor$, signal);
     const customInitialization = set(openLinkedCustomConnector$, signal);
     set(updatePage$, createElement(ConnectorsPage), "sidebar");
-    set(updateDocumentTitle$, i18n.t("connectors.catalog.title"));
+    set(
+      updateDocumentTitle$,
+      i18n.t(($) => {
+        return $.connectors.catalog.title;
+      }),
+    );
     await Promise.all([networkInitialization, customInitialization]);
     signal.throwIfAborted();
     await set(hideAppSkeleton$, signal);

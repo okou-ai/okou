@@ -131,16 +131,24 @@ function useManageNavItems() {
   const manageLabel = (id: ManageNavId): string => {
     switch (id) {
       case "artifacts": {
-        return t("appShell.sidebar.navigation.artifacts");
+        return t(($) => {
+          return $.appShell.sidebar.navigation.artifacts;
+        });
       }
       case "audit": {
-        return t("appShell.sidebar.navigation.audit");
+        return t(($) => {
+          return $.appShell.sidebar.navigation.audit;
+        });
       }
       case "connectors": {
-        return t("appShell.sidebar.navigation.connectors");
+        return t(($) => {
+          return $.appShell.sidebar.navigation.connectors;
+        });
       }
       case "workflows": {
-        return t("appShell.sidebar.navigation.workflows");
+        return t(($) => {
+          return $.appShell.sidebar.navigation.workflows;
+        });
       }
     }
   };
@@ -157,7 +165,12 @@ function useFooterNavItems() {
   return FOOTER_NAV.map((item) => {
     return {
       ...item,
-      label: t("appShell.sidebar.navigation.works", { assistantName }),
+      label: t(
+        ($) => {
+          return $.appShell.sidebar.navigation.works;
+        },
+        { assistantName },
+      ),
     };
   });
 }
@@ -205,10 +218,14 @@ function LabeledRailLink({
   const caption = (() => {
     switch (id) {
       case "workflows": {
-        return t("appShell.sidebar.rail.workflows");
+        return t(($) => {
+          return $.appShell.sidebar.rail.workflows;
+        });
       }
       case "works": {
-        return t("appShell.sidebar.rail.works");
+        return t(($) => {
+          return $.appShell.sidebar.rail.works;
+        });
       }
       default: {
         return label;
@@ -395,7 +412,9 @@ function LabeledNavRailFrame({
                   <ThreeColumnChatListToggle
                     hidden
                     size="icon"
-                    aria-label={t("appShell.sidebar.showChatList")}
+                    aria-label={t(($) => {
+                      return $.appShell.sidebar.showChatList;
+                    })}
                   />
                 ),
               },
@@ -406,7 +425,9 @@ function LabeledNavRailFrame({
       {/* Keep focus-ring clearance inside the scrollport. The top margin
           preserves the first item's position while adding room for its ring. */}
       <nav
-        aria-label={t("appShell.sidebar.ariaLabel")}
+        aria-label={t(($) => {
+          return $.appShell.sidebar.ariaLabel;
+        })}
         className="-mt-1 flex min-h-0 w-full flex-1 flex-col items-center gap-3 overflow-y-auto px-1.5 pb-2 pt-1"
       >
         <LabeledChatRailLink />
@@ -452,7 +473,9 @@ function ChatListHeader() {
   // still names itself beside the toggle so a filtered list never looks like
   // the inbox.
   const filterLabel = useChatThreadsFilterLabel();
-  const searchLabel = t("appShell.sidebar.searchWorkspace");
+  const searchLabel = t(($) => {
+    return $.appShell.sidebar.searchWorkspace;
+  });
   const searchItem = {
     shortcut: GLOBAL_KEYBOARD_SHORTCUTS.searchWorkspace.binding,
     trigger: (
@@ -478,7 +501,9 @@ function ChatListHeader() {
     trigger: (
       <ThreeColumnChatListToggle
         hidden={false}
-        aria-label={t("appShell.sidebar.hideChatList")}
+        aria-label={t(($) => {
+          return $.appShell.sidebar.hideChatList;
+        })}
       />
     ),
   };
@@ -511,7 +536,9 @@ function ChatListResizeSeam() {
   return (
     <ResizeSeam
       ref={ref}
-      label={t("appShell.sidebar.resizeChatList")}
+      label={t(($) => {
+        return $.appShell.sidebar.resizeChatList;
+      })}
       valueMin={hidden ? 0 : CHAT_LIST_MIN_WIDTH}
       valueMax={CHAT_LIST_MAX_WIDTH}
       valueNow={hidden ? 0 : width}

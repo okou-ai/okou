@@ -4,7 +4,7 @@ import { builtinConnectorAutomaticContract } from "@okouai/api-contracts/contrac
 import type { ConnectorOauthCallbackResult } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { request$, setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
@@ -242,15 +242,18 @@ const callbackBuiltinAutomatic$ = command(
   },
 );
 
-const startBuiltinAutomaticRoute = bindOrgAuth({
-  requiredCapability: "connector:write",
-});
-
 export const builtinConnectorsAutomaticRoutes: readonly RouteEntry[] = [
-  startBuiltinAutomaticRoute(
-    builtinConnectorAutomaticContract.start,
-    startBuiltinAutomaticInner$,
-  ),
+  {
+    route: builtinConnectorAutomaticContract.start,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "connector:write",
+      },
+      startBuiltinAutomaticInner$,
+    ),
+  },
   {
     route: builtinConnectorAutomaticContract.callback,
     handler: callbackBuiltinAutomatic$,

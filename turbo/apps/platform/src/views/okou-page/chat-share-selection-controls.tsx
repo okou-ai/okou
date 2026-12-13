@@ -39,11 +39,18 @@ function ChatShareSelectionControls({
         role="status"
       >
         {phase === "created"
-          ? t("chat.sharing.linkCreated", { count: selectedCount })
-          : t("chat.sharing.selectedOfTotal", {
-              count: selectedCount,
-              total: selectableCount,
-            })}
+          ? t(
+              ($) => {
+                return $.chat.sharing.linkCreated;
+              },
+              { count: selectedCount },
+            )
+          : t(
+              ($) => {
+                return $.chat.sharing.selectedOfTotal;
+              },
+              { count: selectedCount, total: selectableCount },
+            )}
       </span>
       {phase === "selecting" ? (
         <Button
@@ -52,7 +59,11 @@ function ChatShareSelectionControls({
           disabled={selectableCount === 0}
           onClick={() => {
             if (toggleAll() === "too-large") {
-              toast.error(t("chat.sharing.tooLarge"));
+              toast.error(
+                t(($) => {
+                  return $.chat.sharing.tooLarge;
+                }),
+              );
             }
           }}
         >

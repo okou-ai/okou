@@ -8,7 +8,7 @@ import {
 import { badRequestMessage, notFound } from "../../lib/error";
 import { isForeignKeyViolation } from "../../lib/pg-errors";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { writeDb$ } from "../external/db";
 import { setResHeader$ } from "../context/hono";
@@ -513,18 +513,53 @@ const deleteInner$ = command(
   },
 );
 
-const readRoute = bindOrgAuth({ requiredCapability: "connector:read" });
+const readAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+  requiredCapability: "connector:read",
+} as const;
 
-const writeRoute = bindOrgAuth({ requiredCapability: "connector:write" });
+const writeAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+  requiredCapability: "connector:write",
+} as const;
 
 export const connectorAccountRoutes: readonly RouteEntry[] = [
-  readRoute(connectorAccountsContract.oauthCompletion, oauthCompletionInner$),
-  readRoute(connectorAccountsContract.inspect, inspectInner$),
-  readRoute(connectorAccountsContract.connections, connectionsInner$),
-  readRoute(connectorAccountsContract.scopeDiff, scopeDiffInner$),
-  readRoute(connectorAccountsContract.connection, connectionInner$),
-  writeRoute(connectorAccountsContract.rename, renameInner$),
-  writeRoute(connectorAccountsContract.setDefault, setDefaultInner$),
-  readRoute(connectorAccountsContract.deletionImpact, deletionImpactInner$),
-  writeRoute(connectorAccountsContract.delete, deleteInner$),
+  {
+    route: connectorAccountsContract.oauthCompletion,
+    handler: authRoute(readAuth, oauthCompletionInner$),
+  },
+  {
+    route: connectorAccountsContract.inspect,
+    handler: authRoute(readAuth, inspectInner$),
+  },
+  {
+    route: connectorAccountsContract.connections,
+    handler: authRoute(readAuth, connectionsInner$),
+  },
+  {
+    route: connectorAccountsContract.scopeDiff,
+    handler: authRoute(readAuth, scopeDiffInner$),
+  },
+  {
+    route: connectorAccountsContract.connection,
+    handler: authRoute(readAuth, connectionInner$),
+  },
+  {
+    route: connectorAccountsContract.rename,
+    handler: authRoute(writeAuth, renameInner$),
+  },
+  {
+    route: connectorAccountsContract.setDefault,
+    handler: authRoute(writeAuth, setDefaultInner$),
+  },
+  {
+    route: connectorAccountsContract.deletionImpact,
+    handler: authRoute(readAuth, deletionImpactInner$),
+  },
+  {
+    route: connectorAccountsContract.delete,
+    handler: authRoute(writeAuth, deleteInner$),
+  },
 ];

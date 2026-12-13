@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { apiStartTime$ } from "../context/hono";
 import { pathParamsOf } from "../context/request";
 import { waitUntil } from "../context/wait-until";
@@ -74,11 +74,17 @@ const cancelInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const cancelRoute = bindOrgAuth({
-  accept: ["session", "pat", "oauth"],
-  oauthScope: "okou:run:cancel",
-});
-
 export const runsCancelRoutes: readonly RouteEntry[] = [
-  cancelRoute(runsCancelContract.cancel, cancelInner$),
+  {
+    route: runsCancelContract.cancel,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        accept: ["session", "pat", "oauth"],
+        oauthScope: "okou:run:cancel",
+      },
+      cancelInner$,
+    ),
+  },
 ];

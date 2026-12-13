@@ -10,7 +10,7 @@ import { logger } from "../../lib/log";
 import { getOAuthApiOrigin } from "../../lib/oauth-origin";
 import { now, nowDate } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { request$, setResHeader$ } from "../context/hono";
 import { bodyResultOf, queryOf } from "../context/request";
 import { writeDb$ } from "../external/db";
@@ -594,16 +594,23 @@ const completeDiscordOauth$ = command(
   },
 );
 
-const sessionRoute = bindAuth(
-  Object.freeze({
-    requireOrganization: true,
-    missingOrganizationStatus: 401,
-    accept: Object.freeze(["session"] as const),
-  }),
-);
+const sessionAuth = Object.freeze({
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+  accept: Object.freeze(["session"] as const),
+});
 export const discordOauthRoutes: readonly RouteEntry[] = [
-  sessionRoute(discordOauthContract.start, startDiscordOauth$),
+  {
+    route: discordOauthContract.start,
+    handler: authRoute(sessionAuth, startDiscordOauth$),
+  },
   { route: discordOauthContract.callback, handler: callbackDiscordOauth$ },
-  sessionRoute(discordOauthContract.approve, approveDiscordOauth$),
-  sessionRoute(discordOauthContract.complete, completeDiscordOauth$),
+  {
+    route: discordOauthContract.approve,
+    handler: authRoute(sessionAuth, approveDiscordOauth$),
+  },
+  {
+    route: discordOauthContract.complete,
+    handler: authRoute(sessionAuth, completeDiscordOauth$),
+  },
 ];

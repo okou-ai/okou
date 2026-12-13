@@ -4,7 +4,7 @@ import { command } from "ccstate";
 import { notFound } from "../../lib/error";
 import { logger } from "../../lib/log";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { orgRoute } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { waitUntil } from "../context/wait-until";
@@ -81,7 +81,18 @@ const get$ = command(async ({ get, set }, signal: AbortSignal) => {
     : { status: 200 as const, body: status };
 });
 
+const onboardingRecommendationAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+} as const;
+
 export const onboardingRecommendationRoutes: readonly RouteEntry[] = [
-  orgRoute(onboardingRecommendationContract.start, start$),
-  orgRoute(onboardingRecommendationContract.get, get$),
+  {
+    route: onboardingRecommendationContract.start,
+    handler: authRoute(onboardingRecommendationAuth, start$),
+  },
+  {
+    route: onboardingRecommendationContract.get,
+    handler: authRoute(onboardingRecommendationAuth, get$),
+  },
 ];

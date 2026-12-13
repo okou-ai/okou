@@ -76,9 +76,14 @@ export function VncHostWarning({
           dateTime={observation.observedAt}
           className="text-xs text-muted-foreground"
         >
-          {t("vnc.connectionStatus.observedAt", {
-            time: dateTimeFormat.format(new Date(observation.observedAt)),
-          })}
+          {t(
+            ($) => {
+              return $.vnc.connectionStatus.observedAt;
+            },
+            {
+              time: dateTimeFormat.format(new Date(observation.observedAt)),
+            },
+          )}
         </time>
       </div>
     </div>

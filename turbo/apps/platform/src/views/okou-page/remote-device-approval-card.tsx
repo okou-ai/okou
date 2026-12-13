@@ -36,10 +36,18 @@ function RemoteDeviceApprovalStatus({
   const { t } = useTranslation();
   return (
     <>
-      {granted && <p className="text-sm">{t("remoteDevices.approved")}</p>}
+      {granted && (
+        <p className="text-sm">
+          {t(($) => {
+            return $.remoteDevices.approved;
+          })}
+        </p>
+      )}
       {unavailable && (
         <p className="text-sm text-muted-foreground">
-          {t("remoteDevices.unavailable")}
+          {t(($) => {
+            return $.remoteDevices.unavailable;
+          })}
         </p>
       )}
       {failure && (
@@ -75,7 +83,9 @@ function RemoteDeviceApprovalActions({
   if (!confirmAccess) {
     return (
       <Button size={buttonSize} className={actionClassName} onClick={onConfirm}>
-        {t("remoteDevices.continueTask")}
+        {t(($) => {
+          return $.remoteDevices.continueTask;
+        })}
       </Button>
     );
   }
@@ -88,7 +98,9 @@ function RemoteDeviceApprovalActions({
         disabled={pending}
         onClick={onCancel}
       >
-        {t("remoteDevices.cancel")}
+        {t(($) => {
+          return $.remoteDevices.cancel;
+        })}
       </Button>
       <Button
         size={buttonSize}
@@ -96,7 +108,9 @@ function RemoteDeviceApprovalActions({
         className={actionClassName}
         onClick={onConfirm}
       >
-        {t("remoteDevices.allowOneHour")}
+        {t(($) => {
+          return $.remoteDevices.allowOneHour;
+        })}
       </Button>
     </>
   );
@@ -237,8 +251,15 @@ export function RemoteDeviceApprovalCard({
     return null;
   }
   const title = device
-    ? t("remoteDevices.approvalTitle", { device: device.displayName })
-    : t("remoteDevices.approval");
+    ? t(
+        ($) => {
+          return $.remoteDevices.approvalTitle;
+        },
+        { device: device.displayName },
+      )
+    : t(($) => {
+        return $.remoteDevices.approval;
+      });
   const canApprove = !allowed && device !== undefined;
   const loading = load.state === "loading";
   const status = (
@@ -305,7 +326,11 @@ export function RemoteDeviceApprovalLinkDialog() {
             />
           ) : (
             <DialogHeader>
-              <DialogTitle>{t("remoteDevices.approval")}</DialogTitle>
+              <DialogTitle>
+                {t(($) => {
+                  return $.remoteDevices.approval;
+                })}
+              </DialogTitle>
             </DialogHeader>
           )}
         </DialogContent>

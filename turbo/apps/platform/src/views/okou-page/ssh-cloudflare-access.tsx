@@ -34,7 +34,11 @@ function AccessConfigOptions({
   return (
     <>
       <SelectGroup>
-        <SelectLabel>{t("cloudflareAccess.personal")}</SelectLabel>
+        <SelectLabel>
+          {t(($) => {
+            return $.cloudflareAccess.personal;
+          })}
+        </SelectLabel>
         {personal.map((config) => {
           return (
             <SelectItem key={config.id} value={config.id}>
@@ -45,7 +49,11 @@ function AccessConfigOptions({
       </SelectGroup>
       {organization.length > 0 && (
         <SelectGroup>
-          <SelectLabel>{t("cloudflareAccess.organization")}</SelectLabel>
+          <SelectLabel>
+            {t(($) => {
+              return $.cloudflareAccess.organization;
+            })}
+          </SelectLabel>
           {organization.map((config) => {
             return (
               <SelectItem key={config.id} value={config.id}>
@@ -73,27 +81,35 @@ export function AccessSelection({ disabled }: { readonly disabled: boolean }) {
   if (configs.state === "hasData" && configs.data === null) {
     return (
       <p role="alert" className="text-sm text-muted-foreground">
-        {t("cloudflareAccess.unavailable")}
+        {t(($) => {
+          return $.cloudflareAccess.unavailable;
+        })}
       </p>
     );
   }
   return (
     <fieldset className="grid min-w-0 gap-4">
       <legend className="mb-3 text-sm font-semibold">
-        {t("cloudflareAccess.title")}
+        {t(($) => {
+          return $.cloudflareAccess.title;
+        })}
       </legend>
       {configs.state === "hasError" ? (
         <CloudflareAccessLoadError />
       ) : configs.state === "loading" ? (
         <LoadingSkeleton
-          label={t("cloudflareAccess.loading")}
+          label={t(($) => {
+            return $.cloudflareAccess.loading;
+          })}
           variant="fields"
           count={1}
         />
       ) : configs.data ? (
         <div className="grid gap-2">
           <label htmlFor="ssh-access-config">
-            {t("cloudflareAccess.configuration")}
+            {t(($) => {
+              return $.cloudflareAccess.configuration;
+            })}
           </label>
           <Select
             items={configItems}
@@ -108,7 +124,11 @@ export function AccessSelection({ disabled }: { readonly disabled: boolean }) {
             }}
           >
             <SelectTrigger id="ssh-access-config">
-              <SelectValue placeholder={t("cloudflareAccess.select")} />
+              <SelectValue
+                placeholder={t(($) => {
+                  return $.cloudflareAccess.select;
+                })}
+              />
             </SelectTrigger>
             <SelectContent>
               <AccessConfigOptions configs={configs.data} />
@@ -119,14 +139,18 @@ export function AccessSelection({ disabled }: { readonly disabled: boolean }) {
               return config.id === editor.configId;
             }) && (
               <p role="alert" className="text-sm text-destructive">
-                {t("cloudflareAccess.missing")}
+                {t(($) => {
+                  return $.cloudflareAccess.missing;
+                })}
               </p>
             )}
         </div>
       ) : null}
       {configs.state === "hasData" && configs.data?.length === 0 && (
         <p className="text-sm text-muted-foreground">
-          {t("remoteControlSetup.networkManagementHelp")}
+          {t(($) => {
+            return $.remoteControlSetup.networkManagementHelp;
+          })}
         </p>
       )}
     </fieldset>

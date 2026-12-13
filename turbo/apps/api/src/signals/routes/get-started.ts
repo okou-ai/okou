@@ -7,7 +7,7 @@ import { setResHeader$ } from "../context/hono";
 import { and, eq } from "drizzle-orm";
 import { nowDate } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { orgRoute } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { writeDb$ } from "../external/db";
 import type { RouteEntry } from "../route-entry";
 import {
@@ -116,7 +116,25 @@ const checkin$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 export const getStartedRoutes: readonly RouteEntry[] = [
-  orgRoute(getStartedContract.dailyCheckin, dailyStatus$),
-  orgRoute(getStartedContract.status, status$),
-  orgRoute(getStartedContract.checkin, checkin$),
+  {
+    route: getStartedContract.dailyCheckin,
+    handler: authRoute(
+      { requireOrganization: true, missingOrganizationStatus: 401 },
+      dailyStatus$,
+    ),
+  },
+  {
+    route: getStartedContract.status,
+    handler: authRoute(
+      { requireOrganization: true, missingOrganizationStatus: 401 },
+      status$,
+    ),
+  },
+  {
+    route: getStartedContract.checkin,
+    handler: authRoute(
+      { requireOrganization: true, missingOrganizationStatus: 401 },
+      checkin$,
+    ),
+  },
 ];

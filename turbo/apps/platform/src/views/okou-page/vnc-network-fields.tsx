@@ -55,8 +55,12 @@ function VncNetworkConfigGroups({
       <SelectGroup key={scope}>
         <SelectLabel>
           {scope === "personal"
-            ? t("cloudflareAccess.personal")
-            : t("cloudflareAccess.organization")}
+            ? t(($) => {
+                return $.cloudflareAccess.personal;
+              })
+            : t(($) => {
+                return $.cloudflareAccess.organization;
+              })}
         </SelectLabel>
         {scoped.map((config) => {
           return (
@@ -80,13 +84,18 @@ function VncNetworkEmpty({
   const { t } = useTranslation();
   return (
     <p id={id} className="text-sm leading-relaxed text-muted-foreground">
-      {t("remoteConnectionHelp.networkEmpty", {
-        provider: t(($) => {
-          return type === "cloudflare_access"
-            ? $.cloudflareAccess.title
-            : $.tailscale.title;
-        }),
-      })}
+      {t(
+        ($) => {
+          return $.remoteConnectionHelp.networkEmpty;
+        },
+        {
+          provider: t(($) => {
+            return type === "cloudflare_access"
+              ? $.cloudflareAccess.title
+              : $.tailscale.title;
+          }),
+        },
+      )}
     </p>
   );
 }
@@ -107,7 +116,9 @@ function VncNetworkConfig({
   if (configs.state === "loading") {
     return (
       <LoadingSkeleton
-        label={t("vnc.native.loading")}
+        label={t(($) => {
+          return $.vnc.native.loading;
+        })}
         variant="fields"
         count={1}
       />
@@ -116,7 +127,11 @@ function VncNetworkConfig({
   if (configs.state === "hasError") {
     return (
       <div role="alert" className="grid gap-2 text-sm text-muted-foreground">
-        <p>{t("vnc.native.loadFailed")}</p>
+        <p>
+          {t(($) => {
+            return $.vnc.native.loadFailed;
+          })}
+        </p>
       </div>
     );
   }
@@ -156,7 +171,9 @@ function VncNetworkConfigSelection({
         htmlFor={`vnc-${role}-network-config`}
         className="text-sm font-medium text-foreground"
       >
-        {t("remoteControlSetup.network")}
+        {t(($) => {
+          return $.remoteControlSetup.network;
+        })}
       </label>
       <Select
         items={items}
@@ -175,11 +192,20 @@ function VncNetworkConfigSelection({
           <SelectValue
             placeholder={
               available?.length === 0
-                ? t("remoteConnectionHelp.networkEmptyPlaceholder", {
-                    provider:
-                      type === "tailscale" ? "Tailscale" : "Cloudflare Access",
+                ? t(
+                    ($) => {
+                      return $.remoteConnectionHelp.networkEmptyPlaceholder;
+                    },
+                    {
+                      provider:
+                        type === "tailscale"
+                          ? "Tailscale"
+                          : "Cloudflare Access",
+                    },
+                  )
+                : t(($) => {
+                    return $.vnc.native.select;
                   })
-                : t("vnc.native.select")
             }
           />
         </SelectTrigger>
@@ -192,7 +218,9 @@ function VncNetworkConfigSelection({
           return config.id === id;
         }) && (
           <p role="alert" className="text-sm text-destructive">
-            {t("vnc.native.needsRebind")}
+            {t(($) => {
+              return $.vnc.native.needsRebind;
+            })}
           </p>
         )}
       {available?.length === 0 && (
@@ -200,7 +228,9 @@ function VncNetworkConfigSelection({
       )}
       {available === null && (
         <p role="alert" className="text-sm text-destructive">
-          {t("vnc.unavailable")}
+          {t(($) => {
+            return $.vnc.unavailable;
+          })}
         </p>
       )}
     </div>
@@ -225,19 +255,27 @@ export function VncNetworkFields({
   const items = [
     {
       value: "direct",
-      label: t("remoteControlSetup.direct"),
+      label: t(($) => {
+        return $.remoteControlSetup.direct;
+      }),
     },
     {
       value: "ssh",
-      label: t("vnc.transport.ssh"),
+      label: t(($) => {
+        return $.vnc.transport.ssh;
+      }),
     },
     {
       value: "cloudflare_access",
-      label: t("cloudflareAccess.title"),
+      label: t(($) => {
+        return $.cloudflareAccess.title;
+      }),
     },
     {
       value: "tailscale",
-      label: t("tailscale.title"),
+      label: t(($) => {
+        return $.tailscale.title;
+      }),
     },
   ];
   return (
@@ -249,8 +287,12 @@ export function VncNetworkFields({
             className="text-sm font-medium text-foreground"
           >
             {role === "rfb"
-              ? t("remoteControlSetup.connectionMethod")
-              : t("vnc.kerberos.kdcRoute")}
+              ? t(($) => {
+                  return $.remoteControlSetup.connectionMethod;
+                })
+              : t(($) => {
+                  return $.vnc.kerberos.kdcRoute;
+                })}
           </label>
           {role === "rfb" && <RemoteConnectionMethodHelp />}
         </div>
@@ -299,7 +341,9 @@ export function VncNetworkFields({
           {!protectedRoute ? (
             <details className="rounded-lg border border-divider p-3">
               <summary className="cursor-default rounded-md text-sm text-muted-foreground hover:text-foreground">
-                {t("remoteConnectionHelp.advancedNetwork")}
+                {t(($) => {
+                  return $.remoteConnectionHelp.advancedNetwork;
+                })}
               </summary>
               <div className="pt-4">
                 <VncOriginTlsFields required={false} disabled={disabled} />
@@ -331,11 +375,15 @@ function VncOriginTlsFields({
   const trusts = [
     {
       value: "system",
-      label: t("vnc.security.system"),
+      label: t(($) => {
+        return $.vnc.security.system;
+      }),
     },
     {
       value: "custom_ca",
-      label: t("vnc.security.custom"),
+      label: t(($) => {
+        return $.vnc.security.custom;
+      }),
     },
   ];
   return (
@@ -348,16 +396,22 @@ function VncOriginTlsFields({
             edit({ originTlsEnabled: checked });
           }}
         />
-        {t("vnc.native.originTls")}
+        {t(($) => {
+          return $.vnc.native.originTls;
+        })}
       </label>
       <p className="text-sm text-muted-foreground">
-        {t("remoteConnectionHelp.originTls")}
+        {t(($) => {
+          return $.remoteConnectionHelp.originTls;
+        })}
       </p>
       {enabled && (
         <>
           <label className="grid gap-2">
             <span className="text-sm font-medium text-foreground">
-              {t("vnc.native.originServerName")}
+              {t(($) => {
+                return $.vnc.native.originServerName;
+              })}
             </span>
             <Input
               required
@@ -373,7 +427,9 @@ function VncOriginTlsFields({
               htmlFor="vnc-origin-tls-trust"
               className="text-sm font-medium text-foreground"
             >
-              {t("vnc.native.originTrust")}
+              {t(($) => {
+                return $.vnc.native.originTrust;
+              })}
             </label>
             <Select
               items={trusts}
@@ -402,7 +458,9 @@ function VncOriginTlsFields({
           {trust === "custom_ca" && (
             <label className="grid gap-2">
               <span className="text-sm font-medium text-foreground">
-                {t("vnc.native.originCaBundle")}
+                {t(($) => {
+                  return $.vnc.native.originCaBundle;
+                })}
               </span>
               <Textarea
                 required

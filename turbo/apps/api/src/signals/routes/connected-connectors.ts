@@ -25,7 +25,7 @@ import { and, eq, exists } from "drizzle-orm";
 
 import { notFound, providerUnavailable } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute, bindAuth, bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { queryOf } from "../context/request";
 import { db$ } from "../external/db";
@@ -278,9 +278,6 @@ const overviewTargetHandler$ = command(
   },
 );
 
-const listRoute = bindOrgAuth({ requiredCapability: "connector:read" });
-const ownerRoute = bindAuth(ownerAuth);
-
 export const connectedConnectorsRoutes: readonly RouteEntry[] = [
   {
     route: chatConnectorAccessContract.memberOverview,
@@ -290,10 +287,23 @@ export const connectedConnectorsRoutes: readonly RouteEntry[] = [
     route: chatConnectorAccessContract.memberOverviewTarget,
     handler: authRoute(ownerAuth, memberOverviewHandler(memberOverviewTarget$)),
   },
-  listRoute(connectedConnectorsContract.list, list$),
-  ownerRoute(chatConnectorAccessContract.overview, overviewHandler$),
-  ownerRoute(
-    chatConnectorAccessContract.overviewTarget,
-    overviewTargetHandler$,
-  ),
+  {
+    route: connectedConnectorsContract.list,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "connector:read",
+      },
+      list$,
+    ),
+  },
+  {
+    route: chatConnectorAccessContract.overview,
+    handler: authRoute(ownerAuth, overviewHandler$),
+  },
+  {
+    route: chatConnectorAccessContract.overviewTarget,
+    handler: authRoute(ownerAuth, overviewTargetHandler$),
+  },
 ];

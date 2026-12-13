@@ -30,7 +30,7 @@ import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { isForeignKeyViolation, safeSqlStateCode } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute, bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$, writeDb$, type Db } from "../external/db";
@@ -98,11 +98,11 @@ const ownerAuth = {
   accept: ["session"],
 } as const;
 
-const runRoute = bindAuth({
+const runAuth = {
   ...ownerAuth,
   accept: ["agent"],
   requiredCapability: "connector:read",
-});
+} as const;
 
 const discoveryCapabilities = [
   ["desktop", "computer-use:write"],
@@ -595,14 +595,27 @@ const approve$ = command(async ({ get, set }, signal: AbortSignal) => {
   return row ? { status: 200 as const, body: remoteDeviceView(row) } : missing;
 });
 
-const ownerRoute = bindAuth(ownerAuth);
-
 export const remoteDevicesRoutes: readonly RouteEntry[] = [
-  ownerRoute(remoteDevicesContract.list, list$),
-  runRoute(remoteDevicesContract.listForRun, listForRun$),
-  ownerRoute(remoteDevicesContract.legacyList, legacyList$),
-  ownerRoute(remoteDevicesContract.create, create$),
-  ownerRoute(remoteDevicesContract.rename, renameDevice$),
+  {
+    route: remoteDevicesContract.list,
+    handler: authRoute(ownerAuth, list$),
+  },
+  {
+    route: remoteDevicesContract.listForRun,
+    handler: authRoute(runAuth, listForRun$),
+  },
+  {
+    route: remoteDevicesContract.legacyList,
+    handler: authRoute(ownerAuth, legacyList$),
+  },
+  {
+    route: remoteDevicesContract.create,
+    handler: authRoute(ownerAuth, create$),
+  },
+  {
+    route: remoteDevicesContract.rename,
+    handler: authRoute(ownerAuth, renameDevice$),
+  },
   {
     route: remoteDevicesContract.moveConnection,
     handler: authRoute(ownerAuth, moveConnection(moveParams$)),
@@ -611,7 +624,16 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
     route: remoteDevicesContract.legacyMove,
     handler: authRoute(ownerAuth, moveConnection(legacyMoveParams$)),
   },
-  ownerRoute(remoteDevicesContract.setAccess, setAccess$),
-  ownerRoute(remoteDevicesContract.delete, deleteDevice$),
-  ownerRoute(remoteDevicesContract.approve, approve$),
+  {
+    route: remoteDevicesContract.setAccess,
+    handler: authRoute(ownerAuth, setAccess$),
+  },
+  {
+    route: remoteDevicesContract.delete,
+    handler: authRoute(ownerAuth, deleteDevice$),
+  },
+  {
+    route: remoteDevicesContract.approve,
+    handler: authRoute(ownerAuth, approve$),
+  },
 ];

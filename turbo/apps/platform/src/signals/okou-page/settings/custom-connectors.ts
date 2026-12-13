@@ -132,9 +132,12 @@ export const createCustomConnector$ = command(
       set(invalidateCloudflareAccess$);
     }
     toast.success(
-      i18n.t("connectors.custom.toasts.created", {
-        connector: connector.displayName,
-      }),
+      i18n.t(
+        ($) => {
+          return $.connectors.custom.toasts.created;
+        },
+        { connector: connector.displayName },
+      ),
     );
     if (get(internalDialog$) === dialog) {
       set(closeCustomConnectorDialog$);
@@ -173,9 +176,12 @@ export const updateCustomConnector$ = command(
       set(invalidateCloudflareAccess$);
     }
     toast.success(
-      i18n.t("connectors.custom.toasts.updated", {
-        connector: connector.displayName,
-      }),
+      i18n.t(
+        ($) => {
+          return $.connectors.custom.toasts.updated;
+        },
+        { connector: connector.displayName },
+      ),
     );
     if (get(internalDialog$) === dialog) {
       set(closeCustomConnectorDialog$);
@@ -201,7 +207,11 @@ export const deleteCustomConnector$ = command(
     if (dialog.kind === "delete" && dialog.connector.networkBinding) {
       set(invalidateCloudflareAccess$);
     }
-    toast.success(i18n.t("connectors.custom.toasts.deleted"));
+    toast.success(
+      i18n.t(($) => {
+        return $.connectors.custom.toasts.deleted;
+      }),
+    );
     if (get(internalDialog$) === dialog) {
       set(closeCustomConnectorDialog$);
     }
@@ -255,7 +265,11 @@ export const setCustomConnectorValues$ = command(
       };
     }
     signal.throwIfAborted();
-    toast.success(i18n.t("connectors.custom.toasts.connected"));
+    toast.success(
+      i18n.t(($) => {
+        return $.connectors.custom.toasts.connected;
+      }),
+    );
     return {
       connected: true,
       connectionId,
@@ -695,7 +709,11 @@ export const openLinkedCustomConnector$ = command(
     if (connector) {
       set(openCustomConnectorEditDialog$, connector);
     } else {
-      toast.error(i18n.t("cloudflareAccess.connectorMissing"));
+      toast.error(
+        i18n.t(($) => {
+          return $.cloudflareAccess.connectorMissing;
+        }),
+      );
     }
   },
 );

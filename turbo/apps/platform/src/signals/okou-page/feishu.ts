@@ -230,9 +230,12 @@ export const disconnectFeishuOrg$ = command(
       return value + 1;
     });
     toast.success(
-      i18n.t("connectors.providerSettings.feishuLark.toasts.disconnected", {
-        provider: feishuPlatformName(get(feishuPlatform$)),
-      }),
+      i18n.t(
+        ($) => {
+          return $.connectors.providerSettings.feishuLark.toasts.disconnected;
+        },
+        { provider: feishuPlatformName(get(feishuPlatform$)) },
+      ),
     );
   },
 );
@@ -432,9 +435,12 @@ export const completeFeishuInstallationSetup$ = command(
       return value + 1;
     });
     toast.success(
-      i18n.t("connectors.providerSettings.feishuLark.toasts.botInstalled", {
-        provider: feishuPlatformName(get(feishuPlatform$)),
-      }),
+      i18n.t(
+        ($) => {
+          return $.connectors.providerSettings.feishuLark.toasts.botInstalled;
+        },
+        { provider: feishuPlatformName(get(feishuPlatform$)) },
+      ),
     );
     if (!get(internalSetupActive$) || get(internalSetupForm$) !== form) {
       return;
@@ -469,9 +475,12 @@ export const uninstallFeishuInstallation$ = command(
       return value + 1;
     });
     toast.success(
-      i18n.t("connectors.providerSettings.feishuLark.toasts.botUninstalled", {
-        provider: feishuPlatformName(get(feishuPlatform$)),
-      }),
+      i18n.t(
+        ($) => {
+          return $.connectors.providerSettings.feishuLark.toasts.botUninstalled;
+        },
+        { provider: feishuPlatformName(get(feishuPlatform$)) },
+      ),
     );
     set(internalUninstallInstallationId$, null);
   },
@@ -509,9 +518,12 @@ const onFeishuChanged$ = command(async ({ get, set }, signal: AbortSignal) => {
     })
   ) {
     toast.success(
-      i18n.t("connectors.providerSettings.feishuLark.toasts.connected", {
-        provider: feishuPlatformName(get(feishuPlatform$)),
-      }),
+      i18n.t(
+        ($) => {
+          return $.connectors.providerSettings.feishuLark.toasts.connected;
+        },
+        { provider: feishuPlatformName(get(feishuPlatform$)) },
+      ),
     );
   }
   return false;
@@ -524,9 +536,12 @@ export const showFeishuSettingsResult$ = command(({ get }) => {
     toast.error(error);
   } else if (params.get("status") === "connected") {
     toast.success(
-      i18n.t("connectors.providerSettings.feishuLark.toasts.connected", {
-        provider: feishuPlatformName(get(feishuPlatform$)),
-      }),
+      i18n.t(
+        ($) => {
+          return $.connectors.providerSettings.feishuLark.toasts.connected;
+        },
+        { provider: feishuPlatformName(get(feishuPlatform$)) },
+      ),
     );
   } else {
     return;
@@ -585,7 +600,11 @@ export const larkOfficialData$ = computed(async (get) => {
 
 export class LarkOfficialPopupBlockedError extends Error {
   constructor() {
-    super(i18n.t("connectors.providerSettings.lark.official.popupBlocked"));
+    super(
+      i18n.t(($) => {
+        return $.connectors.providerSettings.lark.official.popupBlocked;
+      }),
+    );
     this.name = "LarkOfficialPopupBlockedError";
   }
 }

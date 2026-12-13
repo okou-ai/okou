@@ -54,8 +54,12 @@ export function SidebarUpgradeCard({
   };
   const nextLabel =
     next.tier === "pro"
-      ? t("billing.plans.pro.name")
-      : t("billing.plans.team.name");
+      ? t(($) => {
+          return $.billing.plans.pro.name;
+        })
+      : t(($) => {
+          return $.billing.plans.team.name;
+        });
 
   return (
     <button
@@ -76,10 +80,17 @@ export function SidebarUpgradeCard({
     >
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium text-[color:var(--nav-copy,var(--color-foreground))]">
-          {t("billing.sidebar.getPlan", { plan: nextLabel })}
+          {t(
+            ($) => {
+              return $.billing.sidebar.getPlan;
+            },
+            { plan: nextLabel },
+          )}
         </p>
         <p className="mt-0.5 text-[11px] text-nav-copy-muted">
-          {t("billing.sidebar.description")}
+          {t(($) => {
+            return $.billing.sidebar.description;
+          })}
         </p>
       </div>
       <img

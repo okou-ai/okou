@@ -23,9 +23,12 @@ function formatBodyForDisplay(
   if (encoding === "base64") {
     const sizeEstimate = Math.round((body.length * 3) / 4);
     return {
-      text: i18n.t("activity.network.capture.binaryData", {
-        size: formatSize(sizeEstimate, sizeFormats),
-      }),
+      text: i18n.t(
+        ($) => {
+          return $.activity.network.capture.binaryData;
+        },
+        { size: formatSize(sizeEstimate, sizeFormats) },
+      ),
       isBinary: true,
     };
   }
@@ -44,8 +47,12 @@ function TruncationBadge({ truncated }: { truncated: boolean | undefined }) {
   return (
     <InlineBadge color={truncated ? "warning" : "muted"}>
       {truncated
-        ? t("activity.network.capture.truncated")
-        : t("activity.network.capture.complete")}
+        ? t(($) => {
+            return $.activity.network.capture.truncated;
+          })
+        : t(($) => {
+            return $.activity.network.capture.complete;
+          })}
     </InlineBadge>
   );
 }
@@ -110,10 +117,12 @@ function HeadersSection({
 
   return (
     <CollapsibleSection
-      title={t("activity.network.capture.headersWithCount", {
-        title,
-        formattedCount: numberFormat.format(entries.length),
-      })}
+      title={t(
+        ($) => {
+          return $.activity.network.capture.headersWithCount;
+        },
+        { title, formattedCount: numberFormat.format(entries.length) },
+      )}
       truncated={truncated}
       copyText={copyText}
     >
@@ -237,14 +246,18 @@ export function CapturedBodySections({ entry }: { entry: NetworkLogEntry }) {
     <div className="mt-3 space-y-2">
       {(requestHeaders || requestHeaderMetadata) && (
         <HeadersSection
-          title={t("activity.network.capture.requestHeaders")}
+          title={t(($) => {
+            return $.activity.network.capture.requestHeaders;
+          })}
           headers={requestHeaders ?? {}}
           truncated={entry.request_headers_truncated}
         />
       )}
       {requestBody && (
         <BodyBlock
-          title={t("activity.network.capture.requestBody")}
+          title={t(($) => {
+            return $.activity.network.capture.requestBody;
+          })}
           body={requestBody}
           encoding={entry.request_body_encoding}
           truncated={entry.request_body_truncated}
@@ -252,21 +265,27 @@ export function CapturedBodySections({ entry }: { entry: NetworkLogEntry }) {
       )}
       {requestBodyMetadata && (
         <BodyMetadata
-          title={t("activity.network.capture.requestBody")}
+          title={t(($) => {
+            return $.activity.network.capture.requestBody;
+          })}
           encoding={entry.request_body_encoding}
           truncated={entry.request_body_truncated}
         />
       )}
       {(responseHeaders || responseHeaderMetadata) && (
         <HeadersSection
-          title={t("activity.network.capture.responseHeaders")}
+          title={t(($) => {
+            return $.activity.network.capture.responseHeaders;
+          })}
           headers={responseHeaders ?? {}}
           truncated={entry.response_headers_truncated}
         />
       )}
       {responseBody && (
         <BodyBlock
-          title={t("activity.network.capture.responseBody")}
+          title={t(($) => {
+            return $.activity.network.capture.responseBody;
+          })}
           body={responseBody}
           encoding={entry.response_body_encoding}
           truncated={entry.response_body_truncated}
@@ -274,7 +293,9 @@ export function CapturedBodySections({ entry }: { entry: NetworkLogEntry }) {
       )}
       {responseBodyMetadata && (
         <BodyMetadata
-          title={t("activity.network.capture.responseBody")}
+          title={t(($) => {
+            return $.activity.network.capture.responseBody;
+          })}
           encoding={entry.response_body_encoding}
           truncated={entry.response_body_truncated}
         />

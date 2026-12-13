@@ -77,14 +77,23 @@ function CloudflareAccessConflictNotice() {
   }
   return (
     <p role="alert" className="text-sm text-destructive">
-      {localizedCloudflareAccessError(conflict) ?? t("cloudflareAccess.failed")}
+      {localizedCloudflareAccessError(conflict) ??
+        t(($) => {
+          return $.cloudflareAccess.failed;
+        })}
     </p>
   );
 }
 
 export function CloudflareAccessLoadError() {
   const { t } = useTranslation();
-  return <LoadErrorRow message={t("cloudflareAccess.loadFailed")} />;
+  return (
+    <LoadErrorRow
+      message={t(($) => {
+        return $.cloudflareAccess.loadFailed;
+      })}
+    />
+  );
 }
 
 export function AccessImpact({
@@ -213,7 +222,9 @@ export function AccessCredentialFields({
             htmlFor="cloudflare-clientId"
             className="text-sm font-medium text-foreground"
           >
-            {t("remoteNetworkGuide.clientId")}
+            {t(($) => {
+              return $.remoteNetworkGuide.clientId;
+            })}
           </label>
           {!compact && <RemoteNetworkCredentialHelp provider="cloudflare" />}
         </div>
@@ -222,7 +233,9 @@ export function AccessCredentialFields({
           aria-describedby="cloudflare-clientId-help"
           name="clientId"
           disabled={disabled}
-          placeholder={t("cloudflareAccess.clientIdPlaceholder")}
+          placeholder={t(($) => {
+            return $.cloudflareAccess.clientIdPlaceholder;
+          })}
           required
           pattern="[!-~]+"
           maxLength={CLOUDFLARE_ACCESS_TOKEN_MAX_LENGTH}
@@ -234,7 +247,12 @@ export function AccessCredentialFields({
           id="cloudflare-clientId-help"
           className={compact ? "sr-only" : "text-xs text-muted-foreground"}
         >
-          {t("remoteNetworkGuide.clientIdHelp", { provider: "Cloudflare" })}
+          {t(
+            ($) => {
+              return $.remoteNetworkGuide.clientIdHelp;
+            },
+            { provider: "Cloudflare" },
+          )}
         </p>
       </div>
       <div className="grid gap-2">
@@ -242,14 +260,18 @@ export function AccessCredentialFields({
           htmlFor="cloudflare-clientSecret"
           className="text-sm font-medium text-foreground"
         >
-          {t("remoteNetworkGuide.clientSecret")}
+          {t(($) => {
+            return $.remoteNetworkGuide.clientSecret;
+          })}
         </label>
         <RemoteSecretInput
           id="cloudflare-clientSecret"
           aria-describedby="cloudflare-clientSecret-help"
           name="clientSecret"
           disabled={disabled}
-          placeholder={t("cloudflareAccess.clientSecretPlaceholder")}
+          placeholder={t(($) => {
+            return $.cloudflareAccess.clientSecretPlaceholder;
+          })}
           required
           pattern="[!-~]+"
           maxLength={CLOUDFLARE_ACCESS_TOKEN_MAX_LENGTH}
@@ -261,7 +283,12 @@ export function AccessCredentialFields({
           id="cloudflare-clientSecret-help"
           className={compact ? "sr-only" : "text-xs text-muted-foreground"}
         >
-          {t("remoteNetworkGuide.clientSecretHelp", { provider: "Cloudflare" })}
+          {t(
+            ($) => {
+              return $.remoteNetworkGuide.clientSecretHelp;
+            },
+            { provider: "Cloudflare" },
+          )}
         </p>
       </div>
     </>
@@ -285,11 +312,15 @@ function AccessFields({
       <div className="grid gap-2">
         <label className="grid gap-2">
           <span className="text-sm font-medium text-foreground">
-            {t("remoteNetworkScope.networkName")}
+            {t(($) => {
+              return $.remoteNetworkScope.networkName;
+            })}
           </span>
           <Input
             name="accessName"
-            placeholder={t("remoteNetworkScope.networkNamePlaceholder")}
+            placeholder={t(($) => {
+              return $.remoteNetworkScope.networkNamePlaceholder;
+            })}
             aria-describedby={standard ? undefined : "cloudflare-name-help"}
             required
             pattern=".*\S.*"
@@ -302,7 +333,9 @@ function AccessFields({
             id="cloudflare-name-help"
             className="text-xs text-muted-foreground"
           >
-            {t("remoteNetworkScope.networkNameHelp")}
+            {t(($) => {
+              return $.remoteNetworkScope.networkNameHelp;
+            })}
           </p>
         )}
       </div>
@@ -321,7 +354,9 @@ function AccessFields({
               return setReplace(checked);
             }}
           />
-          {t("cloudflareAccess.replace")}
+          {t(($) => {
+            return $.cloudflareAccess.replace;
+          })}
         </label>
       )}
       {(!config || (!standard && replace)) && <AccessCredentialFields />}
@@ -336,20 +371,30 @@ function useCloudflareAccessDialogCopy(
   switch (kind) {
     case "create": {
       return {
-        title: t("remoteNetworkScope.addCloudflare"),
-        description: t("remoteNetworkScope.scopeDescription"),
+        title: t(($) => {
+          return $.remoteNetworkScope.addCloudflare;
+        }),
+        description: t(($) => {
+          return $.remoteNetworkScope.scopeDescription;
+        }),
       };
     }
     case "edit": {
       return {
-        title: t("cloudflareAccess.edit"),
+        title: t(($) => {
+          return $.cloudflareAccess.edit;
+        }),
         description: null,
       };
     }
     case "delete": {
       return {
-        title: t("remoteControlSetup.deleteNetwork"),
-        description: t("cloudflareAccess.deleteHelp"),
+        title: t(($) => {
+          return $.remoteControlSetup.deleteNetwork;
+        }),
+        description: t(($) => {
+          return $.cloudflareAccess.deleteHelp;
+        }),
       };
     }
     case undefined: {
@@ -368,9 +413,13 @@ function CloudflareAccessSaveNotice() {
   return (
     <p role="alert" className="text-sm text-muted-foreground">
       {uncertain
-        ? t("cloudflareAccess.saveUncertain")
+        ? t(($) => {
+            return $.cloudflareAccess.saveUncertain;
+          })
         : (localizedCloudflareAccessError(message ?? "") ??
-          t("cloudflareAccess.invalidInput"))}
+          t(($) => {
+            return $.cloudflareAccess.invalidInput;
+          }))}
     </p>
   );
 }
@@ -511,7 +560,9 @@ export function CloudflareAccessDialog({
           <RemoteFormFooter
             onBack={onBack}
             onCancel={ui.dismiss}
-            cancelLabel={t("cloudflareAccess.cancel")}
+            cancelLabel={t(($) => {
+              return $.cloudflareAccess.cancel;
+            })}
             cancelDisabled={isSaving}
             submitDisabled={saveDisabled}
             destructive={destructive}
@@ -530,21 +581,32 @@ function CloudflareAccessDeletionReview() {
   return (
     <>
       {preview.state === "loading" && (
-        <LoadingSkeleton label={t("cloudflareAccess.loading")} variant="text" />
+        <LoadingSkeleton
+          label={t(($) => {
+            return $.cloudflareAccess.loading;
+          })}
+          variant="text"
+        />
       )}
       {preview.state === "hasError" && (
         <p role="alert" className="text-sm text-destructive">
-          {t("cloudflareAccess.loadFailed")}
+          {t(($) => {
+            return $.cloudflareAccess.loadFailed;
+          })}
         </p>
       )}
       {preview.state === "hasData" && !impact && (
         <p role="alert" className="text-sm text-destructive">
-          {t("cloudflareAccess.missing")}
+          {t(($) => {
+            return $.cloudflareAccess.missing;
+          })}
         </p>
       )}
       {impact && impact.ownHostCount > 0 && (
         <p role="alert" className="text-sm text-destructive">
-          {t("vnc.native.inUse")}
+          {t(($) => {
+            return $.vnc.native.inUse;
+          })}
         </p>
       )}
     </>
@@ -585,9 +647,15 @@ export function CloudflareAccessDeletionDialog({
         contentClassName="flex flex-col"
       >
         <DialogHeader>
-          <DialogTitle>{t("remoteControlSetup.deleteNetwork")}</DialogTitle>
+          <DialogTitle>
+            {t(($) => {
+              return $.remoteControlSetup.deleteNetwork;
+            })}
+          </DialogTitle>
           <DialogDescription>
-            {t("cloudflareAccess.deleteHelp")}
+            {t(($) => {
+              return $.cloudflareAccess.deleteHelp;
+            })}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="grid gap-4">
@@ -604,16 +672,22 @@ export function CloudflareAccessDeletionDialog({
                     return acknowledge(checked ? impact.impactSnapshot : null);
                   }}
                 />
-                {t("vnc.native.impactConfirm")}
+                {t(($) => {
+                  return $.vnc.native.impactConfirm;
+                })}
               </label>
             </div>
           )}
           {error && (
             <p role="alert" className="text-sm text-destructive">
               {error === "uncertain"
-                ? t("cloudflareAccess.deleteUncertain")
+                ? t(($) => {
+                    return $.cloudflareAccess.deleteUncertain;
+                  })
                 : (localizedCloudflareAccessError(error) ??
-                  t("cloudflareAccess.failed"))}
+                  t(($) => {
+                    return $.cloudflareAccess.failed;
+                  }))}
             </p>
           )}
         </DialogBody>
@@ -633,7 +707,9 @@ export function CloudflareAccessDeletionDialog({
                 return detach(confirm(impact, signal), Reason.DomCallback);
               }}
             >
-              {t("remoteControlSetup.deleteNetwork")}
+              {t(($) => {
+                return $.remoteControlSetup.deleteNetwork;
+              })}
             </Button>
           )}
         </RemoteDialogFooter>

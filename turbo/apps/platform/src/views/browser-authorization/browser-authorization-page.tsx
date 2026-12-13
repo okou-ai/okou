@@ -38,8 +38,12 @@ export function BrowserAuthorizationPage() {
   if (requestLoadable.state === "hasError" || !request) {
     return (
       <AuthorizationErrorState
-        title={t("authorization.browser.unavailableTitle")}
-        description={t("authorization.browser.unavailableDescription")}
+        title={t(($) => {
+          return $.authorization.browser.unavailableTitle;
+        })}
+        description={t(($) => {
+          return $.authorization.browser.unavailableDescription;
+        })}
       />
     );
   }
@@ -60,10 +64,14 @@ export function BrowserAuthorizationPage() {
           </div>
           <div className="flex flex-col gap-2">
             <h1 className="text-lg font-medium text-foreground">
-              {t("authorization.browser.title")}
+              {t(($) => {
+                return $.authorization.browser.title;
+              })}
             </h1>
             <p className="mx-auto max-w-md text-sm leading-5 text-muted-foreground">
-              {t("authorization.browser.description")}
+              {t(($) => {
+                return $.authorization.browser.description;
+              })}
             </p>
           </div>
         </div>
@@ -84,8 +92,12 @@ export function BrowserAuthorizationPage() {
             <Globe size={16} />
           )}
           {enabled && applyLoadable.state !== "hasError"
-            ? t("authorization.browser.enabled")
-            : t("authorization.browser.enable")}
+            ? t(($) => {
+                return $.authorization.browser.enabled;
+              })
+            : t(($) => {
+                return $.authorization.browser.enable;
+              })}
         </Button>
 
         {applyLoadable.state === "hasError" && (
@@ -99,9 +111,12 @@ export function BrowserAuthorizationPage() {
         )}
 
         <div className="border-t border-border pt-5 text-xs text-muted-foreground">
-          {t("authorization.browser.linkExpires", {
-            date: dateTimeFormat.format(new Date(request.expiresAt)),
-          })}
+          {t(
+            ($) => {
+              return $.authorization.browser.linkExpires;
+            },
+            { date: dateTimeFormat.format(new Date(request.expiresAt)) },
+          )}
         </div>
       </div>
     </div>

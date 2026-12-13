@@ -58,10 +58,14 @@ function ComputerUseChoice() {
       </span>
       <span className="grid min-w-0 flex-1 gap-1">
         <span className="text-sm font-medium">
-          {t("remoteControlSetup.computerUse")}
+          {t(($) => {
+            return $.remoteControlSetup.computerUse;
+          })}
         </span>
         <span className="text-xs font-normal leading-relaxed text-muted-foreground">
-          {t("remoteControlSetup.computerUseDescription")}
+          {t(($) => {
+            return $.remoteControlSetup.computerUseDescription;
+          })}
         </span>
       </span>
       <ChevronRight
@@ -124,7 +128,9 @@ function ProtocolChoice({
           ? $.remoteComputerSetup.commands
           : $.ssh.label;
       }),
-      description: t("remoteControlSetup.sshDescription"),
+      description: t(($) => {
+        return $.remoteControlSetup.sshDescription;
+      }),
       icon: <Terminal size={18} aria-hidden />,
     },
     {
@@ -132,7 +138,9 @@ function ProtocolChoice({
       label: t(($) => {
         return setup.fromComputer ? $.remoteComputerSetup.screen : $.vnc.label;
       }),
-      description: t("remoteControlSetup.vncDescription"),
+      description: t(($) => {
+        return $.remoteControlSetup.vncDescription;
+      }),
       icon: <Monitor size={18} aria-hidden />,
     },
   ];
@@ -175,7 +183,9 @@ function ProtocolChoice({
           })}
           {opening.state === "hasError" && (
             <p role="alert" className="text-sm text-destructive">
-              {t("remoteControlSetup.failedLoad")}
+              {t(($) => {
+                return $.remoteControlSetup.failedLoad;
+              })}
             </p>
           )}
         </div>
@@ -198,8 +208,15 @@ function AttachConnectionTitle({ deviceId }: { readonly deviceId: string }) {
     return id === deviceId;
   });
   return device
-    ? t("remoteDevices.addConnectionTo", { device: device.displayName })
-    : t("remoteDevices.addConnection");
+    ? t(
+        ($) => {
+          return $.remoteDevices.addConnectionTo;
+        },
+        { device: device.displayName },
+      )
+    : t(($) => {
+        return $.remoteDevices.addConnection;
+      });
 }
 
 function RemoteSetupForms({
@@ -253,13 +270,17 @@ function RemoteSetupSaved({ setup }: { readonly setup: RemoteSetup }) {
               </strong>
             </div>
             <p className="border-t border-divider px-4 py-2.5 text-xs text-muted-foreground">
-              {t("remoteControlSetup.savedHelp")}
+              {t(($) => {
+                return $.remoteControlSetup.savedHelp;
+              })}
             </p>
           </div>
         ) : name.state === "loading" ? (
           <LoadingSkeleton
             variant="text"
-            label={t("remoteControlSetup.loading")}
+            label={t(($) => {
+              return $.remoteControlSetup.loading;
+            })}
           />
         ) : (
           <p
@@ -282,7 +303,9 @@ function RemoteSetupSaved({ setup }: { readonly setup: RemoteSetup }) {
       </DialogBody>
       <RemoteDialogFooter>
         <Button type="button" variant="quiet" onClick={leave}>
-          {t("privateNetworkDialog.done")}
+          {t(($) => {
+            return $.privateNetworkDialog.done;
+          })}
         </Button>
         {savedName && setup.savedId && (
           <Link
@@ -296,7 +319,9 @@ function RemoteSetupSaved({ setup }: { readonly setup: RemoteSetup }) {
             }}
             className={buttonVariants()}
           >
-            {t("remoteControlSetup.viewConnection")}
+            {t(($) => {
+              return $.remoteControlSetup.viewConnection;
+            })}
           </Link>
         )}
       </RemoteDialogFooter>
@@ -326,7 +351,9 @@ function SetupTitle({
     });
   }
   if (setup.step === "computer-network" || setup.fromComputer) {
-    return t("remoteComputerSetup.title");
+    return t(($) => {
+      return $.remoteComputerSetup.title;
+    });
   }
   if (setup.step === "login") {
     return t(($) => {
@@ -380,7 +407,9 @@ export function RemoteConnectionSetup() {
       onClose={leave}
       description={
         setup.sourceNetwork && entry
-          ? t("remoteControlSetup.entryDescription")
+          ? t(($) => {
+              return $.remoteControlSetup.entryDescription;
+            })
           : undefined
       }
     >
@@ -393,7 +422,9 @@ export function RemoteConnectionSetup() {
             <LoadingSkeleton
               variant="fields"
               count={2}
-              label={t("remoteControlSetup.loading")}
+              label={t(($) => {
+                return $.remoteControlSetup.loading;
+              })}
             />
           )}
         </DialogBody>

@@ -27,7 +27,7 @@ import { apiBackendUrl } from "../../lib/api-backend-url";
 import { badRequestMessage } from "../../lib/error";
 import type { SkillImportAuth } from "../../types/auth";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { orgRoute } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import {
   generateSkillImportToken,
   verifySkillImportToken,
@@ -477,8 +477,20 @@ const uploadSkillInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 export const skillImportRoutes: readonly RouteEntry[] = [
-  orgRoute(skillImportSessionsContract.listSkills, listSessionSkillsInner$),
-  orgRoute(skillImportSessionsContract.create, createSessionInner$),
+  {
+    route: skillImportSessionsContract.listSkills,
+    handler: authRoute(
+      { requireOrganization: true, missingOrganizationStatus: 401 },
+      listSessionSkillsInner$,
+    ),
+  },
+  {
+    route: skillImportSessionsContract.create,
+    handler: authRoute(
+      { requireOrganization: true, missingOrganizationStatus: 401 },
+      createSessionInner$,
+    ),
+  },
   {
     // Deliberately outside `authRoute`: the session credential is verified here
     // so it can never authenticate another route.

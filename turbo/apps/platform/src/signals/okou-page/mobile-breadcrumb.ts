@@ -32,7 +32,9 @@ const CHAT_PATH = "/" as RoutePath;
 const workflowsBreadcrumb$ = computed(
   async (get): Promise<MobileBreadcrumb> => {
     get(locale$);
-    const section = i18n.t("appShell.sidebar.navigation.workflows");
+    const section = i18n.t(($) => {
+      return $.appShell.sidebar.navigation.workflows;
+    });
     const params = get(pathParams$) as Params;
     const workflowId = getStringParam(params, "workflowId");
     if (workflowId) {
@@ -77,9 +79,12 @@ export const mobileBreadcrumb$ = computed(
 
     if (route === "works") {
       return {
-        section: i18n.t("appShell.sidebar.navigation.works", {
-          assistantName: get(assistantName$),
-        }),
+        section: i18n.t(
+          ($) => {
+            return $.appShell.sidebar.navigation.works;
+          },
+          { assistantName: get(assistantName$) },
+        ),
         sectionPath: ROUTES.works,
       };
     }
@@ -89,23 +94,33 @@ export const mobileBreadcrumb$ = computed(
       Record<string, { label: string; path: RoutePath }>
     > = {
       forYou: {
-        label: i18n.t("chat.agentSuggestions.forYou.title"),
+        label: i18n.t(($) => {
+          return $.chat.agentSuggestions.forYou.title;
+        }),
         path: ROUTES.forYou,
       },
       settings: {
-        label: i18n.t("appShell.sidebar.navigation.settings"),
+        label: i18n.t(($) => {
+          return $.appShell.sidebar.navigation.settings;
+        }),
         path: ROUTES.settings,
       },
       connectors: {
-        label: i18n.t("appShell.sidebar.navigation.connectors"),
+        label: i18n.t(($) => {
+          return $.appShell.sidebar.navigation.connectors;
+        }),
         path: ROUTES.connectors,
       },
       audit: {
-        label: i18n.t("appShell.sidebar.navigation.audit"),
+        label: i18n.t(($) => {
+          return $.appShell.sidebar.navigation.audit;
+        }),
         path: ROUTES.audit,
       },
       artifacts: {
-        label: i18n.t("appShell.sidebar.navigation.artifacts"),
+        label: i18n.t(($) => {
+          return $.appShell.sidebar.navigation.artifacts;
+        }),
         path: ROUTES.artifacts,
       },
     };

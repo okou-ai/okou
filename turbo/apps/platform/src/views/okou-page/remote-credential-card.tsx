@@ -63,7 +63,9 @@ export function RemoteCredentialReplacement({
             aria-hidden
           />
           <span className="truncate">
-            {t("remoteControlSetup.securelySaved")}
+            {t(($) => {
+              return $.remoteControlSetup.securelySaved;
+            })}
           </span>
         </div>
         <Button
@@ -86,7 +88,9 @@ export function RemoteCredentialReplacement({
       </div>
       {!checked && (
         <p className="text-xs leading-5 text-muted-foreground">
-          {t("remoteCredentials.keepLogin")}
+          {t(($) => {
+            return $.remoteCredentials.keepLogin;
+          })}
         </p>
       )}
     </div>
@@ -127,21 +131,29 @@ function CredentialActionsMenu({
       {includeEdit && (
         <>
           <DropdownMenuItem
-            aria-label={t("remoteCredentials.edit")}
+            aria-label={t(($) => {
+              return $.remoteCredentials.edit;
+            })}
             onClick={() => {
               return action("edit-credential");
             }}
           >
             <Pencil size={14} aria-hidden />
-            {t("connectors.actions.edit")}
+            {t(($) => {
+              return $.connectors.actions.edit;
+            })}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
         </>
       )}
       <RemoteDeleteMenuItem
-        label={t("remoteCredentials.delete")}
+        label={t(($) => {
+          return $.remoteCredentials.delete;
+        })}
         disabled={record.credential.hosts.length > 0}
-        disabledReason={t("remoteCredentials.inUseHelp")}
+        disabledReason={t(($) => {
+          return $.remoteCredentials.inUseHelp;
+        })}
         onClick={() => {
           return action("delete-credential");
         }}
@@ -188,8 +200,15 @@ export function RemoteCredentialCard({
         <span className="inline-flex items-center gap-1.5">
           <Link2 size={14} aria-hidden />
           {count
-            ? t("remoteDevices.connectionCount", { count })
-            : t("remoteCredentials.unused")}
+            ? t(
+                ($) => {
+                  return $.remoteDevices.connectionCount;
+                },
+                { count },
+              )
+            : t(($) => {
+                return $.remoteCredentials.unused;
+              })}
         </span>
       }
       actions={<CredentialActionsMenu record={record} includeEdit />}
@@ -209,7 +228,9 @@ function CredentialUsedBySection({
   return (
     <section className="grid gap-2 border-t border-divider pt-4">
       <h3 className="text-sm font-medium text-foreground">
-        {t("remoteCredentials.usedBy")}
+        {t(($) => {
+          return $.remoteCredentials.usedBy;
+        })}
       </h3>
       {credential.hosts.length ? (
         <>
@@ -246,12 +267,16 @@ function CredentialUsedBySection({
             })}
           </ul>
           <p className="text-xs leading-5 text-muted-foreground">
-            {t("remoteCredentials.inUseHelp")}
+            {t(($) => {
+              return $.remoteCredentials.inUseHelp;
+            })}
           </p>
         </>
       ) : (
         <p className="rounded-xl border border-dashed border-divider bg-gray-50 px-4 py-5 text-center text-sm text-muted-foreground">
-          {t("remoteCredentials.unused")}
+          {t(($) => {
+            return $.remoteCredentials.unused;
+          })}
         </p>
       )}
     </section>
@@ -303,7 +328,9 @@ export function RemoteCredentialDetails({
           {username && (
             <div className="grid gap-1">
               <span className="text-sm font-medium text-foreground">
-                {t("vnc.credential.username")}
+                {t(($) => {
+                  return $.vnc.credential.username;
+                })}
               </span>
               <span className="break-all text-sm text-muted-foreground">
                 {username}
@@ -316,7 +343,11 @@ export function RemoteCredentialDetails({
               className="shrink-0 text-muted-foreground"
               aria-hidden
             />
-            <span>{t("remoteControlSetup.securelySaved")}</span>
+            <span>
+              {t(($) => {
+                return $.remoteControlSetup.securelySaved;
+              })}
+            </span>
           </div>
           <CredentialUsedBySection record={record} />
         </DialogBody>
@@ -332,11 +363,15 @@ export function RemoteCredentialDetails({
             }}
           >
             <Trash2 size={14} aria-hidden />
-            {t("remoteCredentials.delete")}
+            {t(($) => {
+              return $.remoteCredentials.delete;
+            })}
           </Button>
           <RemoteCancelButton onClick={onClose} />
           <RemoteEditButton
-            aria-label={t("remoteCredentials.edit")}
+            aria-label={t(($) => {
+              return $.remoteCredentials.edit;
+            })}
             onClick={() => {
               return action("edit-credential");
             }}

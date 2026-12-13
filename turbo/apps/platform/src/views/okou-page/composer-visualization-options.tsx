@@ -21,7 +21,9 @@ function VisualizationOutputPicker({
   readonly signals: ComposerSignals;
 }) {
   const { t } = useTranslation();
-  const outputFormat = t("chat.taskChips.visualization.outputFormat");
+  const outputFormat = t(($) => {
+    return $.chat.taskChips.visualization.outputFormat;
+  });
   const outputs = t(
     ($) => {
       return $.chat.taskChips.visualization.outputs;
@@ -110,7 +112,9 @@ function VisualizationChartPicker({
   readonly signals: ComposerSignals;
 }) {
   const { t } = useTranslation();
-  const preferredCharts = t("chat.taskChips.visualization.preferredCharts");
+  const preferredCharts = t(($) => {
+    return $.chat.taskChips.visualization.preferredCharts;
+  });
   return (
     <div
       className="flex min-w-0 flex-col gap-3"
@@ -143,7 +147,9 @@ export function ComposerVisualizationOptions({
   readonly signals: ComposerSignals;
 }) {
   const { t } = useTranslation();
-  const panelLabel = t("chat.taskChips.visualization.panelLabel");
+  const panelLabel = t(($) => {
+    return $.chat.taskChips.visualization.panelLabel;
+  });
   return (
     <section
       className="flex min-w-0 flex-col gap-6"

@@ -158,7 +158,9 @@ function RemoteResourceDetails({
     }
     return (
       <LoadingSkeleton
-        label={t("remoteControlSetup.loading")}
+        label={t(($) => {
+          return $.remoteControlSetup.loading;
+        })}
         variant="fields"
         count={2}
       />
@@ -172,7 +174,11 @@ function RemoteResourceDetails({
         <RemoteNetworkSummary resource={network} canManage={canManage} />
       )}
       {!sshHost && !vncHost && !network && (
-        <p role="status">{t("remoteControlSetup.resourceUnavailable")}</p>
+        <p role="status">
+          {t(($) => {
+            return $.remoteControlSetup.resourceUnavailable;
+          })}
+        </p>
       )}
     </>
   );
@@ -201,14 +207,18 @@ function RemoteResourceSummary() {
     return (
       <RemoteEditorFrame
         formLayout
-        title={t("remoteControlSetup.networkSettings")}
+        title={t(($) => {
+          return $.remoteControlSetup.networkSettings;
+        })}
         onClose={close}
       >
         <DialogBody>
           <LoadingSkeleton
             variant="fields"
             count={2}
-            label={t("remoteControlSetup.loading")}
+            label={t(($) => {
+              return $.remoteControlSetup.loading;
+            })}
           />
         </DialogBody>
       </RemoteEditorFrame>
@@ -218,7 +228,9 @@ function RemoteResourceSummary() {
     return (
       <RemoteEditorFrame
         formLayout
-        title={t("remoteControlSetup.networkSettings")}
+        title={t(($) => {
+          return $.remoteControlSetup.networkSettings;
+        })}
         description={t(($) => {
           return network.kind === "tailscale"
             ? $.tailscale.title
@@ -287,7 +299,9 @@ function DirectConnectionFallback({
   return (
     <RemoteEditorFrame
       formLayout
-      title={t("remoteControlSetup.connectionDetails")}
+      title={t(($) => {
+        return $.remoteControlSetup.connectionDetails;
+      })}
       onClose={onClose}
     >
       <DialogBody>
@@ -295,12 +309,18 @@ function DirectConnectionFallback({
           <RemoteResourceLoadError />
         ) : state !== "hasData" || hasHost ? (
           <LoadingSkeleton
-            label={t("remoteControlSetup.loading")}
+            label={t(($) => {
+              return $.remoteControlSetup.loading;
+            })}
             variant="fields"
             count={3}
           />
         ) : (
-          <p role="status">{t("remoteControlSetup.resourceUnavailable")}</p>
+          <p role="status">
+            {t(($) => {
+              return $.remoteControlSetup.resourceUnavailable;
+            })}
+          </p>
         )}
       </DialogBody>
     </RemoteEditorFrame>
@@ -492,19 +512,25 @@ export function RemoteNetworkPage() {
     return (
       <RemoteEditorFrame
         formLayout
-        title={t("remoteControlSetup.networkSettings")}
+        title={t(($) => {
+          return $.remoteControlSetup.networkSettings;
+        })}
         onClose={standard ? dismissSettings : close}
       >
         <DialogBody>
           {initialization.state === "hasError" ? (
             <p role="alert" className="text-sm text-destructive">
-              {t("remoteControlSetup.failedLoad")}
+              {t(($) => {
+                return $.remoteControlSetup.failedLoad;
+              })}
             </p>
           ) : (
             <LoadingSkeleton
               variant="fields"
               count={2}
-              label={t("remoteControlSetup.loading")}
+              label={t(($) => {
+                return $.remoteControlSetup.loading;
+              })}
             />
           )}
         </DialogBody>

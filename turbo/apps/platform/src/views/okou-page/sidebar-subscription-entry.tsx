@@ -39,7 +39,9 @@ export function SidebarSubscriptionUsage({
   const handleOpenUsage = () => {
     detach(openUsageDialog(pageSignal), Reason.DomCallback);
   };
-  const label = t("settings.accountMenu.subscriptions.label");
+  const label = t(($) => {
+    return $.settings.accountMenu.subscriptions.label;
+  });
 
   return (
     <Popover open={open} onOpenChange={previewUsage}>
@@ -48,7 +50,9 @@ export function SidebarSubscriptionUsage({
         aria-describedby="sidebar-subscription-ring-summary"
         aria-label={
           usage.lowUsage
-            ? t("settings.accountMenu.subscriptions.lowUsage")
+            ? t(($) => {
+                return $.settings.accountMenu.subscriptions.lowUsage;
+              })
             : label
         }
         render={

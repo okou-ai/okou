@@ -234,7 +234,11 @@ const resolveNewThreadModelSelection$ = command(
     ) {
       return { modelSelection: resolved, models };
     }
-    toast.error(i18n.t("chat.composer.selectedModelUnavailableToast"));
+    toast.error(
+      i18n.t(($) => {
+        return $.chat.composer.selectedModelUnavailableToast;
+      }),
+    );
     return null;
   },
 );

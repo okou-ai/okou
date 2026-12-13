@@ -144,14 +144,24 @@ function AttachmentAnchorChip({
   const openDocument = useSet(openDocumentLightbox$);
   const kindLabel =
     kind === "markdown"
-      ? t("artifacts.preview.openKinds.markdown")
+      ? t(($) => {
+          return $.artifacts.preview.openKinds.markdown;
+        })
       : kind === "text"
-        ? t("artifacts.preview.openKinds.text")
+        ? t(($) => {
+            return $.artifacts.preview.openKinds.text;
+          })
         : kind === "json"
-          ? t("artifacts.preview.openKinds.json")
+          ? t(($) => {
+              return $.artifacts.preview.openKinds.json;
+            })
           : kind === "csv"
-            ? t("artifacts.preview.openKinds.csv")
-            : t("artifacts.preview.openKinds.pdf");
+            ? t(($) => {
+                return $.artifacts.preview.openKinds.csv;
+              })
+            : t(($) => {
+                return $.artifacts.preview.openKinds.pdf;
+              });
 
   return (
     <a
@@ -176,16 +186,23 @@ function AttachmentAnchorChip({
           pageSignal,
         );
       }}
-      aria-label={t("artifacts.preview.openKind", {
-        kind: kindLabel,
-        filename,
-      })}
+      aria-label={t(
+        ($) => {
+          return $.artifacts.preview.openKind;
+        },
+        {
+          kind: kindLabel,
+          filename,
+        },
+      )}
       className="group/doc-preview inline-flex w-fit self-start align-top text-left no-underline"
     >
       <AttachmentCardArtwork
         accentClass={documentPreviewAccentClass(kind)}
         actionIcon={<Eye size={10} />}
-        actionLabel={t("artifacts.preview.badge")}
+        actionLabel={t(($) => {
+          return $.artifacts.preview.badge;
+        })}
         contentType={contentTypeForDocumentPreviewKind(kind)}
         filename={filename}
         iconTestId={`attachment-preview-${kind}-icon`}
@@ -287,7 +304,12 @@ export function SitePreviewViewport({
     >
       <iframe
         src={src}
-        title={t("artifacts.preview.dialogLabel", { filename: title })}
+        title={t(
+          ($) => {
+            return $.artifacts.preview.dialogLabel;
+          },
+          { filename: title },
+        )}
         sandbox="allow-same-origin allow-scripts"
         tabIndex={-1}
         loading="lazy"
@@ -351,10 +373,17 @@ function HtmlSitePreviewCard({
           pageSignal,
         );
       }}
-      ariaLabel={t("artifacts.preview.openKind", {
-        kind: t("artifacts.preview.openKinds.html"),
-        filename,
-      })}
+      ariaLabel={t(
+        ($) => {
+          return $.artifacts.preview.openKind;
+        },
+        {
+          kind: t(($) => {
+            return $.artifacts.preview.openKinds.html;
+          }),
+          filename,
+        },
+      )}
       title={title}
     >
       <SitePreviewContent
@@ -441,8 +470,18 @@ function FileThumbnailPreview({
       data-testid="attachment-preview-file"
       aria-label={
         previewSupported
-          ? t("chat.attachments.previewFile", { filename })
-          : t("artifacts.attachments.download", { filename })
+          ? t(
+              ($) => {
+                return $.chat.attachments.previewFile;
+              },
+              { filename },
+            )
+          : t(
+              ($) => {
+                return $.artifacts.attachments.download;
+              },
+              { filename },
+            )
       }
       className="group/doc-preview inline-flex w-fit self-start align-top text-left"
     >
@@ -453,8 +492,12 @@ function FileThumbnailPreview({
         }
         actionLabel={
           previewSupported
-            ? t("artifacts.preview.badge")
-            : t("artifacts.actions.download")
+            ? t(($) => {
+                return $.artifacts.preview.badge;
+              })
+            : t(($) => {
+                return $.artifacts.actions.download;
+              })
         }
         contentType={contentType}
         filename={filename}
@@ -497,17 +540,26 @@ function AudioPreview({
         );
       }}
       disabled={lightboxOpen}
-      aria-label={t("artifacts.preview.openKind", {
-        kind: t("artifacts.preview.openKinds.audio"),
-        filename,
-      })}
+      aria-label={t(
+        ($) => {
+          return $.artifacts.preview.openKind;
+        },
+        {
+          kind: t(($) => {
+            return $.artifacts.preview.openKinds.audio;
+          }),
+          filename,
+        },
+      )}
       data-testid="attachment-preview-audio"
       className={`${lightboxOpen ? "" : "group/doc-preview"} inline-flex w-fit self-start align-top text-left disabled:pointer-events-none`}
     >
       <AttachmentCardArtwork
         accentClass={accentClass}
         actionIcon={<FileMusic size={10} />}
-        actionLabel={t("artifacts.preview.badge")}
+        actionLabel={t(($) => {
+          return $.artifacts.preview.badge;
+        })}
         contentType={contentType ?? "audio/mpeg"}
         filename={filename}
         iconTestId="attachment-preview-audio-icon"
@@ -546,10 +598,17 @@ function VideoThumbnailPreview({
         );
       }}
       disabled={lightboxOpen}
-      aria-label={t("artifacts.preview.openKind", {
-        kind: t("artifacts.preview.openKinds.video"),
-        filename,
-      })}
+      aria-label={t(
+        ($) => {
+          return $.artifacts.preview.openKind;
+        },
+        {
+          kind: t(($) => {
+            return $.artifacts.preview.openKinds.video;
+          }),
+          filename,
+        },
+      )}
       data-testid="attachment-preview-video"
       className={`${
         lightboxOpen
@@ -583,7 +642,9 @@ function VideoThumbnailPreview({
         </span>
         <div className="absolute right-2 top-2 z-30 inline-flex items-center gap-1 rounded-full bg-background/85 px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-muted-foreground opacity-0 group-hover/video-preview:opacity-100">
           <Video size={10} />
-          {t("artifacts.preview.badge")}
+          {t(($) => {
+            return $.artifacts.preview.badge;
+          })}
         </div>
         <div className="absolute inset-x-0 bottom-0 z-30 flex items-end justify-between gap-2 bg-gradient-to-t from-black/65 via-black/20 to-transparent px-2.5 py-2.5 text-white opacity-0 group-hover/video-preview:opacity-100">
           <div className="min-w-0">

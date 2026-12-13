@@ -38,7 +38,9 @@ export function RemoteConnectionEditButton({
         />
       )}
       <RemoteEditButton
-        aria-label={t("remoteControlSetup.editConnection")}
+        aria-label={t(($) => {
+          return $.remoteControlSetup.editConnection;
+        })}
         disabled={disabled}
         pending={opening.state === "loading"}
         onClick={() => {

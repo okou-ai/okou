@@ -60,7 +60,11 @@ function FeedbackThanks() {
         background={false}
         className="origin-bottom motion-safe:animate-response-feedback-thanks"
       />
-      <span className="sr-only">{t("chat.responseFeedback.thanks")}</span>
+      <span className="sr-only">
+        {t(($) => {
+          return $.chat.responseFeedback.thanks;
+        })}
+      </span>
     </span>
   );
 }
@@ -75,33 +79,47 @@ function FeedbackReasons({ signals, pending }: FeedbackProps) {
   }[] = [
     {
       value: "inaccurate",
-      label: t("chat.responseFeedback.reasons.inaccurate"),
+      label: t(($) => {
+        return $.chat.responseFeedback.reasons.inaccurate;
+      }),
     },
     {
       value: "instructions",
-      label: t("chat.responseFeedback.reasons.instructions"),
+      label: t(($) => {
+        return $.chat.responseFeedback.reasons.instructions;
+      }),
     },
     {
       value: "incomplete",
-      label: t("chat.responseFeedback.reasons.incomplete"),
+      label: t(($) => {
+        return $.chat.responseFeedback.reasons.incomplete;
+      }),
     },
     {
       value: "formatting",
-      label: t("chat.responseFeedback.reasons.formatting"),
+      label: t(($) => {
+        return $.chat.responseFeedback.reasons.formatting;
+      }),
     },
     {
       value: "slow",
-      label: t("chat.responseFeedback.reasons.slow"),
+      label: t(($) => {
+        return $.chat.responseFeedback.reasons.slow;
+      }),
     },
     {
       value: "other",
-      label: t("chat.responseFeedback.reasons.other"),
+      label: t(($) => {
+        return $.chat.responseFeedback.reasons.other;
+      }),
     },
   ];
   return (
     <div
       role="group"
-      aria-label={t("chat.responseFeedback.reasonsLabel")}
+      aria-label={t(($) => {
+        return $.chat.responseFeedback.reasonsLabel;
+      })}
       className="flex flex-wrap gap-2"
     >
       {reasons.map(({ value, label }) => {
@@ -149,8 +167,12 @@ function FeedbackForm({ signals, pending }: FeedbackProps) {
     >
       <FeedbackReasons signals={signals} pending={pending} />
       <Textarea
-        aria-label={t("chat.responseFeedback.commentLabel")}
-        placeholder={t("chat.responseFeedback.commentPlaceholder")}
+        aria-label={t(($) => {
+          return $.chat.responseFeedback.commentLabel;
+        })}
+        placeholder={t(($) => {
+          return $.chat.responseFeedback.commentPlaceholder;
+        })}
         value={draft?.comment ?? ""}
         onChange={(event) => {
           changeComment(event.target.value);
@@ -162,7 +184,9 @@ function FeedbackForm({ signals, pending }: FeedbackProps) {
       />
       {mutation.state === "hasError" && (
         <p role="alert" className="text-sm text-destructive">
-          {t("chat.responseFeedback.submitFailed")}
+          {t(($) => {
+            return $.chat.responseFeedback.submitFailed;
+          })}
         </p>
       )}
       <DialogFooter>
@@ -172,10 +196,14 @@ function FeedbackForm({ signals, pending }: FeedbackProps) {
           disabled={pending}
           onClick={close}
         >
-          {t("chat.actions.cancel")}
+          {t(($) => {
+            return $.chat.actions.cancel;
+          })}
         </Button>
         <Button type="submit" pending={pending}>
-          {t("chat.responseFeedback.submit")}
+          {t(($) => {
+            return $.chat.responseFeedback.submit;
+          })}
         </Button>
       </DialogFooter>
     </form>
@@ -193,12 +221,20 @@ function FeedbackDialogContent({
     <DialogContent
       maxWidth="md"
       finalFocus={finalFocus}
-      closeLabel={t("actions.close")}
+      closeLabel={t(($) => {
+        return $.actions.close;
+      })}
     >
       <DialogHeader className="pr-6">
-        <DialogTitle>{t("chat.responseFeedback.title")}</DialogTitle>
+        <DialogTitle>
+          {t(($) => {
+            return $.chat.responseFeedback.title;
+          })}
+        </DialogTitle>
         <DialogDescription>
-          {t("chat.responseFeedback.description")}
+          {t(($) => {
+            return $.chat.responseFeedback.description;
+          })}
         </DialogDescription>
       </DialogHeader>
       <FeedbackForm {...props} />
@@ -343,14 +379,18 @@ export function ChatResponseFeedbackActions({
   return (
     <span
       role="group"
-      aria-label={t("chat.responseFeedback.label")}
+      aria-label={t(($) => {
+        return $.chat.responseFeedback.label;
+      })}
       className="inline-flex items-center gap-1"
     >
       <span className="relative inline-flex">
         <RatingButton
           icon={ThumbsUp}
           cuff="up"
-          label={t("chat.responseFeedback.goodResponse")}
+          label={t(($) => {
+            return $.chat.responseFeedback.goodResponse;
+          })}
           rated={rating === "up"}
           disabled={disabled}
           pending={liking.state === "loading"}
@@ -367,7 +407,9 @@ export function ChatResponseFeedbackActions({
         id={`chat-response-feedback-${runId}`}
         icon={ThumbsDown}
         cuff="down"
-        label={t("chat.responseFeedback.badResponse")}
+        label={t(($) => {
+          return $.chat.responseFeedback.badResponse;
+        })}
         rated={rating === "down"}
         disabled={disabled}
         pending={removing.state === "loading"}

@@ -46,31 +46,71 @@ export function RemoteAddressHelp({
 }) {
   const { t } = useTranslation();
   return (
-    <RemoteFieldHelp title={t("remoteConnectionHelp.addressWhere")}>
+    <RemoteFieldHelp
+      title={t(($) => {
+        return $.remoteConnectionHelp.addressWhere;
+      })}
+    >
       {route === "tailscale" || route === "tailscale_ssh" ? (
         <>
-          <p>{t("remoteControlSetup.addressHelp")}</p>
+          <p>
+            {t(($) => {
+              return $.remoteControlSetup.addressHelp;
+            })}
+          </p>
           <ul className="grid list-disc gap-3 pl-4">
-            <li>{t("remoteControlSetup.addressMac")}</li>
-            <li>{t("remoteControlSetup.addressWindows")}</li>
-            <li>{t("remoteControlSetup.addressLinux")}</li>
+            <li>
+              {t(($) => {
+                return $.remoteControlSetup.addressMac;
+              })}
+            </li>
+            <li>
+              {t(($) => {
+                return $.remoteControlSetup.addressWindows;
+              })}
+            </li>
+            <li>
+              {t(($) => {
+                return $.remoteControlSetup.addressLinux;
+              })}
+            </li>
           </ul>
         </>
       ) : route === "cloudflare_access" ? (
         <ul className="grid list-disc gap-3 pl-5 marker:text-muted-foreground">
-          <li>{t("remoteControlSetup.cfAddressActions")}</li>
-          <li>{t("remoteControlSetup.cfAddressHelp")}</li>
+          <li>
+            {t(($) => {
+              return $.remoteControlSetup.cfAddressActions;
+            })}
+          </li>
+          <li>
+            {t(($) => {
+              return $.remoteControlSetup.cfAddressHelp;
+            })}
+          </li>
           <li className="text-muted-foreground">
-            {t("remoteControlSetup.cfAddressMissing")}
+            {t(($) => {
+              return $.remoteControlSetup.cfAddressMissing;
+            })}
           </li>
         </ul>
       ) : route === "ssh" ? (
-        <p>{t("remoteConnectionHelp.sshAddress")}</p>
+        <p>
+          {t(($) => {
+            return $.remoteConnectionHelp.sshAddress;
+          })}
+        </p>
       ) : (
         <ul className="grid list-disc gap-3 pl-5 marker:text-muted-foreground">
-          <li>{t("remoteConnectionHelp.directAddress")}</li>
+          <li>
+            {t(($) => {
+              return $.remoteConnectionHelp.directAddress;
+            })}
+          </li>
           <li className="text-muted-foreground">
-            {t("remoteConnectionHelp.homeAddress")}
+            {t(($) => {
+              return $.remoteConnectionHelp.homeAddress;
+            })}
           </li>
         </ul>
       )}
@@ -81,12 +121,26 @@ export function RemoteAddressHelp({
 export function SshPrivateKeyHelp() {
   const { t } = useTranslation();
   return (
-    <RemoteFieldHelp title={t("remoteConnectionHelp.privateKeyWhere")}>
+    <RemoteFieldHelp
+      title={t(($) => {
+        return $.remoteConnectionHelp.privateKeyWhere;
+      })}
+    >
       <ul className="grid list-disc gap-3 pl-5 marker:text-muted-foreground">
-        <li>{t("remoteConnectionHelp.privateKeyLocal")}</li>
-        <li>{t("remoteConnectionHelp.privateKeyCloud")}</li>
+        <li>
+          {t(($) => {
+            return $.remoteConnectionHelp.privateKeyLocal;
+          })}
+        </li>
+        <li>
+          {t(($) => {
+            return $.remoteConnectionHelp.privateKeyCloud;
+          })}
+        </li>
         <li className="text-muted-foreground">
-          {t("remoteConnectionHelp.privateKeyMissing")}
+          {t(($) => {
+            return $.remoteConnectionHelp.privateKeyMissing;
+          })}
         </li>
       </ul>
     </RemoteFieldHelp>
@@ -96,13 +150,45 @@ export function SshPrivateKeyHelp() {
 export function RemoteConnectionMethodHelp() {
   const { t } = useTranslation();
   const items = [
-    [t("remoteControlSetup.direct"), t("remoteConnectionHelp.directRoute")],
-    [t("vnc.transport.ssh"), t("remoteConnectionHelp.sshRoute")],
-    [t("tailscale.title"), t("remoteConnectionHelp.tailscaleRoute")],
-    [t("cloudflareAccess.title"), t("remoteConnectionHelp.cloudflareRoute")],
+    [
+      t(($) => {
+        return $.remoteControlSetup.direct;
+      }),
+      t(($) => {
+        return $.remoteConnectionHelp.directRoute;
+      }),
+    ],
+    [
+      t(($) => {
+        return $.vnc.transport.ssh;
+      }),
+      t(($) => {
+        return $.remoteConnectionHelp.sshRoute;
+      }),
+    ],
+    [
+      t(($) => {
+        return $.tailscale.title;
+      }),
+      t(($) => {
+        return $.remoteConnectionHelp.tailscaleRoute;
+      }),
+    ],
+    [
+      t(($) => {
+        return $.cloudflareAccess.title;
+      }),
+      t(($) => {
+        return $.remoteConnectionHelp.cloudflareRoute;
+      }),
+    ],
   ];
   return (
-    <RemoteFieldHelp title={t("remoteConnectionHelp.methodWhere")}>
+    <RemoteFieldHelp
+      title={t(($) => {
+        return $.remoteConnectionHelp.methodWhere;
+      })}
+    >
       <dl className="grid gap-3">
         {items.map(([title, description]) => {
           return (
@@ -120,9 +206,17 @@ export function RemoteConnectionMethodHelp() {
 export function VncPasswordHelp({ apple }: { readonly apple: boolean }) {
   const { t } = useTranslation();
   return (
-    <RemoteFieldHelp title={t("remoteConnectionHelp.passwordWhere")}>
+    <RemoteFieldHelp
+      title={t(($) => {
+        return $.remoteConnectionHelp.passwordWhere;
+      })}
+    >
       <ul className="grid list-disc gap-3 pl-5 marker:text-muted-foreground">
-        <li>{t("remoteConnectionHelp.passwordSource")}</li>
+        <li>
+          {t(($) => {
+            return $.remoteConnectionHelp.passwordSource;
+          })}
+        </li>
         <li>
           {t(($) => {
             return apple
@@ -131,7 +225,9 @@ export function VncPasswordHelp({ apple }: { readonly apple: boolean }) {
           })}
         </li>
         <li className="text-muted-foreground">
-          {t("remoteConnectionHelp.passwordMissing")}
+          {t(($) => {
+            return $.remoteConnectionHelp.passwordMissing;
+          })}
         </li>
       </ul>
     </RemoteFieldHelp>

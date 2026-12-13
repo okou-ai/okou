@@ -108,9 +108,14 @@ function RemoteVncConnectionRow({
   const { t } = useTranslation();
   return (
     <RemoteConnectionRow connection={connection} protocol="vnc">
-      {t("vnc.label")} · {connection.host}:{connection.port} ·{" "}
+      {t(($) => {
+        return $.vnc.label;
+      })}{" "}
+      · {connection.host}:{connection.port} ·{" "}
       {connection.transport?.type === "ssh"
-        ? `${t("ssh.label")} · ${
+        ? `${t(($) => {
+            return $.ssh.label;
+          })} · ${
             sshRows?.find((host) => {
               return (
                 connection.transport?.type === "ssh" &&
@@ -119,10 +124,16 @@ function RemoteVncConnectionRow({
             })?.displayName ?? connection.transport.connectionId
           }`
         : connection.transport?.type === "tailscale"
-          ? t("tailscale.title")
+          ? t(($) => {
+              return $.tailscale.title;
+            })
           : connection.transport?.type === "cloudflare_access"
-            ? t("cloudflareAccess.title")
-            : t("remoteControlSetup.direct")}
+            ? t(($) => {
+                return $.cloudflareAccess.title;
+              })
+            : t(($) => {
+                return $.remoteControlSetup.direct;
+              })}
     </RemoteConnectionRow>
   );
 }
@@ -144,7 +155,9 @@ function RemoteConnectionRows({
   }
   return (
     <ul
-      aria-label={t("remoteControlSetup.title")}
+      aria-label={t(($) => {
+        return $.remoteControlSetup.title;
+      })}
       className="grid grid-cols-1 gap-3 @md:grid-cols-2 @2xl:grid-cols-3"
     >
       {sshRows?.map((connection) => {
@@ -154,8 +167,10 @@ function RemoteConnectionRows({
             connection={connection}
             protocol="ssh"
           >
-            {t("ssh.label")} · {connection.username}@{connection.host}:
-            {connection.port} ·{" "}
+            {t(($) => {
+              return $.ssh.label;
+            })}{" "}
+            · {connection.username}@{connection.host}:{connection.port} ·{" "}
             {"transport" in connection
               ? networkLabel(
                   connection.transport.type,
@@ -163,7 +178,9 @@ function RemoteConnectionRows({
                     ? connection.transport.configId
                     : undefined,
                 )
-              : t("remoteControlSetup.direct")}
+              : t(($) => {
+                  return $.remoteControlSetup.direct;
+                })}
           </RemoteConnectionRow>
         );
       })}
@@ -185,10 +202,16 @@ function RemoteConnectionSkeleton() {
   return (
     <div
       role="status"
-      aria-label={t("remoteControlSetup.title")}
+      aria-label={t(($) => {
+        return $.remoteControlSetup.title;
+      })}
       className="grid grid-cols-1 gap-3 @md:grid-cols-2 @2xl:grid-cols-3"
     >
-      <span className="sr-only">{t("remoteControlSetup.loading")}</span>
+      <span className="sr-only">
+        {t(($) => {
+          return $.remoteControlSetup.loading;
+        })}
+      </span>
       {[0, 1, 2].map((index) => {
         return <Skeleton key={index} className="h-28 w-full rounded-xl" />;
       })}
@@ -233,7 +256,9 @@ function useNetworkLabel() {
   const access = useLoadable(cloudflareAccessConfigs$);
   return (type: string, id: string | undefined) => {
     if (type === "direct") {
-      return t("remoteControlSetup.direct");
+      return t(($) => {
+        return $.remoteControlSetup.direct;
+      });
     }
     const configs = type === "cloudflare_access" ? access : tailscale;
     const name =
@@ -245,8 +270,12 @@ function useNetworkLabel() {
     return (
       name ??
       (type === "cloudflare_access"
-        ? t("cloudflareAccess.title")
-        : t("tailscale.title"))
+        ? t(($) => {
+            return $.cloudflareAccess.title;
+          })
+        : t(($) => {
+            return $.tailscale.title;
+          }))
     );
   };
 }
@@ -277,18 +306,34 @@ function OwnerRemoteConnectionDirectory() {
       {loading && !hasRows && <RemoteConnectionSkeleton />}
       {empty && (
         <DirectoryMessage>
-          {t("remoteControlSetup.emptyTitle")}
+          {t(($) => {
+            return $.remoteControlSetup.emptyTitle;
+          })}
         </DirectoryMessage>
       )}
       {noMatches && (
         <DirectoryMessage>
-          {t("remoteDevices.noMatchingConnections")}
+          {t(($) => {
+            return $.remoteDevices.noMatchingConnections;
+          })}
         </DirectoryMessage>
       )}
       {ssh.state === "hasError" && <SshLoadError />}
       {vnc.state === "hasError" && <VncLoadError />}
-      {ssh.state === "hasData" && !ssh.data && <p>{t("ssh.unavailable")}</p>}
-      {vnc.state === "hasData" && !vnc.data && <p>{t("vnc.unavailable")}</p>}
+      {ssh.state === "hasData" && !ssh.data && (
+        <p>
+          {t(($) => {
+            return $.ssh.unavailable;
+          })}
+        </p>
+      )}
+      {vnc.state === "hasData" && !vnc.data && (
+        <p>
+          {t(($) => {
+            return $.vnc.unavailable;
+          })}
+        </p>
+      )}
       <RemoteConnectionRows
         sshRows={visibleSsh}
         vncRows={visibleVnc}
@@ -335,14 +380,18 @@ function PrivateNetworkGroupRows({
       return {
         config,
         kind: "tailscale" as const,
-        label: t("tailscale.title"),
+        label: t(($) => {
+          return $.tailscale.title;
+        }),
       };
     }),
     ...(cf ?? []).map((config) => {
       return {
         config,
         kind: "cloudflare" as const,
-        label: t("cloudflareAccess.title"),
+        label: t(($) => {
+          return $.cloudflareAccess.title;
+        }),
       };
     }),
   ];
@@ -364,7 +413,12 @@ function PrivateNetworkGroupRows({
           config.scope === "personal" ||
           (admin.state === "hasData" && admin.data);
         const count = privateNetworkHostCount(config);
-        const countLabel = t("remoteNetworkScope.connectionCount", { count });
+        const countLabel = t(
+          ($) => {
+            return $.remoteNetworkScope.connectionCount;
+          },
+          { count },
+        );
         return (
           <li key={`${kind}:${config.id}`} aria-label={config.name}>
             <RemoteDirectoryCard
@@ -433,11 +487,23 @@ function PrivateNetworkRows({
   };
   const tailscale =
     ts?.filter((n) => {
-      return matches(n.name, n.scope, t("tailscale.title"));
+      return matches(
+        n.name,
+        n.scope,
+        t(($) => {
+          return $.tailscale.title;
+        }),
+      );
     }) ?? [];
   const cloudflare =
     cf?.filter((n) => {
-      return matches(n.name, n.scope, t("cloudflareAccess.title"));
+      return matches(
+        n.name,
+        n.scope,
+        t(($) => {
+          return $.cloudflareAccess.title;
+        }),
+      );
     }) ?? [];
   if (
     search &&
@@ -448,7 +514,11 @@ function PrivateNetworkRows({
     (ts.length || cf.length)
   ) {
     return (
-      <DirectoryMessage>{t("remoteNetworkScope.noMatches")}</DirectoryMessage>
+      <DirectoryMessage>
+        {t(($) => {
+          return $.remoteNetworkScope.noMatches;
+        })}
+      </DirectoryMessage>
     );
   }
   return (
@@ -515,7 +585,11 @@ function PrivateNetworkConnectionsDialog({
         contentClassName="flex flex-col"
       >
         <DialogHeader>
-          <DialogTitle>{t("remoteControlSetup.linkedConnections")}</DialogTitle>
+          <DialogTitle>
+            {t(($) => {
+              return $.remoteControlSetup.linkedConnections;
+            })}
+          </DialogTitle>
           <DialogDescription className="break-words text-sm">
             {config.name}
           </DialogDescription>
@@ -529,7 +603,9 @@ function PrivateNetworkConnectionsDialog({
         </DialogBody>
         <RemoteDialogFooter>
           <Button type="button" variant="secondary" onClick={close}>
-            {t("privateNetworkDialog.done")}
+            {t(($) => {
+              return $.privateNetworkDialog.done;
+            })}
           </Button>
         </RemoteDialogFooter>
       </DialogContent>
@@ -561,24 +637,34 @@ function OwnerPrivateNetworkPanel({ covered }: { readonly covered: boolean }) {
   return (
     <section
       ref={mount}
-      aria-label={t("remoteControlSetup.networkTitle")}
+      aria-label={t(($) => {
+        return $.remoteControlSetup.networkTitle;
+      })}
       className="grid gap-6"
     >
       {loading && !hasRows && (
         <LoadingSkeleton
           variant="cards"
           count={2}
-          label={t("remoteControlSetup.loading")}
+          label={t(($) => {
+            return $.remoteControlSetup.loading;
+          })}
         />
       )}
       {empty && (
         <DirectoryMessage>
-          {t("remoteControlSetup.networkEmptyTitle")}
+          {t(($) => {
+            return $.remoteControlSetup.networkEmptyTitle;
+          })}
         </DirectoryMessage>
       )}
       {access.state === "hasError" && <CloudflareAccessLoadError />}
       {tailscale.state === "hasError" && (
-        <LoadErrorRow message={t("tailscale.loadFailed")} />
+        <LoadErrorRow
+          message={t(($) => {
+            return $.tailscale.loadFailed;
+          })}
+        />
       )}
       <PrivateNetworkRows ts={ts} cf={cf} />
       {!covered && <PrivateNetworkConnectionsDialog ts={ts} cf={cf} />}

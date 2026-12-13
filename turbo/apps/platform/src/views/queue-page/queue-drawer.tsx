@@ -121,29 +121,54 @@ function useUpgradePath(tier: string): UpgradePath | undefined {
   const price = starterPack ? usdWholeFormat.format(starterPack.priceUsd) : "";
   const support =
     base.targetTier === "pro"
-      ? t("queue.upgrade.features.emailSupport")
-      : t("queue.upgrade.features.prioritySupport");
+      ? t(($) => {
+          return $.queue.upgrade.features.emailSupport;
+        })
+      : t(($) => {
+          return $.queue.upgrade.features.prioritySupport;
+        });
   return {
     ...base,
     monthlyPriceUsd: startsPro ? (starterPack?.priceUsd ?? null) : null,
     available: !startsPro || starterPack !== undefined,
     description:
       base.targetTier === "pro" && starterPack
-        ? t("queue.upgrade.proDescription", { price })
+        ? t(
+            ($) => {
+              return $.queue.upgrade.proDescription;
+            },
+            { price },
+          )
         : startsPro
           ? ""
-          : t("queue.upgrade.teamDescription"),
+          : t(($) => {
+              return $.queue.upgrade.teamDescription;
+            }),
     features: [
       ...(startsPro
         ? starterPack
           ? [
-              t("queue.upgrade.features.creditsPerMonth", {
-                credits: numberFormat.format(starterPack.totalCredits),
-              }),
+              t(
+                ($) => {
+                  return $.queue.upgrade.features.creditsPerMonth;
+                },
+                {
+                  credits: numberFormat.format(starterPack.totalCredits),
+                },
+              ),
             ]
           : []
-        : [t("queue.upgrade.features.keepUsagePacks")]),
-      t("queue.concurrentRuns", { count: base.concurrentRuns }),
+        : [
+            t(($) => {
+              return $.queue.upgrade.features.keepUsagePacks;
+            }),
+          ]),
+      t(
+        ($) => {
+          return $.queue.concurrentRuns;
+        },
+        { count: base.concurrentRuns },
+      ),
       support,
     ],
   };
@@ -190,10 +215,12 @@ function CurrentPlanStatus({
   const hasUsageDetails = memberUsage.length > 0;
   const numberFormat = useGet(numberFormat$);
   const slotCountLabel = (count: number): string => {
-    return t("billing.concurrency.slot", {
-      count,
-      value: numberFormat.format(count),
-    });
+    return t(
+      ($) => {
+        return $.billing.concurrency.slot;
+      },
+      { count, value: numberFormat.format(count) },
+    );
   };
 
   return (
@@ -213,11 +240,16 @@ function CurrentPlanStatus({
         })}
       </div>
       <p className="text-lg font-medium text-foreground">
-        {t("queue.status.inUse", {
-          active: concurrency.active,
-          count: concurrency.limit,
-          limit: concurrency.limit,
-        })}
+        {t(
+          ($) => {
+            return $.queue.status.inUse;
+          },
+          {
+            active: concurrency.active,
+            count: concurrency.limit,
+            limit: concurrency.limit,
+          },
+        )}
       </p>
       <div className="mt-3">
         {hasUsageDetails && (
@@ -251,7 +283,9 @@ function CurrentPlanStatus({
           }`}
         >
           <span className="font-light text-muted-foreground">
-            {t("queue.status.availableNow")}
+            {t(($) => {
+              return $.queue.status.availableNow;
+            })}
           </span>
           <span className="shrink-0 font-medium tabular-nums text-foreground">
             {slotCountLabel(Math.max(0, concurrency.available))}
@@ -283,12 +317,19 @@ function UpgradeCard({
         </h3>
         <Badge className="text-xs font-medium text-muted-foreground">
           <Crown className="text-amber-500" />
-          {t("queue.upgrade.recommended")}
+          {t(($) => {
+            return $.queue.upgrade.recommended;
+          })}
         </Badge>
       </div>
 
       <p className="text-lg font-medium text-foreground mb-1">
-        {t("queue.concurrentRuns", { count: upgrade.concurrentRuns })}
+        {t(
+          ($) => {
+            return $.queue.concurrentRuns;
+          },
+          { count: upgrade.concurrentRuns },
+        )}
       </p>
       {upgrade.available ? (
         <p className="text-[13px] font-light text-muted-foreground leading-relaxed mb-4">
@@ -304,7 +345,9 @@ function UpgradeCard({
             {currencyFormat.format(upgrade.monthlyPriceUsd)}
           </span>
           <span className="text-sm font-light text-muted-foreground">
-            {t("queue.perMonth")}
+            {t(($) => {
+              return $.queue.perMonth;
+            })}
           </span>
         </div>
       )}
@@ -331,8 +374,15 @@ function UpgradeCard({
           }}
         >
           {loading
-            ? t("queue.redirecting")
-            : t("queue.upgrade.action", { plan: upgrade.targetLabel })}
+            ? t(($) => {
+                return $.queue.redirecting;
+              })
+            : t(
+                ($) => {
+                  return $.queue.upgrade.action;
+                },
+                { plan: upgrade.targetLabel },
+              )}
         </Button>
       </div>
     </div>
@@ -353,13 +403,17 @@ function ConcurrencyQuantityControl({
     <div className="rounded-lg border border-border/60 bg-muted/20 p-3">
       <div className="flex items-center justify-between gap-3">
         <span className="text-sm font-medium text-foreground">
-          {t("queue.purchase.quantity")}
+          {t(($) => {
+            return $.queue.purchase.quantity;
+          })}
         </span>
         <div className="flex h-9 items-center rounded-lg border border-border/70 bg-background">
           <Button
             showTooltip
             type="button"
-            aria-label={t("queue.purchase.decreaseQuantity")}
+            aria-label={t(($) => {
+              return $.queue.purchase.decreaseQuantity;
+            })}
             disabled={
               quantity === null ||
               quantity <= CONCURRENCY_QUANTITY_MIN ||
@@ -382,7 +436,9 @@ function ConcurrencyQuantityControl({
             pattern="[1-9][0-9]*"
             value={quantity ?? ""}
             disabled={loading}
-            aria-label={t("queue.purchase.quantity")}
+            aria-label={t(($) => {
+              return $.queue.purchase.quantity;
+            })}
             className="h-9 w-14 rounded-none border-y-0 border-x border-border/70 bg-transparent px-1 text-center text-sm font-medium tabular-nums shadow-none focus:border-border focus:ring-0"
             onChange={(event) => {
               const nextValue = event.currentTarget.value;
@@ -406,7 +462,9 @@ function ConcurrencyQuantityControl({
           <Button
             showTooltip
             type="button"
-            aria-label={t("queue.purchase.increaseQuantity")}
+            aria-label={t(($) => {
+              return $.queue.purchase.increaseQuantity;
+            })}
             disabled={
               (quantity !== null && quantity >= CONCURRENCY_QUANTITY_MAX) ||
               loading
@@ -459,19 +517,30 @@ function ConcurrencyPurchaseCard({
     <div className="flex-1 flex flex-col rounded-[var(--okou-card-radius)] border border-surface-border p-5">
       <div className="flex items-start justify-between mb-2">
         <h3 className={`text-sm font-mono font-semibold ${tierColor}`}>
-          {t("queue.purchase.title")}
+          {t(($) => {
+            return $.queue.purchase.title;
+          })}
         </h3>
         <Badge className="text-xs font-medium text-muted-foreground">
           <Crown className="text-amber-500" />
-          {t("queue.purchase.addOn")}
+          {t(($) => {
+            return $.queue.purchase.addOn;
+          })}
         </Badge>
       </div>
 
       <p className="text-lg font-medium text-foreground mb-1">
-        {t("queue.purchase.subscription", { count: effectiveQuantity })}
+        {t(
+          ($) => {
+            return $.queue.purchase.subscription;
+          },
+          { count: effectiveQuantity },
+        )}
       </p>
       <p className="text-[13px] font-light text-muted-foreground leading-relaxed mb-4">
-        {t("queue.purchase.description")}
+        {t(($) => {
+          return $.queue.purchase.description;
+        })}
       </p>
 
       <ConcurrencyQuantityControl
@@ -481,22 +550,35 @@ function ConcurrencyPurchaseCard({
       />
 
       <p className="mt-4 text-sm font-medium text-foreground">
-        {monthlyTotal ? t("queue.pricePerMonth", { price: monthlyTotal }) : "—"}
+        {monthlyTotal
+          ? t(
+              ($) => {
+                return $.queue.pricePerMonth;
+              },
+              { price: monthlyTotal },
+            )
+          : "—"}
       </p>
 
       <ul className="flex flex-col gap-2 mt-4">
         <li className="flex items-center gap-2">
           <CheckCircleIcon />
           <span className="text-[13px] font-light text-muted-foreground">
-            {t("queue.purchase.addsToLimit")}
+            {t(($) => {
+              return $.queue.purchase.addsToLimit;
+            })}
           </span>
         </li>
         <li className="flex items-center gap-2">
           <CheckCircleIcon />
           <span className="text-[13px] font-light text-muted-foreground">
             {reviewingInApp
-              ? t("billing.concurrency.reviewDescription")
-              : t("queue.purchase.appliedAfterCheckout")}
+              ? t(($) => {
+                  return $.billing.concurrency.reviewDescription;
+                })
+              : t(($) => {
+                  return $.queue.purchase.appliedAfterCheckout;
+                })}
           </span>
         </li>
       </ul>
@@ -511,11 +593,22 @@ function ConcurrencyPurchaseCard({
         >
           {loading
             ? reviewingInApp
-              ? t("billing.common.updating")
-              : t("queue.redirecting")
+              ? t(($) => {
+                  return $.billing.common.updating;
+                })
+              : t(($) => {
+                  return $.queue.redirecting;
+                })
             : monthlyTotal
-              ? t("queue.purchase.buy", { price: monthlyTotal })
-              : t("billing.concurrency.buyButton")}
+              ? t(
+                  ($) => {
+                    return $.queue.purchase.buy;
+                  },
+                  { price: monthlyTotal },
+                )
+              : t(($) => {
+                  return $.billing.concurrency.buyButton;
+                })}
         </Button>
       </div>
     </div>
@@ -660,10 +753,16 @@ function QueueDrawerContent() {
   const { concurrency } = data;
   const tierLabel =
     concurrency.tier === "limited-free-1"
-      ? t("queue.tiers.free")
+      ? t(($) => {
+          return $.queue.tiers.free;
+        })
       : concurrency.tier === "pro"
-        ? t("queue.tiers.pro")
-        : t("queue.tiers.team");
+        ? t(($) => {
+            return $.queue.tiers.pro;
+          })
+        : t(($) => {
+            return $.queue.tiers.team;
+          });
   const canManageBilling =
     isAdminLoadable.state === "hasData" ? isAdminLoadable.data : false;
   const visibleUpgrade = canManageBilling ? upgrade : undefined;
@@ -691,7 +790,9 @@ function QueueDrawerContent() {
 
       {planCheckoutLoadable.state === "hasError" && (
         <p className="text-sm text-destructive">
-          {t("billing.plans.usagePacks.planChangeError")}
+          {t(($) => {
+            return $.billing.plans.usagePacks.planChangeError;
+          })}
         </p>
       )}
       <ConcurrencyPurchaseCardMount
@@ -723,8 +824,16 @@ export function QueueDrawer() {
           initialFocus={false}
         >
           <SheetHeader className="shrink-0">
-            <SheetTitle>{t("queue.title")}</SheetTitle>
-            <SheetDescription>{t("queue.description")}</SheetDescription>
+            <SheetTitle>
+              {t(($) => {
+                return $.queue.title;
+              })}
+            </SheetTitle>
+            <SheetDescription>
+              {t(($) => {
+                return $.queue.description;
+              })}
+            </SheetDescription>
           </SheetHeader>
 
           {/* The list scrolls to the sheet's own padding edges so its scrollbar

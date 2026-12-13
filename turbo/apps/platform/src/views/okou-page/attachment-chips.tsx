@@ -315,7 +315,9 @@ function ArtifactDialogSplitViewButton({ onClick }: { onClick: () => void }) {
   const { t } = useTranslation();
   return (
     <DialogIconButton
-      ariaLabel={t("artifacts.actions.openSplitView")}
+      ariaLabel={t(($) => {
+        return $.artifacts.actions.openSplitView;
+      })}
       onClick={onClick}
     >
       <Columns2 size={18} />
@@ -335,8 +337,12 @@ function ArtifactDialogFullscreenButton({
     <DialogIconButton
       ariaLabel={
         fullscreen
-          ? t("artifacts.actions.exitFullscreen")
-          : t("artifacts.actions.enterFullscreen")
+          ? t(($) => {
+              return $.artifacts.actions.exitFullscreen;
+            })
+          : t(($) => {
+              return $.artifacts.actions.enterFullscreen;
+            })
       }
       onClick={onClick}
     >
@@ -447,7 +453,14 @@ function ArtifactDialogUnavailableBody({ label }: { label: string }) {
   const { t } = useTranslation();
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-sm text-muted-foreground">
-      <span>{t("artifacts.preview.unavailable", { kind: label })}</span>
+      <span>
+        {t(
+          ($) => {
+            return $.artifacts.preview.unavailable;
+          },
+          { kind: label },
+        )}
+      </span>
     </div>
   );
 }
@@ -525,7 +538,9 @@ function ArtifactDialogMarkdownBody({
       <ArtifactDialogStage>
         <ArtifactDialogCard>
           <ArtifactDialogUnavailableBody
-            label={t("artifacts.kinds.markdown")}
+            label={t(($) => {
+              return $.artifacts.kinds.markdown;
+            })}
           />
         </ArtifactDialogCard>
       </ArtifactDialogStage>
@@ -552,10 +567,16 @@ function ArtifactDialogTextBody({
   const { t } = useTranslation();
   const kindLabel =
     kind === "json"
-      ? t("artifacts.kinds.json")
+      ? t(($) => {
+          return $.artifacts.kinds.json;
+        })
       : kind === "csv"
-        ? t("artifacts.kinds.csv")
-        : t("artifacts.kinds.text");
+        ? t(($) => {
+            return $.artifacts.kinds.csv;
+          })
+        : t(($) => {
+            return $.artifacts.kinds.text;
+          });
   return (
     <TextPreviewLoader text$={text$}>
       {({ status, text, preview }) => {
@@ -598,9 +619,14 @@ function ArtifactDialogTextBody({
                     <CsvPreviewTable rows={rows} />
                   ) : (
                     <div className="text-sm text-muted-foreground">
-                      {t("artifacts.preview.unavailable", {
-                        kind: kindLabel,
-                      })}
+                      {t(
+                        ($) => {
+                          return $.artifacts.preview.unavailable;
+                        },
+                        {
+                          kind: kindLabel,
+                        },
+                      )}
                     </div>
                   )}
                 </div>
@@ -666,7 +692,9 @@ function ArtifactDialogImageBody({
           ) : resourceUrl === null ? (
             <div
               role="status"
-              aria-label={t("artifacts.catalog.loading")}
+              aria-label={t(($) => {
+                return $.artifacts.catalog.loading;
+              })}
               className="flex h-full items-center justify-center text-muted-foreground"
             >
               <Loader2 className="animate-spin" aria-hidden />
@@ -683,7 +711,12 @@ function ArtifactDialogImageBody({
               imageClassName="rounded-lg shadow-sm"
               canvasTestId="artifact-dialog-image-stage"
               pendingContent={
-                <div role="status" aria-label={t("artifacts.catalog.loading")}>
+                <div
+                  role="status"
+                  aria-label={t(($) => {
+                    return $.artifacts.catalog.loading;
+                  })}
+                >
                   <Loader2 className="animate-spin" aria-hidden />
                 </div>
               }
@@ -737,7 +770,12 @@ function ArtifactDialogVideoBody({
             playsInline
             preload="metadata"
             className="block h-full w-full bg-black object-contain"
-            aria-label={t("artifacts.preview.videoLabel", { filename })}
+            aria-label={t(
+              ($) => {
+                return $.artifacts.preview.videoLabel;
+              },
+              { filename },
+            )}
           />
         )}
       </div>
@@ -771,7 +809,12 @@ function ArtifactDialogAudioBody({
             autoPlay
             preload="metadata"
             className="w-full"
-            aria-label={t("artifacts.preview.audioLabel", { filename })}
+            aria-label={t(
+              ($) => {
+                return $.artifacts.preview.audioLabel;
+              },
+              { filename },
+            )}
             data-testid="artifact-dialog-audio"
           />
         )}
@@ -808,7 +851,12 @@ function ArtifactDialogDocumentFrameBody({
         {src !== null && (
           <iframe
             src={src}
-            title={t("artifacts.preview.dialogLabel", { filename })}
+            title={t(
+              ($) => {
+                return $.artifacts.preview.dialogLabel;
+              },
+              { filename },
+            )}
             scrolling="yes"
             className="block h-full min-h-0 w-full border-0 bg-background"
           />
@@ -846,7 +894,9 @@ function ArtifactDialogGenericFileBody({
             {filename}
           </p>
           <p className="text-xs text-muted-foreground">
-            {t("artifacts.preview.noInline")}
+            {t(($) => {
+              return $.artifacts.preview.noInline;
+            })}
           </p>
         </div>
         <Button
@@ -874,18 +924,24 @@ function ArtifactDialogGenericFileBody({
         >
           {downloading ? (
             <ProgressRing
-              label={t("artifacts.actions.download")}
+              label={t(($) => {
+                return $.artifacts.actions.download;
+              })}
               percent={downloadPercent}
               className="size-3.5"
             />
           ) : (
             <Download size={14} aria-hidden />
           )}
-          {t("artifacts.actions.download")}
+          {t(($) => {
+            return $.artifacts.actions.download;
+          })}
         </Button>
         {downloadLoadable.state === "hasError" && (
           <p role="alert" className="text-xs text-destructive">
-            {t("artifacts.toasts.downloadFailed")}
+            {t(($) => {
+              return $.artifacts.toasts.downloadFailed;
+            })}
           </p>
         )}
       </div>
@@ -954,7 +1010,9 @@ function ArtifactDialogResourceError({
   return (
     <ArtifactDialogStage centered>
       <p role="status" className="text-sm text-muted-foreground">
-        {t("artifacts.preview.genericUnavailable")}
+        {t(($) => {
+          return $.artifacts.preview.genericUnavailable;
+        })}
       </p>
     </ArtifactDialogStage>
   );
@@ -1121,7 +1179,12 @@ function ArtifactDialogHtmlBody({
       focusKey={`${preview.url}:${fullscreen ? "fullscreen" : "dialog"}`}
       focusOnMount={focusOnMount && !isPresentationHtml}
       src={src}
-      title={t("artifacts.preview.dialogLabel", { filename })}
+      title={t(
+        ($) => {
+          return $.artifacts.preview.dialogLabel;
+        },
+        { filename },
+      )}
       sandbox="allow-same-origin allow-scripts"
       referrerPolicy={hostedArtifactReferrerPolicy(src)}
       tabIndex={isPresentationHtml ? -1 : undefined}
@@ -1277,7 +1340,9 @@ function ArtifactPreviewDialogActions({
             variant="quiet"
             size="icon-sm"
             data-testid="artifact-dialog-annotate"
-            aria-label={t("artifacts.annotation.open")}
+            aria-label={t(($) => {
+              return $.artifacts.annotation.open;
+            })}
             onClick={() => {
               annotateLightboxImage();
             }}
@@ -1289,7 +1354,9 @@ function ArtifactPreviewDialogActions({
           <ArtifactShareButton
             surface="dialog"
             shareUrl={shareUrl}
-            ariaLabel={t("artifacts.actions.share")}
+            ariaLabel={t(($) => {
+              return $.artifacts.actions.share;
+            })}
             iconSize={18}
             url={preview.url}
           />
@@ -1297,7 +1364,9 @@ function ArtifactPreviewDialogActions({
         <ArtifactDownloadMenu
           surface="dialog"
           key={`${preview.url}:${filename}`}
-          ariaLabel={t("artifacts.actions.downloadOptions")}
+          ariaLabel={t(($) => {
+            return $.artifacts.actions.downloadOptions;
+          })}
           artifactKind={downloadMetadata.artifactKind}
           contentType={downloadMetadata.contentType}
           previewKind={preview.kind}
@@ -1398,7 +1467,12 @@ function ArtifactPreviewDialogContent({
 
   return (
     <ArtifactPreviewDialogFrame
-      ariaLabel={t("artifacts.preview.dialogLabel", { filename: title })}
+      ariaLabel={t(
+        ($) => {
+          return $.artifacts.preview.dialogLabel;
+        },
+        { filename: title },
+      )}
       kind={preview.kind}
     >
       <div
@@ -1533,8 +1607,18 @@ export function FileAttachmentChip({
       }}
       aria-label={
         canPreview
-          ? t("chat.attachments.previewFile", { filename })
-          : t("artifacts.attachments.download", { filename })
+          ? t(
+              ($) => {
+                return $.chat.attachments.previewFile;
+              },
+              { filename },
+            )
+          : t(
+              ($) => {
+                return $.artifacts.attachments.download;
+              },
+              { filename },
+            )
       }
       className={`${FILE_CHIP_CLASSES} hover:bg-state-hover`}
     >
@@ -1571,16 +1655,28 @@ export function PreviewableFileAttachmentChip({
   const openDocumentLightbox = useSet(openDocumentLightbox$);
   const kindLabel =
     kind === "markdown"
-      ? t("artifacts.preview.openKinds.markdown")
+      ? t(($) => {
+          return $.artifacts.preview.openKinds.markdown;
+        })
       : kind === "text"
-        ? t("artifacts.preview.openKinds.text")
+        ? t(($) => {
+            return $.artifacts.preview.openKinds.text;
+          })
         : kind === "json"
-          ? t("artifacts.preview.openKinds.json")
+          ? t(($) => {
+              return $.artifacts.preview.openKinds.json;
+            })
           : kind === "csv"
-            ? t("artifacts.preview.openKinds.csv")
+            ? t(($) => {
+                return $.artifacts.preview.openKinds.csv;
+              })
             : kind === "pdf"
-              ? t("artifacts.preview.openKinds.pdf")
-              : t("artifacts.preview.openKinds.html");
+              ? t(($) => {
+                  return $.artifacts.preview.openKinds.pdf;
+                })
+              : t(($) => {
+                  return $.artifacts.preview.openKinds.html;
+                });
 
   return (
     <button
@@ -1600,10 +1696,15 @@ export function PreviewableFileAttachmentChip({
           pageSignal,
         );
       }}
-      aria-label={t("artifacts.preview.openKind", {
-        kind: kindLabel,
-        filename,
-      })}
+      aria-label={t(
+        ($) => {
+          return $.artifacts.preview.openKind;
+        },
+        {
+          kind: kindLabel,
+          filename,
+        },
+      )}
       className={`${FILE_CHIP_CLASSES} hover:bg-state-hover`}
     >
       <FileChipBody
@@ -1653,10 +1754,17 @@ export function PreviewableAudioAttachmentChip({
           pageSignal,
         );
       }}
-      aria-label={t("artifacts.preview.openKind", {
-        kind: t("artifacts.preview.openKinds.audio"),
-        filename,
-      })}
+      aria-label={t(
+        ($) => {
+          return $.artifacts.preview.openKind;
+        },
+        {
+          kind: t(($) => {
+            return $.artifacts.preview.openKinds.audio;
+          }),
+          filename,
+        },
+      )}
       className={`${FILE_CHIP_CLASSES} hover:bg-state-hover`}
     >
       <FileChipBody
@@ -1761,11 +1869,23 @@ function ComposerMediaPreviewButton({
   const PreviewIcon = kind === "video" ? Play : Image;
   const label =
     kind === "video"
-      ? t("artifacts.preview.openKind", {
-          kind: t("artifacts.preview.openKinds.video"),
-          filename,
-        })
-      : t("artifacts.attachments.openImagePreview", { filename });
+      ? t(
+          ($) => {
+            return $.artifacts.preview.openKind;
+          },
+          {
+            kind: t(($) => {
+              return $.artifacts.preview.openKinds.video;
+            }),
+            filename,
+          },
+        )
+      : t(
+          ($) => {
+            return $.artifacts.attachments.openImagePreview;
+          },
+          { filename },
+        );
 
   if (!url || !preview) {
     return (
@@ -1859,7 +1979,12 @@ function UploadProgressRing({
   const { t } = useTranslation();
   return (
     <ProgressRing
-      label={t("chat.attachments.loadingFile", { filename })}
+      label={t(
+        ($) => {
+          return $.chat.attachments.loadingFile;
+        },
+        { filename },
+      )}
       percent={percent}
       className="absolute -top-1 -left-1 size-3.5 rounded-full bg-background p-0.5"
     />
@@ -1889,9 +2014,12 @@ function AnnotatedCopyStatus({
     return (
       <span
         role="progressbar"
-        aria-label={t("artifacts.annotation.preparingCopy", {
-          filename: attachment.filename,
-        })}
+        aria-label={t(
+          ($) => {
+            return $.artifacts.annotation.preparingCopy;
+          },
+          { filename: attachment.filename },
+        )}
         className="absolute -top-1 -left-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-background"
       >
         <Loader2
@@ -1910,9 +2038,12 @@ function AnnotatedCopyStatus({
           detach(retry(attachment, pageSignal), Reason.DomCallback);
         }}
         className="absolute -top-1 -left-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-destructive text-destructive-foreground"
-        aria-label={t("artifacts.annotation.retryCopy", {
-          filename: attachment.filename,
-        })}
+        aria-label={t(
+          ($) => {
+            return $.artifacts.annotation.retryCopy;
+          },
+          { filename: attachment.filename },
+        )}
       >
         <RotateCw size={9} aria-hidden />
       </IconTooltipButton>
@@ -2010,12 +2141,22 @@ function AttachmentChip({
         className={ATTACHMENT_REMOVE_BADGE_CLASS}
         aria-label={
           uploading
-            ? t("artifacts.attachments.cancelUpload", {
-                filename: attachment.filename,
-              })
-            : t("artifacts.attachments.remove", {
-                filename: attachment.filename,
-              })
+            ? t(
+                ($) => {
+                  return $.artifacts.attachments.cancelUpload;
+                },
+                {
+                  filename: attachment.filename,
+                },
+              )
+            : t(
+                ($) => {
+                  return $.artifacts.attachments.remove;
+                },
+                {
+                  filename: attachment.filename,
+                },
+              )
         }
       >
         <X size={9} />

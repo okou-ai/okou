@@ -82,10 +82,14 @@ function LabHeader() {
     <header className="shrink-0 px-4 sm:px-6 pt-10 pb-3">
       <div className="mx-auto max-w-[900px]">
         <h1 className="text-xl font-semibold tracking-tight text-foreground">
-          {t("settings.lab.title")}
+          {t(($) => {
+            return $.settings.lab.title;
+          })}
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          {t("settings.lab.description")}
+          {t(($) => {
+            return $.settings.lab.description;
+          })}
         </p>
       </div>
     </header>
@@ -155,7 +159,9 @@ function MaintainerFilterPills(props: {
   const options: readonly MaintainerFilterOption[] = [
     {
       value: LAB_ALL_MAINTAINERS,
-      label: t("settings.lab.filters.all"),
+      label: t(($) => {
+        return $.settings.lab.filters.all;
+      }),
       count: props.totalCount,
     },
     ...props.options,
@@ -210,8 +216,12 @@ function LabControls(props: {
           onClick={props.onReset}
         >
           {props.resetting
-            ? t("settings.lab.actions.resetting")
-            : t("settings.lab.actions.resetAll")}
+            ? t(($) => {
+                return $.settings.lab.actions.resetting;
+              })
+            : t(($) => {
+                return $.settings.lab.actions.resetAll;
+              })}
         </Button>
       </div>
     </div>
@@ -237,19 +247,27 @@ export function LabPage() {
   }[] = [
     {
       stage: "released",
-      title: t("settings.lab.groups.released"),
+      title: t(($) => {
+        return $.settings.lab.groups.released;
+      }),
     },
     {
       stage: "beta",
-      title: t("settings.lab.groups.beta"),
+      title: t(($) => {
+        return $.settings.lab.groups.beta;
+      }),
     },
     {
       stage: "alpha",
-      title: t("settings.lab.groups.alpha"),
+      title: t(($) => {
+        return $.settings.lab.groups.alpha;
+      }),
     },
     {
       stage: "internal",
-      title: t("settings.lab.groups.internal"),
+      title: t(($) => {
+        return $.settings.lab.groups.internal;
+      }),
     },
   ];
 

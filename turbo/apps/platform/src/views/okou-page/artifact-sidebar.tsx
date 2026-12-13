@@ -304,7 +304,9 @@ export function ArtifactSidebarContent({
     } else {
       recovery = (
         <p role="status" className="text-sm text-muted-foreground">
-          {t("artifacts.preview.genericUnavailable")}
+          {t(($) => {
+            return $.artifacts.preview.genericUnavailable;
+          })}
         </p>
       );
     }
@@ -549,7 +551,9 @@ function ArtifactSidebarHeader({
           tooltipSide="bottom"
           type="button"
           onClick={onBack}
-          aria-label={t("artifacts.actions.backToAll")}
+          aria-label={t(($) => {
+            return $.artifacts.actions.backToAll;
+          })}
           variant="quiet"
           size="icon-sm"
           className="shrink-0"
@@ -686,13 +690,17 @@ function ArtifactSidebarPreviewActions({
         <ArtifactShareButton
           surface="sidebar"
           shareUrl={shareUrl}
-          ariaLabel={t("artifacts.actions.shareArtifact")}
+          ariaLabel={t(($) => {
+            return $.artifacts.actions.shareArtifact;
+          })}
           url={url}
         />
       )}
       <ArtifactDownloadMenu
         key={`${url}:${filename}`}
-        ariaLabel={t("artifacts.actions.downloadArtifact")}
+        ariaLabel={t(($) => {
+          return $.artifacts.actions.downloadArtifact;
+        })}
         artifactKind={artifactKind}
         contentType={contentType}
         previewKind={kind}
@@ -710,12 +718,18 @@ function ArtifactOpenExternalAction({ url }: { url: string }) {
   const { t } = useTranslation();
   const changes = useGet(hostedSiteUrlChanges$);
   return (
-    <ArtifactActionTooltip label={t("artifacts.actions.openNewTab")}>
+    <ArtifactActionTooltip
+      label={t(($) => {
+        return $.artifacts.actions.openNewTab;
+      })}
+    >
       <a
         href={currentHostedSiteUrl(publicAttachmentUrl(url), changes)}
         target="_blank"
         rel="noopener noreferrer"
-        aria-label={t("artifacts.actions.openNewTab")}
+        aria-label={t(($) => {
+          return $.artifacts.actions.openNewTab;
+        })}
         data-testid="artifact-sidebar-open-external"
         className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
       >
@@ -734,8 +748,12 @@ function ArtifactFullscreenAction({
 }) {
   const { t } = useTranslation();
   const label = fullscreen
-    ? t("artifacts.actions.exitFullscreen")
-    : t("artifacts.actions.enterFullscreen");
+    ? t(($) => {
+        return $.artifacts.actions.exitFullscreen;
+      })
+    : t(($) => {
+        return $.artifacts.actions.enterFullscreen;
+      });
   return (
     <Button
       showTooltip
@@ -761,7 +779,9 @@ function ArtifactCloseAction({ onClose }: { onClose: () => void }) {
       tooltipSide="bottom"
       type="button"
       onClick={onClose}
-      aria-label={t("artifacts.actions.closeArtifact")}
+      aria-label={t(($) => {
+        return $.artifacts.actions.closeArtifact;
+      })}
       data-testid="artifact-sidebar-close"
       variant="quiet"
       size="icon-sm"
@@ -808,21 +828,33 @@ function ArtifactBody({
         selection={markdownSelection}
       />
     ) : (
-      <ArtifactBodyError message={t("artifacts.preview.genericUnavailable")} />
+      <ArtifactBodyError
+        message={t(($) => {
+          return $.artifacts.preview.genericUnavailable;
+        })}
+      />
     );
   }
   if (kind === "text" || kind === "json") {
     return text$ ? (
       <ArtifactPlainTextBody kind={kind} text$={text$} />
     ) : (
-      <ArtifactBodyError message={t("artifacts.preview.genericUnavailable")} />
+      <ArtifactBodyError
+        message={t(($) => {
+          return $.artifacts.preview.genericUnavailable;
+        })}
+      />
     );
   }
   if (kind === "csv") {
     return text$ ? (
       <ArtifactCsvBody text$={text$} />
     ) : (
-      <ArtifactBodyError message={t("artifacts.preview.genericUnavailable")} />
+      <ArtifactBodyError
+        message={t(($) => {
+          return $.artifacts.preview.genericUnavailable;
+        })}
+      />
     );
   }
   if (kind === "image") {
@@ -873,7 +905,9 @@ function ArtifactSpinner() {
   return (
     <div
       role="status"
-      aria-label={t("artifacts.catalog.loading")}
+      aria-label={t(($) => {
+        return $.artifacts.catalog.loading;
+      })}
       className="flex h-full items-center justify-center text-muted-foreground"
     >
       <Loader2 size={20} className="animate-spin" />
@@ -971,9 +1005,16 @@ function ArtifactMarkdownBody({
       <ArtifactStageShell>
         <ArtifactStageCard>
           <ArtifactBodyError
-            message={t("artifacts.preview.unavailable", {
-              kind: t("artifacts.kinds.markdown"),
-            })}
+            message={t(
+              ($) => {
+                return $.artifacts.preview.unavailable;
+              },
+              {
+                kind: t(($) => {
+                  return $.artifacts.kinds.markdown;
+                }),
+              },
+            )}
           />
         </ArtifactStageCard>
       </ArtifactStageShell>
@@ -1015,12 +1056,26 @@ function ArtifactPlainTextBody({
                 <ArtifactBodyError
                   message={
                     kind === "json"
-                      ? t("artifacts.preview.unavailable", {
-                          kind: t("artifacts.kinds.json"),
-                        })
-                      : t("artifacts.preview.unavailable", {
-                          kind: t("artifacts.kinds.text"),
-                        })
+                      ? t(
+                          ($) => {
+                            return $.artifacts.preview.unavailable;
+                          },
+                          {
+                            kind: t(($) => {
+                              return $.artifacts.kinds.json;
+                            }),
+                          },
+                        )
+                      : t(
+                          ($) => {
+                            return $.artifacts.preview.unavailable;
+                          },
+                          {
+                            kind: t(($) => {
+                              return $.artifacts.kinds.text;
+                            }),
+                          },
+                        )
                   }
                 />
               </ArtifactStageCard>
@@ -1073,9 +1128,16 @@ function ArtifactCsvBody({ text$ }: { text$: TextPreviewComputed }) {
             <ArtifactStageShell>
               <ArtifactStageCard>
                 <ArtifactBodyError
-                  message={t("artifacts.preview.unavailable", {
-                    kind: t("artifacts.kinds.csv"),
-                  })}
+                  message={t(
+                    ($) => {
+                      return $.artifacts.preview.unavailable;
+                    },
+                    {
+                      kind: t(($) => {
+                        return $.artifacts.kinds.csv;
+                      }),
+                    },
+                  )}
                 />
               </ArtifactStageCard>
             </ArtifactStageShell>
@@ -1097,7 +1159,11 @@ function ArtifactCsvBody({ text$ }: { text$: TextPreviewComputed }) {
           return (
             <ArtifactStageShell>
               <ArtifactStageCard>
-                <ArtifactBodyError message={t("artifacts.preview.emptyCsv")} />
+                <ArtifactBodyError
+                  message={t(($) => {
+                    return $.artifacts.preview.emptyCsv;
+                  })}
+                />
               </ArtifactStageCard>
             </ArtifactStageShell>
           );
@@ -1198,7 +1264,12 @@ function ArtifactVideoBody({
             controls
             playsInline
             className="block aspect-[var(--artifact-video-aspect-ratio,16/9)] h-auto w-[min(100cqw,calc(100cqh*var(--artifact-video-aspect-ratio,16/9)))] rounded-xl border border-border/70 bg-black object-contain shadow-sm"
-            aria-label={t("artifacts.preview.videoLabel", { filename })}
+            aria-label={t(
+              ($) => {
+                return $.artifacts.preview.videoLabel;
+              },
+              { filename },
+            )}
             data-testid="artifact-sidebar-body-video"
           />
         )}
@@ -1225,7 +1296,12 @@ function ArtifactAudioBody({
             controls
             preload="metadata"
             className="w-full"
-            aria-label={t("artifacts.preview.audioLabel", { filename })}
+            aria-label={t(
+              ($) => {
+                return $.artifacts.preview.audioLabel;
+              },
+              { filename },
+            )}
             data-testid="artifact-sidebar-body-audio"
           />
         )}
@@ -1266,7 +1342,12 @@ function ArtifactIframeBody({
         focusKey={`${resourceUrl}:${fullscreen ? "fullscreen" : "sidebar"}`}
         focusOnMount={fullscreen && !isPresentationHtml}
         src={resourceUrl}
-        title={t("artifacts.preview.dialogLabel", { filename })}
+        title={t(
+          ($) => {
+            return $.artifacts.preview.dialogLabel;
+          },
+          { filename },
+        )}
         sandbox="allow-same-origin allow-scripts"
         tabIndex={isPresentationHtml ? -1 : undefined}
         className="h-full w-full border-0 bg-background"
@@ -1290,7 +1371,12 @@ function ArtifactIframeBody({
       <div className="flex h-full min-h-0 w-full flex-1 overflow-hidden rounded-xl border border-border/70 bg-background shadow-sm">
         <iframe
           src={src}
-          title={t("artifacts.preview.dialogLabel", { filename })}
+          title={t(
+            ($) => {
+              return $.artifacts.preview.dialogLabel;
+            },
+            { filename },
+          )}
           className="h-full min-h-0 w-full border-0 bg-background"
           data-testid={`artifact-sidebar-body-${kind}`}
         />
@@ -1330,7 +1416,11 @@ function ArtifactGenericBody({ filename }: { filename: string }) {
   return (
     <ArtifactStageShell centered>
       <div className="flex w-full max-w-md flex-col items-center justify-center gap-3 rounded-xl border border-border/70 bg-background p-6 text-center text-muted-foreground shadow-sm">
-        <p className="text-sm">{t("artifacts.preview.noInline")}</p>
+        <p className="text-sm">
+          {t(($) => {
+            return $.artifacts.preview.noInline;
+          })}
+        </p>
         <p className="text-xs">{filename}</p>
       </div>
     </ArtifactStageShell>

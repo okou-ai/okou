@@ -31,22 +31,36 @@ function IosDownload() {
     <Popover>
       <PopoverTrigger render={<Button variant="neutral" size="xs" />}>
         <QrCode size={16} aria-hidden="true" />
-        {t("works.apps.ios.download")}
+        {t(($) => {
+          return $.works.apps.ios.download;
+        })}
       </PopoverTrigger>
       <PopoverContent
         align="start"
         className="w-64"
-        aria-label={t("works.apps.ios.qrTitle", { brandName })}
+        aria-label={t(
+          ($) => {
+            return $.works.apps.ios.qrTitle;
+          },
+          { brandName },
+        )}
       >
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-medium">
-            {t("works.apps.ios.qrTitle", { brandName })}
+            {t(
+              ($) => {
+                return $.works.apps.ios.qrTitle;
+              },
+              { brandName },
+            )}
           </h3>
           <PopoverClose
             render={
               <IconButton
                 className="size-7 shrink-0"
-                aria-label={t("actions.close")}
+                aria-label={t(($) => {
+                  return $.actions.close;
+                })}
               />
             }
           >
@@ -54,7 +68,9 @@ function IosDownload() {
           </PopoverClose>
         </div>
         <p className="mt-2 text-xs leading-5 text-muted-foreground">
-          {t("works.apps.ios.scan")}
+          {t(($) => {
+            return $.works.apps.ios.scan;
+          })}
         </p>
         <div className="mt-3 flex justify-center rounded-lg bg-white p-2">
           <QRCodeSVG
@@ -65,11 +81,15 @@ function IosDownload() {
             bgColor="#ffffff"
             fgColor="#242321"
             role="img"
-            aria-label={t("works.apps.ios.qrLabel")}
+            aria-label={t(($) => {
+              return $.works.apps.ios.qrLabel;
+            })}
           />
         </div>
         <p className="mt-2 text-center text-xs leading-5 text-muted-foreground">
-          {t("works.apps.ios.instructions")}
+          {t(($) => {
+            return $.works.apps.ios.instructions;
+          })}
         </p>
       </PopoverContent>
     </Popover>
@@ -88,7 +108,9 @@ function DesktopDownload() {
         className="h-auto min-h-7 max-w-full whitespace-normal text-left"
         disabled
       >
-        {t("chat.computerUse.checkingCompatibility")}
+        {t(($) => {
+          return $.chat.computerUse.checkingCompatibility;
+        })}
       </Button>
     );
   }
@@ -100,7 +122,9 @@ function DesktopDownload() {
         className="h-auto min-h-7 max-w-full whitespace-normal text-left"
         disabled
       >
-        {t("chat.computerUse.unsupportedIntelMac")}
+        {t(($) => {
+          return $.chat.computerUse.unsupportedIntelMac;
+        })}
       </Button>
     );
   }
@@ -115,7 +139,9 @@ function DesktopDownload() {
       )}
     >
       <Download size={16} aria-hidden="true" />
-      {t("chat.computerUse.downloadMacos")}
+      {t(($) => {
+        return $.chat.computerUse.downloadMacos;
+      })}
     </a>
   );
 }
@@ -126,7 +152,12 @@ export function ChannelAppDownloads() {
 
   return (
     <section
-      aria-label={t("works.apps.title", { brandName })}
+      aria-label={t(
+        ($) => {
+          return $.works.apps.title;
+        },
+        { brandName },
+      )}
       className={surfaceVariants({
         className:
           "flex flex-col justify-between overflow-hidden bg-gray-50 lg:flex-row",
@@ -143,14 +174,23 @@ export function ChannelAppDownloads() {
         <div className="flex min-w-0 flex-col justify-between gap-1 self-stretch">
           <div className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <h2 className="text-sm font-medium">
-              {t("works.apps.ios.title", { brandName })}
+              {t(
+                ($) => {
+                  return $.works.apps.ios.title;
+                },
+                { brandName },
+              )}
             </h2>
             <Badge className="text-xs text-muted-foreground">
-              {t("works.apps.ios.beta")}
+              {t(($) => {
+                return $.works.apps.ios.beta;
+              })}
             </Badge>
           </div>
           <p className="text-xs leading-5 text-muted-foreground">
-            {t("works.apps.ios.description")}
+            {t(($) => {
+              return $.works.apps.ios.description;
+            })}
           </p>
           <div className="flex min-w-0 flex-wrap items-center gap-2 pt-1">
             <IosDownload />
@@ -168,14 +208,23 @@ export function ChannelAppDownloads() {
         <div className="flex min-w-0 flex-col justify-between gap-1 self-stretch">
           <div className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <h2 className="text-sm font-medium">
-              {t("works.apps.desktop.title", { brandName })}
+              {t(
+                ($) => {
+                  return $.works.apps.desktop.title;
+                },
+                { brandName },
+              )}
             </h2>
             <span className="text-xs text-muted-foreground">
-              {t("works.apps.desktop.requirement")}
+              {t(($) => {
+                return $.works.apps.desktop.requirement;
+              })}
             </span>
           </div>
           <p className="text-xs leading-5 text-muted-foreground">
-            {t("works.apps.desktop.description")}
+            {t(($) => {
+              return $.works.apps.desktop.description;
+            })}
           </p>
           <div className="flex min-w-0 flex-wrap items-center gap-2 pt-1">
             <DesktopDownload />

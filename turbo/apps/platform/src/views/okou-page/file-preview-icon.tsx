@@ -199,14 +199,22 @@ function getTextDocumentPreviewIconMeta(
 
   if (AUDIO_FILE_RE.test(lower) || type.startsWith("audio/")) {
     return {
-      label: ext || i18n.t("artifacts.fileBadges.audio"),
+      label:
+        ext ||
+        i18n.t(($) => {
+          return $.artifacts.fileBadges.audio;
+        }),
       bandClassName: "bg-[#7C3AED]",
     };
   }
 
   if (VIDEO_FILE_RE.test(lower) || type.startsWith("video/")) {
     return {
-      label: ext || i18n.t("artifacts.fileBadges.video"),
+      label:
+        ext ||
+        i18n.t(($) => {
+          return $.artifacts.fileBadges.video;
+        }),
       bandClassName: "bg-[#E11D48]",
     };
   }
@@ -255,7 +263,11 @@ function getStructuredFilePreviewIconMeta(
     matchesFilePreviewType(lower, type, ARTWORK_FILE_RE, ["illustrator"])
   ) {
     return {
-      label: ext || i18n.t("artifacts.fileBadges.artwork"),
+      label:
+        ext ||
+        i18n.t(($) => {
+          return $.artifacts.fileBadges.artwork;
+        }),
       bandClassName: "bg-[#D84E1F]",
     };
   }
@@ -286,7 +298,11 @@ function getFilePreviewIconMeta(
   }
 
   return {
-    label: ext ? ext.slice(0, 4) : i18n.t("artifacts.fileBadges.file"),
+    label: ext
+      ? ext.slice(0, 4)
+      : i18n.t(($) => {
+          return $.artifacts.fileBadges.file;
+        }),
     bandClassName: "bg-[#64748B]",
   };
 }

@@ -2,7 +2,7 @@ import { notificationsContract } from "@okouai/api-contracts/contracts/notificat
 import { command } from "ccstate";
 import { resourceUnavailable } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { waitUntil } from "../context/wait-until";
 import type { RouteEntry } from "../route-entry";
@@ -43,18 +43,27 @@ const get$ = command(async ({ get }, signal: AbortSignal) => {
   return result;
 });
 
-const mailRoute = bindAuth({
-  accept: ["agent"],
-  requireOrganization: true,
-  requiredCapability: "notify:write",
-});
-const getRoute = bindAuth({
-  accept: ["agent", "session", "pat"],
-  requireOrganization: true,
-  requiredCapability: "notify:write",
-});
-
 export const notificationsRoutes: readonly RouteEntry[] = [
-  mailRoute(notificationsContract.mail, mail$),
-  getRoute(notificationsContract.get, get$),
+  {
+    route: notificationsContract.mail,
+    handler: authRoute(
+      {
+        accept: ["agent"],
+        requireOrganization: true,
+        requiredCapability: "notify:write",
+      },
+      mail$,
+    ),
+  },
+  {
+    route: notificationsContract.get,
+    handler: authRoute(
+      {
+        accept: ["agent", "session", "pat"],
+        requireOrganization: true,
+        requiredCapability: "notify:write",
+      },
+      get$,
+    ),
+  },
 ];

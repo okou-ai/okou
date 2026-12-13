@@ -41,12 +41,17 @@ export function BillingFeedbackSurvey() {
   }
   const { question, survey, submitted } = session;
   const title = submitted
-    ? (survey.appearance?.thankYouMessageHeader ?? t("billing.feedback.thanks"))
+    ? (survey.appearance?.thankYouMessageHeader ??
+      t(($) => {
+        return $.billing.feedback.thanks;
+      }))
     : question.question;
   const description = submitted
     ? survey.appearance?.thankYouMessageDescription
     : question.description;
-  const closeLabel = t("actions.close");
+  const closeLabel = t(($) => {
+    return $.actions.close;
+  });
   return (
     <Popover
       open
@@ -159,7 +164,9 @@ function BillingFeedbackForm() {
       {otherSelected && (
         <Textarea
           aria-label={question.choices.at(-1)}
-          placeholder={t("billing.feedback.otherPlaceholder")}
+          placeholder={t(($) => {
+            return $.billing.feedback.otherPlaceholder;
+          })}
           value={session.otherText}
           onChange={(event) => {
             setOtherText(event.target.value);
@@ -170,10 +177,14 @@ function BillingFeedbackForm() {
         />
       )}
       <Button type="submit" disabled={!canSubmit} className="w-full">
-        {t("billing.feedback.submitFeedback")}
+        {t(($) => {
+          return $.billing.feedback.submitFeedback;
+        })}
       </Button>
       <p className="text-center text-xs text-muted-foreground">
-        {t("billing.feedback.rewardTerms")}
+        {t(($) => {
+          return $.billing.feedback.rewardTerms;
+        })}
       </p>
     </form>
   );

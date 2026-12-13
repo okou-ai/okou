@@ -93,19 +93,29 @@ function formatDate(
 function rangeLabel(range: UsageRecordRange): string {
   switch (range) {
     case "today": {
-      return i18n.t("usage.range.today");
+      return i18n.t(($) => {
+        return $.usage.range.today;
+      });
     }
     case "yesterday": {
-      return i18n.t("usage.range.yesterday");
+      return i18n.t(($) => {
+        return $.usage.range.yesterday;
+      });
     }
     case "24h": {
-      return i18n.t("usage.range.last24Hours");
+      return i18n.t(($) => {
+        return $.usage.range.last24Hours;
+      });
     }
     case "7d": {
-      return i18n.t("usage.range.last7Days");
+      return i18n.t(($) => {
+        return $.usage.range.last7Days;
+      });
     }
     case "billingPeriod": {
-      return i18n.t("usage.range.billingPeriod");
+      return i18n.t(($) => {
+        return $.usage.range.billingPeriod;
+      });
     }
   }
 }
@@ -161,13 +171,21 @@ function UsageRow({ row, max }: { row: UsageRecordRow; max: number }) {
   const monthDayYearFormat = useGet(monthDayYearFormat$);
   const compactNumberFormat = useGet(compactNumberFormat$);
   const label = row.threadId
-    ? t("usage.records.thread")
-    : t("usage.records.unavailableThread");
+    ? t(($) => {
+        return $.usage.records.thread;
+      })
+    : t(($) => {
+        return $.usage.records.unavailableThread;
+      });
   const title = row.threadId
     ? row.title && row.title.length > 0
       ? row.title
-      : t("usage.records.untitled")
-    : t("usage.records.unavailableThread");
+      : t(($) => {
+          return $.usage.records.untitled;
+        })
+    : t(($) => {
+        return $.usage.records.unavailableThread;
+      });
 
   const closeOnNavigate = (e: MouseEvent<HTMLAnchorElement>) => {
     if (!shouldHandleLinkClick(e)) {
@@ -271,9 +289,13 @@ function UsageRecordSkeleton() {
 
 function emptyTitle(range: UsageRecordRange): string {
   if (range === "billingPeriod") {
-    return i18n.t("usage.records.empty.billingPeriodTitle");
+    return i18n.t(($) => {
+      return $.usage.records.empty.billingPeriodTitle;
+    });
   }
-  return i18n.t("usage.records.empty.rangeTitle");
+  return i18n.t(($) => {
+    return $.usage.records.empty.rangeTitle;
+  });
 }
 
 // The list, the skeleton, and this share the same card so switching ranges does
@@ -318,14 +340,24 @@ function UsageRecordSummary({
   const numberFormat = useGet(numberFormat$);
   const compactNumberFormat = useGet(compactNumberFormat$);
   const kinds = Object.keys(USAGE_KIND_META) as UsageRecordKind[];
-  const threads = t("usage.units.thread", {
-    count,
-    value: numberFormat.format(count),
-  });
-  const credits = t("usage.units.credit", {
-    count: totalCredits,
-    value: compactNumberFormat.format(totalCredits),
-  });
+  const threads = t(
+    ($) => {
+      return $.usage.units.thread;
+    },
+    {
+      count,
+      value: numberFormat.format(count),
+    },
+  );
+  const credits = t(
+    ($) => {
+      return $.usage.units.credit;
+    },
+    {
+      count: totalCredits,
+      value: compactNumberFormat.format(totalCredits),
+    },
+  );
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-3.5">
       <p className="text-sm text-muted-foreground">
@@ -395,7 +427,9 @@ function UsageRecordList({ data }: { data: UsageRecordResponse }) {
               );
             }}
           >
-            {t("usage.records.loadMore")}
+            {t(($) => {
+              return $.usage.records.loadMore;
+            })}
           </Button>
         </div>
       )}
@@ -416,14 +450,18 @@ function UsageRecordContent({
       {loadable.state === "loading" && <UsageRecordSkeleton />}
       {loadable.state === "hasError" && (
         <p className="text-sm text-muted-foreground" role="alert">
-          {t("usage.records.loadError")}
+          {t(($) => {
+            return $.usage.records.loadError;
+          })}
         </p>
       )}
       {loadable.state === "hasData" &&
         (loadable.data.rows.length === 0 ? (
           <UsageRecordEmpty
             title={emptyTitle(range)}
-            description={t("usage.records.empty.description")}
+            description={t(($) => {
+              return $.usage.records.empty.description;
+            })}
           />
         ) : (
           <UsageRecordList data={loadable.data} />
@@ -454,19 +492,27 @@ function TeamMemberUsageContent({
       {loadable.state === "loading" && <UsageRecordSkeleton />}
       {loadable.state === "hasError" && (
         <p className="text-sm text-muted-foreground" role="alert">
-          {t("usage.records.teamLoadError")}
+          {t(($) => {
+            return $.usage.records.teamLoadError;
+          })}
         </p>
       )}
       {loadable.state === "hasData" &&
         (!loadable.data.period ? (
           <UsageRecordEmpty
-            title={t("usage.records.empty.noBillingPeriodTitle")}
-            description={t("usage.records.empty.noBillingPeriodDescription")}
+            title={t(($) => {
+              return $.usage.records.empty.noBillingPeriodTitle;
+            })}
+            description={t(($) => {
+              return $.usage.records.empty.noBillingPeriodDescription;
+            })}
           />
         ) : loadable.data.members.length === 0 ? (
           <UsageRecordEmpty
             title={emptyTitle(range)}
-            description={t("usage.records.empty.teamDescription")}
+            description={t(($) => {
+              return $.usage.records.empty.teamDescription;
+            })}
           />
         ) : (
           <MemberUsageTable

@@ -2,7 +2,7 @@ import { chatThreadFollowupContract } from "@okouai/api-contracts/contracts/chat
 import { command } from "ccstate";
 import { notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
@@ -34,11 +34,17 @@ const suggest$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: result.response };
 });
 
-const suggestRoute = bindOrgAuth({
-  requiredCapability: "chat-event:read",
-  oauthScope: "okou:chat:read",
-});
-
 export const chatThreadFollowupRoutes: readonly RouteEntry[] = [
-  suggestRoute(chatThreadFollowupContract.suggest, suggest$),
+  {
+    route: chatThreadFollowupContract.suggest,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "chat-event:read",
+        oauthScope: "okou:chat:read",
+      },
+      suggest$,
+    ),
+  },
 ];

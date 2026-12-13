@@ -53,7 +53,9 @@ export function KeyValueTable({
   if (entries.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
-        {t("activity.context.none")}
+        {t(($) => {
+          return $.activity.context.none;
+        })}
       </p>
     );
   }
@@ -62,9 +64,17 @@ export function KeyValueTable({
       <TableHeader>
         <TableRow>
           <TableHead className="w-1/3">
-            {keyLabel ?? t("activity.context.name")}
+            {keyLabel ??
+              t(($) => {
+                return $.activity.context.name;
+              })}
           </TableHead>
-          <TableHead>{valueLabel ?? t("activity.context.value")}</TableHead>
+          <TableHead>
+            {valueLabel ??
+              t(($) => {
+                return $.activity.context.value;
+              })}
+          </TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -108,16 +118,24 @@ function useMountKindLabel() {
   return (kind: RunContextStorageMountKind): string => {
     switch (kind) {
       case "memory": {
-        return t("activity.context.mountKind.memory");
+        return t(($) => {
+          return $.activity.context.mountKind.memory;
+        });
       }
       case "instructions": {
-        return t("activity.context.mountKind.instructions");
+        return t(($) => {
+          return $.activity.context.mountKind.instructions;
+        });
       }
       case "skill": {
-        return t("activity.context.mountKind.skill");
+        return t(($) => {
+          return $.activity.context.mountKind.skill;
+        });
       }
       case "template": {
-        return t("activity.context.mountKind.template");
+        return t(($) => {
+          return $.activity.context.mountKind.template;
+        });
       }
     }
   };
@@ -128,19 +146,29 @@ function useMountOutcomeLabel() {
   return (outcome: RunContextStorageMountOutcome): string => {
     switch (outcome) {
       case "applied": {
-        return t("activity.context.mountOutcome.applied");
+        return t(($) => {
+          return $.activity.context.mountOutcome.applied;
+        });
       }
       case "reused": {
-        return t("activity.context.mountOutcome.reused");
+        return t(($) => {
+          return $.activity.context.mountOutcome.reused;
+        });
       }
       case "empty": {
-        return t("activity.context.mountOutcome.empty");
+        return t(($) => {
+          return $.activity.context.mountOutcome.empty;
+        });
       }
       case "skipped": {
-        return t("activity.context.mountOutcome.skipped");
+        return t(($) => {
+          return $.activity.context.mountOutcome.skipped;
+        });
       }
       case "failed": {
-        return t("activity.context.mountOutcome.failed");
+        return t(($) => {
+          return $.activity.context.mountOutcome.failed;
+        });
       }
     }
   };
@@ -182,13 +210,37 @@ function StorageTable({
       <TableHeader>
         <TableRow>
           {showKind && (
-            <TableHead className="w-28">{t("activity.context.type")}</TableHead>
+            <TableHead className="w-28">
+              {t(($) => {
+                return $.activity.context.type;
+              })}
+            </TableHead>
           )}
-          <TableHead>{t("activity.context.storageName")}</TableHead>
-          <TableHead>{t("activity.context.mountPath")}</TableHead>
-          <TableHead>{t("activity.context.version")}</TableHead>
-          <TableHead className="w-28">{t("activity.context.access")}</TableHead>
-          <TableHead className="w-28">{t("activity.context.status")}</TableHead>
+          <TableHead>
+            {t(($) => {
+              return $.activity.context.storageName;
+            })}
+          </TableHead>
+          <TableHead>
+            {t(($) => {
+              return $.activity.context.mountPath;
+            })}
+          </TableHead>
+          <TableHead>
+            {t(($) => {
+              return $.activity.context.version;
+            })}
+          </TableHead>
+          <TableHead className="w-28">
+            {t(($) => {
+              return $.activity.context.access;
+            })}
+          </TableHead>
+          <TableHead className="w-28">
+            {t(($) => {
+              return $.activity.context.status;
+            })}
+          </TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -215,8 +267,12 @@ function StorageTable({
               </TableCell>
               <TableCell className="font-mono text-xs break-all">
                 {item.writeback
-                  ? t("activity.context.readWrite")
-                  : t("activity.context.readOnly")}
+                  ? t(($) => {
+                      return $.activity.context.readWrite;
+                    })
+                  : t(($) => {
+                      return $.activity.context.readOnly;
+                    })}
               </TableCell>
               <TableCell className="text-xs">
                 <Badge
@@ -274,7 +330,9 @@ function SkillsMountGroup({
           );
         });
 
-  const filterLabel = t("activity.context.filterSkills");
+  const filterLabel = t(($) => {
+    return $.activity.context.filterSkills;
+  });
 
   return (
     <div className="rounded-md border">
@@ -297,7 +355,12 @@ function SkillsMountGroup({
             )}
           />
           <span>
-            {t("activity.context.skillsCount", { total: items.length })}
+            {t(
+              ($) => {
+                return $.activity.context.skillsCount;
+              },
+              { total: items.length },
+            )}
           </span>
         </span>
         <span className="flex flex-wrap items-center gap-1.5">
@@ -331,7 +394,9 @@ function SkillsMountGroup({
             <StorageTable items={filtered} showKind={false} />
           ) : (
             <p className="text-sm text-muted-foreground">
-              {t("activity.context.noMatchingSkills")}
+              {t(($) => {
+                return $.activity.context.noMatchingSkills;
+              })}
             </p>
           )}
         </div>
@@ -351,7 +416,11 @@ function CleanupPathsSection({
   }
   return (
     <section>
-      <SectionHeader title={t("activity.context.cleanupPaths")} />
+      <SectionHeader
+        title={t(($) => {
+          return $.activity.context.cleanupPaths;
+        })}
+      />
       <ul className="flex flex-col gap-1 rounded-md border bg-muted/50 p-3">
         {paths.map((path) => {
           return (
@@ -382,7 +451,11 @@ function FeatureFlagsSection({
   });
   return (
     <section>
-      <SectionHeader title={t("activity.context.featureFlags")} />
+      <SectionHeader
+        title={t(($) => {
+          return $.activity.context.featureFlags;
+        })}
+      />
       <div className="flex flex-wrap gap-1.5">
         {sorted.map(([name, enabled]) => {
           return (
@@ -424,10 +497,16 @@ function StorageSection({ context }: { context: RunContextResponse }) {
 
   return (
     <section>
-      <SectionHeader title={t("activity.context.storageMounts")} />
+      <SectionHeader
+        title={t(($) => {
+          return $.activity.context.storageMounts;
+        })}
+      />
       {primaryMounts.length === 0 && skillMounts.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          {t("activity.context.none")}
+          {t(($) => {
+            return $.activity.context.none;
+          })}
         </p>
       ) : (
         <div className="flex flex-col gap-3">
@@ -445,24 +524,38 @@ function StorageSection({ context }: { context: RunContextResponse }) {
 
 export function ContextContent({ context }: { context: RunContextResponse }) {
   const { t } = useTranslation();
-  const none = t("activity.context.none");
+  const none = t(($) => {
+    return $.activity.context.none;
+  });
 
   return (
     <div className="flex flex-col gap-6 pb-8">
       <section>
-        <SectionHeader title={t("activity.context.prompt")} />
+        <SectionHeader
+          title={t(($) => {
+            return $.activity.context.prompt;
+          })}
+        />
         <CodeBlock value={context.prompt} />
       </section>
 
       {context.appendSystemPrompt && (
         <section>
-          <SectionHeader title={t("activity.context.systemPrompt")} />
+          <SectionHeader
+            title={t(($) => {
+              return $.activity.context.systemPrompt;
+            })}
+          />
           <CodeBlock value={context.appendSystemPrompt} />
         </section>
       )}
 
       <section>
-        <SectionHeader title={t("activity.context.runId")} />
+        <SectionHeader
+          title={t(($) => {
+            return $.activity.context.runId;
+          })}
+        />
         <p className="text-sm font-mono text-muted-foreground">
           {context.runId}
         </p>
@@ -470,7 +563,11 @@ export function ContextContent({ context }: { context: RunContextResponse }) {
 
       {context.sessionId && (
         <section>
-          <SectionHeader title={t("activity.context.session")} />
+          <SectionHeader
+            title={t(($) => {
+              return $.activity.context.session;
+            })}
+          />
           <p className="text-sm font-mono text-muted-foreground">
             {context.sessionId}
           </p>
@@ -482,7 +579,11 @@ export function ContextContent({ context }: { context: RunContextResponse }) {
 
       {/* Secrets */}
       <section>
-        <SectionHeader title={t("activity.context.secrets")} />
+        <SectionHeader
+          title={t(($) => {
+            return $.activity.context.secrets;
+          })}
+        />
         {context.secretNames.length > 0 ? (
           <div className="flex flex-wrap gap-1.5">
             {context.secretNames.map((name) => {
@@ -503,7 +604,11 @@ export function ContextContent({ context }: { context: RunContextResponse }) {
 
       {/* Variables */}
       <section>
-        <SectionHeader title={t("activity.context.variables")} />
+        <SectionHeader
+          title={t(($) => {
+            return $.activity.context.variables;
+          })}
+        />
         {context.vars ? (
           <KeyValueTable data={context.vars} />
         ) : (
@@ -513,13 +618,21 @@ export function ContextContent({ context }: { context: RunContextResponse }) {
 
       {/* Environment Mapping */}
       <section>
-        <SectionHeader title={t("activity.context.environmentMapping")} />
+        <SectionHeader
+          title={t(($) => {
+            return $.activity.context.environmentMapping;
+          })}
+        />
         <KeyValueTable data={context.environment} />
       </section>
 
       {/* Firewalls */}
       <section>
-        <SectionHeader title={t("activity.context.firewalls")} />
+        <SectionHeader
+          title={t(($) => {
+            return $.activity.context.firewalls;
+          })}
+        />
         {context.firewalls.length > 0 ? (
           <CodeBlock value={JSON.stringify(context.firewalls, null, 2)} />
         ) : (
@@ -531,7 +644,11 @@ export function ContextContent({ context }: { context: RunContextResponse }) {
       {context.networkPolicies &&
         Object.keys(context.networkPolicies).length > 0 && (
           <section>
-            <SectionHeader title={t("activity.context.networkPolicies")} />
+            <SectionHeader
+              title={t(($) => {
+                return $.activity.context.networkPolicies;
+              })}
+            />
             <CodeBlock
               value={JSON.stringify(context.networkPolicies, null, 2)}
             />

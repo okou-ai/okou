@@ -99,10 +99,16 @@ function LocalFolderTooltipBody({
   const { t } = useTranslation();
   const statusLabel =
     status === "allowed"
-      ? t("projects.localFolderAccessActive")
+      ? t(($) => {
+          return $.projects.localFolderAccessActive;
+        })
       : status === "needs-access"
-        ? t("projects.localFolderNeedsAccess")
-        : t("projects.localFolderUnavailable");
+        ? t(($) => {
+            return $.projects.localFolderNeedsAccess;
+          })
+        : t(($) => {
+            return $.projects.localFolderUnavailable;
+          });
   return (
     <div className="flex max-w-xs flex-col gap-0.5 text-left">
       <span className="break-all font-medium">
@@ -141,7 +147,9 @@ function ComposerProjectMenuItems({
         }}
       >
         <FolderPlus className="text-muted-foreground" aria-hidden="true" />
-        {t("projects.new")}
+        {t(($) => {
+          return $.projects.new;
+        })}
       </DropdownMenuItem>
       {projects.length > 0 && (
         <>
@@ -186,7 +194,9 @@ function ComposerProjectMenuItems({
             }}
           >
             <X className="text-muted-foreground" aria-hidden="true" />
-            {t("projects.remove")}
+            {t(($) => {
+              return $.projects.remove;
+            })}
           </DropdownMenuItem>
         </>
       )}
@@ -206,7 +216,9 @@ export function useComposerProjectMenuItem(
   return {
     id: "project",
     Icon: Folder,
-    label: t("projects.project"),
+    label: t(($) => {
+      return $.projects.project;
+    }),
     submenu: <ComposerProjectMenuItems project={signals.project} />,
   };
 }
@@ -228,7 +240,12 @@ function ComposerSegmentedProjectChip({
   const mountRemoteDirectory = useSet(mountRemoteDeviceDirectory$);
   const resolved = resolveLocalFolderDevice(devices, connectionId, now());
   const folderName = folderBasename(path);
-  const removeLabel = t("projects.removeFromNewChat", { name: project.name });
+  const removeLabel = t(
+    ($) => {
+      return $.projects.removeFromNewChat;
+    },
+    { name: project.name },
+  );
   return (
     <>
       <div className="h-5 w-px shrink-0 bg-divider/60" aria-hidden />
@@ -322,7 +339,12 @@ function ComposerProjectChip({
         icon={<ProjectFolderIcon name={current.name} />}
         label={projectNameParts(current.name).text}
         labelClassName="max-w-40 truncate"
-        removeLabel={t("projects.removeFromNewChat", { name: current.name })}
+        removeLabel={t(
+          ($) => {
+            return $.projects.removeFromNewChat;
+          },
+          { name: current.name },
+        )}
         onRemove={onRemove}
       />
     </>

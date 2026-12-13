@@ -16,7 +16,7 @@ import {
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { setResHeader$, request$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
@@ -207,28 +207,31 @@ const deleteFeatureSwitchesInner$ = command(
   },
 );
 
-const featureSwitchRoute = bindAuth({
-  ...featureSwitchesAuthOptions,
-  acceptAnySandboxCapability: true,
-});
-const featureSwitchesRoute = bindAuth(featureSwitchesAuthOptions);
-
 export const featureSwitchesRoutes: readonly RouteEntry[] = [
-  featureSwitchRoute(
-    featureSwitchesContract.enabled,
-    enabledFeatureSwitchesResponse$,
-  ),
-  featureSwitchesRoute(
-    featureSwitchesContract.lab,
-    labFeatureSwitchesResponse$,
-  ),
-  featureSwitchRoute(featureSwitchesContract.get, featureSwitchesResponse$),
-  featureSwitchesRoute(
-    featureSwitchesContract.update,
-    updateFeatureSwitchesInner$,
-  ),
-  featureSwitchesRoute(
-    featureSwitchesContract.delete,
-    deleteFeatureSwitchesInner$,
-  ),
+  {
+    route: featureSwitchesContract.enabled,
+    handler: authRoute(
+      { ...featureSwitchesAuthOptions, acceptAnySandboxCapability: true },
+      enabledFeatureSwitchesResponse$,
+    ),
+  },
+  {
+    route: featureSwitchesContract.lab,
+    handler: authRoute(featureSwitchesAuthOptions, labFeatureSwitchesResponse$),
+  },
+  {
+    route: featureSwitchesContract.get,
+    handler: authRoute(
+      { ...featureSwitchesAuthOptions, acceptAnySandboxCapability: true },
+      featureSwitchesResponse$,
+    ),
+  },
+  {
+    route: featureSwitchesContract.update,
+    handler: authRoute(featureSwitchesAuthOptions, updateFeatureSwitchesInner$),
+  },
+  {
+    route: featureSwitchesContract.delete,
+    handler: authRoute(featureSwitchesAuthOptions, deleteFeatureSwitchesInner$),
+  },
 ];

@@ -12,7 +12,9 @@ export const pastedTextFile$ = command(
     }
     const sequence = get(pastedTextSequence$) + 1;
     set(pastedTextSequence$, sequence);
-    const label = i18n.t("chat.attachments.pastedText");
+    const label = i18n.t(($) => {
+      return $.chat.attachments.pastedText;
+    });
     return new File([text], `${label}-${sequence}.txt`, {
       type: "text/plain",
     });

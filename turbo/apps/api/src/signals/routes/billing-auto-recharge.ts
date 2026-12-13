@@ -3,7 +3,7 @@ import { billingAutoRechargeContract } from "@okouai/api-contracts/contracts/bil
 
 import { badRequestMessage } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { orgRoute } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import {
   autoRechargeConfig,
@@ -74,6 +74,18 @@ const updateAutoRechargeInner$ = command(
 );
 
 export const billingAutoRechargeRoutes: readonly RouteEntry[] = [
-  orgRoute(billingAutoRechargeContract.get, getAutoRechargeInner$),
-  orgRoute(billingAutoRechargeContract.update, updateAutoRechargeInner$),
+  {
+    route: billingAutoRechargeContract.get,
+    handler: authRoute(
+      { requireOrganization: true, missingOrganizationStatus: 401 },
+      getAutoRechargeInner$,
+    ),
+  },
+  {
+    route: billingAutoRechargeContract.update,
+    handler: authRoute(
+      { requireOrganization: true, missingOrganizationStatus: 401 },
+      updateAutoRechargeInner$,
+    ),
+  },
 ];

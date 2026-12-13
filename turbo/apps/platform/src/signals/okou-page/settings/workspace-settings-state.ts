@@ -500,7 +500,11 @@ export const saveOrgProfile$ = command(
     signal.throwIfAborted();
     await clerk?.organization?.reload();
     signal.throwIfAborted();
-    toast.success(i18n.t("settings.workspace.toasts.updated"));
+    toast.success(
+      i18n.t(($) => {
+        return $.settings.workspace.toasts.updated;
+      }),
+    );
   },
 );
 
@@ -519,7 +523,11 @@ export const leaveOrg$ = command(
     signal.throwIfAborted();
     await clerk?.setActive({ organization: null });
     signal.throwIfAborted();
-    toast.success(i18n.t("settings.workspace.toasts.left"));
+    toast.success(
+      i18n.t(($) => {
+        return $.settings.workspace.toasts.left;
+      }),
+    );
     window.location.href = resolveAppAuthUrl(
       "/sign-in/tasks/choose-organization",
     );
@@ -541,7 +549,11 @@ export const deleteOrg$ = command(
     signal.throwIfAborted();
     await clerk?.setActive({ organization: null });
     signal.throwIfAborted();
-    toast.success(i18n.t("settings.workspace.toasts.deleted"));
+    toast.success(
+      i18n.t(($) => {
+        return $.settings.workspace.toasts.deleted;
+      }),
+    );
     window.location.href = resolveAppAuthUrl(
       "/sign-in/tasks/choose-organization",
     );
@@ -614,7 +626,12 @@ export const inviteMember$ = command(
     );
     signal.throwIfAborted();
     toast.success(
-      i18n.t("settings.workspace.toasts.invitationSent", { email }),
+      i18n.t(
+        ($) => {
+          return $.settings.workspace.toasts.invitationSent;
+        },
+        { email },
+      ),
     );
     set(refreshOrgMembers$);
     set(internalInviteDialogOpen$, false);
@@ -658,9 +675,12 @@ export const confirmInvitePurchase$ = command(
       preview.attribution,
     );
     toast.success(
-      i18n.t("settings.workspace.toasts.invitationSent", {
-        email: preview.email,
-      }),
+      i18n.t(
+        ($) => {
+          return $.settings.workspace.toasts.invitationSent;
+        },
+        { email: preview.email },
+      ),
     );
     set(internalInvitePurchasePreview$, null);
     set(internalInviteEmail$, "");
@@ -684,7 +704,14 @@ export const changeRole$ = command(
       [200],
     );
     signal.throwIfAborted();
-    toast.success(i18n.t("settings.workspace.toasts.roleUpdated", { email }));
+    toast.success(
+      i18n.t(
+        ($) => {
+          return $.settings.workspace.toasts.roleUpdated;
+        },
+        { email },
+      ),
+    );
     const clerk = await get(clerk$);
     signal.throwIfAborted();
     await clerk.session?.getToken({ skipCache: true });
@@ -713,7 +740,14 @@ export const removeMember$ = command(
       [200],
     );
     signal.throwIfAborted();
-    toast.success(i18n.t("settings.workspace.toasts.memberRemoved", { email }));
+    toast.success(
+      i18n.t(
+        ($) => {
+          return $.settings.workspace.toasts.memberRemoved;
+        },
+        { email },
+      ),
+    );
     set(refreshOrgMembers$);
     set(reloadBillingStatus$);
     set(reloadUsagePackManagement$);
@@ -736,11 +770,23 @@ export const revokeInvitation$ = command(
     );
     signal.throwIfAborted();
     if (result.status === 200) {
-      toast.success(i18n.t("settings.workspace.toasts.invitationRevoked"));
+      toast.success(
+        i18n.t(($) => {
+          return $.settings.workspace.toasts.invitationRevoked;
+        }),
+      );
     } else if (result.body.error.code === "INVITATION_ALREADY_ACCEPTED") {
-      toast.info(i18n.t("settings.workspace.toasts.invitationAlreadyAccepted"));
+      toast.info(
+        i18n.t(($) => {
+          return $.settings.workspace.toasts.invitationAlreadyAccepted;
+        }),
+      );
     } else if (result.body.error.code === "INVITATION_UNAVAILABLE") {
-      toast.info(i18n.t("settings.workspace.toasts.invitationUnavailable"));
+      toast.info(
+        i18n.t(($) => {
+          return $.settings.workspace.toasts.invitationUnavailable;
+        }),
+      );
     } else {
       return await accept(Promise.resolve(result), [200], signal);
     }
@@ -762,7 +808,9 @@ export const acceptRequest$ = command(
     );
     signal.throwIfAborted();
     toast.success(
-      i18n.t("settings.workspace.toasts.membershipRequestAccepted"),
+      i18n.t(($) => {
+        return $.settings.workspace.toasts.membershipRequestAccepted;
+      }),
     );
     set(refreshOrgMembers$);
   },
@@ -781,7 +829,9 @@ export const rejectRequest$ = command(
     );
     signal.throwIfAborted();
     toast.success(
-      i18n.t("settings.workspace.toasts.membershipRequestRejected"),
+      i18n.t(($) => {
+        return $.settings.workspace.toasts.membershipRequestRejected;
+      }),
     );
     set(refreshOrgMembers$);
   },

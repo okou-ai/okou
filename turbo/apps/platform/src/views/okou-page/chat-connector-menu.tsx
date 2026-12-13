@@ -59,7 +59,9 @@ function ChatAccountChoiceRow({
           )}
           {account.connectionStatus !== "connected" && (
             <span className="block truncate text-xs text-muted-foreground">
-              {t("connectors.accounts.reconnectRequired")}
+              {t(($) => {
+                return $.connectors.accounts.reconnectRequired;
+              })}
             </span>
           )}
         </span>
@@ -99,8 +101,12 @@ function ChatAccountChoices({
         <div className="px-3 pb-2">
           <Input
             value={search}
-            aria-label={t("connectors.accounts.find")}
-            placeholder={t("connectors.accounts.find")}
+            aria-label={t(($) => {
+              return $.connectors.accounts.find;
+            })}
+            placeholder={t(($) => {
+              return $.connectors.accounts.find;
+            })}
             onChange={(event) => {
               setSearch(event.currentTarget.value, signal);
             }}
@@ -133,19 +139,25 @@ function ChatAccountChoices({
       </div>
       {list.state === "loading" && !page && (
         <LoadingSkeleton
-          label={t("connectors.accounts.loading")}
+          label={t(($) => {
+            return $.connectors.accounts.loading;
+          })}
           variant="rows"
           className="px-3 py-2"
         />
       )}
       {list.state === "hasError" && (
         <p className="px-3 py-2 text-sm text-muted-foreground">
-          {t("connectors.accounts.accountsUnavailable")}
+          {t(($) => {
+            return $.connectors.accounts.accountsUnavailable;
+          })}
         </p>
       )}
       {policies.state === "hasError" && (
         <p role="alert" className="px-3 py-2 text-sm text-destructive">
-          {t("connectorChatAccess.memberPolicyLoadFailed")}
+          {t(($) => {
+            return $.connectorChatAccess.memberPolicyLoadFailed;
+          })}
         </p>
       )}
       {page?.nextCursor && (
@@ -156,7 +168,9 @@ function ChatAccountChoices({
             detach(loadMore(signal), Reason.DomCallback);
           }}
         >
-          {t("connectors.accounts.loadMore")}
+          {t(($) => {
+            return $.connectors.accounts.loadMore;
+          })}
         </Button>
       )}
     </>
@@ -197,9 +211,12 @@ function ConnectorOverviewRow({
       <span className="min-w-0 flex-1 truncate text-sm">{entry.label}</span>
       {entry.accounts.length > 1 && (
         <span className="shrink-0 text-xs text-muted-foreground">
-          {t("connectorChatAccess.totalAccounts", {
-            value: entry.accounts.length,
-          })}
+          {t(
+            ($) => {
+              return $.connectorChatAccess.totalAccounts;
+            },
+            { value: entry.accounts.length },
+          )}
         </span>
       )}
     </>
@@ -231,7 +248,9 @@ function ConnectorOverviewRow({
           {entry.target.kind === "builtin" && entry.hasPermissions && (
             <SlidersHorizontal
               size={16}
-              aria-label={t("connectorChatAccess.permissions")}
+              aria-label={t(($) => {
+                return $.connectorChatAccess.permissions;
+              })}
               className="shrink-0 text-muted-foreground"
             />
           )}
@@ -346,7 +365,9 @@ function AccountPanelFooter({
             aria-hidden="true"
             className="text-muted-foreground"
           />
-          {t("connectorChatAccess.permissions")}
+          {t(($) => {
+            return $.connectorChatAccess.permissions;
+          })}
         </Button>
       )}
       <Button
@@ -358,7 +379,9 @@ function AccountPanelFooter({
         }}
       >
         <Users size={16} aria-hidden="true" className="text-muted-foreground" />
-        {t("connectorChatAccess.manageAccounts")}
+        {t(($) => {
+          return $.connectorChatAccess.manageAccounts;
+        })}
       </Button>
     </div>
   );
@@ -384,7 +407,9 @@ function ChatConnectorOverviewRetry({
           retry();
         }}
       >
-        {t("chat.errors.recovery.tryAgain")}
+        {t(($) => {
+          return $.chat.errors.recovery.tryAgain;
+        })}
       </Button>
     </div>
   );
@@ -434,7 +459,9 @@ function useConnectorOverview(signals: ComposerSignals) {
     overview.state === "hasData" ? overview.data : (previous ?? []);
   const loading = overview.state === "loading" && !previous;
   const error = failed
-    ? t("connectors.accounts.accountsUnavailable")
+    ? t(($) => {
+        return $.connectors.accounts.accountsUnavailable;
+      })
     : undefined;
   return { entries, loading, failed, error };
 }
@@ -449,7 +476,9 @@ export function SidebarConnectors({
   const { t } = useTranslation();
   const { entries, loading, failed, error } = useConnectorOverview(signals);
   const term = search.trim().toLocaleLowerCase();
-  const permissionMatch = t("connectorChatAccess.permissions")
+  const permissionMatch = t(($) => {
+    return $.connectorChatAccess.permissions;
+  })
     .toLocaleLowerCase()
     .includes(term);
   const filtered = entries.filter((entry) => {
@@ -468,9 +497,19 @@ export function SidebarConnectors({
         </p>
       )}
       {loading ? (
-        <LoadingSkeleton label={t("connectors.accounts.loading")} count={2} />
+        <LoadingSkeleton
+          label={t(($) => {
+            return $.connectors.accounts.loading;
+          })}
+          count={2}
+        />
       ) : (
-        <div role="list" aria-label={t("chat.connectors.title")}>
+        <div
+          role="list"
+          aria-label={t(($) => {
+            return $.chat.connectors.title;
+          })}
+        >
           <ChatConnectorOverviewRetry signals={signals} failed={failed} />
           <ChatConnectorOverviewList
             inline
@@ -482,8 +521,15 @@ export function SidebarConnectors({
       {!loading && !failed && filtered.length === 0 && (
         <p className="break-words px-2 py-3 text-sm text-muted-foreground">
           {term
-            ? t("connectors.catalog.empty.search", { search })
-            : t("connectors.catalog.empty.connected")}
+            ? t(
+                ($) => {
+                  return $.connectors.catalog.empty.search;
+                },
+                { search },
+              )
+            : t(($) => {
+                return $.connectors.catalog.empty.connected;
+              })}
         </p>
       )}
     </>

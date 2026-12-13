@@ -189,7 +189,12 @@ export const resolvePromptGenerationTemplate$ = command(
 
 export const setupPromptPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    set(updateDocumentTitle$, i18n.t("chat.promptDocumentTitle"));
+    set(
+      updateDocumentTitle$,
+      i18n.t(($) => {
+        return $.chat.promptDocumentTitle;
+      }),
+    );
 
     const params = get(searchParams$);
     const handoff = await set(loadMarketingHandoff$, signal);

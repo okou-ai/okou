@@ -85,7 +85,12 @@ export const startUserExport$ = command(
       return;
     }
 
-    set(exportStartError$, i18n.t("settings.export.errors.rateLimited"));
+    set(
+      exportStartError$,
+      i18n.t(($) => {
+        return $.settings.export.errors.rateLimited;
+      }),
+    );
     set(watchUserExportStatus$, signal);
   },
 );

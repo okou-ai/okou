@@ -53,7 +53,9 @@ function PhoneRow({
           </span>
           {!device.online && (
             <span className="block text-xs text-muted-foreground">
-              {t("chat.computerUse.offline")}
+              {t(($) => {
+                return $.chat.computerUse.offline;
+              })}
             </span>
           )}
         </span>
@@ -94,12 +96,16 @@ function PhoneUseDevices({ signals }: { signals: ComposerConnectorSignals }) {
   return (
     <div className="shrink-0 border-t border-divider bg-gray-50 p-1">
       <div className="px-2 pb-1 pt-1 text-xs text-muted-foreground">
-        {t("chat.phoneUse.yourPhone")}
+        {t(($) => {
+          return $.chat.phoneUse.yourPhone;
+        })}
       </div>
       {visibleDevices.length > 0 ? (
         <ul
           className="flex max-h-[96px] flex-col overflow-y-auto"
-          aria-label={t("chat.phoneUse.yourPhone")}
+          aria-label={t(($) => {
+            return $.chat.phoneUse.yourPhone;
+          })}
         >
           {visibleDevices.map((device) => {
             return (
@@ -110,16 +116,24 @@ function PhoneUseDevices({ signals }: { signals: ComposerConnectorSignals }) {
       ) : (
         <p className="px-2 py-1.5 text-xs text-muted-foreground" role="status">
           {devices.state === "hasError"
-            ? t("chat.phoneUse.loadError")
+            ? t(($) => {
+                return $.chat.phoneUse.loadError;
+              })
             : devices.state === "hasData"
-              ? t("chat.phoneUse.noPhones")
-              : t("chat.phoneUse.loading")}
+              ? t(($) => {
+                  return $.chat.phoneUse.noPhones;
+                })
+              : t(($) => {
+                  return $.chat.phoneUse.loading;
+                })}
         </p>
       )}
       {(selection.state === "hasError" ||
         (devices.state === "hasError" && visibleDevices.length > 0)) && (
         <p className="px-2 py-1.5 text-xs text-destructive" role="alert">
-          {t("chat.phoneUse.loadError")}
+          {t(($) => {
+            return $.chat.phoneUse.loadError;
+          })}
         </p>
       )}
       <PopoverClose
@@ -132,7 +146,9 @@ function PhoneUseDevices({ signals }: { signals: ComposerConnectorSignals }) {
             }}
           >
             <Plug size={16} className="shrink-0" />
-            {t("chat.phoneUse.connectMyPhone")}
+            {t(($) => {
+              return $.chat.phoneUse.connectMyPhone;
+            })}
           </button>
         }
       />
@@ -167,10 +183,14 @@ export function PhoneUseDeviceSetup() {
       </span>
       <span className="grid min-w-0 flex-1 gap-1">
         <span className="text-sm font-medium">
-          {t("chat.phoneUse.connectMyPhone")}
+          {t(($) => {
+            return $.chat.phoneUse.connectMyPhone;
+          })}
         </span>
         <span className="text-xs font-normal leading-relaxed text-muted-foreground">
-          {t("chat.phoneUse.setupDescription")}
+          {t(($) => {
+            return $.chat.phoneUse.setupDescription;
+          })}
         </span>
       </span>
       <ChevronRight
@@ -185,14 +205,22 @@ export function PhoneUseDeviceSetup() {
       <DialogTrigger render={choice} />
       <DialogContent maxWidth="md">
         <DialogHeader>
-          <DialogTitle>{t("chat.phoneUse.openApp")}</DialogTitle>
+          <DialogTitle>
+            {t(($) => {
+              return $.chat.phoneUse.openApp;
+            })}
+          </DialogTitle>
           <DialogDescription>
-            {t("chat.phoneUse.openAppDescription")}
+            {t(($) => {
+              return $.chat.phoneUse.openAppDescription;
+            })}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <DialogClose render={<Button />}>
-            {t("chat.phoneUse.done")}
+            {t(($) => {
+              return $.chat.phoneUse.done;
+            })}
           </DialogClose>
         </DialogFooter>
       </DialogContent>
@@ -223,36 +251,62 @@ export function PhoneUseSetupDialog({
         }}
       >
         <DialogHeader>
-          <DialogTitle>{t("chat.phoneUse.connectMyPhone")}</DialogTitle>
+          <DialogTitle>
+            {t(($) => {
+              return $.chat.phoneUse.connectMyPhone;
+            })}
+          </DialogTitle>
           <DialogDescription>
-            {t("chat.phoneUse.setupDescription")}
+            {t(($) => {
+              return $.chat.phoneUse.setupDescription;
+            })}
           </DialogDescription>
         </DialogHeader>
         <DialogBody>
           <ol className="list-decimal space-y-4 pl-5 text-sm">
             <li>
-              <p className="font-medium">{t("chat.phoneUse.openApp")}</p>
+              <p className="font-medium">
+                {t(($) => {
+                  return $.chat.phoneUse.openApp;
+                })}
+              </p>
               <p className="mt-1 text-muted-foreground">
-                {t("chat.phoneUse.openAppDescription")}
+                {t(($) => {
+                  return $.chat.phoneUse.openAppDescription;
+                })}
               </p>
             </li>
             <li>
-              <p className="font-medium">{t("chat.phoneUse.allowChat")}</p>
+              <p className="font-medium">
+                {t(($) => {
+                  return $.chat.phoneUse.allowChat;
+                })}
+              </p>
               <p className="mt-1 text-muted-foreground">
-                {t("chat.phoneUse.allowChatDescription")}
+                {t(($) => {
+                  return $.chat.phoneUse.allowChatDescription;
+                })}
               </p>
             </li>
             <li>
-              <p className="font-medium">{t("chat.phoneUse.startTask")}</p>
+              <p className="font-medium">
+                {t(($) => {
+                  return $.chat.phoneUse.startTask;
+                })}
+              </p>
               <p className="mt-1 text-muted-foreground">
-                {t("chat.phoneUse.startTaskDescription")}
+                {t(($) => {
+                  return $.chat.phoneUse.startTaskDescription;
+                })}
               </p>
             </li>
           </ol>
         </DialogBody>
         <DialogFooter>
           <DialogClose render={<Button />}>
-            {t("chat.phoneUse.done")}
+            {t(($) => {
+              return $.chat.phoneUse.done;
+            })}
           </DialogClose>
         </DialogFooter>
       </DialogContent>

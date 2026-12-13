@@ -23,7 +23,11 @@ export function BrowserFrameRateMenu({
   const change = useSet(signals.changeEnabled$);
   return (
     <DropdownMenuSub>
-      <DropdownMenuSubTrigger>{t("browserViewer.fps")}</DropdownMenuSubTrigger>
+      <DropdownMenuSubTrigger>
+        {t(($) => {
+          return $.browserViewer.fps;
+        })}
+      </DropdownMenuSubTrigger>
       <DropdownMenuSubContent side="left">
         <DropdownMenuRadioGroup
           value={enabled ? "on" : "off"}
@@ -39,7 +43,13 @@ export function BrowserFrameRateMenu({
                 value={value ? "on" : "off"}
               >
                 <span className="flex-1">
-                  {value ? t("browserViewer.fpsOn") : t("browserViewer.fpsOff")}
+                  {value
+                    ? t(($) => {
+                        return $.browserViewer.fpsOn;
+                      })
+                    : t(($) => {
+                        return $.browserViewer.fpsOff;
+                      })}
                 </span>
                 <DropdownMenuRadioItemIndicator />
               </DropdownMenuRadioItem>
@@ -95,9 +105,12 @@ function FrameRateDisplay({ signals }: { readonly signals: FrameRateSignals }) {
     <svg
       data-browser-fps-overlay
       role="img"
-      aria-label={t("browserViewer.fpsReading", {
-        value: snapshot.value ?? "—",
-      })}
+      aria-label={t(
+        ($) => {
+          return $.browserViewer.fpsReading;
+        },
+        { value: snapshot.value ?? "—" },
+      )}
       className="pointer-events-none absolute inset-0 z-10 h-full w-full"
     >
       <foreignObject x={position.x} y={position.y} width={128} height={48}>
@@ -107,7 +120,11 @@ function FrameRateDisplay({ signals }: { readonly signals: FrameRateSignals }) {
         >
           <div className="flex w-11 shrink-0 flex-col items-center justify-center px-0.5">
             <span className="text-xl leading-6">{snapshot.value ?? "—"}</span>
-            <span className="text-xs leading-4">{t("browserViewer.fps")}</span>
+            <span className="text-xs leading-4">
+              {t(($) => {
+                return $.browserViewer.fps;
+              })}
+            </span>
           </div>
           <svg
             viewBox="0 0 84 48"

@@ -58,7 +58,12 @@ export function ArtifactPreviewCloseButton() {
   const { t } = useTranslation();
   const close = useCloseArtifactPreview();
   return (
-    <DialogIconButton ariaLabel={t("artifacts.actions.close")} onClick={close}>
+    <DialogIconButton
+      ariaLabel={t(($) => {
+        return $.artifacts.actions.close;
+      })}
+      onClick={close}
+    >
       <X size={18} />
     </DialogIconButton>
   );

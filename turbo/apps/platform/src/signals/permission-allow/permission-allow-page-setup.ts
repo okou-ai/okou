@@ -9,7 +9,12 @@ import { hideAppSkeleton$ } from "../app-skeleton.ts";
 export const setupPermissionAllowPage$ = command(
   async ({ set }, signal: AbortSignal) => {
     set(updatePage$, createElement(PermissionAllowPage), "standalone");
-    set(updateDocumentTitle$, i18n.t("connectors.permissions.permissions"));
+    set(
+      updateDocumentTitle$,
+      i18n.t(($) => {
+        return $.connectors.permissions.permissions;
+      }),
+    );
 
     await set(hideAppSkeleton$, signal);
   },

@@ -3,5 +3,11 @@ import { LoadErrorRow } from "@okouai/ui";
 
 export function VncLoadError() {
   const { t } = useTranslation();
-  return <LoadErrorRow message={t("vnc.loadFailed")} />;
+  return (
+    <LoadErrorRow
+      message={t(($) => {
+        return $.vnc.loadFailed;
+      })}
+    />
+  );
 }

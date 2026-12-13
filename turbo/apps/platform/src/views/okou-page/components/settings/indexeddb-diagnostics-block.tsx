@@ -45,23 +45,33 @@ function IndexedDbDiagnosticsSummary({
           id="indexeddb-diagnostics-title"
           className="text-sm font-medium text-foreground"
         >
-          {t("settings.preferences.debug.indexedDb.title")}
+          {t(($) => {
+            return $.settings.preferences.debug.indexedDb.title;
+          })}
         </span>
         <span className="text-sm text-muted-foreground">
-          {t("settings.preferences.debug.indexedDb.description")}
+          {t(($) => {
+            return $.settings.preferences.debug.indexedDb.description;
+          })}
         </span>
         <span className="flex flex-wrap gap-1.5 font-mono text-[11px] text-foreground">
           <Badge>
-            {t("settings.preferences.debug.indexedDb.schema")}:{" "}
-            {diagnostics.version}
+            {t(($) => {
+              return $.settings.preferences.debug.indexedDb.schema;
+            })}
+            : {diagnostics.version}
           </Badge>
           <Badge>
-            {t("settings.preferences.debug.indexedDb.stores")}:{" "}
-            {numberFormat.format(diagnostics.stores.length)}
+            {t(($) => {
+              return $.settings.preferences.debug.indexedDb.stores;
+            })}
+            : {numberFormat.format(diagnostics.stores.length)}
           </Badge>
           <Badge>
-            {t("settings.preferences.debug.indexedDb.records")}:{" "}
-            {numberFormat.format(totalRecords(diagnostics))}
+            {t(($) => {
+              return $.settings.preferences.debug.indexedDb.records;
+            })}
+            : {numberFormat.format(totalRecords(diagnostics))}
           </Badge>
         </span>
       </span>
@@ -93,10 +103,14 @@ function SnapshotMeasurement() {
             id="indexeddb-snapshot-title"
             className="text-sm font-medium text-foreground"
           >
-            {t("settings.preferences.debug.indexedDb.snapshotTitle")}
+            {t(($) => {
+              return $.settings.preferences.debug.indexedDb.snapshotTitle;
+            })}
           </h3>
           <p className="text-xs leading-5 text-muted-foreground">
-            {t("settings.preferences.debug.indexedDb.snapshotDescription")}
+            {t(($) => {
+              return $.settings.preferences.debug.indexedDb.snapshotDescription;
+            })}
           </p>
         </div>
         <Button
@@ -110,25 +124,36 @@ function SnapshotMeasurement() {
           }}
         >
           {loading
-            ? t("settings.preferences.debug.indexedDb.measuring")
-            : t("settings.preferences.debug.indexedDb.measureSnapshot")}
+            ? t(($) => {
+                return $.settings.preferences.debug.indexedDb.measuring;
+              })
+            : t(($) => {
+                return $.settings.preferences.debug.indexedDb.measureSnapshot;
+              })}
         </Button>
       </div>
       {measurement.state === "hasError" && (
         <p role="status" className="text-xs text-destructive">
-          {t("settings.preferences.debug.indexedDb.measurementUnavailable")}
+          {t(($) => {
+            return $.settings.preferences.debug.indexedDb
+              .measurementUnavailable;
+          })}
         </p>
       )}
       {result === null && (
         <p role="status" className="text-xs text-muted-foreground">
-          {t("settings.preferences.debug.indexedDb.snapshotEmpty")}
+          {t(($) => {
+            return $.settings.preferences.debug.indexedDb.snapshotEmpty;
+          })}
         </p>
       )}
       {result && (
         <dl className="grid gap-3 rounded-md bg-muted/30 p-3 sm:grid-cols-3">
           <div>
             <dt className="text-xs text-muted-foreground">
-              {t("settings.preferences.debug.indexedDb.snapshotThreads")}
+              {t(($) => {
+                return $.settings.preferences.debug.indexedDb.snapshotThreads;
+              })}
             </dt>
             <dd className="mt-1 font-mono text-sm text-foreground">
               {numberFormat.format(result.threadCount)}
@@ -136,7 +161,9 @@ function SnapshotMeasurement() {
           </div>
           <div>
             <dt className="text-xs text-muted-foreground">
-              {t("settings.preferences.debug.indexedDb.snapshotPayload")}
+              {t(($) => {
+                return $.settings.preferences.debug.indexedDb.snapshotPayload;
+              })}
             </dt>
             <dd className="mt-1 font-mono text-sm text-foreground">
               {formatSize(result.payloadBytes, {
@@ -147,7 +174,10 @@ function SnapshotMeasurement() {
           </div>
           <div>
             <dt className="text-xs text-muted-foreground">
-              {t("settings.preferences.debug.indexedDb.snapshotReadDuration")}
+              {t(($) => {
+                return $.settings.preferences.debug.indexedDb
+                  .snapshotReadDuration;
+              })}
             </dt>
             <dd className="mt-1 font-mono text-sm text-foreground">
               {millisecondFormat.format(result.readDurationMs)}
@@ -173,12 +203,16 @@ function IndexedDbDiagnosticsContent({
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-2xl text-xs leading-5 text-muted-foreground">
-          {t("settings.preferences.debug.indexedDb.countExplanation")}
+          {t(($) => {
+            return $.settings.preferences.debug.indexedDb.countExplanation;
+          })}
         </div>
       </div>
       {failed && (
         <p role="status" className="text-xs text-destructive">
-          {t("settings.preferences.debug.indexedDb.unavailable")}
+          {t(($) => {
+            return $.settings.preferences.debug.indexedDb.unavailable;
+          })}
         </p>
       )}
       <dl className="overflow-hidden rounded-md bg-muted/30 font-mono text-[11px]">
@@ -234,17 +268,23 @@ export function IndexedDbDiagnosticsBlock() {
               id="indexeddb-diagnostics-title"
               className="text-sm font-medium text-foreground"
             >
-              {t("settings.preferences.debug.indexedDb.title")}
+              {t(($) => {
+                return $.settings.preferences.debug.indexedDb.title;
+              })}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="text-sm text-muted-foreground">
                 {loading ? (
                   <LoadingSkeleton
                     variant="text"
-                    label={t("settings.preferences.debug.indexedDb.loading")}
+                    label={t(($) => {
+                      return $.settings.preferences.debug.indexedDb.loading;
+                    })}
                   />
                 ) : (
-                  t("settings.preferences.debug.indexedDb.unavailable")
+                  t(($) => {
+                    return $.settings.preferences.debug.indexedDb.unavailable;
+                  })
                 )}
               </div>
             </div>

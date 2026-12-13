@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { integrationsGithubDownloadFileContract } from "@okouai/api-contracts/contracts/integrations";
 
 import { inferMimetype } from "../../lib/mimetype";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { queryOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import { safeUriComponentDecode } from "../utils";
@@ -103,8 +103,15 @@ const fileUrl$ = command(({ get }) => {
   );
 });
 
-const githubReadRoute = bindOrgAuth({ requiredCapability: "github:read" });
+const githubReadAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+  requiredCapability: "github:read",
+} as const;
 
 export const integrationsGithubDownloadFileRoutes: readonly RouteEntry[] = [
-  githubReadRoute(integrationsGithubDownloadFileContract.fileUrl, fileUrl$),
+  {
+    route: integrationsGithubDownloadFileContract.fileUrl,
+    handler: authRoute(githubReadAuth, fileUrl$),
+  },
 ];

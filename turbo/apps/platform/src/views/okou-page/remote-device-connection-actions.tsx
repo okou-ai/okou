@@ -55,7 +55,9 @@ function DeviceConnectionMenuItems({
   return (
     <>
       <DropdownMenuItem
-        aria-label={t("remoteControlSetup.editConnection")}
+        aria-label={t(($) => {
+          return $.remoteControlSetup.editConnection;
+        })}
         disabled={!!unavailable}
         onClick={() => {
           if (resource) {
@@ -64,12 +66,16 @@ function DeviceConnectionMenuItems({
         }}
       >
         <Pencil size={14} aria-hidden />
-        {t("connectors.actions.edit")}
+        {t(($) => {
+          return $.connectors.actions.edit;
+        })}
       </DropdownMenuItem>
       <DropdownMenuSeparator />
       <RemoteDeleteMenuItem
         disabled={!!unavailable}
-        label={t("remoteControlSetup.deleteConnection")}
+        label={t(($) => {
+          return $.remoteControlSetup.deleteConnection;
+        })}
         onClick={() => {
           if (resource) {
             open(resource, "delete");
@@ -128,7 +134,9 @@ export function RemoteConnectionFooterActions({
         }}
       >
         <Trash2 size={14} aria-hidden />
-        {t("remoteControlSetup.deleteConnection")}
+        {t(($) => {
+          return $.remoteControlSetup.deleteConnection;
+        })}
       </Button>
     </div>
   );
@@ -152,7 +160,9 @@ export function RemoteResourceConnectionMenu({
       id={`remote-resource-options-${kind}-${connection.id}`}
     >
       <RemoteDeleteMenuItem
-        label={t("remoteControlSetup.deleteConnection")}
+        label={t(($) => {
+          return $.remoteControlSetup.deleteConnection;
+        })}
         disabled={disabled}
         onClick={() => {
           detach(

@@ -8,6 +8,11 @@ import { hideAppSkeleton$ } from "../app-skeleton.ts";
 
 export const setupLabPage$ = command(async ({ set }, signal: AbortSignal) => {
   set(updatePage$, createElement(LabPage), "sidebar");
-  set(updateDocumentTitle$, i18n.t("settings.lab.documentTitle"));
+  set(
+    updateDocumentTitle$,
+    i18n.t(($) => {
+      return $.settings.lab.documentTitle;
+    }),
+  );
   await set(hideAppSkeleton$, signal);
 });

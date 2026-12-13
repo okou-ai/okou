@@ -22,7 +22,9 @@ export function ComposerImageModelOptions({
     <ImageModelPicker
       composer
       preferred={selected ?? null}
-      label={t("settings.paidTools.tools.image-generation.name")}
+      label={t(($) => {
+        return $.settings.paidTools.tools["image-generation"].name;
+      })}
       disabled={false}
       upgrade={upgrade}
       onSelect={(model) => {

@@ -91,23 +91,33 @@ import { MercuryDisclosure } from "./mercury-disclosure.tsx";
 function connectedStatusText(item: PlatformConnectorCatalogStatusItem): string {
   const connectionStatus = builtinConnectorCurrentConnectionStatus(item);
   if (connectionStatus === "unavailable") {
-    return i18n.t("connectors.accounts.setupUnavailable");
+    return i18n.t(($) => {
+      return $.connectors.accounts.setupUnavailable;
+    });
   }
   const reconnectReason = item.connection?.reconnectReason;
   if (reconnectReason === "configuration_invalid") {
-    return i18n.t("connectors.accounts.setupUnavailable");
+    return i18n.t(($) => {
+      return $.connectors.accounts.setupUnavailable;
+    });
   }
   if (reconnectReason === "configuration_incomplete") {
-    return i18n.t("connectors.accounts.setupIncomplete");
+    return i18n.t(($) => {
+      return $.connectors.accounts.setupIncomplete;
+    });
   }
   if (
     item.connection?.reconnectReason ||
     connectionStatus === "reconnect-required"
   ) {
-    return i18n.t("connectors.card.connectionExpired");
+    return i18n.t(($) => {
+      return $.connectors.card.connectionExpired;
+    });
   }
   if (connectionStatus === "scope-mismatch") {
-    return i18n.t("connectors.card.updatePermissions");
+    return i18n.t(($) => {
+      return $.connectors.card.updatePermissions;
+    });
   }
   const expiryText = builtinConnectorExpiryCountdownText(item);
   if (expiryText) {
@@ -115,15 +125,23 @@ function connectedStatusText(item: PlatformConnectorCatalogStatusItem): string {
   }
   if (item.connection?.externalUsername) {
     if (item.connection.externalUsername.startsWith("arn:")) {
-      return i18n.t("connectors.connectDialog.connectedAs", {
-        username: item.connection.externalUsername,
-      });
+      return i18n.t(
+        ($) => {
+          return $.connectors.connectDialog.connectedAs;
+        },
+        { username: item.connection.externalUsername },
+      );
     }
-    return i18n.t("connectors.connectDialog.connectedAs", {
-      username: `@${item.connection.externalUsername}`,
-    });
+    return i18n.t(
+      ($) => {
+        return $.connectors.connectDialog.connectedAs;
+      },
+      { username: `@${item.connection.externalUsername}` },
+    );
   }
-  return i18n.t("connectors.card.connected");
+  return i18n.t(($) => {
+    return $.connectors.card.connected;
+  });
 }
 
 type ConnectModalContentProps = {
@@ -203,8 +221,12 @@ function ManualGrantInstructions({
       <summary className="inline-flex cursor-default list-none items-center gap-1 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
         <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
         {accessToken
-          ? t("connectors.connectDialog.methods.getToken")
-          : t("connectors.connectDialog.methods.instructions")}
+          ? t(($) => {
+              return $.connectors.connectDialog.methods.getToken;
+            })
+          : t(($) => {
+              return $.connectors.connectDialog.methods.instructions;
+            })}
       </summary>
       <ConnectorHelpText className="mt-2" text={description} />
     </details>
@@ -269,7 +291,9 @@ function ManualGrantConnectMethodContent({
       )}
       {accessToken && (
         <p className="text-sm text-muted-foreground">
-          {t("connectors.connectDialog.methods.pasteToken")}
+          {t(($) => {
+            return $.connectors.connectDialog.methods.pasteToken;
+          })}
         </p>
       )}
       {method.manualFields.map((fieldConfig) => {
@@ -283,7 +307,10 @@ function ManualGrantConnectMethodContent({
               autoComplete="off"
               placeholder={
                 accessToken
-                  ? t("connectors.connectDialog.methods.tokenPlaceholder")
+                  ? t(($) => {
+                      return $.connectors.connectDialog.methods
+                        .tokenPlaceholder;
+                    })
                   : (fieldConfig.placeholder ?? undefined)
               }
               value={fieldValues[fieldConfig.id] ?? ""}
@@ -316,10 +343,16 @@ function ManualGrantConnectMethodContent({
         className="w-full"
       >
         {submitting
-          ? t("connectors.actions.saving")
+          ? t(($) => {
+              return $.connectors.actions.saving;
+            })
           : accessToken
-            ? t("connectors.connectDialog.methods.saveToken")
-            : t("connectors.actions.save")}
+            ? t(($) => {
+                return $.connectors.connectDialog.methods.saveToken;
+              })
+            : t(($) => {
+                return $.connectors.actions.save;
+              })}
       </Button>
     </form>
   );
@@ -330,10 +363,14 @@ function UnavailableConnectMethodsContent() {
   return (
     <div className="rounded-md border border-dashed border-border bg-muted/30 p-3">
       <p className="text-sm font-medium text-foreground">
-        {t("connectors.connectDialog.unavailable.title")}
+        {t(($) => {
+          return $.connectors.connectDialog.unavailable.title;
+        })}
       </p>
       <p className="mt-1 text-sm text-muted-foreground">
-        {t("connectors.connectDialog.unavailable.description")}
+        {t(($) => {
+          return $.connectors.connectDialog.unavailable.description;
+        })}
       </p>
     </div>
   );
@@ -357,7 +394,9 @@ function OAuthAuthCodeConnectMethodContent({
     <>
       {tabbed && (
         <p className="text-sm text-muted-foreground">
-          {t("connectors.connectDialog.methods.signIn")}
+          {t(($) => {
+            return $.connectors.connectDialog.methods.signIn;
+          })}
         </p>
       )}
       {operation.state === "hasError" && (
@@ -367,7 +406,9 @@ function OAuthAuthCodeConnectMethodContent({
       )}
       {operation.state === "loading" && (
         <p role="status" className="text-sm text-muted-foreground">
-          {t("connectors.connectDialog.progress.connecting")}
+          {t(($) => {
+            return $.connectors.connectDialog.progress.connecting;
+          })}
         </p>
       )}
       <Button
@@ -395,12 +436,21 @@ function OAuthAuthCodeConnectMethodContent({
         className={tabbed ? "w-full font-semibold" : "w-full"}
       >
         {accountMode?.kind === "reconnect" || reconnectAuthMethod !== undefined
-          ? t("connectors.actions.reconnect")
+          ? t(($) => {
+              return $.connectors.actions.reconnect;
+            })
           : tabbed
-            ? t("connectors.connectDialog.methods.continueTo", {
-                connector: item.label,
-              })
-            : t("connectors.actions.connect")}
+            ? t(
+                ($) => {
+                  return $.connectors.connectDialog.methods.continueTo;
+                },
+                {
+                  connector: item.label,
+                },
+              )
+            : t(($) => {
+                return $.connectors.actions.connect;
+              })}
         {tabbed && <ArrowUpRight aria-hidden />}
       </Button>
     </>
@@ -421,13 +471,17 @@ function OAuthDeviceAuthCodePanel({
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted-foreground">
-        {t("connectors.connectDialog.device.description")}
+        {t(($) => {
+          return $.connectors.connectDialog.device.description;
+        })}
       </p>
       <div className="rounded-lg border border-border bg-muted/30 p-3">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs text-muted-foreground">
-              {t("connectors.connectDialog.device.verificationCode")}
+              {t(($) => {
+                return $.connectors.connectDialog.device.verificationCode;
+              })}
             </p>
             <p
               className="mt-1 break-all font-mono text-2xl font-semibold tracking-normal"
@@ -455,10 +509,14 @@ function OAuthDeviceAuthCodePanel({
         onClick={onOpenVerificationPage}
         data-testid="connector-oauth-device-open"
       >
-        {t("connectors.connectDialog.device.openPage")}
+        {t(($) => {
+          return $.connectors.connectDialog.device.openPage;
+        })}
       </Button>
       <p className="text-xs text-muted-foreground" role="status">
-        {t("connectors.connectDialog.device.waiting")}
+        {t(($) => {
+          return $.connectors.connectDialog.device.waiting;
+        })}
       </p>
     </div>
   );
@@ -569,7 +627,9 @@ function OAuthDeviceAuthStartOptionsForm({
               <SelectTrigger id={inputId} className="h-9">
                 <SelectValue
                   placeholder={t(
-                    "connectors.connectDialog.device.selectOption",
+                    ($) => {
+                      return $.connectors.connectDialog.device.selectOption;
+                    },
                     { option: option.label },
                   )}
                 />
@@ -619,7 +679,9 @@ function OAuthDeviceAuthStartContent({
     <div className="flex flex-col gap-3">
       {message ? null : (
         <p className="text-sm text-muted-foreground">
-          {t("connectors.connectDialog.device.intro")}
+          {t(($) => {
+            return $.connectors.connectDialog.device.intro;
+          })}
         </p>
       )}
       <OAuthDeviceAuthStartOptionsForm
@@ -642,10 +704,15 @@ function OAuthDeviceAuthStartContent({
         className="w-full"
       >
         {starting
-          ? t("connectors.connectDialog.device.starting")
-          : t("connectors.connectDialog.device.connect", {
-              connector: connectorLabel,
-            })}
+          ? t(($) => {
+              return $.connectors.connectDialog.device.starting;
+            })
+          : t(
+              ($) => {
+                return $.connectors.connectDialog.device.connect;
+              },
+              { connector: connectorLabel },
+            )}
       </Button>
     </div>
   );
@@ -720,7 +787,9 @@ function OAuthDeviceAuthConnectMethodContent(props: ConnectMethodContentProps) {
   if (starting) {
     return (
       <p role="status" className="text-sm text-muted-foreground">
-        {t("connectors.connectDialog.progress.connecting")}
+        {t(($) => {
+          return $.connectors.connectDialog.progress.connecting;
+        })}
       </p>
     );
   }
@@ -816,10 +885,15 @@ function ExternalCodeStartContent({
         className="w-full"
       >
         {starting
-          ? t("connectors.connectDialog.device.starting")
-          : t("connectors.connectDialog.external.start", {
-              connector: connectorLabel,
-            })}
+          ? t(($) => {
+              return $.connectors.connectDialog.device.starting;
+            })
+          : t(
+              ($) => {
+                return $.connectors.connectDialog.external.start;
+              },
+              { connector: connectorLabel },
+            )}
       </Button>
     </div>
   );
@@ -848,9 +922,12 @@ function ExternalCodePendingContent({
       {method.description && <ConnectorHelpText text={method.description} />}
       {!method.description && (
         <p className="text-sm text-muted-foreground">
-          {t("connectors.connectDialog.external.description", {
-            connector: connectorLabel,
-          })}
+          {t(
+            ($) => {
+              return $.connectors.connectDialog.external.description;
+            },
+            { connector: connectorLabel },
+          )}
         </p>
       )}
       <div className="flex items-center gap-2">
@@ -860,9 +937,12 @@ function ExternalCodePendingContent({
           className="min-w-0 flex-1"
           onClick={onOpen}
         >
-          {t("connectors.connectDialog.external.open", {
-            connector: connectorLabel,
-          })}
+          {t(
+            ($) => {
+              return $.connectors.connectDialog.external.open;
+            },
+            { connector: connectorLabel },
+          )}
         </Button>
         <CopyButton
           type="button"
@@ -871,7 +951,9 @@ function ExternalCodePendingContent({
         />
       </div>
       <label className="sr-only" htmlFor="connector-external-code-input">
-        {t("connectors.connectDialog.external.code")}
+        {t(($) => {
+          return $.connectors.connectDialog.external.code;
+        })}
       </label>
       <Input
         id="connector-external-code-input"
@@ -879,7 +961,9 @@ function ExternalCodePendingContent({
         onChange={(event) => {
           onCodeChange(event.target.value);
         }}
-        placeholder={t("connectors.connectDialog.external.code")}
+        placeholder={t(($) => {
+          return $.connectors.connectDialog.external.code;
+        })}
         autoComplete="one-time-code"
         data-testid="connector-external-code-input"
       />
@@ -895,8 +979,12 @@ function ExternalCodePendingContent({
         data-testid="connector-external-code-complete"
       >
         {completing
-          ? t("connectors.actions.connecting")
-          : t("connectors.connectDialog.external.complete")}
+          ? t(($) => {
+              return $.connectors.actions.connecting;
+            })
+          : t(($) => {
+              return $.connectors.connectDialog.external.complete;
+            })}
       </Button>
     </form>
   );
@@ -957,7 +1045,9 @@ function ExternalCodeConnectMethodContent(props: ConnectMethodContentProps) {
   ) {
     return (
       <p role="status" className="text-sm text-muted-foreground">
-        {t("connectors.connectDialog.progress.connecting")}
+        {t(($) => {
+          return $.connectors.connectDialog.progress.connecting;
+        })}
       </p>
     );
   }
@@ -1049,10 +1139,15 @@ function NoAuthConnectMethodContent(props: ConnectMethodContentProps) {
         className="w-full"
       >
         {operation.state === "loading"
-          ? t("connectors.connectDialog.noAuth.enabling")
-          : t("connectors.connectDialog.noAuth.enable", {
-              connector: props.item.label,
-            })}
+          ? t(($) => {
+              return $.connectors.connectDialog.noAuth.enabling;
+            })
+          : t(
+              ($) => {
+                return $.connectors.connectDialog.noAuth.enable;
+              },
+              { connector: props.item.label },
+            )}
       </Button>
     </div>
   );
@@ -1129,18 +1224,30 @@ function methodPresentation(
   const recommended = label !== method.label;
   if (method.grantKind === "auth-code" && method.id === "oauth") {
     return {
-      label: i18n.t("connectors.connectDialog.methods.via", { connector }),
-      heading: i18n.t("connectors.connectDialog.methods.authorizeOn", {
-        connector,
-      }),
+      label: i18n.t(
+        ($) => {
+          return $.connectors.connectDialog.methods.via;
+        },
+        { connector },
+      ),
+      heading: i18n.t(
+        ($) => {
+          return $.connectors.connectDialog.methods.authorizeOn;
+        },
+        { connector },
+      ),
       Icon: AppWindow,
       recommended,
     };
   }
   if (isAccessTokenMethod(method)) {
     return {
-      label: i18n.t("connectors.connectDialog.methods.accessToken"),
-      heading: i18n.t("connectors.connectDialog.methods.useToken"),
+      label: i18n.t(($) => {
+        return $.connectors.connectDialog.methods.accessToken;
+      }),
+      heading: i18n.t(($) => {
+        return $.connectors.connectDialog.methods.useToken;
+      }),
       Icon: KeyRound,
       recommended,
     };
@@ -1168,7 +1275,9 @@ function ConnectMethodsContent({
   if (props.item.authMethods.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
-        {t("connectors.connectDialog.noMethod")}
+        {t(($) => {
+          return $.connectors.connectDialog.noMethod;
+        })}
       </p>
     );
   }
@@ -1207,7 +1316,9 @@ function ConnectMethodsContent({
     >
       <TabsList
         activateOnFocus
-        aria-label={t("connectors.connectDialog.methods.label")}
+        aria-label={t(($) => {
+          return $.connectors.connectDialog.methods.label;
+        })}
         className="flex h-auto w-full flex-wrap items-stretch border border-border bg-gray-50"
       >
         {methods.map(({ authMethod, label, Icon }) => {
@@ -1331,7 +1442,12 @@ export function ConnectModal({
             </div>
             <DialogTitle>
               {entries.length > 1
-                ? t("connectors.card.connectAria", { connector: title })
+                ? t(
+                    ($) => {
+                      return $.connectors.card.connectAria;
+                    },
+                    { connector: title },
+                  )
                 : title}
             </DialogTitle>
           </div>

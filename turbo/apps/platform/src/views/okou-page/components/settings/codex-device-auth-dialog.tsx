@@ -67,8 +67,12 @@ function CodexDeviceAuthDialogView({
   const { dialog, flow, startLoadable, runLoadable, close, run } = bundle;
   const title =
     dialog.mode === "reconnect"
-      ? t("settings.models.deviceAuth.codex.reconnectTitle")
-      : t("settings.models.deviceAuth.codex.connectTitle");
+      ? t(($) => {
+          return $.settings.models.deviceAuth.codex.reconnectTitle;
+        })
+      : t(($) => {
+          return $.settings.models.deviceAuth.codex.connectTitle;
+        });
 
   return (
     <DeviceAuthDialogShell
@@ -109,7 +113,9 @@ function CodexDeviceAuthBody({
     return (
       <DeviceAuthLoadingContent
         testId="codex-device-auth-loading"
-        label={t("settings.models.deviceAuth.codex.preparing")}
+        label={t(($) => {
+          return $.settings.models.deviceAuth.codex.preparing;
+        })}
       />
     );
   }
@@ -129,8 +135,12 @@ function CodexDeviceAuthBody({
         onStart={onStart}
         label={
           mode === "reconnect"
-            ? t("settings.models.deviceAuth.codex.reconnectAction")
-            : t("settings.models.deviceAuth.codex.signIn")
+            ? t(($) => {
+                return $.settings.models.deviceAuth.codex.reconnectAction;
+              })
+            : t(($) => {
+                return $.settings.models.deviceAuth.codex.signIn;
+              })
         }
       />
     );
@@ -139,14 +149,21 @@ function CodexDeviceAuthBody({
     <div className="space-y-3">
       <div className="rounded-lg border border-border bg-muted/30 p-3 text-xs leading-5 text-muted-foreground">
         <p>
-          {t("settings.models.deviceAuth.codex.instructions", { brandName })}
+          {t(
+            ($) => {
+              return $.settings.models.deviceAuth.codex.instructions;
+            },
+            { brandName },
+          )}
         </p>
       </div>
       <div className="rounded-lg border border-border bg-muted/30 p-3">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs text-muted-foreground">
-              {t("settings.models.deviceAuth.codex.deviceCode")}
+              {t(($) => {
+                return $.settings.models.deviceAuth.codex.deviceCode;
+              })}
             </p>
             <p
               className="mt-1 font-mono text-2xl font-semibold tracking-normal"
@@ -177,7 +194,9 @@ function CodexDeviceAuthBody({
         })}
         data-testid="codex-device-auth-open"
       >
-        {t("settings.models.deviceAuth.codex.openApproval")}
+        {t(($) => {
+          return $.settings.models.deviceAuth.codex.openApproval;
+        })}
       </a>
     </div>
   );

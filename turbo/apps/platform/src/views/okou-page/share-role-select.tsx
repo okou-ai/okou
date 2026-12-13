@@ -33,8 +33,12 @@ export function ShareRoleSelect({
 }) {
   const { t } = useTranslation();
   const roleLabels = {
-    viewer: t("artifacts.people.canView"),
-    editor: t("artifacts.people.canEdit"),
+    viewer: t(($) => {
+      return $.artifacts.people.canView;
+    }),
+    editor: t(($) => {
+      return $.artifacts.people.canEdit;
+    }),
   };
   const isField = triggerVariant === "field";
   return (
@@ -85,7 +89,9 @@ export function ShareRoleSelect({
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={onRemove} className="text-destructive">
-              {t("artifacts.people.removeAccess")}
+              {t(($) => {
+                return $.artifacts.people.removeAccess;
+              })}
             </DropdownMenuItem>
           </>
         )}

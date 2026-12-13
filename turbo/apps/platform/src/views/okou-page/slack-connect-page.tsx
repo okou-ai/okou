@@ -48,7 +48,9 @@ function SlackAuthorizationError() {
       <ConnectErrorAlert
         error={
           error === "access_denied"
-            ? t("connectors.providerConnect.slack.authorizationFailed")
+            ? t(($) => {
+                return $.connectors.providerConnect.slack.authorizationFailed;
+              })
             : error
         }
       />
@@ -70,7 +72,9 @@ function PageContent() {
               kind: "error",
               message: connectErrorMessage(
                 statusLoadable.error,
-                t("connectors.providerConnect.slack.errorFallback"),
+                t(($) => {
+                  return $.connectors.providerConnect.slack.errorFallback;
+                }),
               ),
             }
           : { kind: "checking" };
@@ -80,7 +84,9 @@ function PageContent() {
     connectLoadable.state === "hasError"
       ? connectErrorMessage(
           connectLoadable.error,
-          t("connectors.providerConnect.slack.errorFallback"),
+          t(($) => {
+            return $.connectors.providerConnect.slack.errorFallback;
+          }),
         )
       : null;
   const workspaceName =
@@ -134,7 +140,9 @@ function PageContent() {
     return (
       <>
         <ConnectInvalidLinkState
-          description={t("connectors.providerConnect.slack.invalidDescription")}
+          description={t(($) => {
+            return $.connectors.providerConnect.slack.invalidDescription;
+          })}
         />
       </>
     );
@@ -143,10 +151,14 @@ function PageContent() {
     <>
       <BrandSlack size={40} />
       <CenterText
-        title={t("connectors.providerConnect.slack.connectTitle")}
+        title={t(($) => {
+          return $.connectors.providerConnect.slack.connectTitle;
+        })}
         body={
           workspaceName ??
-          t("connectors.providerConnect.slack.connectDescription")
+          t(($) => {
+            return $.connectors.providerConnect.slack.connectDescription;
+          })
         }
       />
       <ConnectErrorAlert error={connectError} />
@@ -177,24 +189,38 @@ function SlackOverview({
         <>
           <BrandSlack size={40} />
           <CenterText
-            title={t("connectors.providerConnect.slack.connectTitle")}
-            body={t("connectors.providerConnect.slack.connectDescription")}
+            title={t(($) => {
+              return $.connectors.providerConnect.slack.connectTitle;
+            })}
+            body={t(($) => {
+              return $.connectors.providerConnect.slack.connectDescription;
+            })}
           />
         </>
       )}
       {authorizationUrl ? (
         <a href={authorizationUrl} className={cn(buttonVariants(), "w-full")}>
           {data.scopeMismatch && data.isAdmin
-            ? t("connectors.providerConnect.slack.reauthorize")
+            ? t(($) => {
+                return $.connectors.providerConnect.slack.reauthorize;
+              })
             : data.connectUrl
-              ? t("works.actions.connect")
-              : t("works.slack.install")}
+              ? t(($) => {
+                  return $.works.actions.connect;
+                })
+              : t(($) => {
+                  return $.works.slack.install;
+                })}
         </a>
       ) : !data.isConnected ? (
         <p className="text-sm text-muted-foreground">
           {data.isAdmin
-            ? t("connectors.providerConnect.slack.unavailable")
-            : t("works.slack.adminInstall")}
+            ? t(($) => {
+                return $.connectors.providerConnect.slack.unavailable;
+              })
+            : t(($) => {
+                return $.works.slack.adminInstall;
+              })}
         </p>
       ) : null}
       {!data.isConnected && <SettingsBackLink />}
@@ -213,16 +239,26 @@ function SlackSuccessState({
   const returnUrl = useGet(slackReturnUrl$);
   return (
     <ConnectSuccessState
-      title={t("connectors.providerConnect.slack.currentConnection")}
+      title={t(($) => {
+        return $.connectors.providerConnect.slack.currentConnection;
+      })}
       description={
         workspaceName
-          ? t("connectors.providerConnect.slack.successDescriptionWorkspace", {
-              workspace: workspaceName,
+          ? t(
+              ($) => {
+                return $.connectors.providerConnect.slack
+                  .successDescriptionWorkspace;
+              },
+              { workspace: workspaceName },
+            )
+          : t(($) => {
+              return $.connectors.providerConnect.slack.successDescription;
             })
-          : t("connectors.providerConnect.slack.successDescription")
       }
       openHref={slackUserId ? returnUrl : "slack://open"}
-      openLabel={t("connectors.providerConnect.slack.open")}
+      openLabel={t(($) => {
+        return $.connectors.providerConnect.slack.open;
+      })}
       openIcon={<BrandSlack size={16} />}
     />
   );
@@ -237,8 +273,12 @@ function SlackAccountInUseState() {
         idle={<BrandSlack size={40} className="" />}
       />
       <CenterText
-        title={t("connectors.providerConnect.slack.accountInUseTitle")}
-        body={t("connectors.providerConnect.slack.accountInUseDescription")}
+        title={t(($) => {
+          return $.connectors.providerConnect.slack.accountInUseTitle;
+        })}
+        body={t(($) => {
+          return $.connectors.providerConnect.slack.accountInUseDescription;
+        })}
       />
       <SettingsBackLink />
     </>
@@ -258,14 +298,22 @@ function SlackWorkspaceMismatchState({
         idle={<BrandSlack size={40} className="" />}
       />
       <CenterText
-        title={t("connectors.providerConnect.slack.workspaceMismatchTitle")}
+        title={t(($) => {
+          return $.connectors.providerConnect.slack.workspaceMismatchTitle;
+        })}
         body={
           status.currentWorkspaceName
             ? t(
-                "connectors.providerConnect.slack.workspaceMismatchDescriptionNamed",
+                ($) => {
+                  return $.connectors.providerConnect.slack
+                    .workspaceMismatchDescriptionNamed;
+                },
                 { workspace: status.currentWorkspaceName },
               )
-            : t("connectors.providerConnect.slack.workspaceMismatchDescription")
+            : t(($) => {
+                return $.connectors.providerConnect.slack
+                  .workspaceMismatchDescription;
+              })
         }
       />
       <SettingsBackLink />
@@ -301,17 +349,22 @@ function SlackAccountMismatchState({
         idle={<BrandSlack size={40} className="" />}
       />
       <CenterText
-        title={t("connectors.providerConnect.slack.accountMismatchTitle")}
+        title={t(($) => {
+          return $.connectors.providerConnect.slack.accountMismatchTitle;
+        })}
         body={
           workspaceName
             ? t(
-                "connectors.providerConnect.slack.accountMismatchDescriptionWorkspace",
+                ($) => {
+                  return $.connectors.providerConnect.slack
+                    .accountMismatchDescriptionWorkspace;
+                },
                 { workspace: workspaceName, ...accounts },
               )
-            : t(
-                "connectors.providerConnect.slack.accountMismatchDescription",
-                accounts,
-              )
+            : t(($) => {
+                return $.connectors.providerConnect.slack
+                  .accountMismatchDescription;
+              }, accounts)
         }
       />
       <ConnectErrorAlert error={connectError} />
@@ -320,17 +373,23 @@ function SlackAccountMismatchState({
           <ConnectSubmitButton
             connecting={connecting}
             onConnect={onSwitch}
-            label={t("connectors.providerConnect.slack.switchAccount", {
-              account: status.requestedSlackUserId,
-            })}
+            label={t(
+              ($) => {
+                return $.connectors.providerConnect.slack.switchAccount;
+              },
+              { account: status.requestedSlackUserId },
+            )}
             spinnerClassName="animate-spin mr-2"
           />
         }
         secondary={
           <SettingsBackLink
-            label={t("connectors.providerConnect.slack.keepAccount", {
-              account: status.currentSlackUserId,
-            })}
+            label={t(
+              ($) => {
+                return $.connectors.providerConnect.slack.keepAccount;
+              },
+              { account: status.currentSlackUserId },
+            )}
           />
         }
       />

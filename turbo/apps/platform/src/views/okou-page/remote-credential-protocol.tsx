@@ -25,7 +25,9 @@ export function RemoteCredentialProtocol({
         id="remote-credential-protocol-label"
         className="text-sm font-medium text-foreground"
       >
-        {t("connectors.catalog.remoteControl.type")}
+        {t(($) => {
+          return $.connectors.catalog.remoteControl.type;
+        })}
       </span>
       <RadioGroup
         aria-labelledby="remote-credential-protocol-label"

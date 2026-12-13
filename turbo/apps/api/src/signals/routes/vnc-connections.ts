@@ -7,7 +7,7 @@ import {
 import { command } from "ccstate";
 import { vncErrorResponse } from "../../lib/vnc-error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { orgSessionRoute } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { createVncConnectionObservations } from "../services/vnc-connection-observations.service";
 import { safeSync } from "../utils";
 import { inspectVncRsaPublicKey } from "../services/vnc-rsa-key.utils";
@@ -46,6 +46,11 @@ const invalidInput = Object.freeze(
     "Invalid VNC configuration",
   ),
 );
+const ownerAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+  accept: ["session"],
+} as const;
 
 const observations$ = createVncConnectionObservations(organizationAuthContext$);
 const listObservations$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -314,7 +319,10 @@ const inspectRsaKey$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 export const vncConnectionsRoutes: readonly RouteEntry[] = [
-  orgSessionRoute(vncConnectionsContract.observations, listObservations$),
+  {
+    route: vncConnectionsContract.observations,
+    handler: authRoute(ownerAuth, listObservations$),
+  },
   {
     route: vncConnectionsContract.inspectRsaKey,
     handler: remoteControlOwnerRoute("connector:read", inspectRsaKey$),

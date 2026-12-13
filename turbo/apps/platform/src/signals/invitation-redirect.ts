@@ -106,9 +106,12 @@ export const handleInvitationRedirect$ = command(
     });
 
     if (membership) {
-      const title = i18n.t("invitationRedirect.success.title", {
-        workspace: membership.organization.name,
-      });
+      const title = i18n.t(
+        ($) => {
+          return $.invitationRedirect.success.title;
+        },
+        { workspace: membership.organization.name },
+      );
 
       if (clerk.organization?.id === redirect.organizationId) {
         toast.success(title);
@@ -119,7 +122,9 @@ export const handleInvitationRedirect$ = command(
         actionButtonStyle: INVITATION_ACTION_STYLE,
         classNames: INVITATION_ACTION_CLASS_NAMES,
         action: {
-          label: i18n.t("invitationRedirect.actions.switchWorkspace"),
+          label: i18n.t(($) => {
+            return $.invitationRedirect.actions.switchWorkspace;
+          }),
           onClick: onDomEventFn(async () => {
             await clerk.setActive({ organization: redirect.organizationId });
           }),
@@ -128,15 +133,22 @@ export const handleInvitationRedirect$ = command(
       return;
     }
 
-    toast.success(i18n.t("invitationRedirect.accountMismatch.title"), {
-      actionButtonStyle: INVITATION_ACTION_STYLE,
-      classNames: INVITATION_ACTION_CLASS_NAMES,
-      action: {
-        label: i18n.t("invitationRedirect.actions.switchAccount"),
-        onClick: onDomEventFn(async () => {
-          await set(openClerkAddAccount$, "/", signal);
-        }),
+    toast.success(
+      i18n.t(($) => {
+        return $.invitationRedirect.accountMismatch.title;
+      }),
+      {
+        actionButtonStyle: INVITATION_ACTION_STYLE,
+        classNames: INVITATION_ACTION_CLASS_NAMES,
+        action: {
+          label: i18n.t(($) => {
+            return $.invitationRedirect.actions.switchAccount;
+          }),
+          onClick: onDomEventFn(async () => {
+            await set(openClerkAddAccount$, "/", signal);
+          }),
+        },
       },
-    });
+    );
   },
 );

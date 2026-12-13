@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { chatThreadRenameContract } from "@okouai/api-contracts/contracts/chat-threads";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { publishThreadListChanged } from "../external/realtime";
 import { notFound } from "../../lib/error";
@@ -43,11 +43,17 @@ const renameInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 204 as const, body: undefined };
 });
 
-const renameRoute = bindOrgAuth({
-  requiredCapability: "chat-thread:write",
-  oauthScope: "okou:chat:manage",
-});
-
 export const chatThreadRenameRoutes: readonly RouteEntry[] = [
-  renameRoute(chatThreadRenameContract.rename, renameInner$),
+  {
+    route: chatThreadRenameContract.rename,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "chat-thread:write",
+        oauthScope: "okou:chat:manage",
+      },
+      renameInner$,
+    ),
+  },
 ];

@@ -10,7 +10,7 @@ import { agentPhoneMessageVisibleTo } from "../services/agentphone-message-acces
 import { inferMimetype } from "../../lib/mimetype";
 import { logger } from "../../lib/log";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { queryOf } from "../context/request";
 import { db$ } from "../external/db";
 import { phoneFileDownloadUrl } from "../external/phone-file-download-url";
@@ -190,8 +190,15 @@ const download$ = command(async ({ get, set }, signal: AbortSignal) => {
   return new Response(downloadResponse.body, { status: 200, headers });
 });
 
-const phoneReadRoute = bindOrgAuth({ requiredCapability: "phone:read" });
+const phoneReadAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+  requiredCapability: "phone:read",
+} as const;
 
 export const integrationsPhoneDownloadFileRoutes: readonly RouteEntry[] = [
-  phoneReadRoute(integrationsPhoneDownloadFileContract.download, download$),
+  {
+    route: integrationsPhoneDownloadFileContract.download,
+    handler: authRoute(phoneReadAuth, download$),
+  },
 ];

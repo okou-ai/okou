@@ -58,8 +58,15 @@ export function SharedByLabel({
   return (
     <>
       {ownerDisplayName === null
-        ? t("templates.sharedByMember")
-        : t("templates.sharedBy", { owner: ownerDisplayName })}
+        ? t(($) => {
+            return $.templates.sharedByMember;
+          })
+        : t(
+            ($) => {
+              return $.templates.sharedBy;
+            },
+            { owner: ownerDisplayName },
+          )}
     </>
   );
 }
@@ -83,14 +90,20 @@ function VisibilityOptionList({
           onChange(next);
         }
       }}
-      aria-label={t("templates.visibility.change")}
+      aria-label={t(($) => {
+        return $.templates.visibility.change;
+      })}
     >
       {VISIBILITY_OPTIONS.map((value) => {
         const Icon = value === "private" ? Lock : Users;
         const label =
           value === "private"
-            ? t("templates.visibility.private")
-            : t("templates.visibility.organization");
+            ? t(($) => {
+                return $.templates.visibility.private;
+              })
+            : t(($) => {
+                return $.templates.visibility.organization;
+              });
         return (
           <DropdownMenuRadioItem
             key={value}
@@ -113,8 +126,12 @@ function VisibilityOptionList({
                 className="block text-xs text-muted-foreground"
               >
                 {value === "private"
-                  ? t("templates.visibility.privateState")
-                  : t("templates.visibility.organizationState")}
+                  ? t(($) => {
+                      return $.templates.visibility.privateState;
+                    })
+                  : t(($) => {
+                      return $.templates.visibility.organizationState;
+                    })}
               </span>
             </span>
             <DropdownMenuRadioItemIndicator className="mt-0.5" />
@@ -142,15 +159,25 @@ function CustomTemplateVisibilityControl({
       icon={detail.visibility === "private" ? Lock : Users}
       level={
         detail.visibility === "private"
-          ? t("templates.visibility.private")
-          : t("templates.visibility.organization")
+          ? t(($) => {
+              return $.templates.visibility.private;
+            })
+          : t(($) => {
+              return $.templates.visibility.organization;
+            })
       }
       consequence={
         detail.visibility === "private"
-          ? t("templates.visibility.privateState")
-          : t("templates.visibility.organizationState")
+          ? t(($) => {
+              return $.templates.visibility.privateState;
+            })
+          : t(($) => {
+              return $.templates.visibility.organizationState;
+            })
       }
-      triggerLabel={t("artifacts.templates.visibility.changeLabel")}
+      triggerLabel={t(($) => {
+        return $.artifacts.templates.visibility.changeLabel;
+      })}
     >
       <VisibilityOptionList
         templateId={detail.id}
@@ -215,7 +242,9 @@ export function CustomTemplateTitleInput({
           disabled={saving}
           rows={1}
           maxLength={255}
-          aria-label={t("templates.actions.rename")}
+          aria-label={t(($) => {
+            return $.templates.actions.rename;
+          })}
           className={TEMPLATE_DETAIL_TITLE_TEXTAREA}
           onChange={(event) => {
             // The field always renders inside the mirror that sizes it.
@@ -239,7 +268,9 @@ export function CustomTemplateTitleInput({
       </div>
       {saveLoadable.state === "hasError" ? (
         <span role="alert" className="shrink-0 text-xs text-destructive">
-          {t("templates.renameFailed")}
+          {t(($) => {
+            return $.templates.renameFailed;
+          })}
         </span>
       ) : null}
     </>
@@ -256,9 +287,12 @@ export function CustomTemplateDetailSidebar({
     <div className="-mx-2 flex min-h-0 flex-col gap-5 px-2 lg:overflow-y-auto">
       {detail.kind === "presentation" ? (
         <p className="text-sm text-muted-foreground">
-          {t("artifacts.templates.importedSlides", {
-            count: detail.pageUrls.length,
-          })}
+          {t(
+            ($) => {
+              return $.artifacts.templates.importedSlides;
+            },
+            { count: detail.pageUrls.length },
+          )}
         </p>
       ) : null}
       {detail.canManage ? (
@@ -283,7 +317,9 @@ export function CustomTemplateDeleteButton({
   const requestDelete = useSet(requestDeleteCustomTemplate$);
   return (
     <TemplateDetailDeleteButton
-      label={t("templates.actions.delete")}
+      label={t(($) => {
+        return $.templates.actions.delete;
+      })}
       onDelete={() => {
         requestDelete({ id: detail.id, title: detail.title });
       }}

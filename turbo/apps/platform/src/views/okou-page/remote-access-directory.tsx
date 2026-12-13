@@ -126,12 +126,16 @@ function useResourceLabels() {
     },
     {
       value: "private-network" as const,
-      label: t("remoteControlSetup.networkTitle"),
+      label: t(($) => {
+        return $.remoteControlSetup.networkTitle;
+      }),
       count: <NetworkCount />,
     },
     {
       value: "credentials" as const,
-      label: t("connectors.catalog.remoteControl.credentials"),
+      label: t(($) => {
+        return $.connectors.catalog.remoteControl.credentials;
+      }),
       count: <CredentialCount />,
     },
   ];
@@ -143,7 +147,9 @@ function RemoteGuideButton() {
   if (enabled.state !== "hasData" || !enabled.data) {
     return null;
   }
-  const label = t("remoteAccessGuide.bannerTitle");
+  const label = t(($) => {
+    return $.remoteAccessGuide.bannerTitle;
+  });
   return (
     <TooltipProvider delay={200}>
       <Tooltip>
@@ -259,7 +265,9 @@ function RemoteAccessTabs({ scope }: { readonly scope: RemoteAccessScope }) {
   const setScope = useSet(setConnectorsScope$);
   return (
     <nav
-      aria-label={t("connectors.catalog.remoteAccess")}
+      aria-label={t(($) => {
+        return $.connectors.catalog.remoteAccess;
+      })}
       className="flex min-w-0 flex-wrap items-center gap-0.5"
     >
       {items.map(({ value, label, count }) => {

@@ -29,8 +29,12 @@ function setupAuthV1Page(mode: AuthV1PageMode) {
     set(
       updateDocumentTitle$,
       mode === "sign-in"
-        ? i18n.t("auth.documentTitles.signIn")
-        : i18n.t("auth.documentTitles.signUp"),
+        ? i18n.t(($) => {
+            return $.auth.documentTitles.signIn;
+          })
+        : i18n.t(($) => {
+            return $.auth.documentTitles.signUp;
+          }),
       authBrand.brandName,
     );
     // The app runtime owns initialization. Mounting the external React UI only

@@ -60,7 +60,9 @@ export function diagnostic(error: unknown): ViewerError {
       transient: transientFailure(error),
       message:
         error.code === -32_601
-          ? i18n.t("browserViewer.unsupportedCapability")
+          ? i18n.t(($) => {
+              return $.browserViewer.unsupportedCapability;
+            })
           : error.message,
       ...(error.request ? { request: error.request } : {}),
       ...(error.connection ? { connection: error.connection } : {}),
@@ -76,6 +78,8 @@ export function diagnostic(error: unknown): ViewerError {
     ...(error instanceof ApiError
       ? { http: { status: error.status, code: error.code } }
       : {}),
-    message: i18n.t("browserViewer.operationFailed"),
+    message: i18n.t(($) => {
+      return $.browserViewer.operationFailed;
+    }),
   });
 }

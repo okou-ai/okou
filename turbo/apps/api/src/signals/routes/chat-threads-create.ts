@@ -17,7 +17,7 @@ import {
   MODEL_FIRST_SELECTION_PROVIDER_ID,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import type { InitialRemoteAccessOverride } from "@okouai/api-contracts/contracts/chat-remote-access";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 
 import { publishThreadListChanged } from "../external/realtime";
@@ -368,11 +368,17 @@ const createWithProject$ = command(
   },
 );
 
-const createWithProjectRoute = bindOrgAuth({
-  requiredCapability: "chat-thread:write",
-  oauthScope: "okou:chat:send",
-});
-
 export const chatThreadCreateRoutes: readonly RouteEntry[] = [
-  createWithProjectRoute(chatThreadsContract.create, createWithProject$),
+  {
+    route: chatThreadsContract.create,
+    handler: authRoute(
+      {
+        requiredCapability: "chat-thread:write",
+        oauthScope: "okou:chat:send",
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+      },
+      createWithProject$,
+    ),
+  },
 ];

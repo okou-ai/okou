@@ -57,7 +57,9 @@ export function DocumentTemplatePreviewPage({
             className="inline-flex shrink-0 items-center p-0 leading-none text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onClick={onBack ?? close}
           >
-            {t("documentTemplates.title")}
+            {t(($) => {
+              return $.documentTemplates.title;
+            })}
           </button>
           <span className="shrink-0 text-muted-foreground">/</span>
           <span className="block min-w-0 truncate leading-none">
@@ -83,7 +85,9 @@ export function DocumentTemplatePreviewPage({
           rel="noopener noreferrer"
           className="inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          {t("documentTemplates.openLarger")}
+          {t(($) => {
+            return $.documentTemplates.openLarger;
+          })}
           <ArrowUpRight className="size-3.5" aria-hidden />
         </a>
         <Button
@@ -93,7 +97,9 @@ export function DocumentTemplatePreviewPage({
             onSelect(item);
           }}
         >
-          {t("artifacts.templates.useThisTemplate")}
+          {t(($) => {
+            return $.artifacts.templates.useThisTemplate;
+          })}
         </Button>
       </div>
     </div>
@@ -126,16 +132,23 @@ function DocumentPreviewStage({
       {failures.has(url) ? (
         <div className="flex flex-col items-center gap-4 text-muted-foreground">
           <FileText className="size-8" aria-hidden />
-          <p>{t("documentTemplates.imageError")}</p>
+          <p>
+            {t(($) => {
+              return $.documentTemplates.imageError;
+            })}
+          </p>
         </div>
       ) : (
         <img
           key={url}
           className="max-h-full max-w-full object-contain"
           src={url}
-          alt={t("documentTemplates.page", {
-            page: numberFormat.format(page + 1),
-          })}
+          alt={t(
+            ($) => {
+              return $.documentTemplates.page;
+            },
+            { page: numberFormat.format(page + 1) },
+          )}
           onError={() => {
             failImage(url);
           }}
@@ -146,7 +159,9 @@ function DocumentPreviewStage({
         <>
           <button
             type="button"
-            aria-label={t("documentTemplates.previousPage")}
+            aria-label={t(($) => {
+              return $.documentTemplates.previousPage;
+            })}
             disabled={page === 0}
             onClick={() => {
               setPage(page - 1);
@@ -157,7 +172,9 @@ function DocumentPreviewStage({
           </button>
           <button
             type="button"
-            aria-label={t("documentTemplates.nextPage")}
+            aria-label={t(($) => {
+              return $.documentTemplates.nextPage;
+            })}
             disabled={page === total - 1}
             onClick={() => {
               setPage(page + 1);
@@ -170,10 +187,15 @@ function DocumentPreviewStage({
             aria-live="polite"
             className="pointer-events-none absolute bottom-3 right-3 z-50 rounded-md bg-[rgb(0_0_0_/_0.55)] px-2 py-0.5 text-xs font-medium tabular-nums text-[#ffffff]"
           >
-            {t("artifacts.templates.slideCounter", {
-              current: numberFormat.format(page + 1),
-              total: numberFormat.format(total),
-            })}
+            {t(
+              ($) => {
+                return $.artifacts.templates.slideCounter;
+              },
+              {
+                current: numberFormat.format(page + 1),
+                total: numberFormat.format(total),
+              },
+            )}
           </span>
         </>
       ) : null}
@@ -214,7 +236,9 @@ function DocumentPreviewDetails({
         {item.description}
       </p>
       <h3 className="mt-1 text-sm font-medium">
-        {t("documentTemplates.included")}
+        {t(($) => {
+          return $.documentTemplates.included;
+        })}
       </h3>
       <ul className="flex flex-col gap-3 text-xs leading-relaxed">
         {[
@@ -235,12 +259,22 @@ function DocumentPreviewDetails({
         })}
       </ul>
       <div className="flex flex-wrap gap-1 text-xs text-muted-foreground">
-        <Badge>{t("documentTemplates.formats.word")}</Badge>
-        <Badge>{t("documentTemplates.formats.pdf")}</Badge>
+        <Badge>
+          {t(($) => {
+            return $.documentTemplates.formats.word;
+          })}
+        </Badge>
+        <Badge>
+          {t(($) => {
+            return $.documentTemplates.formats.pdf;
+          })}
+        </Badge>
       </div>
       {agreement ? (
         <p className="text-xs leading-relaxed text-muted-foreground">
-          {t("documentTemplates.agreementNote")}
+          {t(($) => {
+            return $.documentTemplates.agreementNote;
+          })}
         </p>
       ) : null}
     </div>

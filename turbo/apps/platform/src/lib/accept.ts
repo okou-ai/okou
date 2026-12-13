@@ -19,52 +19,64 @@ interface AcceptErrorDetail {
 function localizedApiError(code: string): string | undefined {
   switch (code) {
     case "INVITATION_SEND_RATE_LIMITED": {
-      return i18n.t("settings.workspace.toasts.invitationSendRateLimited");
+      return i18n.t(($) => {
+        return $.settings.workspace.toasts.invitationSendRateLimited;
+      });
     }
     case "INVITATION_REVOKE_RATE_LIMITED": {
-      return i18n.t("settings.workspace.toasts.invitationRevokeRateLimited");
+      return i18n.t(($) => {
+        return $.settings.workspace.toasts.invitationRevokeRateLimited;
+      });
     }
     case CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES.AUTHENTICATION_RESPONSE_INVALID: {
-      return i18n.t(
-        "connectors.custom.connect.errors.authenticationResponseInvalid",
-      );
+      return i18n.t(($) => {
+        return $.connectors.custom.connect.errors.authenticationResponseInvalid;
+      });
     }
     case CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES.DISCOVERY_INVALID: {
-      return i18n.t("connectors.custom.connect.errors.discoveryInvalid");
+      return i18n.t(($) => {
+        return $.connectors.custom.connect.errors.discoveryInvalid;
+      });
     }
     case CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES.AUTHORIZATION_UNSUPPORTED: {
-      return i18n.t(
-        "connectors.custom.connect.errors.authorizationUnsupported",
-      );
+      return i18n.t(($) => {
+        return $.connectors.custom.connect.errors.authorizationUnsupported;
+      });
     }
     case CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES.CLIENT_REGISTRATION_UNAVAILABLE: {
-      return i18n.t(
-        "connectors.custom.connect.errors.clientRegistrationUnavailable",
-      );
+      return i18n.t(($) => {
+        return $.connectors.custom.connect.errors.clientRegistrationUnavailable;
+      });
     }
     case CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES.CLIENT_REGISTRATION_REJECTED: {
-      return i18n.t(
-        "connectors.custom.connect.errors.clientRegistrationRejected",
-      );
+      return i18n.t(($) => {
+        return $.connectors.custom.connect.errors.clientRegistrationRejected;
+      });
     }
     case CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES.CLIENT_REGISTRATION_INVALID: {
-      return i18n.t(
-        "connectors.custom.connect.errors.clientRegistrationInvalid",
-      );
+      return i18n.t(($) => {
+        return $.connectors.custom.connect.errors.clientRegistrationInvalid;
+      });
     }
     case CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES.CLIENT_REGISTRATION_CONFLICT: {
-      return i18n.t(
-        "connectors.custom.connect.errors.clientRegistrationConflict",
-      );
+      return i18n.t(($) => {
+        return $.connectors.custom.connect.errors.clientRegistrationConflict;
+      });
     }
     case CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES.UNSAFE_URL: {
-      return i18n.t("connectors.custom.connect.errors.unsafeUrl");
+      return i18n.t(($) => {
+        return $.connectors.custom.connect.errors.unsafeUrl;
+      });
     }
     case CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES.PROVIDER_UNAVAILABLE: {
-      return i18n.t("connectors.custom.connect.errors.providerUnavailable");
+      return i18n.t(($) => {
+        return $.connectors.custom.connect.errors.providerUnavailable;
+      });
     }
     case CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES.BINDING_CHANGED: {
-      return i18n.t("connectors.custom.connect.errors.bindingChanged");
+      return i18n.t(($) => {
+        return $.connectors.custom.connect.errors.bindingChanged;
+      });
     }
     default: {
       return localizedSshError(code) ?? localizedVncError(code);
@@ -75,11 +87,16 @@ function localizedApiError(code: string): string | undefined {
 function presentAcceptError(detail: AcceptErrorDetail): string | undefined {
   let message = detail.message;
   if (detail.kind === "http-status") {
-    message = i18n.t("global.errors.httpStatus", {
-      status: detail.status ?? 0,
-    });
+    message = i18n.t(
+      ($) => {
+        return $.global.errors.httpStatus;
+      },
+      { status: detail.status ?? 0 },
+    );
   } else if (detail.kind === "request-failed") {
-    message = i18n.t("global.errors.requestFailed");
+    message = i18n.t(($) => {
+      return $.global.errors.requestFailed;
+    });
   } else if (detail.code) {
     message = localizedApiError(detail.code) ?? message;
   }

@@ -27,10 +27,14 @@ export function WelcomeThreadCard() {
             id="welcome-thread-title"
             className="text-sm font-medium text-foreground"
           >
-            {t("settings.preferences.debug.welcomeThread.title")}
+            {t(($) => {
+              return $.settings.preferences.debug.welcomeThread.title;
+            })}
           </h3>
           <p className="text-sm text-muted-foreground">
-            {t("settings.preferences.debug.welcomeThread.description")}
+            {t(($) => {
+              return $.settings.preferences.debug.welcomeThread.description;
+            })}
           </p>
         </div>
         <Button
@@ -43,13 +47,19 @@ export function WelcomeThreadCard() {
           }}
         >
           {pending
-            ? t("settings.preferences.debug.welcomeThread.creating")
-            : t("settings.preferences.debug.welcomeThread.create")}
+            ? t(($) => {
+                return $.settings.preferences.debug.welcomeThread.creating;
+              })
+            : t(($) => {
+                return $.settings.preferences.debug.welcomeThread.create;
+              })}
         </Button>
       </div>
       {error !== undefined && !isAbortError(error) && (
         <p role="alert" className="text-sm text-destructive">
-          {t("settings.preferences.debug.welcomeThread.failed")}
+          {t(($) => {
+            return $.settings.preferences.debug.welcomeThread.failed;
+          })}
         </p>
       )}
     </section>

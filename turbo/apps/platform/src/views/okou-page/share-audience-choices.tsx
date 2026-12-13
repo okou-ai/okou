@@ -18,25 +18,40 @@ function useAudienceOptions(organizationName: string | null) {
     {
       value: "private",
       Icon: LockKeyhole,
-      label: t("artifacts.people.restricted"),
-      description: t("artifacts.people.restrictedDescription"),
+      label: t(($) => {
+        return $.artifacts.people.restricted;
+      }),
+      description: t(($) => {
+        return $.artifacts.people.restrictedDescription;
+      }),
     },
     {
       value: "organization",
       Icon: Building2,
-      label: t("artifacts.people.workspace"),
+      label: t(($) => {
+        return $.artifacts.people.workspace;
+      }),
       description:
         organizationName === null
-          ? t("artifacts.people.workspaceDescriptionUnnamed")
-          : t("artifacts.people.workspaceDescription", {
-              organization: organizationName,
-            }),
+          ? t(($) => {
+              return $.artifacts.people.workspaceDescriptionUnnamed;
+            })
+          : t(
+              ($) => {
+                return $.artifacts.people.workspaceDescription;
+              },
+              { organization: organizationName },
+            ),
     },
     {
       value: "public",
       Icon: Globe,
-      label: t("artifacts.people.anyone"),
-      description: t("artifacts.sharing.publicOption"),
+      label: t(($) => {
+        return $.artifacts.people.anyone;
+      }),
+      description: t(($) => {
+        return $.artifacts.sharing.publicOption;
+      }),
     },
   ] as const;
 }
@@ -75,7 +90,9 @@ function ShareAudienceSelect({
       }}
     >
       <SelectTrigger
-        aria-label={t("artifacts.sharing.accessLabel")}
+        aria-label={t(($) => {
+          return $.artifacts.sharing.accessLabel;
+        })}
         aria-description={current?.description}
         aria-busy={saving}
         className="min-w-0 flex-1"
@@ -168,7 +185,9 @@ export function ShareAudienceChoices({
   return (
     <>
       <h3 className="mb-2 text-sm font-medium">
-        {t("artifacts.people.scope")}
+        {t(($) => {
+          return $.artifacts.people.scope;
+        })}
       </h3>
       <div className="flex items-center gap-2">
         <ShareAudienceSelect
@@ -197,7 +216,9 @@ export function ShareAudienceChoices({
         <div className="-mx-4 mt-4 border-t border-border px-4 pt-4">
           {role && (
             <h3 className="mb-2 text-sm font-medium">
-              {t("artifacts.people.invitePeople")}
+              {t(($) => {
+                return $.artifacts.people.invitePeople;
+              })}
             </h3>
           )}
           {children}

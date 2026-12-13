@@ -4,7 +4,7 @@ import { command } from "ccstate";
 import { SSH_ERROR_CODES } from "@okouai/api-contracts/contracts/ssh-errors";
 import { sshErrorResponse } from "../../lib/ssh-error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import type { RouteEntry } from "../route-entry";
 import { listRunSshHosts$ } from "../services/ssh-access.service";
 import { setResHeader$ } from "../context/hono";
@@ -33,11 +33,17 @@ const listHosts$ = command(async ({ get, set }, signal: AbortSignal) => {
     : unavailable;
 });
 
-const listHostsRoute = bindOrgAuth({
-  accept: ["agent"],
-  requiredCapability: "ssh:read",
-});
-
 export const sshAccessRoutes: readonly RouteEntry[] = [
-  listHostsRoute(sshHostsContract.list, listHosts$),
+  {
+    route: sshHostsContract.list,
+    handler: authRoute(
+      {
+        accept: ["agent"],
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "ssh:read",
+      },
+      listHosts$,
+    ),
+  },
 ];

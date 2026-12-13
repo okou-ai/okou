@@ -112,7 +112,9 @@ function CloseSettledSuggestion({
       variant="quiet"
       size="icon-xs"
       showTooltip
-      aria-label={t("chat.agentSuggestions.closeFeedback")}
+      aria-label={t(($) => {
+        return $.chat.agentSuggestions.closeFeedback;
+      })}
       onClick={() => {
         close(entry);
       }}
@@ -164,10 +166,16 @@ export function SuggestionSentNotice({
           {failed
             ? sending.error instanceof Error
               ? sending.error.message
-              : t("global.errors.requestFailed")
+              : t(($) => {
+                  return $.global.errors.requestFailed;
+                })
             : threadId === null
-              ? t("chat.agentSuggestions.sending")
-              : t("chat.agentSuggestions.messageSent")}
+              ? t(($) => {
+                  return $.chat.agentSuggestions.sending;
+                })
+              : t(($) => {
+                  return $.chat.agentSuggestions.messageSent;
+                })}
         </p>
         {threadId !== null && (
           <Link
@@ -175,7 +183,9 @@ export function SuggestionSentNotice({
             options={{ pathParams: { threadId } }}
             className={buttonVariants({ variant: "quiet", size: "sm" })}
           >
-            {t("chat.agentSuggestions.openChat")}
+            {t(($) => {
+              return $.chat.agentSuggestions.openChat;
+            })}
             <ArrowRight aria-hidden />
           </Link>
         )}
@@ -207,7 +217,9 @@ function SuggestionSaveError({
         {entry.item.content.title}:{" "}
         {result.error instanceof Error
           ? result.error.message
-          : t("global.errors.requestFailed")}
+          : t(($) => {
+              return $.global.errors.requestFailed;
+            })}
       </p>
       <Button
         type="button"
@@ -217,7 +229,9 @@ function SuggestionSaveError({
           detach(retry(entry, signal), Reason.DomCallback);
         }}
       >
-        {t("chat.errors.recovery.tryAgain")}
+        {t(($) => {
+          return $.chat.errors.recovery.tryAgain;
+        })}
       </Button>
     </div>
   );
@@ -245,10 +259,14 @@ function SuggestionDirectionError({
       <span className="min-w-0 flex-1">
         {error instanceof Error
           ? error.message
-          : t("global.errors.requestFailed")}
+          : t(($) => {
+              return $.global.errors.requestFailed;
+            })}
       </span>
       <Button type="button" variant="quiet" size="sm" onClick={onRetry}>
-        {t("chat.errors.recovery.tryAgain")}
+        {t(($) => {
+          return $.chat.errors.recovery.tryAgain;
+        })}
       </Button>
     </div>
   );
@@ -301,7 +319,9 @@ function SuggestionDirection({
   const composer = mine && prepared.state === "hasData" ? prepared.data : null;
   const failed = mine && prepared.state === "hasError";
   const unfolded = mine && expanded && (composer !== null || failed);
-  const placeholder = t("chat.agentSuggestions.customPlaceholder");
+  const placeholder = t(($) => {
+    return $.chat.agentSuggestions.customPlaceholder;
+  });
   const openDirection = () => {
     if (composer) {
       unfold(composer, signal);
@@ -369,7 +389,9 @@ function SuggestionDirection({
             ? "pointer-events-none opacity-0 duration-150"
             : "opacity-100 delay-150 duration-200",
         )}
-        aria-description={t("chat.agentSuggestions.customDirectionDescription")}
+        aria-description={t(($) => {
+          return $.chat.agentSuggestions.customDirectionDescription;
+        })}
         onClick={openDirection}
       >
         <span className="min-w-0 flex-1 leading-6">{placeholder}</span>
@@ -430,11 +452,15 @@ function SuggestionHeading({
             }}
             options={{ pathParams: { threadId: sourceThreadId } }}
             className="-mx-1.5 -my-0.5 inline-block max-w-full truncate rounded-md px-1.5 py-0.5 text-[13px] text-muted-foreground underline decoration-border underline-offset-4 hover:bg-state-hover hover:text-foreground"
-            aria-label={t("chat.agentSuggestions.viewSource")}
+            aria-label={t(($) => {
+              return $.chat.agentSuggestions.viewSource;
+            })}
           >
             {sourcePart?.threadId === sourceThreadId
               ? sourcePart.titleSnapshot
-              : t("chat.agentSuggestions.viewSource")}
+              : t(($) => {
+                  return $.chat.agentSuggestions.viewSource;
+                })}
           </Link>
         ) : null
       }
@@ -482,8 +508,12 @@ export function AgentSuggestionCard({
                 aria-description={[
                   option.description,
                   option.threadId
-                    ? t("chat.agentSuggestions.editDraft")
-                    : t("chat.agentSuggestions.sendNew"),
+                    ? t(($) => {
+                        return $.chat.agentSuggestions.editDraft;
+                      })
+                    : t(($) => {
+                        return $.chat.agentSuggestions.sendNew;
+                      }),
                 ]
                   .filter(Boolean)
                   .join(" ")}
@@ -533,29 +563,39 @@ function SuggestionFeedback({
   const feedbackActions = [
     {
       kind: "already_done" as const,
-      label: t("chat.agentSuggestions.done"),
+      label: t(($) => {
+        return $.chat.agentSuggestions.done;
+      }),
       Icon: CircleCheck,
     },
     {
       kind: "not_planned" as const,
-      label: t("chat.agentSuggestions.wontDo"),
+      label: t(($) => {
+        return $.chat.agentSuggestions.wontDo;
+      }),
       Icon: CircleMinus,
     },
     {
       kind: "later" as const,
-      label: t("chat.agentSuggestions.later"),
+      label: t(($) => {
+        return $.chat.agentSuggestions.later;
+      }),
       Icon: Clock,
     },
     {
       kind: "less_like_this" as const,
-      label: t("chat.agentSuggestions.lessLikeThis"),
+      label: t(($) => {
+        return $.chat.agentSuggestions.lessLikeThis;
+      }),
       Icon: EyeOff,
     },
   ];
   return (
     <div
       role="group"
-      aria-label={t("chat.agentSuggestions.feedbackPrompt")}
+      aria-label={t(($) => {
+        return $.chat.agentSuggestions.feedbackPrompt;
+      })}
       className="grid shrink-0 grid-cols-2 gap-2 pt-2 @min-[42rem]/for-you:grid-cols-4"
     >
       {feedbackActions.map(({ kind, label, Icon }) => {

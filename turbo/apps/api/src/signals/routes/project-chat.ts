@@ -1,7 +1,7 @@
 import { command, computed } from "ccstate";
 import { projectChatContract } from "@okouai/api-contracts/contracts/project-chat";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { personalProjectAccess$ } from "./projects";
 import { sendValidatedChatEvent$ } from "./chat-events";
@@ -66,22 +66,30 @@ const saveDraft$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   return { status: 204 as const, body: undefined };
 });
-const sendRoute = bindAuth({
-  requireOrganization: true,
-  requiredCapability: "chat-event:write",
-  oauthScope: "okou:chat:send",
-});
-const draftRoute = bindAuth({
-  requireOrganization: true,
-  requiredCapability: "chat-thread:read",
-});
-const saveDraftRoute = bindAuth({
-  requireOrganization: true,
-  requiredCapability: "chat-thread:write",
-});
-
 export const projectChatRoutes: readonly RouteEntry[] = [
-  sendRoute(projectChatContract.send, send$),
-  draftRoute(projectChatContract.draft, draft$),
-  saveDraftRoute(projectChatContract.saveDraft, saveDraft$),
+  {
+    route: projectChatContract.send,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        requiredCapability: "chat-event:write",
+        oauthScope: "okou:chat:send",
+      },
+      send$,
+    ),
+  },
+  {
+    route: projectChatContract.draft,
+    handler: authRoute(
+      { requireOrganization: true, requiredCapability: "chat-thread:read" },
+      draft$,
+    ),
+  },
+  {
+    route: projectChatContract.saveDraft,
+    handler: authRoute(
+      { requireOrganization: true, requiredCapability: "chat-thread:write" },
+      saveDraft$,
+    ),
+  },
 ];
