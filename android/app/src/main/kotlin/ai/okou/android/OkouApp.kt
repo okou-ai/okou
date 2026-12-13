@@ -3245,11 +3245,16 @@ internal fun OkouApp(
             else -> WorkspaceScreen.Workspace(workspaceDepth)
         }
     val displayedWorkflowRoute = workflowRoute
+    val detailArtifactFromAllSearch = navigation.artifacts?.searchResultId != null
+    val detailHubArtifactId = navigation.artifacts?.searchResultId ?: artifactPage.selectedId
     val isOpeningSearchImage = navigation.artifacts?.searchResultIsImage == true
     val isOpeningSearchVideo = navigation.artifacts?.searchResultIsVideo == true
     val openingHubImage =
-        if (artifactsFromAllSearch) isOpeningSearchImage
+        if (detailArtifactFromAllSearch) isOpeningSearchImage
         else artifactPage.catalogOpening?.isImage == true
+    val openingHubVideo =
+        if (detailArtifactFromAllSearch) isOpeningSearchVideo
+        else artifactPage.catalogOpening?.isVideo == true
     val inlineArtifactThreadId = thread?.id ?: provisionalId
     val inlineArtifactVisit =
         chatArtifacts?.previewVisit?.takeIf {
@@ -4030,10 +4035,15 @@ internal fun OkouApp(
                                 !lostInMemoryArtifactPreview,
                         predictiveBack = detailPredictiveBack,
                     ) detailPane@{ page ->
+                        val interactive = LocalDestinationInteractive.current
                         if (page is WorkspaceDetailPage.Hub) {
                             when (page.kind) {
                                 HubDetailKind.Workflow -> {
-                                    val workflowId = displayedWorkflowRoute.id
+                                    // Retain hub route across the phone Pop exit after selection
+                                    // clears.
+                                    val route =
+                                        retainLivePageContent(interactive, displayedWorkflowRoute)
+                                    val workflowId = route.id
                                     val workflowContent: @Composable () -> Unit = {
                                         WorkflowDetailHost(
                                             model = workflows,
@@ -4047,7 +4057,7 @@ internal fun OkouApp(
                                                 startupRecovery.takeIf {
                                                     chats == null
                                                 },
-                                            route = displayedWorkflowRoute,
+                                            route = route,
                                             changeRoute = {
                                                 if (
                                                     it.id != workflowRoute.id &&
@@ -4137,6 +4147,9 @@ internal fun OkouApp(
                                     }
                                 }
                                 HubDetailKind.Connector -> {
+                                    // Retain selected connector slug across the phone Pop exit.
+                                    val selectedConnector =
+                                        retainLivePageContent(interactive, hubSelectedConnectorSlug)
                                     ConnectorDetailHost(
                                         model = connectors,
                                         state =
@@ -4144,7 +4157,7 @@ internal fun OkouApp(
                                                 ?.uiState
                                                 ?.collectAsStateWithLifecycle()
                                                 ?.value ?: remember { ConnectorUiState() },
-                                        selected = hubSelectedConnectorSlug,
+                                        selected = selectedConnector,
                                         filter = connectorBrowseFilter,
                                         connectedOnly = connectorDirectory.connected,
                                         wide = listWidth != null,
@@ -4161,19 +4174,20 @@ internal fun OkouApp(
                                     )
                                 }
                                 HubDetailKind.Artifact -> {
-                                    // The hub is covered while its source chat owns the detail
-                                    // pane.
-                                    val hubSelectedArtifactId =
-                                        navigation.artifacts?.searchResultId
-                                            ?: artifactPage.selectedId
-                                    val artifactsFromAllSearch =
-                                        navigation.artifacts?.searchResultId != null
-                                    val openingIsVideo =
-                                        if (artifactsFromAllSearch) {
-                                            isOpeningSearchVideo
-                                        } else {
-                                            artifactPage.catalogOpening?.isVideo == true
-                                        }
+                                    // Retain opening state across the phone Pop exit after clearing
+                                    // selection because Compose updates this lambda's captures
+                                    // live.
+                                    val retainedArtifactId =
+                                        retainLivePageContent(interactive, detailHubArtifactId)
+                                    val retainedFromAllSearch =
+                                        retainLivePageContent(
+                                            interactive,
+                                            detailArtifactFromAllSearch,
+                                        )
+                                    val retainedOpeningImage =
+                                        retainLivePageContent(interactive, openingHubImage)
+                                    val retainedOpeningVideo =
+                                        retainLivePageContent(interactive, openingHubVideo)
                                     val artifactContent: @Composable () -> Unit = {
                                         ArtifactDetailPane(
                                             model = artifacts,
@@ -4183,12 +4197,10 @@ internal fun OkouApp(
                                                     ?.collectAsStateWithLifecycle()
                                                     ?.value ?: remember { ArtifactCatalogState() },
                                             page = artifactPage,
-                                            selectedId = hubSelectedArtifactId,
-                                            fromAllSearch = artifactsFromAllSearch,
-                                            openingIsImage =
-                                                if (artifactsFromAllSearch) isOpeningSearchImage
-                                                else openingHubImage,
-                                            openingIsVideo = openingIsVideo,
+                                            selectedId = retainedArtifactId,
+                                            fromAllSearch = retainedFromAllSearch,
+                                            openingIsImage = retainedOpeningImage,
+                                            openingIsVideo = retainedOpeningVideo,
                                             wide = listWidth != null,
                                             saveLauncher = artifactSaveLauncher,
                                             threads = threads,
@@ -4225,9 +4237,9 @@ internal fun OkouApp(
                                                 },
                                         )
                                     }
-                                    if (hubSelectedArtifactId != null) {
+                                    if (retainedArtifactId != null) {
                                         artifactVisit.previews.SaveableStateProvider(
-                                            hubSelectedArtifactId,
+                                            retainedArtifactId,
                                             artifactContent,
                                         )
                                     } else {
@@ -4368,9 +4380,12 @@ internal fun OkouApp(
                                 ConversationFind(
                                     visit,
                                     history =
-                                        findHistory?.value?.takeIf {
-                                            it.thread?.id == visit.threadId
-                                        },
+                                        retainLivePageContent(
+                                            interactive,
+                                            findHistory?.value?.takeIf {
+                                                it.thread?.id == visit.threadId
+                                            },
+                                        ),
                                     onClose = {
                                         closeFind(returnToActions = true)
                                     },

@@ -36,6 +36,7 @@ import ai.okou.android.contentFade
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.restoreDirectoryFocus
+import ai.okou.android.retainLivePageContent
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.state.WorkflowConnectorVisit
 import ai.okou.android.state.WorkflowDraftAction
@@ -188,7 +189,15 @@ internal fun WorkflowDetailHost(
     handleRootBack: Boolean = handleSystemBack,
     viewport: IntSize = currentWindowSizeDp(),
 ) {
-    val state = state ?: remember { WorkflowState() }
+    val interactive = LocalDestinationInteractive.current
+    val rawState = state ?: remember { WorkflowState() }
+    val state =
+        retainLivePageContent(
+            interactive ||
+                rawState.detail?.id == route.id ||
+                rawState.detailFailure == WorkflowReadFailure.Unavailable,
+            rawState,
+        )
     val editing = state.editing
     val detail = state.detail?.takeIf { it.id == route.id }
     val waitingForDetail = detail == null || model == null
@@ -204,7 +213,6 @@ internal fun WorkflowDetailHost(
                     readScope = Unit,
                 )
             }
-    val interactive = LocalDestinationInteractive.current
     SideEffect {
         if (interactive) {
             detailReadAnnouncements.retainWorkflowReads(

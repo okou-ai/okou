@@ -260,7 +260,10 @@ internal fun ConnectorDetailHost(
     }
     if (selected != null) {
         key(selected) {
-            val matchingState = state.takeIf { it.slug == selected }
+            val matchingState =
+                retainLivePageContent(interactive || state.slug == selected, state).takeIf {
+                    it.slug == selected
+                }
             val entry =
                 remember(
                     state.browse.data,

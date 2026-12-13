@@ -249,4 +249,23 @@ internal class PredictiveBackGuardRootTest : WorkflowRootTestFixture() {
                 automationsTab.getUnclippedBoundsInRoot().bottom - 1.dp,
         )
     }
+
+    @Test
+    fun phoneHubWorkflowKeepsDetailVisibleWhileExiting() {
+        openWorkflowDetail()
+        compose.onNodeWithTag("workflow_detail_title").assertIsDisplayed()
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.mainClock.advanceTimeBy(80)
+            compose.onNodeWithTag("workflow_detail_title", useUnmergedTree = true).assertExists()
+            compose.onNodeWithText("Select a workflow", useUnmergedTree = true).assertDoesNotExist()
+            compose.mainClock.advanceTimeBy(250)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.onNodeWithTag("workflow_detail_title").assertDoesNotExist()
+        compose.onNodeWithTag("workflow_row_$WORKFLOW_RELEASE").assertIsDisplayed()
+    }
 }

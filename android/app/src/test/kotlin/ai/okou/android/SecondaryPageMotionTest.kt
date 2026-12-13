@@ -9,11 +9,13 @@ import android.view.WindowInsets
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -178,6 +180,38 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             compose.mainClock.autoAdvance = true
         }
         compose.onNodeWithTag("conversation_share_preview").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun phoneHubArtifactKeepsPreviewAndScopeTitleWhileExiting() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        openArtifactsHub()
+        awaitText(fixture.summary.title)
+        compose.onNodeWithTag("artifact_type_filter").performClick()
+        compose.onNode(hasText("Files") and hasAnyAncestor(isPopup())).performClick()
+        awaitText(fixture.summary.title)
+        compose.onNodeWithText(fixture.summary.title).performClick()
+        val body = fixture.summaryBody.lineSequence().first().substringAfter(". ")
+        awaitText(body, partial = true)
+        compose.onNodeWithTag("artifact_preview_scope_title").assertTextEquals("Files")
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithContentDescription("Back to artifacts").performClick()
+            compose.mainClock.advanceTimeBy(80)
+            compose.onNodeWithText(body, substring = true, useUnmergedTree = true).assertExists()
+            compose
+                .onNodeWithTag("artifact_preview_scope_title", useUnmergedTree = true)
+                .assertTextEquals("Files")
+            compose.mainClock.advanceTimeBy(250)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.onNodeWithText(fixture.summary.title).assertIsDisplayed()
     }
 
     private fun checkPositionInMotion(

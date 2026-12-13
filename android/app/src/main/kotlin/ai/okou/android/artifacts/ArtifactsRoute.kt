@@ -132,7 +132,12 @@ internal fun ArtifactDetailPane(
                 if (!fromAllSearch) R.string.artifact_return_list
                 else R.string.chat_search_close_artifact_preview
             val openingFilter =
-                gallery?.query?.filter ?: page.catalogOpening?.query?.filter ?: ArtifactFilter.All
+                retainLivePageContent(
+                    LocalDestinationInteractive.current,
+                    gallery?.query?.filter
+                        ?: page.catalogOpening?.query?.filter
+                        ?: ArtifactFilter.All,
+                )
             val scopeTitle =
                 stringResource(
                     when {

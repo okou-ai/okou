@@ -201,7 +201,11 @@ internal fun ChatArtifactResources(
         when {
             unavailable != null -> ResourcesPage.Unavailable(unavailable)
             selected != null ->
-                ResourcesPage.Preview(selected, opening?.isImage ?: (gallery?.opensImage == true))
+                ResourcesPage.Preview(
+                    selected,
+                    opensImage = opening?.isImage ?: (gallery?.opensImage == true),
+                    opensVideo = opening?.isVideo == true,
+                )
             else -> ResourcesPage.List
         }
     val showingPreview = destination is ResourcesPage.Preview
@@ -249,7 +253,7 @@ internal fun ChatArtifactResources(
                     onSource = onSource,
                     scopeTitle = stringResource(R.string.chat_resources),
                     openingIsImage = entry.opensImage,
-                    openingIsVideo = opening?.isVideo == true,
+                    openingIsVideo = entry.opensVideo,
                 )
             ResourcesPage.List ->
                 ChatResourcesList(
@@ -275,7 +279,11 @@ internal fun ChatArtifactResources(
 private sealed interface ResourcesPage {
     data object List : ResourcesPage
 
-    data class Preview(val id: String, val opensImage: Boolean) : ResourcesPage
+    data class Preview(
+        val id: String,
+        val opensImage: Boolean,
+        val opensVideo: Boolean = false,
+    ) : ResourcesPage
 
     data class Unavailable(val failure: ArtifactCatalogFailure) : ResourcesPage
 }
