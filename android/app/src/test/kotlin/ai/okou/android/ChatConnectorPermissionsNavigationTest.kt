@@ -109,6 +109,8 @@ class ChatConnectorPermissionsNavigationTest : ChatConnectorOptionsTestFixture()
 
             val back = PredictiveBackGesture(compose)
             back.assertShrinks(permissionsScreen)
+            compose.onNodeWithTag("connector-detail", useUnmergedTree = true).assertExists()
+            compose.onNodeWithTag("connector-detail").assertDoesNotExist()
             assertEquals(bounds, directory.getUnclippedBoundsInRoot())
             back.commit()
             row.assertIsDisplayed().assertIsFocused()

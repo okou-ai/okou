@@ -4,11 +4,13 @@ import ai.okou.android.InteractiveLifecycleStartEffect
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LiveDestinationBackHandler
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ChatDiagramViewer
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.MermaidDiagramVisit
+import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ArtifactPreviewPageHistory
 import ai.okou.android.state.rememberArtifactPageState
@@ -34,7 +36,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -235,7 +236,12 @@ internal fun ArtifactPreviewSequence(
     val selectedEntry = visit.entries[settledPage]
     val selected = selectedEntry.source
     val restoreSourceFocus = page.restoreSourceArtifactId == selected
-    val state by model.state.collectAsStateWithLifecycle()
+    val catalog by model.state.collectAsStateWithLifecycle()
+    val state =
+        retainLivePageContent(
+            LocalDestinationInteractive.current || model.previewVisit === visit,
+            catalog,
+        )
     val current = state.preview?.takeIf { it.id == selected }
     val revoked = model.previewVisitProblem(selected)
     val image = current?.item?.kind?.let { it == ArtifactKind.Image } ?: selectedEntry.isImage
@@ -490,8 +496,6 @@ internal fun ArtifactPreviewSequence(
             wide,
             expanded.value,
             export.leavePreview,
-            // Mixed galleries can keep a neighbor's WebView or video surface composed.
-            captureDocumentPreview = visit.entries.size == 1,
             content = reading,
         )
 }
@@ -514,17 +518,7 @@ private fun rememberEntryOpeningThumbnail(
             .collectAsStateWithLifecycle(model.inlineImages.thumbnail(threadId, thumbnailSource))
             .value
     } else {
-        val url = entry.item?.thumbnail
-        produceState<Bitmap?>(
-                null,
-                model,
-                url,
-                entry.item?.catalogImageIdentity,
-                model.thumbnailRevision,
-            ) {
-                value = url?.let { model.thumbnail(it, cacheOnly = true, item = entry.item) }
-            }
-            .value
+        entry.item?.thumbnail?.let { model.rememberThumbnail(it, entry.item, cacheOnly = true) }
     }
 }
 

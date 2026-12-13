@@ -152,8 +152,8 @@ Settings.
 Within the detail pane, predictive Back returns from Chat resources,
 Full-screen code, an inline artifact, and Find results to the conversation.
 It also returns from a resource preview to the resource list, from a document
-image sequence to the document, and from a chat detour to its originating
-chat, For You, artifact, or recovery source. Direct workflow and connector
+image sequence to the document, and from a chat detour to For You, an
+artifact, or a recovery source. Direct workflow and connector
 details preview their source. Connector permissions without pending changes
 preview Connector Detail, or return to the Chat Options entry when opened
 directly. A clean workflow editor previews its detail page, and a chat
@@ -163,22 +163,26 @@ pane stationary. Closing expanded Full Code finishes its exit across the
 window as the split layout returns. Wide For You and search detail deselection
 keep their existing Back behavior on release.
 
-The primary workspace, its phone and expanded-code panes, and the Settings
-and direct tool destinations reveal the live source during predictive Back.
+The workspace, its detail and expanded-code panes, Settings, tool subpages
+and artifact viewers reveal the live source during predictive Back.
 Keep the revealed page out of input, keyboard navigation and accessibility.
 Only the current page can handle Back. Show available content during the
 gesture, but wait until it commits to load a hosted presentation, prepare
 media, or fetch a mail batch for the revealed page.
 
-Within secondary detail transitions, the preview is a visual snapshot.
-Use the themed background when its source has yet to be drawn, including
-after reopening or following a deep link, or when window size, density,
-font scale, theme or language has changed. Use the same background for
-conversations, editors and previews whose live native views or redraw cost
-prevent recording. Use the themed background behind a document image visit
-in a mixed gallery because adjacent pages can contain native surfaces. Keep
-the current page interactive until the gesture completes. On release, finish
-from the current position.
+If a resource list gains another page while a file is open, dragging Back
+shows the loaded rows. Cancelling keeps the file open without fetching that
+page. Once Back commits, resume paging when the last loaded row is visible.
+Use only cached thumbnails, video posters, and chat inline images on a page
+revealed by Back. Cancelling must not retry a missing image or poster, and
+cache invalidation drops the revealed image immediately. Committing Back
+resumes normal loading.
+
+From a document image, reveal the document at its reading position, even
+in a mixed gallery. Pause video when the drag starts and keep its surface
+inside the moving pane. Only a resumed, interactive page may activate
+hosted web content. Keep the current page interactive until the gesture
+completes. On release, finish from the current position.
 On cancellation, return to the original position with the same content,
 focus and scroll state. Retire the gesture and its rewind when either route
 changes or the active page is covered. A page revealed again handles a fresh
@@ -191,12 +195,12 @@ input until the gesture commits. Cancelling keeps the search field, selection,
 query and result position. Completing closes Search using the same return behavior
 as its toolbar Back button. In a wide layout Search keeps this priority when
 Conversation Find shows results or a selected match. Returning from a selected
-Find match to results, same-chat anchor jumps, share selection, and the
-composer's workflow picker keep their Back behavior on release. A dirty
-workflow editor asks to discard changes on release. A workflow write or
-handoff keeps its existing Back guard. Connector permissions with pending
-changes ask to discard on release. While saving, Back keeps the page open.
-These guarded actions show no page preview.
+Find match to results, cross-chat linked detours, same-chat anchor jumps,
+share selection, and the composer's workflow picker keep their Back behavior
+on release. A dirty workflow editor asks to discard changes on release. A
+workflow write or handoff keeps its existing Back guard. Connector permissions
+with pending changes ask to discard on release. While saving, Back keeps the
+page open. These guarded actions show no page preview.
 The IME, menus, dialogs, full-screen image viewer and sheets, including
 Personal Instructions, take precedence. IME insets
 pause the page preview. Once Android delivers Back to the page, complete the

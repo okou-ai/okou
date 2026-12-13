@@ -54,7 +54,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import java.io.File
 import java.util.Locale
@@ -291,10 +290,7 @@ internal fun ChatAttachmentImage(
                     remember(threadId, source, width) {
                         InlineImageRequest(threadId, source, width)
                     }
-                val state by
-                    remember(images, request) { images.observe(request) }
-                        .collectAsStateWithLifecycle(images.get(request))
-                state?.bitmap
+                images.visibleImageState(request)?.bitmap
             }
         if (image != null) {
             Image(

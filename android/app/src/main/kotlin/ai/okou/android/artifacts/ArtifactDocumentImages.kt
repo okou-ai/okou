@@ -1,11 +1,11 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.InteractiveLifecycleStartEffect
+import ai.okou.android.LivePageHost
+import ai.okou.android.LivePredictiveBackSpec
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.WorkspacePageDirection
-import ai.okou.android.WorkspacePageHost
-import ai.okou.android.WorkspacePredictiveBackSpec
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.state.rememberArtifactPageHolder
@@ -37,7 +37,6 @@ internal fun ArtifactDocumentLayers(
     wide: Boolean,
     expanded: Boolean,
     onOpenImage: () -> Unit,
-    captureDocumentPreview: Boolean = true,
     content: @Composable (ChatArtifactActions?) -> Unit,
 ) {
     val document = (preview?.content as? ArtifactContent.Text)?.markdown
@@ -54,15 +53,13 @@ internal fun ArtifactDocumentLayers(
     val visit = open?.visit?.takeIf { document != null }
     val back = { if (open != null) model.closeDocumentImages(open) }
     val reading = rememberArtifactPageHolder()
-    WorkspacePageHost(
+    LivePageHost(
         visit ?: DocumentPage,
         currentWindowSizeDp(),
         Modifier.fillMaxSize(),
-        retainBackPreviews = true,
-        captureBackPreview =
-            captureDocumentPreview && documentId != null && !expanded && visit == null,
+        pauseOnDrag = true,
         predictiveBack =
-            if (visit != null) WorkspacePredictiveBackSpec(DocumentPage, back) else null,
+            if (visit != null) LivePredictiveBackSpec<Any>(DocumentPage, back) else null,
         transition = { from, to ->
             when {
                 from == DocumentPage && to is ArtifactPreviewVisit ->
@@ -78,12 +75,12 @@ internal fun ArtifactDocumentLayers(
                 else -> null
             }
         },
-    ) {
-        if (visit != null) {
+    ) { entry ->
+        if (entry is ArtifactPreviewVisit) {
             val owner = rememberViewModelStoreOwner()
             val viewer =
                 viewModel<ArtifactCatalogModel>(viewModelStoreOwner = owner) {
-                    model.documentImageModel(visit)
+                    model.documentImageModel(entry)
                 }
             InteractiveLifecycleStartEffect(viewer) {
                 viewer.setActive(true, showCatalog = false)
@@ -92,7 +89,7 @@ internal fun ArtifactDocumentLayers(
             val page = rememberArtifactPageState()
             ArtifactPreviewSequence(
                 viewer,
-                visit,
+                entry,
                 wide,
                 back,
                 R.string.artifact_return_preview,
@@ -109,7 +106,7 @@ internal fun ArtifactDocumentLayers(
                     openInlineVideo = { _, focus ->
                         if (model.openDocumentImages(id, focus, autoPlay = true)) onOpenImage()
                     },
-                    restoreKey = open?.openingFocus.takeIf { interactive },
+                    restoreKey = open?.openingFocus.takeIf { LocalDestinationInteractive.current },
                     restored = { model.restoreDocumentImageFocus(open) },
                     images = model.inlineImages,
                     threadId = artifactDocumentImageScope(id),

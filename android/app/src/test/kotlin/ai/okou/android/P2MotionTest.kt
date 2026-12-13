@@ -69,7 +69,7 @@ internal class P2MotionTest {
         compose.setContent {
             OkouTheme(false) {
                 CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                    WorkspacePageHost(
+                    LivePageHost(
                         preview.value,
                         IntSize(240, 240),
                         Modifier.size(240.dp).testTag("viewport"),
@@ -80,11 +80,11 @@ internal class P2MotionTest {
                                 openingImage = true,
                             )
                         },
-                    ) {
+                    ) { image ->
                         Box(
                             Modifier.fillMaxSize()
-                                .background(if (preview.value) Color.Blue else Color.Red)
-                                .testTag(if (preview.value) "viewer" else "source")
+                                .background(if (image) Color.Blue else Color.Red)
+                                .testTag(if (image) "viewer" else "source")
                                 .clickable {},
                         )
                     }

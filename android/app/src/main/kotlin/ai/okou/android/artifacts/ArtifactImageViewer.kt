@@ -308,25 +308,14 @@ internal fun ImageViewerPage(
                     useOpeningThumbnail && preview.access != null
                 }
         } else null
-    val readThumbnail =
-        thumbnailUrl
-            ?.takeIf { model != null }
-            ?.let { url ->
-                key(
-                    model,
-                    url,
-                    model?.thumbnailRevision,
-                    preview?.access?.version,
-                    preview?.info?.item?.catalogImageIdentity,
-                ) {
-                    val cacheOnly = independentThumbnail == null
-                    val result by
-                        produceState<Bitmap?>(null, cacheOnly) {
-                            value = model?.thumbnail(url, cacheOnly, preview?.info?.item)
-                        }
-                    result
-                }
-            }
+    val readThumbnail = thumbnailUrl?.let { url ->
+        model?.rememberThumbnail(
+            url,
+            preview?.info?.item,
+            preview?.access?.version,
+            cacheOnly = independentThumbnail == null,
+        )
+    }
     val fallback =
         (bitmap ?: thumbnail.takeIf { useOpeningThumbnail } ?: readThumbnail).takeUnless {
             unavailable || originalUnavailable && bitmap == null

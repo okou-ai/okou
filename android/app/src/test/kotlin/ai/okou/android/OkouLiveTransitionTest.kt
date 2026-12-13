@@ -211,6 +211,7 @@ internal class OkouLiveTransitionTest {
         compose.onNodeWithTag("home").assertDoesNotExist()
         compose.runOnIdle {
             assertEquals(Lifecycle.State.STARTED, owners.getValue(false).lifecycle.currentState)
+            assertEquals(Lifecycle.State.STARTED, owners.getValue(true).lifecycle.currentState)
             assertFalse(homeFocus.requestFocus())
         }
         compose.onNodeWithTag("viewport").performTouchInput { click(center) }
@@ -1980,6 +1981,7 @@ internal class OkouLiveTransitionTest {
                 showingDetail,
                 IntSize(240, 240),
                 Modifier.size(240.dp).testTag("viewport"),
+                pauseOnDrag = true,
                 predictiveBack =
                     if (showingDetail) {
                         LivePredictiveBackSpec(false) { showingDetail = false }

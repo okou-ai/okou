@@ -1,10 +1,10 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.R
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -19,7 +19,7 @@ internal fun LoadNextArtifactPage(
 ) {
     if (page?.nextCursor == null) return
     val loadNext = rememberUpdatedState(onLoadNext)
-    LaunchedEffect(position, page) {
+    LaunchedWhileInteractive(position, page) {
         val lastKey = page.items.lastOrNull()?.id
         snapshotFlow {
             val layout = position.layoutInfo

@@ -710,15 +710,11 @@ internal constructor(
             service.images.cachedBitmap(it.key)
         }
 
-    internal suspend fun thumbnail(
-        url: String,
-        cacheOnly: Boolean = false,
-        item: ArtifactItem? = null,
-    ): Bitmap? {
+    internal suspend fun thumbnail(url: String, item: ArtifactItem?): Bitmap? {
         val key = ThumbnailKey(url, item?.id, item?.catalogImageIdentity)
         val previous = thumbnails.get(key)
         val cached = cachedThumbnail(url, item)
-        if (cacheOnly || cached != null && previous?.checkedAt == thumbnailRevision) return cached
+        if (cached != null && previous?.checkedAt == thumbnailRevision) return cached
         val revision = thumbnailRevision
         val itemId = item?.id
         var confirmedOriginalVersion = previous?.originalVersion

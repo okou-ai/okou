@@ -356,6 +356,30 @@ class DirectoryReturnFocusTest {
     }
 
     @Test
+    fun focusingTheFindQueryWhileHistoryLoadsCancelsThePendingResult() = withKeyboard {
+        val visit =
+            ConversationFindVisit(
+                    transcript = null,
+                    rows = emptyList(),
+                    artifactCards = false,
+                    restoreActionsFocus = false,
+                    threadId = CHAT_PERSONAL,
+                    initialQuery = "Launch marker",
+                    initialFocusedResult = HISTORY_LAST_EVENT,
+                    initialFocusOnEntry = false,
+                    awaitingSnapshot = true,
+                )
+                .apply { returnToResults(InputMode.Keyboard) }
+        compose.setContent { OkouTheme(false) { ConversationFind(visit, onClose = {}) } }
+        compose.runOnIdle { assertNotNull(visit.returnFocus.pending) }
+        compose
+            .onNodeWithTag("conversation_find_query")
+            .performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            .assertIsFocused()
+        compose.runOnIdle { assertNull(visit.returnFocus.pending) }
+    }
+
+    @Test
     fun conversationFindMissingHitRowFocusesNearestSurvivingRowOrQueryFallback() = withKeyboard {
         val surviving =
             HistoryEvent.decode(
