@@ -105,3 +105,23 @@ describe.each([
     expect(previousPreferenceSchema.parse(compatible)).toStrictEqual(body);
   });
 });
+
+describe("expanded image preferences on Android builds with the tolerant reader", () => {
+  it.each([
+    { method: "GET", path: "/api/v2/models" },
+    { method: "PATCH", path: "/api/user-model-preference" },
+  ])("preserves Nano Banana 3 in $method $path", ({ method, path }) => {
+    const transforms = (version: string) => {
+      return selectClientResponseTransforms({
+        transforms: androidResponseTransforms,
+        client: "Android",
+        version,
+        method,
+        path,
+        status: 200,
+      });
+    };
+    expect(transforms("0.133.6")).toHaveLength(1);
+    expect(transforms("0.133.7")).toEqual([]);
+  });
+});

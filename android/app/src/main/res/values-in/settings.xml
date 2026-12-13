@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_built_in_tools">Alat bawaan</string>
-    <string name="settings_tool_scope">Alat yang digunakan di %1$s memakai kredit.</string>
+    <string name="settings_tool_scope">Alat ini memakai kredit. Perubahan berlaku untuk proses Anda berikutnya di “%1$s”. Tugas yang sudah disiapkan atau sedang berjalan mungkin tetap memakai setelan lama.</string>
+    <string name="settings_tool_web_search_detail">Telusuri web dengan penelusuran bawaan Okou.</string>
+    <string name="settings_tool_image_generation_detail">Buat gambar dengan model bawaan.</string>
+    <string name="settings_tool_paid_plan_required">Memerlukan paket berbayar</string>
+    <string name="settings_tool_image_plan_unavailable">Paket ruang kerja tidak dapat diperiksa.</string>
     <string name="settings_common_tools">Alat umum</string>
     <string name="settings_data_tools">Alat data</string>
     <string name="settings_tool_web_search">Penelusuran web</string>

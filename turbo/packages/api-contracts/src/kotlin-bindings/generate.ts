@@ -9,9 +9,13 @@ import {
   DEFAULT_IMAGE_MODEL,
   IMAGE_MODEL_CONFIGS,
   IMAGE_MODEL_IDS,
-  PUBLIC_IMAGE_MODELS,
+  imageModelPickerOptions,
 } from "../contracts/image-models";
-import { IMAGE_MODEL_PRICE_TIER } from "../contracts/image-model-price-tiers";
+import {
+  FREE_IMAGE_MODEL_PLAN_KEY,
+  IMAGE_MODEL_PRICE_TIER,
+  isImageModelRestrictedForPlan,
+} from "../contracts/image-model-price-tiers";
 import {
   CLIENT_TYPE_ANDROID,
   CLIENT_TYPE_HEADER,
@@ -311,6 +315,11 @@ export function renderKotlinTestFiles(): ReadonlyMap<string, string> {
 }
 
 export function renderKotlinProductionFiles(): ReadonlyMap<string, string> {
+  const pickerIds = new Set(
+    imageModelPickerOptions(null).map(({ value }) => {
+      return value;
+    }),
+  );
   return new Map([
     ...[...renderKotlinFiles()].map(([file, source]) => {
       return [join(generatedKotlinRelativeDirectory, file), source] as const;
@@ -324,34 +333,48 @@ export function renderKotlinProductionFiles(): ReadonlyMap<string, string> {
       kotlinHeader() +
         [
           "",
-          "internal data class ImageToolOption(val id: String, val title: String, val price: String)",
+          "internal data class ImageToolOption(",
+          "    val id: String,",
+          "    val title: String,",
+          "    val price: String,",
+          "    val requiresPaidPlan: Boolean,",
+          "    val showWhenSaved: Boolean,",
+          ")",
           "",
           "internal const val dataRouterProtocolVersion = " +
             quote(DATA_ROUTER_PROTOCOL_VERSION),
           "internal const val defaultImageToolModel = " +
             quote(DEFAULT_IMAGE_MODEL),
           "",
+          "internal fun imageToolPaidModelsAllowed(planKey: String?): Boolean =",
+          "    planKey != null && planKey != " +
+            quote(FREE_IMAGE_MODEL_PLAN_KEY),
+          "",
           "internal val imageToolOptions = listOf(",
           ...[
-            ...PUBLIC_IMAGE_MODELS,
-            ...IMAGE_MODEL_IDS.filter((id) => {
-              return !PUBLIC_IMAGE_MODELS.some((model) => {
-                return model === id;
-              });
-            }),
+            ...pickerIds,
+            ...IMAGE_MODEL_IDS.filter((id) => !pickerIds.has(id)),
           ].map((id) => {
             return (
               "    ImageToolOption(" +
-              [id, IMAGE_MODEL_CONFIGS[id].label, IMAGE_MODEL_PRICE_TIER[id]]
-                .map(quote)
-                .join(", ") +
+              [
+                ...[
+                  id,
+                  IMAGE_MODEL_CONFIGS[id].label,
+                  IMAGE_MODEL_PRICE_TIER[id],
+                ].map(quote),
+                String(isImageModelRestrictedForPlan(id, null)),
+                String(
+                  imageModelPickerOptions(id).some((item) => item.value === id),
+                ),
+              ].join(", ") +
               "),"
             );
           }),
           ")",
           "",
           "internal val publicImageToolOptions = imageToolOptions.take(" +
-            String(PUBLIC_IMAGE_MODELS.length) +
+            String(pickerIds.size) +
             ")",
           "",
         ].join("\n"),

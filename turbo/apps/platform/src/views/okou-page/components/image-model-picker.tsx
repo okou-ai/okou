@@ -3,11 +3,10 @@ import {
   IMAGE_MODEL_PRICE_TIER,
   isImageModelRestrictedForPlan,
 } from "@okouai/api-contracts/contracts/image-model-price-tiers";
+import { imageModelPickerOptions } from "@okouai/api-contracts/contracts/image-models";
 import {
   DEFAULT_IMAGE_MODEL,
   IMAGE_MODEL_CONFIGS,
-  PUBLIC_IMAGE_MODELS,
-  EXPANDED_IMAGE_MODELS,
   resolveImageModel,
   type ImageModel,
 } from "@okouai/core/image-model-catalog";
@@ -44,45 +43,8 @@ import {
 import { ProBadge } from "./model-provider-picker.tsx";
 import { getMediaModelPriceTierLabel } from "./settings/provider-ui-config.ts";
 
-const IMAGE_MODEL_PICKER_VENDORS = [
-  "OpenAI",
-  "Google",
-  "ByteDance",
-  "Recraft",
-  "Alibaba",
-  "Black Forest Labs",
-] as const satisfies readonly ((typeof IMAGE_MODEL_CONFIGS)[ImageModel]["vendor"] &
-  ImageModelLogoVendor)[];
-
-const HIDDEN_IMAGE_MODELS: ReadonlySet<ImageModel> = new Set([
-  "fal-ai/nano-banana-2",
-  "fal-ai/flux-2-pro",
-  "fal-ai/bytedance/seedream/v4/text-to-image",
-]);
-
 function imageModelLabel(model: ImageModel) {
   return IMAGE_MODEL_CONFIGS[model].label;
-}
-
-function imageModelOptions(current: ImageModel | null) {
-  const models: readonly ImageModel[] = [
-    ...PUBLIC_IMAGE_MODELS,
-    ...EXPANDED_IMAGE_MODELS,
-  ];
-  const withCurrent =
-    current && !models.includes(current) ? [...models, current] : models;
-  const options = withCurrent.filter((model) => {
-    return !HIDDEN_IMAGE_MODELS.has(model);
-  });
-  return IMAGE_MODEL_PICKER_VENDORS.flatMap((vendor) => {
-    return options
-      .filter((model) => {
-        return IMAGE_MODEL_CONFIGS[model].vendor === vendor;
-      })
-      .map((value) => {
-        return { value, label: imageModelLabel(value), vendor };
-      });
-  });
 }
 
 function ImageModelUpgradeDialog({
@@ -188,7 +150,7 @@ export function ImageModelPicker({
   };
   const current =
     preferred && isRestricted(preferred) ? DEFAULT_IMAGE_MODEL : preferred;
-  const options = imageModelOptions(current);
+  const options = imageModelPickerOptions(current);
   const unavailable =
     disabled || current === null || billing.state !== "hasData";
   const handleChange = (

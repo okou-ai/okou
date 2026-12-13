@@ -171,14 +171,7 @@ export const IMAGE_MODEL_CONFIGS = {
   },
 } as const satisfies Record<ImageModelId, ImageModelConfig>;
 
-/**
- * Catalog models offered by the user-facing picker, in base display order. The
- * picker presents the current entry for each family rather than every catalog
- * entry: Seedream 4 and both Flux 1.1 variants are deliberately absent.
- * Stored member settings that name them remain supported.
- * Nano Banana 2 Lite is the exception: it is offered beside Nano Banana 2
- * because it is the cheaper way to reach the same family.
- */
+/** Base candidates before applying the picker visibility and vendor order. */
 export const PUBLIC_IMAGE_MODELS = [
   "gpt-image-2",
   "gpt-image-2.5-flare",
@@ -189,6 +182,43 @@ export const PUBLIC_IMAGE_MODELS = [
   "ideogram/v4",
   "alibaba/qwen-image-3/text-to-image",
 ] as const satisfies readonly ImageModelId[];
+
+const PICKER_VENDORS = [
+  "OpenAI",
+  "Google",
+  "ByteDance",
+  "Recraft",
+  "Alibaba",
+  "Black Forest Labs",
+] as const;
+
+const REPLACED_PICKER_MODELS: ReadonlySet<ImageModelId> = new Set([
+  "fal-ai/nano-banana-2",
+  "fal-ai/flux-2-pro",
+  "fal-ai/bytedance/seedream/v4/text-to-image",
+]);
+
+/** Options shared by the Web picker and generated native catalogs. */
+export function imageModelPickerOptions(current: ImageModelId | null) {
+  const models: readonly ImageModelId[] = [
+    ...PUBLIC_IMAGE_MODELS,
+    ...EXPANDED_IMAGE_MODELS,
+  ];
+  const withCurrent =
+    current && !models.includes(current) ? [...models, current] : models;
+  return PICKER_VENDORS.flatMap((vendor) => {
+    return withCurrent
+      .filter((model) => {
+        return (
+          IMAGE_MODEL_CONFIGS[model].vendor === vendor &&
+          !REPLACED_PICKER_MODELS.has(model)
+        );
+      })
+      .map((value) => {
+        return { value, label: IMAGE_MODEL_CONFIGS[value].label, vendor };
+      });
+  });
+}
 
 /** Global fallback when no more specific image model default exists. */
 export const DEFAULT_IMAGE_MODEL = "gpt-image-2" satisfies ImageModelId;

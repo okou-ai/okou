@@ -13,6 +13,7 @@ import ai.okou.android.api.generated.imageToolOptions
 import ai.okou.android.api.generated.publicImageToolOptions
 import ai.okou.android.rememberContentPresentationSkeleton
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -33,8 +34,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -76,6 +79,7 @@ internal fun BuiltInToolsPage(
                 state,
                 model,
                 actionsEnabled,
+                supportingText = stringResource(R.string.settings_tool_web_search_detail),
             )
         }
     }
@@ -107,6 +111,8 @@ internal fun BuiltInToolsPage(
                                     state,
                                     model,
                                     actionsEnabled,
+                                    supportingText =
+                                        family.description[locale] ?: family.description["en-US"],
                                 )
                             }
                         }
@@ -128,11 +134,12 @@ internal fun BuiltInToolsPage(
             ToolSwitch(
                 imageGenerationTool,
                 stringResource(R.string.settings_tool_image_generation),
-                R.drawable.ic_image,
+                R.drawable.ic_add_photo_alternate,
                 state,
                 model,
                 actionsEnabled,
                 modifier = Modifier.focusRequester(generationFocus),
+                supportingText = stringResource(R.string.settings_tool_image_generation_detail),
             )
             HorizontalDivider()
             ImageModelPicker(
@@ -151,12 +158,17 @@ internal fun BuiltInToolsPage(
 
 private fun familyIcon(id: String): Int =
     when (id) {
-        "keywords-rankings" -> R.drawable.ic_search
-        "ad-creatives" -> R.drawable.ic_image
-        "company-contacts",
-        "creators-partners" -> R.drawable.ic_contacts
+        "web-extraction" -> R.drawable.ic_description
+        "company-contacts" -> R.drawable.ic_contacts
+        "website-traffic" -> R.drawable.ic_monitoring
+        "keywords-rankings" -> R.drawable.ic_format_list_numbered
+        "ad-creatives" -> R.drawable.ic_campaign
+        "creators-partners" -> R.drawable.ic_handshake
+        "social" -> R.drawable.ic_share
+        "product-research" -> R.drawable.ic_shopping_bag
+        "finance" -> R.drawable.ic_bar_chart
         "places-weather" -> R.drawable.ic_location_on
-        else -> R.drawable.ic_description
+        else -> R.drawable.ic_build
     }
 
 @Composable
@@ -168,12 +180,14 @@ private fun ToolSwitch(
     model: BuiltInToolsSettings?,
     actionsEnabled: Boolean,
     modifier: Modifier = Modifier,
+    supportingText: String? = null,
 ) {
     SettingsSwitchRow(
         title,
         leading = { SettingsIcon(icon) },
         checked = state.enabled(id),
         modifier = modifier,
+        supportingText = supportingText,
         onCheckedChange =
             if (actionsEnabled && state.enabled(id) != null) ({ model?.toggle(id, it) }) else null,
     )
@@ -208,8 +222,10 @@ private fun ImageModelPicker(
         }
         // Keep an older saved model available until its replacement is confirmed.
         val legacy = imageToolOptions.firstOrNull {
-            (it.id == state.confirmedImage || it.id == selectedModel) &&
-                it !in publicImageToolOptions
+            it.showWhenSaved &&
+                it !in publicImageToolOptions &&
+                (it.id == selectedModel ||
+                    (it.id == state.confirmedImage && state.canChooseImage(it)))
         }
         val options =
             if (legacy == null) publicImageToolOptions else publicImageToolOptions + legacy
@@ -217,31 +233,50 @@ private fun ImageModelPicker(
             title,
             dismiss,
             options,
-            options.indexOf(selected),
+            options.indexOf(selected?.takeIf(state::canChooseImage)),
             { it.id },
             snackbar = snackbar,
         ) { option, position ->
+            val canChoose = state.canChooseImage(option)
+            val rowModifier =
+                if (canChoose) position
+                else {
+                    val paidPlan = stringResource(R.string.settings_tool_paid_plan_required)
+                    position.semantics { stateDescription = paidPlan }
+                }
             SettingsChoiceRow(
                 option.title,
                 selected = option.id == selected?.id,
-                enabled = true,
+                enabled = canChoose,
                 onClick = {
                     dismiss()
                     model?.chooseImage(option.id)
                 },
-                modifier = position,
+                modifier = rowModifier,
                 trailing = { foreground ->
-                    Text(
-                        option.price,
-                        color = foreground,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            option.price,
+                            color = foreground,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        if (!canChoose) {
+                            Text(
+                                stringResource(R.string.settings_tool_pro),
+                                modifier = Modifier.clearAndSetSemantics {},
+                                color = foreground,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
                 },
             )
         }
     }
     if (state.imageUnavailable && imageEnabled)
         ToolStatus(stringResource(R.string.settings_tools_unavailable))
+    else if (state.imagePlanUnavailable && imageEnabled)
+        ToolStatus(stringResource(R.string.settings_tool_image_plan_unavailable))
 }
 
 @Composable

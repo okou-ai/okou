@@ -1484,7 +1484,10 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
           updatedAt: true,
         })
         // Image catalog changes must remain decodable by the chat-model picker.
-        .extend({ selectedImageModel: string().nullish() }),
+        .extend({
+          selectedImageModel: string().nullish(),
+          selectedExpandedImageModel: string().nullish(),
+        }),
     }),
     direction: "output",
   },
@@ -1494,7 +1497,10 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     readSchema: userModelPreferenceContract.update.responses[200]
       .pick({ selectedModel: true, serviceTier: true, modelSettings: true })
       // Image catalog changes must remain decodable by the chat-model picker.
-      .extend({ selectedImageModel: string().nullish() }),
+      .extend({
+        selectedImageModel: string().nullish(),
+        selectedExpandedImageModel: string().nullish(),
+      }),
     direction: "output",
   },
   {

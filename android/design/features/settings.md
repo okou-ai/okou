@@ -362,7 +362,12 @@ updates the form under the [rule's own save behavior](workflows.md#schedule-edit
 
 Order Web Search, Data Tools, then Image Generation. Use published
 order and one switch per category containing released tools.
-Use current-language category name, then English, then identifier.
+Use Router's current-language category name and description, with English
+fallback. Use the identifier for a missing name and omit a missing description.
+Below the page title, explain that the tools use credits and changes apply to
+this member's future runs in the current workspace. Prepared and running
+tasks can keep their earlier settings. The Web Search switch controls Okou's
+built-in search.
 Web search and image generation have their own groups, with
 same-category tools sharing a switch. Load catalog and member
 preferences independently. Keep stable known groups during refresh
@@ -372,15 +377,18 @@ enabling an initially unknown one. Each write changes only its tool
 setting for future work, using the shared optimistic and failure rules.
 
 In Image Generation put the switch above the model row. Off retains
-confirmed model with that row disabled. When unset and confirmed,
-the directory's default is GPT Image 2. Use the shared
-public catalog's order, names, and relative prices ($, $$, $$$).
-Keep a saved model that remains supported in the server catalog but is
-omitted from the public list at the end as selected, keeping it in the
-list until a replacement confirms. When a saved model is retired and
-treated as unset by the server, use GPT Image 2 once confirmed and do
-not keep the retired model in the list. Actual credits are
-server-determined. Image model choice updates immediately, saves
+the saved model with that row disabled. When unset and confirmed,
+the directory's default is GPT Image 2. Use the shared picker's order,
+names, and relative prices ($, $$, $$$). Show a still-supported saved model
+in the value, following the shared picker rule for whether it remains in the
+list. Treat retired IDs as unset.
+
+Use the workspace's plan to determine which models can be selected. Show
+the Pro label and disable paid-plan choices when eligibility is unconfirmed
+or unavailable. Keep eligible choices and tool switches available while
+billing loads or fails. If the plan disallows the saved model, display
+GPT Image 2 while image generation is on, and preserve the stored choice.
+Actual credits are server-determined. Image model choice updates immediately, saves
 separately from text model and advanced settings, and restores
 confirmed value with Snackbar on error.
 
@@ -636,8 +644,12 @@ installed catalog.
   Tools group has one row and restores the source scroll and focus. With image
   generation off, verify that the disabled model row retains its confirmed
   value, shows 38% `OnSurface` on the group card, and cannot open the picker.
-  Check light and dark themes and 320dp at 200% font scale. When Built-in tools
-  is unavailable, verify that the group is absent.
+  On a paid plan, verify an expanded image choice round-trips across Web and
+  Android. On a free plan, verify a paid-only choice is disabled and the
+  saved paid-only model falls back to GPT Image 2 while the tool is on.
+  Verify the tool descriptions and icons in light and dark themes and at
+  320dp and 200% font scale. When Built-in tools is unavailable, verify
+  that the group is absent.
 - Open the Web actions for Model accounts, Credits, Account and security, and
   Build commit. Verify Custom Tabs and the original destination. If Android
   cannot launch the link, show the shared error in the current Settings

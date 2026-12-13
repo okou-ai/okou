@@ -720,9 +720,12 @@ visible label or parent semantics.
 | Already done, Unplanned, Later, Fewer similar, Dismiss (For You feedback)      | `check_circle`, `block`, `schedule`, `thumb_down`, `close`                                   |
 | Mode, Palette, Language, Time zone                                             | `brightness_6`, `palette`, `translate`, `schedule`                                           |
 | Credits, Model, Accounts, Security, Sign out                                   | `paid`, `memory`, `account_circle`, `verified_user`, `logout`                                |
-| Built-in tools, Proactive, Morning Brief                                       | `build`, `auto_awesome`, `wb_twilight`                                                       |
+| Built-in tools, Proactive, Morning Brief                                       | `home_repair_service`, `auto_awesome`, `wb_twilight`                                         |
 | What’s new, Offers, System updates                                            | `newspaper`, `sell`, `notifications`                                                         |
-| Contacts or creators, Places and weather                                       | `contacts`, `location_on`                                                                    |
+| Web search, Web extraction, Company and contacts                               | `search`, `description`, `contacts`                                                         |
+| Website traffic, Keywords and rankings, Ad creatives                           | `monitoring`, `format_list_numbered`, `campaign`                                             |
+| Creators and partners, Social media, Product research                          | `handshake`, `share`, `shopping_bag`                                                        |
+| Financial data, Places and weather, Image generation, Other data tools          | `bar_chart`, `location_on`, `add_photo_alternate`, `build`                                    |
 | Update status or loop trigger, Download                                        | `update`, `download`                                                                         |
 | Developer options                                                              | `code`                                                                                       |
 | View run logs                                                                  | `monitoring`                                                                                 |

@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_built_in_tools">Ferramentas integradas</string>
-    <string name="settings_tool_scope">As ferramentas usadas em %1$s consomem créditos.</string>
+    <string name="settings_tool_scope">Estas ferramentas consomem créditos. As alterações valem para suas próximas execuções em “%1$s”. Tarefas preparadas ou em andamento podem manter as configurações anteriores.</string>
+    <string name="settings_tool_web_search_detail">Pesquise na web com a busca integrada do Okou.</string>
+    <string name="settings_tool_image_generation_detail">Crie imagens com modelos integrados.</string>
+    <string name="settings_tool_paid_plan_required">Requer um plano pago</string>
+    <string name="settings_tool_image_plan_unavailable">Não foi possível verificar o plano do espaço de trabalho.</string>
     <string name="settings_common_tools">Ferramentas comuns</string>
     <string name="settings_data_tools">Ferramentas de dados</string>
     <string name="settings_tool_web_search">Pesquisa na web</string>

@@ -244,6 +244,50 @@ class BuiltInToolsSettingsTest {
     }
 
     @Test
+    fun freeWorkspaceUsesTheEffectiveDefaultAndPreservesTheSavedPaidModel() = runTest {
+        val service = ToolFixture().apply { paidModels = false }
+        val settings = model(service)
+        settings.show()
+        runCurrent()
+        assertEquals(initialImage, settings.state.value.confirmedImage)
+        assertEquals("gpt-image-2", settings.state.value.displayedImage)
+
+        settings.chooseImage(otherImage)
+        runCurrent()
+        assertTrue(service.imageWrites.isEmpty())
+
+        service.paidModels = true
+        settings.refresh()
+        runCurrent()
+        assertEquals(initialImage, settings.state.value.displayedImage)
+        assertTrue(service.imageWrites.isEmpty())
+    }
+
+    @Test
+    fun billingFailureStillAllowsUnrestrictedImageChoices() = runTest {
+        val fixture = ToolFixture()
+        val service =
+            object : BuiltInToolsService by fixture {
+                override suspend fun paidImageModelsAvailable(): Boolean =
+                    throw ApiFailure.Http(403, null, null, null)
+            }
+        val settings = model(service)
+        settings.show()
+        runCurrent()
+        assertNull(settings.state.value.paidImageModelsAvailable)
+        assertTrue(settings.state.value.imagePlanUnavailable)
+        settings.chooseImage(otherImage)
+        runCurrent()
+        assertTrue(fixture.imageWrites.isEmpty())
+
+        val unrestricted = "bytedance-seed/seedream-5-5"
+        settings.chooseImage(unrestricted)
+        runCurrent()
+        assertEquals(listOf(unrestricted), fixture.imageWrites)
+        assertEquals(unrestricted, settings.state.value.confirmedImage)
+    }
+
+    @Test
     fun rejectedImageChoiceRollsBackAndCanBeRetried() = runTest {
         val service = ToolFixture().apply { failImage = true }
         val notices = mutableListOf<SettingsNotice>()
@@ -722,6 +766,7 @@ class BuiltInToolsSettingsTest {
         val imageWrites = mutableListOf<String>()
         var failImage = false
         var loseImageResponse = false
+        var paidModels = true
         private var disabled = emptySet<String>()
         private var image = initialImage
 
@@ -735,6 +780,8 @@ class BuiltInToolsSettingsTest {
         }
 
         override suspend fun imageModel() = image
+
+        override suspend fun paidImageModelsAvailable() = paidModels
 
         override suspend fun selectImageModel(id: String): String {
             imageWrites += id

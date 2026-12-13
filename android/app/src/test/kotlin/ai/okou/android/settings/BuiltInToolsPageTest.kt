@@ -298,7 +298,7 @@ class BuiltInToolsPageTest {
 
     @Test
     fun confirmedLegacyModelStaysInThePickerUntilItsReplacementIsSaved() {
-        val legacyId = "fal-ai/bytedance/seedream/v4/text-to-image"
+        val legacyId = "fal-ai/flux-pro/v1.1"
         val acknowledge = CompletableDeferred<Unit>()
         val service =
             object : BuiltInToolsService by ToolFixture(legacyId) {
@@ -310,7 +310,7 @@ class BuiltInToolsPageTest {
         render(service)
         val picker = compose.onNodeWithText("Image generation model")
         val choices = compose.onNode(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
-        val legacy = hasText("Seedream 4") and isSelectable()
+        val legacy = hasText("Flux Pro v1.1") and isSelectable()
         val flare = hasText("GPT Image 2.5 Flare") and isSelectable()
 
         picker.performClick()
@@ -327,6 +327,34 @@ class BuiltInToolsPageTest {
         compose.waitUntilDoesNotExist(legacy)
         choices.performScrollToKey("gpt-image-2.5-flare")
         compose.onNode(flare).assertIsSelected()
+    }
+
+    @Test
+    fun freePlanShowsTheEffectiveModelAndExplainsPaidOnlyChoices() {
+        render(ToolFixture("fal-ai/flux-pro/v1.1", paidModels = false))
+        val picker = compose.onNodeWithText("Image generation model")
+        compose.onNodeWithText("GPT Image 2", substring = false).assertIsDisplayed()
+        picker.performClick()
+        compose.onNode(hasText("GPT Image 2") and isSelectable()).assertIsSelected()
+        compose.onNode(hasText("GPT Image 2.5 Flare") and isSelectable()).assertIsNotEnabled()
+        compose.onNode(hasText("Flux Pro v1.1") and isSelectable()).assertDoesNotExist()
+        compose
+            .onNode(
+                hasText("GPT Image 2.5 Flare") and
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.StateDescription,
+                        "Requires a paid plan",
+                    ),
+            )
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun replacementCatalogKeepsTheHiddenSavedModelInTheValueOnly() {
+        render(ToolFixture("fal-ai/flux-2-pro"))
+        compose.onNodeWithText("FLUX.2 Pro").assertIsDisplayed()
+        compose.onNodeWithText("Image generation model").performClick()
+        compose.onNode(hasText("FLUX.2 Pro") and isSelectable()).assertDoesNotExist()
     }
 
     private fun render(
@@ -403,8 +431,10 @@ class BuiltInToolsPageTest {
         return model
     }
 
-    private class ToolFixture(private val currentImage: String = "gpt-image-2.5-flare") :
-        BuiltInToolsService {
+    private class ToolFixture(
+        private val currentImage: String = "gpt-image-2.5-flare",
+        private val paidModels: Boolean = true,
+    ) : BuiltInToolsService {
         var imageEnabled = true
 
         override suspend fun catalog(): List<DataToolFamily> = emptyList()
@@ -420,5 +450,7 @@ class BuiltInToolsPageTest {
         override suspend fun imageModel() = currentImage
 
         override suspend fun selectImageModel(id: String) = id
+
+        override suspend fun paidImageModelsAvailable() = paidModels
     }
 }
