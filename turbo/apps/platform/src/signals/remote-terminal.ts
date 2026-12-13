@@ -257,6 +257,7 @@ async function runView(
         id = message.id;
         term.reset();
         term.resize(message.cols, message.rows);
+        term.clear();
         update({ id, control, phase: "ready" });
         send({ type: "list" });
         break;
@@ -285,7 +286,9 @@ async function runView(
       case "detached": {
         id = undefined;
         control = false;
+        // Ghostty can reuse cells from the previous screen after a resize and reset.
         term.reset();
+        term.clear();
         update({ id, control });
         send({ type: "list" });
         break;
