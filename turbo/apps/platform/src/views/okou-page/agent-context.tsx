@@ -324,7 +324,8 @@ export function ThinkingUsage({
       : compact.format(total) + (usage?.partial ? "+" : "");
   const rate = rates?.tps.at(-1);
 
-  if (!usage && !context && !rates) {
+  const showRing = context && context.ratio >= 0.8;
+  if (!usage && !showRing && !rates) {
     return null;
   }
   return (
@@ -334,6 +335,18 @@ export function ThinkingUsage({
         delay={0}
         className="ml-2 inline-flex min-h-7 shrink-0 items-center gap-1.5 whitespace-nowrap text-xs tabular-nums text-muted-foreground/70 hover:text-foreground aria-expanded:text-foreground"
       >
+        {rate !== undefined ? (
+          <span
+            className={
+              amount === undefined
+                ? "inline-flex"
+                : "hidden items-center gap-1.5 @2xs/thinking:inline-flex"
+            }
+          >
+            <Rate value={rate} />
+            {amount !== undefined ? <span aria-hidden>·</span> : null}
+          </span>
+        ) : null}
         {amount !== undefined ? (
           <>
             <span aria-hidden className="@sm/thinking:hidden">
@@ -349,46 +362,33 @@ export function ThinkingUsage({
             </span>
           </>
         ) : null}
-        {rate !== undefined ? (
-          <span
-            className={
-              amount === undefined
-                ? "inline-flex"
-                : "hidden items-center gap-1.5 @2xs/thinking:inline-flex"
-            }
+        {showRing ? (
+          <svg
+            aria-hidden
+            className="size-3 shrink-0 -rotate-90"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.25"
           >
-            {amount !== undefined ? <span aria-hidden>·</span> : null}
-            <Rate value={rate} />
-          </span>
+            <circle cx="8" cy="8" r="6" opacity="0.25" />
+            <circle
+              cx="8"
+              cy="8"
+              r="6"
+              pathLength="100"
+              strokeDasharray="100"
+              strokeDashoffset={100 - Math.min(100, 100 * context.ratio)}
+            />
+          </svg>
         ) : null}
-
         {context ? (
-          <>
-            <svg
-              aria-hidden
-              className="size-3 shrink-0 -rotate-90"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.25"
-            >
-              <circle cx="8" cy="8" r="6" opacity="0.25" />
-              <circle
-                cx="8"
-                cy="8"
-                r="6"
-                pathLength="100"
-                strokeDasharray="100"
-                strokeDashoffset={100 - Math.min(100, 100 * context.ratio)}
-              />
-            </svg>
-            <span className="sr-only">
-              {t(($) => {
-                return $.agentContext.title;
-              })}{" "}
-              {context.value}
-            </span>
-          </>
+          <span className="sr-only">
+            {t(($) => {
+              return $.agentContext.title;
+            })}{" "}
+            {context.value}
+          </span>
         ) : null}
       </PopoverTrigger>
       <PopoverContent

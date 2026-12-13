@@ -388,6 +388,25 @@ test("the first stream shows an estimated speed before usage settles", async () 
   );
 });
 
+test("the thinking indicator shows the context ring at 80% usage", async () => {
+  const run = crypto.randomUUID();
+  mockLiveDiagnostics({
+    context: {
+      runtime: "pi",
+      input: 800,
+      window: 1000,
+      bytes: { user: 25, assistant: 0, instructions: 0, calls: 0, results: 75 },
+    },
+  });
+  await show(
+    [input(run, 1, "Review order"), output(run, 2, "Reading order")],
+    [run],
+  );
+  const pane = transcript(await screen.findByText("Reading order"));
+  const trigger = await findEnabledButton("Context used 80%", pane);
+  expect(trigger.querySelector("svg")).toBeVisible();
+});
+
 test("the thinking indicator shows live usage and releases it when the run finishes", async () => {
   const run = crypto.randomUUID();
   mockLiveDiagnostics({
@@ -438,7 +457,10 @@ test("the thinking indicator shows live usage and releases it when the run finis
   const pane = transcript(await screen.findByText("Checking total"));
   const speed = await within(pane).findByText("0.0 t/s");
   const indicator = speed.closest("[data-thinking-indicator]");
-  expect(indicator).toContainElement(within(pane).getByText("360+ tokens"));
+  const tokens = within(pane).getByText("360+ tokens");
+  expect(indicator).toContainElement(tokens);
+  expect(speed).toAppearBefore(tokens);
+  expect(speed.closest("button")?.querySelector("svg")).toBeNull();
   const user = userEvent.setup({ delay: null });
   await user.hover(speed);
   const panel = within(await screen.findByRole("dialog"));
