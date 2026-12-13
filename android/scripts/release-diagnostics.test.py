@@ -20,12 +20,18 @@ SCRIPTS = Path(__file__).resolve().parent
 class ReleaseDiagnosticsTest(unittest.TestCase):
     def test_retrofit_checks_payload_inside_suspend_continuation_and_direct_call(self):
         check = runpy.run_path(str(SCRIPTS / "check-release-api.py"))["check_signatures"]
+        names = {
+            "retrofit2.Response": "r",
+            "retrofit2.Call": "call",
+            "retrofit2.http.GET": "x",
+            "retrofit2.http.HTTP": "y",
+        }
         suspend = """
 .method public abstract a(Lc;)Ljava/lang/Object;
     .annotation system Ldalvik/annotation/Signature;
         value = { "(Lc<", "-", "Lr<", "Ljava/util/List<Litem;>;", ">;>;)", "Ljava/lang/Object;" }
     .end annotation
-    .annotation runtime Lget;
+    .annotation runtime Lx;
         value = "/api/items"
     .end annotation
 .end method
@@ -41,8 +47,8 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
         def with_payload(payload):
             return suspend.replace("Ljava/util/List<Litem;>;", payload) + binary
 
-        check(suspend + binary, "r", "call")
-        check(with_payload("Ljava/util/Map<Ljava/lang/String;Litem;>;"), "r", "call")
+        check(suspend + binary, names)
+        check(with_payload("Ljava/util/Map<Ljava/lang/String;Litem;>;"), names)
         for payload in (
             "Ljava/lang/Object;",
             "Ljava/util/List<Ljava/lang/Object;>;",
@@ -51,14 +57,19 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
             "Ljava/util/List<*>;",
             "Ljava/util/Map<Ljava/lang/String;*>;",
         ):
-            with self.subTest(payload=payload), self.assertRaisesRegex(ValueError, "/api/items"):
-                check(with_payload(payload), "r", "call")
+            with self.subTest(payload=payload), self.assertRaisesRegex(ValueError, "GET /api/items"):
+                check(with_payload(payload), names)
+        delete = suspend.replace("Lx;", "Ly;").replace(
+            'value = "/api/items"', 'method = "DELETE"\n        path = "/api/items"'
+        )
+        with self.assertRaisesRegex(ValueError, "GET /api/items, DELETE /api/items"):
+            check((suspend + delete).replace("Litem;", "Ljava/lang/Object;"), names)
         for broken in (binary.replace("Lbody;", "Ljava/lang/Object;"),
                        binary.replace("Ldalvik/annotation/Signature;", "Lother;")):
             with self.assertRaisesRegex(ValueError, r"b\("):
-                check(suspend + broken, "r", "call")
+                check(suspend + broken, names)
         with self.assertRaisesRegex(ValueError, "No CanonicalApi methods"):
-            check("", "r", "call")
+            check("", names)
 
     def test_release_smoke_requires_app_owned_auth_surface(self):
         smoke = runpy.run_path(str(SCRIPTS / "release-smoke.py"))
