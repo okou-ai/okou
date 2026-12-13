@@ -576,6 +576,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
     public let managed: Bool?
     public let ownerAccess: Bool?
     public let supportsResources: Bool?
+    public let unifiedAccess: Bool?
     public let services: [ServicesElement]?
     public let resourcePolicy: ResourcePolicy?
 
@@ -590,6 +591,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       managed: Bool? = nil,
       ownerAccess: Bool? = nil,
       supportsResources: Bool? = nil,
+      unifiedAccess: Bool? = nil,
       services: [ServicesElement]? = nil,
       resourcePolicy: ResourcePolicy? = nil
     ) {
@@ -603,6 +605,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       self.managed = managed
       self.ownerAccess = ownerAccess
       self.supportsResources = supportsResources
+      self.unifiedAccess = unifiedAccess
       self.services = services
       self.resourcePolicy = resourcePolicy
     }
@@ -618,6 +621,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       case managed = "managed"
       case ownerAccess = "ownerAccess"
       case supportsResources = "supportsResources"
+      case unifiedAccess = "unifiedAccess"
       case services = "services"
       case resourcePolicy = "resourcePolicy"
     }
@@ -641,6 +645,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       managed = try container.decodeIfPresent(Bool.self, forKey: .managed)
       ownerAccess = try container.decodeIfPresent(Bool.self, forKey: .ownerAccess)
       supportsResources = try container.decodeIfPresent(Bool.self, forKey: .supportsResources)
+      unifiedAccess = try container.decodeIfPresent(Bool.self, forKey: .unifiedAccess)
       services = try container.decodeIfPresent([ServicesElement].self, forKey: .services)
       resourcePolicy = try container.decodeIfPresent(ResourcePolicy.self, forKey: .resourcePolicy)
     }
@@ -657,6 +662,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       try container.encodeIfPresent(managed, forKey: .managed)
       try container.encodeIfPresent(ownerAccess, forKey: .ownerAccess)
       try container.encodeIfPresent(supportsResources, forKey: .supportsResources)
+      try container.encodeIfPresent(unifiedAccess, forKey: .unifiedAccess)
       try container.encodeIfPresent(services, forKey: .services)
       try container.encodeIfPresent(resourcePolicy, forKey: .resourcePolicy)
     }

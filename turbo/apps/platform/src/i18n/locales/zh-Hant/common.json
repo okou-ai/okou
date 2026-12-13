@@ -5271,6 +5271,7 @@
     "latencyHelp": "這台電腦與 Okou 訊息服務之間的往返時間，數值越小越快。",
     "latencyMs": "{{ms}} ms",
     "loadFailed": "無法載入遠端裝置。",
+    "macAccessScope": "授權適用於你的所有聊天。Agent 可以執行指令、存取檔案和網路、控制這部 Mac 並查看資源用量。",
     "manage": "管理裝置",
     "managedHelp": "授權僅適用於你在各個對話中的 Agent。檔案傳輸需要同時允許命令和檔案。命令本身也能存取本機資料和網路。",
     "moreOptions": "{{name}} 的更多選項",

@@ -82,12 +82,14 @@ public enum ServiceAccessOption: String, CaseIterable, Sendable {
 }
 
 extension ServicePolicy.Service {
+  public static let mac = Self(rawValue: "mac")
   public static let resources = Self(rawValue: "resources")
 }
 
 extension ServicePolicy {
   public var title: String {
     switch service {
+    case .mac: return "Agent access"
     case .exec: return "Run commands"
     case .fs: return "Access files"
     case .resources: return "View resources"
@@ -182,7 +184,9 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
       })
     else { return nil }
     var services = device.services
-    if let resource = device.resourcePolicy {
+    if device.unifiedAccess == true, let policy = services?.first {
+      services = [ServicePolicy(service: .mac, action: policy.action, expiresAt: policy.expiresAt)]
+    } else if let resource = device.resourcePolicy {
       services?.append(
         ServicePolicy(
           service: .resources, action: .init(rawValue: resource.action.rawValue),
@@ -199,6 +203,9 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
   }
 
   public func serviceSummary(at now: Date) -> String {
+    if let policy = services?.first, policy.service == .mac {
+      return "\(policy.title) · \(policy.label(at: now))"
+    }
     let policies = services ?? []
     let allowed = policies.filter { $0.phase(at: now).isOpen }.count
     return "\(allowed) of \(policies.count) allowed"

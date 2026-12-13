@@ -56,6 +56,7 @@ async function readDirectory() {
         accessAllowed,
         accessExpiresAt,
         services,
+        unifiedAccess,
         connections,
         managed,
         sharedWithMe,
@@ -78,6 +79,7 @@ async function readDirectory() {
             accessAllowed,
             accessExpiresAt,
             services,
+            ...(unifiedAccess ? { unifiedAccess } : {}),
             ...(managed ? { managed } : {}),
             ...(sharedWithMe ? { sharedWithMe } : {}),
           },
@@ -112,6 +114,9 @@ async function resolveConnection(
 }
 
 function displayAccess(device: ResolvedConnection) {
+  if (device.unifiedAccess && device.services?.[0]) {
+    return device.accessExpiresAt ?? device.services[0].action;
+  }
   if (device.services) {
     return device.services
       .map(({ service, action, expiresAt }) => {
@@ -148,7 +153,7 @@ function assertDeviceAccess(
       (policy.expiresAt && Date.parse(policy.expiresAt) <= Date.now())
     ) {
       throw new Error(
-        `Request access with \`okou remote request-access ${resolved.id} --service ${service} --reason "<purpose>"\`.`,
+        `Request access with \`okou remote request-access ${resolved.id}${resolved.unifiedAccess ? "" : " --service " + service} --reason "<purpose>"\`.`,
       );
     }
     return;
@@ -312,7 +317,7 @@ export function createRemoteCommand(): Command {
           );
         }
         console.log(
-          "Use --connection-id with `okou remote exec`, `okou remote upload`, `okou remote download`, or `okou remote pipe` (Desktop/Node). Request access with `okou remote request-access`. When services are listed, add --service exec for commands and rsync transfers (also fs on managed nodes) or --service forward for pipe. Use okou remote resources with --service resources approval for a machine snapshot.",
+          "Use --connection-id with `okou remote exec`, `okou remote upload`, `okou remote download`, or `okou remote pipe` (Desktop/Node). Request access with `okou remote request-access`. For unifiedAccess Macs request once without --service. For per-service connections add --service exec for commands and rsync transfers (also fs on managed nodes) or --service forward for pipe. Use okou remote resources with --service resources approval for a machine snapshot.",
         );
       }),
     );
@@ -433,7 +438,7 @@ export function createRemoteCommand(): Command {
   remote
     .command("request-access")
     .description(
-      "Ask the current user to allow a service for one hour across their Chats",
+      "Ask the current user to allow a Mac or a Node service for one hour across their Chats",
     )
     .argument(
       "<connection-id>",
@@ -479,13 +484,16 @@ export function createRemoteCommand(): Command {
             );
           }
           if (device.services) {
-            if (!action.service) {
+            if (!device.unifiedAccess && !action.service) {
               throw new Error(
                 "Choose --service exec, fs, forward, resources or desktop. Check supported services with okou remote show.",
               );
             }
             const policy = device.services.find((item) => {
-              return item.service === action.service;
+              return (
+                (device.unifiedAccess && !action.service) ||
+                item.service === action.service
+              );
             });
             if (!policy || policy.action === "deny") {
               throw new Error(
@@ -502,8 +510,9 @@ export function createRemoteCommand(): Command {
             await getPlatformOrigin(),
           );
           url.searchParams.set("remoteConnectionApproval", device.id);
-          if (action.service) {
-            url.searchParams.set("remoteService", action.service);
+          const service = device.unifiedAccess ? undefined : action.service;
+          if (service) {
+            url.searchParams.set("remoteService", service);
           }
           url.searchParams.set("reason", action.reason);
           url.searchParams.set("actionId", action.actionId);
@@ -525,7 +534,7 @@ export function createRemoteCommand(): Command {
             return;
           }
           console.log(
-            `Review one hour of ${action.service ?? "device"} access to ${device.displayName}:`,
+            `Review one hour of ${service ?? "device"} access to ${device.displayName}:`,
           );
           console.log(authorizationUrl);
           console.log(

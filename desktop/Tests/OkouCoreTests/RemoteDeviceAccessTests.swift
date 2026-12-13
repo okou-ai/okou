@@ -139,6 +139,25 @@ final class RemoteDeviceAccessTests: XCTestCase {
       .object(["service": .string("desktop"), "action": .string("ask")]))
   }
 
+  func testUnifiedAccessUsesOneMenuAndOneDeadline() throws {
+    let json = """
+      {"devices":[{"id":"mac","displayName":"Mac","accessAllowed":true,"accessExpiresAt":"2030-01-01T00:00:00Z",
+      "unifiedAccess":true,
+      "connections":[{"id":"mac","kind":"desktop","displayName":"Mac","lastSeenAt":null,"sshDependencyIds":[]}],
+      "services":[{"service":"exec","action":"allow","expiresAt":"2030-01-01T00:00:00Z"},
+      {"service":"fs","action":"allow","expiresAt":"2030-01-01T00:00:00Z"}],
+      "resourcePolicy":{"action":"allow","expiresAt":"2030-01-01T00:00:00Z"}}]}
+      """
+    let directory = try JSONDecoder().decode(RemoteDeviceDirectory.self, from: Data(json.utf8))
+    let state = try XCTUnwrap(RemoteDeviceAccessState.from(directory: directory, hostId: "mac"))
+    let expiry = try XCTUnwrap(state.accessExpiresAt)
+    XCTAssertEqual(state.services?.map(\.service), [.mac])
+    XCTAssertEqual(state.menuBarTitle(at: expiry.addingTimeInterval(-30)), "<1m")
+    XCTAssertEqual(state.menuItemTitle(at: expiry), "Agent access · Ask")
+    XCTAssertEqual(ServiceAccessOption.week.requestBody(for: .mac),
+      .object(["service": .string("mac"), "action": .string("allow"), "expiresIn": .string("7d")]))
+  }
+
   func testResourcePolicyIsIndependentOfFileAccess() throws {
     let json = """
       {"devices":[{"id":"mac","displayName":"Mac","accessAllowed":true,"accessExpiresAt":null,

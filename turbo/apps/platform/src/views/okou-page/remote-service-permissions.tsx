@@ -62,7 +62,26 @@ export function serviceLabel(service: RemoteServicePolicy["service"]) {
     }
   }
 }
-export function serviceSummary(services: RemoteServicePolicy[], time: number) {
+export function serviceSummary(
+  services: RemoteServicePolicy[],
+  time: number,
+  unified?: boolean,
+) {
+  const policy = services[0];
+  if (unified && policy) {
+    const action = currentServiceAction(policy, time);
+    if (action === "allow") {
+      return permissionDurationLabel({
+        expiresAt: policy.expiresAt,
+        selected: undefined,
+      });
+    }
+    return i18n.t(($) => {
+      return action === "deny"
+        ? $.connectors.permissions.actions.deny
+        : $.remoteDevices.ask;
+    });
+  }
   const allowed = services.filter((policy) => {
     return currentServiceAction(policy, time) === "allow";
   }).length;
@@ -76,16 +95,23 @@ export function serviceSummary(services: RemoteServicePolicy[], time: number) {
 
 function ServiceRow({
   policy,
+  unified,
   pending,
   change,
 }: {
   readonly policy: RemoteServicePolicy;
+  readonly unified: boolean;
   readonly pending: boolean;
   readonly change: (body: RemoteServiceChange) => void;
 }) {
   const { t } = useTranslation();
-  const { service, expiresAt } = policy;
-  const label = serviceLabel(service);
+  const { expiresAt } = policy;
+  const service = unified ? "mac" : policy.service;
+  const label = unified
+    ? t(($) => {
+        return $.remoteDevices.agentAccess;
+      })
+    : serviceLabel(policy.service);
   const action = currentServiceAction(policy, now());
   return (
     <div
@@ -165,17 +191,23 @@ export function ServiceDialogContent({
         <DialogTitle>{device.displayName}</DialogTitle>
         <DialogDescription>
           {t(($) => {
-            return $.remoteDevices.accessScope;
+            return device.unifiedAccess
+              ? $.remoteDevices.macAccessScope
+              : $.remoteDevices.accessScope;
           })}
         </DialogDescription>
       </DialogHeader>
       <DialogBody>
         <div className="divide-y divide-divider">
-          {device.services?.map((policy) => {
+          {(device.unifiedAccess
+            ? device.services?.slice(0, 1)
+            : device.services
+          )?.map((policy) => {
             return (
               <ServiceRow
                 key={policy.service}
                 policy={policy}
+                unified={Boolean(device.unifiedAccess)}
                 pending={pending}
                 change={(body) => {
                   detach(save(device.id, body, signal), Reason.DomCallback);
@@ -184,13 +216,15 @@ export function ServiceDialogContent({
             );
           })}
         </div>
-        <p className="text-xs text-muted-foreground">
-          {t(($) => {
-            return device.managed
-              ? $.remoteDevices.managedHelp
-              : $.remoteDevices.serviceHelp;
-          })}
-        </p>
+        {!device.unifiedAccess && (
+          <p className="text-xs text-muted-foreground">
+            {t(($) => {
+              return device.managed
+                ? $.remoteDevices.managedHelp
+                : $.remoteDevices.serviceHelp;
+            })}
+          </p>
+        )}
         {result.state === "hasError" && (
           <p role="alert" className="text-sm text-destructive">
             {t(($) => {
@@ -231,7 +265,7 @@ export function ServicePolicyControl({
         }
       >
         {t(($) => {
-          return device.ownerAccess
+          return device.ownerAccess || device.unifiedAccess
             ? $.remoteDevices.agentAccess
             : $.connectors.card.managePermissions;
         })}
