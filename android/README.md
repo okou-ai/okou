@@ -230,9 +230,14 @@ chats. The cache blocks reads before queuing
 the delete. It records an empty file under `history-removals/` in private
 storage before the database transaction. The marker stays until the old
 position is cleared and Room has deleted or fully replaced the history.
-Reopening the store after either step fails keeps old data hidden. If the
-marker cannot be written, protection for any remaining data lasts until
+Reopening the store after either step fails keeps old data hidden.
+If the marker cannot be written, protection for any remaining data lasts until
 the application-owned store closes. Older app builds ignore these markers.
+
+The missing screen remembers a denial across navigation. On reopen,
+check the cache for fresh history saved by a later authorized background
+sync. Show it immediately, refresh from its cursor and keep it visible
+if that refresh fails.
 
 History cache reads page by sequence within one transaction. Write-ahead logging
 lets readers see committed data during a background write. Writes serialize

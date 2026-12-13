@@ -397,7 +397,8 @@ class ConversationHistoryModel(
         )
         job = scope.launch {
             var saved = dirty[thread.id] ?: confirmed?.history
-            if (saved == null && !missing) {
+            // The store blocks denied rows but can hold a later authorized background read.
+            if (saved == null) {
                 try {
                     saved = cache.loadHistory(thread.id)
                 } catch (cancelled: CancellationException) {
@@ -411,6 +412,7 @@ class ConversationHistoryModel(
                 val timeline = projectTimeline(saved)
                 requireCurrent(ticket)
                 confirmed = timeline
+                missingThreads.remove(thread.id)
                 val loaded =
                     HistoryConfirmation(
                         ticket,
@@ -422,6 +424,7 @@ class ConversationHistoryModel(
                 publish(
                     mutable.value.copy(
                         transcript = timeline.transcript,
+                        phase = HistoryPhase.Loading,
                         source = ChatListSource.Cache,
                         initialReadFailed = false,
                         refreshStartedStale = contentReadCacheIsStale(saved.confirmedAt, startedAt),
@@ -512,7 +515,7 @@ class ConversationHistoryModel(
                     evictHistory(thread.id, error)
                 } else {
                     reportAuthorization(error)
-                    if (current(ticket) && !missing) {
+                    if (current(ticket) && thread.id !in missingThreads) {
                         val state = mutable.value
                         val retryable = chatReadRetryDelayMillis(error, 0) != null
                         publish(

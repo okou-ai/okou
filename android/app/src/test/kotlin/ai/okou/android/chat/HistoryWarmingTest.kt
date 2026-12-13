@@ -864,6 +864,56 @@ class HistoryWarmingTest {
     }
 
     @Test
+    fun reopeningAfterAccessReturnsShowsWarmedHistoryEvenIfRefreshFails() = runTest {
+        withModel { ready ->
+            val (api, model) = ready
+            model.updates.foreground(false)
+            runCurrent()
+            val history = model.history
+            val project = model.uiState.value.threads.single { it.id == CHAT_IN_PROJECT }
+            val personal = model.uiState.value.threads.single { it.id == CHAT_PERSONAL }
+            val rows = api.historyRows
+            model.cache.saveReadingAnchor(project.id, ConversationAnchor(CHAT_EVENT, 18f))
+            api.historyRows = { MockResponse().setResponseCode(403).setBody("{}") }
+            history.open(project)
+            history.uiState.first { it.phase == HistoryPhase.Missing }
+            api.historyRows = rows
+            history.open(personal)
+            history.uiState.first { it.phase == HistoryPhase.Ready }
+            runCurrent()
+            assertNull(model.cache.loadHistory(project.id))
+            assertNull(model.cache.loadReadingAnchor(project.id))
+
+            api.historyCatchUp = { request ->
+                assertEquals(mapOf(project.id to 0L), cursors(request))
+                batch(55, "Restored reply")
+            }
+            model.warming.warmThread(project.id)
+            assertEquals(55L, model.cache.loadHistory(project.id)!!.checkpoint.cursor.seqId)
+
+            val requested = CompletableDeferred<Pair<Long, ConversationUiState>>()
+            api.historyRows = { request ->
+                val since = request.requestUrl!!.queryParameter("sinceSeqId")!!.toLong()
+                requested.complete(since to history.uiState.value)
+                MockResponse().setResponseCode(503)
+            }
+            history.open(project)
+            val (cursor, cached) = requested.await()
+            assertEquals(ChatListSource.Cache, cached.source)
+            assertEquals(HistoryPhase.Loading, cached.phase)
+            assertEquals(55L, cursor)
+            assertEquals(
+                "Restored reply",
+                cached.transcript!!.messages.single().blocks.single().text,
+            )
+            val failed = history.uiState.first { it.phase == HistoryPhase.Failed }
+            assertEquals(cached.transcript, failed.transcript)
+            assertNull(history.restoreReadingAnchor(project.id))
+            assertEquals(0, api.readRequests.get())
+        }
+    }
+
+    @Test
     fun warmThreadCatchesUpBackgroundThreadSkipsSelectedAndEvictsMissingSnapshot() = runTest {
         withModel { ready ->
             val (api, model) = ready
