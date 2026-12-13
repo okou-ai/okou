@@ -1022,9 +1022,6 @@
       "unavailableTitle": "Authorization link unavailable"
     },
     "callbackFailed": "Access enabled, but the conversation could not continue. Try again.",
-    "computerUse": {
-      "authorized": "Authorized"
-    },
     "permission": {
       "confirm": "Confirm",
       "duration": "Duration",

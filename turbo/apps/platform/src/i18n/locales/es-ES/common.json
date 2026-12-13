@@ -1040,9 +1040,6 @@
       "unavailableTitle": "Enlace de autorización no disponible"
     },
     "callbackFailed": "Acceso habilitado, pero la conversación no pudo continuar. Inténtalo de nuevo.",
-    "computerUse": {
-      "authorized": "Autorizado"
-    },
     "permission": {
       "confirm": "Confirmar",
       "duration": "Duración",

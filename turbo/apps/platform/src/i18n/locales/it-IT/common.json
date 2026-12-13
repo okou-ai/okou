@@ -1040,9 +1040,6 @@
       "unavailableTitle": "Collegamento di autorizzazione non disponibile"
     },
     "callbackFailed": "Accesso abilitato, ma non è stato possibile continuare la conversazione. Riprova.",
-    "computerUse": {
-      "authorized": "Autorizzato"
-    },
     "permission": {
       "confirm": "Conferma",
       "duration": "Durata",

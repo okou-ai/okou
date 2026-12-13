@@ -1022,9 +1022,6 @@
       "unavailableTitle": "Autorisierungslink nicht verfügbar"
     },
     "callbackFailed": "Der Zugriff ist aktiviert, aber die Unterhaltung konnte nicht fortgesetzt werden. Versuche es erneut.",
-    "computerUse": {
-      "authorized": "Autorisiert"
-    },
     "permission": {
       "confirm": "Bestätigen",
       "duration": "Dauer",

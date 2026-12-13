@@ -1021,9 +1021,6 @@
       "unavailableTitle": "認証リンクは使用できません"
     },
     "callbackFailed": "アクセスは有効になりましたが、会話を続行できませんでした。もう一度お試しください。",
-    "computerUse": {
-      "authorized": "認可された"
-    },
     "permission": {
       "confirm": "確認する",
       "duration": "期間",

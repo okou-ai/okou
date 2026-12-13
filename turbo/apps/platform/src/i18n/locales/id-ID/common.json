@@ -1021,9 +1021,6 @@
       "unavailableTitle": "Tautan otorisasi tidak tersedia"
     },
     "callbackFailed": "Akses diaktifkan, tetapi percakapan tidak dapat dilanjutkan. Coba lagi.",
-    "computerUse": {
-      "authorized": "Diotorisasi"
-    },
     "permission": {
       "confirm": "Konfirmasi",
       "duration": "Durasi",
