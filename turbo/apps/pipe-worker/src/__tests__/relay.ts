@@ -3,17 +3,29 @@ import { ReadableStream } from "node:stream/web";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
-import { expect, type TestContext } from "vitest";
+import { afterAll, beforeAll, expect, type TestContext } from "vitest";
 
 type Role = "client" | "host";
+
+interface CloseableSocket {
+  readonly readyState: number;
+  close(code?: number, reason?: string): void;
+}
+
+const SIGNING_SECRET_PATTERN = /^[0-9a-f]{64}$/i;
 
 export function pipeId() {
   return Buffer.from(randomBytes(32)).toString("base64url");
 }
 
 // Model the external grant issuer at the v4 tunnel protocol boundary.
-export function grant(ttlSeconds = 3600, id = pipeId(), managed = false) {
-  const key = Buffer.from(randomBytes(32));
+export function grant(
+  ttlSeconds = 3600,
+  id = pipeId(),
+  managed = false,
+  secret = Buffer.from(randomBytes(32)).toString("hex"),
+) {
+  const key = Buffer.from(secret, "hex");
   const subject = "org_example:user_alice";
   const expires = Math.floor(Date.now() / 1000) + ttlSeconds;
   function url(
@@ -95,6 +107,7 @@ function workerSource(advanceTo?: number) {
         contents: `
           import { PipeRendezvous as Relay } from "./index.js";
           export { default } from "./index.js";
+          const realNow = Date.now.bind(Date);
           export class PipeRendezvous extends Relay {
             constructor(state, env) {
               super(state, env);
@@ -102,10 +115,17 @@ function workerSource(advanceTo?: number) {
               const schedule = storage.setAlarm.bind(storage);
               storage.setAlarm = (time, options) => {
                 if (Number(time) !== ${advanceTo}) return schedule(time, options);
-                const now = Date.now();
+                const now = realNow();
                 Date.now = () => Number(time);
                 return schedule(now, options);
               };
+            }
+            async alarm() {
+              try {
+                return await super.alarm();
+              } finally {
+                Date.now = realNow;
+              }
             }
           }
         `,
@@ -115,104 +135,165 @@ function workerSource(advanceTo?: number) {
   };
 }
 
-export async function setupRelay(
-  context: TestContext,
+export function useRelay(
   options: {
-    ticket?: ReturnType<typeof grant>;
     advanceTo?: number;
     secret?: string | null;
-    onLog?: (message: string) => void;
   } = {},
 ) {
-  const ticket = options.ticket ?? grant();
-  const secret = options.secret === undefined ? ticket.secret : options.secret;
-  const runtime = new Miniflare(
-    convertV4MiniflareOptions({
-      name: "pipe-relay-test",
-      host: "127.0.0.1",
-      ...workerSource(options.advanceTo),
-      compatibilityDate: "2026-09-03",
-      telemetry: { enabled: false },
-      cf: false,
-      bindings: secret === null ? {} : { PIPE_SIGNING_SECRET: secret },
-      durableObjects: {
-        PIPE_RENDEZVOUS: { className: "PipeRendezvous", useSQLite: true },
-      },
-      handleStructuredLogs(log) {
-        options.onLog?.(log.message);
-      },
-    }),
-  );
-  const sockets = new Set<WebSocket>();
-  context.onTestFinished(async () => {
-    for (const socket of sockets) {
-      if (socket.readyState === WebSocket.OPEN) socket.close();
-    }
-    await runtime.dispose();
-  });
-  const origin = await runtime.ready;
-  async function connect(url: URL) {
-    const endpoint = new URL(origin.href);
-    endpoint.pathname = url.pathname;
-    endpoint.search = url.search;
-    const socket = new WebSocket(endpoint.href);
-    sockets.add(socket);
-    const peer = observe(socket);
-    await new Promise<void>((resolve, reject) => {
-      socket.addEventListener(
-        "open",
-        () => {
-          resolve();
+  const defaultSecret = Buffer.from(randomBytes(32)).toString("hex");
+  const workerSecret =
+    options.secret === undefined ? defaultSecret : options.secret;
+  const signingSecret =
+    typeof workerSecret === "string" &&
+    SIGNING_SECRET_PATTERN.test(workerSecret)
+      ? workerSecret
+      : defaultSecret;
+  const logListeners = new Set<(message: string) => void>();
+  let runtime: Miniflare | undefined;
+  let origin: URL | undefined;
+
+  beforeAll(async () => {
+    const instance = new Miniflare(
+      convertV4MiniflareOptions({
+        name: "pipe-relay-test",
+        host: "127.0.0.1",
+        ...workerSource(options.advanceTo),
+        compatibilityDate: "2026-09-03",
+        telemetry: { enabled: false },
+        cf: false,
+        bindings:
+          workerSecret === null ? {} : { PIPE_SIGNING_SECRET: workerSecret },
+        durableObjects: {
+          PIPE_RENDEZVOUS: { className: "PipeRendezvous", useSQLite: true },
         },
-        { once: true },
-      );
-      socket.addEventListener(
-        "error",
-        () => {
-          reject(new Error("Pipe upgrade failed"));
+        handleStructuredLogs(log) {
+          for (const listener of logListeners) {
+            listener(log.message);
+          }
         },
-        { once: true },
-      );
-    });
-    return peer;
-  }
-  async function pair(id = ticket.id) {
-    const [client, host] = await Promise.all([
-      connect(ticket.url("client", { id })),
-      connect(ticket.url("host", { id })),
-    ]);
-    expect(await client.control()).toEqual({ type: "paired" });
-    expect(await host.control()).toEqual({ type: "paired" });
-    return { client, host };
-  }
-  async function request(url: URL, upgrade = true) {
-    const response = await runtime.dispatchFetch(url.href, {
-      headers: upgrade ? { Upgrade: "websocket" } : {},
-    });
-    return { status: response.status, body: await response.text() };
-  }
-  async function revoke(id = ticket.id, key = ticket.secret) {
-    const exp = Math.floor(Date.now() / 1000) + 60;
-    const signature = createHmac("sha256", Buffer.from(key, "hex"))
-      .update(`v5:revoke:${id}:${exp}`)
-      .digest("base64url");
-    const response = await runtime.dispatchFetch(
-      `https://pipe.example/v1/pipes/${id}?exp=${exp}`,
-      {
-        method: "DELETE",
-        headers: { "X-Pipe-Revocation": signature },
-      },
+      }),
     );
-    return response.status;
+    try {
+      origin = await instance.ready;
+      runtime = instance;
+    } catch (error) {
+      await instance.dispose();
+      throw error;
+    }
+  });
+
+  afterAll(async () => {
+    const current = runtime;
+    runtime = undefined;
+    origin = undefined;
+    if (current) await current.dispose();
+  });
+
+  function relayGrant(ttlSeconds = 3600, id = pipeId(), managed = false) {
+    return grant(ttlSeconds, id, managed, signingSecret);
   }
-  async function upgradeHeaders(role: Role) {
-    const response = await runtime.dispatchFetch(ticket.url(role).href, {
-      headers: { Upgrade: "websocket" },
-      cf: { country: "JP", colo: "NRT" },
+
+  function session(
+    context: TestContext,
+    sessionOptions: {
+      ticket?: ReturnType<typeof grant>;
+      managed?: boolean;
+      onLog?: (message: string) => void;
+    } = {},
+  ) {
+    if (!runtime || !origin) {
+      throw new Error("Pipe relay runtime is not ready");
+    }
+    const activeRuntime = runtime;
+    const activeOrigin = origin;
+    const ticket =
+      sessionOptions.ticket ??
+      relayGrant(3600, pipeId(), sessionOptions.managed ?? false);
+    if (sessionOptions.onLog) logListeners.add(sessionOptions.onLog);
+    const sockets = new Set<CloseableSocket>();
+    context.onTestFinished(() => {
+      if (sessionOptions.onLog) logListeners.delete(sessionOptions.onLog);
+      for (const socket of sockets) {
+        if (
+          socket.readyState === WebSocket.OPEN ||
+          socket.readyState === WebSocket.CONNECTING
+        ) {
+          socket.close();
+        }
+      }
     });
-    expect(response.status).toBe(101);
-    response.webSocket?.accept();
-    return response.headers;
+    async function connect(url: URL) {
+      const endpoint = new URL(activeOrigin.href);
+      endpoint.pathname = url.pathname;
+      endpoint.search = url.search;
+      const socket = new WebSocket(endpoint.href);
+      sockets.add(socket);
+      const peer = observe(socket);
+      await new Promise<void>((resolve, reject) => {
+        socket.addEventListener(
+          "open",
+          () => {
+            resolve();
+          },
+          { once: true },
+        );
+        socket.addEventListener(
+          "error",
+          () => {
+            reject(new Error("Pipe upgrade failed"));
+          },
+          { once: true },
+        );
+      });
+      return peer;
+    }
+    async function pair(id = ticket.id) {
+      const [client, host] = await Promise.all([
+        connect(ticket.url("client", { id })),
+        connect(ticket.url("host", { id })),
+      ]);
+      expect(await client.control()).toEqual({ type: "paired" });
+      expect(await host.control()).toEqual({ type: "paired" });
+      return { client, host };
+    }
+    async function request(url: URL, upgrade = true) {
+      const response = await activeRuntime.dispatchFetch(url.href, {
+        headers: upgrade ? { Upgrade: "websocket" } : {},
+      });
+      return { status: response.status, body: await response.text() };
+    }
+    async function revoke(id = ticket.id, key = ticket.secret) {
+      const exp = Math.floor(Date.now() / 1000) + 60;
+      const signature = createHmac("sha256", Buffer.from(key, "hex"))
+        .update(`v5:revoke:${id}:${exp}`)
+        .digest("base64url");
+      const response = await activeRuntime.dispatchFetch(
+        `https://pipe.example/v1/pipes/${id}?exp=${exp}`,
+        {
+          method: "DELETE",
+          headers: { "X-Pipe-Revocation": signature },
+        },
+      );
+      return response.status;
+    }
+    async function upgradeHeaders(role: Role) {
+      const response = await activeRuntime.dispatchFetch(
+        ticket.url(role).href,
+        {
+          headers: { Upgrade: "websocket" },
+          cf: { country: "JP", colo: "NRT" },
+        },
+      );
+      expect(response.status).toBe(101);
+      if (response.webSocket) {
+        response.webSocket.accept();
+        sockets.add(response.webSocket);
+      }
+      return response.headers;
+    }
+    return { ticket, request, connect, pair, revoke, upgradeHeaders };
   }
-  return { ticket, request, connect, pair, revoke, upgradeHeaders };
+
+  return { grant: relayGrant, session };
 }
