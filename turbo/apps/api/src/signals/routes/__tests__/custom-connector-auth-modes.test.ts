@@ -326,6 +326,22 @@ function restoredOAuth() {
 }
 
 describe("Custom connector authentication modes", () => {
+  it("refuses to create a direct OAuth connector from a private binding request", async () => {
+    const admin = bdd.user();
+    const installedClientFields: Record<string, unknown> = {
+      networkBinding: { type: "cloudflare_access", configId: randomUUID() },
+    };
+    const response = await connectors.requestCreateCustomConnector(
+      admin,
+      { ...httpOAuthBody("Protected API"), ...installedClientFields },
+      [400],
+    );
+    expect(response.status).toBe(400);
+    await expect(connectors.listCustomConnectors(admin)).resolves.toStrictEqual(
+      [],
+    );
+  });
+
   it("custom-connector-auth-modes-017 rejects an insecure HTTP MCP endpoint without echoing it", async () => {
     const admin = bdd.user();
     const endpoint = "http://mcp.example.test/server?hl=en";
