@@ -1022,9 +1022,6 @@
       "unavailableTitle": "प्राधिकरण लिंक अनुपलब्ध है"
     },
     "callbackFailed": "एक्सेस चालू है, लेकिन बातचीत जारी नहीं हो सकी। फिर से कोशिश करें।",
-    "computerUse": {
-      "authorized": "अधिकृत"
-    },
     "permission": {
       "confirm": "पुष्टि करना",
       "duration": "अवधि",

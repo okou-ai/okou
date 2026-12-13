@@ -1021,9 +1021,6 @@
       "unavailableTitle": "授權連結不可用"
     },
     "callbackFailed": "存取已啟用，但對話未能繼續。請重試。",
-    "computerUse": {
-      "authorized": "已授權"
-    },
     "permission": {
       "confirm": "確認",
       "duration": "有效期",

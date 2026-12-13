@@ -1,9 +1,6 @@
 import { Collapsible } from "@base-ui/react/collapsible";
 import { now } from "../../lib/time.ts";
-import {
-  ServiceDialogContent,
-  serviceSummary,
-} from "./remote-service-permissions.tsx";
+import { ServiceDialogContent } from "./remote-service-permissions.tsx";
 import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
 import {
   Button,
@@ -18,8 +15,6 @@ import { useGet, useLastResolved, useSet } from "ccstate-react";
 import {
   ChevronDown,
   ChevronRight,
-  LockKeyhole,
-  LockKeyholeOpen,
   Monitor,
   Plus,
   Settings2,
@@ -155,10 +150,8 @@ function DeviceRow({
   readonly threadId: string;
   readonly toggle: (id: string) => void;
 }) {
-  const { t } = useTranslation();
   const enabled = deviceAccessAllowed(device, time);
   const Icon = connectionIcons[device.connections[0]?.kind ?? "desktop"];
-  const Lock = enabled ? LockKeyholeOpen : LockKeyhole;
   return (
     <Collapsible.Root
       className="@container"
@@ -181,27 +174,11 @@ function DeviceRow({
             <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-divider/60 bg-gray-50">
               <Icon aria-hidden />
             </span>
-            <span className="grid min-w-0 gap-0.5">
-              <span
-                className="truncate text-sm font-medium"
-                title={device.displayName}
-              >
-                {device.displayName}
-              </span>
-              <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
-                <Lock size={14} aria-hidden />
-                <span className="truncate">
-                  {device.services
-                    ? serviceSummary(device.services, time)
-                    : enabled
-                      ? t(($) => {
-                          return $.authorization.computerUse.authorized;
-                        })
-                      : t(($) => {
-                          return $.remoteDevices.off;
-                        })}
-                </span>
-              </span>
+            <span
+              className="truncate text-sm font-medium"
+              title={device.displayName}
+            >
+              {device.displayName}
             </span>
           </span>
           <span className="col-start-3 flex justify-center text-muted-foreground">
@@ -242,7 +219,7 @@ function DeviceList({
   readonly search: string;
 }) {
   const { t } = useTranslation();
-  const { mount, devices, load, expiry, time, allowed } = useComposerDevices();
+  const { mount, devices, load, expiry, time } = useComposerDevices();
   const panel = thread.composer.connector.chatAccess.panel;
   const id = useGet(panel.deviceId$);
   const toggle = useSet(panel.toggleDevice$);
@@ -263,16 +240,6 @@ function DeviceList({
             return $.remoteDevices.title;
           })}
         </h3>
-        {allowed && (
-          <span className="text-xs text-muted-foreground">
-            {t(
-              ($) => {
-                return $.remoteDevices.authorizedCount;
-              },
-              { value: allowed.length },
-            )}
-          </span>
-        )}
         <Link
           pathname="/connectors"
           options={deviceLink()}

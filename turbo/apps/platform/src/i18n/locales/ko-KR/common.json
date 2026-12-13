@@ -1021,9 +1021,6 @@
       "unavailableTitle": "인증 링크를 사용할 수 없음"
     },
     "callbackFailed": "접근이 활성화되었지만 대화를 계속할 수 없습니다. 다시 시도해 주세요.",
-    "computerUse": {
-      "authorized": "승인됨"
-    },
     "permission": {
       "confirm": "확인",
       "duration": "기간",

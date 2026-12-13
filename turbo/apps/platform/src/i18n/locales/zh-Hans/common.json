@@ -1021,9 +1021,6 @@
       "unavailableTitle": "授权链接不可用"
     },
     "callbackFailed": "访问已启用，但对话未能继续。请重试。",
-    "computerUse": {
-      "authorized": "已授权"
-    },
     "permission": {
       "confirm": "确认",
       "duration": "有效期",

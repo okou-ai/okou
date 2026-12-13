@@ -457,7 +457,7 @@ test("Manage device permissions from a collapsed sidebar row without losing the 
   const { editor, panel } = await openConnectionsSidebar();
   const search = within(panel).getByRole("searchbox");
   await fill(search, "Home");
-  const row = await findFastControl("button", /Home.*0\/1 allowed/, panel);
+  const row = await findFastControl("button", "Home", panel);
   const permissions = await findFastControl(
     "button",
     "Home permissions",
