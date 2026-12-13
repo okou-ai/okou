@@ -262,8 +262,20 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         compose.onNodeWithText("Show source").performScrollTo().performClick()
         awaitText("Hide source")
         val end = compose.onNodeWithText("Document end")
-        end.performScrollTo().assertIsDisplayed()
-        val original = end.getUnclippedBoundsInRoot()
+        // Revealing the last line still leaves the bottom padding outside the viewport.
+        val document =
+            compose.onNode(
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
+                    hasAnyDescendant(hasText("Document end")),
+            )
+        fun range() =
+            document.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        val bottom = range().maxValue()
+        assertTrue(bottom > 0f)
+        document.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, bottom)) }
+        compose.waitForIdle()
+        assertEquals(bottom, range().value(), 0f)
+        val original = end.assertIsDisplayed().getUnclippedBoundsInRoot()
         val pager = compose.onNodeWithTag("image_viewer_pager")
         end.performTouchInput { swipeLeft() }
         compose.waitUntilExactlyOneExists(hasContentDescription(fixture.site.title), 10_000)
@@ -275,6 +287,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         compose.waitUntilExactlyOneExists(hasContentDescription(fixture.summary.title), 10_000)
         awaitText("Hide source")
         assertEquals(original, end.getUnclippedBoundsInRoot())
+        assertEquals(bottom, range().value(), 0f)
     }
 
     @Test

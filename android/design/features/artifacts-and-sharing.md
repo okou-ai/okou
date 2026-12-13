@@ -468,9 +468,10 @@ cancelling system UI restores item, zoom, scroll and focus.
 - Expand the source of a Mermaid diagram, follow a file link below it and
   go back. Repeat with a chat link at the end of the document. Verify the
   source is still visible and each link returns to its screen position.
-- Scroll to the last line below a table, long code and an expanded Mermaid
-  diagram. Swipe to the adjacent file and back. Verify the last line stays
-  in place and the source stays open. Repeat across two pages.
+- Scroll all the way to the bottom below an expanded Mermaid diagram,
+  including the padding after the last line. Swipe two pages away and back.
+  Verify the last line stays in place and the source stays open. Repeat
+  with a table and long code on a trip to the adjacent file.
 - Follow a file link below a paragraph of local times at the end of a
   document. Go back and verify the times and link keep their positions.
 - Open a published website from its preview in the system browser. Fail

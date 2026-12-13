@@ -284,7 +284,9 @@ internal fun ConversationCodeCard(
             }
             val retainSource = { if (diagram == null) sourceExpansion?.value = true }
             Column(
-                if (source.isMermaid)
+                // Start measuring the animation with the diagram's source padding. Even
+                // snap() otherwise reuses the unpadded loading height for one frame.
+                if (diagram != null)
                     Modifier.animateContentSize(
                         animationSpec = if (animateSource) OkouMotion.ContentSize else snap(),
                     )
