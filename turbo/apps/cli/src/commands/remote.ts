@@ -1,6 +1,6 @@
 import { REMOTE_GUIDE } from "./remote-guide";
 import { randomUUID } from "node:crypto";
-import type { Server } from "node:net";
+import { isIPv6, type Server } from "node:net";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import { remoteDeviceApprovalSchema } from "@okouai/api-contracts/validators/remote-device-approval";
@@ -180,6 +180,24 @@ function parsePositiveInt(value: string, label: string): number {
   return parsed;
 }
 
+function parseRemoteHost(value: string): string {
+  const ip =
+    value.startsWith("[") && value.endsWith("]") ? value.slice(1, -1) : value;
+  if (isIPv6(ip) && !ip.includes("%")) return `[${ip}]`;
+  const name = value.endsWith(".") ? value.slice(0, -1) : value;
+  if (
+    name.length > 253 ||
+    !name.split(".").every((label) => {
+      return /^[a-zA-Z0-9_-]{1,63}$/.test(label);
+    })
+  ) {
+    throw new InvalidArgumentError(
+      "Expected a hostname or IP address. Specify the port with --remote-port.",
+    );
+  }
+  return value;
+}
+
 function parsePort(value: string): number {
   const port = Number(value);
   if (!Number.isInteger(port) || port < 1 || port > 65_535) {
@@ -215,19 +233,19 @@ async function readStdinCommand(): Promise<string> {
 async function runTunnelForward(
   tunnel: CliTunnel,
   port: number,
-  remotePort: number,
+  address: string,
   log: (message: string) => void,
   reason: string,
 ): Promise<void> {
   let server: Server;
   try {
-    server = await serveTunnelForward(tunnel, port, remotePort, log, reason);
+    server = await serveTunnelForward(tunnel, port, address, log, reason);
   } catch (error) {
     tunnel.close("Could not bind local forward port");
     throw error;
   }
   log(
-    `forwarding 127.0.0.1:${port} -> computer localhost:${remotePort}; press Ctrl+C to stop`,
+    `forwarding 127.0.0.1:${port} -> computer ${address}; press Ctrl+C to stop`,
   );
   const stop = () => {
     tunnel.close("Forward stopped");
@@ -352,7 +370,7 @@ export function createRemoteCommand(): Command {
     )
     .option(
       "--service <service>",
-      "Choose exec (commands and rsync), fs (file browser), forward (pipe) or desktop (remote desktop)",
+      "Choose exec (commands and rsync), fs (file browser), forward (any reachable TCP port) or desktop (remote desktop)",
     )
     .requiredOption(
       "--reason <reason>",
@@ -660,7 +678,7 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
   remote
     .command("pipe")
     .description(
-      "Forward a sandbox loopback port to localhost on a Desktop/Node connection",
+      "Forward a sandbox loopback port to a TCP destination reachable from a Desktop or Node",
     )
     .requiredOption(
       "--connection-id <id>",
@@ -673,8 +691,14 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
     )
     .argument("<port>", "Sandbox port to listen on (127.0.0.1)", parsePort)
     .option(
+      "--remote-host <host>",
+      "Hostname or IP to connect to from the remote computer",
+      parseRemoteHost,
+      "127.0.0.1",
+    )
+    .option(
       "--remote-port <port>",
-      "Port on the computer's localhost; defaults to <port>",
+      "Destination TCP port; defaults to <port>",
       parsePort,
     )
     .action(
@@ -684,6 +708,7 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
           options: {
             readonly connectionId: string;
             readonly reason: string;
+            readonly remoteHost: string;
             readonly remotePort?: number;
           },
         ) => {
@@ -695,7 +720,7 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
             );
           }
           assertCapability("computer-use:shell:write", "Desktop remote pipe");
-          const remotePort = options.remotePort ?? port;
+          const address = `${options.remoteHost}:${options.remotePort ?? port}`;
           const log = (message: string) => {
             console.error(`okou remote pipe: ${message}`);
           };
@@ -704,7 +729,7 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
             services: ["tcp"],
             log,
           });
-          await runTunnelForward(tunnel, port, remotePort, log, options.reason);
+          await runTunnelForward(tunnel, port, address, log, options.reason);
         },
       ),
     );

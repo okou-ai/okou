@@ -5300,13 +5300,13 @@
     "serviceLabels": {
       "desktop": "Desktop jarak jauh",
       "exec": "Jalankan perintah",
-      "forward": "Penerusan porta",
+      "forward": "Teruskan port TCP apa pun yang dapat dijangkau",
       "fs": "Akses file"
     },
     "shared": "Dibagikan",
     "shareDevice": "Bagikan komputer",
     "sharedWithMe": "Dibagikan kepada saya",
-    "sharingHelp": "Anggota dapat mengizinkan agen mereka menjalankan perintah, mengakses file, dan meneruskan port lokal. Hanya Anda yang dapat mengelola berbagi.",
+    "sharingHelp": "Anggota dapat mengizinkan agen mereka menjalankan perintah, mengakses file, dan meneruskan port TCP apa pun yang dapat dijangkau komputer ini. Hanya Anda yang dapat mengelola berbagi.",
     "slow": "Latensi tinggi",
     "specificMembers": "Anggota tertentu",
     "title": "Perangkat jarak jauh",

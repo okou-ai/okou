@@ -5,7 +5,7 @@ import { TestNode } from "@okouai/core/node-tunnel/__tests__/test-node";
 import { PROTOCOL_VERSION } from "@okouai/core/node-tunnel/frames";
 import { MAX_STREAMS } from "@okouai/core/node-tunnel/links";
 import { http, HttpResponse, ws } from "msw";
-import { describe, it, expect, onTestFinished } from "vitest";
+import { describe, it, expect, onTestFinished, vi } from "vitest";
 import { testContext } from "../../test/cli-context";
 import {
   desktop,
@@ -98,7 +98,42 @@ describe("node tunnel forwarding", () => {
         reason: "Preview service",
       },
     ]);
+    expect(result.stderr).toContain("computer 127.0.0.1:8080");
     expect(result.stderr).toContain("pipe closed:");
+  });
+
+  it.each([
+    ["192.0.2.42", "192.0.2.42"],
+    ["printer.local", "printer.local"],
+    ["2001:db8::1", "[2001:db8::1]"],
+  ])(
+    "forwards to %s through the node with the TCP grant",
+    async (host, address) => {
+      const id = desktop(cli);
+      const node = echoNode();
+      const result = await forward(cli, id, 80, node.close, host);
+      expect(node.issued).toEqual([{ connectionId: id, services: ["tcp"] }]);
+      expect(node.streams).toMatchObject([{ target: `tcp://${address}:80` }]);
+      expect(result.stderr).toContain(`computer ${address}:80`);
+    },
+  );
+
+  it("rejects a URL instead of treating its authority as the destination", async () => {
+    // Commander writes option parsing errors directly to stderr.
+    let diagnostic = "";
+    using _stderr = vi
+      .spyOn(process.stderr, "write")
+      .mockImplementation((chunk) => {
+        diagnostic += String(chunk);
+        return true;
+      });
+    const result = await cli.runCli([
+      ...pipe(randomUUID(), 8080),
+      "--remote-host",
+      "http://host/path",
+    ]);
+    expect(result.code).not.toBe(0);
+    expect(diagnostic).toContain("--remote-host");
   });
 
   it.each([

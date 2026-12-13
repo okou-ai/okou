@@ -5328,13 +5328,13 @@
     "serviceLabels": {
       "desktop": "Remote desktop",
       "exec": "Run commands",
-      "forward": "Port forwarding",
+      "forward": "Forward any reachable TCP port",
       "fs": "Access files"
     },
     "shared": "Shared",
     "shareDevice": "Share computer",
     "sharedWithMe": "Shared with me",
-    "sharingHelp": "Members can authorize their own agents to run commands, access files and forward local ports on this computer. Only you can manage sharing.",
+    "sharingHelp": "Members can authorize their own agents to run commands, access files and forward any TCP port this computer can reach. Only you can manage sharing.",
     "slow": "High latency",
     "specificMembers": "Specific members",
     "title": "Remote devices",

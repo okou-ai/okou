@@ -2,7 +2,7 @@
 
 Okou Desktop, standalone Okou Node and the Sandbox Guest ship the same Rust
 binary. All three use v2 over WebSocket and Rust `yamux`. Browser clients use
-`@libp2p/yamux`. Both sides open a named service or a loopback TCP stream
+`@libp2p/yamux`. Both sides open a named service or a TCP stream
 with the same framing. The interop suite runs the client against a compiled
 Rust node. See `fixtures/node-tunnel/` for ticket and exec examples.
 
@@ -238,13 +238,24 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 
 ## L4 Device Targets
 
-| Target                   | Scope      | Who                      |
-| ------------------------ | ---------- | ------------------------ |
-| `svc:meta`               | `svc:meta` | web, cli                 |
-| `svc:fs`                 | `svc:fs`   | web, cli                 |
-| `svc:vnc`                | `svc:vnc`  | paired web session only  |
-| `svc:exec`               | `svc:exec` | cli                      |
-| `tcp://127.0.0.1:<port>` | `tcp`      | cli (`okou remote pipe`) |
+| Target                | Scope      | Who                      |
+| --------------------- | ---------- | ------------------------ |
+| `svc:meta`            | `svc:meta` | web, cli                 |
+| `svc:fs`              | `svc:fs`   | web, cli                 |
+| `svc:vnc`             | `svc:vnc`  | paired web session only  |
+| `svc:exec`            | `svc:exec` | cli                      |
+| `tcp://<host>:<port>` | `tcp`      | cli (`okou remote pipe`) |
+
+The `forward` permission grants `tcp` access to any TCP port reachable from
+the device, including local, private network and public destinations. This also
+applies to existing grants once the device upgrades. The CLI listens only on
+`127.0.0.1`. For example, `okou remote pipe 8080 --remote-host printer.local
+--remote-port 80 --connection-id <id> --reason "Preview printer status"`
+asks the device to resolve `printer.local` and connect to port 80. The target
+uses an IPv4 address, a DNS name or a bracketed IPv6 address and a decimal
+port from 1 to 65535. Omitting the host keeps the original `127.0.0.1` target.
+Older devices reject other targets when the stream opens. Sandbox publications
+remain restricted to their registered targets.
 
 Each target stream begins with a request such as
 `{"target":"svc:fs","reason":"Browse files"}`. Optional labels include
@@ -404,8 +415,8 @@ and output. Local machine access is not a credential isolation boundary.
 - rsync `upload`/`download`: `running`, then `succeeded`/`failed`/`cancelled`
   with `bytesTransferred` instead of output.
 - `upload` through `PUT /v1/fs/write`: one `succeeded` record.
-- `pipe`: one record per forwarded port and session, `running` at the first
-  `tcp` stream to the port and `succeeded` when the session ends.
+- `pipe`: one record per host, port and session, `running` at the first
+  `tcp` stream to that destination and `succeeded` when the session ends.
 
 ## Sandbox nodes
 

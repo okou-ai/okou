@@ -78,6 +78,7 @@ export async function forward(
   id: string,
   remotePort: number | undefined,
   disconnect: () => void,
+  remoteHost?: string,
 ) {
   await using reservation = createServer();
   const port = await listen(reservation);
@@ -93,10 +94,11 @@ export async function forward(
         throw new Error("Unexpected forwarding address");
       return Reflect.apply(bind, this, [reservation, ...args.slice(1)]);
     });
-  const ready = `forwarding ${loopback}:${port} -> computer localhost:${remotePort ?? port}`;
+  const args = pipe(id, port, remotePort);
+  if (remoteHost) args.push("--remote-host", remoteHost);
   const output = new EventEmitter();
   const started = once(output, "forwarding");
-  const command = cli.runCli(pipe(id, port, remotePort), (line) => {
+  const command = cli.runCli(args, (line) => {
     if (line.includes("forwarding ")) output.emit("forwarding", line);
   });
   const first = await Promise.race([command, started]);
@@ -107,7 +109,7 @@ export async function forward(
     command,
     exchange(port).finally(disconnect),
   ]);
-  expect(first[0]).toContain(ready);
+  expect(first[0]).toContain(`forwarding ${loopback}:${port} -> computer `);
   expect(reply).toBe("request and EOF");
   expect(finished.code, finished.stderr).toBe(0);
   return { port, ...finished };
