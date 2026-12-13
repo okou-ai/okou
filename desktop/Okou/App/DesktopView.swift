@@ -272,7 +272,10 @@ struct DesktopView: View {
         Divider()
         HStack(spacing: 10) {
           Image(systemName: serviceIcon(policy.service)).frame(width: 18)
-          Text(policy.title).font(.system(size: 14, weight: .medium))
+          VStack(alignment: .leading, spacing: 2) {
+            Text(policy.title).font(.system(size: 14, weight: .medium))
+            if policy.service == .desktop { ScreenSharingStatus() }
+          }
           Spacer()
           Menu {
             ForEach(ServiceAccessOption.allCases, id: \.self) { option in
@@ -296,11 +299,6 @@ struct DesktopView: View {
           .accessibilityValue(policy.label(at: model.accessNow))
           .disabled(model.accessUpdating)
         }.frame(height: 52)
-      }
-      if services.contains(where: { $0.service == .exec }) {
-        Divider()
-        Label("Commands can also transfer files and access your network.", systemImage: "info.circle")
-          .font(.system(size: 12)).foregroundStyle(muted).padding(.vertical, 12)
       }
       accessError
     }
@@ -1552,6 +1550,38 @@ private struct WorkspaceButtonStyle: ButtonStyle {
           primary ? .clear : foreground.opacity(0.12), lineWidth: 1 / displayScale)
       }
       .opacity(isEnabled ? 1 : 0.5)
+  }
+}
+
+private struct ScreenSharingStatus: View {
+  @State private var available: Bool?
+  @State private var refresh = 0
+
+  var body: some View {
+    Group {
+      switch available {
+      case nil:
+        Text("Checking Screen Sharing…")
+      case true:
+        Text("Screen Sharing available")
+      case false:
+        HStack(spacing: 5) {
+          Text("Screen Sharing unavailable")
+          Link(
+            "Settings",
+            destination: URL(string: "x-apple.systempreferences:com.apple.Sharing-Settings.extension")!
+          ).foregroundStyle(Color.accentColor)
+        }.fixedSize()
+      }
+    }
+    .font(.system(size: 11)).foregroundStyle(muted)
+    .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+      refresh += 1
+    }
+    .task(id: refresh) {
+      let result = await ScreenSharing.isAvailable()
+      if !Task.isCancelled { available = result }
+    }
   }
 }
 
