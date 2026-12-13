@@ -318,10 +318,7 @@ export function ThinkingUsage({
   const total = usage
     ? usage.input + usage.cacheRead + usage.cacheCreation + usage.output
     : undefined;
-  const amount =
-    total === undefined
-      ? undefined
-      : compact.format(total) + (usage?.partial ? "+" : "");
+  const amount = total === undefined ? undefined : compact.format(total);
   const rate = rates?.tps.at(-1);
 
   const showRing = context && context.ratio >= 0.8;

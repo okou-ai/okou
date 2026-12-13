@@ -457,7 +457,7 @@ test("the thinking indicator shows live usage and releases it when the run finis
   const pane = transcript(await screen.findByText("Checking total"));
   const speed = await within(pane).findByText("0.0 t/s");
   const indicator = speed.closest("[data-thinking-indicator]");
-  const tokens = within(pane).getByText("360+ tokens");
+  const tokens = within(pane).getByText("360 tokens");
   expect(indicator).toContainElement(tokens);
   expect(speed).toAppearBefore(tokens);
   expect(speed.closest("button")?.querySelector("svg")).toBeNull();
@@ -481,7 +481,7 @@ test("the thinking indicator shows live usage and releases it when the run finis
   expect(screen.getByText("75%")).toBeVisible();
   service.completeRun();
   await expect(within(pane).findByText(/^Worked for /u)).resolves.toBeVisible();
-  expect(within(pane).queryByText("360+ tokens")).toBeNull();
+  expect(within(pane).queryByText("360 tokens")).toBeNull();
   click(await findEnabledButton("Expand work history", pane));
   await expect(within(pane).findByText("Reading order")).resolves.toBeVisible();
 });
