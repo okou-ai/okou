@@ -216,8 +216,10 @@ the viewport, close its visible part and keep its scroll position until
 the exit finishes. A reversal in the last frames must still restore the
 original position, even when a second chat is leaving. If closing the
 row brings the list to its end, reverse the automatic scroll as the row
-returns. Keep the last row above the floating action when already at
-the end. Leave the user's own scrolling in control.
+returns. Track the first remaining visible row if sync adds or removes
+chats above it, even when the original top chat disappears. Keep the
+last row above the floating action when already at the end. Leave the
+user's own scrolling in control.
 At zero animation scale update directly. Keep system-edge gestures, list
 anchoring, and confirmed Undo. Menu actions and background list updates do
 not initiate swipe completion motion.
@@ -694,8 +696,11 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   below a pin and reverse the write while the separator is closing. Verify
   that the following row stays at the same height above the floating action
   throughout. Repeat just short of the end and verify the original offset
-  returns. Repeat with the chat partially above the screen while the list
-  is at its end. Scroll away during the reversal and verify the list stays there.
+  returns. During rollback, sync a new pin above the viewport or remove
+  one there. Remove the partially visible top pin as well. Verify the
+  remaining chats return to their original positions. Repeat with the
+  chat partially above the screen while the list is at its end. Scroll
+  away during the reversal and verify the list stays there.
 - In Archived, restore the last match in an active Project. Check that the
   following row moves continuously into the header's position. Swiping the
   departing header must not open a new chat. Repeat while a new archived

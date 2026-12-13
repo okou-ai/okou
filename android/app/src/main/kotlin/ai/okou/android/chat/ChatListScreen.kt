@@ -264,15 +264,13 @@ internal fun ChatListScreen(
         )
     val hasConfirmedChatList = state.confirmedAt != null
     val swipes = activeSwipes.toMap()
-    // Overlapping swipes share the scroll position from before the first row shrank.
-    val swipeAnchor =
-        if (swipes.isEmpty()) null
+    // Share the original positions across overlapping swipes. Sync can remove
+    // the first visible row itself, so keep the other visible rows as well.
+    val swipeOffsets =
+        if (swipes.isEmpty()) emptyMap()
         else
             remember(listState, state.filter) {
-                ChatListScrollAnchor(
-                    listState.firstVisibleItemIndex,
-                    listState.firstVisibleItemScrollOffset,
-                )
+                listState.layoutInfo.visibleItemsInfo.associate { it.key to it.offset }
             }
     val swipingRows = findChatsByIds(state.threads, swipes.keys)
     fun ChatArchiveSwipe.currentRow() =
@@ -321,7 +319,7 @@ internal fun ChatListScreen(
                 if (!waitingForProjection) {
                     if (retain) {
                         swipe.settle(exit, keepAction) {
-                            listState.restoreSwipeAnchor(swipeAnchor)
+                            listState.restoreSwipeAnchor(swipeOffsets)
                         }
                     }
                     activeSwipes.remove(id)
@@ -517,6 +515,11 @@ internal fun ChatListScreen(
     ) { viewportHeight, bottomSpace, inlineControls ->
         KeepChatListProjectAnchor(listState, knownProjects) { key, offset ->
             sections.findScrollAnchor(key, offset)
+        }
+        if (swipeOffsets.isNotEmpty()) {
+            // A frame can request a scroll just before sync changes the lazy item indices.
+            // Retarget that request before measuring the updated sections.
+            SideEffect { listState.restoreSwipeAnchor(swipeOffsets, sections) }
         }
         if (swipes.size != archiveSwipes.size) {
             SideEffect { listState.keepInterruptedSwipeAnchor(sections) }
@@ -841,7 +844,7 @@ internal fun ChatListScreen(
                             )
                         }
                         if (section.showsEmptyProjectAction) {
-                            item(key = "project_actions_${project.id}") {
+                            item(key = projectActionKey(project.id)) {
                                 Column(
                                     Modifier.animateItem(
                                             fadeInSpec =
@@ -1353,15 +1356,23 @@ private fun LazyListState.firstAnchorItem(): LazyListItemInfo? {
     return layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
 }
 
-private fun LazyListState.restoreSwipeAnchor(anchor: ChatListScrollAnchor?) {
+private fun LazyListState.restoreSwipeAnchor(
+    offsets: Map<Any, Int>,
+    sections: List<ChatListSection>? = null,
+) {
     // When the list runs out of content it scrolls back to fill the viewport.
     // Undo only that adjustment as rows grow, until the user scrolls away.
-    if (anchor == null || isScrollInProgress || canScrollForward) return
-    if (
-        firstVisibleItemIndex < anchor.index ||
-            (firstVisibleItemIndex == anchor.index && firstVisibleItemScrollOffset < anchor.offset)
-    ) {
-        requestScrollToItem(anchor.index, anchor.offset)
+    if (isScrollInProgress || canScrollForward) return
+    for (item in layoutInfo.visibleItemsInfo) {
+        val offset = offsets[item.key] ?: continue
+        if (item.offset <= offset) return
+        val index =
+            if (sections == null || item.index == 0) item.index
+            else
+                sections.findScrollAnchor(item.key, 0, allowCollapsedChat = false)?.index
+                    ?: continue
+        requestScrollToItem(index, -offset)
+        return
     }
 }
 
@@ -1390,6 +1401,8 @@ private fun List<ChatListSection>.findScrollAnchor(
         if (project != null) {
             if (key == projectRowKey(project.id)) return ChatListScrollAnchor(row, offset)
             row++
+            if (section.showsEmptyProjectAction && key == projectActionKey(project.id))
+                return ChatListScrollAnchor(row, offset)
         }
         if (key == section.dividerKey)
             return ChatListScrollAnchor(row + section.pinTail + 1, offset)
@@ -1531,6 +1544,8 @@ internal fun DeleteProjectDialog(
 }
 
 private fun projectRowKey(id: String) = "group_$id"
+
+private fun projectActionKey(id: String) = "project_actions_$id"
 
 @Composable
 private fun ProjectRow(

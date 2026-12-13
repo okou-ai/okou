@@ -747,27 +747,82 @@ internal class ChatListSwipeReturnTest : ChatListInteractionFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
     fun archiveRollbackKeepsTheClippedTopChatInPlaceAtTheEnd() {
-        assertRollbackAtEnd(extraRows = 3)
+        val state = showListEnd(listWithPins(extraRows = 3))
+        val child = compose.onNodeWithTag("chat_$MENU_CHAT_A").getUnclippedBoundsInRoot()
+        assertTrue(child.top < compose.onNodeWithTag("chat_list").getUnclippedBoundsInRoot().top)
+        assertRollbackAtEnd(state = state)
     }
 
-    private fun assertRollbackAtEnd(distanceFromEnd: Dp = 0.dp, extraRows: Int = 0) {
-        val state = showListEnd(extraRows)
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun archiveRollbackKeepsTheEndWhenSyncAddsAPinAboveTheViewport() {
+        assertRollbackAtEnd { rows ->
+            listOf(chat("new-pin", "New pin", MENU_TEST_DATE).copy(projectId = MENU_PROJECT)) + rows
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun archiveRollbackKeepsTheEndWhenSyncRemovesTheFirstVisiblePin() {
+        val state = showListEnd()
+        val pin = compose.onNodeWithTag("chat_pin-6").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(pin.top < compose.onNodeWithTag("chat_list").getUnclippedBoundsInRoot().top)
+        assertRollbackAtEnd(state = state) { rows -> rows.filterNot { it.id == "pin-6" } }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun archiveRollbackKeepsTheOffsetWhenSyncRemovesTheFirstVisiblePin() {
+        assertRollbackAtEnd(distanceFromEnd = 12.dp) { rows ->
+            rows.filterNot { it.id == "pin-6" }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun archiveRollbackRestoresTheOffsetWhenSyncRemovesAnOffscreenPin() {
+        assertRollbackAtEnd(distanceFromEnd = 12.dp) { rows -> rows.drop(1) }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun archiveRollbackTracksTheEmptyProjectActionWhenSyncAddsAPin() {
+        val empty = ConfirmedProject("empty", "Empty", MENU_TEST_DATE, MENU_TEST_DATE)
+        val list = listWithPins(extraRows = 2, childProject = null)
+        val state =
+            showListEnd(
+                list.copy(projectList = list.projectList.copy(rows = list.projects + empty)),
+            )
+        val action = compose.onNodeWithText("New chat in this Project").assertIsDisplayed()
+        val top = compose.onNodeWithTag("chat_list").getUnclippedBoundsInRoot().top
+        assertTrue(action.getUnclippedBoundsInRoot().top < top)
+        assertRollbackAtEnd(distanceFromEnd = 12.dp, state = state) { rows ->
+            listOf(chat("new-pin", "New pin", MENU_TEST_DATE).copy(projectId = MENU_PROJECT)) + rows
+        }
+    }
+
+    private fun assertRollbackAtEnd(
+        distanceFromEnd: Dp = 0.dp,
+        state: MutableState<ChatListUiState> = showListEnd(),
+        sync: ((List<ConfirmedChat>) -> List<ConfirmedChat>)? = null,
+    ) {
         val initial = state.value
         val next = compose.onNodeWithTag("chat_$MENU_CHAT_B")
         val end = next.getUnclippedBoundsInRoot().top
         if (distanceFromEnd > 0.dp) scrollBack(distanceFromEnd)
         val child = compose.onNodeWithTag("chat_$MENU_CHAT_A")
         val original = child.getUnclippedBoundsInRoot()
-        if (extraRows > 0) {
-            assertTrue(
-                original.top < compose.onNodeWithTag("chat_list").getUnclippedBoundsInRoot().top,
-            )
-        }
         val positions =
-            swipeAndTrackNextRow(interruptAt = 8) {
+            swipeAndTrackNextRow(interruptAt = 8) { advanceFrames ->
                 child.assertDoesNotExist()
                 assertEquals(end, next.getUnclippedBoundsInRoot().top)
                 compose.runOnIdle { state.value = initial }
+                if (sync != null) {
+                    advanceFrames(4)
+                    compose.runOnIdle {
+                        state.value = initial.copy(threads = sync(initial.threads))
+                    }
+                }
             }
         assertEquals(end + distanceFromEnd, positions.first())
         assertTrue("End of list: $positions", positions.all { it in end..end + distanceFromEnd })
@@ -823,20 +878,23 @@ internal class ChatListSwipeReturnTest : ChatListInteractionFixture() {
         }
     }
 
-    private fun showListEnd(extraRows: Int = 0): MutableState<ChatListUiState> {
-        val initial =
-            projectList(
-                *Array(9) {
-                    chat("pin-$it", "Pin $it", MENU_TEST_DATE).copy(projectId = MENU_PROJECT)
-                },
-                chat(MENU_CHAT_A, "Child").copy(projectId = MENU_PROJECT),
-                chat(MENU_CHAT_B, "Next"),
-                *Array(extraRows) { chat("next-$it", "Next $it") },
-            )
+    private fun listWithPins(extraRows: Int = 0, childProject: String? = MENU_PROJECT) =
+        projectList(
+            *Array(9) {
+                chat("pin-$it", "Pin $it", MENU_TEST_DATE).copy(projectId = MENU_PROJECT)
+            },
+            chat(MENU_CHAT_A, "Child").copy(projectId = childProject),
+            chat(MENU_CHAT_B, "Next"),
+            *Array(extraRows) { chat("next-$it", "Next $it") },
+        )
+
+    private fun showListEnd(
+        initial: ChatListUiState = listWithPins(),
+    ): MutableState<ChatListUiState> {
         val state = mutableStateOf(initial)
         setChatListContent(
             state,
-            expandProjects = setOf(MENU_PROJECT),
+            expandProjects = initial.projects.map { it.id }.toSet(),
             performRowAction = { id, action ->
                 assertEquals(ChatRowAction.Archive, action)
                 state.value =
