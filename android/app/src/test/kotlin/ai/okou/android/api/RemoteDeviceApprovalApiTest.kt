@@ -1,6 +1,8 @@
 package ai.okou.android.api
 
 import ai.okou.android.api.generated.RemoteDevice
+import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItem
+import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemAction
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemService
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -9,11 +11,109 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class RemoteDeviceApprovalApiTest {
     private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
     private val deviceId = "11111111-1111-4111-8111-111111111111"
+    private val phoneId = "22222222-2222-4222-8222-222222222222"
+
+    @Test
+    fun remoteDeviceDirectoryDecodesDevicesWithAndWithoutServices() = runTest {
+        MockWebServer().use { server ->
+            val expiry = "2026-12-13T12:00:00.000Z"
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(200)
+                    .setBody(
+                        """
+                        {
+                          "devices": [
+                            {
+                              "id": "$deviceId",
+                              "displayName": "Build Mac",
+                              "accessAllowed": true,
+                              "accessExpiresAt": null,
+                              "connections": [
+                                {
+                                  "id": "$deviceId",
+                                  "kind": "desktop",
+                                  "displayName": "Build Mac",
+                                  "lastSeenAt": "$expiry",
+                                  "supportsRemoteDesktop": true,
+                                  "sshDependencyIds": []
+                                }
+                              ],
+                              "services": [
+                                {"service": "exec", "action": "allow", "expiresAt": "$expiry"},
+                                {"service": "fs", "action": "ask", "expiresAt": null},
+                                {"service": "forward", "action": "deny", "expiresAt": null},
+                                {"service": "desktop", "action": "ask", "expiresAt": null}
+                              ]
+                            },
+                            {
+                              "id": "$phoneId",
+                              "displayName": "Work Phone",
+                              "accessAllowed": false,
+                              "accessExpiresAt": null,
+                              "connections": [
+                                {
+                                  "id": "$phoneId",
+                                  "kind": "ios",
+                                  "displayName": "Work Phone",
+                                  "lastSeenAt": null,
+                                  "sshDependencyIds": []
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                        """
+                            .trimIndent(),
+                    ),
+            )
+            ApiClient(server.url("/"), WorkspaceTokenProvider { "test-token" }, version = "0.1.0")
+                .use { api ->
+                    val directory = api.remoteDeviceDirectory()
+                    assertEquals(2, directory.devices.size)
+                    val desktop = directory.devices[0]
+                    assertEquals(deviceId, desktop.id)
+                    assertEquals(
+                        listOf(
+                            RemoteDeviceDirectoryDevicesItemServicesItem(
+                                RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
+                                RemoteDeviceDirectoryDevicesItemServicesItemAction.ALLOW,
+                                expiry,
+                            ),
+                            RemoteDeviceDirectoryDevicesItemServicesItem(
+                                RemoteDeviceDirectoryDevicesItemServicesItemService.FS,
+                                RemoteDeviceDirectoryDevicesItemServicesItemAction.ASK,
+                                null,
+                            ),
+                            RemoteDeviceDirectoryDevicesItemServicesItem(
+                                RemoteDeviceDirectoryDevicesItemServicesItemService.FORWARD,
+                                RemoteDeviceDirectoryDevicesItemServicesItemAction.DENY,
+                                null,
+                            ),
+                            RemoteDeviceDirectoryDevicesItemServicesItem(
+                                RemoteDeviceDirectoryDevicesItemServicesItemService.DESKTOP,
+                                RemoteDeviceDirectoryDevicesItemServicesItemAction.ASK,
+                                null,
+                            ),
+                        ),
+                        desktop.services,
+                    )
+                    val phone = directory.devices[1]
+                    assertEquals(phoneId, phone.id)
+                    assertNull(phone.services)
+                }
+            val recorded = server.takeRequest()
+            assertEquals("GET", recorded.method)
+            assertEquals("/api/remote-devices/directory", recorded.path)
+            assertEquals("Bearer test-token", recorded.getHeader("Authorization"))
+        }
+    }
 
     @Test
     fun approveRemoteConnectionPostsCanonicalConnectionApprovalRoute() = runTest {

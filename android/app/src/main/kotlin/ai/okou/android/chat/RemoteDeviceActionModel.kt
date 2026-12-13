@@ -504,45 +504,7 @@ internal constructor(
                 }
             } catch (failure: ApiFailure) {
                 if (service != null && failure is ApiFailure.Http && failure.status == 404) {
-                    val freshDirectory =
-                        try {
-                            readWithBoundedRetry({ viewModelScope.isActive }) {
-                                remoteDevices.remoteDeviceDirectory()
-                            }
-                        } catch (readFailure: ApiFailure) {
-                            reportSessionFailure(readFailure)
-                            null
-                        }
-                    if (freshDirectory == null) {
-                        setPhase(request, Phase.ApprovalFailed)
-                        return@launchWithReceipt
-                    }
-                    val freshDevices = freshDirectory.devices.associateBy { it.id }
-                    val freshDevice = freshDevices[request.deviceId]
-                    val currentStatus = mutable.value.directoryStatus
-                    grantRevision++
-                    publishDirectory(
-                        freshDevices,
-                        if (currentStatus == DirectoryStatus.Loading) currentStatus
-                        else DirectoryStatus.Ready,
-                    )
-                    if (currentStatus == DirectoryStatus.Loading && hasVisibleRequest()) {
-                        invalidateDirectory()
-                    }
-                    if (freshDevice?.hasActiveAccess(service, clock.now()) == true) {
-                        val recorded = input?.capture()
-                        when {
-                            prompt == null -> setPhase(request, Phase.Ready)
-                            recorded != null -> setPhase(request, recorded.phase())
-                            else -> startFollowup(request, prompt, recheckGrant = true)
-                        }
-                        return@launchWithReceipt
-                    }
-                    if (freshDevice?.isAvailableFor(service) != true) {
-                        setPhase(request, Phase.Ready)
-                        return@launchWithReceipt
-                    }
-                    setPhase(request, Phase.Unavailable)
+                    reconcileServiceApprovalNotFound(request, service, input)
                     return@launchWithReceipt
                 }
                 val failurePhase =
@@ -569,6 +531,52 @@ internal constructor(
                 else -> startFollowup(request, prompt, recheckGrant = false)
             }
         }
+    }
+
+    private suspend fun reconcileServiceApprovalNotFound(
+        request: RemoteDeviceRequest,
+        service: RemoteDeviceDirectoryDevicesItemServicesItemService,
+        input: ChatActionContinuation.Input?,
+    ) {
+        // HTTP 404 proves the service approval write did not execute, so leave Approving before
+        // reconciling against the directory to avoid persisting ApprovalUnconfirmed on reauth.
+        setPhase(request, Phase.CheckingBeforeApproval)
+        val freshDirectory =
+            try {
+                readWithBoundedRetry({ viewModelScope.isActive }) {
+                    remoteDevices.remoteDeviceDirectory()
+                }
+            } catch (readFailure: ApiFailure) {
+                setPhase(request, Phase.ApprovalFailed)
+                reportSessionFailure(readFailure)
+                return
+            }
+        val freshDevices = freshDirectory.devices.associateBy { it.id }
+        val freshDevice = freshDevices[request.deviceId]
+        val currentStatus = mutable.value.directoryStatus
+        grantRevision++
+        publishDirectory(
+            freshDevices,
+            if (currentStatus == DirectoryStatus.Loading) currentStatus else DirectoryStatus.Ready,
+        )
+        if (currentStatus == DirectoryStatus.Loading && hasVisibleRequest()) {
+            invalidateDirectory()
+        }
+        val prompt = request.callbackPrompt
+        if (freshDevice?.hasActiveAccess(service, clock.now()) == true) {
+            val recorded = input?.capture()
+            when {
+                prompt == null -> setPhase(request, Phase.Ready)
+                recorded != null -> setPhase(request, recorded.phase())
+                else -> startFollowup(request, prompt, recheckGrant = true)
+            }
+            return
+        }
+        if (freshDevice?.isAvailableFor(service) != true) {
+            setPhase(request, Phase.Ready)
+            return
+        }
+        setPhase(request, Phase.Unavailable)
     }
 
     internal fun cancel(request: RemoteDeviceRequest) {

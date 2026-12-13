@@ -402,6 +402,82 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
     }
 
     @Test
+    fun service404DirectoryReconciliationNeverPersistsApprovalUnconfirmed() = runTest {
+        // Case 1: directory read suspended after 404 (definitive non-execution) must not recover
+        // as ApprovalUnconfirmed if session reauthorization interrupts mid-read.
+        withFixture { fixture ->
+            val execReq = serviceRequest(callbackPrompt = null)
+            fixture.servicePolicies =
+                listOf(
+                    policy(
+                        RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
+                        RemoteDeviceDirectoryDevicesItemServicesItemAction.ASK,
+                    ),
+                )
+            val readGate = CompletableDeferred<Unit>()
+            fixture.beforeServiceGrant = {
+                fixture.readDirectory = {
+                    readGate.await()
+                    fixture.directory(
+                        "Desktop",
+                        granted = false,
+                        services =
+                            listOf(
+                                policy(
+                                    RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
+                                    RemoteDeviceDirectoryDevicesItemServicesItemAction.DENY,
+                                ),
+                            ),
+                    )
+                }
+                throw ApiFailure.Http(404, null, "Not found", null)
+            }
+            fixture.model.activate(execReq)
+            runCurrent()
+            fixture.model.allow(execReq)
+            runCurrent()
+
+            assertEquals(Phase.CheckingBeforeApproval, fixture.phase(execReq))
+            assertTrue(fixture.model.recoveryEntries().isEmpty())
+
+            readGate.complete(Unit)
+            runCurrent()
+            assertEquals(Phase.Unavailable, fixture.phase(execReq))
+        }
+
+        // Case 2: 401 session failure during 404 reconciliation must set ApprovalFailed before
+        // notifying onSessionFailure so synchronous recoveryEntries() stays empty.
+        withFixture { fixture ->
+            val execReq = serviceRequest(callbackPrompt = null)
+            fixture.servicePolicies =
+                listOf(
+                    policy(
+                        RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
+                        RemoteDeviceDirectoryDevicesItemServicesItemAction.ASK,
+                    ),
+                )
+            val observedDuringFailure = mutableListOf<Pair<Phase, Int>>()
+            fixture.onSessionFailure = {
+                observedDuringFailure +=
+                    fixture.model.state.value.requestPhase(execReq) to
+                        fixture.model.recoveryEntries().size
+            }
+            fixture.beforeServiceGrant = {
+                fixture.readDirectory = { throw ApiFailure.Http(401, null, "Unauthorized", null) }
+                throw ApiFailure.Http(404, null, "Not found", null)
+            }
+            fixture.model.activate(execReq)
+            runCurrent()
+            fixture.model.allow(execReq)
+            runCurrent()
+
+            assertEquals(listOf(Phase.ApprovalFailed to 0), observedDuringFailure)
+            assertEquals(Phase.ApprovalFailed, fixture.phase(execReq))
+            assertTrue(fixture.model.recoveryEntries().isEmpty())
+        }
+    }
+
+    @Test
     fun serviceUncertainApprovalRecoversOnlyWhenTargetServiceIsConfirmed() = runTest {
         withFixture { fixture ->
             val execReq = serviceRequest()
