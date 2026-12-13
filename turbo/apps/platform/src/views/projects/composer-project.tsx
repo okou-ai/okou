@@ -146,7 +146,7 @@ function ComposerProjectMenuItems({
     <>
       <DropdownMenuItem
         onClick={() => {
-          openEditor({ fromComposer: true });
+          openEditor();
         }}
       >
         <FolderPlus className="text-muted-foreground" aria-hidden="true" />

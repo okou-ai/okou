@@ -3093,7 +3093,6 @@
       "browseTimeout": "Tempo esgotado ao ler as pastas.",
       "chooseComputer": "Escolher computador",
       "computerOffline": "O computador está offline.",
-      "confirm": "Concluir",
       "enterPath": "Informar caminho",
       "folderNotFound": "Pasta não encontrada.",
       "loadingFolders": "Carregando pastas…",
@@ -3104,8 +3103,7 @@
       "permissionDenied": "Permissão negada para esta pasta.",
       "retry": "Tentar novamente",
       "updateDesktopToBrowse": "Atualize o Okou Desktop para navegar pelas pastas.",
-      "upOneLevel": "Pasta anterior",
-      "useThisFolder": "Usar esta pasta"
+      "upOneLevel": "Pasta anterior"
     }
   },
   "connectorChatAccess": {
@@ -5190,13 +5188,13 @@
     }
   },
   "projects": {
-    "attachLocalFolder": "Vincular pasta local",
     "back": "Back",
     "clearLocalFolder": "Limpar pasta",
     "close": "Close",
     "collapse": "Recolher",
     "confirmDeleteThreads": "Permanently delete",
     "create": "Create Project",
+    "createAction": "Criar projeto",
     "delete": "Delete",
     "deleteChoiceDescription": "Delete just the Project to keep your threads, or delete it together with its threads.",
     "deleteProjectAndThreads_one": "Delete project and {{count}} thread",
@@ -5215,6 +5213,7 @@
     "expand": "Expandir",
     "folderAlreadyLinked": "Esta pasta já está vinculada a \"{{name}}\".",
     "fromChat": "Create a Project from this chat",
+    "hidePath": "Ocultar caminho",
     "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "Pasta local (opcional)",
     "localFolderAccessActive": "Acesso ativo",
@@ -5240,6 +5239,8 @@
     "saveError": "Could not save Project",
     "saving": "Saving…",
     "search": "Search projects…",
+    "selectFolder": "Selecionar pasta",
+    "showPath": "Mostrar caminho completo",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",
     "toggle": "Show or hide chats in {{name}}",
     "unavailable": "Project unavailable",

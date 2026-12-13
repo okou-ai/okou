@@ -7,7 +7,7 @@ import {
   Folder,
   Laptop,
   Loader2,
-  Terminal,
+  Pencil,
   X,
 } from "lucide-react";
 import type { WorkspaceDirectoryListing } from "@okouai/api-contracts/contracts/chat-threads";
@@ -192,30 +192,34 @@ function BrowseErrorText({
   );
 }
 
+function CancelFolderPicker() {
+  const { t } = useTranslation();
+  const reset = useSet(projectEditorFolderBrowser.reset$);
+  return (
+    <Button
+      type="button"
+      variant="quiet"
+      onClick={() => {
+        reset();
+      }}
+    >
+      {t(($) => {
+        return $.chat.actions.cancel;
+      })}
+    </Button>
+  );
+}
+
 function DeviceListStep({
   options,
   onSelectDevice,
-  onCancel,
 }: {
   readonly options: readonly DesktopDeviceOption[];
   readonly onSelectDevice: (option: DesktopDeviceOption) => void;
-  readonly onCancel: () => void;
 }) {
   const { t } = useTranslation();
   return (
-    <div className="flex flex-col gap-1.5 rounded-lg border border-border p-2">
-      <div className="flex items-center justify-between gap-2 px-1">
-        <span className="text-xs font-medium text-muted-foreground">
-          {t(($) => {
-            return $.chat.workspace.chooseComputer;
-          })}
-        </span>
-        <Button type="button" variant="quiet" size="sm" onClick={onCancel}>
-          {t(($) => {
-            return $.projects.close;
-          })}
-        </Button>
-      </div>
+    <>
       {options.length === 0 ? (
         <p className="px-1 py-2 text-sm text-muted-foreground">
           {t(($) => {
@@ -249,7 +253,10 @@ function DeviceListStep({
           })}
         </div>
       )}
-    </div>
+      <div className="flex justify-end">
+        <CancelFolderPicker />
+      </div>
+    </>
   );
 }
 
@@ -278,7 +285,7 @@ function FolderListingBody({
   return (
     <>
       {listing && (
-        <div className="flex items-center gap-1 rounded-md bg-muted/50 px-2 py-1">
+        <div className="flex items-center gap-2 border-t border-border pt-3">
           <Button
             type="button"
             variant="quiet"
@@ -293,12 +300,17 @@ function FolderListingBody({
           >
             <ArrowUp size={14} />
           </Button>
-          <span
-            className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground"
-            title={listing.path}
-          >
-            {formatDisplayPath(listing.path, listing.homePath)}
-          </span>
+          <div className="min-w-0 flex-1 wrap-anywhere">
+            <p className="text-sm font-medium">
+              {folderBasename(listing.path) || "/"}
+            </p>
+            <p
+              className="font-mono text-xs text-muted-foreground"
+              title={listing.path}
+            >
+              {formatDisplayPath(listing.path, listing.homePath)}
+            </p>
+          </div>
           {loading && (
             <Loader2
               size={14}
@@ -330,57 +342,56 @@ function FolderListingBody({
         </div>
       )}
       {listing && (
-        <>
-          <div className="flex max-h-44 flex-col gap-0.5 overflow-y-auto">
-            {listing.directories.length === 0 ? (
-              <p className="px-2 py-2 text-sm text-muted-foreground">
-                {t(($) => {
-                  return $.chat.workspace.noSubfolders;
-                })}
-              </p>
-            ) : (
-              listing.directories.map((entry) => {
-                return (
-                  <Button
-                    key={entry.path}
-                    type="button"
-                    variant="quiet"
-                    className="w-full justify-start gap-2 text-left text-foreground"
-                    onClick={() => {
-                      onOpenFolder(entry.path);
-                    }}
-                  >
-                    <Folder
-                      size={14}
-                      className="shrink-0 text-muted-foreground"
-                    />
-                    <span className="min-w-0 flex-1 truncate">
-                      {entry.name}
-                    </span>
-                    <ChevronRight
-                      size={14}
-                      className="shrink-0 text-muted-foreground"
-                    />
-                  </Button>
-                );
-              })
-            )}
-          </div>
-          <div className="flex justify-end border-t border-border pt-2">
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => {
-                onConfirmFolder(listing.path);
-              }}
-            >
+        <div className="flex max-h-44 flex-col gap-0.5 overflow-y-auto">
+          {listing.directories.length === 0 ? (
+            <p className="px-2 py-2 text-sm text-muted-foreground">
               {t(($) => {
-                return $.chat.workspace.useThisFolder;
+                return $.chat.workspace.noSubfolders;
               })}
-            </Button>
-          </div>
-        </>
+            </p>
+          ) : (
+            listing.directories.map((entry) => {
+              return (
+                <Button
+                  key={entry.path}
+                  type="button"
+                  variant="quiet"
+                  className="w-full justify-start gap-2 text-left text-foreground"
+                  onClick={() => {
+                    onOpenFolder(entry.path);
+                  }}
+                >
+                  <Folder
+                    size={14}
+                    className="shrink-0 text-muted-foreground"
+                  />
+                  <span className="min-w-0 flex-1 truncate">{entry.name}</span>
+                  <ChevronRight
+                    size={14}
+                    className="shrink-0 text-muted-foreground"
+                  />
+                </Button>
+              );
+            })
+          )}
+        </div>
       )}
+      <div className="flex flex-wrap justify-end gap-2 pt-2">
+        <CancelFolderPicker />
+        {listing && (
+          <Button
+            type="button"
+            disabled={loading || !!error}
+            onClick={() => {
+              onConfirmFolder(listing.path);
+            }}
+          >
+            {t(($) => {
+              return $.projects.selectFolder;
+            })}
+          </Button>
+        )}
+      </div>
     </>
   );
 }
@@ -418,7 +429,7 @@ function FolderListStep({
   const needsAccess =
     deviceOption.status === "needs-access" || error?.code === "access-required";
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-border p-2">
+    <div className="flex min-w-0 flex-col gap-3">
       <div className="flex items-center gap-1">
         <Button
           type="button"
@@ -434,19 +445,20 @@ function FolderListStep({
         <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
           {deviceOption.device.displayName}
         </span>
-        <Button
-          type="button"
-          variant="quiet"
-          size="sm"
-          aria-label={t(($) => {
-            return $.chat.workspace.enterPath;
-          })}
-          onClick={() => {
-            onOpenPathInput(listing?.path ?? "");
-          }}
-        >
-          <Terminal size={14} />
-        </Button>
+        {!needsAccess && (
+          <Button
+            type="button"
+            variant="quiet"
+            size="sm"
+            onClick={() => {
+              onOpenPathInput(listing?.path ?? "");
+            }}
+          >
+            {t(($) => {
+              return $.chat.workspace.enterPath;
+            })}
+          </Button>
+        )}
       </div>
       {needsAccess ? (
         <div className="flex flex-col gap-2 px-1 py-2">
@@ -455,7 +467,7 @@ function FolderListStep({
               return $.chat.workspace.allowAccessPrompt;
             })}
           </p>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
               size="sm"
@@ -482,6 +494,9 @@ function FolderListStep({
                 return $.chat.workspace.enterPath;
               })}
             </Button>
+          </div>
+          <div className="flex justify-end">
+            <CancelFolderPicker />
           </div>
         </div>
       ) : (
@@ -514,7 +529,7 @@ function ManualPathStep({
   const { t } = useTranslation();
   const trimmed = pathDraft.trim();
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-border p-2">
+    <div className="flex min-w-0 flex-col gap-3">
       <div className="flex items-center gap-1">
         <Button
           type="button"
@@ -543,16 +558,20 @@ function ManualPathStep({
           onPathDraftChange(event.target.value);
         }}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && trimmed) {
-            event.preventDefault();
+          if (
+            event.key === "Enter" &&
+            trimmed &&
+            !event.nativeEvent.isComposing &&
+            event.nativeEvent.keyCode !== 229
+          ) {
             onConfirm(trimmed);
           }
         }}
       />
-      <div className="flex justify-end">
+      <div className="flex flex-wrap justify-end gap-2">
+        <CancelFolderPicker />
         <Button
           type="button"
-          size="sm"
           disabled={!trimmed}
           onClick={() => {
             if (trimmed) {
@@ -561,7 +580,7 @@ function ManualPathStep({
           }}
         >
           {t(($) => {
-            return $.chat.workspace.confirm;
+            return $.projects.selectFolder;
           })}
         </Button>
       </div>
@@ -572,27 +591,59 @@ function ManualPathStep({
 function SelectedLocalFolderCard({
   folder,
   deviceName,
+  onChange,
   onClear,
 }: {
   readonly folder: ProjectEditorFolder;
   readonly deviceName: string | null;
+  readonly onChange: () => void;
   readonly onClear: () => void;
 }) {
   const { t } = useTranslation();
   return (
-    <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2">
-      <Folder size={15} className="shrink-0 text-muted-foreground" />
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium text-foreground">
-          {folderBasename(folder.path)}
+    <div className="flex min-w-0 items-start gap-1 rounded-lg border border-border px-2 py-2">
+      <Folder size={15} className="mt-2 shrink-0 text-muted-foreground" />
+      <div className="min-w-0 flex-1 px-1 pt-1 wrap-anywhere">
+        <p className="text-sm font-medium">
+          {folderBasename(folder.path) || "/"}
         </p>
-        <p
-          className="truncate font-mono text-xs text-muted-foreground"
-          title={folder.path}
-        >
-          {deviceName ? `${deviceName} · ${folder.path}` : folder.path}
-        </p>
+        <p className="text-xs text-muted-foreground">{deviceName}</p>
+        {folder.path.length > 45 ? (
+          <details className="group text-xs text-muted-foreground">
+            <summary className="block py-1 hover:text-foreground">
+              <span className="mb-1 line-clamp-2 font-mono group-open:hidden">
+                {folder.path}
+              </span>
+              <span className="group-open:hidden">
+                {t(($) => {
+                  return $.projects.showPath;
+                })}
+              </span>
+              <span className="hidden group-open:inline">
+                {t(($) => {
+                  return $.projects.hidePath;
+                })}
+              </span>
+            </summary>
+            <p className="font-mono">{folder.path}</p>
+          </details>
+        ) : (
+          <p className="font-mono text-xs text-muted-foreground">
+            {folder.path}
+          </p>
+        )}
       </div>
+      <Button
+        type="button"
+        variant="quiet"
+        size="sm"
+        aria-label={t(($) => {
+          return $.projects.selectFolder;
+        })}
+        onClick={onChange}
+      >
+        <Pencil size={14} />
+      </Button>
       <Button
         type="button"
         variant="quiet"
@@ -619,9 +670,9 @@ function DuplicateFolderAlert({
   return (
     <div
       role="alert"
-      className="flex items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive"
     >
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0 flex-1 wrap-anywhere">
         {t(
           ($) => {
             return $.projects.folderAlreadyLinked;
@@ -645,13 +696,47 @@ function DuplicateFolderAlert({
   );
 }
 
+function useDeviceOptions() {
+  const devices = useLastResolved(remoteDeviceDirectory$);
+  useGet(composerRemoteDeviceClock$);
+  return desktopDeviceOptions(devices ?? [], now());
+}
+
+export function ProjectFolderPicker() {
+  const options = useDeviceOptions();
+  const mountRemoteDirectory = useSet(mountRemoteDeviceDirectory$);
+  const selectedId = useGet(projectEditorFolderBrowser.selectedConnectionId$);
+  const projectName = useGet(projectEditorName$);
+  const setProjectName = useSet(setProjectEditorName$);
+  const setFolder = useSet(setProjectEditorFolder$);
+  const reset = useSet(projectEditorFolderBrowser.reset$);
+  function onConfirm(next: ProjectEditorFolder) {
+    setFolder(next);
+    if (!projectName.trim()) {
+      setProjectName(folderBasename(next.path).slice(0, 120));
+    }
+    reset();
+  }
+  return (
+    <div ref={mountRemoteDirectory} className="grid min-w-0 grid-cols-1 gap-3">
+      <ActiveFolderPickerStep
+        options={options}
+        selectedDeviceOption={options.find((item) => {
+          return item.connection.id === selectedId;
+        })}
+        onConfirm={onConfirm}
+      />
+    </div>
+  );
+}
+
 function ActiveFolderPickerStep({
   options,
   selectedDeviceOption,
   onConfirm,
 }: {
   readonly options: readonly DesktopDeviceOption[];
-  readonly selectedDeviceOption: DesktopDeviceOption | null;
+  readonly selectedDeviceOption: DesktopDeviceOption | undefined;
   readonly onConfirm: (next: ProjectEditorFolder) => void;
 }) {
   const step = useGet(projectEditorFolderBrowser.step$);
@@ -668,7 +753,7 @@ function ActiveFolderPickerStep({
   const pendingAccessDevices = useGet(remoteDeviceAccessPending$);
   const signal = useGet(pageSignal$);
 
-  if (step === "devices") {
+  if (!selectedDeviceOption || step === "devices") {
     return (
       <DeviceListStep
         options={options}
@@ -683,13 +768,10 @@ function ActiveFolderPickerStep({
             Reason.DomCallback,
           );
         }}
-        onCancel={() => {
-          setStep("closed");
-        }}
       />
     );
   }
-  if (step === "folders" && selectedDeviceOption) {
+  if (step === "folders") {
     return (
       <FolderListStep
         deviceOption={selectedDeviceOption}
@@ -741,7 +823,7 @@ function ActiveFolderPickerStep({
       />
     );
   }
-  if (step === "path" && selectedDeviceOption) {
+  if (step === "path") {
     return (
       <ManualPathStep
         deviceName={selectedDeviceOption.device.displayName}
@@ -770,82 +852,56 @@ export function ProjectLocalFolderSection({
   readonly onOpenExistingProject: (projectId: string) => void;
 }) {
   const { t } = useTranslation();
-  const devices = useLastResolved(remoteDeviceDirectory$);
-  useGet(composerRemoteDeviceClock$);
+  const options = useDeviceOptions();
   const mountRemoteDirectory = useSet(mountRemoteDeviceDirectory$);
   const folder = useGet(projectEditorFolder$);
   const setFolder = useSet(setProjectEditorFolder$);
-  const projectName = useGet(projectEditorName$);
-  const setProjectName = useSet(setProjectEditorName$);
-  const step = useGet(projectEditorFolderBrowser.step$);
-  const selectedConnectionId = useGet(
-    projectEditorFolderBrowser.selectedConnectionId$,
-  );
   const setStep = useSet(projectEditorFolderBrowser.setStep$);
-
-  const options = desktopDeviceOptions(devices ?? [], now());
-  const selectedDeviceOption =
-    options.find((item) => {
-      return item.connection.id === selectedConnectionId;
-    }) ?? null;
-  const boundDevice = folder
-    ? (options.find((item) => {
-        return item.connection.id === folder.connectionId;
-      }) ?? null)
-    : null;
-
-  function confirmSelection(next: ProjectEditorFolder) {
-    setFolder(next);
-    if (!projectName.trim()) {
-      setProjectName(folderBasename(next.path).slice(0, 120));
-    }
-    setStep("closed");
-  }
-
+  const selectDevice = useSet(projectEditorFolderBrowser.selectDevice$);
+  const signal = useGet(pageSignal$);
+  const boundDevice = options.find((item) => {
+    return item.connection.id === folder?.connectionId;
+  });
   return (
-    <div ref={mountRemoteDirectory} className="flex flex-col gap-1.5">
-      <span className="text-sm font-medium">
-        {t(($) => {
-          return $.projects.localFolder;
-        })}
-      </span>
-
-      {step === "closed" && folder && (
+    <div ref={mountRemoteDirectory} className="flex min-w-0 flex-col gap-2">
+      {folder ? (
         <SelectedLocalFolderCard
           folder={folder}
           deviceName={boundDevice?.device.displayName ?? null}
+          onChange={() => {
+            if (!boundDevice) {
+              setStep("devices");
+              return;
+            }
+            detach(
+              selectDevice(
+                folder.connectionId,
+                folder.path,
+                boundDevice.status === "allowed",
+                signal,
+              ),
+              Reason.DomCallback,
+            );
+          }}
           onClear={() => {
             setFolder(null);
           }}
         />
-      )}
-
-      {step === "closed" && !folder && (
+      ) : (
         <Button
           type="button"
           variant="outline"
-          className="w-full justify-start gap-2 text-foreground"
+          className="w-full justify-start gap-2 whitespace-normal text-foreground"
           onClick={() => {
             setStep("devices");
           }}
         >
-          <Laptop size={15} className="text-muted-foreground" />
-          <span>
-            {t(($) => {
-              return $.projects.attachLocalFolder;
-            })}
-          </span>
+          <Folder size={15} className="text-muted-foreground" />
+          {t(($) => {
+            return $.projects.localFolder;
+          })}
         </Button>
       )}
-
-      {step !== "closed" && (
-        <ActiveFolderPickerStep
-          options={options}
-          selectedDeviceOption={selectedDeviceOption}
-          onConfirm={confirmSelection}
-        />
-      )}
-
       {duplicateProject && (
         <DuplicateFolderAlert
           duplicateProject={duplicateProject}

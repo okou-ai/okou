@@ -3012,7 +3012,6 @@
       "browseTimeout": "폴더를 읽는 시간이 초과되었습니다.",
       "chooseComputer": "컴퓨터 선택",
       "computerOffline": "컴퓨터가 오프라인입니다.",
-      "confirm": "완료",
       "enterPath": "경로 입력",
       "folderNotFound": "폴더를 찾을 수 없습니다.",
       "loadingFolders": "폴더 불러오는 중…",
@@ -3023,8 +3022,7 @@
       "permissionDenied": "이 폴더에 접근할 권한이 없습니다.",
       "retry": "다시 시도",
       "updateDesktopToBrowse": "폴더를 탐색하려면 Okou Desktop을 업데이트하세요.",
-      "upOneLevel": "상위 폴더",
-      "useThisFolder": "이 폴더 사용"
+      "upOneLevel": "상위 폴더"
     }
   },
   "connectorChatAccess": {
@@ -5096,13 +5094,13 @@
     }
   },
   "projects": {
-    "attachLocalFolder": "로컬 폴더 연결",
     "back": "Back",
     "clearLocalFolder": "폴더 지우기",
     "close": "Close",
     "collapse": "접기",
     "confirmDeleteThreads": "Permanently delete",
     "create": "Create Project",
+    "createAction": "프로젝트 만들기",
     "delete": "Delete",
     "deleteChoiceDescription": "Delete just the Project to keep your threads, or delete it together with its threads.",
     "deleteProjectAndThreads_other": "Delete project and {{count}} threads",
@@ -5117,6 +5115,7 @@
     "expand": "펼치기",
     "folderAlreadyLinked": "이 폴더는 이미 \"{{name}}\" 프로젝트에 연결되어 있습니다.",
     "fromChat": "Create a Project from this chat",
+    "hidePath": "경로 숨기기",
     "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "로컬 폴더(선택 사항)",
     "localFolderAccessActive": "액세스 활성",
@@ -5142,6 +5141,8 @@
     "saveError": "Could not save Project",
     "saving": "Saving…",
     "search": "Search projects…",
+    "selectFolder": "폴더 선택",
+    "showPath": "전체 경로 표시",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",
     "toggle": "Show or hide chats in {{name}}",
     "unavailable": "Project unavailable",
