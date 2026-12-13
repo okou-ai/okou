@@ -1,7 +1,7 @@
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
-import { ArrowRight, Check, ChevronRight, CircleHelp } from "lucide-react";
+import { Check, ChevronRight, CircleHelp } from "lucide-react";
 import {
   Button,
   Dialog,
@@ -19,7 +19,6 @@ import { localizedTailscaleError } from "../../lib/tailscale-error.ts";
 import { localizedCloudflareAccessError } from "../../lib/cloudflare-access-error.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { connectPrivateNetworkDevice$ } from "../../signals/remote-control-setup.ts";
 import { tailscaleSaveUncertain$ } from "../../signals/tailscale.ts";
 import {
   cloudflareAccessConflict$,
@@ -334,7 +333,6 @@ function PrivateNetworkSaved() {
   const { t } = useTranslation();
   const saved = useGet(privateNetworkSaved$);
   const close = useSet(requestPrivateNetworkClose$);
-  const connect = useSet(connectPrivateNetworkDevice$);
   if (!saved) {
     return null;
   }
@@ -366,13 +364,7 @@ function PrivateNetworkSaved() {
         </div>
       </DialogBody>
       <RemoteDialogFooter>
-        <Button variant="quiet" onClick={close}>
-          {t("privateNetworkDialog.done")}
-        </Button>
-        <Button onClick={connect}>
-          {t("privateNetworkDialog.addDevice")}
-          <ArrowRight size={16} aria-hidden />
-        </Button>
+        <Button onClick={close}>{t("privateNetworkDialog.done")}</Button>
       </RemoteDialogFooter>
     </>
   );

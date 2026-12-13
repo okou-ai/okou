@@ -237,7 +237,24 @@ describe("standalone Computer Use host directory", () => {
 
       const device = await findDesktopDevice(context, member, boundHost.hostId);
       expect(device).toMatchObject({ accessAllowed: false });
-      await setDeviceAccess(context, member, device.id, { mode: "always" });
+      const client = setupApp({ context, routes: remoteDevicesRoutes })(
+        remoteDevicesContract,
+      );
+      const approval = {
+        headers: sessionHeaders(context, member),
+        params: { threadId: sent.body.threadId },
+        body: { deviceId: boundHost.hostId },
+      };
+      await accept(client.approve(approval), [404]);
+      await expect(
+        findDesktopDevice(context, member, boundHost.hostId),
+      ).resolves.toMatchObject({ accessAllowed: false });
+      const response = await accept(client.approveConnection(approval), [200]);
+      expect(response.body).toMatchObject({
+        id: boundHost.hostId,
+        accessAllowed: true,
+        accessExpiresAt: expect.any(String),
+      });
 
       mockClerkMembership(context, member, "org:member");
       const allowedDirectory = await api.listComputerUseHosts({
@@ -272,14 +289,6 @@ describe("standalone Computer Use host directory", () => {
     );
     const headers = sessionHeaders(context, owner);
     const params = { deviceId: first.hostId };
-    await accept(
-      client.approve({
-        headers,
-        params: { threadId: randomUUID() },
-        body: params,
-      }),
-      [404],
-    );
     await expect(
       findDesktopDevice(context, owner, first.hostId),
     ).resolves.toMatchObject({

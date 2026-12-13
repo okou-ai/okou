@@ -1,7 +1,4 @@
-import {
-  clearRemoteSetupParams,
-  resetRemoteSetup$,
-} from "../../remote-control-setup.ts";
+import { clearRemoteSetupParams } from "../../remote-control-setup.ts";
 import { clearRemoteNetworkParams } from "../../remote-network-location.ts";
 import { command, computed, state } from "ccstate";
 import { pathname$, searchParams$, updateSearchParams$ } from "../../route.ts";
@@ -90,7 +87,6 @@ export function connectorsScopeSearchParams(
 export const setConnectorsScope$ = command(
   ({ get, set }, value: ConnectorsScope) => {
     const params = connectorsScopeSearchParams(get(searchParams$), value);
-    set(resetRemoteSetup$);
     set(updateSearchParams$, params);
   },
 );

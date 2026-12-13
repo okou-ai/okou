@@ -95,7 +95,12 @@ test("remote-control-guided-setup-022 Closing a saved network's connection dialo
   ).toBeVisible();
 });
 test("remote-control-guided-setup-023 The device section opens the empty directory from private networks", async () => {
-  await visit({});
+  mockRemoteInventory(context);
+  await setupPage({
+    context,
+    path: privateNetworks,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: true },
+  });
   click(await findFastControl("link", /^Devices/));
   await screen.findByText("No remote devices yet.");
   expect(

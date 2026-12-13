@@ -60,7 +60,8 @@ export function remoteDeviceView(
     row.accessExpiresAt !== null &&
     row.accessExpiresAt.getTime() <= now.getTime();
   return {
-    ...row,
+    id: row.id,
+    displayName: row.displayName,
     accessAllowed: row.accessAllowed && !expired,
     accessExpiresAt: expired
       ? null

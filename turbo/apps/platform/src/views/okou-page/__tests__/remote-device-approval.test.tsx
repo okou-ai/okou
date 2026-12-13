@@ -200,9 +200,7 @@ test("deletes a device from the detail footer only after confirming", async () =
     name: "Delete Build Mac?",
   });
   expect(
-    within(confirmation).getByText(
-      "This permanently deletes the device and all its connections.",
-    ),
+    within(confirmation).getByText("This permanently deletes this connection."),
   ).toBeVisible();
   await user.click(await findFastControl("button", "Cancel", confirmation));
   await waitFor(() => {

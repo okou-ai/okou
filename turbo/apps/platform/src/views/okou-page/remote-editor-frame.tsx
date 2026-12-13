@@ -2,19 +2,12 @@ import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import { searchParams$ } from "../../signals/route.ts";
 import type { ReactNode } from "react";
 import {
-  IconButton,
   DialogStep,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
 } from "@okouai/ui";
-import { useTranslation } from "react-i18next";
 import { useGet } from "ccstate-react";
-import { ChevronRight, CircleHelp } from "lucide-react";
-import { cn } from "@okouai/ui/lib/utils";
 
 export interface RemoteSetupEntry {
   readonly title: ReactNode;
@@ -77,76 +70,6 @@ export function RemoteEditorFrame({
       {entry?.content}
       {children}
     </DialogStep>
-  );
-}
-
-export function RemoteDisclosure({
-  summary,
-  children,
-  defaultOpen = false,
-  className,
-  summaryClassName,
-  bodyClassName,
-}: {
-  readonly summary: ReactNode;
-  readonly children: ReactNode;
-  readonly defaultOpen?: boolean;
-  readonly className?: string;
-  readonly summaryClassName?: string;
-  readonly bodyClassName?: string;
-}) {
-  return (
-    <details open={defaultOpen} className={cn("group text-sm", className)}>
-      <summary
-        className={cn(
-          "flex w-fit cursor-default list-none items-center gap-1.5 rounded-md py-1 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden",
-          summaryClassName,
-        )}
-      >
-        <ChevronRight
-          size={14}
-          aria-hidden
-          className="shrink-0 transition-transform group-open:rotate-90"
-        />
-        {summary}
-      </summary>
-      <div className={cn("mt-3 grid gap-4", bodyClassName)}>{children}</div>
-    </details>
-  );
-}
-
-export function RemoteUsernameHelp() {
-  const { t } = useTranslation();
-  return (
-    <Popover>
-      <PopoverTrigger
-        render={
-          <IconButton
-            type="button"
-            className="size-7 text-muted-foreground"
-            aria-label={t("remoteControlSetup.usernameHelp")}
-          />
-        }
-      >
-        <CircleHelp size={16} aria-hidden />
-      </PopoverTrigger>
-      <PopoverContent
-        aria-label={t("remoteControlSetup.usernameHelp")}
-        className="grid max-w-sm gap-3 text-sm leading-6"
-      >
-        <ul className="grid list-disc gap-3 pl-5 marker:text-muted-foreground">
-          <li>
-            {t("remoteControlSetup.usernameExplanation")}
-            <code className="mt-2 block rounded-lg bg-nested-fill px-3 py-2">
-              {t("remoteControlSetup.usernameCommand")}
-            </code>
-          </li>
-          <li className="text-muted-foreground">
-            {t("remoteControlSetup.usernameWindows")}
-          </li>
-        </ul>
-      </PopoverContent>
-    </Popover>
   );
 }
 

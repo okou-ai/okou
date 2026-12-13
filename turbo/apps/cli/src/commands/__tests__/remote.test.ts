@@ -13,34 +13,39 @@ import { server } from "../../mocks/server";
 import { createRemoteCommand, remoteCommand } from "../remote";
 
 const chatThreadId = "a0000000-0000-4000-8000-000000000001";
-const deviceId = "b0000000-0000-4000-8000-000000000001";
 const desktopConnectionId = "c0000000-0000-4000-8000-000000000002";
 const iosConnectionId = "c0000000-0000-4000-8000-000000000003";
-const devices = [
+const connections = [
   {
-    id: deviceId,
+    id: desktopConnectionId,
+    kind: "desktop",
     displayName: "Work Mac",
+    lastSeenAt: null,
     accessAllowed: false,
     accessExpiresAt: null,
-    connections: [
-      {
-        kind: "desktop",
-        id: desktopConnectionId,
-        displayName: "Work Mac Desktop",
-        lastSeenAt: null,
-        sshDependencyIds: [],
-      },
-      {
-        kind: "ios",
-        id: iosConnectionId,
-        displayName: "Work iPhone",
-        lastSeenAt: null,
-        sshDependencyIds: [],
-      },
-    ],
+  },
+  {
+    id: iosConnectionId,
+    kind: "ios",
+    displayName: "Work iPhone",
+    lastSeenAt: null,
+    accessAllowed: false,
+    accessExpiresAt: null,
   },
 ];
-
+const devices = connections.map(
+  ({ id, kind, displayName, lastSeenAt, accessAllowed, accessExpiresAt }) => {
+    return {
+      id,
+      displayName,
+      accessAllowed,
+      accessExpiresAt,
+      connections: [
+        { id, kind, displayName, lastSeenAt, sshDependencyIds: [] },
+      ],
+    };
+  },
+);
 afterEach(() => {
   remoteCommand.commands
     .find((cmd) => {
@@ -63,12 +68,12 @@ it("prints exact connection IDs and builds a Chat-scoped approval link from the 
   );
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   await remoteCommand.parseAsync(["list", "--json"], { from: "user" });
-  expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual({ devices });
+  expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual({ connections });
 
   await remoteCommand.parseAsync(
     [
       "request-access",
-      deviceId,
+      desktopConnectionId,
       "--reason",
       "Check build + test logs",
       "--callback-prompt",
@@ -83,7 +88,9 @@ it("prints exact connection IDs and builds a Chat-scoped approval link from the 
   const url = new URL(action.authorizationUrl);
   expect(url.origin).toBe("https://app.okou.ai");
   expect(url.pathname).toBe(`/chats/${chatThreadId}`);
-  expect(url.searchParams.get("remoteConnectionApproval")).toBe(deviceId);
+  expect(url.searchParams.get("remoteConnectionApproval")).toBe(
+    desktopConnectionId,
+  );
   expect(url.searchParams.get("reason")).toBe("Check build + test logs");
   expect(url.searchParams.get("callbackPrompt")).toBe("Continue checking logs");
   expect(url.searchParams.get("threadId")).toBe(chatThreadId);
@@ -154,7 +161,7 @@ it("guides unapproved device access and rejects unsupported connection kinds", a
     ),
   ).rejects.toThrow("process.exit called");
   expect(error.mock.calls.flat().join("\n")).toContain(
-    `okou remote request-access ${deviceId}`,
+    `okou remote request-access ${desktopConnectionId}`,
   );
 
   error.mockClear();

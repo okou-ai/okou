@@ -25,7 +25,6 @@ import {
   RemoteResourcePage,
   RemoteNetworkPage,
 } from "./remote-resource-page.tsx";
-import { remoteSetup$ } from "../../signals/remote-control-setup.ts";
 // TODO(#8609): split large components to comply with max-lines-per-function (128)
 // oxlint-disable max-lines-per-function
 import type { ReactNode } from "react";
@@ -1163,7 +1162,6 @@ function RemoteAccessDialogs() {
 export function ConnectorsPage() {
   const desktopEnabled = useLastResolved(desktopEnabled$);
   const desktopId = useGet(standaloneDesktopId$);
-  const setup = useGet(remoteSetup$);
   const resource = useGet(remoteResource$);
   const network = useGet(remoteNetworkPage$);
   if (desktopEnabled && desktopId) {
@@ -1171,9 +1169,7 @@ export function ConnectorsPage() {
   }
   return (
     <>
-      <ConnectorsDirectoryPage
-        covered={Boolean(network || setup || resource)}
-      />
+      <ConnectorsDirectoryPage covered={Boolean(network || resource)} />
       <RemoteAccessDialogs />
     </>
   );

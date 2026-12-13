@@ -383,22 +383,15 @@ async function openConnectionsSidebar() {
           };
         }),
         {
-          id: "b1000000-0000-4000-8000-000000000001",
+          id: "b2000000-0000-4000-8000-000000000001",
           displayName: "Office Mac",
           accessAllowed: true,
           accessExpiresAt: null,
           connections: [
             {
               id: "b2000000-0000-4000-8000-000000000001",
-              kind: "vnc",
-              displayName: "Office display",
-              lastSeenAt: null,
-              sshDependencyIds: [],
-            },
-            {
-              id: "b3000000-0000-4000-8000-000000000001",
-              kind: "ssh",
-              displayName: "Shell",
+              kind: "desktop",
+              displayName: "Office Mac",
               lastSeenAt: null,
               sshDependencyIds: [],
             },
@@ -424,7 +417,7 @@ async function openConnectionsSidebar() {
   return { editor, panel };
 }
 
-test("Find a VNC connection in a chat and inspect the scope of device access without losing the draft", async () => {
+test("Find a Gateway connection in a chat and inspect the scope of device access without losing the draft", async () => {
   context.mocks.browser.matchMedia((query) => {
     return query.startsWith("(min-width:");
   });
@@ -434,18 +427,18 @@ test("Find a VNC connection in a chat and inspect the scope of device access wit
   await expect(
     findFastControl("button", /Office Mac/, panel),
   ).resolves.toBeInTheDocument();
-  await fill(sidebar.getByRole("searchbox"), "vnc");
+  await fill(sidebar.getByRole("searchbox"), "Office");
   expect(queryFastControl("button", /Home/, panel)).toBeNull();
   click(await findFastControl("button", /Office Mac/, panel));
   await expect(
-    findFastControl("link", /Office display/, panel),
+    findFastControl("link", /Office Mac/, panel),
   ).resolves.toHaveAttribute(
     "href",
-    expect.stringContaining("remoteResource=vnc%3Ab2000000"),
+    expect.stringContaining("remoteResource=desktop%3Ab2000000"),
   );
   expect(
     sidebar.getByText(
-      "Applies immediately to every connection on this device.",
+      "Applies immediately to this connection across all chats.",
     ),
   ).toBeInTheDocument();
   await expect(

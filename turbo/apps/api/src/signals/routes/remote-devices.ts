@@ -294,7 +294,8 @@ const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (changed || body.data.mode === "denied") {
     await set(
       notifyDesktopHostsAccessChanged$,
-      { owner, deviceId, revoked: body.data.mode === "denied" },
+      // A finite replacement may shorten an outstanding tunnel ticket.
+      { owner, deviceId, revoked: !allowed || expiresAt !== null },
       signal,
     );
   }

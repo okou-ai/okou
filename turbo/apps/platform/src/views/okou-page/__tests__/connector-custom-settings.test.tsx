@@ -248,10 +248,10 @@ test("connectors-directory-custom-007 Back from the custom catalog returns to th
   await selectScope("Remote access");
   await waitFor(() => {
     expect(
-      queryAllByRoleFast("link").some((link) =>
-        /^Devices/.test(link.textContent ?? ""),
-      ),
-    ).toBe(true);
+      queryAllByRoleFast("link").some((link) => {
+        return (link.textContent ?? "").startsWith("Devices");
+      }),
+    ).toBeTruthy();
   });
   await selectScope("Custom");
   await screen.findByText("Acme Reports");
@@ -264,10 +264,10 @@ test("connectors-directory-custom-007 Back from the custom catalog returns to th
   });
   await waitFor(() => {
     expect(
-      queryAllByRoleFast("link").some((link) =>
-        /^Devices/.test(link.textContent ?? ""),
-      ),
-    ).toBe(true);
+      queryAllByRoleFast("link").some((link) => {
+        return (link.textContent ?? "").startsWith("Devices");
+      }),
+    ).toBeTruthy();
   });
   expect(screen.queryByText("Acme Reports")).not.toBeInTheDocument();
 });
@@ -316,10 +316,10 @@ test("connectors-directory-custom-009 Remote access keeps the custom directory o
   await selectScope("Remote access");
   await waitFor(() => {
     expect(
-      queryAllByRoleFast("link").some((link) =>
-        /^Devices/.test(link.textContent ?? ""),
-      ),
-    ).toBe(true);
+      queryAllByRoleFast("link").some((link) => {
+        return (link.textContent ?? "").startsWith("Devices");
+      }),
+    ).toBeTruthy();
   });
   expect(new URL(location.href).searchParams.get("scope")).toBe(
     "remote-control",

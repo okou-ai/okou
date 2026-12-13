@@ -47,8 +47,6 @@ struct RemoteDevicesView: View {
       if phase == .active { resources.refresh() }
     }
   }
-
-
 }
 
 struct RemoteDeviceRows: View {

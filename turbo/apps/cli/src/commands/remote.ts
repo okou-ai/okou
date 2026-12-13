@@ -31,24 +31,45 @@ async function readDirectory() {
   const result = await client.listForRun();
   if (result.status === 404) {
     throw new Error(
-      "Remote device discovery is unavailable for this Run. Use the existing protocol inventory when device access is off.",
+      "Remote device discovery is unavailable for this Run. Start a new Run with remote access enabled.",
     );
   }
   if (result.status !== 200) {
     handleError(result, "Cannot list remote devices");
   }
-  return remoteDevicesContract.listForRun.responses[200].parse(result.body);
+  const { chatThreadId, devices } =
+    remoteDevicesContract.listForRun.responses[200].parse(result.body);
+  // Only connection-scoped responses can carry a grant. A draining API can
+  // still return a legacy group containing one or more unrelated hosts.
+  const connections = devices.flatMap(
+    ({ id, accessAllowed, accessExpiresAt, connections }) => {
+      const [connection] = connections;
+      if (
+        connections.length !== 1 ||
+        !connection ||
+        connection.id !== id ||
+        (connection.kind !== "desktop" && connection.kind !== "ios")
+      ) {
+        return [];
+      }
+      return [
+        {
+          id,
+          kind: connection.kind,
+          displayName: connection.displayName,
+          lastSeenAt: connection.lastSeenAt,
+          accessAllowed,
+          accessExpiresAt,
+        },
+      ];
+    },
+  );
+  return { chatThreadId, connections };
 }
 
-interface ResolvedConnection {
-  readonly id: string;
-  readonly kind: "desktop" | "ios" | "ssh" | "vnc";
-  readonly displayName: string;
-  readonly deviceId: string;
-  readonly deviceDisplayName: string;
-  readonly accessAllowed: boolean;
-  readonly accessExpiresAt: string | null;
-}
+type ResolvedConnection = Awaited<
+  ReturnType<typeof readDirectory>
+>["connections"][number];
 
 async function resolveConnection(
   connectionId: string,
@@ -58,21 +79,12 @@ async function resolveConnection(
       "Invalid --connection-id. Use an exact connection UUID from `okou remote list --json`.",
     );
   }
-  const { devices } = await readDirectory();
-  for (const device of devices) {
-    for (const connection of device.connections) {
-      if (connection.id === connectionId) {
-        return {
-          id: connection.id,
-          kind: connection.kind,
-          displayName: connection.displayName,
-          deviceId: device.id,
-          deviceDisplayName: device.displayName,
-          accessAllowed: device.accessAllowed,
-          accessExpiresAt: device.accessExpiresAt,
-        };
-      }
-    }
+  const { connections } = await readDirectory();
+  const match = connections.find((entry) => {
+    return entry.id === connectionId.toLowerCase();
+  });
+  if (match) {
+    return match;
   }
   throw new Error(
     `Connection ${connectionId} is unavailable in this Run. Run \`okou remote list --json\` to inspect authorized connections.`,
@@ -85,7 +97,7 @@ function assertDeviceAccess(resolved: ResolvedConnection): void {
     Date.parse(resolved.accessExpiresAt) <= Date.now();
   if (!resolved.accessAllowed || expired) {
     throw new Error(
-      `Device "${resolved.deviceDisplayName}" (${resolved.deviceId}) requires approval. Request access with \`okou remote request-access ${resolved.deviceId} --reason "<purpose>"\`.`,
+      `Device "${resolved.displayName}" (${resolved.id}) requires approval. Request access with \`okou remote request-access ${resolved.id} --reason "<purpose>"\`.`,
     );
   }
 }
@@ -186,25 +198,23 @@ export function createRemoteCommand(): Command {
 
   remote
     .command("list")
-    .description(
-      "List configured Remote Devices and their exact connection IDs in this Run",
-    )
-    .option("--json", "Print the device and connection inventory as JSON")
+    .description("List Gateway and phone connections available to this Run")
+    .option("--json", "Print connection inventory as JSON")
     .action(
       withErrorHandler(async (options: { readonly json?: boolean }) => {
-        const { devices } = await readDirectory();
+        const { connections } = await readDirectory();
         if (options.json) {
-          console.log(JSON.stringify({ devices }));
+          console.log(JSON.stringify({ connections }));
           return;
         }
-        if (!devices.length) {
+        if (!connections.length) {
           console.log(
-            "No configured Remote Devices are available in this Run. Add a connection in Remote settings.",
+            "No connections are available in this Run. Sign in on the target computer to register a Gateway.",
           );
           return;
         }
         const now = Date.now();
-        for (const device of devices) {
+        for (const device of connections) {
           const expiry = device.accessExpiresAt;
           const access =
             !device.accessAllowed ||
@@ -213,15 +223,12 @@ export function createRemoteCommand(): Command {
               : expiry === null
                 ? "Always"
                 : `Allowed until ${expiry}`;
-          console.log(`${device.displayName} (${device.id}) · ${access}`);
-          for (const connection of device.connections) {
-            console.log(
-              `  ${connection.kind}: ${connection.displayName} (${connection.id})`,
-            );
-          }
+          console.log(
+            `${device.kind}: ${device.displayName} (${device.id}) · ${access}`,
+          );
         }
         console.log(
-          "Use --connection-id with `okou remote exec`, `okou remote upload`, `okou remote download`, or `okou remote pipe` (Desktop/Gateway). Request device access with `okou remote request-access`.",
+          "Use --connection-id with `okou remote exec`, `okou remote upload`, `okou remote download`, or `okou remote pipe` (Desktop/Gateway). Request connection access with `okou remote request-access`.",
         );
       }),
     );
@@ -232,8 +239,8 @@ export function createRemoteCommand(): Command {
     .option("--json")
     .action(
       withErrorHandler(async (id: string, options: { json?: boolean }) => {
-        const { devices } = await readDirectory();
-        const connection = devices.find((item) => {
+        const { connections } = await readDirectory();
+        const connection = connections.find((item) => {
           return item.id === id.toLowerCase();
         });
         if (!connection) throw new Error("Connection unavailable in this Run");
@@ -281,7 +288,7 @@ export function createRemoteCommand(): Command {
   remote
     .command("request-access")
     .description(
-      "Ask the owner to allow one Remote Device for one hour across their Chats",
+      "Ask the owner to allow one connection for one hour across their Chats",
     )
     .argument(
       "<connection-id>",
@@ -311,8 +318,8 @@ export function createRemoteCommand(): Command {
             actionId: randomUUID(),
             reason: options.reason,
           });
-          const { chatThreadId, devices } = await readDirectory();
-          const device = devices.find(({ id }) => {
+          const { chatThreadId, connections } = await readDirectory();
+          const device = connections.find(({ id }) => {
             return id === action.deviceId;
           });
           if (!device) {
@@ -337,7 +344,7 @@ export function createRemoteCommand(): Command {
           if (options.json) {
             console.log(
               JSON.stringify({
-                deviceId: device.id,
+                connectionId: device.id,
                 displayName: device.displayName,
                 authorizationUrl,
               }),

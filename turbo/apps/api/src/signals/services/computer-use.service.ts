@@ -938,7 +938,10 @@ export const resolveAgentNodeAccess$ = command(
           eq(computerUseHosts.orgId, params.orgId),
           eq(computerUseHosts.userId, params.userId),
           isNull(computerUseHosts.revokedAt),
-          eq(computerUseHosts.accessAllowed, true),
+          eq(computerUseHosts.connectionGeneration, host.connectionGeneration),
+          remoteDeviceMode(params),
+          remoteDeviceRunActive(params, params.runId),
+          remoteDeviceAllowed(computerUseHosts),
         ),
       )
       .limit(1);
@@ -948,7 +951,7 @@ export const resolveAgentNodeAccess$ = command(
     }
     if (device.accessExpiresAt !== null) {
       const remainingSeconds = Math.floor(
-        (device.accessExpiresAt.getTime() - now.getTime()) / 1000,
+        (device.accessExpiresAt.getTime() - nowDate().getTime()) / 1000,
       );
       if (remainingSeconds <= 0) {
         return { status: "not_authorized" };
@@ -1093,7 +1096,8 @@ export const resolveBrowserNodeAccess$ = command(
           eq(computerUseHosts.orgId, params.orgId),
           eq(computerUseHosts.userId, params.userId),
           isNull(computerUseHosts.revokedAt),
-          eq(computerUseHosts.accessAllowed, true),
+          eq(computerUseHosts.connectionGeneration, host.connectionGeneration),
+          remoteDeviceAllowed(computerUseHosts),
         ),
       )
       .limit(1);
@@ -1103,7 +1107,7 @@ export const resolveBrowserNodeAccess$ = command(
     }
     if (device.accessExpiresAt !== null) {
       const remainingSeconds = Math.floor(
-        (device.accessExpiresAt.getTime() - now.getTime()) / 1000,
+        (device.accessExpiresAt.getTime() - nowDate().getTime()) / 1000,
       );
       if (remainingSeconds <= 0) {
         return { status: "device_access_required" };

@@ -30,7 +30,6 @@ import {
 } from "./auth.ts";
 import { isOrgAdmin$ } from "./org.ts";
 import { setAblyPayloadLoop$ } from "./realtime.ts";
-import { invalidateRemoteAccess$ } from "./remote-access-refresh.ts";
 import { onRef, resetSignal } from "./utils.ts";
 import {
   openRemoteNetworkEditor$,
@@ -89,7 +88,6 @@ export const invalidateTailscale$ = command(({ set }) => {
   set(reload$, (value) => {
     return value + 1;
   });
-  set(invalidateRemoteAccess$);
 });
 
 const tailscaleConfigsData$ = computed(async (get) => {
