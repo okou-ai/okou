@@ -14,6 +14,27 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1275.0](https://github.com/okou-ai/okou/compare/app-v0.1274.0...app-v0.1275.0) (2026-12-13)
+
+
+### Features
+
+* show live output speed, 30-second history and average ttft ([#56008](https://github.com/okou-ai/okou/issues/56008)) ([6e37bab](https://github.com/okou-ai/okou/commit/6e37bab6ab4b6b6e14d57d8f7cdb5653e36c5232))
+
+
+### Refactoring
+
+* **app:** simplify chat action cards and browser input drafts ([#56016](https://github.com/okou-ai/okou/issues/56016)) ([4f85878](https://github.com/okou-ai/okou/commit/4f858788d046ebae6443d520281132feff56ded1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.29.0
+    * @okouai/core bumped to 8.953.1
+    * @okouai/ui bumped to 1.29.8
+
 ## [0.1274.0](https://github.com/okou-ai/okou/compare/app-v0.1273.0...app-v0.1274.0) (2026-12-13)
 
 

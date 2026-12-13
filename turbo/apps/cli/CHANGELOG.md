@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.17.0](https://github.com/okou-ai/okou/compare/cli-v11.16.1...cli-v11.17.0) (2026-12-13)
+
+
+### Features
+
+* show live output speed, 30-second history and average ttft ([#56008](https://github.com/okou-ai/okou/issues/56008)) ([6e37bab](https://github.com/okou-ai/okou/commit/6e37bab6ab4b6b6e14d57d8f7cdb5653e36c5232))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.29.0
+    * @okouai/core bumped to 8.953.1
+    * @okouai/pi-agent-runtime bumped to 1.55.8
+
 ## [11.16.1](https://github.com/okou-ai/okou/compare/cli-v11.16.0...cli-v11.16.1) (2026-12-13)
 
 

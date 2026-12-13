@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.268.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.267.5...runner-rs-v0.268.0) (2026-12-13)
+
+
+### Features
+
+* show live output speed, 30-second history and average ttft ([#56008](https://github.com/okou-ai/okou/issues/56008)) ([6e37bab](https://github.com/okou-ai/okou/commit/6e37bab6ab4b6b6e14d57d8f7cdb5653e36c5232))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.267.5](https://github.com/okou-ai/okou/compare/runner-rs-v0.267.4...runner-rs-v0.267.5) (2026-12-13)
 
 ### Release Dependencies
