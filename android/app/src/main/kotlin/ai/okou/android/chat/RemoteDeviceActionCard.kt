@@ -1,8 +1,10 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
+import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemService
 import ai.okou.android.chat.RemoteDeviceActionModel.DirectoryStatus
 import ai.okou.android.chat.RemoteDeviceActionModel.Phase
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -32,9 +34,10 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
         onPauseOrDispose { model.deactivate(request) }
     }
     val snapshot by model.state.collectAsStateWithLifecycle()
+    val requestPhase = snapshot.requestPhase(request)
     val current = snapshot.phase(request)
     val phase =
-        if (current == Phase.Unavailable || request.callbackPrompt == null) current
+        if (requestPhase == Phase.Unavailable || request.callbackPrompt == null) current
         else
             current.withRecordedFollowup(
                 request.actionId,
@@ -42,13 +45,9 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
                 Phase.FollowupRejected,
                 Phase.FollowupRevoked,
             )
-    val deviceName = snapshot.devices[request.deviceId]?.displayName
-    if (
-        phase == Phase.Unavailable ||
-            (phase.canRequestGrant || phase == Phase.CheckFailed) &&
-                deviceName == null &&
-                snapshot.directoryStatus == DirectoryStatus.Ready
-    ) {
+    val device = snapshot.devices[request.deviceId]
+    val deviceName = device?.displayName
+    if (phase == Phase.Unavailable) {
         ConversationUnavailableActionCard(modifier)
         return
     }
@@ -92,6 +91,9 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
         } else if (loading) {
             ConversationActionSkeleton(request.key, "remote_device_name_skeleton")
         }
+        request.service?.let { service ->
+            ConversationActionText(stringResource(service.labelRes()))
+        }
         ConversationActionText(request.reason)
         status?.let { id ->
             RecoveryNote(
@@ -110,7 +112,7 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
                 phase.isSubmittingApproval ||
                 phase == Phase.CheckFailed
         val canAllow =
-            deviceName != null &&
+            device?.isAvailableFor(request.service) == true &&
                 phase.canRequestGrant &&
                 snapshot.directoryStatus == DirectoryStatus.Ready
         if (approvalControls) {
@@ -137,3 +139,15 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
         }
     }
 }
+
+@StringRes
+private fun RemoteDeviceDirectoryDevicesItemServicesItemService.labelRes(): Int =
+    when (this) {
+        RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC ->
+            R.string.chat_remote_service_exec
+        RemoteDeviceDirectoryDevicesItemServicesItemService.FS -> R.string.chat_remote_service_fs
+        RemoteDeviceDirectoryDevicesItemServicesItemService.FORWARD ->
+            R.string.chat_remote_service_forward
+        RemoteDeviceDirectoryDevicesItemServicesItemService.DESKTOP ->
+            R.string.chat_remote_service_desktop
+    }

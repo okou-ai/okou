@@ -27,6 +27,7 @@ import ai.okou.android.api.generated.InputStatusVariant3Status
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.PersonalInstructions
 import ai.okou.android.api.generated.ProjectArchive
+import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemService
 import ai.okou.android.api.generated.ReorderProjectRequest
 import ai.okou.android.api.generated.RunActivitySummaryStatus
 import ai.okou.android.api.generated.SendRequest
@@ -264,8 +265,14 @@ class CanonicalWorkspaceSession(
 
     override suspend fun remoteDeviceDirectory() = api.remoteDeviceDirectory()
 
-    override suspend fun approveRemoteDevice(threadId: String, deviceId: String) =
-        api.approveRemoteDevice(threadId, deviceId)
+    override suspend fun approveRemoteConnection(threadId: String, deviceId: String) =
+        api.approveRemoteConnection(threadId, deviceId)
+
+    override suspend fun approveRemoteDeviceService(
+        deviceId: String,
+        service: RemoteDeviceDirectoryDevicesItemServicesItemService,
+        threadId: String,
+    ) = api.approveRemoteDeviceService(deviceId, service, threadId)
 
     private val transfers = SignedTransferClient()
     override val browserUserActions =

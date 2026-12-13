@@ -142,6 +142,10 @@
     <string name="conversation_action_unavailable_title">Aktion nicht verfügbar</string>
     <string name="conversation_action_unavailable_description">Diese Aktion gehört nicht zu diesem Chat oder ist nicht mehr gültig.</string>
     <string name="chat_remote_access">Fernzugriff auf Geräte</string>
+    <string name="chat_remote_service_exec">Befehle ausführen</string>
+    <string name="chat_remote_service_fs">Dateizugriff</string>
+    <string name="chat_remote_service_forward">Portweiterleitung</string>
+    <string name="chat_remote_service_desktop">Remotedesktop</string>
     <string name="chat_remote_authorization_unavailable">Dieser Fernzugriffslink ist nicht mehr gültig. Bitte Okou, den Fernzugriff auf das Gerät anzufordern.</string>
     <string name="chat_remote_allow">Für 1 Stunde erlauben</string>
     <string name="chat_remote_checking">Anfrage wird geprüft…</string>

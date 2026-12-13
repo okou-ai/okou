@@ -18402,6 +18402,189 @@ data class ApproveRemoteDeviceRequest(
 )
 
 @Serializable
+data class ApproveRemoteConnectionRequest(
+    val `deviceId`: String,
+)
+
+@Serializable(with = SetRemoteDeviceServiceAccessRequestSerializer::class)
+sealed interface SetRemoteDeviceServiceAccessRequest
+
+@Serializable
+enum class SetRemoteDeviceServiceAccessRequestVariant1Service {
+    @SerialName("exec") EXEC,
+    @SerialName("fs") FS,
+    @SerialName("forward") FORWARD,
+    @SerialName("desktop") DESKTOP,
+}
+
+@Serializable
+enum class SetRemoteDeviceServiceAccessRequestVariant1Action {
+    @SerialName("allow") ALLOW,
+}
+
+@Serializable
+enum class SetRemoteDeviceServiceAccessRequestVariant1ExpiresIn {
+    @SerialName("1h") VALUE_1H,
+    @SerialName("24h") VALUE_24H,
+    @SerialName("7d") VALUE_7D,
+    @SerialName("always") ALWAYS,
+}
+
+@Serializable
+data class SetRemoteDeviceServiceAccessRequestVariant1(
+    val `service`: SetRemoteDeviceServiceAccessRequestVariant1Service,
+    val `action`: SetRemoteDeviceServiceAccessRequestVariant1Action,
+    val `expiresIn`: SetRemoteDeviceServiceAccessRequestVariant1ExpiresIn,
+) : SetRemoteDeviceServiceAccessRequest
+
+@Serializable
+enum class SetRemoteDeviceServiceAccessRequestVariant2Service {
+    @SerialName("exec") EXEC,
+    @SerialName("fs") FS,
+    @SerialName("forward") FORWARD,
+    @SerialName("desktop") DESKTOP,
+}
+
+@Serializable
+enum class SetRemoteDeviceServiceAccessRequestVariant2Action {
+    @SerialName("deny") DENY,
+}
+
+@Serializable
+data class SetRemoteDeviceServiceAccessRequestVariant2(
+    val `service`: SetRemoteDeviceServiceAccessRequestVariant2Service,
+    val `action`: SetRemoteDeviceServiceAccessRequestVariant2Action,
+) : SetRemoteDeviceServiceAccessRequest
+
+@Serializable
+enum class SetRemoteDeviceServiceAccessRequestVariant3Service {
+    @SerialName("exec") EXEC,
+    @SerialName("fs") FS,
+    @SerialName("forward") FORWARD,
+    @SerialName("desktop") DESKTOP,
+}
+
+@Serializable
+enum class SetRemoteDeviceServiceAccessRequestVariant3Action {
+    @SerialName("ask") ASK,
+}
+
+@Serializable
+data class SetRemoteDeviceServiceAccessRequestVariant3(
+    val `service`: SetRemoteDeviceServiceAccessRequestVariant3Service,
+    val `action`: SetRemoteDeviceServiceAccessRequestVariant3Action,
+) : SetRemoteDeviceServiceAccessRequest
+
+@Serializable
+enum class SetRemoteDeviceServiceAccessRequestVariant4Service {
+    @SerialName("exec") EXEC,
+    @SerialName("fs") FS,
+    @SerialName("forward") FORWARD,
+    @SerialName("desktop") DESKTOP,
+}
+
+@Serializable
+enum class SetRemoteDeviceServiceAccessRequestVariant4Action {
+    @SerialName("approve") APPROVE,
+}
+
+@Serializable
+data class SetRemoteDeviceServiceAccessRequestVariant4(
+    val `service`: SetRemoteDeviceServiceAccessRequestVariant4Service,
+    val `action`: SetRemoteDeviceServiceAccessRequestVariant4Action,
+    val `threadId`: String,
+) : SetRemoteDeviceServiceAccessRequest
+
+object SetRemoteDeviceServiceAccessRequestSerializer :
+    KSerializer<SetRemoteDeviceServiceAccessRequest> {
+    override val descriptor =
+        buildClassSerialDescriptor(
+            "ai.okou.android.api.generated.SetRemoteDeviceServiceAccessRequest",
+        )
+
+    override fun deserialize(decoder: Decoder): SetRemoteDeviceServiceAccessRequest {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for SetRemoteDeviceServiceAccessRequest",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException(
+                    "Expected object for SetRemoteDeviceServiceAccessRequest",
+                )
+        val matches =
+            listOf(
+                (value["action"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("allow")
+                } == true,
+                (value["action"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("deny")
+                } == true,
+                (value["action"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("ask")
+                } == true,
+                (value["action"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("approve")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous SetRemoteDeviceServiceAccessRequest variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    SetRemoteDeviceServiceAccessRequestVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    SetRemoteDeviceServiceAccessRequestVariant2.serializer(),
+                    value,
+                )
+            2 ->
+                input.json.decodeFromJsonElement(
+                    SetRemoteDeviceServiceAccessRequestVariant3.serializer(),
+                    value,
+                )
+            3 ->
+                input.json.decodeFromJsonElement(
+                    SetRemoteDeviceServiceAccessRequestVariant4.serializer(),
+                    value,
+                )
+            else ->
+                throw SerializationException("Unknown SetRemoteDeviceServiceAccessRequest variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: SetRemoteDeviceServiceAccessRequest) {
+        when (value) {
+            is SetRemoteDeviceServiceAccessRequestVariant1 ->
+                encoder.encodeSerializableValue(
+                    SetRemoteDeviceServiceAccessRequestVariant1.serializer(),
+                    value,
+                )
+            is SetRemoteDeviceServiceAccessRequestVariant2 ->
+                encoder.encodeSerializableValue(
+                    SetRemoteDeviceServiceAccessRequestVariant2.serializer(),
+                    value,
+                )
+            is SetRemoteDeviceServiceAccessRequestVariant3 ->
+                encoder.encodeSerializableValue(
+                    SetRemoteDeviceServiceAccessRequestVariant3.serializer(),
+                    value,
+                )
+            is SetRemoteDeviceServiceAccessRequestVariant4 ->
+                encoder.encodeSerializableValue(
+                    SetRemoteDeviceServiceAccessRequestVariant4.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
+@Serializable
 data class RemoteDevice(
     val `id`: String,
     val `displayName`: String,

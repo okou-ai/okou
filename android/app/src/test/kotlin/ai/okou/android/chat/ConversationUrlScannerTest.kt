@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemService
 import org.commonmark.node.Link
 import org.commonmark.node.Node
 import org.commonmark.node.StrongEmphasis
@@ -499,7 +500,7 @@ class ConversationUrlScannerTest {
 
     @Test
     fun remoteDeviceApprovalCarriesOnlyTheValidatedSameChatRequest() {
-        val query = "remoteDeviceApproval=$deviceId&actionId=$actionId&reason=Diagnose+build"
+        val query = "remoteConnectionApproval=$deviceId&actionId=$actionId&reason=Diagnose+build"
         val callback = "$query&threadId=$threadId&callbackPrompt=Use+build+%2B+logs"
         for (slash in listOf("", "/")) {
             val source = "/chats/$threadId$slash?$callback"
@@ -517,6 +518,21 @@ class ConversationUrlScannerTest {
                 classifyConversationActionUrl(source, context),
             )
         }
+        val serviceSource = "/chats/$threadId?$query&remoteService=exec"
+        assertEquals(
+            ConversationActionBlock.RemoteDevice(
+                serviceSource,
+                RemoteDeviceRequest(
+                    threadId,
+                    deviceId,
+                    actionId,
+                    "Diagnose build",
+                    null,
+                    RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
+                ),
+            ),
+            classifyConversationActionUrl(serviceSource, context),
+        )
         val source = "/chats/$threadId?$callback"
         val withoutCallback = "/chats/$threadId?$query"
         assertEquals(
@@ -536,6 +552,8 @@ class ConversationUrlScannerTest {
                 "$withoutCallback&callbackPrompt=Continue",
                 "$withoutCallback&threadId=$otherThreadId&callbackPrompt=Continue",
                 "/chats/$otherThreadId?$query",
+                "$withoutCallback&remoteService=ssh",
+                "/chats/$threadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=Diagnose+build",
             )) {
             assertEquals(
                 ConversationActionBlock.Unavailable(invalid),
@@ -591,8 +609,9 @@ class ConversationUrlScannerTest {
                 "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_1&userId=user_1&expiresIn=30d",
                 "/connectors/permissions?connectorSlug=github&connectorSlug=slack&permission=read&orgId=org_1&userId=user_1",
                 "/connectors/permissions?permission=read&orgId=org_1&userId=user_1",
-                // Cross-chat remote device approval
-                "/chats/$otherThreadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=build",
+                // Cross-chat and legacy remote device approval
+                "/chats/$otherThreadId?remoteConnectionApproval=$deviceId&actionId=$actionId&reason=build",
+                "/chats/$threadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=build",
                 // Missing idempotencyKey on subscription reset
                 "/subscriptions/$accountId/reset",
                 // Blank reason or form-encoded '+' whitespace on banking, callback, or member owner
@@ -601,7 +620,7 @@ class ConversationUrlScannerTest {
                 "/banking/access?reason=Check&threadId=$threadId&callbackPrompt=+",
                 "/connectors/github/connect?threadId=$threadId&callbackPrompt=++",
                 "/connectors/permissions?connectorSlug=github&permission=read&orgId=+org_1&userId=user_1",
-                "/chats/$threadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=+",
+                "/chats/$threadId?remoteConnectionApproval=$deviceId&actionId=$actionId&reason=+",
                 "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=+",
                 // Extra query param or bad token on browser user action
                 "/browser/actions/bad-token?threadId=$threadId&callbackPrompt=Continue",

@@ -6,6 +6,9 @@ import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.RemoteDevice
 import ai.okou.android.api.generated.RemoteDeviceDirectory
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItem
+import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItem
+import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemAction
+import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemService
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.chat.RemoteDeviceActionModel.Phase
 import androidx.lifecycle.ViewModelStore
@@ -992,11 +995,18 @@ internal abstract class RemoteDeviceActionFixture {
         val directoryChanges = MutableSharedFlow<Unit>()
         val history = MutableStateFlow(ConversationUiState())
         val grants = mutableListOf<Pair<String, String>>()
+        val serviceGrants =
+            mutableListOf<
+                Triple<String, RemoteDeviceDirectoryDevicesItemServicesItemService, String>,
+            >()
         val sends = mutableListOf<SendRequestVariant1>()
         val recorded = mutableSetOf<String>()
         val observations = mutableListOf<String>()
         val refreshedChats = mutableListOf<String>()
         var beforeGrant: suspend () -> Unit = {}
+        var beforeServiceGrant:
+            suspend (RemoteDeviceDirectoryDevicesItemServicesItemService) -> Unit =
+            {}
         var beforeSend: suspend () -> Unit = {}
         var disposition = TextDisposition.Queued
         var beforeObservation: suspend () -> Unit = {}
@@ -1004,8 +1014,9 @@ internal abstract class RemoteDeviceActionFixture {
             throw AssertionError("Unexpected session failure", it)
         }
         private var grantConfirmed = false
+        var servicePolicies: List<RemoteDeviceDirectoryDevicesItemServicesItem>? = null
         var readDirectory: suspend () -> RemoteDeviceDirectory = {
-            directory("Desktop", granted = grantConfirmed)
+            directory("Desktop", granted = grantConfirmed, services = servicePolicies)
         }
         var directoryReads = 0
         private var ownerCount = 0
@@ -1025,7 +1036,12 @@ internal abstract class RemoteDeviceActionFixture {
 
         fun phase(request: RemoteDeviceRequest) = model.state.value.phase(request, clock.now())
 
-        fun directory(name: String, granted: Boolean = false, expiry: Instant? = null) =
+        fun directory(
+            name: String,
+            granted: Boolean = false,
+            expiry: Instant? = null,
+            services: List<RemoteDeviceDirectoryDevicesItemServicesItem>? = null,
+        ) =
             RemoteDeviceDirectory(
                 listOf(
                     RemoteDeviceDirectoryDevicesItem(
@@ -1034,6 +1050,7 @@ internal abstract class RemoteDeviceActionFixture {
                         granted,
                         expiry?.toString(),
                         emptyList(),
+                        services,
                     ),
                 ),
             )
@@ -1043,7 +1060,10 @@ internal abstract class RemoteDeviceActionFixture {
             return readDirectory()
         }
 
-        override suspend fun approveRemoteDevice(threadId: String, deviceId: String): RemoteDevice {
+        override suspend fun approveRemoteConnection(
+            threadId: String,
+            deviceId: String,
+        ): RemoteDevice {
             grants += threadId to deviceId
             beforeGrant()
             grantConfirmed = true
@@ -1053,6 +1073,25 @@ internal abstract class RemoteDeviceActionFixture {
                 true,
                 (clock.now() + 1.hours).toString(),
             )
+        }
+
+        override suspend fun approveRemoteDeviceService(
+            deviceId: String,
+            service: RemoteDeviceDirectoryDevicesItemServicesItemService,
+            threadId: String,
+        ) {
+            serviceGrants += Triple(deviceId, service, threadId)
+            beforeServiceGrant(service)
+            servicePolicies = servicePolicies?.map { policy ->
+                if (policy.service == service) {
+                    policy.copy(
+                        action = RemoteDeviceDirectoryDevicesItemServicesItemAction.ALLOW,
+                        expiresAt = (clock.now() + 1.hours).toString(),
+                    )
+                } else {
+                    policy
+                }
+            }
         }
 
         override suspend fun observeInput(threadId: String, eventId: String): InputObservation {

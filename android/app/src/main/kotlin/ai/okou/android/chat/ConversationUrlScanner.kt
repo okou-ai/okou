@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
 import ai.okou.android.api.generated.ApiHeaders
+import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemService
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.util.Locale
@@ -460,9 +461,21 @@ internal fun isRetiredRemoteAuthorizationUrl(url: HttpUrl): Boolean =
 
 internal fun isRemoteDeviceApprovalUrl(url: HttpUrl): Boolean {
     val path = url.encodedPath
-    return remoteDeviceApprovalPath.matches(path) &&
-        url.withFormQuerySpaces().queryParameterNames.contains("remoteDeviceApproval")
+    if (!remoteDeviceApprovalPath.matches(path)) return false
+    val params = url.withFormQuerySpaces().queryParameterNames
+    return "remoteConnectionApproval" in params || "remoteDeviceApproval" in params
 }
+
+private fun parseRemoteService(
+    value: String?,
+): RemoteDeviceDirectoryDevicesItemServicesItemService? =
+    when (value) {
+        "exec" -> RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC
+        "fs" -> RemoteDeviceDirectoryDevicesItemServicesItemService.FS
+        "forward" -> RemoteDeviceDirectoryDevicesItemServicesItemService.FORWARD
+        "desktop" -> RemoteDeviceDirectoryDevicesItemServicesItemService.DESKTOP
+        else -> null
+    }
 
 private val strictUuidPattern =
     Regex(
@@ -722,10 +735,15 @@ internal fun classifyConversationActionUrl(
     }
 
     if (isRemoteDeviceApprovalUrl(url)) {
+        if ("remoteDeviceApproval" in searchUrl.queryParameterNames) return invalid
         val threadId = remoteDeviceApprovalPath.matchEntire(path)?.groupValues?.get(1)
-        val deviceId = searchUrl.queryParameter("remoteDeviceApproval") ?: return invalid
+        val deviceId = searchUrl.queryParameter("remoteConnectionApproval") ?: return invalid
         val actionId = searchUrl.queryParameter("actionId") ?: return invalid
         val reason = searchUrl.queryParameter("reason")?.trim().orEmpty()
+        val hasService = "remoteService" in searchUrl.queryParameterNames
+        val service =
+            if (!hasService) null
+            else parseRemoteService(searchUrl.queryParameter("remoteService")) ?: return invalid
         val valid =
             searchUrl.querySize == searchUrl.queryParameterNames.size &&
                 chatActionIdMatches(threadId, context.threadId) &&
@@ -742,6 +760,7 @@ internal fun classifyConversationActionUrl(
                 actionId.lowercase(Locale.ROOT),
                 reason,
                 searchUrl.queryParameter("callbackPrompt"),
+                service,
             ),
         )
     }

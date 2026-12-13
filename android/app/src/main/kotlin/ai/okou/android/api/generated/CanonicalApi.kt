@@ -733,6 +733,20 @@ internal interface CanonicalApi {
         @Body body: ApproveRemoteDeviceRequest,
     ): Response<RemoteDevice>
 
+    @POST("/api/chat-threads/{threadId}/remote-connection-approval")
+    suspend fun `approveRemoteConnection`(
+        @Header("Authorization") token: String,
+        @Path("threadId") `pathThreadId`: String,
+        @Body body: ApproveRemoteConnectionRequest,
+    ): Response<RemoteDevice>
+
+    @PUT("/api/remote-devices/{deviceId}/service-access")
+    suspend fun `setRemoteDeviceServiceAccess`(
+        @Header("Authorization") token: String,
+        @Path("deviceId") `pathDeviceId`: String,
+        @Body body: SetRemoteDeviceServiceAccessRequest,
+    ): Response<Unit>
+
     @GET("/api/onboarding/status")
     suspend fun `onboardingStatus`(
         @Header("Authorization") token: String,

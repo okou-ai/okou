@@ -1630,25 +1630,40 @@ matching realtime change, following the [shared read rules](../shared/state-and-
 
 Show a trusted remote-device approval request for this chat in a
 [conversation action card](#conversation-action-cards). Use the device name
-from the current workspace directory and the request reason as wrapping text.
+from the current workspace directory, the requested service scope when a
+specific computer service (`Run commands`, `Access files`, `Port forwarding`,
+or `Remote desktop`) is requested, and the request reason as wrapping text.
+Show the service scope immediately below the device name or loading skeleton so
+the card layout stays stable while the directory loads.
 Show `Allow for 1 hour` and `Cancel` in
 that order. Let actions wrap onto separate rows at narrow widths and large
 font scales. Keep a known device name visible during refresh. During the first
 read, use the shared skeleton delay. Show the failure in the card and read
 again on reopening, foreground return or a device access change.
-Use `Action unavailable` when the device is absent or the request is invalid.
+Use `Action unavailable` when the device is absent, the requested service is
+denied or unsupported on that device, a connection-level request targets a
+service-scoped device, a service-scoped request targets a device without
+service policies, the request parameters are invalid, or the link uses the
+retired legacy remote-device approval format.
 Refresh the directory on return to the foreground and when device access
-changes while a card is visible. Use the current grant and expiry to show
-`Access allowed` or restore the approval controls when the grant expires,
-even while the card stays visible.
+changes while a card is visible. Evaluate active grants and expiries per
+requested service when service policies exist, or at the connection level
+otherwise. Use the current grant and expiry to show `Access allowed` or restore
+the approval controls when that grant expires, even while the card stays
+visible; changing a denied service back to ask or allow on another client
+restores the card on refresh without requiring a reload.
 
 Disable actions while submitting. `Cancel` ends this request in the current
-workspace session. Show `Access allowed` after the server confirms the grant.
+workspace session. Show `Access allowed` after the server confirms the grant
+and refresh the directory for per-service approvals to reconcile the
+authoritative expiry. When a per-service approval races with an external grant
+or policy change, reconcile against the current directory instead of locking an
+already-allowed request as unavailable.
 Send the optional follow-up in the same chat. When the card finds an existing
-grant and an unsent follow-up, offer `Continue`. Confirm that the grant is
-still active before sending. If access expires while checking Continue, ask
-the user to approve again. When access changes during an Allow action,
-finish checking the current directory before approving or continuing.
+grant and an unsent follow-up, offer `Continue`. Confirm that the matching
+grant is still active before sending. If access expires while checking
+Continue, ask the user to approve again. When access changes during an Allow
+action, finish checking the current directory before approving or continuing.
 
 With a request visible, grant access and send the follow-up on another
 client. Check the original input receipt on a device change and when that
