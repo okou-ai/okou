@@ -18416,6 +18416,7 @@ enum class SetRemoteDeviceServiceAccessRequestVariant1Service {
     @SerialName("forward") FORWARD,
     @SerialName("desktop") DESKTOP,
     @SerialName("resources") RESOURCES,
+    @SerialName("mac") MAC,
 }
 
 @Serializable
@@ -18445,6 +18446,7 @@ enum class SetRemoteDeviceServiceAccessRequestVariant2Service {
     @SerialName("forward") FORWARD,
     @SerialName("desktop") DESKTOP,
     @SerialName("resources") RESOURCES,
+    @SerialName("mac") MAC,
 }
 
 @Serializable
@@ -18465,6 +18467,7 @@ enum class SetRemoteDeviceServiceAccessRequestVariant3Service {
     @SerialName("forward") FORWARD,
     @SerialName("desktop") DESKTOP,
     @SerialName("resources") RESOURCES,
+    @SerialName("mac") MAC,
 }
 
 @Serializable
@@ -18485,6 +18488,7 @@ enum class SetRemoteDeviceServiceAccessRequestVariant4Service {
     @SerialName("forward") FORWARD,
     @SerialName("desktop") DESKTOP,
     @SerialName("resources") RESOURCES,
+    @SerialName("mac") MAC,
 }
 
 @Serializable
