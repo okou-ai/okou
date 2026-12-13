@@ -34,6 +34,7 @@ import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.updateFocusOutline
 import android.icu.util.Calendar
+import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
@@ -151,16 +152,21 @@ internal fun WorkspaceSettingsVisibility(
     destination: SettingsDestination?,
 ) {
     if (model == null || destination == null) return
+    val activity = LocalActivity.current
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     SideEffect {
         model.visible(destination.takeIf { lifecycle.isAtLeast(Lifecycle.State.RESUMED) })
     }
-    DisposableEffect(model) {
+    DisposableEffect(model, activity) {
         onDispose {
             model.visible(null)
             model.builtInTools?.leaveSettings()
             model.proactive?.leaveSettings()
-            model.modelUsage.leaveSettings()
+            if (activity?.isChangingConfigurations == true) {
+                model.modelUsage.hide()
+            } else {
+                model.modelUsage.leaveSettings()
+            }
         }
     }
 }

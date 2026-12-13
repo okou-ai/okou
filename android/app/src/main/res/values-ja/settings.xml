@@ -96,7 +96,7 @@
     <string name="settings_model_usage_refresh_failed">モデル使用量を更新できませんでした。前回読み込んだ情報を表示しています。</string>
     <string name="settings_model_usage_range_today">今日</string>
     <string name="settings_model_usage_range_yesterday">昨日</string>
-    <string name="settings_model_usage_range_24h">過去 24 時間</string>
+    <string name="settings_model_usage_range_24h">過去24時間</string>
     <string name="settings_model_usage_range_7d">過去7日間</string>
     <string name="settings_model_usage_range_billing_period">請求期間</string>
     <string name="settings_model_usage_total_tokens">合計トークン</string>

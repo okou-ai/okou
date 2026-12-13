@@ -40,7 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
@@ -50,6 +49,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -335,7 +335,6 @@ private fun ModelUsageModelRow(
         )
     val rowModifier =
         Modifier.fillMaxWidth()
-            .clip(shape)
             .updateFocusOutline(shape, colors.onSurface, keyboardOnly = true)
             .then(if (highlighted) Modifier.background(colors.surfaceContainer) else Modifier)
             .semantics(mergeDescendants = true) { selected = highlighted }
@@ -434,6 +433,7 @@ private fun ModelUsageModelRow(
 @Composable
 private fun ModelUsageSkeleton(visible: Boolean) {
     val blockColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val stacked = settingsDetailsStacked()
     val loadingLabel = stringResource(R.string.settings_refreshing_model_usage)
     val semantics =
         if (visible) Modifier.semantics { contentDescription = loadingLabel } else Modifier
@@ -442,45 +442,41 @@ private fun ModelUsageSkeleton(visible: Boolean) {
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         SettingsGroup {
-            Column(
-                Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(
-                            Modifier.width(84.dp)
-                                .height(12.dp)
-                                .background(blockColor, RoundedCornerShape(6.dp)),
-                        )
-                        Box(
-                            Modifier.width(104.dp)
-                                .height(24.dp)
-                                .background(blockColor, RoundedCornerShape(8.dp)),
-                        )
-                        Box(
-                            Modifier.width(132.dp)
-                                .height(12.dp)
-                                .background(blockColor, RoundedCornerShape(6.dp)),
-                        )
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(
-                            Modifier.width(84.dp)
-                                .height(12.dp)
-                                .background(blockColor, RoundedCornerShape(6.dp)),
-                        )
-                        Box(
-                            Modifier.width(72.dp)
-                                .height(24.dp)
-                                .background(blockColor, RoundedCornerShape(8.dp)),
-                        )
-                        Box(
-                            Modifier.width(110.dp)
-                                .height(12.dp)
-                                .background(blockColor, RoundedCornerShape(6.dp)),
-                        )
-                    }
+            if (stacked) {
+                Column(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    UsageMetricSkeletonBlock(
+                        valueWidth = 104.dp,
+                        supportingWidth = 132.dp,
+                        blockColor = blockColor,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    UsageMetricSkeletonBlock(
+                        valueWidth = 72.dp,
+                        supportingWidth = 110.dp,
+                        blockColor = blockColor,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    UsageMetricSkeletonBlock(
+                        valueWidth = 104.dp,
+                        supportingWidth = 132.dp,
+                        blockColor = blockColor,
+                        modifier = Modifier.weight(1f),
+                    )
+                    UsageMetricSkeletonBlock(
+                        valueWidth = 72.dp,
+                        supportingWidth = 110.dp,
+                        blockColor = blockColor,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
             HorizontalDivider()
@@ -509,5 +505,29 @@ private fun ModelUsageSkeleton(visible: Boolean) {
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun UsageMetricSkeletonBlock(
+    valueWidth: Dp,
+    supportingWidth: Dp,
+    blockColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(
+            Modifier.width(84.dp).height(12.dp).background(blockColor, RoundedCornerShape(6.dp)),
+        )
+        Box(
+            Modifier.width(valueWidth)
+                .height(24.dp)
+                .background(blockColor, RoundedCornerShape(8.dp)),
+        )
+        Box(
+            Modifier.width(supportingWidth)
+                .height(12.dp)
+                .background(blockColor, RoundedCornerShape(6.dp)),
+        )
     }
 }

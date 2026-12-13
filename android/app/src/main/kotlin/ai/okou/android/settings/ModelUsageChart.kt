@@ -116,13 +116,13 @@ internal fun ModelUsageChart(
     val maxBucketTokens = remember(buckets) { buckets.maxOf { it.totalTokens } }
     val yAxis = remember(maxBucketTokens) { computeNiceYAxis(maxBucketTokens) }
     val yTickLayouts =
-        remember(yAxis, axisStyle, locale) {
+        remember(yAxis, axisStyle, locale, textMeasurer) {
             yAxis.ticks.map { tick ->
                 textMeasurer.measure(formatAxisTokenCount(tick, locale), style = axisStyle)
             }
         }
     val xLabelLayouts =
-        remember(buckets, axisStyle) {
+        remember(buckets, axisStyle, textMeasurer) {
             buckets.map { bucket -> textMeasurer.measure(bucket.label, style = axisStyle) }
         }
     val yLabelWidth =

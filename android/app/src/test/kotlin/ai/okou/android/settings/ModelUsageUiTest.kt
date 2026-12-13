@@ -171,4 +171,30 @@ class ModelUsageUiTest {
         )
         compose.onNodeWithText("By model").assertDoesNotExist()
     }
+
+    @Test
+    fun recreatingActivityPreservesSelectedRangeWhileClosingSettingsResetsToToday() {
+        openModelUsage()
+        compose.onNodeWithText("Last 7 days").performScrollTo().performClick()
+        compose.waitUntil(10_000) {
+            app.fixture.modelUsageReads.any { it == ("7d" to "Asia/Tokyo") }
+        }
+        compose.onNodeWithText("Last 7 days").assertIsSelected()
+
+        // Configuration change recreation keeps the user's selected range on Model usage.
+        compose.activityRule.scenario.recreate()
+        compose.waitUntilExactlyOneExists(hasText("Last 7 days"), 10_000)
+        compose.onNodeWithText("Last 7 days").assertIsSelected()
+
+        // Genuinely leaving Settings resets the selected range back to Today on next visit.
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Default model"), 10_000)
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
+        compose.openChatListSettings()
+        compose.waitUntilExactlyOneExists(hasText("Model usage"), 10_000)
+        compose.onNodeWithText("Model usage").performScrollTo().performClick()
+        compose.waitUntilExactlyOneExists(hasText("Today"), 10_000)
+        compose.onNodeWithText("Today").assertIsSelected()
+    }
 }
