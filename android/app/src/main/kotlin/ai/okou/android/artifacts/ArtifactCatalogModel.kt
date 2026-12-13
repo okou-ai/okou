@@ -74,7 +74,7 @@ internal data class ArtifactPreviewState(
         get() = item?.kind == ArtifactKind.Video || isExternalVideoSource(id)
 
     val isPdf: Boolean
-        get() = item?.kind == ArtifactKind.Pdf
+        get() = item?.kind == ArtifactKind.Pdf || isChatAttachmentPdf(id)
 
     val isImage: Boolean
         get() =
@@ -637,17 +637,20 @@ internal constructor(
         previewJobs.values.forEach { it.cancel() }
         previewJobs.clear()
         previewPageJob?.cancel()
-        fun release(preview: ArtifactPreviewState): ArtifactPreviewState =
+        fun release(preview: ArtifactPreviewState, keepActivePdf: Boolean): ArtifactPreviewState =
             when (val content = preview.content) {
                 is ArtifactContent.OriginalImage ->
                     preview.copy(content = ArtifactContent.PreparedImage(content.fallback))
-                is ArtifactContent.Pdf -> preview.copy(content = ArtifactContent.PreparedPdf)
+                is ArtifactContent.Pdf ->
+                    if (keepActivePdf && !content.prepared) preview
+                    else preview.copy(content = ArtifactContent.PreparedPdf)
                 else -> preview
             }
         mutable.update { state ->
             state.copy(
-                preview = state.preview?.let(::release),
-                adjacentPreviews = state.adjacentPreviews.mapValues { release(it.value) },
+                preview = state.preview?.let { release(it, keepActivePdf = true) },
+                adjacentPreviews =
+                    state.adjacentPreviews.mapValues { release(it.value, keepActivePdf = false) },
             )
         }
     }
@@ -1604,7 +1607,7 @@ internal constructor(
                                 if (!sameResource) {
                                     previews.remove(id)
                                     evictLinkEditor(this.linkSource)
-                                    if (identified) forgetImage(this)
+                                    if (identified) forgetImage(this) else forgetPdf(id, this)
                                 } else if (
                                     this.info?.linkSource != null &&
                                         this.info.linkSource != info.linkSource

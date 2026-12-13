@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import android.app.Activity
@@ -488,6 +489,81 @@ internal class ArtifactPdfViewerTest {
 
         compose.waitUntilExactlyOneExists(hasText("PDF unavailable"), 5_000)
         compose.onNodeWithTag("artifact_pdf_loading_skeleton").assertDoesNotExist()
+    }
+
+    @Test
+    fun predictiveBackUnderlayDefersOpeningUntilInteractiveAndKeepsOpenPdfAliveOnExit() {
+        val pdfFile = temporary.newFile("predictive.pdf").apply { writeText("%PDF-1.7") }
+        val handle = FakePdfDocumentHandle(Uri.fromFile(pdfFile))
+        val openCalls = AtomicInteger(0)
+        val interactive = mutableStateOf(false)
+        val opener = PdfDocumentOpener { _, _, _ ->
+            openCalls.incrementAndGet()
+            handle.document
+        }
+
+        attachRobolectricDisplay(compose.activity)
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDestinationInteractive provides interactive.value,
+                LocalPdfDocumentOpener provides opener,
+            ) {
+                OkouTheme {
+                    PdfViewerPage(
+                        preview = null,
+                        model = null,
+                        description = "Predictive Back PDF",
+                        modifier = Modifier.fillMaxSize(),
+                        active = true,
+                        localFile = pdfFile,
+                    )
+                }
+            }
+        }
+
+        compose.waitForIdle()
+        assertEquals(
+            "Expected underlay not to open PDF before becoming interactive",
+            0,
+            openCalls.get(),
+        )
+        compose.onNodeWithTag("artifact_pdf_surface").assertDoesNotExist()
+
+        compose.runOnIdle { interactive.value = true }
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
+        assertEquals(1, openCalls.get())
+        assertFalse(handle.closed.get())
+
+        // Leaving via predictive back flips interactivity false but keeps the open PDF live.
+        compose.runOnIdle { interactive.value = false }
+        compose.waitForIdle()
+        compose.onNodeWithTag("artifact_pdf_surface").assertIsDisplayed()
+        assertFalse(handle.closed.get())
+    }
+
+    @Test
+    fun fitToWidthZoomAboveOneDoesNotLockPagingUntilZoomedPastFit() {
+        // 1080px phone viewing a 612pt PDF has fit-to-width zoom ~= 1.76f (> 1.0f).
+        val fitPhone = checkNotNull(pdfFitToWidthZoom(viewportWidthPx = 1080, pageWidthPt = 612))
+        assertTrue(fitPhone > 1.7f)
+        assertFalse(
+            pdfZoomLocksPaging(zoom = fitPhone, viewportWidthPx = 1080, pageWidthPt = 612),
+        )
+        assertTrue(
+            pdfZoomLocksPaging(zoom = fitPhone * 1.15f, viewportWidthPx = 1080, pageWidthPt = 612),
+        )
+
+        // 412px viewport viewing a 600pt PDF has fit-to-width zoom ~= 0.69f (< 1.0f).
+        val fitCompact = checkNotNull(pdfFitToWidthZoom(viewportWidthPx = 412, pageWidthPt = 600))
+        assertFalse(
+            pdfZoomLocksPaging(zoom = fitCompact, viewportWidthPx = 412, pageWidthPt = 600),
+        )
+        assertTrue(
+            pdfZoomLocksPaging(zoom = 1.0f, viewportWidthPx = 412, pageWidthPt = 600),
+        )
+
+        // Unknown page dimensions never lock horizontal paging.
+        assertFalse(pdfZoomLocksPaging(zoom = 2.0f, viewportWidthPx = 1080, pageWidthPt = 0))
     }
 
     private fun findPdfView(view: View): PdfView? {

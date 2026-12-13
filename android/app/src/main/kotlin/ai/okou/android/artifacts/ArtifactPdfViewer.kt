@@ -2,6 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.chat.TrustedPlatformUrls
@@ -9,6 +10,7 @@ import ai.okou.android.chat.parseMailtoUri
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.showFeedbackResult
@@ -45,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.RememberObserver
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -80,16 +83,58 @@ import androidx.pdf.PdfPasswordException
 import androidx.pdf.SandboxedPdfLoader
 import androidx.pdf.compose.PdfViewer
 import androidx.pdf.compose.rememberPdfViewerState
+import androidx.pdf.view.PdfView
+import java.io.Closeable
 import java.io.File
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 
 private const val PdfSkeletonAspectRatio = 3f / 4f
+private const val PdfZoomLockFactor = 1.02f
+
+internal fun pdfFitToWidthZoom(
+    viewportWidthPx: Int,
+    pageWidthPt: Int,
+    minZoom: Float = PdfView.MIN_PERMISSIBLE_ZOOM,
+    maxZoom: Float = PdfView.MAX_PERMISSIBLE_ZOOM,
+): Float? {
+    if (viewportWidthPx <= 0 || pageWidthPt <= 0) return null
+    return (viewportWidthPx.toFloat() / pageWidthPt.toFloat()).coerceIn(minZoom, maxZoom)
+}
+
+internal fun pdfZoomLocksPaging(
+    zoom: Float,
+    viewportWidthPx: Int,
+    pageWidthPt: Int,
+    minZoom: Float = PdfView.MIN_PERMISSIBLE_ZOOM,
+    maxZoom: Float = PdfView.MAX_PERMISSIBLE_ZOOM,
+): Boolean {
+    val fitZoom = pdfFitToWidthZoom(viewportWidthPx, pageWidthPt, minZoom, maxZoom) ?: return false
+    return zoom > fitZoom * PdfZoomLockFactor
+}
+
+private class PinnedPdfSource(val source: ArtifactPdfFile) : RememberObserver {
+    private val pin: Closeable? = source.pin()
+
+    val pinned: ArtifactPdfFile?
+        get() = source.takeIf { pin != null }
+
+    override fun onRemembered() = Unit
+
+    override fun onForgotten() {
+        pin?.close()
+    }
+
+    override fun onAbandoned() {
+        pin?.close()
+    }
+}
 
 internal fun interface PdfDocumentOpener {
     suspend fun open(context: Context, uri: Uri, password: String?): PdfDocument
@@ -257,7 +302,7 @@ internal fun ArtifactPdfStartupPlaceholder(loading: Boolean, modifier: Modifier)
             ViewerLoadingSkeleton(
                 ratio = PdfSkeletonAspectRatio,
                 animationScale = rememberSystemAnimationScale(),
-                announce = true,
+                announce = LocalDestinationInteractive.current,
                 loadingLabel = R.string.artifact_pdf_loading,
                 tag = "artifact_pdf_loading_skeleton",
             )
@@ -298,20 +343,19 @@ internal fun PdfViewerPage(
     val currentOnLockPagingChanged by rememberUpdatedState(onLockPagingChanged)
 
     val unavailable = unavailableLocal || preview?.problem.isImageUnavailable
+    val destinationActivated = rememberDestinationActivated()
+    val shouldOpen = active && destinationActivated
     val sourceFile = (preview?.content as? ArtifactContent.Pdf)?.source.takeUnless { unavailable }
-    DisposableEffect(sourceFile) {
-        val pin = sourceFile?.pin?.invoke()
-        onDispose { pin?.close() }
-    }
+    val pinnedSource = remember(sourceFile) { sourceFile?.let(::PinnedPdfSource) }?.pinned
     var localFailed by remember(localFile) { mutableStateOf(false) }
     val activeLocal = localFile?.takeUnless { unavailable || localFailed }
-    val activeFile = (activeLocal ?: sourceFile?.file).takeUnless { unavailable }
+    val activeFile = (activeLocal ?: pinnedSource?.file).takeUnless { unavailable }
     val usingLocal = activeLocal != null && activeFile === activeLocal
     val documentKey =
         when {
-            !active || activeFile == null -> null
+            !shouldOpen || activeFile == null -> null
             usingLocal -> "local:${activeFile.path}"
-            sourceFile != null -> "remote:${sourceFile.cacheKey}:${activeFile.path}"
+            pinnedSource != null -> "remote:${pinnedSource.cacheKey}:${activeFile.path}"
             else -> null
         }
 
@@ -333,7 +377,7 @@ internal fun PdfViewerPage(
     LaunchedEffect(documentKey, opener, openAttempt, passwordUnlockSupported) {
         val file = activeFile
         val password = pendingPassword.getAndSet(null)
-        if (file == null || !active) {
+        if (file == null || !shouldOpen) {
             activeDocument = null
             loadState = PdfDocumentLoadState.Loading
             return@LaunchedEffect
@@ -341,13 +385,17 @@ internal fun PdfViewerPage(
         loadState = PdfDocumentLoadState.Loading
         val readable = withContext(Dispatchers.IO) { file.isFile && file.canRead() }
         if (!readable) {
-            if (usingLocal && preview != null && (sourceFile != null || preview.problem == null)) {
+            if (
+                usingLocal &&
+                    preview != null &&
+                    (pinnedSource != null || sourceFile != null || preview.problem == null)
+            ) {
                 localFailed = true
             } else if (preview == null && model == null) {
                 loadState = PdfDocumentLoadState.LocalUnavailable
             } else {
-                if (sourceFile != null && preview != null) {
-                    model?.discardUnreadablePdf(preview.id, sourceFile)
+                if (pinnedSource != null && preview != null) {
+                    model?.discardUnreadablePdf(preview.id, pinnedSource)
                 }
                 loadState = PdfDocumentLoadState.OpenFailed
             }
@@ -376,11 +424,15 @@ internal fun PdfViewerPage(
                 }
         } catch (_: Exception) {
             opened?.close()
-            if (usingLocal && preview != null && (sourceFile != null || preview.problem == null)) {
+            if (
+                usingLocal &&
+                    preview != null &&
+                    (pinnedSource != null || sourceFile != null || preview.problem == null)
+            ) {
                 localFailed = true
             } else {
-                if (sourceFile != null && preview != null) {
-                    model?.discardUnreadablePdf(preview.id, sourceFile)
+                if (pinnedSource != null && preview != null) {
+                    model?.discardUnreadablePdf(preview.id, pinnedSource)
                 }
                 loadState = PdfDocumentLoadState.OpenFailed
             }
@@ -468,18 +520,54 @@ internal fun PdfViewerPage(
             .testTag("artifact_preview_surface"),
         contentAlignment = Alignment.Center,
     ) {
+        val viewportWidthPx = constraints.maxWidth
         when {
             failureLabel != null -> ContentReadFailure(failureLabel, Modifier.fillMaxSize())
             readyDocument != null -> {
                 key(readyDocument) {
                     val pdfState = rememberPdfViewerState()
+                    val currentViewportWidthPx by rememberUpdatedState(viewportWidthPx)
+                    var visiblePageWidthPt by remember(readyDocument) { mutableStateOf(0) }
+                    LaunchedEffect(
+                        readyDocument,
+                        pdfState.firstVisiblePage,
+                        pdfState.visiblePagesCount,
+                    ) {
+                        val pageCount = readyDocument.pageCount
+                        if (pageCount <= 0) {
+                            visiblePageWidthPt = 0
+                            return@LaunchedEffect
+                        }
+                        val start = pdfState.firstVisiblePage.coerceIn(0, pageCount - 1)
+                        val count = pdfState.visiblePagesCount.coerceAtLeast(1)
+                        val endExclusive = (start + count).coerceAtMost(pageCount)
+                        val widest =
+                            try {
+                                var maxWidth = 0
+                                for (page in start until endExclusive) {
+                                    maxWidth =
+                                        maxOf(maxWidth, readyDocument.getPageInfo(page).width)
+                                }
+                                maxWidth
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                0
+                            }
+                        if (widest > 0) visiblePageWidthPt = widest
+                    }
                     LaunchedEffect(pdfState, active, modalOpen) {
                         snapshotFlow {
                             active &&
                                 (modalOpen ||
-                                    pdfState.zoom > 1.01f ||
+                                    pdfZoomLocksPaging(
+                                        zoom = pdfState.zoom,
+                                        viewportWidthPx = currentViewportWidthPx,
+                                        pageWidthPt = visiblePageWidthPt,
+                                    ) ||
                                     pdfState.currentSelection != null)
                         }
+                            .distinctUntilChanged()
                             .collect { locked -> currentOnLockPagingChanged(locked) }
                     }
                     PdfViewer(
@@ -530,7 +618,7 @@ internal fun PdfViewerPage(
                 ViewerLoadingSkeleton(
                     ratio = PdfSkeletonAspectRatio,
                     animationScale = if (adjacent) 0f else animationScale,
-                    announce = contentLoading,
+                    announce = contentLoading && destinationActivated,
                     loadingLabel = R.string.artifact_pdf_loading,
                     tag = "artifact_pdf_loading_skeleton",
                 )
