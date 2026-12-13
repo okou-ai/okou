@@ -34,8 +34,10 @@ import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.compose.ui.text.AnnotatedString
 import coil3.memory.MemoryCache
+import java.io.File
 import java.io.OutputStream
 import java.util.Locale
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
@@ -43,6 +45,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 enum class ArtifactKind {
     File,
+    Pdf,
     Website,
     Image,
     Presentation,
@@ -163,6 +166,10 @@ internal sealed interface ArtifactContent {
         val prepared: Boolean = false,
     ) : ArtifactContent
 
+    data object PreparedPdf : ArtifactContent
+
+    data class Pdf(val source: ArtifactPdfFile, val prepared: Boolean = false) : ArtifactContent
+
     data class WebsiteCover(val image: Image?) : ArtifactContent {
         val bitmap: Bitmap?
             get() = image?.bitmap
@@ -212,6 +219,9 @@ internal data class ArtifactAccess(
             val mime = artifactFileType(type, name.fileExtension())
             return url != null && mime.startsWith("image/") && mime != "image/svg+xml"
         }
+
+    val isPdf: Boolean
+        get() = url != null && artifactFileType(type, name.fileExtension()) == "application/pdf"
 }
 
 class ArtifactService
@@ -220,9 +230,13 @@ internal constructor(
     private val transfers: SignedTransferClient,
     private val apiOrigin: String,
     imageContext: () -> Context,
+    pdfCacheDirectory: () -> File = {
+        imageContext().cacheDir.resolve("pdf_cache").resolve(UUID.randomUUID().toString())
+    },
 ) {
     internal val links = ArtifactLinkAccess(api)
     internal val images = ArtifactImageFiles(imageContext, transfers)
+    internal val pdfs = ArtifactPdfFiles(pdfCacheDirectory, transfers)
 
     private val usesProductionImageTransforms =
         listOf(apiOrigin, BuildConfig.WEB_ORIGIN).any {
@@ -586,6 +600,7 @@ internal constructor(
         if (
             resolvedType?.startsWith("video/") == true ||
                 resolvedType?.startsWith("audio/") == true ||
+                resolvedType == "application/pdf" ||
                 externalVideoMimeType(url) != null
         ) {
             return ArtifactThumbnailRead(version)
@@ -877,11 +892,11 @@ internal constructor(
         try {
             api.resolveChatUpload(file.id)
         } catch (error: ApiFailure.Http) {
-            val visual =
+            val fullViewportMedia =
                 fileArtifactKind(file.contentType, file.filename).let {
-                    it == ArtifactKind.Image || it == ArtifactKind.Video
+                    it == ArtifactKind.Image || it == ArtifactKind.Video || it == ArtifactKind.Pdf
                 }
-            if (visual && error.forbiddenOrMissing) throw ChatAttachmentAccessLost(error)
+            if (fullViewportMedia && error.forbiddenOrMissing) throw ChatAttachmentAccessLost(error)
             throw error
         }
 
@@ -899,6 +914,11 @@ internal fun isChatAttachmentImage(id: String): Boolean =
 internal fun isChatAttachmentVideo(id: String): Boolean =
     chatAttachment(id)?.let {
         fileArtifactKind(it.contentType, it.filename) == ArtifactKind.Video
+    } == true
+
+internal fun isChatAttachmentPdf(id: String): Boolean =
+    chatAttachment(id)?.let {
+        fileArtifactKind(it.contentType, it.filename) == ArtifactKind.Pdf
     } == true
 
 internal fun isChatAttachmentVisual(id: String): Boolean =
@@ -998,6 +1018,7 @@ private val mediaExtensionTypes =
         "aac" to "audio/aac",
         "flac" to "audio/flac",
         "opus" to "audio/opus",
+        "pdf" to "application/pdf",
     )
 
 internal fun externalVideoMimeType(url: HttpUrl): String? {
@@ -1035,6 +1056,7 @@ internal fun fileArtifactKind(contentType: String, filename: String): ArtifactKi
         type.startsWith("image/") -> ArtifactKind.Image
         type.startsWith("video/") -> ArtifactKind.Video
         type.startsWith("audio/") -> ArtifactKind.Audio
+        type == "application/pdf" -> ArtifactKind.Pdf
         extension == "pptx" -> ArtifactKind.Presentation
         else -> ArtifactKind.File
     }

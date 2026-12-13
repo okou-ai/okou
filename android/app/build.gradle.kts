@@ -562,6 +562,8 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.ui.compose)
     implementation(libs.media3.ui.compose.material3)
+    implementation(libs.androidx.pdf.compose)
+    implementation(libs.androidx.pdf.document.service)
     implementation(libs.exifinterface)
     implementation(libs.zoomimage.compose)
     implementation(platform(libs.compose.bom))

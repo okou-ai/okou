@@ -1,0 +1,677 @@
+package ai.okou.android.artifacts
+
+import ai.okou.android.ContentReadFailure
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.OkouConfirmationDialog
+import ai.okou.android.R
+import ai.okou.android.chat.TrustedPlatformUrls
+import ai.okou.android.chat.parseMailtoUri
+import ai.okou.android.openMailLink
+import ai.okou.android.openWebLink
+import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberPreparationSkeleton
+import ai.okou.android.rememberSystemAnimationScale
+import ai.okou.android.showFeedbackResult
+import ai.okou.android.state.rememberImageViewerExpanded
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.ext.SdkExtensions
+import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedSecureTextField
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.pdf.ExperimentalPdfApi
+import androidx.pdf.PdfDocument
+import androidx.pdf.PdfPasswordException
+import androidx.pdf.SandboxedPdfLoader
+import androidx.pdf.compose.PdfViewer
+import androidx.pdf.compose.rememberPdfViewerState
+import java.io.File
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import okhttp3.HttpUrl
+
+private const val PdfSkeletonAspectRatio = 3f / 4f
+
+internal fun interface PdfDocumentOpener {
+    suspend fun open(context: Context, uri: Uri, password: String?): PdfDocument
+}
+
+private val SandboxedPdfDocumentOpener = PdfDocumentOpener { context, uri, password ->
+    SandboxedPdfLoader(context.applicationContext, Dispatchers.IO).openDocument(uri, password)
+}
+
+internal val LocalPdfDocumentOpener =
+    staticCompositionLocalOf<PdfDocumentOpener> {
+        SandboxedPdfDocumentOpener
+    }
+
+internal fun supportsPdfPasswordUnlock(
+    sdkInt: Int = Build.VERSION.SDK_INT,
+    sExtensionVersion: () -> Int = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S)
+        } else {
+            0
+        }
+    },
+): Boolean = sdkInt >= 35 || (sdkInt >= Build.VERSION_CODES.R && sExtensionVersion() >= 13)
+
+internal val LocalPdfPasswordUnlockSupported = staticCompositionLocalOf {
+    supportsPdfPasswordUnlock()
+}
+
+internal sealed interface PdfExternalLink {
+    val displayDestination: String
+
+    data class Web(val url: HttpUrl) : PdfExternalLink {
+        override val displayDestination: String
+            get() = url.toString()
+    }
+
+    data class Mail(val uri: String, val recipient: String) : PdfExternalLink {
+        override val displayDestination: String
+            get() = recipient.ifBlank { uri.removePrefix("mailto:") }
+    }
+}
+
+internal fun validatePdfExternalLink(uri: Uri): PdfExternalLink? {
+    val raw = uri.toString().trim()
+    if (raw.isEmpty()) return null
+    if (raw.startsWith("mailto:", ignoreCase = true)) {
+        val parsed = parseMailtoUri(raw) ?: return null
+        val recipient = parsed.removePrefix("mailto:").substringBefore('?')
+        return PdfExternalLink.Mail(parsed, recipient)
+    }
+    val parsed = TrustedPlatformUrls.parseHttpUrl(raw) ?: return null
+    return PdfExternalLink.Web(parsed.url)
+}
+
+internal fun interface PdfExternalLinkLauncher {
+    fun launch(context: Context, link: PdfExternalLink): Boolean
+}
+
+internal val LocalPdfExternalLinkLauncher =
+    staticCompositionLocalOf<PdfExternalLinkLauncher> {
+        PdfExternalLinkLauncher { context, link ->
+            when (link) {
+                is PdfExternalLink.Web -> openWebLink(context, link.url)
+                is PdfExternalLink.Mail -> openMailLink(context, link.uri)
+            }
+        }
+    }
+
+private sealed interface PdfDocumentLoadState {
+    data object Loading : PdfDocumentLoadState
+
+    class Ready(val document: PdfDocument) : PdfDocumentLoadState
+
+    data class PasswordRequired(val wrongAttempt: Boolean, val promptOpen: Boolean) :
+        PdfDocumentLoadState
+
+    data object PasswordUnsupported : PdfDocumentLoadState
+
+    data object OpenFailed : PdfDocumentLoadState
+}
+
+@Composable
+internal fun ArtifactPdfViewer(
+    preview: ArtifactPreviewState,
+    model: ArtifactCatalogModel,
+    wide: Boolean,
+    @StringRes backLabel: Int,
+    onBack: () -> Unit,
+    saveEnabled: Boolean,
+    onSave: (() -> Unit)?,
+    saveResult: ArtifactSaveResult?,
+    onShare: (() -> Unit)?,
+    sharing: Boolean,
+    shareSnackbar: SnackbarHostState,
+    links: ArtifactLinkActions?,
+    onSource: (() -> Unit)?,
+    restoreSourceFocus: Boolean,
+    onSourceFocusRestored: () -> Unit,
+    scopeTitle: String?,
+    startupLoading: Boolean? = null,
+    startupBackFocus: ArtifactPreviewBackFocus? = null,
+) {
+    var expanded by rememberImageViewerExpanded()
+    val animationScale = rememberSystemAnimationScale()
+    ImageViewerSurface(
+        wide,
+        expanded,
+        { expanded = it },
+        onBack,
+        toolbar = { fullWindow, toggle ->
+            ImageViewerToolbar(
+                backLabel,
+                onBack,
+                wide,
+                fullWindow,
+                toggle,
+                saveEnabled,
+                onSave,
+                onShare,
+                onSource,
+                links,
+                restoreSourceFocus,
+                onSourceFocusRestored,
+                scopeTitle = scopeTitle,
+                imageActions = false,
+                wideDetailInset = false,
+                startupBackFocus = startupBackFocus,
+            )
+        },
+    ) { modifier ->
+        PdfViewerPage(
+            preview = preview,
+            model = model,
+            description = preview.item?.title,
+            modifier = modifier,
+            active = true,
+            animationScale = animationScale,
+            preserveEntryFocus = { restoreSourceFocus || startupBackFocus?.isFocused == true },
+            onViewportFocusRestored =
+                onSourceFocusRestored.takeIf {
+                    restoreSourceFocus &&
+                        preview.hasReadResult &&
+                        onSave == null &&
+                        onSource == null &&
+                        links == null
+                },
+            saveResult = saveResult,
+            shareSnackbar = shareSnackbar,
+            sharing = sharing,
+            startupLoading = startupLoading,
+        )
+    }
+}
+
+@Composable
+internal fun ArtifactPdfStartupPlaceholder(loading: Boolean, modifier: Modifier) {
+    BoxWithConstraints(
+        modifier.background(MaterialTheme.colorScheme.surface),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (loading) {
+            ViewerLoadingSkeleton(
+                ratio = PdfSkeletonAspectRatio,
+                animationScale = rememberSystemAnimationScale(),
+                announce = true,
+                loadingLabel = R.string.artifact_pdf_loading,
+                tag = "artifact_pdf_loading_skeleton",
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalPdfApi::class)
+@Composable
+internal fun PdfViewerPage(
+    preview: ArtifactPreviewState?,
+    model: ArtifactCatalogModel?,
+    description: String?,
+    modifier: Modifier,
+    active: Boolean = true,
+    animationScale: Float = rememberSystemAnimationScale(),
+    localFile: File? = null,
+    unavailableLocal: Boolean = false,
+    pagingActions: List<CustomAccessibilityAction> = emptyList(),
+    focusForPaging: Boolean = pagingActions.isNotEmpty(),
+    preserveEntryFocus: () -> Boolean = { false },
+    onViewportFocusRestored: (() -> Unit)? = null,
+    saveResult: ArtifactSaveResult? = null,
+    shareSnackbar: SnackbarHostState? = null,
+    sharing: Boolean = false,
+    startupLoading: Boolean? = null,
+    onLockPagingChanged: (Boolean) -> Unit = {},
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val opener = LocalPdfDocumentOpener.current
+    val passwordUnlockSupported = LocalPdfPasswordUnlockSupported.current
+    val linkLauncher = LocalPdfExternalLinkLauncher.current
+    val snackbar = shareSnackbar ?: remember { SnackbarHostState() }
+    val browserUnavailable = stringResource(R.string.browser_unavailable)
+    val mailAppUnavailable = stringResource(R.string.mail_app_unavailable)
+    val linkUnsupported = stringResource(R.string.artifact_pdf_link_unsupported)
+    val currentOnLockPagingChanged by rememberUpdatedState(onLockPagingChanged)
+
+    val unavailable = unavailableLocal || preview?.problem.isImageUnavailable
+    val sourceFile = (preview?.content as? ArtifactContent.Pdf)?.source.takeUnless { unavailable }
+    DisposableEffect(sourceFile) {
+        val pin = sourceFile?.pin?.invoke()
+        onDispose { pin?.close() }
+    }
+    var localFailed by remember(localFile) { mutableStateOf(false) }
+    val readableLocal = localFile?.takeIf {
+        !unavailable && !localFailed && it.isFile && it.canRead()
+    }
+    val activeFile = (readableLocal ?: sourceFile?.file).takeUnless { unavailable }
+    val usingLocal = readableLocal != null && activeFile === readableLocal
+    val documentKey =
+        when {
+            !active || activeFile == null -> null
+            usingLocal -> "local:${activeFile.path}"
+            sourceFile != null -> "remote:${sourceFile.cacheKey}:${activeFile.path}"
+            else -> null
+        }
+
+    var openAttempt by remember(documentKey, opener) { mutableStateOf(0) }
+    val pendingPassword = remember(documentKey, opener) { AtomicReference<String?>(null) }
+    var loadState by
+        remember(documentKey, opener) {
+            mutableStateOf<PdfDocumentLoadState>(PdfDocumentLoadState.Loading)
+        }
+    var activeDocument by remember(documentKey, opener) { mutableStateOf<PdfDocument?>(null) }
+    var pendingExternalLink by remember(documentKey) { mutableStateOf<PdfExternalLink?>(null) }
+
+    // Remembered before PdfViewer so PdfView detaches before document.close() runs on dispose.
+    DisposableEffect(activeDocument) {
+        val document = activeDocument
+        onDispose { document?.close() }
+    }
+
+    LaunchedEffect(documentKey, opener, openAttempt, passwordUnlockSupported) {
+        val file = activeFile
+        val password = pendingPassword.getAndSet(null)
+        if (file == null || !active) {
+            activeDocument = null
+            loadState = PdfDocumentLoadState.Loading
+            return@LaunchedEffect
+        }
+        loadState = PdfDocumentLoadState.Loading
+        var opened: PdfDocument? = null
+        try {
+            opened = opener.open(context, Uri.fromFile(file), password)
+            ensureActive()
+            activeDocument = opened
+            loadState = PdfDocumentLoadState.Ready(opened)
+            opened = null
+        } catch (cancelled: CancellationException) {
+            opened?.close()
+            throw cancelled
+        } catch (_: PdfPasswordException) {
+            opened?.close()
+            loadState =
+                if (passwordUnlockSupported) {
+                    PdfDocumentLoadState.PasswordRequired(
+                        wrongAttempt = openAttempt > 0,
+                        promptOpen = true,
+                    )
+                } else {
+                    PdfDocumentLoadState.PasswordUnsupported
+                }
+        } catch (_: Exception) {
+            opened?.close()
+            if (usingLocal && preview != null && (sourceFile != null || preview.problem == null)) {
+                localFailed = true
+            } else {
+                if (sourceFile != null && preview != null) {
+                    model?.discardUnreadablePdf(preview.id, sourceFile)
+                }
+                loadState = PdfDocumentLoadState.OpenFailed
+            }
+        }
+    }
+
+    val failureLabel =
+        when {
+            unavailableLocal -> R.string.artifact_pdf_unavailable
+            unavailable -> preview?.problem?.pdfProblemLabel()
+            preview?.content == ArtifactContent.Unsupported -> R.string.artifact_preview_unsupported
+            activeFile == null && preview?.problem != null -> preview.problem.pdfProblemLabel()
+            preview == null && model == null && activeFile == null ->
+                R.string.artifact_pdf_unavailable
+            loadState is PdfDocumentLoadState.PasswordUnsupported ->
+                R.string.artifact_pdf_password_unsupported
+            loadState is PdfDocumentLoadState.OpenFailed -> R.string.artifact_pdf_open_failed
+            else -> null
+        }
+
+    val adjacent = !active
+    val showEarlySkeleton = remember { adjacent }
+    val waitingForContent =
+        !adjacent && failureLabel == null && loadState is PdfDocumentLoadState.Loading
+    val contentLoading =
+        when {
+            startupLoading != null -> waitingForContent && startupLoading
+            model == null -> rememberPreparationSkeleton(preparing = waitingForContent)
+            else -> rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waitingForContent })
+        }
+    val showSkeleton =
+        failureLabel == null &&
+            loadState is PdfDocumentLoadState.Loading &&
+            (contentLoading || adjacent || showEarlySkeleton)
+
+    val needsViewportFocus = focusForPaging || onViewportFocusRestored != null
+    val pagingModifier =
+        if (needsViewportFocus) {
+            val focus = remember { FocusRequester() }
+            val label =
+                description?.takeIf { it.isNotBlank() } ?: stringResource(R.string.artifact_pdf)
+            val focusOnEntry: (() -> Boolean)? =
+                if (!focusForPaging || remember(adjacent) { preserveEntryFocus() }) null
+                else ({ !preserveEntryFocus() })
+            if (focusOnEntry != null) {
+                LaunchedWhenInteractive(focus) {
+                    if (focusOnEntry()) focus.requestFocus()
+                }
+            }
+            if (onViewportFocusRestored != null) {
+                LaunchedWhenInteractive(focus) {
+                    if (focus.requestFocus()) onViewportFocusRestored()
+                }
+            }
+            Modifier.focusRequester(focus).focusable().semantics {
+                contentDescription = label
+                if (pagingActions.isNotEmpty()) customActions = pagingActions
+            }
+        } else Modifier
+
+    val readyDocument = (loadState as? PdfDocumentLoadState.Ready)?.document
+    val passwordDialogState =
+        (loadState as? PdfDocumentLoadState.PasswordRequired)?.takeIf { it.promptOpen }
+    val modalOpen = passwordDialogState != null || pendingExternalLink != null
+
+    DisposableEffect(active) {
+        if (!active) currentOnLockPagingChanged(false)
+        onDispose { currentOnLockPagingChanged(false) }
+    }
+    LaunchedEffect(active, modalOpen, readyDocument) {
+        if (!active) {
+            currentOnLockPagingChanged(false)
+        } else if (readyDocument == null) {
+            currentOnLockPagingChanged(modalOpen)
+        }
+    }
+
+    BoxWithConstraints(
+        modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface)
+            .clipToBounds()
+            .then(pagingModifier)
+            .testTag("artifact_preview_surface"),
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            failureLabel != null -> ContentReadFailure(failureLabel, Modifier.fillMaxSize())
+            readyDocument != null -> {
+                key(readyDocument) {
+                    val pdfState = rememberPdfViewerState()
+                    LaunchedEffect(pdfState, active, modalOpen) {
+                        snapshotFlow {
+                            active &&
+                                (modalOpen ||
+                                    pdfState.zoom > 1.01f ||
+                                    pdfState.currentSelection != null)
+                        }
+                            .collect { locked -> currentOnLockPagingChanged(locked) }
+                    }
+                    PdfViewer(
+                        pdfDocument = readyDocument,
+                        state = pdfState,
+                        modifier = Modifier.fillMaxSize().testTag("artifact_pdf_surface"),
+                        isFormFillingEnabled = false,
+                        isImageSelectionEnabled = false,
+                        onUrlLinkClicked = { uri ->
+                            val validated = validatePdfExternalLink(uri)
+                            if (validated != null) {
+                                pendingExternalLink = validated
+                            } else {
+                                scope.launch { snackbar.showFeedbackResult(linkUnsupported) }
+                            }
+                            true
+                        },
+                    )
+                }
+            }
+            loadState is PdfDocumentLoadState.PasswordRequired -> {
+                val required = loadState as PdfDocumentLoadState.PasswordRequired
+                if (!required.promptOpen) {
+                    Column(
+                        Modifier.fillMaxSize().padding(horizontal = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            stringResource(R.string.artifact_pdf_password_locked),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        FilledTonalButton(
+                            onClick = { loadState = required.copy(promptOpen = true) },
+                            modifier =
+                                Modifier.heightIn(min = 48.dp)
+                                    .testTag("artifact_pdf_unlock_button"),
+                        ) {
+                            Text(stringResource(R.string.artifact_pdf_password_unlock))
+                        }
+                    }
+                }
+            }
+            showSkeleton -> {
+                ViewerLoadingSkeleton(
+                    ratio = PdfSkeletonAspectRatio,
+                    animationScale = if (adjacent) 0f else animationScale,
+                    announce = contentLoading,
+                    loadingLabel = R.string.artifact_pdf_loading,
+                    tag = "artifact_pdf_loading_skeleton",
+                )
+            }
+        }
+
+        val feedback =
+            if (sharing) R.string.artifact_share_preparing
+            else
+                when (saveResult) {
+                    ArtifactSaveResult.Saving -> R.string.artifact_saving
+                    ArtifactSaveResult.Denied -> R.string.artifact_save_denied
+                    ArtifactSaveResult.Failed -> R.string.artifact_save_failed
+                    ArtifactSaveResult.Saved,
+                    null ->
+                        if (failureLabel == null && readyDocument != null) {
+                            preview?.problem?.pdfProblemLabel()
+                                ?: R.string.artifact_preview_only.takeIf {
+                                    preview?.access?.previewOnly == true
+                                }
+                        } else null
+                }
+        Column(
+            Modifier.align(Alignment.BottomCenter),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (feedback != null) {
+                Surface(
+                    modifier = Modifier.padding(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    shape = RoundedCornerShape(4.dp),
+                ) {
+                    Text(
+                        stringResource(feedback),
+                        Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics {
+                            liveRegion = LiveRegionMode.Polite
+                        },
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+            ArtifactActionFeedback(snackbar)
+        }
+    }
+
+    if (passwordDialogState != null) {
+        PdfPasswordDialog(
+            wrongAttempt = passwordDialogState.wrongAttempt,
+            onDismiss = {
+                loadState =
+                    PdfDocumentLoadState.PasswordRequired(wrongAttempt = false, promptOpen = false)
+            },
+            onSubmit = { submitted ->
+                pendingPassword.set(submitted)
+                openAttempt += 1
+            },
+        )
+    }
+
+    pendingExternalLink?.let { link ->
+        OkouConfirmationDialog(
+            title = stringResource(R.string.artifact_pdf_link_title),
+            confirm = stringResource(R.string.artifact_pdf_link_open),
+            onDismiss = { pendingExternalLink = null },
+            onConfirm = {
+                pendingExternalLink = null
+                if (!linkLauncher.launch(context, link)) {
+                    val failure =
+                        when (link) {
+                            is PdfExternalLink.Web -> browserUnavailable
+                            is PdfExternalLink.Mail -> mailAppUnavailable
+                        }
+                    scope.launch { snackbar.showFeedbackResult(failure) }
+                }
+            },
+        ) {
+            Text(link.displayDestination)
+        }
+    }
+}
+
+@Composable
+private fun PdfPasswordDialog(
+    wrongAttempt: Boolean,
+    onDismiss: () -> Unit,
+    onSubmit: (String) -> Unit,
+) {
+    val state = remember { TextFieldState() }
+    var shown by remember { mutableStateOf(false) }
+    val errorText =
+        if (wrongAttempt) stringResource(R.string.artifact_pdf_password_incorrect) else null
+    fun submit() {
+        val value = state.text.toString()
+        if (value.isEmpty()) return
+        state.clearText()
+        shown = false
+        onSubmit(value)
+    }
+    OkouConfirmationDialog(
+        title = stringResource(R.string.artifact_pdf_password_title),
+        confirm = stringResource(R.string.artifact_pdf_password_unlock),
+        onDismiss = {
+            state.clearText()
+            shown = false
+            onDismiss()
+        },
+        onConfirm = ::submit,
+        confirmEnabled = state.text.isNotEmpty(),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(stringResource(R.string.artifact_pdf_password_message))
+            OutlinedSecureTextField(
+                state = state,
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .semantics { errorText?.let { error(it) } }
+                        .testTag("artifact_pdf_password_input"),
+                label = { Text(stringResource(R.string.artifact_pdf_password_label)) },
+                isError = errorText != null,
+                supportingText = errorText?.let { message -> { Text(message) } },
+                textObfuscationMode =
+                    if (shown) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
+                keyboardOptions =
+                    KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        autoCorrectEnabled = false,
+                        imeAction = ImeAction.Done,
+                    ),
+                onKeyboardAction = { submit() },
+                trailingIcon = {
+                    IconButton(onClick = { shown = !shown }) {
+                        Icon(
+                            painterResource(
+                                if (shown) R.drawable.ic_visibility_off
+                                else R.drawable.ic_visibility,
+                            ),
+                            stringResource(
+                                if (shown) R.string.browser_input_hide_password
+                                else R.string.browser_input_show_password,
+                            ),
+                        )
+                    }
+                },
+            )
+        }
+    }
+}
+
+@StringRes
+private fun ArtifactProblem.pdfProblemLabel(): Int =
+    when (this) {
+        ArtifactProblem.Denied -> R.string.artifact_access_denied
+        ArtifactProblem.Missing -> R.string.artifact_pdf_unavailable
+        ArtifactProblem.Unsupported -> R.string.artifact_preview_unsupported
+        ArtifactProblem.Temporary,
+        ArtifactProblem.Unavailable,
+        ArtifactProblem.OriginalUnavailable -> R.string.artifact_pdf_load_failed
+    }

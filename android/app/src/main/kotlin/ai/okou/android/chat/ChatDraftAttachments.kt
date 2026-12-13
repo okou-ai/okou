@@ -112,6 +112,7 @@ internal fun ChatDraftAttachments(
     editAvailable: Boolean = true,
     horizontalContentPadding: Dp = 0.dp,
     dismissToken: Int = 0,
+    openLocalPdf: ((String) -> Unit)? = null,
 ) {
     val interactive = LocalDestinationInteractive.current
     var requestedKey by rememberPendingInteraction<String>(dismissToken)
@@ -180,6 +181,11 @@ internal fun ChatDraftAttachments(
             val reference = preview.reference
             when {
                 images != null && available -> openLocalImages(images, start)
+                request != null &&
+                    preview.staged &&
+                    preview.isAttachmentPdf &&
+                    available &&
+                    openLocalPdf != null -> openLocalPdf(preview.key)
                 request != null && !available && reference != null && openUploaded != null ->
                     openUploaded(reference)
                 else -> {
@@ -300,7 +306,7 @@ private fun ChatDraftAttachmentCard(
             null ->
                 when {
                     attachment.reference != null ->
-                        attachmentSummary(attachment.contentType, attachment.size)
+                        attachmentSummary(attachment.resolvedContentType(), attachment.size)
                     percent != null -> stringResource(R.string.chat_attachment_uploading, percent)
                     else -> stringResource(R.string.chat_attachment_waiting)
                 }
@@ -432,6 +438,13 @@ private fun ChatDraftAttachmentCard(
                     .toDp()
             }
         val statusLines = if (labelWidth < maxOf(base * 6, recoveryWidth)) 2 else 1
+        val focus = remember { FocusRequester() }
+        val cardFocus =
+            if (restoreFocus)
+                Modifier.focusRequester(focus).onGloballyPositioned {
+                    if (focus.requestFocus()) onFocusRestored()
+                }
+            else Modifier
         Box(card) {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(4.dp),
@@ -440,6 +453,7 @@ private fun ChatDraftAttachmentCard(
                 Row(
                     Modifier.weight(1f)
                         .heightIn(min = 48.dp)
+                        .then(cardFocus)
                         .then(primaryAction)
                         .padding(start = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -475,7 +489,7 @@ private fun ChatDraftAttachmentCard(
                         }
                     } else
                         Icon(
-                            painterResource(attachmentIcon(attachment.contentType)),
+                            painterResource(attachmentIcon(attachment.resolvedContentType())),
                             null,
                             Modifier.size(20.dp),
                             tint = colors.onSurfaceVariant,
@@ -533,6 +547,7 @@ internal fun attachmentSummary(type: String, size: Long?): String {
                 type.isAttachmentVideo -> R.string.chat_attachment_type_video
                 type.isAttachmentAudio -> R.string.artifact_audio
                 type.isAttachmentImage -> R.string.chat_attachment_type_image
+                type.isAttachmentPdf -> R.string.chat_attachment_type_pdf
                 type.startsWith("text/", ignoreCase = true) -> R.string.chat_attachment_type_text
                 else -> R.string.chat_attachment_type_file
             },
@@ -551,6 +566,7 @@ internal fun attachmentIcon(type: String) =
         type.isAttachmentVideo -> R.drawable.ic_videocam
         type.isAttachmentAudio -> R.drawable.ic_audio_file
         type.isAttachmentImage -> R.drawable.ic_image
+        type.isAttachmentPdf -> R.drawable.ic_description
         else -> R.drawable.ic_folder
     }
 

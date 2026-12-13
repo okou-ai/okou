@@ -116,7 +116,8 @@ internal fun ChatMessageAttachments(
                                 localFiles[file.id].takeIf {
                                     kind == ArtifactKind.Image ||
                                         kind == ArtifactKind.Video ||
-                                        kind == ArtifactKind.Audio
+                                        kind == ArtifactKind.Audio ||
+                                        kind == ArtifactKind.Pdf
                                 },
                             item = ArtifactItem(id, file.filename, kind, null),
                         )

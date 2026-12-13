@@ -48,6 +48,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.svg.SvgDecoder
 import coil3.video.VideoFrameDecoder
 import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -64,6 +65,11 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
     private val imageReadDirectory by lazy {
         cacheDir.resolve("image_reads").apply { deleteRecursively() }
     }
+    private val pdfCacheProcessId = UUID.randomUUID().toString()
+
+    internal fun pdfCacheDirectory(scope: String): File =
+        cacheDir.resolve("pdf_cache").resolve(pdfCacheProcessId).resolve(scope)
+
     private val imageLoader by lazy {
         configureImageLoader(
                 ImageLoader.Builder(this)
@@ -228,6 +234,9 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
             cacheDir.resolve("chat-thumbnails-v1").deleteRecursively()
             cacheDir.resolve("artifact-image-reads").deleteRecursively()
             cacheDir.resolve("coil3_disk_cache").deleteRecursively()
+            cacheDir.resolve("pdf_cache").listFiles()?.forEach { entry ->
+                if (entry.name != pdfCacheProcessId) entry.deleteRecursively()
+            }
             chatCache.removeLegacyReadingAnchors()
         }
         startCrashReporting()

@@ -82,7 +82,7 @@ internal fun ChatDraftImageViewer(
                     try {
                         val outcome =
                             if (current(key)) {
-                                copyDraftImage(model.attachmentFile(key)) {
+                                copyDraftFile(model.attachmentFile(key)) {
                                     context.contentResolver.openOutputStream(uri, "wt")
                                 }
                             } else ArtifactSaveResult.Denied
@@ -159,7 +159,7 @@ internal fun ChatDraftImageViewer(
                                                 image.contentType,
                                             ) { copy ->
                                                 val copied =
-                                                    copyDraftImage(
+                                                    copyDraftFile(
                                                         model.attachmentFile(image.key),
                                                     ) {
                                                         copy.outputStream()
@@ -205,7 +205,7 @@ internal fun ChatDraftImageViewer(
     }
 }
 
-private suspend fun copyDraftImage(
+internal suspend fun copyDraftFile(
     file: File,
     destination: () -> OutputStream?,
 ): ArtifactSaveResult =

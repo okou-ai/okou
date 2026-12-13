@@ -63,8 +63,11 @@ internal data class ArtifactPreviewEntry(
     val isVideo: Boolean
         get() = item?.kind == ArtifactKind.Video || isExternalVideoSource(source)
 
+    val isPdf: Boolean
+        get() = item?.kind == ArtifactKind.Pdf || isChatAttachmentPdf(source)
+
     val isImage: Boolean
-        get() = !isVideo && (item == null || item.kind == ArtifactKind.Image)
+        get() = !isVideo && !isPdf && (item == null || item.kind == ArtifactKind.Image)
 }
 
 internal enum class ArtifactPreviewEdge {
@@ -246,7 +249,9 @@ internal fun ArtifactPreviewSequence(
     val revoked = model.previewVisitProblem(selected)
     val image = current?.item?.kind?.let { it == ArtifactKind.Image } ?: selectedEntry.isImage
     val video = current?.item?.kind?.let { it == ArtifactKind.Video } ?: selectedEntry.isVideo
-    val fullScreenMedia = image || video
+    val pdf = current?.item?.kind?.let { it == ArtifactKind.Pdf } ?: selectedEntry.isPdf
+    val fullScreenMedia = image || video || pdf
+    var pdfPagingLocked by remember(visit, selected) { mutableStateOf(false) }
     val original = current?.access?.save.takeIf { revoked == null }
     val export =
         rememberArtifactExportControls(model, state, page, selected, saveLauncher, original)
@@ -312,6 +317,7 @@ internal fun ArtifactPreviewSequence(
                     !image || revoked != null || current?.problem.isImageUnavailable,
                 mixedTypes = !visit.imagesOnly,
                 keepNeighbors = true,
+                lockPaging = pdf && pdfPagingLocked,
                 expandedState = expanded,
                 toolbar = { expanded, toggle ->
                     ArtifactLinkControls(
@@ -354,6 +360,7 @@ internal fun ArtifactPreviewSequence(
                     preview?.item?.kind?.let { it == ArtifactKind.Image } ?: entry.isImage
                 val entryIsVideo =
                     preview?.item?.kind?.let { it == ArtifactKind.Video } ?: entry.isVideo
+                val entryIsPdf = preview?.item?.kind?.let { it == ArtifactKind.Pdf } ?: entry.isPdf
                 savedPages.SaveableStateProvider(index) {
                     Box(modifier) {
                         if (entryIsImage) {
@@ -425,6 +432,36 @@ internal fun ArtifactPreviewSequence(
                                 playerOpened = mediaState.opened,
                                 playbackPosition = mediaState.position,
                                 onRenewMediaAccess = { model.renewMediaAccess(id) },
+                            )
+                        } else if (entryIsPdf) {
+                            PdfViewerPage(
+                                preview = preview,
+                                model = model,
+                                description =
+                                    entry.description.ifBlank {
+                                        preview?.item?.title?.takeIf { it.isNotBlank() }
+                                            ?: stringResource(R.string.artifact_pdf)
+                                    },
+                                modifier = Modifier.fillMaxSize(),
+                                active = active,
+                                animationScale = animationScale,
+                                localFile = entry.localFile,
+                                pagingActions = pagingActions,
+                                focusForPaging = active && visit.hasPaging,
+                                preserveEntryFocus = { active && restoreSourceFocus },
+                                onViewportFocusRestored =
+                                    finishSourceReturn.takeIf {
+                                        active &&
+                                            restoreSourceFocus &&
+                                            !hasMediaActions &&
+                                            preview?.hasReadResult == true
+                                    },
+                                saveResult = export.result.takeIf { active },
+                                shareSnackbar = export.snackbar.takeIf { active },
+                                sharing = active && export.sharing,
+                                onLockPagingChanged = { locked ->
+                                    if (active) pdfPagingLocked = locked
+                                },
                             )
                         } else {
                             val label = preview?.item?.title ?: entry.description

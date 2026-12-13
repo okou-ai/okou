@@ -73,13 +73,16 @@ internal data class ArtifactPreviewState(
     val isVideo: Boolean
         get() = item?.kind == ArtifactKind.Video || isExternalVideoSource(id)
 
+    val isPdf: Boolean
+        get() = item?.kind == ArtifactKind.Pdf
+
     val isImage: Boolean
         get() =
             item?.kind == ArtifactKind.Image ||
                 (id.startsWith(ExternalImagePreviewPrefix) && !isVideo)
 
     val isFullScreenMedia: Boolean
-        get() = isImage || isVideo
+        get() = isImage || isVideo || isPdf
 
     val isHosted: Boolean
         get() = info?.resource !is ArtifactResource.File && item?.kind == ArtifactKind.Presentation
@@ -92,6 +95,7 @@ internal data class ArtifactPreviewState(
             content is ArtifactContent.Text ||
                 content is ArtifactContent.Image ||
                 content is ArtifactContent.OriginalImage ||
+                content is ArtifactContent.Pdf ||
                 content is ArtifactContent.WebsiteCover
 }
 
@@ -633,10 +637,13 @@ internal constructor(
         previewJobs.values.forEach { it.cancel() }
         previewJobs.clear()
         previewPageJob?.cancel()
-        fun release(preview: ArtifactPreviewState): ArtifactPreviewState {
-            val original = preview.content as? ArtifactContent.OriginalImage ?: return preview
-            return preview.copy(content = ArtifactContent.PreparedImage(original.fallback))
-        }
+        fun release(preview: ArtifactPreviewState): ArtifactPreviewState =
+            when (val content = preview.content) {
+                is ArtifactContent.OriginalImage ->
+                    preview.copy(content = ArtifactContent.PreparedImage(content.fallback))
+                is ArtifactContent.Pdf -> preview.copy(content = ArtifactContent.PreparedPdf)
+                else -> preview
+            }
         mutable.update { state ->
             state.copy(
                 preview = state.preview?.let(::release),
@@ -665,6 +672,11 @@ internal constructor(
         val preview = mutable.value.preview(id) ?: return
         if ((preview.content as? ArtifactContent.OriginalImage)?.source === file)
             file.discardUnreadable()
+    }
+
+    internal suspend fun discardUnreadablePdf(id: String, file: ArtifactPdfFile) {
+        val preview = mutable.value.preview(id) ?: return
+        if ((preview.content as? ArtifactContent.Pdf)?.source === file) file.discardUnreadable()
     }
 
     private fun rememberPreview(preview: ArtifactPreviewState, fitted: MemoryCache.Key? = null) {
@@ -782,8 +794,51 @@ internal constructor(
         }
     }
 
+    private val pdfCacheKeysById = mutableMapOf<String, MutableSet<String>>()
+    private val pdfIdsByChatThread = mutableMapOf<String, MutableSet<String>>()
+
+    private fun recordPdfKey(id: String, cacheKey: String, threadId: String?) {
+        synchronized(pdfCacheKeysById) {
+            pdfCacheKeysById.getOrPut(id) { mutableSetOf() }.add(cacheKey)
+            if (threadId != null) {
+                pdfIdsByChatThread.getOrPut(threadId) { mutableSetOf() }.add(id)
+            }
+        }
+    }
+
+    private fun forgetPdf(id: String, previous: ArtifactPreviewState? = null) {
+        val keys =
+            synchronized(pdfCacheKeysById) {
+                val tracked = pdfCacheKeysById.remove(id).orEmpty().toMutableSet()
+                pdfIdsByChatThread.values.forEach { it.remove(id) }
+                (previous?.content as? ArtifactContent.Pdf)?.source?.cacheKey?.let(tracked::add)
+                previous
+                    ?.access
+                    ?.takeIf { it.isPdf }
+                    ?.let { access ->
+                        access.url?.let { url ->
+                            tracked.add(access.version ?: imageVersion("url", url))
+                        }
+                    }
+                tracked
+            }
+        if (keys.isNotEmpty()) service.pdfs.evict(keys)
+    }
+
+    private fun evictChatPdfs(threadId: String) {
+        val keys =
+            synchronized(pdfCacheKeysById) {
+                val ids = pdfIdsByChatThread.remove(threadId).orEmpty()
+                buildSet {
+                    ids.forEach { id -> pdfCacheKeysById.remove(id)?.let(::addAll) }
+                }
+            }
+        if (keys.isNotEmpty()) service.pdfs.evict(keys)
+    }
+
     private fun forgetImage(previous: ArtifactPreviewState) {
         previews.remove(previous.id)
+        forgetPdf(previous.id, previous)
         previous.access?.version?.let { version ->
             inlineImages.forgetVersion(version)
         }
@@ -919,7 +974,8 @@ internal constructor(
     }
 
     private fun revokeChatImage(id: String, problem: ArtifactProblem) {
-        mutable.value.preview(id)?.let(::forgetImage)
+        val current = mutable.value.preview(id)
+        if (current != null) forgetImage(current) else forgetPdf(id)
         inlineImages.revoke(inlineImageRevokeSource(id) ?: id)
         if (previewVisit?.entries?.any { it.source == id } == true) revokedPreviews[id] = problem
     }
@@ -1268,6 +1324,7 @@ internal constructor(
             .filter { it.isFullScreenMedia && it.info?.sourceChatId == threadId }
             .distinctBy { it.id }
             .forEach(::forgetImage)
+        evictChatPdfs(threadId)
         previews.clear()
         cache?.let {
             storeCatalog {
@@ -1320,6 +1377,11 @@ internal constructor(
         clearLinkEditors()
         catalogs.clear()
         previews.clear()
+        synchronized(pdfCacheKeysById) {
+            pdfCacheKeysById.clear()
+            pdfIdsByChatThread.clear()
+        }
+        service.pdfs.evictAll()
         thumbnails.evictAll()
         thumbnailRevision++
         inlineImages.invalidate()
@@ -1428,6 +1490,7 @@ internal constructor(
                     when {
                         isUploadedVisual(id) -> revokeChatImage(id, errorType)
                         chatAttachment(id) != null -> {
+                            forgetPdf(id, this)
                             previews.remove(id)
                             inlineImages.revoke(id)
                         }
@@ -1448,10 +1511,13 @@ internal constructor(
         val before = mutable.value.preview(id) ?: return
         val selected = mutable.value.preview?.id == id
         val preparedImage = before.content as? ArtifactContent.PreparedImage
+        val preparedPdf = before.content is ArtifactContent.PreparedPdf
         val promote =
             selected &&
                 (preparedImage != null ||
-                    (before.content as? ArtifactContent.OriginalImage)?.prepared == true)
+                    preparedPdf ||
+                    (before.content as? ArtifactContent.OriginalImage)?.prepared == true ||
+                    (before.content as? ArtifactContent.Pdf)?.prepared == true)
         if (!refresh) {
             val previous = previewJobs[id]
             if (previous?.isActive == true && !promote) return
@@ -1557,11 +1623,17 @@ internal constructor(
                                                 ?: service.fileAccess(resource, info.item)
                                         fileAccessAuthorized = !unverifiedFileUrl
                                         val image = info.item.kind == ArtifactKind.Image
+                                        val pdf =
+                                            access.isPdf &&
+                                                (info.item.kind == ArtifactKind.Pdf ||
+                                                    info.item.kind == ArtifactKind.File)
                                         val fullScreenMedia =
-                                            image || info.item.kind == ArtifactKind.Video
+                                            image || info.item.kind == ArtifactKind.Video || pdf
                                         val prepareImage = image && mutable.value.preview?.id != id
+                                        val preparePdf = pdf && mutable.value.preview?.id != id
                                         val initialAccess =
-                                            if (prepareImage) access.copy(save = null) else access
+                                            if (prepareImage || preparePdf) access.copy(save = null)
+                                            else access
                                         val previous = mutable.value.preview(id)
                                         val sameFile = access.pointsToSameImage(previous?.access)
                                         val replaced = previous?.access?.url != null && !sameFile
@@ -1580,6 +1652,10 @@ internal constructor(
                                                 if (replaced) forgetImage(this)
                                             }
                                             copy(
+                                                item =
+                                                    if (pdf && item?.kind == ArtifactKind.File) {
+                                                        item.copy(kind = ArtifactKind.Pdf)
+                                                    } else item,
                                                 access = initialAccess,
                                                 content =
                                                     content.takeIf { !fullScreenMedia || sameFile },
@@ -1618,6 +1694,44 @@ internal constructor(
                                                 // it leaves the pager window.
                                                 kotlinx.coroutines.awaitCancellation()
                                             }
+                                        } else if (pdf) {
+                                            val pdfUrl = checkNotNull(access.url)
+                                            val cacheKey =
+                                                access.version ?: imageVersion("url", pdfUrl)
+                                            recordPdfKey(
+                                                id,
+                                                cacheKey,
+                                                info.sourceChatId
+                                                    ?: previewVisit?.threadId
+                                                    ?: mutable.value.query.chatThreadId,
+                                            )
+                                            service.pdfs.withFile<Unit>(
+                                                pdfUrl,
+                                                cacheKey,
+                                                cachedOnly = preparePdf,
+                                            ) { file ->
+                                                releaseHandoffPins()
+                                                val neighboring = mutable.value.preview?.id != id
+                                                updatePreview(id) {
+                                                    copy(
+                                                        access =
+                                                            when {
+                                                                this.access !== initialAccess ->
+                                                                    this.access
+                                                                neighboring ->
+                                                                    access.copy(save = null)
+                                                                else -> access
+                                                            },
+                                                        content =
+                                                            ArtifactContent.Pdf(
+                                                                file,
+                                                                prepared = neighboring,
+                                                            ),
+                                                        problem = null,
+                                                    )
+                                                }
+                                                kotlinx.coroutines.awaitCancellation()
+                                            }
                                         }
                                         releaseHandoffPins()
                                         if (prepareImage) {
@@ -1631,6 +1745,8 @@ internal constructor(
                                                         )
                                                         ?.bitmap,
                                             )
+                                        } else if (preparePdf) {
+                                            ArtifactContent.PreparedPdf
                                         } else {
                                             service.fileContent(resource, access)
                                         }
@@ -1651,7 +1767,8 @@ internal constructor(
                                 revokedPreviews.remove(id)
                                 copy(content = content, problem = null).also {
                                     when {
-                                        content is ArtifactContent.PreparedImage -> Unit
+                                        content is ArtifactContent.PreparedImage ||
+                                            content is ArtifactContent.PreparedPdf -> Unit
                                         it.hasReadableContent -> rememberPreview(it)
                                         else -> previews.remove(id)
                                     }
@@ -1661,7 +1778,8 @@ internal constructor(
                         val promoted = mutable.value.preview
                         if (
                             promoted?.id == id &&
-                                promoted.content is ArtifactContent.PreparedImage &&
+                                (promoted.content is ArtifactContent.PreparedImage ||
+                                    promoted.content is ArtifactContent.PreparedPdf) &&
                                 previewJobs[id] == currentCoroutineContext()[Job]
                         ) {
                             // This read began as a neighbor. Recheck access for the selected
@@ -1709,6 +1827,7 @@ internal constructor(
                         if (revoked) {
                             evictLinkEditor(failedPreview?.linkSource)
                             evictLinkEditor(previews[id]?.state?.linkSource)
+                            forgetPdf(id, failedPreview)
                         }
                         if (
                             revoked &&
@@ -1749,7 +1868,13 @@ internal constructor(
                                         revoked && (!fileAccessAuthorized || isFullScreenMedia)
                                     },
                                 problem =
-                                    if (revoked && fileAccessAuthorized && !isImage && !isVideo)
+                                    if (
+                                        revoked &&
+                                            fileAccessAuthorized &&
+                                            !isImage &&
+                                            !isVideo &&
+                                            !isPdf
+                                    )
                                         ArtifactProblem.Unavailable
                                     else errorType,
                             )
