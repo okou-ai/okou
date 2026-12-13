@@ -61,8 +61,9 @@ width for replies. Body uses Material 3 default `bodyLarge` (16/24sp), H1 uses
 700), inline code stays in plain `Monospace` with body text, and paragraph gap
 is 12dp. Wide tables scroll in their own frame with 14/20sp text, 8 × 12dp cell
 padding, 12dp corners and `SurfaceContainerHigh` header.
-Size columns from their header and body text at the current font scale,
-including bold text and monospace inline code.
+Size each column from its header and one body sample at the current font
+scale. Include bold text, monospace inline code, link labels, chat icons
+and color swatches in the measurement. Wider values can wrap.
 Allow 64–240dp including padding, with a 168dp minimum for inline images.
 Use 240dp for a visible image artifact card so its thumbnail and chevron
 leave room for the title and type at large font scales.
@@ -2459,6 +2460,8 @@ are reached through Find.
 - At 320dp with 200% text and in a wide pane, compare a short key and long
   value column, image cells and alternating rows with Find active. Keep
   short bold and inline code values on one line beside a wide column. Check
+  that a short chat link and a hex color each fit on one line with their
+  icon or swatch. Copy the table and check that only text is pasted. Verify
   that an image artifact card beside a long value shows a short title
   (`Map`) and type (`Image`) on one line each and opens the image. Scroll
   sideways and use the keyboard to copy one of two tables. Verify the

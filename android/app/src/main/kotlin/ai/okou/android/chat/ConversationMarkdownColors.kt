@@ -33,10 +33,12 @@ internal fun isExactHexRgbColor(text: String): Boolean =
     text.length == 7 && hexRgbColor.matches(text)
 
 private val SwatchShape = RoundedCornerShape(3.dp)
+internal val MarkdownSwatchPlaceholder =
+    Placeholder(1.175.em, 0.875.em, PlaceholderVerticalAlign.TextCenter)
 
 internal fun markdownColorSwatch(hex: String, border: Color): InlineTextContent {
     val color = Color(0xFF000000.toInt() or hex.substring(1).toInt(16))
-    return InlineTextContent(Placeholder(1.175.em, 0.875.em, PlaceholderVerticalAlign.TextCenter)) {
+    return InlineTextContent(MarkdownSwatchPlaceholder) {
         // These decorative boxes expose no additional accessibility label.
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
             Box(

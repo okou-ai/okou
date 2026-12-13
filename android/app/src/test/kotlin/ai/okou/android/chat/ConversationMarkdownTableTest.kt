@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
@@ -106,6 +108,33 @@ class ConversationMarkdownTableTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w320dp-h840dp-420dpi")
+    fun chatLinkAndColorFitTheirInlineIconsBesideAWideColumn() {
+        val note = "Follow the route past the station to the office"
+        var opened: ConversationLink? = null
+        show(
+            "| Thread | Color | Notes |\n| --- | --- | --- |\n" +
+                "| [Release](/chats/$CHAT_IN_PROJECT) | #336699 | $note |",
+            links =
+                ConversationLinkActions(
+                    open = { link, _ -> opened = link },
+                    restoreKey = null,
+                    restored = {},
+                ),
+        )
+        assertSingleLine("Release", withIcon = true)
+        assertSingleLine("#336699", withIcon = true)
+        compose.onNodeWithText("Release", substring = true).performFirstLinkClick()
+        assertEquals(ConversationLink.Chat(CHAT_IN_PROJECT, null), opened)
+        compose.onNodeWithContentDescription("Copy table").performClick()
+        compose.waitUntil(5_000) { clipboard() != null }
+        assertEquals(
+            "Thread\tColor\tNotes\nRelease (/chats/$CHAT_IN_PROJECT)\t#336699\t$note",
+            clipboard(),
+        )
+    }
+
+    @Test
     @Config(fontScale = 2f)
     fun shortImageCardKeepsItsTitleAndOpensBesideALongValue() {
         val image = "https://a.okou.io/aaaaaaaaaa.png"
@@ -120,13 +149,17 @@ class ConversationMarkdownTableTest {
         assertEquals(image, opened)
     }
 
-    private fun assertSingleLine(label: String) {
-        val node = compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+    private fun assertSingleLine(label: String, withIcon: Boolean = false) {
+        val node =
+            compose
+                .onNodeWithText(label, substring = withIcon, useUnmergedTree = true)
+                .assertIsDisplayed()
         val layouts = mutableListOf<TextLayoutResult>()
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
             assertTrue(it(layouts))
         }
         val layout = layouts.single()
+        if (withIcon) assertTrue(label, checkNotNull(layout.placeholderRects.single()).width > 0f)
         assertEquals(label, 1, layout.lineCount)
         assertFalse(label, layout.didOverflowHeight || layout.isLineEllipsized(0))
         // String semantics can rebuild a wider paragraph. Check the rendered line instead.
@@ -143,7 +176,11 @@ class ConversationMarkdownTableTest {
             ?.text
             ?.toString()
 
-    private fun show(source: String, artifacts: ChatArtifactActions? = null) {
+    private fun show(
+        source: String,
+        artifacts: ChatArtifactActions? = null,
+        links: ConversationLinkActions? = null,
+    ) {
         val actions = ConversationCodeActions({ _, _ -> }, null, {}, { notices.add(it) })
         compose.setContent {
             OkouTheme(false) {
@@ -153,6 +190,7 @@ class ConversationMarkdownTableTest {
                     artifacts,
                     "reply",
                     "turn",
+                    links = links,
                     code = ConversationCodeBody(actions, "reply", 0, {}),
                 )
             }

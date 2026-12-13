@@ -1870,11 +1870,23 @@ private fun tableColumnWidths(
     rows: List<List<HistoryMarkdownCell>>,
     available: Dp,
     showCards: Boolean,
+    links: ConversationLinkActions?,
 ): List<Dp> {
     val measurer = rememberTextMeasurer()
     val body = MaterialTheme.typography.bodyMedium
     val density = LocalDensity.current
-    return remember(rows, measurer, body, density, available, showCards) {
+    // Changes to focus and open callbacks do not affect link styling.
+    val mailOnly = links?.takeUnless { it.canOpenNonMail }?.isNativeMail
+    return remember(
+        rows,
+        measurer,
+        body,
+        density,
+        available,
+        showCards,
+        links?.canOpenNonMail,
+        mailOnly,
+    ) {
         with(density) {
             val maximum = 240.dp
             val header = body.copy(fontWeight = FontWeight.SemiBold)
@@ -1884,9 +1896,9 @@ private fun tableColumnWidths(
             fun width(text: AnnotatedString, style: TextStyle): Dp {
                 if (text.isEmpty()) return 0.dp
                 if (text.length > 96) return maximum
-                val layout =
-                    measurer.measure(text, style, softWrap = false, constraints = constraints)
-                return (layout.size.width + padding).toDp()
+                val textWidth =
+                    measurer.conversationTextWidth(text, style, constraints, density, links)
+                return (textWidth + padding).toDp()
             }
             // Bound extra text layout to the header and one body sample per column.
             val preferred =
@@ -1981,7 +1993,8 @@ private fun HistoryMarkdownTable(
     if (rows.firstOrNull().isNullOrEmpty()) return
     val colors = MaterialTheme.colorScheme
     BoxWithConstraints(modifier) {
-        val widths = tableColumnWidths(rows, maxWidth, showCards = artifactTurnKey != null)
+        val widths =
+            tableColumnWidths(rows, maxWidth, showCards = artifactTurnKey != null, links = links)
         val gridWidth = widths.fold(0.dp, Dp::plus)
         Surface(
             Modifier.width(gridWidth).conversationFrame(),
