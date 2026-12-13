@@ -157,13 +157,15 @@ internal fun SessionRoot(
                 ?: cached?.draftComposer
                 ?: (state.opening as? OpeningWorkspace.CheckingAccess)?.draftComposer
         val clearPendingCamera =
-            when (state.stage) {
-                SessionStage.SignIn,
-                SessionStage.ChooseWorkspace,
-                SessionStage.AccessRemoved,
-                SessionStage.UpdateRequired -> true
-                else -> false
-            }
+            state.signingOut ||
+                state.workspaceSwitch?.failed == false ||
+                when (state.stage) {
+                    SessionStage.SignIn,
+                    SessionStage.ChooseWorkspace,
+                    SessionStage.AccessRemoved,
+                    SessionStage.UpdateRequired -> true
+                    else -> false
+                }
         val cameraCapture =
             rememberChatCameraCapture(
                 activeWorkspaceKey = identity?.workspaceStorageKey(),

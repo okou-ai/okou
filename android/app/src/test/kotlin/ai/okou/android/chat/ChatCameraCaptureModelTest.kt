@@ -272,6 +272,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
             advanceUntilIdle()
 
             assertFalse(tempDir.exists())
+            assertTrue(store.attachmentDirectory(identity).listFiles().orEmpty().isEmpty())
             assertTrue(composer.uiState.value.attachments(fork).isEmpty())
             assertTrue(composer.uiState.value.attachments(existing).isEmpty())
             assertTrue(composer.uiState.value.attachments(ComposerTarget()).isEmpty())

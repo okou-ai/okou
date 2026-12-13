@@ -106,6 +106,13 @@ internal fun rememberChatCameraCapture(
         if (!hasCamera || pending != null) return@ChatCameraCapture
         val captureId = UUID.randomUUID().toString()
         val filename = cameraCaptureFilename()
+        fun failLaunch() {
+            pending = null
+            scope.launch(NonCancellable + Dispatchers.IO) {
+                deleteCameraCapture(context.cacheDir, captureId)
+            }
+            onUnavailable()
+        }
         val file = cameraCaptureFile(context.cacheDir, captureId, filename)
         if (file == null) {
             onUnavailable()
@@ -123,39 +130,22 @@ internal fun rememberChatCameraCapture(
                     file,
                 )
             } catch (_: IOException) {
-                scope.launch(NonCancellable + Dispatchers.IO) {
-                    deleteCameraCapture(context.cacheDir, captureId)
-                }
-                onUnavailable()
+                failLaunch()
                 return@ChatCameraCapture
             } catch (_: IllegalArgumentException) {
-                scope.launch(NonCancellable + Dispatchers.IO) {
-                    deleteCameraCapture(context.cacheDir, captureId)
-                }
-                onUnavailable()
+                failLaunch()
                 return@ChatCameraCapture
             } catch (_: SecurityException) {
-                scope.launch(NonCancellable + Dispatchers.IO) {
-                    deleteCameraCapture(context.cacheDir, captureId)
-                }
-                onUnavailable()
+                failLaunch()
                 return@ChatCameraCapture
             }
         pending = PendingCameraCapture(workspaceKey, draftKey, targetKey, captureId, filename)
         try {
             takePicture.launch(uri)
         } catch (_: ActivityNotFoundException) {
-            pending = null
-            scope.launch(NonCancellable + Dispatchers.IO) {
-                deleteCameraCapture(context.cacheDir, captureId)
-            }
-            onUnavailable()
+            failLaunch()
         } catch (_: SecurityException) {
-            pending = null
-            scope.launch(NonCancellable + Dispatchers.IO) {
-                deleteCameraCapture(context.cacheDir, captureId)
-            }
-            onUnavailable()
+            failLaunch()
         }
     }
 }

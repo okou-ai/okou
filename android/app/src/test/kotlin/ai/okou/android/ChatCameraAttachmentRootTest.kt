@@ -678,6 +678,68 @@ class ChatCameraAttachmentRootTest {
     }
 
     @Test
+    fun inFlightSignOutDiscardsPendingCaptureWithoutAttaching() {
+        setCameraHardware(true)
+        val uploadedNames = CopyOnWriteArrayList<String>()
+        enableAttachmentFixture(uploadedNames)
+        val auth = app.authentication as TestAuthentication
+        val signOutGate = CompletableDeferred<Unit>()
+        auth.signOutAction = {
+            signOutGate.await()
+            error("Sign-out aborted")
+        }
+        app.contextGate.countDown()
+        app.sendGate.countDown()
+
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            try {
+                openNewChat()
+                compose.onNodeWithTag("chat-options-button").performClick()
+                compose.onNodeWithTag("chat-options-camera").performClick()
+
+                var requestCode = 0
+                scenario.onActivity { activity ->
+                    val started = checkNotNull(shadowOf(activity).nextStartedActivityForResult)
+                    requestCode = started.requestCode
+                    checkNotNull(app.contentResolver.openOutputStream(outputUriOf(started.intent)))
+                        .use { it.write(sampleJpeg) }
+                }
+                assertEquals(1, captureDirCount())
+
+                scenario.onActivity { activity ->
+                    val session = ViewModelProvider(activity)[SessionModel::class.java]
+                    session.signOut(session.uiState.value.generation)
+                }
+                waitUntilIdle { captureDirCount() == 0 }
+
+                scenario.onActivity { activity ->
+                    activity.activityResultRegistry.dispatchResult(
+                        requestCode,
+                        Activity.RESULT_OK,
+                        null,
+                    )
+                }
+                waitUntilIdle { captureDirCount() == 0 }
+                scenario.onActivity { activity ->
+                    val ready =
+                        ViewModelProvider(activity)[SessionModel::class.java].uiState.value.ready
+                    assertTrue(
+                        ready
+                            ?.composer
+                            ?.uiState
+                            ?.value
+                            ?.attachments(ComposerTarget())
+                            .isNullOrEmpty(),
+                    )
+                }
+                assertTrue(uploadedNames.isEmpty())
+            } finally {
+                signOutGate.complete(Unit)
+            }
+        }
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w320dp-h560dp-notnight")
     fun compactLargeTextChatOptionsKeepsTakePhotoReadableAndAccessible() {
         setCameraHardware(true)

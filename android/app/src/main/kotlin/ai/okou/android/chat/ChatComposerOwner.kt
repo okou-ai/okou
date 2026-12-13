@@ -1116,8 +1116,11 @@ internal class ChatComposerOwner(
                         attachmentUploads.start(remote, attachment)
                     }
                 } finally {
-                    withContext(NonCancellable + store.dispatcher) { deleteTempCapture() }
-                    stagedKey?.let(attachmentUploads::discard)
+                    val orphanStagedKey = stagedKey
+                    withContext(NonCancellable + store.dispatcher) {
+                        deleteTempCapture()
+                        orphanStagedKey?.let { attachmentUploads.file(it).delete() }
+                    }
                     val state = mutable.value
                     mutable.value =
                         state.copy(
