@@ -238,7 +238,7 @@ function buildProjectContext(context: ThreadProjectContext | null): string {
     current
       ? `Current Project: ${JSON.stringify(current.name)} (PROJECT_ID=${current.id})`
       : "This conversation is currently unassigned to a Project.",
-    "Discover ALL related conversations with `okou chat list --project-id <PROJECT_ID> --limit all --json`, including your authorized archived and muted chats. Read relevant history with `okou chat messages --thread-id <id> --output-dir /tmp/okou-chat-history`. Check current availability with `okou project get <PROJECT_ID> --json`. Each call checks ownership and membership. A mention does not move this conversation, change its execution context, or grant access to accounts, credentials, Instructions or private data.",
+    "Discover all related conversations with `okou chat list --project-id <PROJECT_ID> --limit all --json`, including your authorized archived and muted chats. Read relevant history with `okou chat messages --thread-id <id> --output-dir /tmp/okou-chat-history`. Check current availability with `okou project get <PROJECT_ID> --json`. Each call checks ownership and membership. A mention does not move this conversation, change its execution context, or grant access to accounts, credentials, Instructions or private data.",
   ].join("\n\n");
 }
 

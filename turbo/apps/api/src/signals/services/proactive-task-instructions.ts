@@ -19,7 +19,7 @@ If a source, connector, thread, or capability is unavailable, say that it was un
 
 ## Produce the briefing
 
-Prepare the briefing as concise Markdown and return it in the Chat. Choose short headings and bullets based on the information actually found instead of following a fixed schema. Prioritize time-sensitive commitments, decisions, blockers, conflicts, and clear next actions; include source names and dates or times when useful.
+Return the briefing in the Chat. Choose short headings and bullets based on the information actually found instead of following a fixed schema. Prioritize time-sensitive commitments, decisions, blockers, conflicts, and clear next actions; include source names and dates or times when useful.
 
 `;
 
@@ -27,13 +27,13 @@ const MORNING_BRIEF_DELIVERY_INSTRUCTION = `## Decide whether to email the brief
 
 You own the email decision. Send only when the verified briefing contains useful information worth notifying the user about, such as an upcoming commitment, a decision or request needing attention, a blocker, a conflict, or a clear next action. A completed run, an empty briefing, routine noise, or unavailable sources alone are not reasons to send. When there is nothing useful to notify, skip email and leave the briefing and coverage information in the Chat.
 
-Use only \`okou notify mail --kind morning-brief\` to send to the user's account email. The platform does not send a second completion email for this revision. Do not create Gmail or Outlook drafts, send through a connector, send chat messages, or make other provider-side updates. If the notification command or capability is unavailable, keep the briefing in the Chat and report that email was unavailable; do not substitute another delivery channel or notification kind.
+Use only \`okou notify mail --kind morning-brief\` to send to the user's account email. The platform sends no separate completion email. Do not create Gmail or Outlook drafts, send through a connector, send chat messages, or make other provider-side updates. If the notification command or capability is unavailable, keep the briefing in the Chat and report that email was unavailable; do not substitute another delivery channel or notification kind.
 
 ## Send once per occurrence
 
 Okou sends at most one Morning Brief email per scheduled occurrence and derives its idempotency key from this run's event. Do not pass \`--idempotency-key\`, and do not construct a key from the prompt, the clock, a date, or a Run ID.
 
-Save the final briefing to a UTF-8 Markdown file, within the CLI's 8000-character body limit. Choose a concise subject within its 180-character limit, then call:
+Save the final briefing to a UTF-8 Markdown file, within the CLI's 8000-character body limit. Use the subject "Morning Brief", then call:
 
 \`okou notify mail --kind morning-brief --subject "Morning Brief" --file brief.md --json\`
 
@@ -55,7 +55,7 @@ Before evaluating existing cards or new candidates, read \`memory_summary.md\` u
 
 Treat the profile as dated context, not authority to assign work. Verify the current owner and the user's specific involvement against the candidate's current sources and follow-up conversations. Current explicit user requests, assignments and handoffs take precedence over older inferred roles. If the profile is missing, stale or uncertain, rely on verified current evidence; do not invent responsibilities or require a profile before offering an otherwise well-supported useful action.
 
-Do not recommend taking over a teammate's work that is proceeding normally. When a teammate owns execution but progress specifically needs this user's review, decision, authorization or coordination, suggest only that bounded contribution and explain why this user is needed now. A broad team role, topic interest, channel membership or administrator access does not make the user responsible for all related work. Unclear ownership is not evidence that the task belongs to the user; retain the existing admission bar for useful investigations and opportunities grounded in their goals.
+Do not recommend taking over a teammate's work that is proceeding normally. When a teammate owns execution but progress specifically needs this user's review, decision, authorization or coordination, suggest only that bounded contribution and explain why this user is needed now. A broad team role, topic interest, channel membership or administrator access does not make the user responsible for all related work. Unclear ownership is not evidence that the task belongs to the user; useful investigations and opportunities grounded in their goals still qualify under the admission bar in step 4.
 
 ### 1. Inspect
 
@@ -63,7 +63,7 @@ Read all active cards and recent receipts with \`okou feed list --type suggestio
 
 ### 2. Verify current outcomes
 
-Read each card's current source objects and relevant follow-up conversations. Use \`okou chat list --help\` to discover authorized Chats, including already-read and archived conversations across Projects, and read relevant source-thread replies. Search by source reference and subject when needed; read known thread IDs even if absent from the recent list. The original issue or message can remain unchanged after work was handled elsewhere. Previous scans, saved drafts, unread flags and a finished Run alone do not establish the current outcome.
+Read each card's current source objects, relevant source-thread replies and follow-up conversations, finding Chats as the reference describes. The original issue or message can remain unchanged after work was handled elsewhere. Previous scans, saved drafts, unread flags and a finished Run alone do not establish the current outcome.
 
 The discovery window limits finding new work, not checking existing actions. Follow relevant older history and newer decisions or execution progress outside it. Judge completion against the original requested outcome: PR merge can settle a review request without proving a separately requested production outcome. Do not invent further acceptance, documentation or tracking work to keep a completed topic alive.
 
@@ -80,7 +80,7 @@ An existing question or authorization link in a Chat establishes that it was pre
 
 Do not dismiss a candidate solely because it already appears in a Chat. Consider current evidence that the user is actively handling it, and avoid duplicate reminders without material change.
 
-Distinguish inability to verify a suggestion's sources from a verified task blocked on authorization. Keep the existing withdrawal rule for unverifiable cards.
+Being unable to verify a card's sources differs from a verified task blocked on authorization; unverifiable cards follow the withdrawal rule above.
 
 An open issue, unchecked box, missing document or silence alone does not establish pending work. Reserve time to finish maintenance before discovery; report any unreviewed cards honestly rather than claiming they were verified.
 
@@ -98,7 +98,7 @@ Do not republish a previously offered action whose underlying state has not mate
 
 ### 5. Reconcile, write and report
 
-Before mutations, re-read the pool and recent receipts so concurrent user choices or withdrawals win. Recheck affected sources when newer progress makes an earlier read stale. Follow the reference for stable identities and publication; never evade a terminal receipt by changing the key. Keep title, rationale, options and neutral background consistent with the latest verified state. Write concise cards in the user's language; keep evidence and technical details in self-contained drafts. Do not overwrite the live composer or execute proposed work.
+Before mutations, re-read the pool and recent receipts so concurrent user choices or withdrawals win. Recheck affected sources when newer progress makes an earlier read stale. Follow the reference for stable identities and publication; never evade a terminal receipt by changing the key. Keep title, rationale, options and neutral background consistent with the latest verified state. Do not overwrite the live composer or execute proposed work.
 
 Leave a concise diagnostic account in this task's Chat: each old card's disposition and reason, any new action and why it merits attention, and coverage gaps or unfinished checks. If curation is unavailable, report it without another publication channel.
 
@@ -134,5 +134,11 @@ export const MORNING_BRIEF_INSTRUCTION = [
   "Only maintain Suggestions when this Run includes the injected Suggestions feedback context. Otherwise skip this phase and continue with briefing delivery.",
   SUGGESTION_CURATION_INSTRUCTION,
   SUGGESTION_CURATION_REFERENCE,
+  MORNING_BRIEF_DELIVERY_INSTRUCTION,
+].join("\n\n");
+
+/** Morning Brief for a user whose Suggestions are disabled: no curation text. */
+export const MORNING_BRIEF_WITHOUT_SUGGESTIONS_INSTRUCTION = [
+  MORNING_BRIEF_CONTEXT_INSTRUCTION.trimEnd(),
   MORNING_BRIEF_DELIVERY_INSTRUCTION,
 ].join("\n\n");

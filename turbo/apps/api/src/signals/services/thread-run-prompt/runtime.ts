@@ -41,7 +41,7 @@ const BUILT_IN_IMAGE_MODEL_PROMPT = [
   "# Built-in image model",
   "",
   "To identify the built-in image model for this run, read `printenv OKOU_RUN_IMAGE_MODEL`.",
-  "- This model is fixed for the run. Do not pass `--model` to image generation commands.",
+  "- This model is fixed for the run; built-in `okou generate image` has no model option.",
   "- The user can change their default image model in Settings › Built-in tools.",
   "- Image generation through a connected third-party service chooses its model separately; this setting does not apply to that path.",
 ].join("\n");

@@ -59,13 +59,13 @@ export function presentationDeliveryInstructions(
     return [
       "- Author an editable native PPTX directly with the selected package; do not author HTML first or convert an HTML deck.",
       "- Follow the package's PowerPoint export and verification workflow, then render and inspect its slide images before delivery.",
-      "- Deliver the final .pptx with this integration's upload-file command. Do not host an HTML deck instead. Deliver one format unless the user requests multiple formats.",
+      "- Deliver the final .pptx with this integration's upload-file command. Do not host an HTML deck instead.",
       "- Return the exact URL printed by the file delivery command.",
     ];
   }
   const hostCommand =
     options.hostCommand ??
-    "okou host <output-dir> --site <slug> --artifact-kind presentation-html --preview ./generated/previews/cover.png --json";
+    'okou host <output-dir> --site <slug> --title "<presentation title>" --artifact-kind presentation-html --preview ./generated/previews/cover.png --json';
   return [
     "- If the resolved new-presentation output is PPTX but the selected template is HTML-only, follow the platform's available conversion instructions. Otherwise, follow the HTML preview and hosting steps below.",
     ...artifactPreviewInstructions(),

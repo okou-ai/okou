@@ -1,4 +1,5 @@
 import { proactiveInstructions } from "../proactive-run-context.service";
+import { MORNING_BRIEF_WITHOUT_SUGGESTIONS_INSTRUCTION } from "../proactive-task-instructions";
 import {
   mergeRunPrompt,
   renderRunPrompts,
@@ -88,14 +89,17 @@ function createIntegrationPrompts(
       if (!source) {
         return null;
       }
-      const permission =
-        source.task === "morning-brief" && !source.suggestionsEnabled
-          ? "\nSuggestions are disabled for this Morning Brief. Skip all Suggestions maintenance."
-          : "";
+      const suggestionsDisabledBrief =
+        source.task === "morning-brief" && !source.suggestionsEnabled;
+      const permission = suggestionsDisabledBrief
+        ? "\nSuggestions are disabled for this Morning Brief. Skip all Suggestions maintenance."
+        : "";
       return {
         userPromptVariables: {
           message: [
-            proactiveInstructions[source.task],
+            suggestionsDisabledBrief
+              ? MORNING_BRIEF_WITHOUT_SUGGESTIONS_INSTRUCTION
+              : proactiveInstructions[source.task],
             `Scheduled occurrence (UTC): ${source.scheduledAt.toISOString()}`,
             permission,
           ]
@@ -257,6 +261,7 @@ function createSharedPromptSources(
   const systemSkills$ = createSystemSkills(
     disabledPaidTools$,
     threadContext.executionPackageSources$,
+    featureSwitches$,
   );
   const packageSources$ = computed(async (get) => {
     const [templates, connectors, systemSkills] = await Promise.all([
