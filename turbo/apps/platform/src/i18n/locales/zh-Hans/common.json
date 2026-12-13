@@ -5241,9 +5241,9 @@
     "watching": "只读"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "更改后立即应用于此设备上的所有连接。",
+    "accessImmediateHelp": "撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
     "accessOff": "访问已关闭",
-    "accessScope": "访问权限更改会立即对所有聊天生效。",
+    "accessScope": "撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
     "accessUntil": "至 {{time}}",
     "agentAccess": "Agent 访问权限",
     "allowOneHour": "允许 1 小时",
@@ -5302,7 +5302,7 @@
     "shared": "已分享",
     "shareDevice": "分享电脑",
     "sharedWithMe": "分享给我的",
-    "sharingHelp": "成员可自行授权自己的 Agent 在这台电脑上执行命令、访问文件和转发这台电脑能访问的任意 TCP 端口。只有你能管理分享。",
+    "sharingHelp": "成员可自行授权自己的 Agent 在这台电脑上执行命令、访问文件和转发这台电脑能访问的任意 TCP 端口。只有你能管理分享。 成员可以打开本地 Shell，查看、接管或结束现有终端。 撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
     "slow": "延迟高",
     "specificMembers": "指定成员",
     "title": "远程设备",
@@ -6219,6 +6219,22 @@
       "thread_one": "{{value}} 个会话",
       "thread_other": "{{value}} 个会话"
     }
+  },
+  "webTerminal": {
+    "connecting": "正在连接…",
+    "control": "你正在控制",
+    "create": "新建终端",
+    "denied": "无权访问。",
+    "disconnected": "连接已断开。请先重连并检查执行结果，再决定是否重复命令。",
+    "end": "为所有人结束",
+    "hint": "请选择或新建终端。离开后 Shell 仍会运行。",
+    "leave": "离开",
+    "refresh": "刷新",
+    "retry": "重新连接",
+    "take": "接管",
+    "title": "终端",
+    "unavailable": "无法打开终端，请刷新列表或结束闲置会话。",
+    "watching": "正在观看"
   },
   "workflows": {
     "automations": {

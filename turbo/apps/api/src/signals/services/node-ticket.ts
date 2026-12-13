@@ -79,6 +79,7 @@ export function signNodeTicket(
     readonly scope:
       | readonly NodeTunnelService[]
       | readonly ["svc:vnc"]
+      | readonly ["svc:terminal"]
       | readonly ["svc:agent"];
     readonly ticketId?: string;
     readonly ownerSession?: boolean;
@@ -94,7 +95,9 @@ export function signNodeTicket(
 ): { readonly ticket: string; readonly ticketExp: number } {
   const key = getNodeTicketKey();
   const lifetime =
-    params.scope[0] === "svc:vnc" ? 15 * 60 : NODE_TICKET_TTL_SECONDS;
+    params.scope[0] === "svc:vnc" || params.scope[0] === "svc:terminal"
+      ? 15 * 60
+      : NODE_TICKET_TTL_SECONDS;
   const ttlSeconds = Math.max(
     1,
     Math.min(lifetime, params.maxTtlSeconds ?? lifetime),

@@ -5342,9 +5342,9 @@
     "watching": "Solo ver"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "Se aplica de inmediato a todas las conexiones de este dispositivo.",
+    "accessImmediateHelp": "La revocación bloquea nuevos accesos en todos los chats. Las conexiones WebRTC activas pueden permanecer abiertas.",
     "accessOff": "Sin acceso",
-    "accessScope": "Los cambios de acceso se aplican de inmediato a todos los chats.",
+    "accessScope": "La revocación bloquea nuevos accesos en todos los chats. Las conexiones WebRTC activas pueden permanecer abiertas.",
     "accessUntil": "hasta {{time}}",
     "agentAccess": "Permisos del agente",
     "allowOneHour": "Permitir durante 1 hora",
@@ -5403,7 +5403,7 @@
     "shared": "Compartido",
     "shareDevice": "Compartir equipo",
     "sharedWithMe": "Compartido conmigo",
-    "sharingHelp": "Los miembros pueden autorizar a sus agentes a ejecutar comandos, acceder a archivos y reenviar cualquier puerto TCP accesible desde este equipo. Solo tú gestionas el uso compartido.",
+    "sharingHelp": "Los miembros pueden autorizar a sus agentes a ejecutar comandos, acceder a archivos y reenviar cualquier puerto TCP accesible desde este equipo. Solo tú gestionas el uso compartido. Los miembros pueden abrir una shell local y ver, controlar o cerrar terminales existentes. La revocación bloquea nuevos accesos en todos los chats. Las conexiones WebRTC activas pueden permanecer abiertas.",
     "slow": "Latencia alta",
     "specificMembers": "Miembros específicos",
     "title": "Dispositivos remotos",
@@ -6329,6 +6329,22 @@
       "thread_many": "{{value}} hilos",
       "thread_other": "{{value}} hilos"
     }
+  },
+  "webTerminal": {
+    "connecting": "Conectando…",
+    "control": "Tienes el control",
+    "create": "Nueva terminal",
+    "denied": "Acceso denegado.",
+    "disconnected": "Desconectado. Comprueba el resultado antes de repetir un comando.",
+    "end": "Cerrar para todos",
+    "hint": "Elige o crea una terminal. La shell sigue activa al salir.",
+    "leave": "Salir",
+    "refresh": "Actualizar",
+    "retry": "Reconectar",
+    "take": "Tomar el control",
+    "title": "Terminal",
+    "unavailable": "No se pudo abrir. Actualiza o cierra una sesión sin usar.",
+    "watching": "Observando"
   },
   "workflows": {
     "automations": {

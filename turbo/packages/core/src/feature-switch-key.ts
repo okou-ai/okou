@@ -55,6 +55,7 @@ export enum FeatureSwitchKey {
   UsageSubscriptionTokens = "usageSubscriptionTokens",
   StrictModelProviderFirewall = "strictModelProviderFirewall",
   RemoteSharing = "remoteSharing",
+  WebTerminal = "webTerminal",
   NodeOwnerAccess = "nodeOwnerAccess",
   NodeWebRtc = "nodeWebRtc",
   RemoteServicePermissions = "remoteServicePermissions",

@@ -15,6 +15,10 @@ export const remoteSharingEnabled$ = computed(async (get) => {
   return isFeatureEnabled(FeatureSwitchKey.RemoteSharing, await get(context$));
 });
 
+export const webTerminalEnabled$ = computed(async (get) => {
+  return isFeatureEnabled(FeatureSwitchKey.WebTerminal, await get(context$));
+});
+
 export const nodeWebRtcEnabled$ = computed(async (get) => {
   return isFeatureEnabled(FeatureSwitchKey.NodeWebRtc, await get(context$));
 });

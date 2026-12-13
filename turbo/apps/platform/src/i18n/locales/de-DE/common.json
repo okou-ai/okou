@@ -5270,9 +5270,9 @@
     "watching": "Nur Ansicht"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "Gilt sofort für alle Verbindungen auf diesem Gerät.",
+    "accessImmediateHelp": "Der Widerruf sperrt neue Zugriffe in allen Chats. Bestehende WebRTC-Verbindungen können offen bleiben.",
     "accessOff": "Zugriff aus",
-    "accessScope": "Zugriffsänderungen gelten sofort für alle Chats.",
+    "accessScope": "Der Widerruf sperrt neue Zugriffe in allen Chats. Bestehende WebRTC-Verbindungen können offen bleiben.",
     "accessUntil": "bis {{time}}",
     "agentAccess": "Agentenberechtigungen",
     "allowOneHour": "Für 1 Stunde erlauben",
@@ -5331,7 +5331,7 @@
     "shared": "Geteilt",
     "shareDevice": "Computer teilen",
     "sharedWithMe": "Mit mir geteilt",
-    "sharingHelp": "Mitglieder können ihren Agenten erlauben, Befehle auszuführen, auf Dateien zuzugreifen und alle von diesem Computer erreichbaren TCP-Ports weiterzuleiten. Nur du verwaltest die Freigabe.",
+    "sharingHelp": "Mitglieder können ihren Agenten erlauben, Befehle auszuführen, auf Dateien zuzugreifen und alle von diesem Computer erreichbaren TCP-Ports weiterzuleiten. Nur du verwaltest die Freigabe. Mitglieder können eine lokale Shell öffnen und bestehende Terminals ansehen, übernehmen oder beenden. Der Widerruf sperrt neue Zugriffe in allen Chats. Bestehende WebRTC-Verbindungen können offen bleiben.",
     "slow": "Hohe Latenz",
     "specificMembers": "Bestimmte Mitglieder",
     "title": "Remote-Geräte",
@@ -6250,6 +6250,22 @@
       "thread_one": "{{value}} Thread",
       "thread_other": "{{value}} Threads"
     }
+  },
+  "webTerminal": {
+    "connecting": "Verbindung wird hergestellt…",
+    "control": "Sie haben die Kontrolle",
+    "create": "Neues Terminal",
+    "denied": "Zugriff verweigert.",
+    "disconnected": "Verbindung getrennt. Vor erneuter Eingabe Ergebnis prüfen.",
+    "end": "Für alle beenden",
+    "hint": "Terminal wählen oder erstellen. Die Shell läuft nach dem Verlassen weiter.",
+    "leave": "Verlassen",
+    "refresh": "Aktualisieren",
+    "retry": "Neu verbinden",
+    "take": "Übernehmen",
+    "title": "Terminal",
+    "unavailable": "Öffnen fehlgeschlagen. Liste aktualisieren oder ungenutztes Terminal beenden.",
+    "watching": "Zuschauen"
   },
   "workflows": {
     "automations": {

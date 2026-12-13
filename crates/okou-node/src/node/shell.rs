@@ -41,7 +41,7 @@ impl ShellEnv {
 }
 
 /// `$SHELL`, else the platform default, like the legacy remote exec.
-fn user_shell() -> PathBuf {
+pub(super) fn user_shell() -> PathBuf {
     match std::env::var_os("SHELL").filter(|shell| !shell.is_empty()) {
         Some(shell) => shell.into(),
         None if cfg!(target_os = "macos") => "/bin/zsh".into(),
