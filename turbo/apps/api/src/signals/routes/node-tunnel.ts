@@ -80,6 +80,7 @@ type NodeAccess =
       readonly connectionGeneration: number;
       readonly localPort: number | null;
       readonly maxTtlSeconds: number | undefined;
+      readonly accessDeadline: number | undefined;
       readonly browser: boolean;
       /** The calling run, for agent tokens. */
       readonly runId: string | null;
@@ -167,6 +168,7 @@ const resolveNodeAccess$ = command(
             connectionGeneration: access.connectionGeneration,
             localPort: access.localPort,
             maxTtlSeconds: access.maxTtlSeconds,
+            accessDeadline: access.accessDeadline,
             browser: true,
             runId: null,
           };
@@ -208,6 +210,7 @@ const resolveNodeAccess$ = command(
           connectionGeneration: access.connectionGeneration,
           localPort: access.localPort,
           maxTtlSeconds: access.maxTtlSeconds,
+          accessDeadline: access.accessDeadline,
           browser: false,
           runId: target.runId,
         };
@@ -268,6 +271,7 @@ const createTicketInner$ = command(
       userId: auth.userId,
       scope: body.data.services,
       maxTtlSeconds: loopbackOnly ? undefined : access.maxTtlSeconds,
+      accessDeadline: loopbackOnly ? undefined : access.accessDeadline,
       loopbackOnly,
     });
     return {
@@ -335,6 +339,7 @@ const openDesktopInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     scope: ["svc:vnc"],
     ticketId,
     maxTtlSeconds: access.maxTtlSeconds,
+    accessDeadline: access.accessDeadline,
     loopbackOnly: false,
   });
   const pipe = await set(wakePipe$, access, { ticketId, pairingKey }, signal);

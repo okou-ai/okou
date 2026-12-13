@@ -13,7 +13,7 @@ const loopback = "127.0.0.1";
 export function desktop(cli: Context) {
   const id = randomUUID();
   const device = {
-    id: randomUUID(),
+    id,
     displayName: "Studio",
     accessAllowed: true,
     accessExpiresAt: null,

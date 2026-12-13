@@ -884,6 +884,7 @@ export const resolveAgentNodeAccess$ = command(
         readonly connectionGeneration: number;
         readonly localPort: number | null;
         readonly maxTtlSeconds?: number;
+        readonly accessDeadline?: number;
       }
     | { readonly status: "not_authorized" }
     | { readonly status: "host_offline" }
@@ -956,7 +957,11 @@ export const resolveAgentNodeAccess$ = command(
       if (remainingSeconds <= 0) {
         return { status: "not_authorized" };
       }
-      return { ...allowedBase, maxTtlSeconds: remainingSeconds };
+      return {
+        ...allowedBase,
+        accessDeadline: Math.floor(device.accessExpiresAt.getTime() / 1000),
+        maxTtlSeconds: remainingSeconds,
+      };
     }
     return allowedBase;
   },
@@ -1032,6 +1037,7 @@ export const resolveBrowserNodeAccess$ = command(
         readonly connectionGeneration: number;
         readonly localPort: number | null;
         readonly maxTtlSeconds?: number;
+        readonly accessDeadline?: number;
       }
     | { readonly status: "not_found" }
     | { readonly status: "device_access_required" }
@@ -1117,6 +1123,7 @@ export const resolveBrowserNodeAccess$ = command(
         hostId: host.id,
         connectionGeneration: host.connectionGeneration,
         localPort: host.localPort,
+        accessDeadline: Math.floor(device.accessExpiresAt.getTime() / 1000),
         maxTtlSeconds: remainingSeconds,
       };
     }

@@ -79,6 +79,8 @@ export function signNodeTicket(
       | readonly ["svc:agent"];
     readonly ticketId?: string;
     readonly maxTtlSeconds?: number;
+    /** Absolute owner-grant deadline, independent of short-lived ticket renewal. */
+    readonly accessDeadline?: number | undefined;
     /** Restricts the ticket to the node's loopback link (`link: "loopback"`). */
     readonly loopbackOnly: boolean;
   },
@@ -91,7 +93,7 @@ export function signNodeTicket(
     1,
     Math.min(lifetime, params.maxTtlSeconds ?? lifetime),
   );
-  const exp = iat + ttlSeconds;
+  const exp = Math.min(iat + ttlSeconds, params.accessDeadline ?? Infinity);
   const signingInput = `${base64UrlJson({
     alg: "EdDSA",
     typ: NODE_TICKET_TYPE,
@@ -103,6 +105,7 @@ export function signNodeTicket(
     scope: params.scope,
     iat,
     exp,
+    access_exp: params.accessDeadline,
     jti: params.ticketId ?? randomUUID(),
     ...(params.loopbackOnly ? { link: "loopback" } : {}),
   })}`;

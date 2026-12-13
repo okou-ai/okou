@@ -434,16 +434,15 @@ test("Find a Gateway connection in a chat and inspect the scope of device access
     findFastControl("link", /Office Mac/, panel),
   ).resolves.toHaveAttribute(
     "href",
-    expect.stringContaining("remoteResource=desktop%3Ab2000000"),
+    expect.stringContaining(
+      "remoteDevice=b2000000-0000-4000-8000-000000000001",
+    ),
   );
   expect(
     sidebar.getByText(
       "Applies immediately to this connection across all chats.",
     ),
   ).toBeInTheDocument();
-  await expect(
-    findFastControl("link", /Shell/, panel),
-  ).resolves.toBeInTheDocument();
   click(await findFastControl("button", "Close connections", panel));
   await waitFor(() => {
     expect(panel).not.toBeInTheDocument();

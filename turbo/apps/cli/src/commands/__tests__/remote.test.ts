@@ -411,3 +411,47 @@ it("supports --stdin on remote exec and rejects ambiguous or empty input", async
   expect(stdoutChunks.join("")).toBe("ran-from-stdin\n");
   expect(process.exitCode).toBe(0);
 });
+
+it("shows and manages one Gateway by its registration ID while ignoring a draining API's group grant", async () => {
+  vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
+  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+  const root = "http://localhost:3000/api";
+  const gateway = root + "/remote-devices/" + desktopConnectionId;
+  const mutations: unknown[] = [];
+  server.use(
+    http.get(root + "/run/remote-devices/directory", () => {
+      return HttpResponse.json({
+        chatThreadId,
+        devices: [
+          ...devices,
+          {
+            ...devices[0],
+            id: "b0000000-0000-4000-8000-000000000001",
+            accessAllowed: true,
+          },
+        ],
+      });
+    }),
+    http.patch(gateway, async ({ request }) => {
+      mutations.push(await request.json());
+      return HttpResponse.json({ ...devices[0], displayName: "Studio" });
+    }),
+    http.delete(gateway, () => {
+      mutations.push("deleted");
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const remote = createRemoteCommand();
+  await remote.parseAsync(["list", "--json"], { from: "user" });
+  expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual({ connections });
+  await remote.parseAsync(["show", desktopConnectionId, "--json"], {
+    from: "user",
+  });
+  expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual(connections[0]);
+  await remote.parseAsync(["rename", desktopConnectionId, "Studio"], {
+    from: "user",
+  });
+  await remote.parseAsync(["delete", desktopConnectionId], { from: "user" });
+  expect(mutations).toEqual([{ displayName: "Studio" }, "deleted"]);
+});

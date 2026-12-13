@@ -338,6 +338,14 @@ describe("node tunnel routes", () => {
     const capped = await withMockNowForTest(approvedAt, () => {
       return requestBoth(host.hostId, 200);
     });
+    for (const ticket of [
+      capped.ticket.body.ticket,
+      capped.desktop.body.authorization.ticket,
+    ]) {
+      expect(decodeSegment(ticket.split(".")[1])).toMatchObject({
+        access_exp: Math.floor(approvedAt / 1000) + 120,
+      });
+    }
     expect(capped.ticket.body.ticketExp).toBe(
       Math.floor(approvedAt / 1000) + 120,
     );

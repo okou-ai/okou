@@ -11,7 +11,8 @@ import {
   memberMemories,
   memoryVersions,
 } from "@okouai/db/schema/member-memory";
-import { phoneUseDevices, phoneUseGrants } from "@okouai/db/schema/phone-use";
+import { phoneUseDevices } from "@okouai/db/runtime/phone-use";
+import { phoneUseGrants } from "@okouai/db/schema/phone-use";
 import { projects } from "@okouai/db/schema/project";
 import { systemStoragePresignedUrlCache } from "@okouai/db/runtime/system-storage-presigned-url-cache";
 import { computed } from "ccstate";
