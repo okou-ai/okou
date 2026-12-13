@@ -594,6 +594,82 @@ internal class ChatListInterruptedSwipeTest : ChatListInteractionFixture() {
         compose.onNodeWithText("New chat in this Project").assertDoesNotExist()
     }
 
+    @Test
+    fun syncAddingAChatAfterTheLastChildRollsBackKeepsTheEarlierExitSmooth() {
+        assertEarlierExitSurvivesSyncAfterLastChildRollback(ChatListFilter.Inbox)
+    }
+
+    @Test
+    fun syncAddingAnArchivedChatAfterTheLastRestoreRollsBackKeepsTheEarlierExitSmooth() {
+        assertEarlierExitSurvivesSyncAfterLastChildRollback(ChatListFilter.Archived)
+    }
+
+    private fun assertEarlierExitSurvivesSyncAfterLastChildRollback(filter: ChatListFilter) {
+        val archived = filter == ChatListFilter.Archived
+        val state = showProjectPair(chat(MENU_CHAT_C, "First").copy(archived = archived), filter)
+        val first = compose.onNodeWithTag("chat_$MENU_CHAT_C")
+        val second = compose.onNodeWithTag("chat_$MENU_CHAT_A")
+        val originalNextTop =
+            compose.onNodeWithTag("chat_$MENU_CHAT_B").getUnclippedBoundsInRoot().top
+        val incoming =
+            chat("incoming", "Incoming").copy(projectId = MENU_PROJECT, archived = archived)
+        val firstSizesAfterSync = mutableListOf<Dp>()
+        val nextTopsAfterSync = mutableListOf<Dp>()
+        var synced = false
+        swipeAndTrackNextRow(
+            first = MENU_CHAT_C,
+            interruptAt = 2,
+            onFrame = {
+                if (synced) {
+                    chatListState.layoutInfo.visibleItemsInfo
+                        .firstOrNull { it.key == MENU_CHAT_C }
+                        ?.let { firstSizesAfterSync.add(with(compose.density) { it.size.toDp() }) }
+                    nextTopsAfterSync.add(
+                        compose.onNodeWithTag("chat_$MENU_CHAT_B").getUnclippedBoundsInRoot().top,
+                    )
+                }
+            },
+        ) { advanceFrames ->
+            second.performTouchInput {
+                swipe(center, center - Offset(96.dp.toPx(), 0f), durationMillis = 16)
+            }
+            advanceFrames(1)
+            compose.runOnIdle {
+                state.value =
+                    state.value.copy(
+                        threads =
+                            state.value.threads.map {
+                                if (it.id == MENU_CHAT_A) it.copy(archived = archived) else it
+                            },
+                    )
+            }
+            compose.runOnIdle {
+                state.value = state.value.copy(threads = state.value.threads + incoming)
+            }
+            // Let the inserted row take its place before tracking the earlier exit's remaining
+            // close.
+            advanceFrames(1)
+            synced = true
+        }
+        first.assertDoesNotExist()
+        second.assertIsDisplayed()
+        compose.onNodeWithTag("chat_${incoming.id}").assertIsDisplayed()
+        assertTrue(
+            "Expected earlier exit to keep shrinking after sync: $firstSizesAfterSync",
+            firstSizesAfterSync.size >= 5,
+        )
+        assertTrue(
+            "Earlier exit height jumped after sync: $firstSizesAfterSync",
+            firstSizesAfterSync.zipWithNext().all { (a, b) -> a >= b && a - b <= 24.dp },
+        )
+        assertTrue(
+            "Expected earlier exit to land smoothly: $firstSizesAfterSync",
+            firstSizesAfterSync.any { it > 0.dp && it <= 4.dp },
+        )
+        if (!archived) assertSmoothClose(nextTopsAfterSync, originalNextTop)
+        else assertEquals(originalNextTop, nextTopsAfterSync.last())
+    }
+
     private fun swipeBothThenSync(
         first: String,
         second: String,

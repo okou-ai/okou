@@ -321,11 +321,17 @@ internal fun ChatListScreen(
         // Resolve overlapping exits together. If sync takes over the last child's slot,
         // no shrinking sibling can stand in for the action or anchor the replacement.
         val lastChild =
-            swipes.values.firstOrNull { it.wasLastProjectChild && it.thread.projectId == projectId }
+            if (project == null) null
+            else
+                swipes.values.firstOrNull {
+                    it.wasLastProjectChild &&
+                        it.thread.projectId == projectId &&
+                        it.currentRow()?.let { row -> row.archived != it.thread.archived } == true
+                }
         val superseded =
             when {
                 project == null -> false
-                needsAction -> lastChild?.currentRow() == null
+                needsAction -> lastChild == null
                 // A sibling reversing its own swipe still needs the animated handoff.
                 lastChild != null ->
                     hasPendingChild || project.threads.any { swipes[it.id]?.leavesFilter != true }
