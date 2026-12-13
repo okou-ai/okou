@@ -5254,15 +5254,6 @@
     "watching": "表示のみ"
   },
   "remoteDevices": {
-    "shareDevice": "コンピュータを共有",
-    "onlyMe": "自分のみ",
-    "wholeOrganization": "組織全体",
-    "specificMembers": "指定したメンバー",
-    "sharedWithMe": "自分と共有",
-    "shared": "共有中",
-    "sharingHelp": "メンバーは自分のエージェントにコマンド実行、ファイルへのアクセス、ローカルポート転送を許可できます。共有を管理できるのはあなただけです。",
-    "managedHelp": "すべてのチャットで自分のエージェントに適用されます。転送にはコマンドとファイルの両方の許可が必要です。コマンドはローカルデータとネットワークにアクセスできます。",
-    "revocationPending": "取り消しの確認待ちです。再試行して接続の切断を確認してください。",
     "accessImmediateHelp": "変更はこのデバイスのすべての接続にすぐ適用されます。",
     "accessOff": "アクセスなし",
     "accessScope": "アクセス権の変更はすべてのチャットにすぐに反映されます。",
@@ -5293,6 +5284,7 @@
     "latencyMs": "{{ms}} ms",
     "loadFailed": "リモートデバイスを読み込めませんでした。",
     "manage": "デバイスを管理",
+    "managedHelp": "すべてのチャットで自分のエージェントに適用されます。転送にはコマンドとファイルの両方の許可が必要です。コマンドはローカルデータとネットワークにアクセスできます。",
     "moreOptions": "{{name}} のその他のオプション",
     "name": "デバイス名",
     "noConnections": "接続なし",
@@ -5301,10 +5293,12 @@
     "off": "オフ",
     "offline": "オフライン",
     "online": "オンライン",
+    "onlyMe": "自分のみ",
     "policy": "{{device}} へのアクセス、{{status}}",
     "rename": "名前を変更",
     "renameDevice": "デバイス名を変更",
     "retry": "再試行",
+    "revocationPending": "取り消しの確認待ちです。再試行して接続の切断を確認してください。",
     "save": "保存",
     "saveFailed": "デバイスの変更を保存できませんでした。",
     "serviceCount": "{{allowed}}/{{total}} 許可済み",
@@ -5315,9 +5309,15 @@
       "forward": "ポート転送",
       "fs": "ファイルへのアクセス"
     },
+    "shared": "共有中",
+    "shareDevice": "コンピュータを共有",
+    "sharedWithMe": "自分と共有",
+    "sharingHelp": "メンバーは自分のエージェントにコマンド実行、ファイルへのアクセス、ローカルポート転送を許可できます。共有を管理できるのはあなただけです。",
     "slow": "遅延大",
+    "specificMembers": "指定したメンバー",
     "title": "リモートデバイス",
-    "unavailable": "このデバイスは利用できません。"
+    "unavailable": "このデバイスは利用できません。",
+    "wholeOrganization": "組織全体"
   },
   "runErrors": {
     "actions": {

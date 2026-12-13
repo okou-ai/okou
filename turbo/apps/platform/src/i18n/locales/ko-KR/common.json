@@ -5254,15 +5254,6 @@
     "watching": "보기 전용"
   },
   "remoteDevices": {
-    "shareDevice": "컴퓨터 공유",
-    "onlyMe": "나만",
-    "wholeOrganization": "조직 전체",
-    "specificMembers": "특정 멤버",
-    "sharedWithMe": "나와 공유됨",
-    "shared": "공유 중",
-    "sharingHelp": "멤버는 자신의 에이전트에 명령 실행, 파일 접근 및 로컬 포트 전달을 허용할 수 있습니다. 공유는 나만 관리할 수 있습니다.",
-    "managedHelp": "모든 채팅에서 내 에이전트에 적용됩니다. 전송하려면 명령과 파일을 모두 허용해야 합니다. 명령은 로컬 데이터와 네트워크에 접근할 수 있습니다.",
-    "revocationPending": "취소 확인 대기 중입니다. 다시 시도하여 연결 종료를 확인하세요.",
     "accessImmediateHelp": "변경 사항은 이 기기의 모든 연결에 즉시 적용됩니다.",
     "accessOff": "접근 꺼짐",
     "accessScope": "접근 권한 변경은 모든 채팅에 즉시 적용됩니다.",
@@ -5293,6 +5284,7 @@
     "latencyMs": "{{ms}} ms",
     "loadFailed": "원격 기기를 불러올 수 없습니다.",
     "manage": "기기 관리",
+    "managedHelp": "모든 채팅에서 내 에이전트에 적용됩니다. 전송하려면 명령과 파일을 모두 허용해야 합니다. 명령은 로컬 데이터와 네트워크에 접근할 수 있습니다.",
     "moreOptions": "{{name}} 추가 옵션",
     "name": "기기 이름",
     "noConnections": "연결 없음",
@@ -5301,10 +5293,12 @@
     "off": "꺼짐",
     "offline": "오프라인",
     "online": "온라인",
+    "onlyMe": "나만",
     "policy": "{{device}} 액세스, {{status}}",
     "rename": "이름 변경",
     "renameDevice": "기기 이름 변경",
     "retry": "다시 시도",
+    "revocationPending": "취소 확인 대기 중입니다. 다시 시도하여 연결 종료를 확인하세요.",
     "save": "저장",
     "saveFailed": "기기 변경 사항을 저장할 수 없습니다.",
     "serviceCount": "{{allowed}}/{{total}} 허용됨",
@@ -5315,9 +5309,15 @@
       "forward": "포트 전달",
       "fs": "파일 액세스"
     },
+    "shared": "공유 중",
+    "shareDevice": "컴퓨터 공유",
+    "sharedWithMe": "나와 공유됨",
+    "sharingHelp": "멤버는 자신의 에이전트에 명령 실행, 파일 접근 및 로컬 포트 전달을 허용할 수 있습니다. 공유는 나만 관리할 수 있습니다.",
     "slow": "지연 높음",
+    "specificMembers": "특정 멤버",
     "title": "원격 기기",
-    "unavailable": "이 기기를 사용할 수 없습니다."
+    "unavailable": "이 기기를 사용할 수 없습니다.",
+    "wholeOrganization": "조직 전체"
   },
   "runErrors": {
     "actions": {

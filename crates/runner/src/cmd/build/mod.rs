@@ -46,6 +46,15 @@ const TEMPLATE_ATTEMPT_DIR_SUFFIX: &str = ".tmp";
 pub struct BuildArgs {
     #[cfg_attr(
         bundled_guests,
+        arg(long, help = "Path to okou-node binary [default: bundled]")
+    )]
+    #[cfg_attr(
+        not(bundled_guests),
+        arg(long, help = "Path to okou-node binary (required)")
+    )]
+    okou_node: Option<PathBuf>,
+    #[cfg_attr(
+        bundled_guests,
         arg(long, help = "Path to guest-agent binary [default: bundled]")
     )]
     #[cfg_attr(
@@ -157,6 +166,7 @@ pub struct BuildArgs {
 impl BuildArgs {
     fn take_guest_path(&mut self, name: &str) -> Option<PathBuf> {
         match name {
+            "okou-node" => self.okou_node.take(),
             "guest-agent" => self.guest_agent.take(),
             "guest-storage-apply" => self.guest_storage_apply.take(),
             "guest-init" => self.guest_init.take(),

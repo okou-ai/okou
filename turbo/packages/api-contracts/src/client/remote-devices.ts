@@ -95,7 +95,6 @@ export const remoteDevicesContract: ClientDescriptor<
       403: true,
       404: true,
       409: true,
-      503: true,
     },
   },
   setSharing: {

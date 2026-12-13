@@ -915,7 +915,8 @@ describe("Native Computer Use session authentication", () => {
     const remove = () => {
       return devices.delete({ headers, params, body: undefined });
     };
-    await accept(remove(), [503]);
+    const pending = await accept(remove(), [409]);
+    expect(pending.body.error.code).toBe("REVOCATION_PENDING");
     available = true;
     await accept(remove(), [204]);
     expect(closed.slice(-2)).toStrictEqual([

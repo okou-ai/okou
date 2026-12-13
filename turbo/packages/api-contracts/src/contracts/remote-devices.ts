@@ -167,12 +167,7 @@ export const remoteDevicesContract = c.router({
     pathParams: devicePath,
     headers: authHeadersSchema,
     body: c.noBody(),
-    responses: {
-      ...errors,
-      204: c.noBody(),
-      409: apiErrorSchema,
-      503: apiErrorSchema,
-    },
+    responses: { ...errors, 204: c.noBody(), 409: apiErrorSchema },
   },
   setSharing: {
     method: "PUT",

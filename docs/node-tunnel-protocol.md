@@ -85,7 +85,8 @@ pipes. The API sends each Worker object a DELETE to `/v1/pipes/{pipeId}?exp={exp
 with an `X-Pipe-Revocation` HMAC over `v5:revoke:{pipeId}:{exp}`. The object
 persists refusal before acknowledging, including for a grant that has never
 connected. It stops forwarding and closes both sockets. A missing acknowledgement
-returns `503 REVOCATION_PENDING`. Retrying the change retries unconfirmed IDs.
+returns `REVOCATION_PENDING` with HTTP 409 for device deletion and HTTP 503 for
+sharing or service changes. Retrying the change retries unconfirmed IDs.
 An interrupted stream cannot recall data or guarantee a remote process stopped.
 
 ## L2 Yamux

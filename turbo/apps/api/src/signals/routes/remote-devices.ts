@@ -267,7 +267,7 @@ const setSharing$ = command(async ({ get, set }, signal: AbortSignal) => {
     return badRequestMessage("Choose other members of this organization");
   }
   if (outcome === "pending") {
-    return revocationPending();
+    return revocationPending(503);
   }
   return { status: 204 as const, body: undefined };
 });
@@ -302,7 +302,7 @@ const setServiceAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
       signal,
     ))
   ) {
-    return revocationPending();
+    return revocationPending(503);
   }
   await set(
     notifyDesktopHostsAccessChanged$,
@@ -492,7 +492,7 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
           .limit(1)
       ).length > 0;
     if (!(await set(revokeRemotePipes$, ownedPipes, signal))) {
-      return revocationPending();
+      return revocationPending(409);
     }
     if (pending) {
       return { status: 204 as const, body: undefined };
