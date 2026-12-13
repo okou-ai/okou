@@ -170,6 +170,48 @@ describe("remote tunnel routing", () => {
     await session.closed;
   });
 
+  it("keeps a renewed Pipe usable when direct disconnects during renewal", async () => {
+    const pipe = fakeNode((stream) => {
+      return stream.accept();
+    });
+    const direct = fakeNode(undefined, { ...WELCOME, sessionId: "direct" });
+    const [relay, rtc] = await Promise.all([start(pipe), start(direct)]);
+    const session = await raceTunnels(
+      () => {
+        return Promise.resolve(relay);
+      },
+      () => {
+        return Promise.resolve(rtc);
+      },
+      new AbortController().signal,
+    );
+    expect(session.welcome.sessionId).toBe("direct");
+    const renewal = session.reauth("renewed");
+    rtc.close("lost ICE");
+    await renewal;
+    expect(session.welcome.ticketExp).toBe(42);
+    await session.openStream("svc:meta");
+    expect(pipe.node.opens).toHaveLength(1);
+    session.close();
+  });
+
+  it("rejects renewal when the last carrier disconnects", async () => {
+    const relay = await start(fakeNode());
+    const session = await raceTunnels(
+      () => {
+        return Promise.resolve(relay);
+      },
+      () => {
+        return Promise.reject(new Error("ICE failed"));
+      },
+      new AbortController().signal,
+    );
+    const renewal = session.reauth("renewed");
+    relay.close("Pipe disconnected");
+    await expect(renewal).rejects.toThrow("Pipe disconnected");
+    await session.closed;
+  });
+
   it("keeps the direct session available when Pipe fails and preserves the relay error if both fail", async () => {
     const pipeError = new Error("relay disconnected");
     const relay = () => {

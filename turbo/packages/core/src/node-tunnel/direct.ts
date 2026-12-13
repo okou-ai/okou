@@ -63,11 +63,25 @@ export async function raceTunnels(
     async reauth(ticket) {
       // A late handshake must never replace a renewed session with an old ticket.
       pending.abort();
-      await Promise.all(
-        Array.from(links.values(), (link) => {
-          return link.reauth(ticket);
+      // A transport failure must not invalidate a successful renewal on
+      // the other carrier. Never select a link that kept the old ticket.
+      const results = await Promise.allSettled(
+        Array.from(links, async ([kind, link]) => {
+          try {
+            await link.reauth(ticket);
+          } catch (error) {
+            links.delete(kind);
+            link.close("Ticket renewal failed");
+            throw error;
+          }
         }),
       );
+      if (links.size === 0) {
+        const failure = results.find((result) => {
+          return result.status === "rejected";
+        });
+        throw failure?.reason ?? new Error("Tunnel closed during renewal");
+      }
     },
     close,
   };

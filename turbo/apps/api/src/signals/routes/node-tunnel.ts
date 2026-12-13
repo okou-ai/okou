@@ -400,10 +400,11 @@ const wakePipe$ = command(
           )
         : access.maxTtlSeconds,
     });
-    const rtc =
-      access.webRtc && (await get(nodeWebRtcEnabled$))
-        ? await createNodeWebRtcTokens(grant.pipeId, grant.exp)
-        : undefined;
+    const useWebRtc = access.webRtc && (await get(nodeWebRtcEnabled$));
+    signal.throwIfAborted();
+    const rtc = useWebRtc
+      ? await createNodeWebRtcTokens(grant.pipeId, grant.exp)
+      : undefined;
     signal.throwIfAborted();
     const relayUrl = pipeRelayUrl();
     const published = await publishComputerUsePipeWake(
