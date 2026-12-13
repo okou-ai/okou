@@ -249,6 +249,18 @@ class ArtifactCatalogKeyedObservationTest {
                                             api.server.url("/artifact-bytes/art-b").toString(),
                                     ),
                                 )
+                            path == "/api/artifacts/catalog/art-b-unknown" ->
+                                jsonResponse(
+                                    fileDetail(
+                                        id = "art-b-unknown",
+                                        title = "Chat B unknown source note",
+                                        sourceChatId = null,
+                                        fileUrl =
+                                            api.server
+                                                .url("/artifact-bytes/art-b-unknown")
+                                                .toString(),
+                                    ),
+                                )
                             path == "/api/artifacts/catalog/art-b-loading" -> {
                                 loadingStarted.countDown()
                                 check(releaseLoading.await(8, TimeUnit.SECONDS))
@@ -288,9 +300,8 @@ class ArtifactCatalogKeyedObservationTest {
                     val queryA = ArtifactQuery(chatThreadId = CHAT_PERSONAL)
                     val queryB = ArtifactQuery(chatThreadId = CHAT_IN_PROJECT)
 
-                    // Populate Chat A catalog + art-a + unknown-source preview, then switch to Chat
-                    // B
-                    // and art-b.
+                    // Populate Chat A catalog, art-a, and unknown-source preview, then switch to
+                    // Chat B and art-b.
                     model.setActive(true, queryA)
                     model.observeCatalog(queryA).first { it.page != null && it.reading == null }
                     model.select("art-a", sourceChatId = CHAT_PERSONAL)
@@ -383,6 +394,24 @@ class ArtifactCatalogKeyedObservationTest {
                             (loaded?.content as? ArtifactContent.Text)?.rendered?.text,
                         )
 
+                        // An active loaded preview in Chat B with unknown sourceChatId must stay
+                        // cached in `previews` when an unrelated chat becomes unavailable.
+                        model.select("art-b-unknown", sourceChatId = CHAT_IN_PROJECT)
+                        model.observePreview("art-b-unknown").first {
+                            it?.content is ArtifactContent.Text
+                        }
+                        unavailable.value = setOf(CHAT_PERSONAL, "chat-c", "chat-d")
+                        runCurrent()
+                        assertNull(model.observePreview("art-b-unknown").value?.problem)
+                        model.select("art-b", sourceChatId = CHAT_IN_PROJECT)
+                        assertEquals(
+                            "Body art-b-unknown",
+                            (model.observePreview("art-b-unknown").value?.content
+                                    as? ArtifactContent.Text)
+                                ?.rendered
+                                ?.text,
+                        )
+
                         // Recovery removes Chat A from unavailableThreads and allows reopening.
                         unavailable.value = emptySet()
                         runCurrent()
@@ -395,6 +424,24 @@ class ArtifactCatalogKeyedObservationTest {
                         assertEquals(
                             listOf("art-$CHAT_PERSONAL"),
                             reopened.page?.items?.map { it.id },
+                        )
+
+                        // Active Chat A catalog also automatically reloads when recovering from
+                        // ChatUnavailable while visible in foreground.
+                        unavailable.value = setOf(CHAT_PERSONAL)
+                        runCurrent()
+                        assertEquals(
+                            ArtifactCatalogFailure.ChatUnavailable,
+                            catalogA.last().failedRead,
+                        )
+                        unavailable.value = emptySet()
+                        val reloadedActive =
+                            model.observeCatalog(queryA).first {
+                                it.page != null && it.reading == null
+                            }
+                        assertEquals(
+                            listOf("art-$CHAT_PERSONAL"),
+                            reloadedActive.page?.items?.map { it.id },
                         )
                     } finally {
                         jobs.forEach { it.cancel() }
