@@ -200,7 +200,8 @@ fn select_slot(
             candidates.push(candidate);
         }
     }
-    if let Some(positional) = positional
+    if candidates.is_empty()
+        && let Some(positional) = positional
         && positional.window.window_seconds != Some(FIVE_HOUR_SECONDS)
         && positional.window.window_seconds != Some(WEEK_SECONDS)
     {
@@ -305,12 +306,13 @@ pub(super) fn classify_rpc_error(message: &str) -> (SubscriptionUsageFailureCode
         return (code, Some(status));
     }
 
-    if message.contains("Decode error") {
+    let lower = message.to_ascii_lowercase();
+    if lower.contains("decode error") {
         return (SubscriptionUsageFailureCode::ProtocolError, None);
     }
-    if message.contains("error sending request")
-        || message.contains("timed out")
-        || message.contains("connection")
+    if lower.contains("error sending request")
+        || lower.contains("timed out")
+        || lower.contains("connection")
     {
         return (SubscriptionUsageFailureCode::UpstreamUnavailable, None);
     }
@@ -521,8 +523,40 @@ mod tests {
             (SubscriptionUsageFailureCode::UpstreamUnavailable, None)
         );
         assert_eq!(
+            classify_rpc_error("Connection refused while contacting upstream"),
+            (SubscriptionUsageFailureCode::UpstreamUnavailable, None)
+        );
+        assert_eq!(
             classify_rpc_error("something else entirely"),
             (SubscriptionUsageFailureCode::RpcError, None)
         );
+    }
+
+    #[test]
+    fn exact_duration_match_takes_precedence_over_live_positional_non_standard_window() {
+        let raw = RawRateLimitsResponse {
+            rate_limits: Some(RawRateLimitSnapshot {
+                primary: Some(RawRateLimitWindow {
+                    used_percent: Some(50.0),
+                    window_duration_mins: Some(1440), // non-standard 24h, live
+                    resets_at: Some(1_800_500_000),
+                }),
+                secondary: Some(RawRateLimitWindow {
+                    used_percent: Some(25.0),
+                    window_duration_mins: Some(300), // exact 5h, expired
+                    resets_at: Some(1_798_000_000),
+                }),
+                credits: None,
+                plan_type: Some("pro".to_string()),
+            }),
+            rate_limit_reset_credits: None,
+        };
+
+        let snapshot = map_rate_limits_response(raw, true, 1_799_000_000);
+        let usage = snapshot.usage.unwrap();
+        let five_hour = usage.five_hour.unwrap();
+        assert_eq!(five_hour.window_seconds, Some(FIVE_HOUR_SECONDS));
+        assert_eq!(five_hour.used_percent, Some(25.0));
+        assert!(usage.weekly.is_none());
     }
 }

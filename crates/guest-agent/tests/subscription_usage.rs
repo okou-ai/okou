@@ -1075,6 +1075,109 @@ printf '{{"jsonrpc":"2.0","id":2,"result":{{"rateLimits":{{"planType":"plus"}}}}
         "placeholder id_token must omit chatgpt_plan_type: {claims}"
     );
     assert_dir_empty(temp_parent.path())?;
+
+    // 5. Empty or wrong-schema JSON-RPC result object must fail as ProtocolError (never silent all-null Ok).
+    let wrong_schema = write_executable_script(
+        scripts.path(),
+        "wrong-schema-codex",
+        r#"#!/bin/sh
+IFS= read -r _init
+printf '{"jsonrpc":"2.0","id":1,"result":{}}\n'
+IFS= read -r _initialized
+IFS= read -r _read
+printf '{"jsonrpc":"2.0","id":2,"result":{"unexpected":true}}\n'
+"#,
+    )?;
+    let out = run_helper_binary(
+        &["codex"],
+        None,
+        None,
+        Some(&wrong_schema),
+        temp_parent.path(),
+        &[],
+        None,
+    )
+    .await?;
+    assert_eq!(out.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_FAILED));
+    let parsed = parse_single_line_result(&out)?;
+    assert_eq!(
+        parsed.failure.map(|f| f.code),
+        Some(SubscriptionUsageFailureCode::ProtocolError)
+    );
+    assert_dir_empty(temp_parent.path())?;
+
+    // 6. Interleaved notifications and server requests are handled cleanly up to the cap.
+    let interleaved = write_executable_script(
+        scripts.path(),
+        "interleaved-codex",
+        r#"#!/bin/sh
+set -eu
+IFS= read -r _init
+printf '{"jsonrpc":"2.0","method":"server/notice","params":{}}\n'
+printf '{"jsonrpc":"2.0","id":1,"result":{}}\n'
+IFS= read -r _initialized
+IFS= read -r _read
+printf '{"jsonrpc":"2.0","id":77,"method":"server/ask","params":{}}\n'
+IFS= read -r rejection
+case "$rejection" in
+  *'"id":77'*) ;;
+  *) exit 1 ;;
+esac
+case "$rejection" in
+  *'-32601'*) ;;
+  *) exit 1 ;;
+esac
+printf '{"jsonrpc":"2.0","id":2,"result":{"rateLimits":{"planType":"pro"}}}\n'
+"#,
+    )?;
+    let out = run_helper_binary(
+        &["codex"],
+        None,
+        None,
+        Some(&interleaved),
+        temp_parent.path(),
+        &[],
+        None,
+    )
+    .await?;
+    assert_eq!(out.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_SUCCESS));
+    let parsed = parse_single_line_result(&out)?;
+    assert_eq!(
+        parsed.snapshot.and_then(|s| s.plan_type).as_deref(),
+        Some("pro")
+    );
+    assert_dir_empty(temp_parent.path())?;
+
+    // 7. Excessive server notification flood fails with OutputLimitExceeded.
+    let flood = write_executable_script(
+        scripts.path(),
+        "flood-codex",
+        r#"#!/bin/sh
+IFS= read -r _init
+i=0
+while [ "$i" -lt 70 ]; do
+  printf '{"jsonrpc":"2.0","method":"flood","params":{}}\n'
+  i=$((i + 1))
+done
+"#,
+    )?;
+    let out = run_helper_binary(
+        &["codex"],
+        None,
+        None,
+        Some(&flood),
+        temp_parent.path(),
+        &[],
+        None,
+    )
+    .await?;
+    assert_eq!(out.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_FAILED));
+    let parsed = parse_single_line_result(&out)?;
+    assert_eq!(
+        parsed.failure.map(|f| f.code),
+        Some(SubscriptionUsageFailureCode::OutputLimitExceeded)
+    );
+    assert_dir_empty(temp_parent.path())?;
     Ok(())
 }
 
@@ -1204,6 +1307,21 @@ wait
     assert_eq!(
         inproc.failure.map(|f| f.code),
         Some(SubscriptionUsageFailureCode::Cancelled)
+    );
+
+    // 4. In-process Rust library API validates timeout and account_id before spawning.
+    let bad_request = CodexSubscriptionUsageRequest {
+        account_id: Some("bad account id".to_string()),
+        exclude_reset_credit_details: true,
+        timeout: Duration::from_secs(5),
+        proxy_ca_env: ProxyCaEnv::from_overrides(None, None, None),
+        now: None,
+    };
+    let invalid = collect_codex(&bad_request, CancellationToken::new()).await;
+    assert_eq!(invalid.status, SubscriptionUsageStatus::Error);
+    assert_eq!(
+        invalid.failure.map(|f| f.code),
+        Some(SubscriptionUsageFailureCode::InvalidRequest)
     );
     Ok(())
 }

@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use chrono::Utc;
 use guest_contracts::runtime_environment::SYSTEM_PATH;
+use guest_contracts::runtime_paths;
 use guest_contracts::subscription_usage::{
     SubscriptionUsageFailureCode, SubscriptionUsageProvider, SubscriptionUsageResult,
 };
@@ -176,13 +177,7 @@ fn prepare_codex_files(
         .map_err(|_| ())?;
     let config_toml = build_config_toml(resolve_test_chatgpt_base_url().as_deref());
     let config_path = workspace.codex_home_dir().join("config.toml");
-    std::fs::write(&config_path, config_toml).map_err(|_| ())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&config_path, std::fs::Permissions::from_mode(0o600))
-            .map_err(|_| ())?;
-    }
+    runtime_paths::write_private_new(&config_path, config_toml).map_err(|_| ())?;
     Ok(())
 }
 
@@ -405,6 +400,15 @@ async fn execute_rpc_exchange(
         cancel,
     )
     .await?;
+
+    if !rate_limits_value
+        .as_object()
+        .is_some_and(|obj| obj.contains_key("rateLimits"))
+    {
+        return Err(ProbeError::simple(
+            SubscriptionUsageFailureCode::ProtocolError,
+        ));
+    }
 
     let raw: RawRateLimitsResponse = serde_json::from_value(rate_limits_value)
         .map_err(|_| ProbeError::simple(SubscriptionUsageFailureCode::ProtocolError))?;

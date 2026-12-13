@@ -274,31 +274,43 @@ fn install_signal_cancellation(cancel: CancellationToken) {
 }
 
 fn emit_result(result: &SubscriptionUsageResult) -> i32 {
-    let mut encoded = match serde_json::to_vec(result) {
-        Ok(bytes) if bytes.len() <= SUBSCRIPTION_USAGE_MAX_OUTPUT_BYTES => bytes,
-        _ => {
-            let fallback = SubscriptionUsageResult::error(
-                result.provider,
-                SubscriptionUsageFailureCode::OutputLimitExceeded,
-                None,
-            );
-            match serde_json::to_vec(&fallback) {
-                Ok(bytes) => bytes,
-                Err(_) => return SUBSCRIPTION_USAGE_EXIT_FAILED,
-            }
-        }
+    let Some((encoded, exit_code)) =
+        encode_bounded_result(result, SUBSCRIPTION_USAGE_MAX_OUTPUT_BYTES)
+    else {
+        return SUBSCRIPTION_USAGE_EXIT_FAILED;
     };
-    encoded.push(b'\n');
 
     let mut stdout = io::stdout().lock();
     if stdout.write_all(&encoded).is_err() || stdout.flush().is_err() {
         return SUBSCRIPTION_USAGE_EXIT_FAILED;
     }
 
-    match result.status {
+    exit_code
+}
+
+fn encode_bounded_result(
+    result: &SubscriptionUsageResult,
+    max_output_bytes: usize,
+) -> Option<(Vec<u8>, i32)> {
+    let (mut encoded, emitted_status) = match serde_json::to_vec(result) {
+        Ok(bytes) if bytes.len().saturating_add(1) <= max_output_bytes => (bytes, result.status),
+        _ => {
+            let fallback = SubscriptionUsageResult::error(
+                result.provider,
+                SubscriptionUsageFailureCode::OutputLimitExceeded,
+                None,
+            );
+            let bytes = serde_json::to_vec(&fallback).ok()?;
+            (bytes, SubscriptionUsageStatus::Error)
+        }
+    };
+    encoded.push(b'\n');
+
+    let exit_code = match emitted_status {
         SubscriptionUsageStatus::Ok => SUBSCRIPTION_USAGE_EXIT_SUCCESS,
         SubscriptionUsageStatus::Error => SUBSCRIPTION_USAGE_EXIT_FAILED,
-    }
+    };
+    Some((encoded, exit_code))
 }
 
 /// Helper for tests converting string slices into `OsString` arguments.
@@ -366,5 +378,36 @@ mod tests {
         assert!(parse_cli_args(os_args(&["codex", "--timeout-ms", "500"])).is_err());
         assert!(parse_cli_args(os_args(&["codex", "--timeout-ms", "999999"])).is_err());
         assert!(parse_cli_args(os_args(&["codex", "--timeout-ms", "abc"])).is_err());
+    }
+
+    #[test]
+    fn encode_bounded_result_enforces_newline_inclusive_cap_and_error_exit_code() {
+        let ok = SubscriptionUsageResult::ok(
+            SubscriptionUsageProvider::Codex,
+            guest_contracts::subscription_usage::SubscriptionUsageSnapshot {
+                plan_type: Some("pro".to_string()),
+                usage: None,
+                credits: None,
+                reset_credits: None,
+            },
+        );
+        let serialized_len = serde_json::to_vec(&ok).unwrap().len();
+
+        // Exact cap including trailing newline succeeds with exit 0.
+        let (exact_bytes, exact_code) = encode_bounded_result(&ok, serialized_len + 1).unwrap();
+        assert_eq!(exact_code, SUBSCRIPTION_USAGE_EXIT_SUCCESS);
+        assert_eq!(exact_bytes.len(), serialized_len + 1);
+        assert!(exact_bytes.ends_with(b"\n"));
+
+        // One byte smaller triggers bounded fallback error AND exit 1 (never exit 0).
+        let (fallback_bytes, fallback_code) = encode_bounded_result(&ok, serialized_len).unwrap();
+        assert_eq!(fallback_code, SUBSCRIPTION_USAGE_EXIT_FAILED);
+        assert!(fallback_bytes.ends_with(b"\n"));
+        let decoded: SubscriptionUsageResult = serde_json::from_slice(&fallback_bytes).unwrap();
+        assert_eq!(decoded.status, SubscriptionUsageStatus::Error);
+        assert_eq!(
+            decoded.failure.map(|f| f.code),
+            Some(SubscriptionUsageFailureCode::OutputLimitExceeded)
+        );
     }
 }
