@@ -133,7 +133,9 @@ internal data class ChatArtifactActions(
 
 internal val MessageArtifactCardSpacing = 8.dp
 internal val HistoryMarkdownBlockSpacing = 12.dp
-private val MarkdownTableCellPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+private val MarkdownTableHorizontalPadding = 12.dp
+private val MarkdownTableCellPadding =
+    PaddingValues(horizontal = MarkdownTableHorizontalPadding, vertical = 8.dp)
 
 internal fun imageFocusReply(focusKey: String?): String? =
     focusKey?.takeIf { it.startsWith("image/") }?.substringAfter('/')?.substringBefore('/')
@@ -1876,30 +1878,30 @@ private fun tableColumnWidths(
         with(density) {
             val maximum = 240.dp
             val header = body.copy(fontWeight = FontWeight.SemiBold)
-            val constraints = Constraints(maxWidth = (maximum - 24.dp).roundToPx())
-            fun width(text: String, style: TextStyle): Dp {
+            // Modifier.padding rounds each side separately.
+            val padding = MarkdownTableHorizontalPadding.roundToPx() * 2
+            val constraints = Constraints(maxWidth = maximum.roundToPx() - padding)
+            fun width(text: AnnotatedString, style: TextStyle): Dp {
                 if (text.isEmpty()) return 0.dp
                 if (text.length > 96) return maximum
-                return measurer
-                    .measure(text, style, softWrap = false, constraints = constraints)
-                    .size
-                    .width
-                    .toDp() + 24.dp
+                val layout =
+                    measurer.measure(text, style, softWrap = false, constraints = constraints)
+                return (layout.size.width + padding).toDp()
             }
             // Bound extra text layout to the header and one body sample per column.
             val preferred =
                 rows.first().mapIndexed { column, first ->
-                    var longest = ""
+                    var longest = AnnotatedString("")
                     var image = false
                     rows.forEachIndexed { index, row ->
                         val content = row.getOrNull(column)?.content ?: return@forEachIndexed
                         // Leave room for both labels between the thumbnail and chevron.
                         if (showCards && content.cards.isNotEmpty()) return@mapIndexed maximum
                         if (content.images.isNotEmpty()) image = true
-                        val text = content.text.text
+                        val text = content.text
                         if (index > 0 && text.length > longest.length) longest = text
                     }
-                    maxOf(width(first.content.text.text, header), width(longest, body))
+                    maxOf(width(first.content.text, header), width(longest, body))
                         .coerceIn(if (image) 168.dp else 64.dp, maximum)
                 }
             // Grow proportionally until the widest column reaches its cap. Never shrink images.

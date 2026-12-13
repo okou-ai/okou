@@ -95,6 +95,17 @@ class ConversationMarkdownTableTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w320dp-h840dp-420dpi")
+    fun boldAndMonospaceValuesFitBesideAWideColumn() {
+        show(
+            "| Status | Team | Notes |\n| --- | --- | --- |\n" +
+                "| **Completed** | `AndroidTeam` | Follow the route past the station to the office |",
+        )
+        assertSingleLine("Completed")
+        assertSingleLine("AndroidTeam")
+    }
+
+    @Test
     @Config(fontScale = 2f)
     fun shortImageCardKeepsItsTitleAndOpensBesideALongValue() {
         val image = "https://a.okou.io/aaaaaaaaaa.png"
@@ -103,22 +114,25 @@ class ConversationMarkdownTableTest {
             "| Fig | Notes |\n| --- | --- |\n| [Map]($image) | Follow the route past the station |",
             ChatArtifactActions({ link, _ -> opened = link }, null, {}),
         )
-        for (label in listOf("Map", "Image")) {
-            val node = compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
-            val layouts = mutableListOf<TextLayoutResult>()
-            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-                assertTrue(it(layouts))
-            }
-            val layout = layouts.single()
-            assertEquals(label, 1, layout.lineCount)
-            assertFalse(label, layout.didOverflowHeight || layout.isLineEllipsized(0))
-            // String semantics can rebuild a wider paragraph. Check the rendered line instead.
-            val visible = node.fetchSemanticsNode().boundsInRoot
-            assertTrue(label, layout.getLineRight(0) <= visible.width + 1f)
-            assertEquals(label, layout.size.height.toFloat(), visible.height, 1f)
-        }
+        assertSingleLine("Map")
+        assertSingleLine("Image")
         compose.onNodeWithText("Map").performClick()
         assertEquals(image, opened)
+    }
+
+    private fun assertSingleLine(label: String) {
+        val node = compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
+        val layout = layouts.single()
+        assertEquals(label, 1, layout.lineCount)
+        assertFalse(label, layout.didOverflowHeight || layout.isLineEllipsized(0))
+        // String semantics can rebuild a wider paragraph. Check the rendered line instead.
+        val visible = node.fetchSemanticsNode().boundsInRoot
+        assertTrue(label, layout.getLineRight(0) <= visible.width + 1f)
+        assertEquals(label, layout.size.height.toFloat(), visible.height, 1f)
     }
 
     private fun clipboard() =
