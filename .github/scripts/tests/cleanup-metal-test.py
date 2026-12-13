@@ -440,7 +440,8 @@ printf '%s\\n' "$!" >>"$FIXTURE_HOST/stripe-worker.pids"
 
 STRIPE_INSTALL = """#!/bin/sh
 set -eu
-[ "$#" -eq 1 ] && [ "${1##*/}" = "ensure-stripe-cli.sh" ]
+[ "$#" -eq 1 ] || exit 1
+[ "${1##*/}" = "ensure-stripe-cli.sh" ] || exit 1
 mkdir "$STRIPE_CLI_INSTALL_DIR"
 : >"$STRIPE_CLI_INSTALL_DIR/stripe"
 """
