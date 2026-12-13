@@ -16,7 +16,10 @@ import { setAblyInvalidationLoop$ } from "./realtime.ts";
 import { searchParams$, updateSearchParams$ } from "./route.ts";
 import { invalidateNodeTunnels$ } from "./node-tunnel-transport.ts";
 import { subscribeProjectSkillsRealtime$ } from "./projects/project-skills.ts";
-import { onRef } from "./utils.ts";
+import { onRef, setLoop, onDomEventFn } from "./utils.ts";
+import { computerUseHostsContract } from "@okouai/api-contracts/client/computer-use";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "./external/feature-switch.ts";
 
 const revision$ = state(0);
 // Browsers cannot schedule a single timeout beyond this delay. The open
@@ -228,6 +231,56 @@ export const remoteDeviceDirectory$ = computed(async (get) => {
     [200],
   );
   return body.devices;
+});
+
+// The directory also feeds chat and project pickers. Only the visible Remote
+// access grid owns these extra reads, and a failed read never blocks its actions.
+const hostRefresh$ = state<number | null>(null);
+
+export const mountRemoteHostStatus$ = onRef(
+  command(({ set }, _element: HTMLElement, signal: AbortSignal) => {
+    const refresh = () => {
+      set(hostRefresh$, (tick) => {
+        return document.hidden || signal.aborted ? null : (tick ?? 0) + 1;
+      });
+    };
+    signal.addEventListener("abort", refresh, { once: true });
+    document.addEventListener("visibilitychange", onDomEventFn(refresh), {
+      signal,
+    });
+    setLoop(
+      () => {
+        refresh();
+        return false;
+      },
+      30_000,
+      signal,
+      { testIntervalMs: 30_000 },
+    );
+  }),
+);
+
+export const remoteHostStatusEnabled$ = computed(async (get) => {
+  return (await get(featureSwitches$))[FeatureSwitchKey.RemoteHostStatus];
+});
+
+export const remoteHostStatus$ = computed(async (get) => {
+  if (!get(authenticatedSessionKey$) || get(hostRefresh$) === null) {
+    return null;
+  }
+  get(revision$);
+  const response = await accept(
+    get(apiClient$)(computerUseHostsContract).list(),
+    [200, 503],
+  );
+  if (response.status === 503) {
+    return null;
+  }
+  return new Map(
+    response.body.hosts.map((host) => {
+      return [host.id, host] as const;
+    }),
+  );
 });
 
 export const renameRemoteDevice$ = command(

@@ -11,9 +11,7 @@ use super::auth::exchange_token;
 use super::errors::{
     channel_detached_message, error_or_unknown, protocol_disconnect_reason, protocol_error_message,
 };
-use super::handshake::{
-    encode_attach_for_channel, send_protocol_pong, send_protocol_presence_enter,
-};
+use super::handshake::encode_attach_for_channel;
 use super::message::{decode_data, message_targets_channel};
 use super::reconnect::{ReconnectContext, ReconnectOutcome, ReconnectTokens, attempt_reconnect};
 use super::session::{SessionState, TokenRenewalFailure};
@@ -25,7 +23,8 @@ use super::transport::{
 use crate::Error;
 use crate::event_queue::EventSender;
 use crate::protocol::{
-    AuthDetails, ProtocolMessage, action, decode_msg, encode_msg, error_code, flags,
+    AuthDetails, PresenceMessage, ProtocolMessage, action, build_presence_enter_msg, decode_msg,
+    encode_msg, error_code, flags, presence_action,
 };
 use crate::subscribe::CloseRequest;
 use crate::types::{Event, Message, TimingConfig, TokenDetails, TokenFuture};
@@ -80,6 +79,7 @@ pub(crate) struct EventLoopState {
     pub rest_host: String,
     pub heartbeat_interval: Option<Duration>,
     pub enter_presence: bool,
+    pub report_presence_latency: bool,
     pub next_msg_serial: i64,
     pub http: reqwest::Client,
     pub get_token: Box<dyn Fn() -> TokenFuture + Send + Sync>,
@@ -315,6 +315,10 @@ pub(crate) async fn run_event_loop(mut p: EventLoopState, mut close_rx: CloseRec
         let mut disconnect_reason = None;
         let mut close_before_reconnect = false;
         let mut interruption_cause = "transport-unavailable";
+        // A reply on a new transport must never complete an old measurement.
+        let mut next_ping = p.report_presence_latency.then(Instant::now);
+        let mut pending_ping: Option<(String, Instant)> = None;
+        let mut ping_id = 0_u64;
         // Main message processing loop
         loop {
             let Some(transport) = p.transport.as_ref() else {
@@ -373,6 +377,10 @@ pub(crate) async fn run_event_loop(mut p: EventLoopState, mut close_rx: CloseRec
 
                     _ = sleep_until_optional(backlog_warning_deadline), if backlog_warning_deadline.is_some() => {
                         ReceiveLoopEvent::BacklogWarningDeadline
+                    }
+
+                    _ = sleep_until_optional(next_ping), if next_ping.is_some() && p.session.channel_state() == ChannelLifecycleState::Attached => {
+                        ReceiveLoopEvent::ProbeLatency
                     }
 
                     frame = transport.ws_read.next() => {
@@ -461,9 +469,34 @@ pub(crate) async fn run_event_loop(mut p: EventLoopState, mut close_rx: CloseRec
                         LoopAction::Continue
                     }
                 }
+                ReceiveLoopEvent::ProbeLatency => {
+                    let started = Instant::now();
+                    next_ping = Some(started + Duration::from_secs(30));
+                    ping_id += 1;
+                    let id = ping_id.to_string();
+                    pending_ping = Some((id.clone(), started));
+                    send_control(
+                        &mut p,
+                        ProtocolMessage {
+                            action: action::HEARTBEAT,
+                            id: Some(id),
+                            ..Default::default()
+                        },
+                        &mut close_rx,
+                    )
+                    .await
+                }
                 ReceiveLoopEvent::Frame(frame) => {
                     match frame {
                         Some(Ok(tungstenite::Message::Binary(data))) => match decode_msg(&data) {
+                            Ok(msg) if msg.action == action::HEARTBEAT => {
+                                if let Some(update) = latency_update(&p, &mut pending_ping, msg.id)
+                                {
+                                    send_control(&mut p, update, &mut close_rx).await
+                                } else {
+                                    LoopAction::Continue
+                                }
+                            }
                             Ok(msg) => handle_message(&mut p, msg, &mut close_rx).await,
                             Err(e) => {
                                 tracing::warn!("Failed to decode message: {e}");
@@ -725,6 +758,7 @@ enum ReceiveLoopEvent {
         result: Result<Result<TokenDetails, Error>, tokio::time::error::Elapsed>,
         deadline: Instant,
     },
+    ProbeLatency,
     BacklogWarningDeadline,
     ChannelOperationDeadline,
     ChannelRetry,
@@ -846,45 +880,13 @@ async fn send_presence_enter(
     client_id: Option<&str>,
     close_rx: &mut CloseReceiver,
 ) -> LoopAction {
-    let serial = p.next_msg_serial;
-    let channel = p.channel.clone();
-    let Some(transport) = p.transport.as_mut() else {
-        return LoopAction::Reconnect {
-            disconnected_event: DisconnectedEvent::Pending,
-            refresh_token: false,
-        };
-    };
-    let result = match race_active_write(
-        close_rx,
-        tokio::time::timeout(
-            p.timing.realtime_request_timeout,
-            send_protocol_presence_enter(&mut transport.ws_write, &channel, client_id, serial),
-        ),
-    )
-    .await
-    {
-        ActiveWrite::CloseRequested(request) => {
-            complete_close_request(p, request).await;
-            return LoopAction::Stop;
-        }
-        ActiveWrite::Finished(result) => result,
-    };
-    if matches!(result, Ok(Ok(()))) {
-        p.next_msg_serial = p.next_msg_serial.saturating_add(1);
-        LoopAction::Continue
-    } else {
-        tracing::warn!("Failed to send Ably PRESENCE enter, reconnecting");
-        close_websocket_transport(p, "presence-write-failed");
-        LoopAction::Reconnect {
-            disconnected_event: DisconnectedEvent::Pending,
-            refresh_token: false,
-        }
-    }
+    let msg = build_presence_enter_msg(&p.channel, client_id, p.next_msg_serial);
+    send_control(p, msg, close_rx).await
 }
 
-async fn send_pong(
+async fn send_control(
     p: &mut EventLoopState,
-    id: Option<String>,
+    msg: ProtocolMessage,
     close_rx: &mut CloseReceiver,
 ) -> LoopAction {
     let Some(transport) = p.transport.as_mut() else {
@@ -895,10 +897,14 @@ async fn send_pong(
     };
     let result = match race_active_write(
         close_rx,
-        tokio::time::timeout(
-            p.timing.realtime_request_timeout,
-            send_protocol_pong(&mut transport.ws_write, id),
-        ),
+        tokio::time::timeout(p.timing.realtime_request_timeout, async {
+            let bytes = encode_msg(&msg)?;
+            transport
+                .ws_write
+                .send(tungstenite::Message::Binary(bytes.into()))
+                .await?;
+            Ok::<_, Error>(())
+        }),
     )
     .await
     {
@@ -909,15 +915,43 @@ async fn send_pong(
         ActiveWrite::Finished(result) => result,
     };
     if matches!(result, Ok(Ok(()))) {
+        if msg.msg_serial.is_some() {
+            p.next_msg_serial = p.next_msg_serial.saturating_add(1);
+        }
         LoopAction::Continue
     } else {
-        tracing::warn!("Failed to send Ably PONG, reconnecting");
-        close_websocket_transport(p, "pong-write-failed");
+        tracing::warn!("Failed to send Ably control message, reconnecting");
+        close_websocket_transport(p, "control-write-failed");
         LoopAction::Reconnect {
             disconnected_event: DisconnectedEvent::Pending,
             refresh_token: false,
         }
     }
+}
+
+fn latency_update(
+    p: &EventLoopState,
+    pending: &mut Option<(String, Instant)>,
+    id: Option<String>,
+) -> Option<ProtocolMessage> {
+    let (_, started) = pending.take_if(|(expected, _)| id.as_ref() == Some(expected))?;
+    let elapsed = started.elapsed();
+    if elapsed >= Duration::from_secs(10)
+        || p.session.channel_state() != ChannelLifecycleState::Attached
+    {
+        return None;
+    }
+    Some(ProtocolMessage {
+        action: action::PRESENCE,
+        channel: Some(p.channel.clone()),
+        msg_serial: Some(p.next_msg_serial),
+        presence: Some(vec![PresenceMessage {
+            action: presence_action::UPDATE,
+            client_id: p.session.client_id().map(str::to_owned),
+            data: Some(serde_json::json!({"ablyLatencyMs": elapsed.as_millis()})),
+        }]),
+        ..Default::default()
+    })
 }
 
 async fn handle_message(
@@ -936,7 +970,12 @@ async fn handle_message(
             );
         }
         action::PING => {
-            return send_pong(p, msg.id, close_rx).await;
+            let pong = ProtocolMessage {
+                action: action::PONG,
+                id: msg.id,
+                ..Default::default()
+            };
+            return send_control(p, pong, close_rx).await;
         }
         action::MESSAGE => {
             if !message_targets_channel(&msg, &p.channel) {

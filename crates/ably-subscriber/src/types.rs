@@ -304,6 +304,8 @@ pub struct SubscribeConfig {
     /// When `true`, attach with `MODE_PRESENCE` and enter channel presence after
     /// each attach (including reconnects). Defaults to `false`.
     pub enter_presence: bool,
+    /// Publish measured Ably heartbeat round trips on this presence member.
+    pub report_presence_latency: bool,
 }
 
 impl SubscribeConfig {
@@ -323,6 +325,7 @@ impl SubscribeConfig {
             heartbeat_interval: None,
             timing: None,
             enter_presence: false,
+            report_presence_latency: false,
         }
     }
 }

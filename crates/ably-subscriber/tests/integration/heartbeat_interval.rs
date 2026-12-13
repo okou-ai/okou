@@ -170,3 +170,65 @@ async fn invalid_heartbeat_interval_is_rejected_before_token_acquisition() {
         ));
     }
 }
+
+#[tokio::test]
+async fn presence_reports_latency_only_for_a_matching_heartbeat() {
+    use futures_util::StreamExt as _;
+    let http = MockServer::start();
+    let ws = MockAblyServer::start().await.unwrap();
+    mock_token_endpoint(&http, "testKey.testId");
+    let mut config = test_config(ws.port, http.port(), "ch");
+    config.enter_presence = true;
+    config.report_presence_latency = true;
+    let server = tokio::spawn(async move {
+        let mut conn = ws.accept_and_handshake("ch", "conn").await.unwrap();
+        let enter = expect_protocol_msg(&mut conn, "enter").await.unwrap();
+        assert_eq!(enter.action, action::PRESENCE);
+        assert_eq!(enter.msg_serial, Some(0));
+        let ping = expect_protocol_msg(&mut conn, "probe").await.unwrap();
+        assert_eq!(ping.action, action::HEARTBEAT);
+        assert!(ping.id.is_some());
+        for id in [None, Some("stale".into())] {
+            let reply = ProtocolMessage {
+                action: action::HEARTBEAT,
+                id,
+                ..Default::default()
+            };
+            conn.send(WsMessage::Binary(encode_msg(&reply).unwrap().into()))
+                .await
+                .unwrap();
+        }
+        // A protocol PONG is a barrier: neither uncorrelated heartbeat may
+        // produce a presence update before it.
+        let barrier = ProtocolMessage {
+            action: action::PING,
+            id: Some("barrier".into()),
+            ..Default::default()
+        };
+        conn.send(WsMessage::Binary(encode_msg(&barrier).unwrap().into()))
+            .await
+            .unwrap();
+        let pong = expect_protocol_msg(&mut conn, "barrier pong")
+            .await
+            .unwrap();
+        assert_eq!(pong.action, action::PONG);
+        conn.send(WsMessage::Binary(encode_msg(&ping).unwrap().into()))
+            .await
+            .unwrap();
+        let frame = tokio::time::timeout(TEST_IO_TIMEOUT, conn.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let update: ProtocolMessage = rmp_serde::from_slice(&frame.into_data()).unwrap();
+        assert_eq!(update.action, action::PRESENCE);
+        assert_eq!(update.msg_serial, Some(1));
+        assert_eq!(update.channel.as_deref(), Some("ch"));
+        let presence = update.presence.unwrap();
+        assert_eq!(presence[0].action, 4);
+        assert!(presence[0].data.as_ref().unwrap()["ablyLatencyMs"].is_u64());
+    });
+    let sub = subscribe(config).await.unwrap();
+    server.await.unwrap();
+    sub.close_and_wait().await.unwrap();
+}

@@ -96,6 +96,7 @@ export const computerUseHostSchema = object({
   supportedCapabilities: array(string()),
   permissions: computerUsePermissionsSchema,
   status: computerUseHostStatusSchema,
+  ablyLatencyMs: number().int().nonnegative().optional(),
   lastSeenAt: string(),
   createdAt: string(),
 });

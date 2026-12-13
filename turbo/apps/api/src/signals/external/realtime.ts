@@ -64,8 +64,33 @@ export async function isUserInForeground(
   return members.items.length > 0;
 }
 
+export interface HostAvailability {
+  readonly online: boolean;
+  readonly ablyLatencyMs?: number;
+}
+
+// Ably timestamps member updates. A missed sample must not turn a live host offline.
+function readLatency(data: unknown, timestamp: number): number | undefined {
+  const age = now() - timestamp;
+  if (
+    !(age >= 0 && age < 60_000) ||
+    !data ||
+    typeof data !== "object" ||
+    !("ablyLatencyMs" in data)
+  ) {
+    return undefined;
+  }
+  const ms = data.ablyLatencyMs;
+  return typeof ms === "number" &&
+    Number.isInteger(ms) &&
+    ms >= 0 &&
+    ms < 10_000
+    ? ms
+    : undefined;
+}
+
 /** Presence is scoped to one registered Desktop connection, never a user-wide socket. */
-export async function computerUseHostIsPresent(
+export async function computerUseHostPresence(
   target: {
     readonly userId: string;
     readonly orgId: string;
@@ -73,7 +98,7 @@ export async function computerUseHostIsPresent(
     readonly connectionGeneration: number;
   },
   signal: AbortSignal,
-): Promise<boolean> {
+): Promise<HostAvailability> {
   signal.throwIfAborted();
   const started = performance.now();
   const request = async () => {
@@ -95,7 +120,11 @@ export async function computerUseHostIsPresent(
       present,
       durationMs: performance.now() - started,
     });
-    return present;
+    const member = members.items[0];
+    const ablyLatencyMs = member && readLatency(member.data, member.timestamp);
+    return ablyLatencyMs === undefined
+      ? { online: present }
+      : { online: present, ablyLatencyMs };
   };
   const result = await settleIncludingAbort(
     awaitWithSignal(

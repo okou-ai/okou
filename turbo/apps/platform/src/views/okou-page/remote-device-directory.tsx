@@ -29,7 +29,13 @@ import {
   Skeleton,
   cn,
 } from "@okouai/ui";
-import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
+import {
+  useGet,
+  useLastLoadable,
+  useLastResolved,
+  useLoadable,
+  useSet,
+} from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
   CheckCircle2,
@@ -64,6 +70,9 @@ import {
   finishRemoteDeviceRenameClose$,
   invalidateRemoteDeviceDirectory$,
   mountRemoteDeviceRename$,
+  mountRemoteHostStatus$,
+  remoteHostStatus$,
+  remoteHostStatusEnabled$,
   openRemoteDeviceRename$,
   remoteDeviceDirectory$,
   remoteDeviceRenameDraft$,
@@ -861,13 +870,42 @@ function DeviceCard({
   const Icon =
     connectionIcons[paired?.kind ?? device.connections[0]?.kind ?? "desktop"];
   const allowed = deviceAccessAllowed(device, time);
-  const kinds = [
-    ...new Set(
-      device.connections.map(({ kind }) => {
-        return connectionKindLabel(kind);
-      }),
-    ),
-  ];
+  const hosts = useLastLoadable(remoteHostStatus$);
+  const host =
+    paired?.kind === "desktop" && hosts.state === "hasData"
+      ? hosts.data?.get(paired.id)
+      : undefined;
+  function description() {
+    if (host?.status === "offline") {
+      return t(($) => {
+        return $.remoteDevices.offline;
+      });
+    }
+    if (host?.status === "online") {
+      return host.ablyLatencyMs === undefined
+        ? t(($) => {
+            return $.remoteDevices.online;
+          })
+        : t(
+            ($) => {
+              return $.remoteDevices.onlineLatency;
+            },
+            { ms: host.ablyLatencyMs },
+          );
+    }
+    const kinds = [
+      ...new Set(
+        device.connections.map(({ kind }) => {
+          return connectionKindLabel(kind);
+        }),
+      ),
+    ];
+    return kinds.length
+      ? kinds.join(" · ")
+      : t(($) => {
+          return $.remoteDevices.noConnections;
+        });
+  }
   const summary = allowed
     ? device.accessExpiresAt
       ? remoteDeviceAccessUntilText(device.accessExpiresAt)
@@ -884,13 +922,7 @@ function DeviceCard({
       linkLabel={device.displayName}
       params={deviceLink(device.id, search).searchParams}
       icon={<Icon size={18} aria-hidden />}
-      description={
-        kinds.length
-          ? kinds.join(" · ")
-          : t(($) => {
-              return $.remoteDevices.noConnections;
-            })
-      }
+      description={description()}
       summary={
         <span
           className="flex min-w-0 items-center gap-1.5 tabular-nums"
@@ -925,12 +957,19 @@ function DeviceCard({
 export function RemoteDeviceDirectory() {
   const { t } = useTranslation();
   const id = useGet(selectedRemoteDeviceId$);
+  const monitor = useSet(mountRemoteHostStatus$);
+  const enabled = useLastResolved(remoteHostStatusEnabled$);
   const load = useLoadable(remoteDeviceDirectory$);
   const devices = useLastResolved(remoteDeviceDirectory$);
   const search = useGet(connectorsSearch$);
   const term = search.trim().toLocaleLowerCase();
   const visible = devices?.filter((d) => {
     return matchesRemoteDevice(d, term);
+  });
+  const hasDesktop = visible?.some((device) => {
+    return device.connections.some((item) => {
+      return item.kind === "desktop";
+    });
   });
   const time = now();
   const loading = load.state === "loading" && !devices;
@@ -946,7 +985,10 @@ export function RemoteDeviceDirectory() {
       ) : load.state === "hasError" ? (
         <RemoteDeviceLoadError />
       ) : visible?.length ? (
-        <div className="grid grid-cols-1 gap-3 @md:grid-cols-2 @2xl:grid-cols-3">
+        <div
+          ref={enabled && hasDesktop ? monitor : undefined}
+          className="grid grid-cols-1 gap-3 @md:grid-cols-2 @2xl:grid-cols-3"
+        >
           {visible.map((device) => {
             return (
               <DeviceCard

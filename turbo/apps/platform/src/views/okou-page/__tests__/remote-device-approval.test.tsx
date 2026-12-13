@@ -1,3 +1,8 @@
+import {
+  computerUseHostsContract,
+  computerUseHostSchema,
+  type ComputerUseHost,
+} from "@okouai/api-contracts/contracts/computer-use";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
@@ -281,6 +286,62 @@ test("device access changes after choosing a duration and displays until yyyy-MM
     { deviceId, body: { mode: "for", hours: 1 } },
     { deviceId, body: { mode: "denied" } },
   ]);
+});
+
+test("Remote access shows the paired computer's Ably latency independently of its grant", async () => {
+  const id = "d0000000-0000-4000-8000-000000000002";
+  const displayName = "Build Mac";
+  const lastSeenAt = new Date(now()).toISOString();
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, { enabled: [FeatureSwitchKey.RemoteHostStatus] });
+  });
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName,
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [
+            {
+              id,
+              displayName,
+              kind: "desktop",
+              lastSeenAt,
+              sshDependencyIds: [],
+            },
+          ],
+        },
+      ],
+    });
+  });
+  const host = computerUseHostSchema.parse({
+    id,
+    displayName,
+    status: "online",
+    lastSeenAt,
+    createdAt: lastSeenAt,
+    appVersion: "1.9.1",
+    osVersion: "macOS 15",
+    supportedCapabilities: [],
+    permissions: { accessibility: true, screenRecording: true },
+  });
+  let current: ComputerUseHost = { ...host, ablyLatencyMs: 37 };
+  context.mocks.api(computerUseHostsContract.list, ({ respond }) => {
+    return respond(200, { hosts: [current] });
+  });
+  await setupPage({ context, path: "/connectors?scope=remote-control" });
+  await screen.findByText("Online · Ably 37 ms");
+  expect(
+    screen.getByLabelText("Access for Build Mac, Off"),
+  ).toBeInTheDocument();
+  current = host;
+  context.mocks.ably.trigger("computerUseHostsChanged");
+  await screen.findByText("Online");
+  current = { ...host, status: "offline" };
+  context.mocks.ably.trigger("computerUseHostsChanged");
+  await screen.findByText("Offline");
 });
 
 test("the visible directory refreshes when a Desktop installation pairs", async () => {

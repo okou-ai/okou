@@ -24,7 +24,8 @@ import {
 } from "../external/clerk";
 import { db$, writeDb$ } from "../external/db";
 import {
-  computerUseHostIsPresent,
+  computerUseHostPresence,
+  type HostAvailability,
   publishComputerUseAccessRevokedSafely,
   publishUserSignal,
 } from "../external/realtime";
@@ -193,25 +194,25 @@ function computerUseHostIsOnline(
 }
 
 /** Presence replaces only liveness; current server-owned authority is still required. */
-export const computerUseHostIsOnline$ = command(
+const computerUseHostAvailability$ = command(
   async (
     { set },
     host: ComputerUseHostRow,
     now: Date,
     signal: AbortSignal,
-  ): Promise<boolean> => {
+  ): Promise<HostAvailability> => {
     // Old Desktop -> new API compatibility (#45809). Retire heartbeat-mode
     // registration/selection and its endpoint after a live presence-capable
     // Desktop release and enforced floor exclude old clients, retained hosts
     // are reconciled, and pre-presence API rollback writers are excluded.
     if (host.livenessMode === "heartbeat") {
-      return computerUseHostIsOnline(host, now);
+      return { online: computerUseHostIsOnline(host, now) };
     }
     if (
       !computerUseHostIsOnline({ ...host, lastSeenAt: now }, now) ||
       !host.sessionId
     ) {
-      return false;
+      return { online: false };
     }
     const authorization = await settle(
       set(
@@ -245,7 +246,7 @@ export const computerUseHostIsOnline$ = command(
     const authorized = authorization.value;
 
     if (authorized === null) {
-      return false;
+      return { online: false };
     }
     const span = trace
       .getTracer("computer-use")
@@ -258,12 +259,16 @@ export const computerUseHostIsOnline$ = command(
       });
     const result = await settleIncludingAbort(async () => {
       const presence = await settle(
-        computerUseHostIsPresent(host, signal),
+        computerUseHostPresence(host, signal),
         signal,
       );
       span.setAttribute(
         "computer_use.presence.outcome",
-        presence.ok ? (presence.value ? "present" : "absent") : "unavailable",
+        presence.ok
+          ? presence.value.online
+            ? "present"
+            : "absent"
+          : "unavailable",
       );
       if (
         host.livenessMode === "presence" &&
@@ -280,19 +285,21 @@ export const computerUseHostIsOnline$ = command(
           source: "legacy_http",
           online: true,
         });
-        return true;
+        return presence.ok && presence.value.online
+          ? presence.value
+          : { online: true };
       }
       span.setAttribute("computer_use.availability.source", "ably_presence");
       if (!presence.ok) {
         throw presence.error;
       }
-      span.setAttribute("computer_use.online", presence.value);
+      span.setAttribute("computer_use.online", presence.value.online);
       L.debug("Computer-use host availability evaluated", {
         hostId: host.id,
         connectionGeneration: host.connectionGeneration,
         mode: host.livenessMode,
         source: "ably_presence",
-        online: presence.value,
+        online: presence.value.online,
       });
       return presence.value;
     });
@@ -312,7 +319,10 @@ async function publishComputerUseHostsChanged(userId: string): Promise<void> {
   await publishUserSignal([userId], COMPUTER_USE_HOSTS_CHANGED_TOPIC);
 }
 
-function serializeHost(row: ComputerUseHostRow, online: boolean) {
+function serializeHost(
+  row: ComputerUseHostRow,
+  { online, ablyLatencyMs }: HostAvailability,
+) {
   return {
     id: row.id,
     hostName: row.displayName,
@@ -321,6 +331,7 @@ function serializeHost(row: ComputerUseHostRow, online: boolean) {
     osVersion: row.osVersion,
     supportedCapabilities: row.supportedCapabilities,
     permissions: normalizeHostPermissions(row.permissions),
+    ...(ablyLatencyMs === undefined ? {} : { ablyLatencyMs }),
     status: online ? ("online" as const) : ("offline" as const),
     lastSeenAt: row.lastSeenAt.toISOString(),
     createdAt: row.createdAt.toISOString(),
@@ -837,14 +848,14 @@ const availableCommandHosts$ = command(
     signal.throwIfAborted();
     const availability = await joinAll(
       hosts.map((host) => {
-        return set(computerUseHostIsOnline$, host, now, signal);
+        return set(computerUseHostAvailability$, host, now, signal);
       }),
     );
     signal.throwIfAborted();
     return {
       hasHosts: hosts.length > 0,
       onlineHosts: hosts.filter((_, index) => {
-        return availability[index];
+        return availability[index]?.online;
       }),
     };
   },
@@ -990,7 +1001,12 @@ export const resolveLoopbackNodeAccess$ = command(
     if (!host?.localPort) {
       return { status: "unavailable" };
     }
-    const online = await set(computerUseHostIsOnline$, host, nowDate(), signal);
+    const { online } = await set(
+      computerUseHostAvailability$,
+      host,
+      nowDate(),
+      signal,
+    );
     signal.throwIfAborted();
     if (!online) {
       return { status: "unavailable" };
@@ -1303,7 +1319,7 @@ export const listComputerUseHosts$ = command(
         hosts.map(async (host) => {
           return serializeHost(
             host,
-            await set(computerUseHostIsOnline$, host, now, signal),
+            await set(computerUseHostAvailability$, host, now, signal),
           );
         }),
       ),

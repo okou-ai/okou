@@ -161,6 +161,7 @@ pub async fn run_node(
             channel_name.clone(),
         );
         config.enter_presence = uses_presence;
+        config.report_presence_latency = uses_presence;
         config.host = options.ably_host.clone();
         config.rest_host = options.ably_rest_host.clone();
 
