@@ -60,7 +60,6 @@ export interface AgentToolsPromptInputs {
   readonly larkOfficialEnabled: boolean;
   readonly wechatEnabled: boolean;
   readonly whatsappEnabled: boolean;
-  readonly remoteDevicesEnabled: boolean;
   readonly artifactThreePointTimingEnabled: boolean;
   readonly markdownHtmlPreviewEnabled: boolean;
 }
@@ -96,10 +95,6 @@ export function buildAgentToolsPromptInputs(args: {
       isFeatureEnabled(FeatureSwitchKey.LarkOfficialBot, context),
     larkOfficialEnabled: isFeatureEnabled(
       FeatureSwitchKey.LarkOfficialBot,
-      context,
-    ),
-    remoteDevicesEnabled: isFeatureEnabled(
-      FeatureSwitchKey.RemoteDevices,
       context,
     ),
   };
@@ -159,12 +154,8 @@ export function buildAgentToolsPrompt(args: AgentToolsPromptInputs): string {
     "- Private artifact sharing: for `/artifacts/xxx` links, only the owner can change visibility; use `okou artifact --help`.",
     "- Private artifact downloads: Private files referenced by `/artifacts/xxx` or full artifact URLs may not be directly viewable. Run `okou artifact download -h` for usage, then download the file locally and open it with the appropriate tool.",
     "- Editing an original file Artifact: when the user asks to update an existing /artifacts/ link in place, use `okou artifact download <original> --for-edit -o <local-file>`. Keep the returned artifactId and revision. Edit in the Runner, preserve the file format, then use `okou web upload-file -f <edited-file> --replace <artifactId> --base-revision <revision> --json` and return its original link. If an image or document tool returns a generated artifact, download that result as the edited file before writing it back. On a conflict, re-read the original and reconcile the changes. When editing is unavailable, report it; an ordinary upload delivers a separate artifact.",
-    ...(args.remoteDevicesEnabled
-      ? [
-          '- Use `okou remote list --json` and `okou remote show <connection-id>` for Desktop, Okou Node and phone access. If access is off, use `okou remote request-access <connection-id> --reason "<purpose>"` and share its exact URL. Only the owner can approve. Use --callback-prompt only for a single approval.',
-          '- Remote Device operations: for an approved Desktop or Okou Node connection use `okou remote exec`, `okou remote upload`, `okou remote download` or `okou remote pipe` with --connection-id <id> and --reason "<purpose>". Use `--stdin` for multiline commands. Use `okou remote rename` and `okou remote delete` only when requested.',
-        ]
-      : []),
+    '- Use `okou remote list --json` and `okou remote show <connection-id>` for Desktop, Okou Node and phone access. If access is off, use `okou remote request-access <connection-id> --reason "<purpose>"` and share its exact URL. Only the owner can approve. Use --callback-prompt only for a single approval.',
+    '- Remote Device operations: for an approved Desktop or Okou Node connection use `okou remote exec`, `okou remote upload`, `okou remote download` or `okou remote pipe` with --connection-id <id> and --reason "<purpose>". Use `--stdin` for multiline commands. Use `okou remote rename` and `okou remote delete` only when requested.',
     "- Current Run usage: use `okou run usage --json` to inspect observed provider-token usage for the currently assigned Run.",
     ...(args.artifactThreePointTimingEnabled
       ? [
@@ -181,9 +172,7 @@ export function buildAgentToolsPrompt(args: AgentToolsPromptInputs): string {
     args.dataRouterEnabled
       ? "- Browser access: Okou Cloud Browser provides rendered-page inspection and interaction. For one known public URL when you only need page content, check `okou data tools` for a page extraction tool first; use Okou Cloud Browser when you need browser state, authentication, JavaScript, screenshots, or interaction."
       : "- Browser access: Okou Cloud Browser provides rendered-page inspection and interaction. Use Okou Cloud Browser when you need browser state, authentication, JavaScript, screenshots, or interaction.",
-    args.remoteDevicesEnabled
-      ? "- Okou Cloud Browser and Okou Computer Use are separate surfaces. `okou browser use` creates, reuses, or resumes this chat's managed Browser, attaches it to `agent-browser` as session `okou-browser`, and provides an authenticated `/browsers/:threadId` live view the user can open. After attachment, use `agent-browser --session okou-browser` for browser operations. Do not treat viewing as a reason to hand control to the user. `okou remote` drives commands, files, and macOS desktop GUI automation on a desktop host the user connected separately."
-      : "- `okou browser use` creates, reuses, or resumes this chat's managed Browser, attaches it to `agent-browser` as session `okou-browser`, and provides an authenticated `/browsers/:threadId` live view the user can open. After attachment, use `agent-browser --session okou-browser` for browser operations. Do not treat viewing as a reason to hand control to the user.",
+    "- Okou Cloud Browser and Okou Computer Use are separate surfaces. `okou browser use` creates, reuses, or resumes this chat's managed Browser, attaches it to `agent-browser` as session `okou-browser`, and provides an authenticated `/browsers/:threadId` live view the user can open. After attachment, use `agent-browser --session okou-browser` for browser operations. Do not treat viewing as a reason to hand control to the user. `okou remote` drives commands, files, and macOS desktop GUI automation on a desktop host the user connected separately.",
     "- Okou Browser lifetime: `okou browser use` and `okou browser lease` each extend the session's idle lease by a fixed 10 minutes and report when Okou will reclaim it. The session survives the end of this run, so a later run in the same thread attaches to the same live window and the user can keep working in it. Call `okou browser lease` while a long task keeps the browser idle; a reclaimed session can still resume its saved login profile and reopen its last captured HTTP(S) tab URLs on a best-effort basis.",
     "- Browser tab continuity: When resuming a page after `okou browser use`, do not trust the selected tab or a prior run's `t<N>` ID. Use `okou browser tab list` for safe current IDs and redacted origins. Keep the selected tab only if non-sensitive page evidence confirms it; otherwise inspect a candidate via `okou browser tab select <id>` and confirm it before navigating or submitting. Origin or selection alone is not proof, even with one match. Never invoke raw `agent-browser tab list` or `agent-browser tab <id>` (including `--json`): tool output may expose full URLs, titles or OAuth parameters. If safe commands are unavailable or the page remains unclear, stop without navigating, submitting, repeating input or echoing values.",
     "- Browser shared profile: Each chat has its own window and tabs; website login state is shared across chats.",

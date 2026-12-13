@@ -18,10 +18,9 @@ import type {
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import { Button, Input, cn } from "@okouai/ui";
 import { now } from "../../lib/time.ts";
-import {
-  localFolderProjectEnabled$,
-  type WorkspaceDirectoryBrowseErrorCode,
-  type WorkspaceDirectoryBrowseState,
+import type {
+  WorkspaceDirectoryBrowseErrorCode,
+  WorkspaceDirectoryBrowseState,
 } from "../../signals/okou-page/thread-workspace.ts";
 import {
   projectEditorFolder$,
@@ -768,7 +767,6 @@ export function ProjectLocalFolderSection({
   readonly onOpenExistingProject: (projectId: string) => void;
 }) {
   const { t } = useTranslation();
-  const enabled = useLastResolved(localFolderProjectEnabled$);
   const devices = useLastResolved(remoteDeviceDirectory$);
   useGet(composerRemoteDeviceClock$);
   const mountRemoteDirectory = useSet(mountRemoteDeviceDirectory$);
@@ -781,10 +779,6 @@ export function ProjectLocalFolderSection({
     projectEditorFolderBrowser.selectedConnectionId$,
   );
   const setStep = useSet(projectEditorFolderBrowser.setStep$);
-
-  if (!enabled) {
-    return null;
-  }
 
   const options = desktopDeviceOptions(devices ?? [], now());
   const selectedDeviceOption =

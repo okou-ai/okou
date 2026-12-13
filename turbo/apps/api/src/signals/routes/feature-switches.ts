@@ -1,6 +1,7 @@
 import {
   CLIENT_TYPE_APP,
   CLIENT_TYPE_HEADER,
+  CLIENT_TYPE_IOS,
 } from "@okouai/api-contracts/contracts/client-headers";
 import { command } from "ccstate";
 import {
@@ -48,6 +49,11 @@ function featureSwitchResponseBody(params: {
       batchConnectorPermissions: true,
       // Older clients use this field to choose the member policy controls (#50170).
       memberConnectorAccountAccess: true,
+      // Surface: old web/app -> API. Pre-cutover Web and iOS builds still read
+      // remoteDevices to choose Remote Devices controls. Remove once
+      // replacement Web and iOS builds are live and client-version floors
+      // exclude pre-cutover builds (#55971).
+      remoteDevices: true,
     },
   };
 }
@@ -77,16 +83,25 @@ const enabledFeatureSwitchesResponse$ = command(
     const enabled = Object.values(FeatureSwitchKey).filter((key) => {
       return effective[key];
     });
-    return {
-      status: 200 as const,
+    const clientType = get(request$).header(CLIENT_TYPE_HEADER);
+    const compatibilityEnabled = [
       // Pre-cutover App bundles (including 0.1266.0) select v2 using this
       // key. New bundles ignore unknown keys. Remove once the Web floor
       // requires a v2-only bundle (#55759).
+      ...(clientType === CLIENT_TYPE_APP ? ["nodeTunnel"] : []),
+      // Surface: old web/app -> API. Pre-cutover Web and iOS builds read
+      // remoteDevices to show Remote Devices surfaces instead of retired legacy
+      // controls; new builds ignore unknown keys. Remove once replacement Web
+      // and iOS builds are live and client-version floors exclude pre-cutover
+      // builds (#55971).
+      ...(clientType === CLIENT_TYPE_APP || clientType === CLIENT_TYPE_IOS
+        ? ["remoteDevices"]
+        : []),
+    ];
+    return {
+      status: 200 as const,
       body: {
-        enabled:
-          get(request$).header(CLIENT_TYPE_HEADER) === CLIENT_TYPE_APP
-            ? [...enabled, "nodeTunnel"]
-            : enabled,
+        enabled: [...enabled, ...compatibilityEnabled],
       },
     };
   },

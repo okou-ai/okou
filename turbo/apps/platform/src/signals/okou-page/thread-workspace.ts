@@ -1,5 +1,4 @@
 import type { WorkspaceDirectoryListing } from "@okouai/api-contracts/contracts/chat-threads";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   command,
   computed,
@@ -8,7 +7,6 @@ import {
   type Computed,
   type State,
 } from "ccstate";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import {
   browseNodeDirectories$,
   type NodeTunnelOutcome,
@@ -70,11 +68,6 @@ export interface DesktopFolderBrowserSignals {
   readonly openPathInput$: Command<void, [string]>;
   readonly setPathDraft$: Command<void, [string]>;
 }
-
-export const localFolderProjectEnabled$ = computed(async (get) => {
-  const features = await get(featureSwitches$);
-  return features[FeatureSwitchKey.RemoteDevices];
-});
 
 function mapStartBrowseErrorCode(
   status: 403 | 404 | 409 | 503,

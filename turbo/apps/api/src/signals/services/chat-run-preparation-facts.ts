@@ -38,10 +38,6 @@ export interface ChatRunPreparationFacts {
   readonly promptHistory: "completed_predecessor" | "no_run_events" | "read";
   readonly captureNetworkBodies: boolean;
   readonly threadWorkspace: ThreadWorkspaceFacts | null;
-  readonly phoneUseGrant: {
-    readonly deviceId: string;
-    readonly grantId: string;
-  } | null;
   readonly currentProject: ProjectReferenceRow | null;
   readonly projectReferences: readonly ProjectReferenceRow[];
 }

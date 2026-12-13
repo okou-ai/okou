@@ -222,7 +222,6 @@ public struct SidebarFeatureSwitches: Codable, Sendable {
   }
 
   public var canLinkSubscriptions: Bool { enabled.contains("subscriptionLinkingEntry") }
-  public var usesRemoteDevices: Bool { enabled.contains("remoteDevices") }
 
   private enum CodingKeys: String, CodingKey {
     case enabled

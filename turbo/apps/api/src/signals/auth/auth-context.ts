@@ -240,15 +240,6 @@ const agentAuth$ = command(
         ? { chatThreadId: agentAuth.chatThreadId }
         : {}),
       capabilities: [...agentAuth.capabilities],
-      ...(agentAuth.phoneUseDeviceId
-        ? {
-            phoneUseDeviceId: agentAuth.phoneUseDeviceId,
-            phoneUseGrantId: agentAuth.phoneUseGrantId,
-          }
-        : {}),
-      ...(agentAuth.computerUseHostId
-        ? { computerUseHostId: agentAuth.computerUseHostId }
-        : {}),
       ...(agentAuth.customConnectorSourceIds
         ? { customConnectorSourceIds: agentAuth.customConnectorSourceIds }
         : {}),

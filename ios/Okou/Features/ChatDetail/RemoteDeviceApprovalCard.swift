@@ -60,7 +60,7 @@ final class RemoteDeviceApprovalStore {
   }
 
   func confirm() async {
-    guard active, task == nil, (try? graph.get(resources.enabled)) == true else { return }
+    guard active, task == nil else { return }
     didInteract(self)
     let task = Task { @MainActor [weak self] in
       guard let self else { return }
@@ -116,24 +116,15 @@ final class RemoteDeviceApprovalStore {
 struct RemoteDeviceApprovalCard: View {
   let store: RemoteDeviceApprovalStore
   let loadsState: Bool
-  @ResolvedValue private var enabled: Bool?
-
-  init(store: RemoteDeviceApprovalStore, loadsState: Bool) {
-    self.store = store
-    self.loadsState = loadsState
-    _enabled = ResolvedValue(store.resources.enabled)
-  }
 
   var body: some View {
-    if loadsState && enabled == true {
+    if loadsState {
       RemoteDeviceApprovalCardContent(store: store)
     } else {
       ChatCardSummary(
         title: String(localized: "Remote device access"), icon: "monitor",
         subtitle: nil,
-        status: loadsState
-          ? String(localized: "This device is unavailable.")
-          : String(localized: "Loading request…"),
+        status: String(localized: "Loading request…"),
         showsDisclosure: false
       )
     }

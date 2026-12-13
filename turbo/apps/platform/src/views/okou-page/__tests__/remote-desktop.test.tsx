@@ -79,10 +79,7 @@ function arrangeDesktop() {
   const ready = context.mocks.deferred<() => void>();
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
     return respond(200, {
-      enabled: [
-        FeatureSwitchKey.RemoteDevices,
-        FeatureSwitchKey.BrowserRemoteDesktop,
-      ],
+      enabled: [FeatureSwitchKey.BrowserRemoteDesktop],
     });
   });
   context.mocks.api(nodeTunnelContract.openDesktop, ({ respond }) => {

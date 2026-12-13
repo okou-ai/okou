@@ -12,7 +12,6 @@ export enum FeatureSwitchKey {
   ComposerTrayCategories = "composerTrayCategories",
   PhoneUse = "_phoneUse",
   ChatConnectionsSidebar = "chatConnectionsSidebar",
-  RemoteDevices = "remoteDevices",
   AuditEvents = "auditEvents",
   MailBatchSend = "mailBatchSend",
   MailBounceStatus = "mailBounceStatus",

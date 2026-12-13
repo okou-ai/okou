@@ -93,9 +93,9 @@ async function conversation() {
     },
   };
 }
-const url = "https://app.okou.ai/computer-use/authorize/harbor-report";
+const url = "https://app.okou.ai/browser/authorize/harbor-report";
 const card = () => {
-  return screen.findByTestId("computer-use-authorization-card");
+  return screen.findByTestId("browser-authorization-card");
 };
 test("chat-session-output-stream-004 the same authorization card survives added paragraphs and finalization", async () => {
   const api = await conversation();
@@ -118,12 +118,10 @@ test("chat-session-output-stream-006 closing a Markdown link presents authorizat
   const api = await conversation();
   api.chunk("[Review access](" + url);
   await screen.findByText(/Review access/);
-  expect(screen.queryByTestId("computer-use-authorization-card")).toBeNull();
+  expect(screen.queryByTestId("browser-authorization-card")).toBeNull();
   api.chunk(")");
   await expect(card()).resolves.toBeVisible();
-  expect(screen.getAllByTestId("computer-use-authorization-card")).toHaveLength(
-    1,
-  );
+  expect(screen.getAllByTestId("browser-authorization-card")).toHaveLength(1);
   expect(api.subscribed()).toBeTruthy();
 });
 test("chat-session-output-stream-009 the approval destination includes its final signature underscore", async () => {
@@ -342,12 +340,12 @@ test("Without a durable event the late fragment extends the visible report", asy
 
 test("A partial authorization URL can already be followed before the terminating space", async () => {
   const events = await conversation();
-  const prefix = "https://app.okou.ai/computer-use/authorize/";
+  const prefix = "https://app.okou.ai/browser/authorize/";
   events.chunk(prefix + "harbor");
   const early = await findFastControl("link", prefix + "harbor");
   expect(early).toHaveAttribute("href", prefix + "harbor");
   expect(
-    screen.queryByTestId("computer-use-authorization-card"),
+    screen.queryByTestId("browser-authorization-card"),
   ).not.toBeInTheDocument();
   events.chunk("-report.");
   await expect(findFastControl("link", url)).resolves.toHaveAttribute(
@@ -355,22 +353,18 @@ test("A partial authorization URL can already be followed before the terminating
     url,
   );
   expect(
-    screen.queryByTestId("computer-use-authorization-card"),
+    screen.queryByTestId("browser-authorization-card"),
   ).not.toBeInTheDocument();
   events.chunk(" Continue here.");
   await card();
-  expect(screen.getAllByTestId("computer-use-authorization-card")).toHaveLength(
-    1,
-  );
+  expect(screen.getAllByTestId("browser-authorization-card")).toHaveLength(1);
   events.persist(url + ". Continue here.");
   events.finish();
   await waitFor(() => {
     return expect(events.subscribed()).toBeFalsy();
   });
   await screen.findByText(/Continue here/);
-  expect(screen.getAllByTestId("computer-use-authorization-card")).toHaveLength(
-    1,
-  );
+  expect(screen.getAllByTestId("browser-authorization-card")).toHaveLength(1);
 });
 
 const delivery = "Message delivered without a Run";

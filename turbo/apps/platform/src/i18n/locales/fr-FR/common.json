@@ -1046,29 +1046,7 @@
     },
     "callbackFailed": "Accès activé, mais la conversation n’a pas pu continuer. Réessayez.",
     "computerUse": {
-      "actionFailed": "Impossible d’autoriser cet ordinateur. Réessayez.",
-      "authorize": "Autoriser",
-      "authorized": "Autorisé",
-      "authorizedDescription": "Accès à l’ordinateur activé pour les prochaines exécutions de cette conversation.",
-      "cardDescription": "Choisissez un ordinateur pour cette conversation. Cela déconnecte le navigateur cloud.",
-      "checkingCompatibility": "Vérification de la compatibilité",
-      "description": "Choisissez un ordinateur en ligne pour que {{assistantName}} l'utilise dans {{source}}.",
-      "downloadMac": "Télécharger pour macOS",
-      "lastSeen": "Vu pour la dernière fois le {{date}}",
-      "linkExpires": "Le lien expire le {{date}}.",
-      "macRequirement": "Nécessite un Mac avec puce Apple et macOS 14 ou version ultérieure. Les Mac Intel ne sont pas pris en charge.",
-      "noHostsDescription": "Ouvrez {{desktopApplicationName}} sur votre Mac pour le connecter.",
-      "noHostsTitle": "Aucun ordinateur en ligne",
-      "selectComputer": "Sélectionner un ordinateur",
-      "sources": {
-        "chat": "ce fil de discussion chat",
-        "slack": "ce fil de discussion Slack",
-        "teams": "ce fil Teams"
-      },
-      "title": "Autoriser l'utilisation de l'ordinateur",
-      "unavailableDescription": "Ce lien d'autorisation d'utilisation de l'ordinateur est invalide, expiré ou non disponible pour cet espace de travail.",
-      "unavailableTitle": "Lien d'autorisation non disponible",
-      "unsupportedIntelMac": "Nécessite un Mac avec puce Apple"
+      "authorized": "Autorisé"
     },
     "permission": {
       "confirm": "Confirmer",
@@ -2050,12 +2028,10 @@
       }
     },
     "computerUse": {
-      "authorization": "Autorisation d'utilisation de l'ordinateur",
       "checkingCompatibility": "Vérification de la compatibilité",
       "connectMyComputer": "Connecter mon ordinateur",
       "downloadMacos": "Télécharger pour macOS",
       "macosRequirement": "Nécessite un Mac Apple silicon avec macOS 14 ou version ultérieure. Les Mac Intel ne sont pas pris en charge.",
-      "offline": "Hors ligne",
       "setupSteps": {
         "chatDescription": "Ouvrez les connecteurs dans la zone de message, puis autorisez l’accès à votre ordinateur dans Appareils distants.",
         "chatTitle": "Activer dans le chat",
@@ -2546,21 +2522,6 @@
       "unknown": "Permission inconnue",
       "updated": "Permissions mises à jour",
       "updateFailed": "Impossible de mettre à jour les permissions"
-    },
-    "phoneUse": {
-      "allowChat": "Activer votre téléphone dans cette discussion",
-      "allowChatDescription": "Ouvrez Connectors ici et activez le bouton à côté de votre téléphone. Désactivez-le pour révoquer l’accès.",
-      "connectMyPhone": "Connecter mon téléphone",
-      "done": "Terminé",
-      "loadError": "Impossible de charger les téléphones.",
-      "loading": "Chargement des téléphones…",
-      "noPhones": "Aucun téléphone en ligne",
-      "openApp": "Ouvrir Okou iOS Use",
-      "openAppDescription": "Installez la version de développement sur votre iPhone, connectez-vous avec le même compte et espace de travail, puis sélectionnez Go online.",
-      "setupDescription": "Autorisez Okou à utiliser votre iPhone dans cette discussion.",
-      "startTask": "Envoyer votre prochaine tâche",
-      "startTaskDescription": "Après avoir autorisé l’accès, envoyez un nouveau message ici. Gardez votre iPhone en ligne et déverrouillé.",
-      "yourPhone": "Votre téléphone"
     },
     "presentationActions": {
       "animation": "Ajouter des animations",
@@ -5424,7 +5385,6 @@
     "deleteTitle": "Supprimer {{device}} ?",
     "empty": "Aucun appareil distant pour le moment.",
     "find": "Rechercher des appareils",
-    "findConnections": "Rechercher des connexions",
     "ios": "iOS",
     "lastSeen": "Dernière connexion {{time}}",
     "loadFailed": "Impossible de charger les appareils distants.",

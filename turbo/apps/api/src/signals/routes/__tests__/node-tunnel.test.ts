@@ -5,7 +5,6 @@ import {
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { computerUsePipeWakeEvent } from "@okouai/api-contracts/contracts/realtime";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 import { number, object, string } from "zod";
 
@@ -16,7 +15,6 @@ import { nodeTunnelRoutes } from "../node-tunnel";
 import { remoteDevicesRoutes } from "../remote-devices";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { publishedChannelMessages } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -47,9 +45,6 @@ describe("node tunnel routes", () => {
   it("issues Ed25519 node tickets, loopback-only until the device is approved, and tunnel pipes only for approved hosts", async () => {
     const desktops = createComputerUseBddApi(context);
     const owner = member();
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.RemoteDevices]: true,
-    });
     const nodeHost = await desktops.startComputerUseHost(owner, {
       hostName: "Node Mac",
       supportedCapabilities: ["node.tunnel.v2"],
@@ -283,9 +278,6 @@ describe("node tunnel routes", () => {
     const desktops = createComputerUseBddApi(context);
     const owner = member();
     const teammate = { ...member(), orgId: owner.orgId };
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.RemoteDevices]: true,
-    });
     const host = await desktops.startComputerUseHost(owner, {
       hostName: "Node Mac",
       supportedCapabilities: ["node.tunnel.v2"],

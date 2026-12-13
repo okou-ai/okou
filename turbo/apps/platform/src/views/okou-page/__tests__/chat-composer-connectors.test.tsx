@@ -364,10 +364,7 @@ async function openConnectionsSidebar() {
   installAccounts(true);
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
     return respond(200, {
-      enabled: [
-        FeatureSwitchKey.ChatConnectionsSidebar,
-        FeatureSwitchKey.RemoteDevices,
-      ],
+      enabled: [FeatureSwitchKey.ChatConnectionsSidebar],
     });
   });
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {

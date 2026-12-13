@@ -43,7 +43,6 @@ import {
 } from "./computer-use-host-auth.service";
 import {
   remoteDeviceAllowed,
-  remoteDeviceMode,
   remoteDeviceRunActive,
 } from "./remote-device-access";
 
@@ -814,9 +813,7 @@ const availableCommandHosts$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly runId?: string;
-      readonly deviceMode?: boolean;
-      readonly requireDeviceAccess?: boolean;
-      readonly targetHostId?: string;
+      readonly targetHostId: string;
     },
     now: Date,
     signal: AbortSignal,
@@ -829,19 +826,11 @@ const availableCommandHosts$ = command(
           eq(computerUseHosts.orgId, params.orgId),
           eq(computerUseHosts.userId, params.userId),
           isNull(computerUseHosts.revokedAt),
-          params.deviceMode && params.runId && params.targetHostId
-            ? and(
-                eq(computerUseHosts.id, params.targetHostId),
-                remoteDeviceMode(params),
-                remoteDeviceRunActive(params, params.runId),
-                remoteDeviceAllowed(computerUseHosts),
-              )
-            : params.requireDeviceAccess && params.targetHostId
-              ? and(
-                  eq(computerUseHosts.id, params.targetHostId),
-                  remoteDeviceAllowed(computerUseHosts),
-                )
-              : undefined,
+          eq(computerUseHosts.id, params.targetHostId),
+          remoteDeviceAllowed(computerUseHosts),
+          params.runId
+            ? remoteDeviceRunActive(params, params.runId)
+            : undefined,
         ),
       )
       .orderBy(desc(computerUseHosts.lastSeenAt));
@@ -873,7 +862,6 @@ export const resolveAgentNodeAccess$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly runId: string;
-      readonly deviceMode: boolean;
       readonly targetHostId: string;
       readonly requiredCapability: string;
     },
@@ -891,11 +879,6 @@ export const resolveAgentNodeAccess$ = command(
     | { readonly status: "host_offline" }
     | { readonly status: "host_unsupported" }
   > => {
-    // Shell runs only under Remote Device access. Without Remote Devices a run
-    // has no Shell capability, so there is no grant to mint.
-    if (!params.deviceMode) {
-      return { status: "not_authorized" };
-    }
     const now = nowDate();
     const { hasHosts, onlineHosts } = await set(
       availableCommandHosts$,
@@ -903,7 +886,6 @@ export const resolveAgentNodeAccess$ = command(
         orgId: params.orgId,
         userId: params.userId,
         runId: params.runId,
-        deviceMode: true,
         targetHostId: params.targetHostId,
       },
       now,
@@ -941,7 +923,6 @@ export const resolveAgentNodeAccess$ = command(
           eq(computerUseHosts.userId, params.userId),
           isNull(computerUseHosts.revokedAt),
           eq(computerUseHosts.connectionGeneration, host.connectionGeneration),
-          remoteDeviceMode(params),
           remoteDeviceRunActive(params, params.runId),
           remoteDeviceAllowed(computerUseHosts),
         ),
@@ -1078,7 +1059,6 @@ export const resolveBrowserNodeAccess$ = command(
         orgId: params.orgId,
         userId: params.userId,
         targetHostId: params.targetHostId,
-        requireDeviceAccess: true,
       },
       now,
       signal,
@@ -1310,7 +1290,6 @@ export const listComputerUseHosts$ = command(
           isNull(computerUseHosts.revokedAt),
           params.deviceRunId
             ? and(
-                remoteDeviceMode(params),
                 remoteDeviceRunActive(params, params.deviceRunId),
                 remoteDeviceAllowed(computerUseHosts),
               )

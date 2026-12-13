@@ -11,10 +11,7 @@ import { NODE_TUNNEL_CAPABILITY } from "@okouai/api-contracts/contracts/node-tun
 import { nowDate } from "../../lib/time";
 import { command } from "ccstate";
 import { db$ } from "../external/db";
-import {
-  remoteDeviceMode,
-  type RemoteDeviceOwner,
-} from "./remote-device-access";
+import type { RemoteDeviceOwner } from "./remote-device-access";
 
 export type Connection = typeof computerUseHosts | typeof phoneUseDevices;
 
@@ -36,7 +33,6 @@ export function ownedConnection(
     eq(table.userId, owner.userId),
     id ? eq(table.id, id) : undefined,
     table === computerUseHosts ? isNull(computerUseHosts.revokedAt) : undefined,
-    remoteDeviceMode(owner),
   );
 }
 

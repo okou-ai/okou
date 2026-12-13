@@ -1,6 +1,4 @@
 import { command, computed, state } from "ccstate";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import type { ModelProviderSelection } from "../../views/okou-page/components/model-provider-picker.tsx";
 import {
   sendNewThread$,
@@ -74,12 +72,11 @@ interface WorkspaceComposerOptions {
 
 function createSubmitMessage(
   draft: DraftSignals,
-  connector: ReturnType<typeof createComposerConnectorSignals>,
   options: WorkspaceComposerOptions,
 ) {
   return command(
     async (
-      { get, set },
+      { set },
       action: "send" | "queue",
       submission: ComposerSubmission,
       signal: AbortSignal,
@@ -87,12 +84,6 @@ function createSubmitMessage(
       if (action !== "send") {
         return false;
       }
-      const features = await get(featureSwitches$);
-      signal.throwIfAborted();
-      const initialPhoneUse = features[FeatureSwitchKey.PhoneUse]
-        ? get(connector.phoneAccess.pending$)
-        : null;
-
       signal.throwIfAborted();
       const send = options.inPlace
         ? sendNewThreadWithoutNavigation$
@@ -113,13 +104,11 @@ function createSubmitMessage(
                 options.onOptimisticSend?.(threadId, submission);
               }
             : undefined,
-          ...(initialPhoneUse ? { initialPhoneUse } : {}),
         },
         signal,
       );
       if (sent) {
         set(resetChatPageModelSelection$);
-        set(connector.phoneAccess.resetPending$);
       }
       return sent;
     },
@@ -131,11 +120,7 @@ function createComposerSignalsWithDraft(
   options: WorkspaceComposerOptions = {},
 ) {
   const connector = createComposerConnectorSignals();
-  const submitMessage$ = createSubmitMessage(
-    workspaceDraft.draft,
-    connector,
-    options,
-  );
+  const submitMessage$ = createSubmitMessage(workspaceDraft.draft, options);
 
   // The Project picker navigates, so an in-place composer only uses its
   // initial Project for creation without exposing that picker.

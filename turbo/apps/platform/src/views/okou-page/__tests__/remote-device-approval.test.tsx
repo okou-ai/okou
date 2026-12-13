@@ -22,12 +22,6 @@ const { installMessageExperienceChat } =
 const deviceId = "b0000000-0000-4000-8000-000000000001";
 const runId = "c0000000-0000-4000-8000-000000000001";
 
-function enableRemoteDevices() {
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, { enabled: [FeatureSwitchKey.RemoteDevices] });
-  });
-}
-
 function authorizationLink(actionId: string) {
   const url = new URL(`http://localhost/chats/${context.resourceId}`);
   url.searchParams.set("remoteConnectionApproval", deviceId);
@@ -37,7 +31,6 @@ function authorizationLink(actionId: string) {
 }
 
 test("cancelling one device request leaves its policy alone and a later card approves the exact device", async () => {
-  enableRemoteDevices();
   const device = {
     id: deviceId,
     displayName: "Build Mac",
@@ -88,7 +81,6 @@ test("cancelling one device request leaves its policy alone and a later card app
 });
 
 test("renames a device inline in device details and retains the draft after a failed save", async () => {
-  enableRemoteDevices();
   let device = {
     id: deviceId,
     displayName: "Build Mac",
@@ -153,7 +145,6 @@ test("renames a device inline in device details and retains the draft after a fa
 });
 
 test("deletes a device from the detail footer only after confirming", async () => {
-  enableRemoteDevices();
   let devices = [
     {
       id: deviceId,
@@ -221,7 +212,6 @@ test("deletes a device from the detail footer only after confirming", async () =
 });
 
 test("device access changes after choosing a duration and displays until yyyy-MM-dd HH:mm", async () => {
-  enableRemoteDevices();
   const start = Date.parse("2026-12-08T14:45:00Z");
   mockNow(start, context.signal);
   const expectedUntil = formatLocalDateTime(
@@ -294,7 +284,6 @@ test("device access changes after choosing a duration and displays until yyyy-MM
 });
 
 test("the visible directory refreshes when a Desktop installation pairs", async () => {
-  enableRemoteDevices();
   let paired = false;
   const device = {
     id: deviceId,
@@ -328,7 +317,6 @@ test("the visible directory refreshes when a Desktop installation pairs", async 
 });
 
 test("the exact approval link opens an owner confirmation without a transcript card", async () => {
-  enableRemoteDevices();
   installMessageExperienceChat({
     threadId: context.resourceId,
     chatEvents: [],
@@ -366,10 +354,7 @@ test("opening an approved computer in Chat handles a lost grant and reconnects o
   const connectionId = "d0000000-0000-4000-8000-000000000001";
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
     return respond(200, {
-      enabled: [
-        FeatureSwitchKey.RemoteDevices,
-        FeatureSwitchKey.BrowserRemoteDesktop,
-      ],
+      enabled: [FeatureSwitchKey.BrowserRemoteDesktop],
     });
   });
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
@@ -444,7 +429,6 @@ test("opening an approved computer in Chat handles a lost grant and reconnects o
 });
 
 test("the chat device panel counts effective grants, filters devices and restores focus on return", async () => {
-  enableRemoteDevices();
   let devices = Array.from({ length: 24 }, (_, index) => {
     return {
       id: "b0000000-0000-4000-8000-" + String(index + 1).padStart(12, "0"),
@@ -526,7 +510,6 @@ test("the chat device panel counts effective grants, filters devices and restore
 });
 
 test("a temporary grant expires while the chat device panel is open", async () => {
-  enableRemoteDevices();
   const start = Date.parse("2026-11-27T02:00:00Z");
   const expiresAt = start + 100;
   mockNow(start, context.signal);
@@ -564,7 +547,6 @@ test("a temporary grant expires while the chat device panel is open", async () =
 });
 
 test("approval card reflects live device access on load and reloads on remoteDevicesChanged", async () => {
-  enableRemoteDevices();
   const start = Date.parse("2026-12-08T10:00:00Z");
   mockNow(start, context.signal);
   let device = {
@@ -623,7 +605,6 @@ test("approval card reflects live device access on load and reloads on remoteDev
 });
 
 test("approval card allows re-approving when an earlier temporary grant has expired on load", async () => {
-  enableRemoteDevices();
   const start = Date.parse("2026-12-08T10:00:00Z");
   mockNow(start, context.signal);
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {

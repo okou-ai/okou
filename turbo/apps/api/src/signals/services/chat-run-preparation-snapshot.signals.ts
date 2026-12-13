@@ -11,8 +11,6 @@ import {
   memberMemories,
   memoryVersions,
 } from "@okouai/db/schema/member-memory";
-import { phoneUseDevices } from "@okouai/db/runtime/phone-use";
-import { phoneUseGrants } from "@okouai/db/schema/phone-use";
 import { projects } from "@okouai/db/schema/project";
 import { systemStoragePresignedUrlCache } from "@okouai/db/runtime/system-storage-presigned-url-cache";
 import { computed } from "ccstate";
@@ -243,30 +241,6 @@ function pickedPromptHistory(
     ELSE 'read' END`.mapWith(zodEnumDriverValueDecoder(promptHistorySchema));
 }
 
-function pickedPhoneUseGrant(hasCapacity: SQL) {
-  return new QueryBuilder()
-    .select({ deviceId: phoneUseGrants.deviceId, grantId: phoneUseGrants.id })
-    .from(phoneUseGrants)
-    .innerJoin(
-      phoneUseDevices,
-      and(
-        eq(phoneUseDevices.id, phoneUseGrants.deviceId),
-        eq(phoneUseDevices.orgId, phoneUseGrants.orgId),
-        eq(phoneUseDevices.userId, phoneUseGrants.userId),
-        eq(phoneUseDevices.generation, phoneUseGrants.deviceGeneration),
-      ),
-    )
-    .where(
-      and(
-        hasCapacity,
-        eq(phoneUseGrants.orgId, chatThreads.orgId),
-        eq(phoneUseGrants.userId, chatThreads.userId),
-        eq(phoneUseGrants.threadId, chatThreads.id),
-      ),
-    )
-    .as("preparation_phone_use_grant");
-}
-
 function currentProjectOwner(needed?: SQL) {
   return and(
     eq(projects.id, chatThreads.projectId),
@@ -401,7 +375,6 @@ function preparationSnapshotQuery(
   );
   const hasCapacity =
     capacity === 0 ? sql`true` : lt(occupancy.activeCount, capacity);
-  const phoneGrant = pickedPhoneUseGrant(hasCapacity);
   const { chatThreadId, ...headFields } = head._.selectedFields;
   const threadHasActiveRun = exists(
     new QueryBuilder()
@@ -435,10 +408,6 @@ function preparationSnapshotQuery(
       threadWorkspaceHost: threadWorkspaceHostColumns,
       threadWorkspaceDevice: threadWorkspaceDeviceColumns,
       threadWorkspacePath: projects.path,
-      phoneUseGrant: {
-        deviceId: phoneGrant.deviceId,
-        grantId: phoneGrant.grantId,
-      },
       currentProject: currentProjectColumns,
       projectReferences: pickedProjectReferences(head, hasCapacity),
       head: headFields,
@@ -465,7 +434,6 @@ function preparationSnapshotQuery(
     )
     .leftJoin(projects, currentProjectOwner(hasCapacity))
     .leftJoin(workspaceHost, threadWorkspaceHostJoin(hasCapacity))
-    .leftJoinLateral(phoneGrant, sql`true`)
     .leftJoin(
       memberMemories,
       and(
@@ -534,7 +502,6 @@ function materializePreparationSnapshot(
               path: row.threadWorkspacePath,
             }
           : null,
-      phoneUseGrant: row.phoneUseGrant,
       ...pickedProjectFacts(
         thread.projectId,
         row.currentProject,
@@ -566,7 +533,6 @@ export const enqueuedChatPreparationSchema = object({
     threadWorkspaceDeviceColumns,
   ).nullable(),
   threadWorkspacePath: string().nullable(),
-  phoneUseGrant: object({ deviceId: uuid(), grantId: uuid() }).nullable(),
   currentProject: contextProjectionSchema(currentProjectColumns).nullable(),
   memory: object({ storageId: uuid(), hasHead: boolean() }).nullable(),
   revision: contextProjectionSchema(memoryRevisionColumns)
@@ -599,7 +565,6 @@ export function enqueuedChatPreparationSql(
     .select({ lastSeqId: chatEventSequences.lastSeqId })
     .from(chatEventSequences)
     .where(eq(chatEventSequences.chatThreadId, input.chatThreadId));
-  const phoneGrant = pickedPhoneUseGrant(sql`true`);
   const { memory, revision, archiveCache } = memberMemoryHeadFields;
   const facts = query
     .select({
@@ -618,8 +583,6 @@ export function enqueuedChatPreparationSql(
         'threadWorkspaceDevice', CASE WHEN ${isNotNull(workspaceHost.id)} THEN
           ${contextJsonProjection(threadWorkspaceDeviceColumns)} END,
         'threadWorkspacePath', ${projects.path},
-        'phoneUseGrant', CASE WHEN ${isNotNull(phoneGrant.grantId)} THEN
-          jsonb_build_object('deviceId', ${phoneGrant.deviceId}, 'grantId', ${phoneGrant.grantId}) END,
         'currentProject', CASE WHEN ${isNotNull(projects.id)} THEN ${contextJsonProjection(currentProjectColumns)} END,
         'memory', CASE WHEN ${isNotNull(memory.storageId)} THEN jsonb_build_object(
           'storageId', ${memory.storageId}, 'hasHead', ${memory.hasHead}) END,
@@ -632,7 +595,6 @@ export function enqueuedChatPreparationSql(
     .from(chatThreads)
     .leftJoin(projects, currentProjectOwner())
     .leftJoin(workspaceHost, threadWorkspaceHostJoin())
-    .leftJoinLateral(phoneGrant, sql`true`)
     .leftJoin(memberMemories, memberMemoryOwnerCondition(input))
     .leftJoin(memoryVersions, memberMemoryRevisionCondition)
     .leftJoin(systemStoragePresignedUrlCache, memberMemoryArchiveCondition())

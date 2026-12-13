@@ -41,7 +41,6 @@ import {
 } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 import {
-  remoteDeviceMode,
   remoteDeviceRunActive,
   remoteDeviceStatementTime,
   type RemoteDeviceOwner,
@@ -125,13 +124,7 @@ const listForRun$ = command(async ({ get, set }, signal: AbortSignal) => {
   const [run] = await db
     .select({ chatThreadId: activeAgentRuns.chatThreadId })
     .from(activeAgentRuns)
-    .where(
-      and(
-        eq(activeAgentRuns.runId, auth.runId),
-        active,
-        remoteDeviceMode(auth),
-      ),
-    )
+    .where(and(eq(activeAgentRuns.runId, auth.runId), active))
     .limit(1);
   signal.throwIfAborted();
   if (!run?.chatThreadId) {

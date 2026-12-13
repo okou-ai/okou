@@ -23,7 +23,6 @@ import {
 import { nodeTicketPublicKeys, signNodeTicket } from "../services/node-ticket";
 import { createPipeGrant, pipeRelayUrl } from "../services/pipe-grant";
 import type { RouteEntry } from "../route-entry";
-import { commandTarget$ } from "./computer-use";
 
 /** Browser relay pipes match the directory-pipe lifetime. */
 const BROWSER_PIPE_MAX_TTL_SECONDS = 15 * 60;
@@ -177,18 +176,14 @@ const resolveNodeAccess$ = command(
       }
     }
 
-    const target = await set(commandTarget$, connectionId, signal);
-    if (!target.targetHostId || !target.runId) {
-      return { status: "denied", response: deviceAccessRequired };
-    }
+    const targetHostId = connectionId.toLowerCase();
     const access = await set(
       resolveAgentNodeAccess$,
       {
         orgId: auth.orgId,
         userId: auth.userId,
-        runId: target.runId,
-        deviceMode: target.deviceMode ?? false,
-        targetHostId: target.targetHostId,
+        runId: auth.runId,
+        targetHostId,
         requiredCapability: NODE_TUNNEL_CAPABILITY,
       },
       signal,
@@ -213,7 +208,7 @@ const resolveNodeAccess$ = command(
           maxTtlSeconds: access.maxTtlSeconds,
           accessDeadline: access.accessDeadline,
           browser: false,
-          runId: target.runId,
+          runId: auth.runId,
         };
       }
     }

@@ -247,15 +247,6 @@ final class ComposerConnectorStore {
       ?? ChatComputerAccess(
         cloudBrowserEnabled: snapshot.remotes?.cloudBrowserEnabledByDefault ?? false)
   }
-  var visibleComputerUseHosts: [ChatComputerHost] { visibleComputerUseHosts(in: snapshot) }
-  func visibleComputerUseHosts(
-    in snapshot: Snapshot, status: Status? = nil
-  ) -> [ChatComputerHost] {
-    let selectedID = computerAccess(in: snapshot, status: status).computerUseHostId
-    return (snapshot.remotes?.computerUseHosts ?? []).filter {
-      $0.status == "online" || $0.id == selectedID
-    }
-  }
   func setComputerAccess(_ value: ChatComputerAccess) async {
     guard !isSaving, !closed else { return }
     if let threadID {

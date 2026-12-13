@@ -1,15 +1,9 @@
-import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { phoneUseDevices as devices } from "@okouai/db/runtime/phone-use";
-import {
-  phoneUseGrants as grants,
-  phoneUseOperations as operations,
-} from "@okouai/db/schema/phone-use";
-import { and, eq, exists, sql } from "drizzle-orm";
+import { phoneUseOperations as operations } from "@okouai/db/schema/phone-use";
+import { and, eq, exists, isNotNull, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
-import { phoneOperationGenerationMatches } from "./phone-use-operation-generation";
 import {
   remoteDeviceAllowed,
-  remoteDeviceMode,
   remoteDeviceRunActive,
 } from "./remote-device-access";
 
@@ -20,47 +14,11 @@ export function phoneOperationDeviceAuthority(
   requireAccess: boolean,
   threadId?: string,
 ) {
-  const qb = new QueryBuilder();
-  const legacy = exists(
-    qb
-      .select({ id: grants.id })
-      .from(grants)
-      .innerJoin(
-        activeAgentRuns,
-        and(
-          eq(activeAgentRuns.runId, operations.runId),
-          eq(activeAgentRuns.chatThreadId, grants.threadId),
-          eq(activeAgentRuns.status, "running"),
-          eq(activeAgentRuns.orgId, device.orgId),
-          eq(activeAgentRuns.userId, device.userId),
-        ),
-      )
-      .where(
-        and(
-          phoneOperationGenerationMatches(device.generation),
-          eq(grants.id, operations.grantId),
-          eq(grants.deviceId, device.id),
-          eq(grants.deviceGeneration, device.generation),
-          eq(grants.orgId, device.orgId),
-          eq(grants.userId, device.userId),
-          threadId ? eq(grants.threadId, threadId) : undefined,
-        ),
-      ),
-  );
-  const deviceRun = and(
-    eq(operations.grantId, device.id),
-    eq(operations.deviceGeneration, device.generation),
-    eq(operations.orgId, device.orgId),
-    eq(operations.userId, device.userId),
-    remoteDeviceRunActive(device, operations.runId, threadId),
-  );
+  const deviceRun = sql`(${eq(operations.grantId, device.id)} AND ${isNotNull(operations.deviceGeneration)} AND ${eq(operations.deviceGeneration, device.generation)} AND ${eq(operations.orgId, device.orgId)} AND ${eq(operations.userId, device.userId)} AND ${remoteDeviceRunActive(device, operations.runId, threadId)})`;
   if (!requireAccess) {
-    return sql`CASE WHEN ${operations.grantId} = ${operations.deviceId} THEN ${deviceRun} ELSE ${legacy} END`;
+    return deviceRun;
   }
-  return sql`CASE
-    WHEN ${operations.grantId} = ${operations.deviceId}
-    THEN ${deviceRun} AND ${phoneDeviceAvailable(device, true)}
-    ELSE NOT ${remoteDeviceMode(device)} AND ${legacy} END`;
+  return sql`(${deviceRun} AND ${phoneDeviceAvailable(device, true)})`;
 }
 
 export function phoneDeviceAvailable(device: Device, requireAccess: boolean) {
@@ -75,11 +33,7 @@ export function phoneDeviceAvailable(device: Device, requireAccess: boolean) {
           eq(devices.userId, device.userId),
           eq(devices.generation, device.generation),
           requireAccess
-            ? and(
-                eq(devices.ready, true),
-                remoteDeviceMode(device),
-                remoteDeviceAllowed(devices),
-              )
+            ? and(eq(devices.ready, true), remoteDeviceAllowed(devices))
             : undefined,
         ),
       ),
