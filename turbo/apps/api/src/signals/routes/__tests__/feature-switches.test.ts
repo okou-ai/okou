@@ -148,7 +148,6 @@ describe("/api/feature-switches", () => {
       {
         [realAgent]: false,
         unregisteredSwitch: true,
-        batchConnectorPermissions: false,
         agentSuggestion: false,
       },
       app,
@@ -161,15 +160,10 @@ describe("/api/feature-switches", () => {
     expect(updated.effectiveSwitches).toMatchObject({
       [realAgent]: false,
       [dummy]: false,
-      batchConnectorPermissions: true,
       remoteDevices: true,
     });
     expect(Object.keys(updated.effectiveSwitches).sort()).toStrictEqual(
-      [
-        ...Object.values(FeatureSwitchKey),
-        "batchConnectorPermissions",
-        "remoteDevices",
-      ].sort(),
+      [...Object.values(FeatureSwitchKey), "remoteDevices"].sort(),
     );
     await expect(read(app)).resolves.toStrictEqual(updated);
   });

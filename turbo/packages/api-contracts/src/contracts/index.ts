@@ -227,10 +227,7 @@ export {
   type RemoteHostDefault,
   type ThreadRemoteHostAccess,
 } from "./chat-remote-access";
-export {
-  chatConnectorAccessContract,
-  type ChatConnectorAccess,
-} from "./chat-connector-access";
+export { chatConnectorAccessContract } from "./chat-connector-access";
 export {
   connectorPermissionsContract,
   type ConnectorPermissions,

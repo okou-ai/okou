@@ -44,8 +44,6 @@ function featureSwitchResponseBody(params: {
         userId: params.userId,
         overrides: params.switches,
       }),
-      // Older iOS builds require this response field to review and apply batches.
-      batchConnectorPermissions: true,
       // Surface: old app -> API. Pre-cutover iOS builds (< 0.94.2) still read
       // remoteDevices to choose Remote Devices controls. Remove once iOS
       // client-version floors exclude pre-cutover builds (#55971).

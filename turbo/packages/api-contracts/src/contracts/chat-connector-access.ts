@@ -101,9 +101,6 @@ const chatConnectorOverviewEntrySchema = memberConnectorOverviewEntrySchema
   })
   .strict();
 
-export type ChatConnectorOverviewEntry = zInfer<
-  typeof chatConnectorOverviewEntrySchema
->;
 const overviewQuery = object({ threadId: uuid().optional() });
 
 const errors = {
@@ -252,5 +249,3 @@ export const chatConnectorAccessContract = c.router({
     summary: "Return an empty response for the retired Chat account write",
   },
 });
-
-export type ChatConnectorAccess = zInfer<typeof chatConnectorAccessSchema>;
