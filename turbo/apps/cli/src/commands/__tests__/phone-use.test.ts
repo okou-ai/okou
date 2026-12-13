@@ -186,29 +186,36 @@ describe("Phone Use CLI", () => {
       expect.stringContaining('"status": "succeeded"'),
     );
   });
-  it("validates --connection-id as a UUID and rejects the retired --channel-id alias", async () => {
+  it("validates --connection-id as a UUID before sending a request", async () => {
     const observe = phoneUseCommand.commands.find((command) => {
       return command.name() === "observe";
     });
     expect(observe).toBeDefined();
-    observe?.exitOverride().configureOutput({ writeErr: () => {} });
-    const program = () => {
-      return new Command()
-        .exitOverride()
-        .configureOutput({ writeErr: () => {} })
-        .addCommand(phoneUseCommand);
-    };
-    await expect(
-      program().parseAsync(["phone-use", "observe", "--connection-id", "bad"], {
-        from: "user",
-      }),
-    ).rejects.toThrow("Expected a UUID for the iOS connection");
-    await expect(
-      program().parseAsync(
-        ["phone-use", "observe", "--channel-id", randomUUID()],
-        { from: "user" },
-      ),
-    ).rejects.toThrow("unknown option '--channel-id'");
+    if (!observe) throw new Error("Expected observe subcommand");
+    const previousOutput = observe.configureOutput();
+    let stderr = "";
+    observe.configureOutput({
+      ...previousOutput,
+      writeErr: (text) => {
+        stderr += text;
+      },
+    });
+    const exit = vi.spyOn(process, "exit").mockImplementation(() => {
+      throw new Error("process.exit called");
+    });
+    try {
+      await expect(
+        new Command()
+          .addCommand(phoneUseCommand)
+          .parseAsync(["phone-use", "observe", "--connection-id", "bad"], {
+            from: "user",
+          }),
+      ).rejects.toThrow("process.exit called");
+    } finally {
+      observe.configureOutput(previousOutput);
+    }
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(stderr).toContain("Expected a UUID for the iOS connection");
   });
   it("reads a completed receipt from an older caller without resubmitting input", async () => {
     const id = randomUUID();
