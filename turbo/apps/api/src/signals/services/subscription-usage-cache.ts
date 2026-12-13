@@ -76,20 +76,6 @@ function fresh(observedAtMs: number | undefined, nowMs: number) {
   );
 }
 
-// Clients can reconstruct a window from this pair when quota is unavailable.
-function subscriptionResetFields(
-  source: ModelProviderSubscriptionUsageCache,
-  nowMs: number,
-) {
-  const next = source.subscriptionNextResetAt;
-  return next && Date.parse(next) > nowMs
-    ? {
-        subscriptionResetPeriod: source.subscriptionResetPeriod ?? null,
-        subscriptionNextResetAt: next,
-      }
-    : { subscriptionResetPeriod: null, subscriptionNextResetAt: null };
-}
-
 // Keep the raw row for conditional writes. Only validated quota fields enter
 // a response or carry over to another observation.
 export function storedSubscription(account: AccountRow) {
@@ -212,36 +198,26 @@ function usageWindow(
   };
 }
 
-// Resolve identity before reusing either a percentage or a reset. A late
-// report about a previous cycle cannot invalidate a newer measurement.
+// Reject a report about an earlier cycle before using its duration to
+// decide whether the provider has replaced the current window.
 function matchWindow(previous: WindowState, incoming: UsageWindow | null) {
-  if (
-    previous.windowSeconds !== null &&
-    incoming !== null &&
-    incoming.windowSeconds !== null &&
-    previous.windowSeconds !== incoming.windowSeconds
-  ) {
-    return {
-      update: incoming,
-      windowSeconds: incoming.windowSeconds,
-      resetAt: incoming.resetAt,
-      amount: undefined,
-      replacedResetAt: previous.resetAt,
-    };
-  }
-  const { amount } = previous;
   const update =
     incoming?.resetAt &&
-    amount &&
-    Date.parse(incoming.resetAt) < amount.observedAtMs
+    previous.amount &&
+    Date.parse(incoming.resetAt) < previous.amount.observedAtMs
       ? null
       : incoming;
+  const replaced =
+    previous.windowSeconds !== null &&
+    update !== null &&
+    update.windowSeconds !== null &&
+    previous.windowSeconds !== update.windowSeconds;
   return {
     update,
     windowSeconds: update?.windowSeconds ?? previous.windowSeconds,
-    resetAt: update?.resetAt ?? previous.resetAt,
-    amount,
-    replacedResetAt: null,
+    resetAt: update?.resetAt ?? (replaced ? null : previous.resetAt),
+    amount: replaced ? undefined : previous.amount,
+    replacedResetAt: replaced ? previous.resetAt : null,
   };
 }
 
@@ -269,9 +245,7 @@ function observeWindow(
         ? usageWindow(windowSeconds, resetAt, update)
         : null,
     priorAmount,
-    reported: update?.resetAt
-      ? { windowSeconds, resetAt: update.resetAt }
-      : null,
+    reported: Boolean(update?.resetAt),
     replacedResetAt,
   };
 }
@@ -308,28 +282,19 @@ function storeWindow(
   return { ...usageWindow(windowSeconds, resetAt), priorAmount: amount };
 }
 
-function observedResetSummary(
-  account: AccountRow,
-  short: ObservedWindow,
-  long: ObservedWindow,
+interface ResetWindow {
+  readonly windowSeconds: number | null;
+  readonly resetAt: string | null;
+  readonly reported?: boolean;
+  readonly replacedResetAt?: string | null;
+}
+
+function selectWindowReset(
+  type: string,
+  primary: ResetWindow | null,
+  secondary: ResetWindow | null,
 ) {
-  // Only newly reported deadlines can change the summary. If its window
-  // was replaced, a surviving window may still own the same deadline.
-  const next = account.subscriptionNextResetAt?.toISOString();
-  const replacing =
-    next && (short.replacedResetAt === next || long.replacedResetAt === next);
-  if (!short.reported && !long.reported && !replacing) {
-    return undefined;
-  }
-  function candidate(window: ObservedWindow) {
-    if (short.reported || long.reported) {
-      return window.reported;
-    }
-    return window.resetAt === next ? window : null;
-  }
-  const primary = candidate(short);
-  const secondary = candidate(long);
-  if (account.type === "codex-oauth-token") {
+  if (type === "codex-oauth-token") {
     const reset = codexResetWindow(primary, secondary);
     return {
       subscriptionResetPeriod: codexWindowPeriod(reset?.windowSeconds),
@@ -344,8 +309,71 @@ function observedResetSummary(
   );
 }
 
+function retainedResetFields(
+  account: AccountRow,
+  nowMs: number,
+  short: ResetWindow | null,
+  long: ResetWindow | null,
+) {
+  const next = account.subscriptionNextResetAt;
+  if (!next || next.getTime() <= nowMs || short?.reported || long?.reported) {
+    return undefined;
+  }
+  const selected = next.toISOString();
+  if (
+    short?.replacedResetAt === selected ||
+    long?.replacedResetAt === selected
+  ) {
+    return undefined;
+  }
+  // Preserve the selected period when both windows share a deadline.
+  // A later duration can fill in a missing label for that same deadline.
+  return {
+    subscriptionNextResetAt: selected,
+    subscriptionResetPeriod:
+      account.subscriptionResetPeriod ??
+      selectWindowReset(
+        account.type,
+        short?.resetAt === selected ? short : null,
+        long?.resetAt === selected ? long : null,
+      ).subscriptionResetPeriod,
+  };
+}
+
+// Clients can reconstruct a window from this pair even without a percentage.
+// Check at publication and again after other accounts have finished loading.
+function subscriptionResetFields(
+  account: AccountRow,
+  nowMs: number,
+  short: ResetWindow | null = null,
+  long: ResetWindow | null = null,
+) {
+  const retained = retainedResetFields(account, nowMs, short, long);
+  if (retained) {
+    return retained;
+  }
+
+  function live(window: ResetWindow | null) {
+    return window?.resetAt && Date.parse(window.resetAt) > nowMs
+      ? window
+      : null;
+  }
+  const primary = live(short);
+  const secondary = live(long);
+  // A newly reported deadline takes priority only while it remains valid.
+  if (primary?.reported || secondary?.reported) {
+    return selectWindowReset(
+      account.type,
+      primary?.reported ? primary : null,
+      secondary?.reported ? secondary : null,
+    );
+  }
+  return selectWindowReset(account.type, primary, secondary);
+}
+
 function mergeUsage(
   stored: StoredSubscription,
+  nowMs: number,
   observation?: ObservedSubscription,
 ) {
   const usage = observation?.snapshot.subscriptionUsage;
@@ -353,7 +381,7 @@ function mergeUsage(
     return {
       subscriptionUsage: stored.snapshot?.subscriptionUsage,
       refreshed: undefined,
-      summary: undefined,
+      reset: undefined,
     };
   }
   // Keep windows valid at admission. A reset during I/O must still make
@@ -372,7 +400,7 @@ function mergeUsage(
   const measured = Boolean(short.measured || long.measured);
   return {
     refreshed: measured ? observation : undefined,
-    summary: observedResetSummary(stored.account, short, long),
+    reset: subscriptionResetFields(stored.account, nowMs, short, long),
     subscriptionUsage: {
       fiveHour: storeWindow(short, measured, stored.cachedAtMs),
       weekly: storeWindow(long, measured, stored.cachedAtMs),
@@ -537,11 +565,11 @@ export function subscriptionCacheUpdate(args: {
 }) {
   const { account, observed, nowMs } = args;
   const stored = storedSubscription(account);
-  const { subscriptionUsage, refreshed, summary } = mergeUsage(
+  const { subscriptionUsage, refreshed, reset } = mergeUsage(
     stored,
+    nowMs,
     observed,
   );
-  const reset = summary && subscriptionResetFields(summary, nowMs);
   const prior = stored.snapshot;
   const cachedAt = publishedAt(account.subscriptionUsageCachedAt, refreshed);
   const observedAtMs = refreshed?.startedAtMs ?? stored.observedAtMs;
@@ -631,7 +659,7 @@ export function subscriptionResponse(
   if (account.needsReconnect) {
     return {
       ...provider,
-      ...subscriptionResetFields(provider, nowMs),
+      ...subscriptionResetFields(account, nowMs),
       subscriptionCredits: subscriptionCredits(account.type),
       subscriptionUsageCachedAt: null,
     };
@@ -644,7 +672,12 @@ export function subscriptionResponse(
     workspaceName: usage?.workspaceName ?? provider.workspaceName,
     planType: account.planType ?? usage?.planType ?? null,
     // A reset-only response updates the account without renewing the quota.
-    ...subscriptionResetFields(provider, nowMs),
+    ...subscriptionResetFields(
+      account,
+      nowMs,
+      snapshot?.subscriptionUsage?.fiveHour,
+      snapshot?.subscriptionUsage?.weekly,
+    ),
     ...quotaFields(stored, usage !== undefined, nowMs),
     subscriptionCredits: subscriptionCredits(account.type, credits.balance),
     subscriptionResetCredits: credits.count?.value,

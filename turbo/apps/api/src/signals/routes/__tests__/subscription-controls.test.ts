@@ -299,6 +299,7 @@ describe("personal subscription controls", () => {
   it.each([
     "delayed weekly report",
     "replacement with a shared deadline",
+    "five-hour report at the weekly deadline",
   ] as const)(
     "derives the Claude reset summary from the surviving windows after a %s",
     async (scenario) => {
@@ -306,7 +307,11 @@ describe("personal subscription controls", () => {
       mockNow(start);
       const weekly = new Date(start + 86_400_000).toISOString();
       const shared = scenario === "replacement with a shared deadline";
-      const short = shared ? null : new Date(start + 60_000).toISOString();
+      const short = shared
+        ? null
+        : scenario === "five-hour report at the weekly deadline"
+          ? weekly
+          : new Date(start + 60_000).toISOString();
       let reads = 0;
       anthropic(() => {
         reads += 1;
@@ -328,9 +333,10 @@ describe("personal subscription controls", () => {
             limit_window_seconds: 18_000,
             resets_at: short,
           },
-          seven_day: shared
-            ? null
-            : { resets_at: new Date(start - 1000).toISOString() },
+          seven_day:
+            scenario === "delayed weekly report"
+              ? { resets_at: new Date(start - 1000).toISOString() }
+              : null,
         });
       });
       const member = user();
@@ -351,6 +357,43 @@ describe("personal subscription controls", () => {
         });
       }
       expect(reads).toBe(2);
+    },
+  );
+
+  it.each(["outage", "partial response"] as const)(
+    "keeps the future Claude reset when the weekly reset elapses (%s)",
+    async (scenario) => {
+      const start = Date.UTC(2030, 0, 1);
+      mockNow(start);
+      const weekly = new Date(start + 60_000).toISOString();
+      const short = new Date(start + 120_000).toISOString();
+      let reads = 0;
+      anthropic(() => {
+        reads += 1;
+        if (reads > 1 && scenario === "outage") {
+          return new HttpResponse(null, { status: 503 });
+        }
+        return HttpResponse.json({
+          five_hour: { resets_at: short },
+          seven_day: { resets_at: weekly, utilization: 100 },
+        });
+      });
+      const member = user();
+      await connectClaude(member);
+      const [initial] = await listSubscriptions(member);
+      expect(initial?.subscriptionNextResetAt).toBe(weekly);
+      mockNow(start + 60_000);
+      const [partial] = await listSubscriptions(member);
+      expect(partial).toMatchObject({
+        subscriptionResetPeriod: "5-hour window",
+        subscriptionNextResetAt: short,
+        subscriptionUsage: null,
+        subscriptionUsageCachedAt: null,
+      });
+      mockNow(start + 120_000);
+      const [expired] = await listSubscriptions(member);
+      expect(expired?.subscriptionNextResetAt).toBeNull();
+      expect(reads).toBe(3);
     },
   );
 
