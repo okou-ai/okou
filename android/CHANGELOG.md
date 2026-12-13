@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.133.5](https://github.com/okou-ai/okou/compare/android-v0.133.4...android-v0.133.5) (2026-12-13)
+
+
+### Bug Fixes
+
+* **android:** preserve retrofit response types in optimized releases ([#55994](https://github.com/okou-ai/okou/issues/55994)) ([5a83034](https://github.com/okou-ai/okou/commit/5a830346b05d3f31610c02621a60b2b1264e445d))
+
 ## [0.133.4](https://github.com/okou-ai/okou/compare/android-v0.133.3...android-v0.133.4) (2026-12-13)
 
 
