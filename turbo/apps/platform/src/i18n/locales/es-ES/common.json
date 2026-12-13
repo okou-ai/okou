@@ -332,7 +332,7 @@
     "averageTtft": "TTFT medio",
     "calls": "Llamadas a herramientas",
     "now": "Ahora",
-    "peak": "Pico {{rate}} t/s",
+    "peak": "Pico {{rate}}",
     "rate": "{{rate}} t/s",
     "secondsAgo": "Hace 30 s",
     "speedHistory": "Velocidad de salida",
@@ -5410,14 +5410,22 @@
     "unavailable": "Este dispositivo no está disponible.",
     "usage": {
       "cpu": "CPU libre",
+      "cpuLabel": "CPU",
+      "cpuUsage": "Uso de CPU",
       "disk": "Disco libre",
+      "diskUsed": "Disco usado",
+      "download": "↓ Bajada",
       "gpu": "GPU libre",
       "load": "Carga",
       "memory": "Memoria disponible",
+      "memoryUsage": "Uso de memoria",
+      "memoryUsed": "Memoria usada",
+      "network": "Red",
       "node": "okou-node",
       "processCpu": "CPU {{percent}}%",
       "traffic": "↑ {{up}}/s · ↓ {{down}}/s",
-      "unavailable": "Recursos no disponibles"
+      "unavailable": "Recursos no disponibles",
+      "upload": "↑ Subida"
     },
     "wholeOrganization": "Toda la organización"
   },

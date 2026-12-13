@@ -318,7 +318,7 @@
     "averageTtft": "平均首 Token 耗时",
     "calls": "工具调用",
     "now": "现在",
-    "peak": "峰值 {{rate}} t/s",
+    "peak": "峰值 {{rate}}",
     "rate": "{{rate}} t/s",
     "secondsAgo": "30 秒前",
     "speedHistory": "输出速度",
@@ -5309,14 +5309,22 @@
     "unavailable": "此设备不可用。",
     "usage": {
       "cpu": "CPU 空闲率",
+      "cpuLabel": "CPU",
+      "cpuUsage": "CPU 使用率",
       "disk": "可用磁盘",
+      "diskUsed": "已用磁盘",
+      "download": "↓ 下行",
       "gpu": "GPU 空闲率",
       "load": "负载",
       "memory": "可用内存",
+      "memoryUsage": "内存使用率",
+      "memoryUsed": "已用内存",
+      "network": "网络",
       "node": "okou-node",
       "processCpu": "CPU {{percent}}%",
       "traffic": "↑ {{up}}/s · ↓ {{down}}/s",
-      "unavailable": "暂时无法获取资源信息"
+      "unavailable": "暂时无法获取资源信息",
+      "upload": "↑ 上行"
     },
     "wholeOrganization": "整个组织"
   },

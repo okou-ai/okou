@@ -320,12 +320,13 @@ test("a device row lets the owner grant and revoke access from the same menu", a
     return respond(200, device);
   });
   await setupPage({ context, path: "/connectors?scope=remote-control" });
-  await user.click(await screen.findByText("Studio Mac"));
+  await screen.findByText("Studio Mac");
+  await user.click(screen.getByLabelText("More options for Studio Mac"));
   await expect(screen.findByText("Rename")).resolves.toBeInTheDocument();
   expect(screen.getByText("Delete device")).toBeInTheDocument();
   await user.click(screen.getByText("Allow for 1h"));
-  const granted = await screen.findByLabelText(/Access for Studio Mac, until/);
-  await user.click(granted);
+  await screen.findByLabelText(/Access for Studio Mac, until/);
+  await user.click(screen.getByLabelText("More options for Studio Mac"));
   await user.click(await screen.findByText("Off"));
   await expect(screen.findByText("Access off")).resolves.toBeInTheDocument();
 });
@@ -816,7 +817,8 @@ test("a computer row counts allowed services and edits one grant without enablin
     },
   );
   await setupPage({ context, path: "/connectors?scope=remote-control" });
-  await user.click(await screen.findByText("1/4 allowed"));
+  await screen.findByText("1/4 allowed");
+  await user.click(screen.getByLabelText("More options for Build Mac"));
   await expect(screen.findByText("Terminal")).resolves.toHaveAttribute(
     "href",
     `/connectors?scope=remote-control&terminal=${deviceId}`,
@@ -877,7 +879,8 @@ test("a single Mac permission replaces service counts and applies to every chat"
     },
   );
   await setupPage({ context, path: "/connectors?scope=remote-control" });
-  await user.click(await screen.findByText("Ask"));
+  await screen.findByText("Ask");
+  await user.click(screen.getByLabelText("More options for Studio Mac"));
   await user.click(await screen.findByText("Agent permissions"));
   const group = await screen.findByRole("group", { name: "Agent permissions" });
   await screen.findByText(/Across all your chats/);
@@ -1027,7 +1030,8 @@ test("the owner can select a workspace member without granting any service", asy
     },
   );
   await setupPage({ context, path: "/connectors?scope=remote-control" });
-  await user.click(await screen.findByText("Build Linux"));
+  await screen.findByText("Build Linux");
+  await user.click(screen.getByLabelText("More options for Build Linux"));
   await user.click(await screen.findByText("Share computer"));
   await user.click(await screen.findByText("Specific members"));
   await user.click(await screen.findByText("lisa@example.test"));
@@ -1077,7 +1081,8 @@ test("a recipient can edit their own permissions without owner controls", async 
     });
   });
   await setupPage({ context, path: "/connectors?scope=remote-control" });
-  await user.click(await screen.findByText("Shared with me"));
+  await screen.findByText("Shared with me");
+  await user.click(screen.getByLabelText("More options for Shared machine"));
   await screen.findByText("Manage permissions");
   expect(screen.queryByText("Rename")).not.toBeInTheDocument();
   expect(screen.queryByText("Share computer")).not.toBeInTheDocument();
@@ -1085,7 +1090,7 @@ test("a recipient can edit their own permissions without owner controls", async 
   await screen.findByRole("group", { name: "Run commands" });
 });
 
-test("the owner can inspect live resources with all agent permissions denied", async () => {
+function mockResourceDirectory() {
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [
@@ -1111,17 +1116,21 @@ test("the owner can inspect live resources with all agent permissions denied", a
       ],
     });
   });
+}
+
+function mockResourceDevice() {
+  mockResourceDirectory();
   const sample = {
     host: "office",
     os: "macOS",
     cores: 12,
-    link: { transport: "Loopback" },
+    link: { transport: "Relay", country: "US", colo: "SEA" },
     cpuIdle: 50,
     load: 1,
     memoryAvailable: 2 ** 30,
     memoryTotal: 2 ** 33,
-    diskAvailable: null,
-    diskTotal: null,
+    diskAvailable: 2 ** 31,
+    diskTotal: 2 ** 33,
     gpu: null,
     rx: 10,
     tx: 200,
@@ -1130,11 +1139,22 @@ test("the owner can inspect live resources with all agent permissions denied", a
   };
   mockLoopbackNode(context, {
     nodeId: deviceId,
-    resources: [sample, { ...sample, cpuIdle: 83 }],
+    resources: [
+      // The initial spike should be outside both 30-second peaks by the final frame.
+      { ...sample, tx: 900, rx: 800 },
+      ...Array.from({ length: 29 }, () => {
+        return sample;
+      }),
+      { ...sample, cpuIdle: 83, tx: 100, rx: 5 },
+    ],
     fs: () => {
       throw new Error("Unexpected filesystem request");
     },
   });
+}
+
+test("the owner can inspect live resources with all agent permissions denied", async () => {
+  mockResourceDevice();
   await setupPage({
     context,
     path: `/connectors?scope=remote-control&remoteDevice=${deviceId}`,
@@ -1143,10 +1163,116 @@ test("the owner can inspect live resources with all agent permissions denied", a
     await screen.findByRole("dialog", { name: "Build Mac" }),
   );
   await expect(panel.findByText("83%")).resolves.toBeInTheDocument();
-  expect(panel.getByText("↑ 200 B/s · ↓ 10 B/s")).toBeInTheDocument();
+  expect(panel.getByText("↑ 100 B/s · ↓ 5 B/s")).toBeInTheDocument();
   expect(panel.getByText("1 GiB")).toBeInTheDocument();
   expect(panel.queryByText("GPU idle")).not.toBeInTheDocument();
   expect(
     panel.getByText("Agent permissions", { selector: "button" }),
   ).toBeInTheDocument();
+});
+
+function mockResourceHost() {
+  const date = new Date(now()).toISOString();
+  const host = computerUseHostSchema.parse({
+    id: deviceId,
+    displayName: "Build Mac",
+    status: "online",
+    lastSeenAt: date,
+    createdAt: date,
+    appVersion: "1.9.1",
+    osVersion: "macOS 15",
+    supportedCapabilities: [],
+    permissions: { accessibility: true, screenRecording: true },
+  });
+  let current: ComputerUseHost = { ...host, ablyLatencyMs: 37 };
+  context.mocks.api(computerUseHostsContract.list, ({ respond }) => {
+    return respond(200, { hosts: [current] });
+  });
+  return () => {
+    current = { ...host, status: "offline" };
+    context.mocks.ably.trigger("computerUseHostsChanged");
+  };
+}
+
+test("online resource usage opens live device details independently of management", async () => {
+  const user = userEvent.setup();
+  mockResourceDevice();
+  const disconnect = mockResourceHost();
+  await setupPage({
+    context,
+    featureSwitches: { [FeatureSwitchKey.RemoteHostStatus]: true },
+    path: "/connectors?scope=remote-control",
+  });
+  await screen.findByText("88%");
+  const preview = await findFastControl(
+    "button",
+    /Build Mac.*Resources.*50%.*88%/,
+  );
+  expect(within(preview).getByText("37 ms")).toBeInTheDocument();
+  expect(screen.queryByText("↑ Upload")).not.toBeInTheDocument();
+  await user.hover(preview);
+  const details = within(
+    await screen.findByRole("dialog", { name: "Build Mac · Resources" }),
+  );
+  await details.findByText("17%");
+  expect(details.getByTitle("macOS · office")).toBeInTheDocument();
+  expect(details.getByText("12 × CPU · Load 1.0")).toBeInTheDocument();
+  expect(details.getByText("7 GiB / 8 GiB")).toBeInTheDocument();
+  expect(details.getByText("6 GiB / 8 GiB")).toBeInTheDocument();
+  expect(details.getByRole("meter", { name: "Memory used" })).toHaveAttribute(
+    "aria-valuenow",
+    "88",
+  );
+  expect(details.getByRole("meter", { name: "Disk used" })).toHaveAttribute(
+    "aria-valuenow",
+    "75",
+  );
+  expect(details.getByText("US")).toBeInTheDocument();
+  expect(details.getByText("SEA")).toBeInTheDocument();
+  expect(details.getByRole("img", { name: "↑ Upload" })).toBeInTheDocument();
+  expect(details.getByText("100 B/s")).toBeInTheDocument();
+  expect(details.getByText("Peak 200 B/s")).toBeInTheDocument();
+  expect(details.getByRole("img", { name: "↓ Download" })).toBeInTheDocument();
+  expect(details.getByText("5 B/s")).toBeInTheDocument();
+  expect(details.getByText("Peak 10 B/s")).toBeInTheDocument();
+  expect(preview).toHaveTextContent("17%");
+  expect(screen.queryByText("Rename")).not.toBeInTheDocument();
+  await user.unhover(preview);
+  await waitFor(() => {
+    expect(screen.queryByTitle("macOS · office")).not.toBeInTheDocument();
+  });
+  await user.click(preview);
+  await screen.findByTitle("macOS · office");
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByLabelText("More options for Build Mac"));
+  await screen.findByText("Rename");
+  expect(screen.queryByTitle("macOS · office")).not.toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  disconnect();
+  await screen.findByText("Offline");
+  expect(screen.queryByText("88%")).not.toBeInTheDocument();
+});
+
+test("a missing resource endpoint leaves the machine online and management accessible", async () => {
+  const user = userEvent.setup();
+  mockResourceDirectory();
+  mockResourceHost();
+  context.mocks.api(nodeTunnelContract.createTicket, ({ respond }) => {
+    return respond(404, {
+      error: { code: "NOT_FOUND", message: "Connection not found" },
+    });
+  });
+  await setupPage({
+    context,
+    featureSwitches: { [FeatureSwitchKey.RemoteHostStatus]: true },
+    path: "/connectors?scope=remote-control",
+  });
+  const trigger = await screen.findByTitle("Resources unavailable");
+  expect(trigger).toHaveTextContent("—");
+  expect(screen.getByText("Online")).toBeInTheDocument();
+  await user.click(trigger);
+  await screen.findByText("Resources unavailable");
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByLabelText("More options for Build Mac"));
+  await screen.findByText("Agent permissions");
 });

@@ -318,7 +318,7 @@
     "averageTtft": "Ø TTFT",
     "calls": "Toolaufrufe",
     "now": "Jetzt",
-    "peak": "Spitze {{rate}} t/s",
+    "peak": "Spitze {{rate}}",
     "rate": "{{rate}} t/s",
     "secondsAgo": "Vor 30 s",
     "speedHistory": "Ausgabetempo",
@@ -5338,14 +5338,22 @@
     "unavailable": "Dieses Gerät ist nicht verfügbar.",
     "usage": {
       "cpu": "CPU frei",
+      "cpuLabel": "CPU",
+      "cpuUsage": "CPU-Auslastung",
       "disk": "Freier Speicherplatz",
+      "diskUsed": "Belegter Speicherplatz",
+      "download": "↓ Download",
       "gpu": "GPU frei",
       "load": "Last",
       "memory": "Freier Speicher",
+      "memoryUsage": "Speicherauslastung",
+      "memoryUsed": "Belegter Arbeitsspeicher",
+      "network": "Netzwerk",
       "node": "okou-node",
       "processCpu": "CPU {{percent}}%",
       "traffic": "↑ {{up}}/s · ↓ {{down}}/s",
-      "unavailable": "Ressourcen nicht verfügbar"
+      "unavailable": "Ressourcen nicht verfügbar",
+      "upload": "↑ Upload"
     },
     "wholeOrganization": "Gesamte Organisation"
   },

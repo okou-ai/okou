@@ -318,7 +318,7 @@
     "averageTtft": "平均首 Token 耗時",
     "calls": "工具呼叫",
     "now": "現在",
-    "peak": "峰值 {{rate}} t/s",
+    "peak": "峰值 {{rate}}",
     "rate": "{{rate}} t/s",
     "secondsAgo": "30 秒前",
     "speedHistory": "輸出速度",
@@ -5309,14 +5309,22 @@
     "unavailable": "此裝置無法使用。",
     "usage": {
       "cpu": "CPU 閒置率",
+      "cpuLabel": "CPU",
+      "cpuUsage": "CPU 使用率",
       "disk": "可用磁碟",
+      "diskUsed": "已用磁碟",
+      "download": "↓ 下載",
       "gpu": "GPU 閒置率",
       "load": "負載",
       "memory": "可用記憶體",
+      "memoryUsage": "記憶體使用率",
+      "memoryUsed": "已用記憶體",
+      "network": "網路",
       "node": "okou-node",
       "processCpu": "CPU {{percent}}%",
       "traffic": "↑ {{up}}/s · ↓ {{down}}/s",
-      "unavailable": "暫時無法取得資源資訊"
+      "unavailable": "暫時無法取得資源資訊",
+      "upload": "↑ 上傳"
     },
     "wholeOrganization": "整個組織"
   },
