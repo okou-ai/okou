@@ -327,9 +327,9 @@
     "results": "도구 결과",
     "secondsAgo": "30초 전",
     "speedHistory": "출력 속도",
-    "title": "컨텍스트",
+    "title": "컨텍스트 사용률",
     "tokens": "{{input}} / {{limit}} 토큰",
-    "total": "합계",
+    "total": "총 토큰 수",
     "user": "사용자 메시지"
   },
   "appShell": {

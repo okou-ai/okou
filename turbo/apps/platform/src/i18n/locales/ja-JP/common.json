@@ -327,9 +327,9 @@
     "results": "ツールの結果",
     "secondsAgo": "30 秒前",
     "speedHistory": "出力速度",
-    "title": "コンテキスト",
+    "title": "コンテキスト使用率",
     "tokens": "{{input}} / {{limit}} トークン",
-    "total": "合計",
+    "total": "合計トークン数",
     "user": "ユーザーメッセージ"
   },
   "appShell": {

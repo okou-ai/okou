@@ -2,7 +2,7 @@ import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-di
 import type { ContextSnapshot } from "@okouai/core/node-tunnel/agent-context";
 import { Popover, PopoverTrigger, PopoverContent } from "@okouai/ui";
 import { useGet } from "ccstate-react";
-import type { ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { Computed } from "ccstate";
 import {
@@ -27,101 +27,62 @@ function Meter({ fraction }: { fraction: number }) {
     </span>
   );
 }
-function Metric({
-  children,
-  details,
-}: {
-  children: ReactNode;
-  details: ReactNode;
-}) {
-  return (
-    <Popover>
-      <PopoverTrigger
-        openOnHover
-        delay={0}
-        className="inline-flex min-h-7 items-center gap-1 hover:text-foreground aria-expanded:text-foreground"
-      >
-        {children}
-      </PopoverTrigger>
-      <PopoverContent
-        side="bottom"
-        sideOffset={8}
-        className="p-3 text-sm tabular-nums"
-      >
-        {details}
-      </PopoverContent>
-    </Popover>
-  );
-}
-function ContextMetric({
-  snapshot,
-  separator,
-}: {
-  snapshot: ContextSnapshot;
-  separator: boolean;
-}) {
-  const { t } = useTranslation();
-  const percent = useGet(percentFormat$);
-  const format = useGet(numberFormat$);
-  const { input, window: limit } = snapshot;
-  if (input === null || !limit) {
-    return null;
+
+function contextUsage(
+  snapshot: ContextSnapshot | undefined,
+  percent: Intl.NumberFormat,
+) {
+  if (!snapshot || snapshot.input === null || !snapshot.window) {
+    return undefined;
   }
-  const ratio = input / limit;
-  const label = t(($) => {
-    return $.agentContext.title;
-  });
-  const value = percent.format(ratio);
+  const ratio = snapshot.input / snapshot.window;
+  return {
+    snapshot,
+    input: snapshot.input,
+    limit: snapshot.window,
+    ratio,
+    value: percent.format(ratio),
+  };
+}
+
+type ContextUsage = NonNullable<ReturnType<typeof contextUsage>>;
+
+function ContextRow({ context }: { context: ContextUsage }) {
+  const { t } = useTranslation();
+  const format = useGet(numberFormat$);
   return (
-    <>
-      {separator ? <span aria-hidden>·</span> : null}
-      <Metric
-        details={
-          <div className="space-y-3">
-            <div className="flex justify-between font-medium">
-              {label}
-              <span>{value}</span>
-            </div>
-            <div className="text-muted-foreground">
-              {t(
-                ($) => {
-                  return $.agentContext.tokens;
-                },
-                {
-                  input: format.format(input),
-                  limit: format.format(limit),
-                },
-              )}
-            </div>
-            <Meter fraction={ratio} />
-            <ContextBreakdown snapshot={snapshot} />
-          </div>
-        }
-      >
-        <svg
-          aria-hidden
-          className="size-3.5 shrink-0 -rotate-90"
-          viewBox="0 0 16 16"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.25"
-        >
-          <circle cx="8" cy="8" r="6" opacity="0.25" />
-          <circle
-            cx="8"
-            cy="8"
-            r="6"
-            pathLength="100"
-            strokeDasharray="100"
-            strokeDashoffset={100 - Math.min(100, 100 * ratio)}
+    <details className="group">
+      <summary className="flex cursor-default list-none items-center justify-between gap-2 rounded-sm hover:bg-state-hover [&::-webkit-details-marker]:hidden">
+        <span className="inline-flex items-center gap-1 text-muted-foreground">
+          {t(($) => {
+            return $.agentContext.title;
+          })}
+          <ChevronRight
+            aria-hidden
+            className="size-3 shrink-0 group-open:rotate-90"
           />
-        </svg>
-        <span className="sr-only @md/thinking:not-sr-only">{label}</span>
-        {value}
-      </Metric>
-    </>
+        </span>
+        {context.value}
+      </summary>
+      <div className="space-y-2 py-2 text-xs">
+        <div className="text-muted-foreground">
+          {t(
+            ($) => {
+              return $.agentContext.tokens;
+            },
+            {
+              input: format.format(context.input),
+              limit: format.format(context.limit),
+            },
+          )}
+        </div>
+        <Meter fraction={context.ratio} />
+        <ContextBreakdown snapshot={context.snapshot} />
+      </div>
+    </details>
   );
 }
+
 function ContextBreakdown({ snapshot }: { snapshot: ContextSnapshot }) {
   const { t } = useTranslation();
   const percent = useGet(percentFormat$);
@@ -275,11 +236,13 @@ function SpeedChart({ points }: { points: readonly number[] }) {
 }
 
 function UsageRows({
+  context,
   usage,
   total,
   rates,
 }: {
   usage: Usage | undefined;
+  context: ContextUsage | undefined;
   total: number | undefined;
   rates: LiveRunDiagnostics["liveRates"];
 }) {
@@ -303,6 +266,7 @@ function UsageRows({
           {format.format(total)}
         </div>
       ) : null}
+      {context ? <ContextRow context={context} /> : null}
       {usage?.timing?.generationMs ? (
         <div className="flex justify-between gap-2">
           <span className="text-muted-foreground">
@@ -339,13 +303,16 @@ function UsageRows({
   );
 }
 
-function TokenMetric({
-  usage,
-  rates,
+export function ThinkingUsage({
+  diagnostics$,
 }: {
-  usage: Usage | undefined;
-  rates: LiveRunDiagnostics["liveRates"];
+  diagnostics$: Computed<LiveRunDiagnostics | null>;
 }) {
+  const data = useGet(diagnostics$);
+  const usage = data?.usage;
+  const percent = useGet(percentFormat$);
+  const context = contextUsage(data?.context, percent);
+  const rates = data?.liveRates;
   const { t } = useTranslation();
   const compact = useGet(compactNumberFormat$);
   const total = usage
@@ -356,56 +323,87 @@ function TokenMetric({
       ? undefined
       : compact.format(total) + (usage?.partial ? "+" : "");
   const rate = rates?.tps.at(-1);
-  return (
-    <Metric details={<UsageRows usage={usage} total={total} rates={rates} />}>
-      {amount !== undefined ? (
-        <>
-          <span aria-hidden className="@sm/thinking:hidden">
-            {amount}
-          </span>
-          <span className="sr-only @sm/thinking:not-sr-only">
-            {t(
-              ($) => {
-                return $.agentContext.inputTokens;
-              },
-              { input: amount },
-            )}
-          </span>
-        </>
-      ) : null}
-      {rate !== undefined ? (
-        <span
-          className={
-            amount === undefined
-              ? "inline-flex"
-              : "hidden items-center gap-1.5 @2xs/thinking:inline-flex"
-          }
-        >
-          {amount !== undefined ? <span aria-hidden>·</span> : null}
-          <Rate value={rate} />
-        </span>
-      ) : null}
-    </Metric>
-  );
-}
-export function ThinkingUsage({
-  diagnostics$,
-}: {
-  diagnostics$: Computed<LiveRunDiagnostics | null>;
-}) {
-  const data = useGet(diagnostics$);
-  const usage = data?.usage;
-  const context = data?.context;
-  const rates = data?.liveRates;
+
   if (!usage && !context && !rates) {
     return null;
   }
   return (
-    <span className="ml-2 inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs tabular-nums text-muted-foreground/70 empty:hidden">
-      {usage || rates ? <TokenMetric usage={usage} rates={rates} /> : null}
-      {context ? (
-        <ContextMetric snapshot={context} separator={!!usage || !!rates} />
-      ) : null}
-    </span>
+    <Popover>
+      <PopoverTrigger
+        openOnHover
+        delay={0}
+        className="ml-2 inline-flex min-h-7 shrink-0 items-center gap-1.5 whitespace-nowrap text-xs tabular-nums text-muted-foreground/70 hover:text-foreground aria-expanded:text-foreground"
+      >
+        {amount !== undefined ? (
+          <>
+            <span aria-hidden className="@sm/thinking:hidden">
+              {amount}
+            </span>
+            <span className="sr-only @sm/thinking:not-sr-only">
+              {t(
+                ($) => {
+                  return $.agentContext.inputTokens;
+                },
+                { input: amount },
+              )}
+            </span>
+          </>
+        ) : null}
+        {rate !== undefined ? (
+          <span
+            className={
+              amount === undefined
+                ? "inline-flex"
+                : "hidden items-center gap-1.5 @2xs/thinking:inline-flex"
+            }
+          >
+            {amount !== undefined ? <span aria-hidden>·</span> : null}
+            <Rate value={rate} />
+          </span>
+        ) : null}
+
+        {context ? (
+          <>
+            <svg
+              aria-hidden
+              className="size-3 shrink-0 -rotate-90"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.25"
+            >
+              <circle cx="8" cy="8" r="6" opacity="0.25" />
+              <circle
+                cx="8"
+                cy="8"
+                r="6"
+                pathLength="100"
+                strokeDasharray="100"
+                strokeDashoffset={100 - Math.min(100, 100 * context.ratio)}
+              />
+            </svg>
+            <span className="sr-only">
+              {t(($) => {
+                return $.agentContext.title;
+              })}{" "}
+              {context.value}
+            </span>
+          </>
+        ) : null}
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        side="bottom"
+        sideOffset={8}
+        className="max-h-[var(--available-height)] max-w-[var(--available-width)] overflow-y-auto p-3 text-sm tabular-nums"
+      >
+        <UsageRows
+          usage={usage}
+          total={total}
+          rates={rates}
+          context={context}
+        />
+      </PopoverContent>
+    </Popover>
   );
 }
