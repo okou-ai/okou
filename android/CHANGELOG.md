@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.133.4](https://github.com/okou-ai/okou/compare/android-v0.133.3...android-v0.133.4) (2026-12-13)
+
+
+### Refactoring
+
+* **android:** use neutral workflow labels and solid primary palette previews ([#55989](https://github.com/okou-ai/okou/issues/55989)) ([dc7b7e1](https://github.com/okou-ai/okou/commit/dc7b7e1223c536c88998ed386eb8c3a94daf2153))
+
 ## [0.133.3](https://github.com/okou-ai/okou/compare/android-v0.133.2...android-v0.133.3) (2026-12-13)
 
 

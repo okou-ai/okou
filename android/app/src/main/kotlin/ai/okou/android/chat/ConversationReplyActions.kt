@@ -86,7 +86,8 @@ private val UsageContentPadding =
         bottom = UsageVerticalPadding,
     )
 private val UsageSlotWidth = 72.dp
-private val ReplyActionTopGap = 4.dp
+internal val ReplyActionTopGap = 4.dp
+internal val UserTurnActionTopGap = 8.dp
 private val ReplyActionWrappedRowGap = 4.dp
 
 // 6dp lower inset inside the 32dp Extra Small container plus ~2dp optical glyph margin.
@@ -102,45 +103,97 @@ internal fun HistoryMessage.hasCopyableReplyText(): Boolean = blocks.any { block
     block.kind == HistoryBlockKind.Text && block.text.isNotBlank()
 }
 
-internal fun hasVisibleReplyActions(
-    reply: HistoryMessage?,
-    canShare: Boolean,
-    usageRunId: String?,
-    usageResult: RunUsageResult?,
-    debugRunId: String? = null,
-    canFork: Boolean = false,
-): Boolean {
-    val debugRun = debugRunId?.takeIf { it.isNotBlank() }
-    val credits = usageResult?.usage?.totalCredits
-    val waiting = usageRunId != null && usageResult == null
-    return debugRun != null ||
-        reply?.hasCopyableReplyText() == true ||
-        canShare ||
-        canFork ||
-        credits != null ||
-        waiting
+internal data class ResolvedTurnActions(
+    val debugRunId: String? = null,
+    val copyReply: HistoryMessage? = null,
+    val shareReplyId: String? = null,
+    val forkMessage: HistoryMessage? = null,
+    val usageRunId: String? = null,
+    val usageResult: RunUsageResult? = null,
+) {
+    val activeDebugRunId: String?
+        get() = debugRunId?.takeIf { it.isNotBlank() }
+
+    val activeCopyReply: HistoryMessage?
+        get() = copyReply?.takeIf { it.hasCopyableReplyText() }
+
+    val credits: Long?
+        get() = if (usageRunId != null) usageResult?.usage?.totalCredits else null
+
+    val waitingForUsage: Boolean
+        get() = usageRunId != null && usageResult == null
+
+    val isVisible: Boolean
+        get() =
+            activeDebugRunId != null ||
+                activeCopyReply != null ||
+                shareReplyId != null ||
+                forkMessage != null ||
+                credits != null ||
+                waitingForUsage
+}
+
+internal fun resolveTurnActions(
+    row: ConversationTimelineRow,
+    transcript: HistoryTranscript?,
+    usageAnchors: Map<Any, String>,
+    usageResults: Map<String, RunUsageResult>,
+    debugRunLinksEnabled: Boolean,
+    shareSelectionActive: Boolean,
+    canShareReply: Boolean,
+    canForkReply: Boolean,
+): ResolvedTurnActions? {
+    if (shareSelectionActive) return null
+    val turnActions = row.turnActions ?: return null
+    val reply = turnActions.reply
+    val debugRunId = if (debugRunLinksEnabled) turnActions.runId else null
+    val copyReply = reply?.message?.takeIf { it.hasCopyableReplyText() }
+    val shareReplyId =
+        if (
+            canShareReply &&
+                reply != null &&
+                reply.phase != ReplyPhase.Replying &&
+                transcript != null &&
+                reply.message.eligibleForConversationShare(transcript)
+        ) {
+            reply.message.id
+        } else {
+            null
+        }
+    val forkMessage = if (canForkReply) reply?.forkMessage else null
+    val usageRunId = usageAnchors[row.key]
+    val usageResult = usageRunId?.let { usageResults[it] }
+    return ResolvedTurnActions(
+        debugRunId = debugRunId,
+        copyReply = copyReply,
+        shareReplyId = shareReplyId,
+        forkMessage = forkMessage,
+        usageRunId = usageRunId,
+        usageResult = usageResult,
+    )
 }
 
 @Composable
 internal fun ConversationReplyActions(
-    reply: HistoryMessage?,
-    artifacts: ChatArtifactActions?,
-    onCopyFeedback: (CopyFeedbackNotice) -> Unit,
-    onShare: (() -> Boolean)?,
-    shareOpened: Boolean,
-    usageRunId: String?,
-    usageResult: RunUsageResult?,
-    onUsage: () -> Unit,
-    usageOpened: Boolean,
-    active: Boolean = true,
-    debugRunId: String? = null,
-    onFork: (() -> Boolean)? = null,
+    actions: ResolvedTurnActions,
+    artifacts: ChatArtifactActions? = null,
+    onCopyFeedback: (CopyFeedbackNotice) -> Unit = {},
+    onShare: (String) -> Boolean = { false },
+    shareOpened: Boolean = false,
+    onFork: (HistoryMessage) -> Boolean = { false },
     forkOpened: Boolean = false,
+    onUsage: (String) -> Unit = {},
+    usageOpened: Boolean = false,
+    active: Boolean = true,
+    topGap: Dp = ReplyActionTopGap,
 ) {
-    val debugRun = debugRunId?.takeIf { it.isNotBlank() }
-    val copy = reply?.takeIf { it.hasCopyableReplyText() }
-    val credits = usageResult?.usage?.totalCredits
-    val waiting = usageRunId != null && usageResult == null
+    val debugRun = actions.activeDebugRunId
+    val copy = actions.activeCopyReply
+    val shareId = actions.shareReplyId
+    val forkTarget = actions.forkMessage
+    val usageRunId = actions.usageRunId
+    val credits = actions.credits
+    val waiting = actions.waitingForUsage
     // An empty result can hide the whole toolbar until a refresh supplies the first total.
     val usageModifier =
         key(usageRunId) {
@@ -155,15 +208,7 @@ internal fun ConversationReplyActions(
                 Modifier.graphicsLayer { alpha = opacity }
             }
         }
-    if (
-        debugRun == null &&
-            copy == null &&
-            onShare == null &&
-            onFork == null &&
-            credits == null &&
-            !waiting
-    )
-        return
+    if (!actions.isVisible) return
 
     val forkFocus = remember { FocusRequester() }
     val shareFocus = remember { FocusRequester() }
@@ -179,8 +224,8 @@ internal fun ConversationReplyActions(
         }
         if (shareOpened || forkOpened || usageOpened) return@LaunchedEffect
         when (returnFocus) {
-            ReplyPanel.Fork -> if (onFork != null) forkFocus.requestFocus()
-            ReplyPanel.Share -> if (onShare != null) shareFocus.requestFocus()
+            ReplyPanel.Fork -> if (forkTarget != null) forkFocus.requestFocus()
+            ReplyPanel.Share -> if (shareId != null) shareFocus.requestFocus()
             ReplyPanel.Usage -> if (credits != null) usageFocus.requestFocus()
             null -> Unit
         }
@@ -191,7 +236,7 @@ internal fun ConversationReplyActions(
     // vertical pointer expansion.
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
         FlowRow(
-            Modifier.padding(top = ReplyActionTopGap)
+            Modifier.padding(top = topGap)
                 .testTag("conversation_reply_actions")
                 .layout { measurable, constraints ->
                     // Use the timeline's side inset to align the glyph without clipping its
@@ -236,7 +281,7 @@ internal fun ConversationReplyActions(
                     }
                 }
             }
-            if (onShare != null) {
+            if (shareId != null) {
                 ReplyIconButton(
                     R.drawable.ic_share,
                     R.string.conversation_share_reply,
@@ -247,10 +292,10 @@ internal fun ConversationReplyActions(
                 ) {
                     val restore =
                         focused == ReplyPanel.Share && inputMode.inputMode == InputMode.Keyboard
-                    if (onShare() && restore) returnFocus = ReplyPanel.Share
+                    if (onShare(shareId) && restore) returnFocus = ReplyPanel.Share
                 }
             }
-            if (onFork != null) {
+            if (forkTarget != null) {
                 ReplyIconButton(
                     R.drawable.ic_fork_right,
                     R.string.conversation_fork_here,
@@ -261,7 +306,7 @@ internal fun ConversationReplyActions(
                 ) {
                     val restore =
                         focused == ReplyPanel.Fork && inputMode.inputMode == InputMode.Keyboard
-                    if (onFork() && restore) returnFocus = ReplyPanel.Fork
+                    if (onFork(forkTarget) && restore) returnFocus = ReplyPanel.Fork
                 }
             }
             val usageTextStyle =
@@ -276,7 +321,7 @@ internal fun ConversationReplyActions(
                         ) {
                             returnFocus = ReplyPanel.Usage
                         }
-                        onUsage()
+                        if (usageRunId != null) onUsage(usageRunId)
                     },
                     modifier =
                         usageModifier
