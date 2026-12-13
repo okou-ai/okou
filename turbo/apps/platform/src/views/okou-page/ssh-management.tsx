@@ -115,27 +115,19 @@ function SshConnectionType({ disabled }: { readonly disabled: boolean }) {
   const items = [
     {
       value: "direct",
-      label: t(($) => {
-        return $.ssh.cloudflare.direct;
-      }),
+      label: t("ssh.cloudflare.direct"),
     },
     {
       value: "cloudflare_access",
-      label: t(($) => {
-        return $.ssh.cloudflare.title;
-      }),
+      label: t("ssh.cloudflare.title"),
     },
     {
       value: "tailscale",
-      label: t(($) => {
-        return $.tailscale.title;
-      }),
+      label: t("tailscale.title"),
     },
     {
       value: "tailscale_ssh",
-      label: t(($) => {
-        return $.ssh.tailscale.sshTitle;
-      }),
+      label: t("ssh.tailscale.sshTitle"),
     },
   ] satisfies { value: SshConnectionMode; label: string }[];
   return (
@@ -144,9 +136,7 @@ function SshConnectionType({ disabled }: { readonly disabled: boolean }) {
         id="ssh-connection-mode"
         className="text-sm font-medium text-foreground"
       >
-        {t(($) => {
-          return $.ssh.cloudflare.mode;
-        })}
+        {t("ssh.cloudflare.mode")}
       </span>
       <Select
         items={items}
@@ -186,24 +176,18 @@ function SshConnectionName({
   return (
     <label className="grid gap-2">
       <span className="text-sm font-medium text-foreground">
-        {t(($) => {
-          return $.remoteControlSetup.name;
-        })}
+        {t("remoteControlSetup.name")}
       </span>
       <Input
         name="displayName"
-        placeholder={t(($) => {
-          return $.remoteControlSetup.namePlaceholder;
-        })}
+        placeholder={t("remoteControlSetup.namePlaceholder")}
         required
         pattern=".*\S.*"
         maxLength={SSH_DISPLAY_NAME_MAX_LENGTH}
         defaultValue={connection?.displayName}
       />
       <span className="text-xs text-muted-foreground">
-        {t(($) => {
-          return $.remoteControlSetup.nameHelp;
-        })}
+        {t("remoteControlSetup.nameHelp")}
       </span>
     </label>
   );
@@ -225,9 +209,7 @@ function GuidedSshEndpointFields({
           htmlFor="guided-ssh-host"
           className="text-sm font-medium text-foreground"
         >
-          {t(($) => {
-            return $.remoteControlSetup.address;
-          })}
+          {t("remoteControlSetup.address")}
         </label>
         <RemoteAddressHelp route={editor.mode} />
       </div>
@@ -247,9 +229,7 @@ function GuidedSshEndpointFields({
       />
       {editor.mode === "direct" && (
         <p id="guided-ssh-host-help" className="text-xs text-muted-foreground">
-          {t(($) => {
-            return $.remoteControlSetup.directHelp;
-          })}
+          {t("remoteControlSetup.directHelp")}
         </p>
       )}
     </div>
@@ -261,24 +241,15 @@ function GuidedSshConnectionName() {
   const setup = useGet(remoteSetup$);
   return (
     <RemoteDisclosure
-      summary={t(($) => {
-        return $.remoteControlSetup.optionalName;
-      })}
+      summary={t("remoteControlSetup.optionalName")}
       bodyClassName="gap-2"
     >
       <input type="hidden" name="displayName" />
       <Input
         name="connectionLabel"
-        aria-label={t(($) => {
-          return $.remoteControlSetup.name;
-        })}
+        aria-label={t("remoteControlSetup.name")}
         aria-describedby="ssh-connection-name-help"
-        placeholder={
-          setup?.address ||
-          t(($) => {
-            return $.remoteControlSetup.namePlaceholder;
-          })
-        }
+        placeholder={setup?.address || t("remoteControlSetup.namePlaceholder")}
         pattern=".*\S.*"
         maxLength={SSH_DISPLAY_NAME_MAX_LENGTH}
       />
@@ -286,9 +257,7 @@ function GuidedSshConnectionName() {
         id="ssh-connection-name-help"
         className="text-xs text-muted-foreground"
       >
-        {t(($) => {
-          return $.remoteControlSetup.automaticNameHelp;
-        })}
+        {t("remoteControlSetup.automaticNameHelp")}
       </p>
     </RemoteDisclosure>
   );
@@ -306,16 +275,10 @@ function GuidedSshAdvancedFields({
   const fixedPort =
     editor.mode === "cloudflare_access" || editor.mode === "tailscale_ssh";
   return (
-    <RemoteDisclosure
-      summary={t(($) => {
-        return $.remoteControlSetup.more;
-      })}
-    >
+    <RemoteDisclosure summary={t("remoteControlSetup.more")}>
       <label className="grid gap-2">
         <span className="text-sm font-medium text-foreground">
-          {t(($) => {
-            return $.ssh.port;
-          })}
+          {t("ssh.port")}
         </span>
         <Input
           name="port"
@@ -363,9 +326,7 @@ function EndpointFields({
           </span>
           <Input
             name="host"
-            placeholder={t(($) => {
-              return $.ssh.placeholders.host;
-            })}
+            placeholder={t("ssh.placeholders.host")}
             required
             pattern=".*\S.*"
             maxLength={SSH_HOST_MAX_LENGTH}
@@ -381,9 +342,7 @@ function EndpointFields({
           }
         >
           <span className="text-sm font-medium text-foreground">
-            {t(($) => {
-              return $.ssh.port;
-            })}
+            {t("ssh.port")}
           </span>
           <Input
             name="port"
@@ -405,9 +364,7 @@ function EndpointFields({
         {editor.mode === "tailscale_ssh" && (
           <label className="grid gap-2">
             <span className="text-sm font-medium text-foreground">
-              {t(($) => {
-                return $.ssh.port;
-              })}
+              {t("ssh.port")}
             </span>
             <Input value="22" disabled />
           </label>
@@ -433,9 +390,7 @@ function PrivateKeyFields({
               htmlFor="ssh-private-key"
               className="text-sm font-medium text-foreground"
             >
-              {t(($) => {
-                return $.ssh.privateKey;
-              })}
+              {t("ssh.privateKey")}
             </label>
             <SshPrivateKeyHelp />
           </div>
@@ -446,16 +401,12 @@ function PrivateKeyFields({
             )}
           >
             <Upload size={14} aria-hidden />
-            {t(($) => {
-              return $.ssh.chooseFile;
-            })}
+            {t("ssh.chooseFile")}
             <input
               id="ssh-private-key-file"
               type="file"
               className="sr-only"
-              aria-label={t(($) => {
-                return $.ssh.choosePrivateKeyFile;
-              })}
+              aria-label={t("ssh.choosePrivateKeyFile")}
               onChange={(event) => {
                 detach(
                   importFile(event.currentTarget, signal),
@@ -471,9 +422,7 @@ function PrivateKeyFields({
           ref={mountPrivateKey}
           name="privateKey"
           className="resize-none font-mono text-xs placeholder:font-sans placeholder:text-sm"
-          placeholder={t(($) => {
-            return $.ssh.placeholders.privateKey;
-          })}
+          placeholder={t("ssh.placeholders.privateKey")}
           required={!optional}
           maxLength={SSH_PRIVATE_KEY_MAX_LENGTH}
           autoComplete="off"
@@ -483,27 +432,19 @@ function PrivateKeyFields({
           }}
         />
         <p id="ssh-private-key-help" className="text-xs text-muted-foreground">
-          {t(($) => {
-            return $.remoteControlSetup.sshPrivateKeyHelp;
-          })}
+          {t("remoteControlSetup.sshPrivateKeyHelp")}
         </p>
         {result.state === "loading" && (
           <p role="status" className="text-sm text-muted-foreground">
-            {t(($) => {
-              return $.ssh.fileReading;
-            })}
+            {t("ssh.fileReading")}
           </p>
         )}
         {((result.state === "hasData" && result.data !== null) ||
           result.state === "hasError") && (
           <p role="alert" className="text-sm text-destructive">
             {result.state === "hasData" && result.data === "size"
-              ? t(($) => {
-                  return $.ssh.fileSizeError;
-                })
-              : t(($) => {
-                  return $.ssh.fileReadError;
-                })}
+              ? t("ssh.fileSizeError")
+              : t("ssh.fileReadError")}
           </p>
         )}
       </div>
@@ -513,20 +454,14 @@ function PrivateKeyFields({
         }}
       >
         <summary className="w-fit cursor-default rounded-lg px-2 py-1 text-sm text-muted-foreground hover:bg-gray-50 hover:text-foreground">
-          {t(($) => {
-            return $.ssh.passphrase;
-          })}
+          {t("ssh.passphrase")}
         </summary>
         <div className="pt-2">
           <RemoteSecretInput
             id="ssh-passphrase"
             name="passphrase"
-            aria-label={t(($) => {
-              return $.ssh.passphrase;
-            })}
-            placeholder={t(($) => {
-              return $.ssh.placeholders.passphrase;
-            })}
+            aria-label={t("ssh.passphrase")}
+            placeholder={t("ssh.placeholders.passphrase")}
             maxLength={SSH_PASSPHRASE_MAX_LENGTH}
             autoComplete="new-password"
           />
@@ -546,24 +481,18 @@ function GuidedSshAuthenticationMethod({
   const chooseMethod = useSet(chooseSshAuthMethod$);
   return (
     <RemoteRadioOptions
-      ariaLabel={t(($) => {
-        return $.remoteControlSetup.sshLoginMethod;
-      })}
+      ariaLabel={t("remoteControlSetup.sshLoginMethod")}
       value={editor.method}
       onValueChange={chooseMethod}
       disabled={disabled}
       options={[
         {
           value: "password",
-          label: t(($) => {
-            return $.remoteControlSetup.usePassword;
-          }),
+          label: t("remoteControlSetup.usePassword"),
         },
         {
           value: "private_key",
-          label: t(($) => {
-            return $.remoteControlSetup.useSshKey;
-          }),
+          label: t("remoteControlSetup.useSshKey"),
         },
       ]}
     />
@@ -592,9 +521,7 @@ function SshAuthenticationFields({
             id="ssh-auth-method-label"
             className="text-sm font-medium text-foreground"
           >
-            {t(($) => {
-              return $.ssh.credential.authentication;
-            })}
+            {t("ssh.credential.authentication")}
           </span>
           <RemoteRadioOptions
             disabled={disabled}
@@ -604,15 +531,11 @@ function SshAuthenticationFields({
             options={[
               {
                 value: "private_key",
-                label: t(($) => {
-                  return $.ssh.privateKey;
-                }),
+                label: t("ssh.privateKey"),
               },
               {
                 value: "password",
-                label: t(($) => {
-                  return $.ssh.credential.password;
-                }),
+                label: t("ssh.credential.password"),
               },
             ]}
           />
@@ -627,9 +550,7 @@ function SshAuthenticationFields({
               guided && "flex min-h-7 items-center",
             )}
           >
-            {t(($) => {
-              return $.ssh.credential.password;
-            })}
+            {t("ssh.credential.password")}
           </label>
           <RemoteSecretInput
             id="ssh-password"
@@ -638,9 +559,7 @@ function SshAuthenticationFields({
               connectionLogin &&
               credential &&
               editor.method === credential.authMethod
-                ? t(($) => {
-                    return $.remoteControlSetup.keepSavedSecret;
-                  })
+                ? t("remoteControlSetup.keepSavedSecret")
                 : t(($) => {
                     return guided
                       ? $.remoteControlSetup.passwordPlaceholder
@@ -661,9 +580,7 @@ function SshAuthenticationFields({
               id="ssh-password-help"
               className="text-xs leading-relaxed text-muted-foreground"
             >
-              {t(($) => {
-                return $.remoteControlSetup.passwordHelp;
-              })}
+              {t("remoteControlSetup.passwordHelp")}
             </p>
           )}
         </div>
@@ -721,15 +638,11 @@ export function SshCredentialFields({
       ) : (
         <label className="grid gap-2">
           <span className="text-sm font-medium text-foreground">
-            {t(($) => {
-              return $.ssh.credential.name;
-            })}
+            {t("ssh.credential.name")}
           </span>
           <Input
             name="credentialName"
-            placeholder={t(($) => {
-              return $.ssh.placeholders.credentialName;
-            })}
+            placeholder={t("ssh.placeholders.credentialName")}
             required
             pattern=".*\S.*"
             maxLength={SSH_DISPLAY_NAME_MAX_LENGTH}
@@ -746,18 +659,14 @@ export function SshCredentialFields({
             htmlFor="ssh-login-username"
             className="text-sm font-medium text-foreground"
           >
-            {t(($) => {
-              return $.ssh.username;
-            })}
+            {t("ssh.username")}
           </label>
           <RemoteUsernameHelp />
         </div>
         <Input
           id="ssh-login-username"
           name="username"
-          placeholder={t(($) => {
-            return $.ssh.placeholders.username;
-          })}
+          placeholder={t("ssh.placeholders.username")}
           required
           pattern=".*\S.*"
           maxLength={SSH_USERNAME_MAX_LENGTH}
@@ -802,9 +711,7 @@ function SshSavedLoginPicker({ disabled }: { readonly disabled: boolean }) {
       <LoadingSkeleton
         variant="text"
         className="min-w-0 max-w-28 flex-1 w-auto"
-        label={t(($) => {
-          return $.ssh.credential.loading;
-        })}
+        label={t("ssh.credential.loading")}
       />
     );
   }
@@ -908,9 +815,7 @@ function CredentialSelection({ disabled }: { readonly disabled: boolean }) {
           id="ssh-login-heading"
           className="text-sm font-semibold text-foreground"
         >
-          {t(($) => {
-            return $.remoteControlSetup.loginHeading;
-          })}
+          {t("remoteControlSetup.loginHeading")}
         </h3>
         <SshSavedLoginPicker disabled={disabled} />
       </div>
@@ -927,19 +832,11 @@ function CredentialSelection({ disabled }: { readonly disabled: boolean }) {
         {credentials.state === "hasError" ? (
           <SshLoadError />
         ) : credentials.state === "hasData" && !credentials.data ? (
-          <p>
-            {t(($) => {
-              return $.ssh.unavailable;
-            })}
-          </p>
+          <p>{t("ssh.unavailable")}</p>
         ) : null}
       </div>
       {missingSshCredential({ credentials, editor }) && (
-        <p role="alert">
-          {t(($) => {
-            return $.ssh.errors.credentialUnavailable;
-          })}
-        </p>
+        <p role="alert">{t("ssh.errors.credentialUnavailable")}</p>
       )}
       {login && (
         <SshCredentialFields
@@ -974,9 +871,7 @@ function CredentialImpact({
     <div className="grid gap-2 rounded-xl border border-divider bg-gray-50 p-4 text-sm text-muted-foreground">
       <p>
         {credential.hosts.length === 0
-          ? t(($) => {
-              return $.ssh.credential.unused;
-            })
+          ? t("ssh.credential.unused")
           : t(
               ($) => {
                 return $.ssh.credential.sharedHelp;
@@ -1005,10 +900,7 @@ function SshConflictNotice() {
   }
   return (
     <p role="alert" className="text-sm text-destructive">
-      {localizedSshError(conflict) ??
-        t(($) => {
-          return $.ssh.errors.failed;
-        })}
+      {localizedSshError(conflict) ?? t("ssh.errors.failed")}
     </p>
   );
 }
@@ -1049,9 +941,7 @@ function useDialogCopy(dialog: SshDialogState | null, inline: boolean) {
         );
       });
     });
-    const label = t(($) => {
-      return $.ssh.label;
-    });
+    const label = t("ssh.label");
     return {
       title: dialog.connection.displayName,
       description: owner ? `${label} · ${owner.displayName}` : label,
@@ -1063,27 +953,19 @@ function useDialogCopy(dialog: SshDialogState | null, inline: boolean) {
   switch (dialog?.kind) {
     case "create": {
       return {
-        title: t(($) => {
-          return $.ssh.add;
-        }),
+        title: t("ssh.add"),
         description: null,
       };
     }
     case "edit": {
       return {
-        title: t(($) => {
-          return $.ssh.edit;
-        }),
-        description: t(($) => {
-          return $.ssh.editHelp;
-        }),
+        title: t("ssh.edit"),
+        description: t("ssh.editHelp"),
       };
     }
     case "delete": {
       return {
-        title: t(($) => {
-          return $.remoteControlSetup.deleteConnection;
-        }),
+        title: t("remoteControlSetup.deleteConnection"),
         description: t(($) => {
           return dialog.connection && !("credentialId" in dialog.connection)
             ? $.ssh.tailscale.deleteHelp
@@ -1093,38 +975,26 @@ function useDialogCopy(dialog: SshDialogState | null, inline: boolean) {
     }
     case "reset": {
       return {
-        title: t(($) => {
-          return $.ssh.reset;
-        }),
-        description: t(($) => {
-          return $.ssh.resetHelp;
-        }),
+        title: t("ssh.reset"),
+        description: t("ssh.resetHelp"),
       };
     }
     case "create-credential": {
       return {
-        title: t(($) => {
-          return $.ssh.credential.add;
-        }),
+        title: t("ssh.credential.add"),
         description: null,
       };
     }
     case "edit-credential": {
       return {
-        title: t(($) => {
-          return $.ssh.credential.edit;
-        }),
+        title: t("ssh.credential.edit"),
         description: null,
       };
     }
     case "delete-credential": {
       return {
-        title: t(($) => {
-          return $.ssh.credential.delete;
-        }),
-        description: t(($) => {
-          return $.ssh.credential.deleteHelp;
-        }),
+        title: t("ssh.credential.delete"),
+        description: t("ssh.credential.deleteHelp"),
       };
     }
     case undefined: {
@@ -1154,13 +1024,8 @@ export function SshSaveNotice() {
   return (
     <p role="alert" className="text-sm text-muted-foreground">
       {uncertain
-        ? t(($) => {
-            return $.ssh.saveRecovery.uncertain;
-          })
-        : (localizedSshError(message ?? "") ??
-          t(($) => {
-            return $.ssh.errors.invalidInput;
-          }))}
+        ? t("ssh.saveRecovery.uncertain")
+        : (localizedSshError(message ?? "") ?? t("ssh.errors.invalidInput"))}
     </p>
   );
 }
@@ -1254,9 +1119,7 @@ function TailscaleSshLogin({
             htmlFor="tailscale-ssh-login-username"
             className="text-sm font-medium text-foreground"
           >
-            {t(($) => {
-              return $.ssh.tailscale.username;
-            })}
+            {t("ssh.tailscale.username")}
           </label>
           <RemoteUsernameHelp />
         </div>
@@ -1272,9 +1135,7 @@ function TailscaleSshLogin({
         />
       </div>
       <p className="text-sm text-muted-foreground">
-        {t(($) => {
-          return $.ssh.tailscale.sshHelp;
-        })}
+        {t("ssh.tailscale.sshHelp")}
       </p>
       <a
         href="https://tailscale.com/docs/features/tailscale-ssh"
@@ -1282,9 +1143,7 @@ function TailscaleSshLogin({
         rel="noopener noreferrer"
         className="inline-flex w-fit items-center gap-1 text-sm text-link underline underline-offset-4 hover:text-link-hover"
       >
-        {t(($) => {
-          return $.ssh.tailscale.sshDocs;
-        })}
+        {t("ssh.tailscale.sshDocs")}
         <ExternalLink size={12} aria-hidden />
       </a>
     </fieldset>
@@ -1342,9 +1201,7 @@ function SshEditExtras({
   return (
     <div className="border-t border-divider pt-4">
       <RemoteDisclosure
-        summary={t(($) => {
-          return $.remoteControlSetup.securityAndPermissions;
-        })}
+        summary={t("remoteControlSetup.securityAndPermissions")}
       >
         <HostKeyIdentity connection={connection} />
         <RemoteHostDefaultToggle protocol="ssh" connectionId={connection.id} />
@@ -1400,9 +1257,7 @@ function SshHostFields({
         <>
           <SshConnectionName connection={dialog.connection} />
           <RemoteDisclosure
-            summary={t(($) => {
-              return $.remoteControlSetup.connectionSettings;
-            })}
+            summary={t("remoteControlSetup.connectionSettings")}
             summaryClassName="text-foreground"
           >
             <EndpointFields
@@ -1416,9 +1271,7 @@ function SshHostFields({
           </RemoteDisclosure>
           {connectionEditor.mode === "tailscale_ssh" && (
             <h2 className="border-t border-divider pt-4 text-sm font-semibold text-foreground">
-              {t(($) => {
-                return $.remoteControlSetup.loginHeading;
-              })}
+              {t("remoteControlSetup.loginHeading")}
             </h2>
           )}
         </>
@@ -1484,9 +1337,7 @@ function useSshFormSubmission(
     destructive,
     submitDisabled: isSaving || uncertain || blocked,
     submitLabel: isSaving
-      ? t(($) => {
-          return $.connectors.actions.saving;
-        })
+      ? t("connectors.actions.saving")
       : destructive
         ? title
         : t(($) => {
@@ -1650,9 +1501,7 @@ function SshHostForm({
           {!isSaving && <SshSaveNotice />}
           {dialog.connectionSaved && (
             <p role="alert" className="text-sm text-muted-foreground">
-              {t(($) => {
-                return $.remoteControlSetup.partialLoginSave;
-              })}
+              {t("remoteControlSetup.partialLoginSave")}
             </p>
           )}
         </DialogBody>
@@ -1667,9 +1516,7 @@ function SshHostForm({
           }
           onCancel={showWizardBack ? undefined : dismiss}
           rememberDraftOnCancel={rememberDraftOnCancel}
-          cancelLabel={t(($) => {
-            return $.ssh.cancel;
-          })}
+          cancelLabel={t("ssh.cancel")}
           cancelDisabled={isSaving}
           submitDisabled={submitDisabled}
           destructive={destructive}
@@ -1734,16 +1581,11 @@ function HostKeyIdentity({
       <p className="break-all text-sm">
         {connection.learnedHostKey ? (
           <>
-            {t(($) => {
-              return $.ssh.fingerprint;
-            })}
-            : {connection.learnedHostKey.algorithm}{" "}
+            {t("ssh.fingerprint")}: {connection.learnedHostKey.algorithm}{" "}
             <code>{connection.learnedHostKey.fingerprint}</code>
           </>
         ) : (
-          t(($) => {
-            return $.ssh.notLearned;
-          })
+          t("ssh.notLearned")
         )}
       </p>
       {connection.learnedHostKey && (
@@ -1752,17 +1594,12 @@ function HostKeyIdentity({
           size="sm"
           variant="outline"
           disabled={unavailable}
-          aria-label={t(($) => {
-            return $.ssh.reset;
-          })}
+          aria-label={t("ssh.reset")}
           onClick={() => {
             detach(open("reset", connection, signal), Reason.DomCallback);
           }}
         >
-          {t(($) => {
-            return $.ssh.reset;
-          })}
-          …
+          {t("ssh.reset")}…
         </Button>
       )}
     </div>
@@ -1791,9 +1628,7 @@ function TailscaleHostLabel({
             },
             { name: config.name },
           )
-        : t(($) => {
-            return $.tailscale.title;
-          })}
+        : t("tailscale.title")}
     </p>
   );
 }
@@ -1897,9 +1732,7 @@ export function SshHostCard({
     <article className="grid gap-4">
       <SshHostOverview connection={connection} />
       <RemoteDisclosure
-        summary={t(($) => {
-          return $.remoteControlSetup.securityAndPermissions;
-        })}
+        summary={t("remoteControlSetup.securityAndPermissions")}
       >
         <HostKeyIdentity connection={connection} />
         <RemoteHostDefaultToggle protocol="ssh" connectionId={connection.id} />

@@ -278,9 +278,7 @@ function formatDonePhrase(
 ): string {
   const time = lastEvent
     ? monthDayTimeFormat.format(new Date(lastEvent.createdAt))
-    : i18n.t(($) => {
-        return $.chat.run.justNow;
-      });
+    : i18n.t("chat.run.justNow");
   const phraseIndex = lastEvent?.id
     ? lastEvent.id.charCodeAt(lastEvent.id.length - 1) % DONE_PHRASE_COUNT
     : 0;
@@ -3417,9 +3415,7 @@ function createInterruptLiveRuns({
 function createThinkingIndicatorSignals() {
   const thinkingPhrase$ = computed((get) => {
     get(locale$);
-    return i18n.t(($) => {
-      return $.chat.run.thinking.default;
-    });
+    return i18n.t("chat.run.thinking.default");
   });
   return { thinkingPhrase$ };
 }

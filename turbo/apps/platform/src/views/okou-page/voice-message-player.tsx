@@ -112,16 +112,10 @@ export function VoiceMessagePlayer({
   const time = playback === "ready" ? total : elapsed;
   const playing = playback === "playing";
   const label = failed
-    ? t(($) => {
-        return $.chat.messageDocument.retryVoice;
-      })
+    ? t("chat.messageDocument.retryVoice")
     : playing
-      ? t(($) => {
-          return $.chat.messageDocument.pauseVoice;
-        })
-      : t(($) => {
-          return $.chat.messageDocument.playVoice;
-        });
+      ? t("chat.messageDocument.pauseVoice")
+      : t("chat.messageDocument.playVoice");
   return (
     <button
       type="button"

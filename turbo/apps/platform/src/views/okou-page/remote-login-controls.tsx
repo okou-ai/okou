@@ -126,9 +126,7 @@ export function RemoteLoginPicker({
           />
         }
       >
-        {t(($) => {
-          return $.remoteControlSetup.useSavedLogin;
-        })}
+        {t("remoteControlSetup.useSavedLogin")}
         <ChevronRight size={14} aria-hidden />
       </DialogTrigger>
       <DialogContent
@@ -137,22 +135,14 @@ export function RemoteLoginPicker({
         contentClassName="flex min-h-0 flex-col"
       >
         <DialogHeader className="shrink-0 pr-7">
-          <DialogTitle>
-            {t(($) => {
-              return $.remoteControlSetup.useSavedLogin;
-            })}
-          </DialogTitle>
+          <DialogTitle>{t("remoteControlSetup.useSavedLogin")}</DialogTitle>
           <DialogDescription>
-            {t(($) => {
-              return $.remoteControlSetup.compatibleLoginOnly;
-            })}
+            {t("remoteControlSetup.compatibleLoginOnly")}
           </DialogDescription>
         </DialogHeader>
         <div className="shrink-0">
           <ConnectorDirectorySearch
-            label={t(($) => {
-              return $.remoteAccessDirectory.searchCredentials;
-            })}
+            label={t("remoteAccessDirectory.searchCredentials")}
             value={search}
             onChange={setSearch}
           />
@@ -215,11 +205,7 @@ export function RemoteLoginConfirmation({
     >
       <DialogContent scrollable={false} contentClassName="flex flex-col">
         <DialogHeader className="shrink-0">
-          <DialogTitle>
-            {t(($) => {
-              return $.remoteControlSetup.sharedLoginTitle;
-            })}
-          </DialogTitle>
+          <DialogTitle>{t("remoteControlSetup.sharedLoginTitle")}</DialogTitle>
           <DialogDescription>
             {t(
               ($) => {
@@ -249,9 +235,7 @@ export function RemoteLoginConfirmation({
               confirm(protocol);
             }}
           >
-            {t(($) => {
-              return $.remoteControlSetup.sharedLoginConfirm;
-            })}
+            {t("remoteControlSetup.sharedLoginConfirm")}
           </Button>
         </RemoteDialogFooter>
       </DialogContent>
@@ -286,9 +270,7 @@ export function RemoteSelectedLogin({
         disabled={disabled}
         onClick={chooseNew}
       >
-        {t(($) => {
-          return $.remoteControlSetup.newLogin;
-        })}
+        {t("remoteControlSetup.newLogin")}
       </Button>
     </div>
   );

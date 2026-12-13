@@ -129,9 +129,7 @@ export function ArtifactCatalogSkeleton({
   readonly appearance?: ArtifactCatalogAppearance;
 } = {}) {
   const { t } = useTranslation();
-  const loadingLabel = t(($) => {
-    return $.artifacts.catalog.loading;
-  });
+  const loadingLabel = t("artifacts.catalog.loading");
   if (layout === "list") {
     return (
       <div
@@ -193,9 +191,7 @@ export function ArtifactCatalogError() {
       className="rounded-xl border border-dashed border-border bg-card px-6 py-12 text-center"
     >
       <p className="text-sm font-medium text-foreground">
-        {t(($) => {
-          return $.artifacts.catalog.error;
-        })}
+        {t("artifacts.catalog.error")}
       </p>
     </div>
   );
@@ -213,14 +209,10 @@ export function ArtifactCatalogEmpty() {
         className="mx-auto h-24 w-36 object-contain"
       />
       <h2 className="mt-4 text-sm font-medium text-foreground">
-        {t(($) => {
-          return $.artifacts.catalog.emptyTitle;
-        })}
+        {t("artifacts.catalog.emptyTitle")}
       </h2>
       <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
-        {t(($) => {
-          return $.artifacts.catalog.emptyDescription;
-        })}
+        {t("artifacts.catalog.emptyDescription")}
       </p>
     </div>
   );

@@ -67,12 +67,8 @@ function CodexDeviceAuthDialogView({
   const { dialog, flow, startLoadable, runLoadable, close, run } = bundle;
   const title =
     dialog.mode === "reconnect"
-      ? t(($) => {
-          return $.settings.models.deviceAuth.codex.reconnectTitle;
-        })
-      : t(($) => {
-          return $.settings.models.deviceAuth.codex.connectTitle;
-        });
+      ? t("settings.models.deviceAuth.codex.reconnectTitle")
+      : t("settings.models.deviceAuth.codex.connectTitle");
 
   return (
     <DeviceAuthDialogShell
@@ -113,9 +109,7 @@ function CodexDeviceAuthBody({
     return (
       <DeviceAuthLoadingContent
         testId="codex-device-auth-loading"
-        label={t(($) => {
-          return $.settings.models.deviceAuth.codex.preparing;
-        })}
+        label={t("settings.models.deviceAuth.codex.preparing")}
       />
     );
   }
@@ -135,12 +129,8 @@ function CodexDeviceAuthBody({
         onStart={onStart}
         label={
           mode === "reconnect"
-            ? t(($) => {
-                return $.settings.models.deviceAuth.codex.reconnectAction;
-              })
-            : t(($) => {
-                return $.settings.models.deviceAuth.codex.signIn;
-              })
+            ? t("settings.models.deviceAuth.codex.reconnectAction")
+            : t("settings.models.deviceAuth.codex.signIn")
         }
       />
     );
@@ -161,9 +151,7 @@ function CodexDeviceAuthBody({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs text-muted-foreground">
-              {t(($) => {
-                return $.settings.models.deviceAuth.codex.deviceCode;
-              })}
+              {t("settings.models.deviceAuth.codex.deviceCode")}
             </p>
             <p
               className="mt-1 font-mono text-2xl font-semibold tracking-normal"
@@ -194,9 +182,7 @@ function CodexDeviceAuthBody({
         })}
         data-testid="codex-device-auth-open"
       >
-        {t(($) => {
-          return $.settings.models.deviceAuth.codex.openApproval;
-        })}
+        {t("settings.models.deviceAuth.codex.openApproval")}
       </a>
     </div>
   );

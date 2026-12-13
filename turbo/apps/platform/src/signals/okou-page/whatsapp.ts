@@ -79,19 +79,11 @@ function toastWhatsappStatusChange(
   next: WhatsappLinkStatusResponse,
 ): void {
   if (next.linked && !previous.linked) {
-    toast.success(
-      i18n.t(($) => {
-        return $.works.whatsapp.connected;
-      }),
-    );
+    toast.success(i18n.t("works.whatsapp.connected"));
     return;
   }
   if (!next.linked && previous.linked) {
-    toast.success(
-      i18n.t(($) => {
-        return $.works.whatsapp.disconnected;
-      }),
-    );
+    toast.success(i18n.t("works.whatsapp.disconnected"));
   }
 }
 

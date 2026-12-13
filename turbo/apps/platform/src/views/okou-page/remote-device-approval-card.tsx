@@ -36,18 +36,10 @@ function RemoteDeviceApprovalStatus({
   const { t } = useTranslation();
   return (
     <>
-      {granted && (
-        <p className="text-sm">
-          {t(($) => {
-            return $.remoteDevices.approved;
-          })}
-        </p>
-      )}
+      {granted && <p className="text-sm">{t("remoteDevices.approved")}</p>}
       {unavailable && (
         <p className="text-sm text-muted-foreground">
-          {t(($) => {
-            return $.remoteDevices.unavailable;
-          })}
+          {t("remoteDevices.unavailable")}
         </p>
       )}
       {failure && (
@@ -83,9 +75,7 @@ function RemoteDeviceApprovalActions({
   if (!confirmAccess) {
     return (
       <Button size={buttonSize} className={actionClassName} onClick={onConfirm}>
-        {t(($) => {
-          return $.remoteDevices.continueTask;
-        })}
+        {t("remoteDevices.continueTask")}
       </Button>
     );
   }
@@ -98,9 +88,7 @@ function RemoteDeviceApprovalActions({
         disabled={pending}
         onClick={onCancel}
       >
-        {t(($) => {
-          return $.remoteDevices.cancel;
-        })}
+        {t("remoteDevices.cancel")}
       </Button>
       <Button
         size={buttonSize}
@@ -108,9 +96,7 @@ function RemoteDeviceApprovalActions({
         className={actionClassName}
         onClick={onConfirm}
       >
-        {t(($) => {
-          return $.remoteDevices.allowOneHour;
-        })}
+        {t("remoteDevices.allowOneHour")}
       </Button>
     </>
   );
@@ -257,9 +243,7 @@ export function RemoteDeviceApprovalCard({
         },
         { device: device.displayName },
       )
-    : t(($) => {
-        return $.remoteDevices.approval;
-      });
+    : t("remoteDevices.approval");
   const canApprove = !allowed && device !== undefined;
   const loading = load.state === "loading";
   const status = (
@@ -326,11 +310,7 @@ export function RemoteDeviceApprovalLinkDialog() {
             />
           ) : (
             <DialogHeader>
-              <DialogTitle>
-                {t(($) => {
-                  return $.remoteDevices.approval;
-                })}
-              </DialogTitle>
+              <DialogTitle>{t("remoteDevices.approval")}</DialogTitle>
             </DialogHeader>
           )}
         </DialogContent>

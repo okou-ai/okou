@@ -58,18 +58,10 @@ export function createSharedThreadVisibilitySignals(id: string) {
       await get(status$);
       signal.throwIfAborted();
       if (result.status === 409) {
-        toast.error(
-          i18n.t(($) => {
-            return $.artifacts.sharing.updateFailed;
-          }),
-        );
+        toast.error(i18n.t("artifacts.sharing.updateFailed"));
         return;
       }
-      toast.success(
-        i18n.t(($) => {
-          return $.artifacts.sharing.permissionsUpdated;
-        }),
-      );
+      toast.success(i18n.t("artifacts.sharing.permissionsUpdated"));
     },
   );
   const save$ = throttleCommand(persist$, 0);

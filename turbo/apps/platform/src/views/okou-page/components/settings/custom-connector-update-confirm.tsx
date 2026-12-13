@@ -28,27 +28,19 @@ export function CustomConnectorUpdateConfirm({
       <DialogContent
         maxWidth="md"
         aria-describedby={undefined}
-        closeLabel={t(($) => {
-          return $.connectors.actions.close;
-        })}
+        closeLabel={t("connectors.actions.close")}
       >
         <DialogHeader>
           <DialogTitle>
-            {t(($) => {
-              return $.connectors.custom.updateConfirm.title;
-            })}
+            {t("connectors.custom.updateConfirm.title")}
           </DialogTitle>
         </DialogHeader>
         <p className="text-sm text-muted-foreground">
-          {t(($) => {
-            return $.connectors.custom.updateConfirm.description;
-          })}
+          {t("connectors.custom.updateConfirm.description")}
         </p>
         <DialogFooter>
           <Button variant="outline" onClick={onCancel} disabled={submitting}>
-            {t(($) => {
-              return $.connectors.actions.cancel;
-            })}
+            {t("connectors.actions.cancel")}
           </Button>
           <Button
             variant="destructive"
@@ -56,12 +48,8 @@ export function CustomConnectorUpdateConfirm({
             disabled={submitting}
           >
             {submitting
-              ? t(($) => {
-                  return $.connectors.actions.savingEllipsis;
-                })
-              : t(($) => {
-                  return $.connectors.custom.updateConfirm.action;
-                })}
+              ? t("connectors.actions.savingEllipsis")
+              : t("connectors.custom.updateConfirm.action")}
           </Button>
         </DialogFooter>
       </DialogContent>

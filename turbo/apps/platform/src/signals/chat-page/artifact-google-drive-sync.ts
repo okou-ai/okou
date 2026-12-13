@@ -96,11 +96,7 @@ export const uploadArtifactToGoogleDrive$ = command(
       (!target ||
         response.body.mimeType !== GOOGLE_WORKSPACE_MIME_TYPES[target])
     ) {
-      toast.warning(
-        i18n.t(($) => {
-          return $.artifacts.googleDrive.conversionUnconfirmed;
-        }),
-      );
+      toast.warning(i18n.t("artifacts.googleDrive.conversionUnconfirmed"));
       return { kind: "conversion-unconfirmed" };
     }
     toast.success(
@@ -122,9 +118,7 @@ export const uploadArtifactToGoogleDrive$ = command(
                 className:
                   "ml-4 shrink-0 underline underline-offset-4 hover:opacity-80",
               },
-              i18n.t(($) => {
-                return $.artifacts.googleDrive.viewIt;
-              }),
+              i18n.t("artifacts.googleDrive.viewIt"),
             )
           : undefined,
       },

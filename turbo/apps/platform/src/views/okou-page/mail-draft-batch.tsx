@@ -119,9 +119,7 @@ export function MailDraftBatchPanel({
             size="icon-sm"
             showTooltip
             disabled={pending?.confirmed === true}
-            aria-label={t(($) => {
-              return $.chat.mail.manager.close;
-            })}
+            aria-label={t("chat.mail.manager.close")}
             onClick={onClose}
           >
             <X size={16} />
@@ -158,28 +156,20 @@ function MailDraftBatchFilters({
   const filters: readonly { value: ThreadMailFilter; label: string }[] = [
     {
       value: "all",
-      label: t(($) => {
-        return $.chat.mail.manager.all;
-      }),
+      label: t("chat.mail.manager.all"),
     },
     {
       value: "draft",
-      label: t(($) => {
-        return $.chat.mail.manager.drafts;
-      }),
+      label: t("chat.mail.manager.drafts"),
     },
     {
       value: "sent",
-      label: t(($) => {
-        return $.chat.mail.manager.sent;
-      }),
+      label: t("chat.mail.manager.sent"),
     },
   ];
   return (
     <ToggleGroup<ThreadMailFilter>
-      aria-label={t(($) => {
-        return $.chat.mail.manager.title;
-      })}
+      aria-label={t("chat.mail.manager.title")}
       value={[filter]}
       onValueChange={(values) => {
         const next = values[0];
@@ -236,9 +226,7 @@ function MailDraftBatchSelection({
   const allExpanded = members.every((member) => {
     return expanded.has(member.mailDraftId);
   });
-  const selectAllLabel = t(($) => {
-    return $.chat.mail.batch.selectReady;
-  });
+  const selectAllLabel = t("chat.mail.batch.selectReady");
   return (
     <>
       {members.some((member) => {
@@ -275,12 +263,8 @@ function MailDraftBatchSelection({
         }}
       >
         {allExpanded
-          ? t(($) => {
-              return $.chat.mail.batch.collapseAll;
-            })
-          : t(($) => {
-              return $.chat.mail.batch.expandAll;
-            })}
+          ? t("chat.mail.batch.collapseAll")
+          : t("chat.mail.batch.expandAll")}
       </Button>
     </>
   );
@@ -440,62 +424,40 @@ function MailDraftBatchEmailStatus({
   let busy = false;
   let queuedBadge = false;
   if (draft?.bounces?.length) {
-    label = t(($) => {
-      return $.chat.mail.status.bounced;
-    });
+    label = t("chat.mail.status.bounced");
     tone = "bounced";
   } else if (sent) {
-    label = t(($) => {
-      return $.chat.mail.status.sent;
-    });
+    label = t("chat.mail.status.sent");
     tone = "sent";
   } else if (discarded) {
-    label = t(($) => {
-      return $.chat.mail.batch.discarded;
-    });
+    label = t("chat.mail.batch.discarded");
     tone = "deleted";
   } else if (unknown) {
-    label = t(($) => {
-      return $.chat.mail.batch.unknown;
-    });
+    label = t("chat.mail.batch.unknown");
     tone = "unknown";
   } else if (attempt === "deleting") {
-    label = t(($) => {
-      return $.chat.mail.batch.discarding;
-    });
+    label = t("chat.mail.batch.discarding");
     tone = "deleted";
     busy = true;
   } else if (attempt === "sending" || draft?.status === "sending") {
-    label = t(($) => {
-      return $.chat.mail.status.sending;
-    });
+    label = t("chat.mail.status.sending");
     tone = "sending";
     busy = true;
   } else if (queued) {
-    label = t(($) => {
-      return $.chat.mail.status.queued;
-    });
+    label = t("chat.mail.status.queued");
     tone = "queued";
     queuedBadge = true;
   } else if (outcome === "failed") {
-    label = t(($) => {
-      return $.chat.mail.batch.failed;
-    });
+    label = t("chat.mail.batch.failed");
     tone = "failed";
   } else if (draft?.accessStatus === "reconnect") {
-    label = t(($) => {
-      return $.chat.mail.needReconnect;
-    });
+    label = t("chat.mail.needReconnect");
     tone = "reconnect";
   } else if (row.readFailed) {
-    label = t(($) => {
-      return $.chat.mail.manager.loadError;
-    });
+    label = t("chat.mail.manager.loadError");
     tone = "unknown";
   } else if (!draft) {
-    label = t(($) => {
-      return $.chat.mail.unavailable;
-    });
+    label = t("chat.mail.unavailable");
     tone = "unknown";
   } else {
     return null;
@@ -541,19 +503,13 @@ function useBatchRecipientSummary(draft: MailDraft | null) {
   const total = to.length + cc.length + bcc.length;
   let first: string | undefined = to[0];
   if (!first && cc[0]) {
-    first = `${t(($) => {
-      return $.chat.mail.cc;
-    })} ${cc[0]}`;
+    first = `${t("chat.mail.cc")} ${cc[0]}`;
   } else if (!first && bcc[0]) {
-    first = `${t(($) => {
-      return $.chat.mail.bcc;
-    })} ${bcc[0]}`;
+    first = `${t("chat.mail.bcc")} ${bcc[0]}`;
   }
   if (!first) {
     return {
-      text: t(($) => {
-        return $.chat.mail.noRecipient;
-      }),
+      text: t("chat.mail.noRecipient"),
       missing: true,
     };
   }
@@ -569,11 +525,7 @@ function useBatchRowIdentity(
   // A discarded row keeps naming the email it was, not "(No subject)".
   const draft = state.draft ?? (state.discarded ? row.snapshot : null);
   const summary = useBatchRecipientSummary(draft);
-  const subject =
-    draft?.subject ||
-    t(($) => {
-      return $.chat.mail.noSubject;
-    });
+  const subject = draft?.subject || t("chat.mail.noSubject");
   const recipients = draft
     ? [...draft.to, ...draft.cc, ...draft.bcc].join(", ")
     : "";
@@ -710,17 +662,13 @@ function MailDraftBatchEmailActions({
           }}
         >
           <Trash size={14} />
-          {t(($) => {
-            return $.chat.mail.batch.discard;
-          })}
+          {t("chat.mail.batch.discard")}
         </Button>
       ) : null}
       <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
         {unknown || draft?.status === "sending" ? (
           <Button type="button" variant="quiet" size="sm" onClick={refresh}>
-            {t(($) => {
-              return $.chat.mail.refreshStatus;
-            })}
+            {t("chat.mail.refreshStatus")}
           </Button>
         ) : null}
         {providerUrl && !discarded ? (
@@ -753,9 +701,7 @@ function MailDraftBatchEmailActions({
             }}
           >
             <Send size={14} />
-            {t(($) => {
-              return $.chat.actions.send;
-            })}
+            {t("chat.actions.send")}
           </Button>
         ) : null}
       </div>
@@ -779,18 +725,12 @@ function BatchRecipientLines({ draft }: { readonly draft: MailDraft }) {
       ) : null}
       {draft.cc.length > 0 ? (
         <span className="block">
-          {t(($) => {
-            return $.chat.mail.cc;
-          })}{" "}
-          {draft.cc.join(", ")}
+          {t("chat.mail.cc")} {draft.cc.join(", ")}
         </span>
       ) : null}
       {draft.bcc.length > 0 ? (
         <span className="block">
-          {t(($) => {
-            return $.chat.mail.bcc;
-          })}{" "}
-          {draft.bcc.join(", ")}
+          {t("chat.mail.bcc")} {draft.bcc.join(", ")}
         </span>
       ) : null}
     </>
@@ -868,9 +808,7 @@ function MailDraftBatchEmail({ row, signals }: BatchEmailProps) {
       />
       {state.unknown ? (
         <p className="pb-2 pl-14 pr-2 pt-0.5 text-xs text-muted-foreground">
-          {t(($) => {
-            return $.chat.mail.batch.unknownDescription;
-          })}
+          {t("chat.mail.batch.unknownDescription")}
         </p>
       ) : null}
       {/* Base UI measures the panel and keeps its content mounted until the
@@ -902,9 +840,7 @@ function BatchUnavailableDetails({
   return (
     <p className="py-3 text-sm text-muted-foreground">
       {readFailed
-        ? t(($) => {
-            return $.chat.mail.manager.loadError;
-          })
+        ? t("chat.mail.manager.loadError")
         : draft?.accessStatus === "reconnect"
           ? t(
               ($) => {
@@ -912,9 +848,7 @@ function BatchUnavailableDetails({
               },
               { provider: draft.provider === "gmail" ? "Gmail" : "Outlook" },
             )
-          : t(($) => {
-              return $.chat.mail.unavailable;
-            })}
+          : t("chat.mail.unavailable")}
     </p>
   );
 }
@@ -1117,9 +1051,7 @@ function MailDraftBatchFooter({
             <Send size={15} />
           )}
           {!shownCount
-            ? t(($) => {
-                return $.chat.actions.send;
-              })
+            ? t("chat.actions.send")
             : t(
                 ($) => {
                   return $.chat.mail.batch.sendEmails;
@@ -1250,9 +1182,7 @@ function BatchConfirmationHeading({
           singleDraft ? (
             <BatchRecipientLines draft={singleDraft} />
           ) : (
-            t(($) => {
-              return $.chat.mail.batch.separateEmails;
-            })
+            t("chat.mail.batch.separateEmails")
           )
         ) : (
           t(
@@ -1296,9 +1226,7 @@ function MailDraftBatchConfirmation({ signals }: BatchProps) {
       <DialogContent
         maxWidth="sm"
         showCloseButton={!busy}
-        closeLabel={t(($) => {
-          return $.chat.mail.manager.cancel;
-        })}
+        closeLabel={t("chat.mail.manager.cancel")}
         finalFocus={() => {
           // A confirmed queue disables the control that opened the dialog, so
           // focus moves to the batch panel instead of falling to the page.
@@ -1321,9 +1249,7 @@ function MailDraftBatchConfirmation({ signals }: BatchProps) {
             disabled={busy}
             onClick={cancel}
           >
-            {t(($) => {
-              return $.chat.mail.manager.cancel;
-            })}
+            {t("chat.mail.manager.cancel")}
           </Button>
           <Button
             type="button"
@@ -1343,13 +1269,7 @@ function MailDraftBatchConfirmation({ signals }: BatchProps) {
             ) : (
               <Trash size={16} />
             )}
-            {sending
-              ? t(($) => {
-                  return $.chat.actions.send;
-                })
-              : t(($) => {
-                  return $.chat.mail.batch.discard;
-                })}
+            {sending ? t("chat.actions.send") : t("chat.mail.batch.discard")}
           </Button>
         </DialogFooter>
       </DialogContent>

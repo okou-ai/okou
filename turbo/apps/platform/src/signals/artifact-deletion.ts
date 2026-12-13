@@ -62,11 +62,7 @@ const deleteOwnedArtifact$ = command(
       signal,
     );
     signal.throwIfAborted();
-    toast.success(
-      i18n.t(($) => {
-        return $.artifacts.deletion.success;
-      }),
-    );
+    toast.success(i18n.t("artifacts.deletion.success"));
     set(internalArtifactCatalogRevision$, (revision) => {
       return revision + 1;
     });

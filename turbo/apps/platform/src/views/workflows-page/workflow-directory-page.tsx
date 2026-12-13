@@ -92,20 +92,14 @@ function WorkflowRow({
               </span>
               {workflow.shadowedBy ? (
                 <Badge className="shrink-0 text-xs text-muted-foreground">
-                  {i18n.t(($) => {
-                    return $.workflows.workspace.overridden;
-                  })}
+                  {i18n.t("workflows.workspace.overridden")}
                 </Badge>
               ) : null}
               {workflow.importSource ? (
                 <Badge className="shrink-0 text-xs font-medium text-muted-foreground">
                   {workflow.importSource === "codex"
-                    ? i18n.t(($) => {
-                        return $.workflows.skillImport.source.codex;
-                      })
-                    : i18n.t(($) => {
-                        return $.workflows.skillImport.source.claudeCode;
-                      })}
+                    ? i18n.t("workflows.skillImport.source.codex")
+                    : i18n.t("workflows.skillImport.source.claudeCode")}
                 </Badge>
               ) : null}
             </span>
@@ -306,17 +300,13 @@ function FilterDropdown() {
             type="button"
             variant="neutral"
             className={PAGE_TOOLBAR_TRIGGER_CLASS}
-            aria-label={t(($) => {
-              return $.workflows.list.filter;
-            })}
+            aria-label={t("workflows.list.filter")}
           />
         }
       >
         <Filter size={16} aria-hidden />
         <span className={PAGE_TOOLBAR_LABEL_CLASS}>
-          {t(($) => {
-            return $.workflows.list.filters;
-          })}
+          {t("workflows.list.filters")}
         </span>
         {count > 0 ? (
           <span className="flex h-5 min-w-5 items-center justify-center rounded-md bg-nested-fill px-1 text-xs font-medium tabular-nums">
@@ -326,59 +316,43 @@ function FilterDropdown() {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
         <MenuRadioSection
-          label={t(($) => {
-            return $.workflows.list.visibility;
-          })}
+          label={t("workflows.list.visibility")}
           value={filter}
           onChange={setFilter}
           closeOnClick={false}
           options={[
             {
               value: "all",
-              label: t(($) => {
-                return $.workflows.list.all;
-              }),
+              label: t("workflows.list.all"),
             },
             {
               value: "private",
-              label: t(($) => {
-                return $.workflows.common.private;
-              }),
+              label: t("workflows.common.private"),
             },
             {
               value: "public",
-              label: t(($) => {
-                return $.workflows.list.workspaceShared;
-              }),
+              label: t("workflows.list.workspaceShared"),
             },
           ]}
         />
         <DropdownMenuSeparator />
         <MenuRadioSection
-          label={t(($) => {
-            return $.workflows.list.automations;
-          })}
+          label={t("workflows.list.automations")}
           value={automationFilter}
           onChange={setAutomationFilter}
           closeOnClick={false}
           options={[
             {
               value: "all",
-              label: t(($) => {
-                return $.workflows.list.all;
-              }),
+              label: t("workflows.list.all"),
             },
             {
               value: "automated",
-              label: t(($) => {
-                return $.workflows.list.withAutomations;
-              }),
+              label: t("workflows.list.withAutomations"),
             },
             {
               value: "without",
-              label: t(($) => {
-                return $.workflows.list.withoutAutomations;
-              }),
+              label: t("workflows.list.withoutAutomations"),
             },
           ]}
         />
@@ -389,9 +363,7 @@ function FilterDropdown() {
           onClick={clearFilters}
           className="text-muted-foreground"
         >
-          {t(($) => {
-            return $.workflows.list.clearFilters;
-          })}
+          {t("workflows.list.clearFilters")}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -405,21 +377,15 @@ function sortOptions(): readonly {
   return [
     {
       value: "created",
-      label: i18n.t(($) => {
-        return $.workflows.list.sort.created;
-      }),
+      label: i18n.t("workflows.list.sort.created"),
     },
     {
       value: "alphabetical",
-      label: i18n.t(($) => {
-        return $.workflows.list.sort.alphabetical;
-      }),
+      label: i18n.t("workflows.list.sort.alphabetical"),
     },
     {
       value: "next-run",
-      label: i18n.t(($) => {
-        return $.workflows.list.sort.nextRun;
-      }),
+      label: i18n.t("workflows.list.sort.nextRun"),
     },
   ];
 }
@@ -443,25 +409,18 @@ function SortDropdown({
             type="button"
             variant="neutral"
             className={PAGE_TOOLBAR_TRIGGER_CLASS}
-            aria-label={i18n.t(($) => {
-              return $.workflows.list.sort.label;
-            })}
+            aria-label={i18n.t("workflows.list.sort.label")}
           />
         }
       >
         <ArrowUpDown size={16} aria-hidden />
         <span className={PAGE_TOOLBAR_LABEL_CLASS}>
-          {current?.label ??
-            i18n.t(($) => {
-              return $.workflows.list.sort.label;
-            })}
+          {current?.label ?? i18n.t("workflows.list.sort.label")}
         </span>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-48">
         <MenuRadioSection
-          label={i18n.t(($) => {
-            return $.workflows.list.sort.heading;
-          })}
+          label={i18n.t("workflows.list.sort.heading")}
           value={value}
           onChange={onChange}
           closeOnClick
@@ -516,16 +475,12 @@ function WorkflowFilterBar({
   const setSortMode = useSet(setWorkflowSortMode$);
   const searchQuery = useGet(workflowSearchQuery$);
   const setSearchQuery = useSet(setWorkflowSearchQuery$);
-  const searchLabel = t(($) => {
-    return $.workflows.list.search;
-  });
+  const searchLabel = t("workflows.list.search");
 
   return (
     <div
       role="group"
-      aria-label={t(($) => {
-        return $.workflows.common.workflows;
-      })}
+      aria-label={t("workflows.common.workflows")}
       className="@container flex items-center gap-2"
     >
       <div
@@ -553,9 +508,7 @@ function WorkflowFilterBar({
             variant="quiet"
             size="icon-sm"
             className="absolute right-1 top-1/2 size-7 -translate-y-1/2"
-            aria-label={t(($) => {
-              return $.workflows.list.clearSearch;
-            })}
+            aria-label={t("workflows.list.clearSearch")}
             onClick={(event) => {
               // The button unmounts once the query is empty, so hand focus
               // back to the field instead of letting it fall to the body.
@@ -619,9 +572,7 @@ function WorkflowEmptyAction({
       onClick={onImportSkills}
     >
       <Download size={14} />
-      {t(($) => {
-        return $.workflows.skillImport.emptyAction;
-      })}
+      {t("workflows.skillImport.emptyAction")}
     </Button>
   );
 }
@@ -668,9 +619,7 @@ export function WorkflowDirectoryPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <title>{`${t(($) => {
-        return $.workflows.common.workflows;
-      })} | ${brandName}`}</title>
+      <title>{`${t("workflows.common.workflows")} | ${brandName}`}</title>
       <main className="flex min-h-0 flex-1 flex-col">
         {/* The header and the filter bar stand above the scroll region, so the
           search and filters stay in reach of a long list without pinning a
@@ -683,14 +632,10 @@ export function WorkflowDirectoryPage() {
                 actions when there is no room for both. */}
               <div className="hidden min-w-0 flex-[1_1_16rem] flex-col gap-2 md:flex">
                 <h1 className="text-lg font-semibold tracking-tight text-foreground">
-                  {t(($) => {
-                    return $.workflows.list.title;
-                  })}
+                  {t("workflows.list.title")}
                 </h1>
                 <p className="text-sm leading-relaxed text-muted-foreground">
-                  {t(($) => {
-                    return $.workflows.list.directoryDescription;
-                  })}
+                  {t("workflows.list.directoryDescription")}
                 </p>
               </div>
               {/* h-9 actions sit 4px above the 28px title line so both share a
@@ -717,12 +662,8 @@ export function WorkflowDirectoryPage() {
               })}
               emptyDescription={
                 searching || filtered
-                  ? t(($) => {
-                      return $.workflows.list.empty.search;
-                    })
-                  : t(($) => {
-                      return $.workflows.list.empty.all;
-                    })
+                  ? t("workflows.list.empty.search")
+                  : t("workflows.list.empty.all")
               }
               emptyAction={
                 <WorkflowEmptyAction onImportSkills={importSkills} />

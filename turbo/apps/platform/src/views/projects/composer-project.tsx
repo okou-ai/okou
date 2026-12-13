@@ -99,16 +99,10 @@ function LocalFolderTooltipBody({
   const { t } = useTranslation();
   const statusLabel =
     status === "allowed"
-      ? t(($) => {
-          return $.projects.localFolderAccessActive;
-        })
+      ? t("projects.localFolderAccessActive")
       : status === "needs-access"
-        ? t(($) => {
-            return $.projects.localFolderNeedsAccess;
-          })
-        : t(($) => {
-            return $.projects.localFolderUnavailable;
-          });
+        ? t("projects.localFolderNeedsAccess")
+        : t("projects.localFolderUnavailable");
   return (
     <div className="flex max-w-xs flex-col gap-0.5 text-left">
       <span className="break-all font-medium">
@@ -147,9 +141,7 @@ function ComposerProjectMenuItems({
         }}
       >
         <FolderPlus className="text-muted-foreground" aria-hidden="true" />
-        {t(($) => {
-          return $.projects.new;
-        })}
+        {t("projects.new")}
       </DropdownMenuItem>
       {projects.length > 0 && (
         <>
@@ -194,9 +186,7 @@ function ComposerProjectMenuItems({
             }}
           >
             <X className="text-muted-foreground" aria-hidden="true" />
-            {t(($) => {
-              return $.projects.remove;
-            })}
+            {t("projects.remove")}
           </DropdownMenuItem>
         </>
       )}
@@ -216,9 +206,7 @@ export function useComposerProjectMenuItem(
   return {
     id: "project",
     Icon: Folder,
-    label: t(($) => {
-      return $.projects.project;
-    }),
+    label: t("projects.project"),
     submenu: <ComposerProjectMenuItems project={signals.project} />,
   };
 }

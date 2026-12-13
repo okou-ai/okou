@@ -16,9 +16,7 @@ export const setupEmailUnsubscribePage$ = command(
     set(updatePage$, createElement(EmailUnsubscribePage));
     set(
       updateDocumentTitle$,
-      i18n.t(($) => {
-        return $.lifecycle.emailUnsubscribe.documentTitle;
-      }),
+      i18n.t("lifecycle.emailUnsubscribe.documentTitle"),
     );
     await set(hideAppSkeleton$, signal);
   },

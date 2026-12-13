@@ -47,22 +47,14 @@ export function useConnectProvider(source: SubscriptionLinkingSource) {
   return {
     title: (type: LinkableSubscriptionProvider) => {
       return type === "codex-oauth-token"
-        ? t(($) => {
-            return $.settings.models.personal.codexTitle;
-          })
-        : t(($) => {
-            return $.settings.models.personal.claudeTitle;
-          });
+        ? t("settings.models.personal.codexTitle")
+        : t("settings.models.personal.claudeTitle");
     },
     /** The plans that include the subscription, so members know before signing in. */
     plans: (type: LinkableSubscriptionProvider) => {
       return type === "codex-oauth-token"
-        ? t(($) => {
-            return $.settings.models.personal.codexPlans;
-          })
-        : t(($) => {
-            return $.settings.models.personal.claudePlans;
-          });
+        ? t("settings.models.personal.codexPlans")
+        : t("settings.models.personal.claudePlans");
     },
     connect: (type: LinkableSubscriptionProvider) => {
       detach(connect(source, type, pageSignal), Reason.DomCallback);
@@ -118,12 +110,8 @@ export function SubscriptionLinkingComposerMenu() {
   const { t } = useTranslation();
   const trackOpened = useSet(trackSubscriptionLinkingOpened$);
   const { title, plans, connect } = useConnectProvider("composer_model_slot");
-  const label = t(($) => {
-    return $.settings.models.personal.autoTitle;
-  });
-  const autoLabel = t(($) => {
-    return $.settings.models.picker.auto;
-  });
+  const label = t("settings.models.personal.autoTitle");
+  const autoLabel = t("settings.models.picker.auto");
   return (
     <DropdownMenu
       onOpenChange={(open) => {
@@ -165,9 +153,7 @@ export function SubscriptionLinkingComposerMenu() {
       >
         <DropdownMenuRadioGroup
           value="auto"
-          aria-label={t(($) => {
-            return $.settings.models.picker.chatModels;
-          })}
+          aria-label={t("settings.models.picker.chatModels")}
         >
           <DropdownMenuRadioItem
             value="auto"
@@ -180,9 +166,7 @@ export function SubscriptionLinkingComposerMenu() {
             <ProviderIcon type="built-in" size={16} />
             <SubscriptionPlanRowText
               title={autoLabel}
-              detail={t(($) => {
-                return $.settings.models.personal.autoCredits;
-              })}
+              detail={t("settings.models.personal.autoCredits")}
               detailId="subscription-linking-auto-detail"
             />
             <DropdownMenuRadioItemIndicator />
@@ -190,9 +174,7 @@ export function SubscriptionLinkingComposerMenu() {
         </DropdownMenuRadioGroup>
         <DropdownMenuGroup>
           <DropdownMenuLabel>
-            {t(($) => {
-              return $.settings.models.personal.ownPlan;
-            })}
+            {t("settings.models.personal.ownPlan")}
           </DropdownMenuLabel>
           {SUBSCRIPTION_PROVIDERS.map((type) => {
             const detailId = `subscription-linking-${type}-plans`;
@@ -214,9 +196,7 @@ export function SubscriptionLinkingComposerMenu() {
                   detailId={detailId}
                 />
                 <span className="shrink-0 text-xs text-muted-foreground">
-                  {t(($) => {
-                    return $.settings.models.personal.connect;
-                  })}
+                  {t("settings.models.personal.connect")}
                 </span>
               </DropdownMenuItem>
             );
@@ -271,9 +251,7 @@ export function SubscriptionLinkingMenuItem() {
       <DropdownMenuSubTrigger className="gap-3 px-3">
         <Cpu size={18} aria-hidden="true" />
         <span className="flex-1">
-          {t(($) => {
-            return $.settings.models.personal.autoTitle;
-          })}
+          {t("settings.models.personal.autoTitle")}
         </span>
         <ChevronRight size={14} aria-hidden="true" />
       </DropdownMenuSubTrigger>
@@ -291,9 +269,7 @@ export function useSubscriptionLinkingEntry() {
   const trackOpened = useSet(trackSubscriptionLinkingOpened$);
   return {
     available,
-    label: t(($) => {
-      return $.settings.models.personal.autoTitle;
-    }),
+    label: t("settings.models.personal.autoTitle"),
     onOpenChange: (open: boolean) => {
       if (open) {
         trackOpened("me_page");

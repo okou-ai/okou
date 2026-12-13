@@ -25,50 +25,34 @@ interface ComplianceItem {
 
 function useComplianceItems(): readonly ComplianceItem[] {
   const { t } = useTranslation();
-  const inProgress = t(($) => {
-    return $.shared.compliance.status.inProgress;
-  });
-  const compliant = t(($) => {
-    return $.shared.compliance.status.compliant;
-  });
-  const aligned = t(($) => {
-    return $.shared.compliance.status.aligned;
-  });
+  const inProgress = t("shared.compliance.status.inProgress");
+  const compliant = t("shared.compliance.status.compliant");
+  const aligned = t("shared.compliance.status.aligned");
 
   return [
     {
       icon: ShieldCheck,
-      name: t(($) => {
-        return $.shared.compliance.frameworks.soc2;
-      }),
+      name: t("shared.compliance.frameworks.soc2"),
       status: inProgress,
     },
     {
       icon: Scale,
-      name: t(($) => {
-        return $.shared.compliance.frameworks.ccpa;
-      }),
+      name: t("shared.compliance.frameworks.ccpa"),
       status: compliant,
     },
     {
       icon: Globe,
-      name: t(($) => {
-        return $.shared.compliance.frameworks.gdpr;
-      }),
+      name: t("shared.compliance.frameworks.gdpr"),
       status: compliant,
     },
     {
       icon: HeartPulse,
-      name: t(($) => {
-        return $.shared.compliance.frameworks.hipaa;
-      }),
+      name: t("shared.compliance.frameworks.hipaa"),
       status: aligned,
     },
     {
       icon: LockKeyhole,
-      name: t(($) => {
-        return $.shared.compliance.frameworks.iso27001;
-      }),
+      name: t("shared.compliance.frameworks.iso27001"),
       status: aligned,
     },
   ];
@@ -77,9 +61,7 @@ function useComplianceItems(): readonly ComplianceItem[] {
 /** The heading every compliance block is announced by. */
 export function useComplianceTitle(): string {
   const { t } = useTranslation();
-  return t(($) => {
-    return $.shared.compliance.title;
-  });
+  return t("shared.compliance.title");
 }
 
 /** Opens the compliance section of the public security page. */
@@ -92,9 +74,7 @@ export function SecurityDetailsLink({ className }: { className: string }) {
       target="_blank"
       rel="noopener noreferrer"
     >
-      {t(($) => {
-        return $.shared.compliance.link;
-      })}
+      {t("shared.compliance.link")}
     </a>
   );
 }

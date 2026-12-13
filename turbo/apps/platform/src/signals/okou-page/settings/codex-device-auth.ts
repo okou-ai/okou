@@ -234,9 +234,7 @@ function createCodexPollFlow$(ctx: CodexDeviceAuthSignalContext) {
           if (completion.body.status === "complete") {
             set(ctx.reloadProviders$);
             toast.success(
-              i18n.t(($) => {
-                return $.settings.models.deviceAuth.codex.connectedToast;
-              }),
+              i18n.t("settings.models.deviceAuth.codex.connectedToast"),
             );
             set(ctx.internalDialogState$, createInitialDialogState());
             set(ctx.internalFlowState$, createIdleFlowState());
@@ -270,9 +268,7 @@ function createCodexPollFlow$(ctx: CodexDeviceAuthSignalContext) {
       if (expired && isCurrentActive(latest, requestId)) {
         set(ctx.internalFlowState$, {
           status: "expired",
-          message: i18n.t(($) => {
-            return $.settings.models.deviceAuth.codex.expired;
-          }),
+          message: i18n.t("settings.models.deviceAuth.codex.expired"),
         });
       }
       return completed;

@@ -67,12 +67,7 @@ export function SettingsBackLink({ label }: { label?: string }) {
   return (
     <ConnectBackLink
       pathname="/works"
-      label={
-        label ??
-        t(($) => {
-          return $.connectors.providerConnect.common.backToSettings;
-        })
-      }
+      label={label ?? t("connectors.providerConnect.common.backToSettings")}
     />
   );
 }
@@ -184,13 +179,8 @@ export function ConnectSubmitButton({
     <Button className="w-full" disabled={connecting} onClick={onConnect}>
       {connecting ? <Loader2 size={16} className={spinnerClassName} /> : null}
       {connecting
-        ? t(($) => {
-            return $.connectors.actions.connecting;
-          })
-        : (label ??
-          t(($) => {
-            return $.connectors.actions.connect;
-          }))}
+        ? t("connectors.actions.connecting")
+        : (label ?? t("connectors.actions.connect"))}
     </Button>
   );
 }
@@ -226,9 +216,7 @@ export function ConnectErrorState({ message }: { message: string }) {
     <>
       <AlertCircle size={40} className="text-destructive" />
       <CenterText
-        title={t(($) => {
-          return $.connectors.providerConnect.common.connectionFailed;
-        })}
+        title={t("connectors.providerConnect.common.connectionFailed")}
         body={message}
       />
       <SettingsBackLink />
@@ -242,12 +230,8 @@ export function ConnectCheckingState() {
     <>
       <Loader2 size={40} className="animate-spin" />
       <CenterText
-        title={t(($) => {
-          return $.connectors.providerConnect.common.checkingTitle;
-        })}
-        body={t(($) => {
-          return $.connectors.providerConnect.common.verifying;
-        })}
+        title={t("connectors.providerConnect.common.checkingTitle")}
+        body={t("connectors.providerConnect.common.verifying")}
       />
     </>
   );
@@ -263,9 +247,7 @@ export function ConnectInvalidLinkState({
     <>
       <AlertCircle size={40} className="" />
       <CenterText
-        title={t(($) => {
-          return $.connectors.providerConnect.common.invalidLink;
-        })}
+        title={t("connectors.providerConnect.common.invalidLink")}
         body={description}
       />
       <SettingsBackLink />

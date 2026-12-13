@@ -44,17 +44,11 @@ function DesktopDownload({ downloadUrl }: { readonly downloadUrl: string }) {
   return (
     <div className="grid w-full min-w-0 justify-items-start gap-3 sm:flex-1">
       {support.state !== "hasData" ? (
-        <Button disabled>
-          {t(($) => {
-            return $.chat.computerUse.checkingCompatibility;
-          })}
-        </Button>
+        <Button disabled>{t("chat.computerUse.checkingCompatibility")}</Button>
       ) : support.data === "unsupported-intel-mac" ? (
         <Button disabled>
           <AlertTriangle size={16} />
-          {t(($) => {
-            return $.chat.computerUse.unsupportedIntelMac;
-          })}
+          {t("chat.computerUse.unsupportedIntelMac")}
         </Button>
       ) : (
         <a
@@ -64,15 +58,11 @@ function DesktopDownload({ downloadUrl }: { readonly downloadUrl: string }) {
           className={buttonVariants({ variant: "neutral" })}
         >
           <Download size={16} />
-          {t(($) => {
-            return $.chat.computerUse.downloadMacos;
-          })}
+          {t("chat.computerUse.downloadMacos")}
         </a>
       )}
       <p className="text-xs leading-5 text-muted-foreground">
-        {t(($) => {
-          return $.chat.computerUse.macosRequirement;
-        })}
+        {t("chat.computerUse.macosRequirement")}
       </p>
     </div>
   );
@@ -168,9 +158,7 @@ function ComputerUseGuideContent({
   const setStep = useSet(setComputerUseSetupStep$);
   const copy = {
     install: {
-      title: t(($) => {
-        return $.chat.computerUse.setupSteps.installTitle;
-      }),
+      title: t("chat.computerUse.setupSteps.installTitle"),
       description: t(
         ($) => {
           return $.chat.computerUse.setupSteps.installDescription;
@@ -182,21 +170,13 @@ function ComputerUseGuideContent({
       number: 1,
     },
     permissions: {
-      title: t(($) => {
-        return $.chat.computerUse.setupSteps.permissionsTitle;
-      }),
-      description: t(($) => {
-        return $.chat.computerUse.setupSteps.permissionsDescription;
-      }),
+      title: t("chat.computerUse.setupSteps.permissionsTitle"),
+      description: t("chat.computerUse.setupSteps.permissionsDescription"),
       number: 2,
     },
     chat: {
-      title: t(($) => {
-        return $.chat.computerUse.setupSteps.chatTitle;
-      }),
-      description: t(($) => {
-        return $.chat.computerUse.setupSteps.chatDescription;
-      }),
+      title: t("chat.computerUse.setupSteps.chatTitle"),
+      description: t("chat.computerUse.setupSteps.chatDescription"),
       number: 3,
     },
   }[step];
@@ -237,9 +217,7 @@ function ComputerUseGuideContent({
         )}
         {step === "chat" ? (
           <DialogClose render={<Button />}>
-            {t(($) => {
-              return $.chat.computerUse.setupSteps.done;
-            })}
+            {t("chat.computerUse.setupSteps.done")}
           </DialogClose>
         ) : (
           <Button
@@ -247,9 +225,7 @@ function ComputerUseGuideContent({
               return setStep(step === "install" ? "permissions" : "chat");
             }}
           >
-            {t(($) => {
-              return $.remoteControlSetup.next;
-            })}
+            {t("remoteControlSetup.next")}
           </Button>
         )}
       </RemoteDialogFooter>

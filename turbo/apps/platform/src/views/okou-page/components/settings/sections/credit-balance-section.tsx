@@ -195,12 +195,8 @@ function UsagePackCreditDetails({
   testIdPrefix?: string;
 }) {
   const { t } = useTranslation();
-  const purchasedLabel = t(($) => {
-    return $.billing.usage.usagePack.purchased;
-  });
-  const bonusLabel = t(($) => {
-    return $.billing.usage.usagePack.bonus;
-  });
+  const purchasedLabel = t("billing.usage.usagePack.purchased");
+  const bonusLabel = t("billing.usage.usagePack.bonus");
   const segments = usagePackSegments(data, purchasedLabel, bonusLabel);
   const additions = usagePackCreditAdditions(data, purchasedLabel, bonusLabel);
 
@@ -225,9 +221,7 @@ function UsagePackCreditTitle() {
   const { t } = useTranslation();
   return (
     <p className="text-sm font-semibold text-foreground">
-      {t(($) => {
-        return $.billing.usage.usagePack.title;
-      })}
+      {t("billing.usage.usagePack.title")}
     </p>
   );
 }
@@ -320,9 +314,7 @@ function UsagePackMemberCreditAdditions({
 }) {
   const { t } = useTranslation();
   const toggleExpanded = useSet(toggleUsagePackMemberAdditions$);
-  const creditAdditionsLabel = t(($) => {
-    return $.billing.usage.creditAdditions;
-  });
+  const creditAdditionsLabel = t("billing.usage.creditAdditions");
   if (grants.length === 0) {
     return null;
   }
@@ -366,12 +358,8 @@ function UsagePackMemberCard({ row }: { row: UsagePackMemberRow }) {
   const expandedMemberId = useGet(usagePackMemberAdditionsExpandedMemberId$);
   const { member, credits } = row;
   const testIdPrefix = `usage-pack-member-${member.userId}`;
-  const purchasedLabel = t(($) => {
-    return $.billing.usage.usagePack.purchased;
-  });
-  const bonusLabel = t(($) => {
-    return $.billing.usage.usagePack.bonus;
-  });
+  const purchasedLabel = t("billing.usage.usagePack.purchased");
+  const bonusLabel = t("billing.usage.usagePack.bonus");
   const grants = usagePackCreditAdditions(credits, purchasedLabel, bonusLabel);
   const segments = usagePackSegments(credits, purchasedLabel, bonusLabel);
   const expanded = expandedMemberId === member.userId;
@@ -411,9 +399,7 @@ function UsagePackMemberList({
   return (
     <div
       role="list"
-      aria-label={t(($) => {
-        return $.billing.usage.usagePack.members;
-      })}
+      aria-label={t("billing.usage.usagePack.members")}
       className="space-y-3"
     >
       {rows.map((row) => {
@@ -487,9 +473,7 @@ function UsagePackMemberBalancesDialog({
                 variant="ghost"
                 size="icon"
                 className="h-7 w-7 text-muted-foreground"
-                aria-label={t(($) => {
-                  return $.billing.usage.usagePack.viewMembers;
-                })}
+                aria-label={t("billing.usage.usagePack.viewMembers")}
                 onClick={() => {
                   openDialog(settingsDialogSignal);
                 }}
@@ -499,29 +483,19 @@ function UsagePackMemberBalancesDialog({
             }
           />
           <TooltipContent>
-            {t(($) => {
-              return $.billing.usage.usagePack.viewMembers;
-            })}
+            {t("billing.usage.usagePack.viewMembers")}
           </TooltipContent>
         </Tooltip>
       </TooltipProvider>
       <DialogContent
-        closeLabel={t(($) => {
-          return $.settings.shared.close;
-        })}
+        closeLabel={t("settings.shared.close")}
         maxWidth="3xl"
         contentClassName="flex flex-col gap-0 overflow-hidden p-0"
       >
         <DialogHeader className="shrink-0 border-b border-border/70 px-6 pb-4 pt-6">
-          <DialogTitle>
-            {t(($) => {
-              return $.billing.usage.usagePack.membersTitle;
-            })}
-          </DialogTitle>
+          <DialogTitle>{t("billing.usage.usagePack.membersTitle")}</DialogTitle>
           <DialogDescription>
-            {t(($) => {
-              return $.billing.usage.usagePack.membersDescription;
-            })}
+            {t("billing.usage.usagePack.membersDescription")}
           </DialogDescription>
         </DialogHeader>
         <div
@@ -557,9 +531,7 @@ function UsagePackCreditActions({
         onClick={onConfigure}
       >
         {loading ? <Loader2 className="animate-spin" /> : null}
-        {t(($) => {
-          return $.billing.plans.usagePacks.configurePackages;
-        })}
+        {t("billing.plans.usagePacks.configurePackages")}
       </Button>
     </div>
   );
@@ -664,9 +636,7 @@ export function CreditBalanceSection() {
           setActiveSection("usage-records", signal);
         }}
       >
-        {t(($) => {
-          return $.billing.usage.seeUsageRecords;
-        })}
+        {t("billing.usage.seeUsageRecords")}
         <ArrowRight size={13} className="shrink-0" />
       </button>
     </div>

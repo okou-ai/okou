@@ -206,21 +206,15 @@ function ForYouCover() {
           ) : (
             <ImageIcon aria-hidden />
           )}
-          {t(($) => {
-            return $.chat.agentSuggestions.forYou.cover.change;
-          })}
+          {t("chat.agentSuggestions.forYou.cover.change")}
         </PopoverTrigger>
         <PopoverContent
           align="end"
-          aria-label={t(($) => {
-            return $.chat.agentSuggestions.forYou.cover.change;
-          })}
+          aria-label={t("chat.agentSuggestions.forYou.cover.change")}
           className="w-[28rem] max-w-[calc(100vw-32px)] p-3"
         >
           <p className="px-1.5 pb-2 text-sm font-medium text-foreground">
-            {t(($) => {
-              return $.chat.agentSuggestions.forYou.cover.gallery;
-            })}
+            {t("chat.agentSuggestions.forYou.cover.gallery")}
           </p>
           <div className="max-h-80 overflow-y-auto">
             <RadioGroup
@@ -229,9 +223,7 @@ function ForYouCover() {
               onValueChange={(value) => {
                 detach(select(String(value), signal), Reason.DomCallback);
               }}
-              aria-label={t(($) => {
-                return $.chat.agentSuggestions.forYou.cover.gallery;
-              })}
+              aria-label={t("chat.agentSuggestions.forYou.cover.gallery")}
               className="grid grid-cols-3 gap-2 p-1.5"
             >
               {forYouCovers.map((option, index) => {
@@ -252,9 +244,7 @@ function ForYouCover() {
                     />
                     {option.id === DEFAULT_FOR_YOU_COVER_ID && (
                       <span className="absolute top-1.5 left-1.5 rounded-md bg-card/90 px-1.5 py-0.5 text-[10px] font-medium text-foreground">
-                        {t(($) => {
-                          return $.chat.agentSuggestions.forYou.cover.default;
-                        })}
+                        {t("chat.agentSuggestions.forYou.cover.default")}
                       </span>
                     )}
                     <Radio
@@ -304,9 +294,7 @@ function ForYouProgress({
   return (
     <div
       role="progressbar"
-      aria-label={t(($) => {
-        return $.chat.agentSuggestions.forYou.title;
-      })}
+      aria-label={t("chat.agentSuggestions.forYou.title")}
       aria-valuemin={1}
       aria-valuemax={total}
       aria-valuenow={position + 1}
@@ -366,14 +354,10 @@ function ForYouHeader({
     >
       <div className="min-w-0">
         <h1 className="text-base font-semibold text-[rgb(var(--for-you-ink))] sm:text-lg">
-          {t(($) => {
-            return $.chat.agentSuggestions.forYou.title;
-          })}
+          {t("chat.agentSuggestions.forYou.title")}
         </h1>
         <p className="mt-0.5 truncate text-xs text-[rgb(var(--for-you-ink))]">
-          {t(($) => {
-            return $.chat.agentSuggestions.forYou.subtitle;
-          })}
+          {t("chat.agentSuggestions.forYou.subtitle")}
         </p>
       </div>
       {/* The header's right padding ends this column on the card's right edge.
@@ -454,9 +438,7 @@ export function ForYouPage() {
         ) : listState !== "hasError" ? (
           <div
             role="status"
-            aria-label={t(($) => {
-              return $.chat.agentSuggestions.forYou.loading;
-            })}
+            aria-label={t("chat.agentSuggestions.forYou.loading")}
             className={STACK_FRAME}
           >
             <Skeleton className="col-start-1 row-start-1 size-full rounded-surface" />
@@ -468,9 +450,7 @@ export function ForYouPage() {
             className="m-auto flex flex-col items-center gap-4 rounded-surface bg-card p-6"
           >
             <p className="text-sm text-muted-foreground">
-              {t(($) => {
-                return $.global.errors.requestFailed;
-              })}
+              {t("global.errors.requestFailed")}
             </p>
             <Button
               variant="neutral"
@@ -478,9 +458,7 @@ export function ForYouPage() {
                 detach(reload(signal), Reason.DomCallback);
               }}
             >
-              {t(($) => {
-                return $.chat.errors.recovery.tryAgain;
-              })}
+              {t("chat.errors.recovery.tryAgain")}
             </Button>
           </div>
         )}

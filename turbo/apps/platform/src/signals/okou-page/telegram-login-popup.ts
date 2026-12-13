@@ -13,9 +13,9 @@ type TelegramAuthOutcome = "linked" | "cancelled";
 export function openTelegramLoginTab(): Window {
   const tab = window.open("about:blank", "_blank");
   if (!tab) {
-    const message = i18n.t(($) => {
-      return $.connectors.connectDialog.errors.authorizationWindow;
-    });
+    const message = i18n.t(
+      "connectors.connectDialog.errors.authorizationWindow",
+    );
     toast.error(message);
     throw new Error(message);
   }

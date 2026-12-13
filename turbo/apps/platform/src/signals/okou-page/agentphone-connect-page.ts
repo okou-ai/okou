@@ -25,12 +25,8 @@ export const setupAgentPhoneConnectPage$ = command(
     set(
       updateDocumentTitle$,
       whatsapp
-        ? i18n.t(($) => {
-            return $.works.whatsapp.connect;
-          })
-        : i18n.t(($) => {
-            return $.connectors.providerConnect.agentphone.documentTitle;
-          }),
+        ? i18n.t("works.whatsapp.connect")
+        : i18n.t("connectors.providerConnect.agentphone.documentTitle"),
     );
     await Promise.all([
       set(hideAppSkeleton$, signal),

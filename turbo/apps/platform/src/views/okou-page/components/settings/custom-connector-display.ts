@@ -11,10 +11,7 @@ export function customConnectorTarget(
   const network = connector.networkBinding;
   return network
     ? `${target} · Cloudflare Access: ${
-        network.name ??
-        i18n.t(($) => {
-          return $.cloudflareAccess.bindingUnavailable;
-        })
+        network.name ?? i18n.t("cloudflareAccess.bindingUnavailable")
       }`
     : target;
 }

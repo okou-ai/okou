@@ -42,17 +42,11 @@ export function useAuditEventPresentation(
       ?.description?.trim();
     const action =
       grant.action === "allow"
-        ? t(($) => {
-            return $.auditHistory.summary.permissionAllowed;
-          })
+        ? t("auditHistory.summary.permissionAllowed")
         : grant.action === "deny"
-          ? t(($) => {
-              return $.auditHistory.summary.permissionDenied;
-            })
+          ? t("auditHistory.summary.permissionDenied")
           : grant.action === "default"
-            ? t(($) => {
-                return $.auditHistory.summary.permissionDefault;
-              })
+            ? t("auditHistory.summary.permissionDefault")
             : heading;
     const expiry = grant.expiresAt
       ? t(
@@ -62,9 +56,7 @@ export function useAuditEventPresentation(
           { date: formatters.fullDateTime.format(new Date(grant.expiresAt)) },
         )
       : grant.expiresAt === null && grant.action === "allow"
-        ? t(($) => {
-            return $.authorization.permission.durationOptions.always;
-          })
+        ? t("authorization.permission.durationOptions.always")
         : null;
     return {
       name: grant.permission,
@@ -73,11 +65,7 @@ export function useAuditEventPresentation(
         action,
         expiry,
         resource.secondary,
-        resource.deleted
-          ? t(($) => {
-              return $.auditHistory.deletedMarker;
-            })
-          : null,
+        resource.deleted ? t("auditHistory.deletedMarker") : null,
       ]
         .filter(Boolean)
         .join(" · "),
@@ -117,11 +105,7 @@ export function useAuditEventPresentation(
                 },
               )
             : null,
-          resource.deleted
-            ? t(($) => {
-                return $.auditHistory.deletedMarker;
-              })
-            : null,
+          resource.deleted ? t("auditHistory.deletedMarker") : null,
         ]
           .filter(Boolean)
           .join(" · ");

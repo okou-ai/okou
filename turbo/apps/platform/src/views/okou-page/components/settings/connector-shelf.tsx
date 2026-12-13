@@ -139,9 +139,7 @@ export function ConnectorShelfChips({
   return (
     <div className="mb-1">
       <h3 className="mb-2 text-xs font-medium text-muted-foreground">
-        {t(($) => {
-          return $.connectors.catalog.shelf.moreCategories;
-        })}
+        {t("connectors.catalog.shelf.moreCategories")}
       </h3>
       <div className="flex flex-wrap gap-1.5">
         {chips.map((chip) => {

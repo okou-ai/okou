@@ -148,9 +148,7 @@ function ConnectorNameField({ form, setField }: CreateFormFieldProps) {
       field="displayName"
       form={form}
       setField={setField}
-      label={t(($) => {
-        return $.connectors.custom.create.displayName;
-      })}
+      label={t("connectors.custom.create.displayName")}
       placeholder="Acme API"
     />
   );
@@ -171,15 +169,11 @@ function BaseFields({
   const kindItems = [
     {
       value: "http",
-      label: t(($) => {
-        return $.connectors.custom.create.httpType;
-      }),
+      label: t("connectors.custom.create.httpType"),
     },
     {
       value: "mcp",
-      label: t(($) => {
-        return $.connectors.custom.mcpStreamableHttp;
-      }),
+      label: t("connectors.custom.mcpStreamableHttp"),
     },
   ];
   return (
@@ -187,9 +181,7 @@ function BaseFields({
       {!editing && (
         <div className="flex flex-col gap-2">
           <label className="text-sm font-medium text-foreground">
-            {t(($) => {
-              return $.connectors.custom.create.connectorType;
-            })}
+            {t("connectors.custom.create.connectorType")}
           </label>
           <Select
             items={kindItems}
@@ -205,9 +197,7 @@ function BaseFields({
             }}
           >
             <SelectTrigger
-              aria-label={t(($) => {
-                return $.connectors.custom.create.connectorType;
-              })}
+              aria-label={t("connectors.custom.create.connectorType")}
             >
               <SelectValue />
             </SelectTrigger>
@@ -230,13 +220,9 @@ function BaseFields({
             htmlFor="cc-prefixes"
             className="text-sm font-medium text-foreground"
           >
-            {t(($) => {
-              return $.connectors.custom.create.prefixes;
-            })}
+            {t("connectors.custom.create.prefixes")}
             <span className="text-muted-foreground font-normal ml-1">
-              {t(($) => {
-                return $.connectors.custom.create.prefixesHint;
-              })}
+              {t("connectors.custom.create.prefixesHint")}
             </span>
           </label>
           <Textarea
@@ -256,15 +242,9 @@ function BaseFields({
           field="mcpEndpoint"
           form={form}
           setField={setField}
-          label={t(($) => {
-            return $.connectors.custom.create.mcpEndpoint;
-          })}
-          hint={t(($) => {
-            return $.connectors.custom.create.mcpEndpointHint;
-          })}
-          placeholder={t(($) => {
-            return $.connectors.custom.create.mcpEndpointPlaceholder;
-          })}
+          label={t("connectors.custom.create.mcpEndpoint")}
+          hint={t("connectors.custom.create.mcpEndpointHint")}
+          placeholder={t("connectors.custom.create.mcpEndpointPlaceholder")}
         />
       )}
     </>
@@ -282,9 +262,7 @@ function ApiAuthenticationFields({
   return (
     <div className="flex flex-col gap-4">
       <p className="text-xs text-muted-foreground">
-        {t(($) => {
-          return $.connectors.custom.create.apiAuthenticationDescription;
-        })}
+        {t("connectors.custom.create.apiAuthenticationDescription")}
       </p>
       {editable ? (
         <>
@@ -293,9 +271,7 @@ function ApiAuthenticationFields({
             field="headerName"
             form={form}
             setField={setField}
-            label={t(($) => {
-              return $.connectors.custom.create.headerName;
-            })}
+            label={t("connectors.custom.create.headerName")}
             placeholder="Authorization"
           />
           <ConnectorField
@@ -303,9 +279,7 @@ function ApiAuthenticationFields({
             field="headerTemplate"
             form={form}
             setField={setField}
-            label={t(($) => {
-              return $.connectors.custom.create.headerTemplate;
-            })}
+            label={t("connectors.custom.create.headerTemplate")}
             hint={t(
               ($) => {
                 return $.connectors.custom.create.headerTemplateHint;
@@ -317,9 +291,7 @@ function ApiAuthenticationFields({
         </>
       ) : (
         <p className="text-xs text-muted-foreground">
-          {t(($) => {
-            return $.connectors.custom.create.advancedApiPreserved;
-          })}
+          {t("connectors.custom.create.advancedApiPreserved")}
         </p>
       )}
     </div>
@@ -346,9 +318,7 @@ function OAuth2ClientFields({
         field="oauthClientId"
         form={form}
         setField={setField}
-        label={t(($) => {
-          return $.connectors.custom.create.clientId;
-        })}
+        label={t("connectors.custom.create.clientId")}
       />
       <ConnectorField
         id="cc-oauth-client-secret"
@@ -358,26 +328,18 @@ function OAuth2ClientFields({
         type="password"
         label={
           editing
-            ? t(($) => {
-                return $.connectors.custom.create.newClientSecret;
-              })
-            : t(($) => {
-                return $.connectors.custom.create.clientSecret;
-              })
+            ? t("connectors.custom.create.newClientSecret")
+            : t("connectors.custom.create.clientSecret")
         }
         placeholder={
           editing
-            ? t(($) => {
-                return $.connectors.custom.create.keepClientSecretPlaceholder;
-              })
+            ? t("connectors.custom.create.keepClientSecretPlaceholder")
             : undefined
         }
       />
       {editing && (
         <p className="text-xs text-muted-foreground">
-          {t(($) => {
-            return $.connectors.custom.create.keepClientSecret;
-          })}
+          {t("connectors.custom.create.keepClientSecret")}
         </p>
       )}
     </>
@@ -393,13 +355,9 @@ function OAuth2RedirectUrlField() {
         htmlFor="cc-oauth-callback-url"
         className="text-sm font-medium text-foreground"
       >
-        {t(($) => {
-          return $.connectors.custom.create.redirectUrl;
-        })}
+        {t("connectors.custom.create.redirectUrl")}
         <span className="ml-1 font-normal text-amber-600 dark:text-amber-400">
-          {t(($) => {
-            return $.connectors.custom.create.redirectHint;
-          })}
+          {t("connectors.custom.create.redirectHint")}
         </span>
       </label>
       <div className="relative">
@@ -412,9 +370,7 @@ function OAuth2RedirectUrlField() {
         <CopyButton
           type="button"
           text={redirectUrl}
-          aria-label={t(($) => {
-            return $.connectors.custom.create.redirectCopy;
-          })}
+          aria-label={t("connectors.custom.create.redirectCopy")}
           className="absolute top-1/2 right-1 -translate-y-1/2 p-1.5 hover:bg-state-hover"
         />
       </div>
@@ -427,9 +383,7 @@ function OAuth2AdvancedFields({ form, setField }: CreateFormFieldProps) {
   const pkceItems = [
     {
       value: "none",
-      label: t(($) => {
-        return $.connectors.custom.create.none;
-      }),
+      label: t("connectors.custom.create.none"),
     },
     { value: "S256", label: "S256" },
   ];
@@ -440,11 +394,7 @@ function OAuth2AdvancedFields({ form, setField }: CreateFormFieldProps) {
           size={16}
           className="shrink-0 transition-transform group-open:rotate-90"
         />
-        <span>
-          {t(($) => {
-            return $.connectors.custom.create.oauthOptions;
-          })}
-        </span>
+        <span>{t("connectors.custom.create.oauthOptions")}</span>
       </summary>
       <div className="mt-2 flex flex-col gap-4">
         <div className="flex flex-col gap-2">
@@ -477,15 +427,10 @@ function OAuth2AdvancedFields({ form, setField }: CreateFormFieldProps) {
         <div className="flex flex-col gap-2">
           <div>
             <p className="text-sm font-medium text-foreground">
-              {t(($) => {
-                return $.connectors.custom.create.authorizationParameters;
-              })}
+              {t("connectors.custom.create.authorizationParameters")}
             </p>
             <p className="text-xs text-muted-foreground">
-              {t(($) => {
-                return $.connectors.custom.create
-                  .authorizationParametersDescription;
-              })}
+              {t("connectors.custom.create.authorizationParametersDescription")}
             </p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -499,27 +444,14 @@ function OAuth2AdvancedFields({ form, setField }: CreateFormFieldProps) {
                   setField={setField}
                   label={
                     parameter.field === "oauthResource"
-                      ? t(($) => {
-                          return $.connectors.custom.create.parameters.resource;
-                        })
+                      ? t("connectors.custom.create.parameters.resource")
                       : parameter.field === "oauthAudience"
-                        ? t(($) => {
-                            return $.connectors.custom.create.parameters
-                              .audience;
-                          })
+                        ? t("connectors.custom.create.parameters.audience")
                         : parameter.field === "oauthAccessType"
-                          ? t(($) => {
-                              return $.connectors.custom.create.parameters
-                                .accessType;
-                            })
-                          : t(($) => {
-                              return $.connectors.custom.create.parameters
-                                .prompt;
-                            })
+                          ? t("connectors.custom.create.parameters.accessType")
+                          : t("connectors.custom.create.parameters.prompt")
                   }
-                  hint={t(($) => {
-                    return $.connectors.custom.create.optional;
-                  })}
+                  hint={t("connectors.custom.create.optional")}
                   placeholder={parameter.placeholder}
                 />
               );
@@ -540,9 +472,7 @@ function OAuth2EndpointFields({ form, setField }: CreateFormFieldProps) {
         field="oauthAuthorizationUrl"
         form={form}
         setField={setField}
-        label={t(($) => {
-          return $.connectors.custom.create.authorizationUrl;
-        })}
+        label={t("connectors.custom.create.authorizationUrl")}
         placeholder="https://provider.example.com/oauth/authorize"
       />
       <ConnectorField
@@ -550,9 +480,7 @@ function OAuth2EndpointFields({ form, setField }: CreateFormFieldProps) {
         field="oauthTokenUrl"
         form={form}
         setField={setField}
-        label={t(($) => {
-          return $.connectors.custom.create.tokenUrl;
-        })}
+        label={t("connectors.custom.create.tokenUrl")}
         placeholder="https://provider.example.com/oauth/token"
       />
     </>
@@ -567,23 +495,17 @@ function OAuth2ClientAuthenticationField({
   const authenticationItems = [
     {
       value: "client_secret_post",
-      label: t(($) => {
-        return $.connectors.custom.create.secretInRequestBody;
-      }),
+      label: t("connectors.custom.create.secretInRequestBody"),
     },
     {
       value: "client_secret_basic",
-      label: t(($) => {
-        return $.connectors.custom.create.httpBasicAuthentication;
-      }),
+      label: t("connectors.custom.create.httpBasicAuthentication"),
     },
   ];
   return (
     <div className="flex flex-col gap-2">
       <label className="text-sm font-medium text-foreground">
-        {t(($) => {
-          return $.connectors.custom.create.tokenEndpointAuthentication;
-        })}
+        {t("connectors.custom.create.tokenEndpointAuthentication")}
       </label>
       <Select
         items={authenticationItems}
@@ -600,9 +522,7 @@ function OAuth2ClientAuthenticationField({
         }}
       >
         <SelectTrigger
-          aria-label={t(($) => {
-            return $.connectors.custom.create.tokenEndpointAuthentication;
-          })}
+          aria-label={t("connectors.custom.create.tokenEndpointAuthentication")}
         >
           <SelectValue />
         </SelectTrigger>
@@ -632,9 +552,7 @@ function OAuth2AuthenticationFields({
   return (
     <div className="flex flex-col gap-4">
       <p className="text-xs text-muted-foreground">
-        {t(($) => {
-          return $.connectors.custom.create.oauthDescription;
-        })}
+        {t("connectors.custom.create.oauthDescription")}
       </p>
       <OAuth2EndpointFields form={form} setField={setField} />
       <OAuth2ClientFields form={form} setField={setField} editing={editing} />
@@ -643,13 +561,9 @@ function OAuth2AuthenticationFields({
           htmlFor="cc-oauth-scopes"
           className="text-sm font-medium text-foreground"
         >
-          {t(($) => {
-            return $.connectors.custom.create.scopes;
-          })}
+          {t("connectors.custom.create.scopes")}
           <span className="text-muted-foreground font-normal ml-1">
-            {t(($) => {
-              return $.connectors.custom.create.scopesHint;
-            })}
+            {t("connectors.custom.create.scopesHint")}
           </span>
         </label>
         <Textarea
@@ -668,9 +582,7 @@ function OAuth2AuthenticationFields({
       <OAuth2AdvancedFields form={form} setField={setField} />
       {editing && (
         <p className="text-xs text-muted-foreground">
-          {t(($) => {
-            return $.connectors.custom.create.oauthChangesDisconnect;
-          })}
+          {t("connectors.custom.create.oauthChangesDisconnect")}
         </p>
       )}
     </div>
@@ -1081,31 +993,23 @@ function AuthenticationFields({
   const items = [
     {
       value: "none" as const,
-      label: t(($) => {
-        return $.connectors.custom.create.noAuthentication;
-      }),
+      label: t("connectors.custom.create.noAuthentication"),
     },
     {
       value: "api" as const,
-      label: t(($) => {
-        return $.connectors.custom.create.apiAuthentication;
-      }),
+      label: t("connectors.custom.create.apiAuthentication"),
     },
     ...(form.kind === "mcp"
       ? [
           {
             value: "automatic" as const,
-            label: t(($) => {
-              return $.connectors.custom.create.automatic;
-            }),
+            label: t("connectors.custom.create.automatic"),
           },
         ]
       : []),
     {
       value: "oauth2" as const,
-      label: t(($) => {
-        return $.connectors.custom.create.customOauthApp;
-      }),
+      label: t("connectors.custom.create.customOauthApp"),
     },
   ];
   return (
@@ -1115,9 +1019,7 @@ function AuthenticationFields({
           htmlFor="cc-authentication"
           className="text-sm font-medium text-foreground"
         >
-          {t(($) => {
-            return $.connectors.custom.create.authentication;
-          })}
+          {t("connectors.custom.create.authentication")}
         </label>
         <Select
           items={items}
@@ -1132,9 +1034,7 @@ function AuthenticationFields({
         >
           <SelectTrigger id="cc-authentication" variant="neutral">
             <SelectValue
-              placeholder={t(($) => {
-                return $.connectors.custom.create.selectAuthentication;
-              })}
+              placeholder={t("connectors.custom.create.selectAuthentication")}
             />
           </SelectTrigger>
           <SelectContent>
@@ -1157,16 +1057,8 @@ function AuthenticationFields({
       )}
       {form.authMethodTypes.includes("automatic") && (
         <p className="text-xs text-muted-foreground">
-          <span>
-            {t(($) => {
-              return $.connectors.custom.create.recommended;
-            })}
-          </span>{" "}
-          <span>
-            {t(($) => {
-              return $.connectors.custom.create.automaticDescription;
-            })}
-          </span>
+          <span>{t("connectors.custom.create.recommended")}</span>{" "}
+          <span>{t("connectors.custom.create.automaticDescription")}</span>
         </p>
       )}
       {form.authMethodTypes.includes("oauth2") && (
@@ -1234,9 +1126,7 @@ function CustomConnectorForm({
           onClick={onCancel}
           disabled={submitting}
         >
-          {t(($) => {
-            return $.connectors.actions.cancel;
-          })}
+          {t("connectors.actions.cancel")}
         </Button>
         <Button type="submit" disabled={!canSubmit}>
           {submitting
@@ -1265,12 +1155,8 @@ function CustomConnectorDialogTitle({
   return (
     <DialogTitle>
       {editing
-        ? t(($) => {
-            return $.connectors.custom.edit.title;
-          })
-        : t(($) => {
-            return $.connectors.custom.create.title;
-          })}
+        ? t("connectors.custom.edit.title")
+        : t("connectors.custom.create.title")}
     </DialogTitle>
   );
 }
@@ -1360,9 +1246,7 @@ export function CustomConnectorCreateDialog({
           maxWidth="2xl"
           contentClassName="overflow-y-auto"
           aria-describedby={undefined}
-          closeLabel={t(($) => {
-            return $.connectors.actions.close;
-          })}
+          closeLabel={t("connectors.actions.close")}
         >
           <DialogHeader>
             <CustomConnectorDialogTitle editing={editing} />

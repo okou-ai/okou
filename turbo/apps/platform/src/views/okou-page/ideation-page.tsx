@@ -101,15 +101,11 @@ export function IdeationPage() {
           className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-state-hover hover:text-foreground transition-colors"
         >
           <MessageCircle size={14} className="shrink-0" />
-          {t(($) => {
-            return $.ideation.chat;
-          })}
+          {t("ideation.chat")}
         </Link>
         <span className="text-muted-foreground/40 select-none">/</span>
         <span className="rounded-md px-1.5 py-0.5 text-foreground font-medium truncate">
-          {t(($) => {
-            return $.ideation.title;
-          })}
+          {t("ideation.title")}
         </span>
       </nav>
 
@@ -118,14 +114,10 @@ export function IdeationPage() {
           <div className="mx-auto w-full max-w-[900px]">
             <header className="bg-transparent pt-3 md:pt-6 pb-3">
               <h1 className="hidden md:block text-lg font-semibold tracking-tight text-foreground">
-                {t(($) => {
-                  return $.ideation.title;
-                })}
+                {t("ideation.title")}
               </h1>
               <p className="hidden md:block mt-1 text-sm text-muted-foreground leading-relaxed">
-                {t(($) => {
-                  return $.ideation.description;
-                })}
+                {t("ideation.description")}
               </p>
             </header>
 
@@ -139,15 +131,11 @@ export function IdeationPage() {
                       setActiveTab(nextTab);
                     }
                   }}
-                  aria-label={t(($) => {
-                    return $.ideation.categoryFilter;
-                  })}
+                  aria-label={t("ideation.categoryFilter")}
                   className="min-w-0 flex-1 flex-wrap"
                 >
                   <Toggle value="all" variant="filter">
-                    {t(($) => {
-                      return $.ideation.all;
-                    })}
+                    {t("ideation.all")}
                   </Toggle>
                   {categories.map((category) => {
                     return (
@@ -172,13 +160,9 @@ export function IdeationPage() {
                     onChange={(e) => {
                       return setSearchQuery(e.target.value);
                     }}
-                    placeholder={t(($) => {
-                      return $.ideation.search.placeholder;
-                    })}
+                    placeholder={t("ideation.search.placeholder")}
                     className="pl-9"
-                    aria-label={t(($) => {
-                      return $.ideation.search.accessibilityLabel;
-                    })}
+                    aria-label={t("ideation.search.accessibilityLabel")}
                   />
                 </div>
               </div>
@@ -188,9 +172,7 @@ export function IdeationPage() {
               <div className="flex flex-col gap-6">
                 {visibleCategories.length === 0 ? (
                   <p className="text-sm text-muted-foreground">
-                    {t(($) => {
-                      return $.ideation.search.empty;
-                    })}
+                    {t("ideation.search.empty")}
                   </p>
                 ) : null}
                 {visibleCategories.map((category) => {

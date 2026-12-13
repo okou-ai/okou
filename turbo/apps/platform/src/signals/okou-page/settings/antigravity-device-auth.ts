@@ -176,9 +176,7 @@ export const submitAntigravitySignIn$ = command(
       set(internalSession$, null);
       set(
         internalError$,
-        i18n.t(($) => {
-          return $.settings.models.deviceAuth.antigravity.expired;
-        }),
+        i18n.t("settings.models.deviceAuth.antigravity.expired"),
       );
       return;
     }
@@ -186,9 +184,7 @@ export const submitAntigravitySignIn$ = command(
     if (!address) {
       set(
         internalError$,
-        i18n.t(($) => {
-          return $.settings.models.deviceAuth.antigravity.addressRequired;
-        }),
+        i18n.t("settings.models.deviceAuth.antigravity.addressRequired"),
       );
       return;
     }
@@ -232,9 +228,7 @@ export const submitAntigravitySignIn$ = command(
     }
     set(clearSignIn$);
     toast.success(
-      i18n.t(($) => {
-        return $.settings.models.deviceAuth.antigravity.connectedToast;
-      }),
+      i18n.t("settings.models.deviceAuth.antigravity.connectedToast"),
     );
   },
 );

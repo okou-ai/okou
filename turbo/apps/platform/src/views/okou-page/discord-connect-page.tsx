@@ -63,12 +63,8 @@ function DiscordApprovalState() {
         <ConnectStatusMark state="error" idle={<DiscordMark size={40} />} />
         <div role="alert">
           <CenterText
-            title={t(($) => {
-              return $.connectors.providerConnect.common.connectionFailed;
-            })}
-            body={t(($) => {
-              return $.works.discord.approvalFailed;
-            })}
+            title={t("connectors.providerConnect.common.connectionFailed")}
+            body={t("works.discord.approvalFailed")}
           />
         </div>
         <SettingsBackLink />
@@ -99,22 +95,14 @@ function DiscordConnectionState() {
       <ConnectErrorState
         message={connectErrorMessage(
           status.error,
-          t(($) => {
-            return $.works.discord.authorizationError;
-          }),
+          t("works.discord.authorizationError"),
         )}
       />
     );
   }
   const data = status.data;
   if (guildId !== null && !discordSnowflakeSchema.safeParse(guildId).success) {
-    return (
-      <ConnectErrorState
-        message={t(($) => {
-          return $.works.discord.invalidLink;
-        })}
-      />
-    );
+    return <ConnectErrorState message={t("works.discord.invalidLink")} />;
   }
   // A callback URL is presentation metadata, not evidence of a connection.
   // An existing account connection does not prove this installation completed.
@@ -149,18 +137,12 @@ function DiscordConnectionActions({
   const error =
     authorization.state === "hasError"
       ? authorization.error instanceof DiscordPopupBlockedError
-        ? t(($) => {
-            return $.works.discord.popupBlocked;
-          })
+        ? t("works.discord.popupBlocked")
         : authorization.error instanceof ApiError &&
             authorization.error.expected &&
             authorization.error.code === "DISCORD_OAUTH_APPROVAL_REQUIRED"
-          ? t(($) => {
-              return $.works.discord.cancelled;
-            })
-          : t(($) => {
-              return $.works.discord.authorizationError;
-            })
+          ? t("works.discord.cancelled")
+          : t("works.discord.authorizationError")
       : null;
   return (
     <>
@@ -178,12 +160,8 @@ function DiscordConnectionActions({
           spinnerClassName="animate-spin mr-2"
           label={
             installing
-              ? t(($) => {
-                  return $.works.discord.addNewServer;
-                })
-              : t(($) => {
-                  return $.works.actions.connect;
-                })
+              ? t("works.discord.addNewServer")
+              : t("works.actions.connect")
           }
           onConnect={() => {
             detach(
@@ -210,34 +188,22 @@ function DiscordAttemptFailure() {
   const code = params.get("discord_error");
   const message =
     params.get("status") === "pending"
-      ? t(($) => {
-          return $.works.discord.pendingConsent;
-        })
+      ? t("works.discord.pendingConsent")
       : code === "cancelled"
-        ? t(($) => {
-            return $.works.discord.cancelled;
-          })
+        ? t("works.discord.cancelled")
         : code === "invalid_state" || code === "invalid_authorization"
-          ? t(($) => {
-              return $.works.discord.invalidLink;
-            })
+          ? t("works.discord.invalidLink")
           : code === "forbidden" ||
               code === "guild_unverified" ||
               code === "bot_missing"
-            ? t(($) => {
-                return $.works.discord.serverPermissionRequired;
-              })
-            : t(($) => {
-                return $.works.discord.authorizationError;
-              });
+            ? t("works.discord.serverPermissionRequired")
+            : t("works.discord.authorizationError");
   return (
     <>
       <ConnectStatusMark state="error" idle={<DiscordMark size={40} />} />
       <div role="alert">
         <CenterText
-          title={t(($) => {
-            return $.connectors.providerConnect.common.connectionFailed;
-          })}
+          title={t("connectors.providerConnect.common.connectionFailed")}
           body={message}
         />
       </div>
@@ -259,22 +225,14 @@ function DiscordConnectIntro({
       <CenterText
         title={
           installing
-            ? t(($) => {
-                return $.works.discord.installTitle;
-              })
-            : t(($) => {
-                return $.works.discord.connectTitle;
-              })
+            ? t("works.discord.installTitle")
+            : t("works.discord.connectTitle")
         }
         body={
           data.isAvailable
             ? installing
-              ? t(($) => {
-                  return $.works.discord.installDescription;
-                })
-              : t(($) => {
-                  return $.works.discord.connectDescription;
-                })
+              ? t("works.discord.installDescription")
+              : t("works.discord.connectDescription")
             : discordDescription(data)
         }
       />
@@ -295,12 +253,8 @@ function DiscordSuccessState({
     <>
       <ConnectStatusMark state="success" idle={<DiscordMark size={40} />} />
       <CenterText
-        title={t(($) => {
-          return $.works.discord.connectedTitle;
-        })}
-        body={t(($) => {
-          return $.works.discord.description;
-        })}
+        title={t("works.discord.connectedTitle")}
+        body={t("works.discord.description")}
       />
       <div className="flex w-full flex-col gap-3">
         <a
@@ -308,9 +262,7 @@ function DiscordSuccessState({
           className={cn(buttonVariants({ size: "default" }), "w-full gap-2")}
         >
           <DiscordMark size={16} />
-          {t(($) => {
-            return $.works.discord.open;
-          })}
+          {t("works.discord.open")}
         </a>
         <div className="flex justify-center">
           <SettingsBackLink />

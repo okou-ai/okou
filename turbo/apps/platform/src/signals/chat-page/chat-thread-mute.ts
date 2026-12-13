@@ -8,13 +8,7 @@ import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
 import { markChatThreadRead$ } from "./chat-thread-mark-read.ts";
 
 function muteToastMessage(muted: boolean) {
-  return muted
-    ? i18n.t(($) => {
-        return $.chat.toasts.muted;
-      })
-    : i18n.t(($) => {
-        return $.chat.toasts.unmuted;
-      });
+  return muted ? i18n.t("chat.toasts.muted") : i18n.t("chat.toasts.unmuted");
 }
 
 // Every mute entry point shares this feedback. Muting changes nothing on
@@ -41,9 +35,7 @@ export const setChatThreadMutedWithFeedback$ = command(
     toast.success(muteToastMessage(muted), {
       ...TEXT_TOAST_ACTION,
       action: {
-        label: i18n.t(($) => {
-          return $.chat.toasts.undo;
-        }),
+        label: i18n.t("chat.toasts.undo"),
         // Undo restores the previous state as it was, unread included.
         onClick: onDomEventFn(async () => {
           await set(

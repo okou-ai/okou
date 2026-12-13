@@ -104,18 +104,12 @@ type ScheduledBillingChange = BillingStatusResponse["scheduledChange"];
 
 function planName(tier: BillingTier): string {
   if (tier === "pro") {
-    return i18n.t(($) => {
-      return $.billing.plans.pro.name;
-    });
+    return i18n.t("billing.plans.pro.name");
   }
   if (tier === "team") {
-    return i18n.t(($) => {
-      return $.billing.plans.team.name;
-    });
+    return i18n.t("billing.plans.team.name");
   }
-  return i18n.t(($) => {
-    return $.billing.plans.free.name;
-  });
+  return i18n.t("billing.plans.free.name");
 }
 
 function getPlanPrice(
@@ -147,9 +141,7 @@ function scheduledEffectiveDate(
 
 function scheduledTargetLabel(scheduledChange: ScheduledBillingChange): string {
   if (!scheduledChange?.targetTier) {
-    return i18n.t(($) => {
-      return $.billing.plans.selectedPlan;
-    });
+    return i18n.t("billing.plans.selectedPlan");
   }
   return planName(scheduledChange.targetTier);
 }
@@ -252,11 +244,7 @@ function DowngradeConfirmDialogContent({
     >
       <DialogContent smMaxWidth={440}>
         <DialogHeader>
-          <DialogTitle>
-            {i18n.t(($) => {
-              return $.billing.downgrade.title;
-            })}
-          </DialogTitle>
+          <DialogTitle>{i18n.t("billing.downgrade.title")}</DialogTitle>
           <DialogDescription>
             {isTeam && isLockedTarget
               ? i18n.t(
@@ -266,12 +254,8 @@ function DowngradeConfirmDialogContent({
                   { plan: targetLabel },
                 )
               : isTeam
-                ? i18n.t(($) => {
-                    return $.billing.downgrade.chooseTarget;
-                  })
-                : i18n.t(($) => {
-                    return $.billing.downgrade.confirmProCancellation;
-                  })}
+                ? i18n.t("billing.downgrade.chooseTarget")
+                : i18n.t("billing.downgrade.confirmProCancellation")}
           </DialogDescription>
         </DialogHeader>
 
@@ -288,9 +272,7 @@ function DowngradeConfirmDialogContent({
 
         {!isTeam && (
           <p className="text-sm text-amber-600 dark:text-amber-400 mt-2">
-            {i18n.t(($) => {
-              return $.billing.downgrade.proWarning;
-            })}
+            {i18n.t("billing.downgrade.proWarning")}
           </p>
         )}
 
@@ -364,9 +346,7 @@ function DowngradeConfirmDialogContent({
 
         <div className="flex justify-end gap-2 mt-4">
           <Button variant="outline" onClick={handleClose} disabled={loading}>
-            {i18n.t(($) => {
-              return $.billing.common.cancel;
-            })}
+            {i18n.t("billing.common.cancel")}
           </Button>
           <Button
             variant="destructive"
@@ -374,13 +354,9 @@ function DowngradeConfirmDialogContent({
             disabled={loading}
           >
             {loading
-              ? i18n.t(($) => {
-                  return $.billing.downgrade.inProgress;
-                })
+              ? i18n.t("billing.downgrade.inProgress")
               : downgradeTarget === "limited-free-1"
-                ? i18n.t(($) => {
-                    return $.billing.downgrade.cancelSubscription;
-                  })
+                ? i18n.t("billing.downgrade.cancelSubscription")
                 : i18n.t(
                     ($) => {
                       return $.billing.plans.downgradeTo;
@@ -509,18 +485,12 @@ function RestorePlanConfirmDialogContent({
             }}
             disabled={loading}
           >
-            {i18n.t(($) => {
-              return $.billing.common.cancel;
-            })}
+            {i18n.t("billing.common.cancel")}
           </Button>
           <Button onClick={handleConfirm} disabled={loading}>
             {loading
-              ? i18n.t(($) => {
-                  return $.billing.restore.inProgress;
-                })
-              : i18n.t(($) => {
-                  return $.billing.plans.restorePlan;
-                })}
+              ? i18n.t("billing.restore.inProgress")
+              : i18n.t("billing.plans.restorePlan")}
           </Button>
         </div>
       </DialogContent>
@@ -598,9 +568,7 @@ function PlanActionButtons({
           disabled={loading}
           onClick={onRestore}
         >
-          {i18n.t(($) => {
-            return $.billing.plans.restorePlan;
-          })}
+          {i18n.t("billing.plans.restorePlan")}
         </Button>
       )}
       {showUpgrade && (
@@ -610,9 +578,7 @@ function PlanActionButtons({
           disabled={loading}
           onClick={onUpgrade}
         >
-          {i18n.t(($) => {
-            return $.billing.plans.upgrade;
-          })}
+          {i18n.t("billing.plans.upgrade")}
         </Button>
       )}
       {showConvert && (
@@ -622,9 +588,7 @@ function PlanActionButtons({
           disabled={loading}
           onClick={onConvert}
         >
-          {i18n.t(($) => {
-            return $.billing.plans.usagePacks.migration.convertPlan;
-          })}
+          {i18n.t("billing.plans.usagePacks.migration.convertPlan")}
         </Button>
       )}
       {showDowngrade && (
@@ -635,9 +599,7 @@ function PlanActionButtons({
           disabled={loading}
           onClick={onDowngrade}
         >
-          {i18n.t(($) => {
-            return $.billing.plans.downgrade;
-          })}
+          {i18n.t("billing.plans.downgrade")}
         </Button>
       )}
     </div>
@@ -646,9 +608,7 @@ function PlanActionButtons({
 
 function currentPlanNameLabel(currentTier: BillingTier): string {
   if (isNoActivePlanTier(currentTier)) {
-    return i18n.t(($) => {
-      return $.billing.plans.noActivePlan;
-    });
+    return i18n.t("billing.plans.noActivePlan");
   }
   return i18n.t(
     ($) => {
@@ -659,12 +619,7 @@ function currentPlanNameLabel(currentTier: BillingTier): string {
 }
 
 function currentPlanStatusLabel(periodLabel: string | null): string {
-  return (
-    periodLabel ??
-    i18n.t(($) => {
-      return $.billing.plans.noActiveSubscription;
-    })
-  );
+  return periodLabel ?? i18n.t("billing.plans.noActiveSubscription");
 }
 
 function billingPeriodLabel(args: {
@@ -808,12 +763,8 @@ function concurrencySubscriptionPeriodLabel(
   const endAt = planEndAt ?? subscription.currentPeriodEnd;
   if (!endAt) {
     return ending
-      ? i18n.t(($) => {
-          return $.billing.concurrency.cancellationScheduled;
-        })
-      : i18n.t(($) => {
-          return $.billing.concurrency.billedMonthly;
-        });
+      ? i18n.t("billing.concurrency.cancellationScheduled")
+      : i18n.t("billing.concurrency.billedMonthly");
   }
 
   const date = dateFormat.format(new Date(endAt));
@@ -856,9 +807,7 @@ function ConcurrencyQuantityControl({
         <Button
           showTooltip
           type="button"
-          aria-label={i18n.t(($) => {
-            return $.billing.concurrency.decreaseAria;
-          })}
+          aria-label={i18n.t("billing.concurrency.decreaseAria")}
           disabled={quantity === null || quantity <= minimum || disabled}
           variant="quiet"
           size="icon-sm"
@@ -902,9 +851,7 @@ function ConcurrencyQuantityControl({
         <Button
           showTooltip
           type="button"
-          aria-label={i18n.t(($) => {
-            return $.billing.concurrency.increaseAria;
-          })}
+          aria-label={i18n.t("billing.concurrency.increaseAria")}
           disabled={(quantity !== null && quantity >= maximum) || disabled}
           variant="quiet"
           size="icon-sm"
@@ -962,9 +909,7 @@ function ConcurrencySubscriptionRow({
     <div className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
         <p className="mb-0.5 text-[12px] font-medium text-muted-foreground first-letter:uppercase">
-          {i18n.t(($) => {
-            return $.billing.concurrency.paidAddOn;
-          })}
+          {i18n.t("billing.concurrency.paidAddOn")}
         </p>
         <p className="text-sm font-medium text-foreground">
           {slotCountLabel(subscription.quantity, numberFormat)}
@@ -1014,18 +959,12 @@ function ConcurrencySubscriptionRow({
           }}
         >
           {restoreAvailable
-            ? i18n.t(($) => {
-                return $.billing.concurrency.restoreConcurrency;
-              })
-            : i18n.t(($) => {
-                return $.billing.concurrency.changeButton;
-              })}
+            ? i18n.t("billing.concurrency.restoreConcurrency")
+            : i18n.t("billing.concurrency.changeButton")}
         </Button>
         {planEnding && (
           <Button size="sm" className="h-8 text-xs" onClick={onRestorePlan}>
-            {i18n.t(($) => {
-              return $.billing.concurrency.restoreTeamPlan;
-            })}
+            {i18n.t("billing.concurrency.restoreTeamPlan")}
           </Button>
         )}
       </div>
@@ -1047,23 +986,19 @@ function concurrencyConfirmCopy(
 ): ConcurrencyConfirmCopy {
   if (reviewing) {
     return {
-      title: i18n.t(($) => {
-        return $.billing.concurrency.reviewTitle;
-      }),
+      title: i18n.t("billing.concurrency.reviewTitle"),
       ...(scheduled
         ? {
-            description: i18n.t(($) => {
-              return $.billing.concurrency.scheduledReviewDescription;
-            }),
+            description: i18n.t(
+              "billing.concurrency.scheduledReviewDescription",
+            ),
           }
         : {}),
     };
   }
   if (action === "restore") {
     return {
-      title: i18n.t(($) => {
-        return $.billing.concurrency.restoreTitle;
-      }),
+      title: i18n.t("billing.concurrency.restoreTitle"),
       description: i18n.t(
         ($) => {
           return $.billing.concurrency.restoreQuantityDescription;
@@ -1074,21 +1009,13 @@ function concurrencyConfirmCopy(
   }
   if (changeMode === "cancel") {
     return {
-      title: i18n.t(($) => {
-        return $.billing.concurrency.cancelEntireOption;
-      }),
-      description: i18n.t(($) => {
-        return $.billing.concurrency.cancelDescription;
-      }),
+      title: i18n.t("billing.concurrency.cancelEntireOption"),
+      description: i18n.t("billing.concurrency.cancelDescription"),
     };
   }
   return {
-    title: i18n.t(($) => {
-      return $.billing.concurrency.changeTitle;
-    }),
-    description: i18n.t(($) => {
-      return $.billing.concurrency.changeQuantityOptionDescription;
-    }),
+    title: i18n.t("billing.concurrency.changeTitle"),
+    description: i18n.t("billing.concurrency.changeQuantityOptionDescription"),
   };
 }
 
@@ -1133,37 +1060,23 @@ function concurrencyConfirmButtonLabel(
   loading: boolean,
 ): string {
   if (loading) {
-    return i18n.t(($) => {
-      return $.billing.common.updating;
-    });
+    return i18n.t("billing.common.updating");
   }
   if (action === "restore") {
-    return i18n.t(($) => {
-      return $.billing.concurrency.restoreConcurrency;
-    });
+    return i18n.t("billing.concurrency.restoreConcurrency");
   }
   if (changeMode === "cancel") {
-    return i18n.t(($) => {
-      return $.billing.downgrade.cancelSubscription;
-    });
+    return i18n.t("billing.downgrade.cancelSubscription");
   }
   if (preview) {
     if (preview.effectiveAt) {
-      return i18n.t(($) => {
-        return $.billing.concurrency.scheduleChange;
-      });
+      return i18n.t("billing.concurrency.scheduleChange");
     }
     return preview.immediateAmountCents > 0
-      ? i18n.t(($) => {
-          return $.billing.concurrency.payAndUpdate;
-        })
-      : i18n.t(($) => {
-          return $.billing.concurrency.updateSlots;
-        });
+      ? i18n.t("billing.concurrency.payAndUpdate")
+      : i18n.t("billing.concurrency.updateSlots");
   }
-  return i18n.t(($) => {
-    return $.billing.concurrency.reviewChange;
-  });
+  return i18n.t("billing.concurrency.reviewChange");
 }
 
 function concurrencyConfirmDisabled(
@@ -1210,18 +1123,14 @@ function ConcurrencyQuantityEditor({
       <ConcurrencyQuantityControl
         autoFocus
         disabled={loading}
-        label={i18n.t(($) => {
-          return $.billing.concurrency.slots;
-        })}
+        label={i18n.t("billing.concurrency.slots")}
         minimum={minimumChangeQuantity}
         onQuantityChange={onQuantityChange}
         quantity={targetQuantity}
       />
       <div className="flex items-center justify-between gap-4 py-3">
         <span className="text-muted-foreground">
-          {i18n.t(($) => {
-            return $.billing.concurrency.monthlyTotal;
-          })}
+          {i18n.t("billing.concurrency.monthlyTotal")}
         </span>
         <span className="font-medium tabular-nums text-foreground">
           {quantityAllowed && targetQuantity !== null
@@ -1248,9 +1157,7 @@ function ConcurrencyChangeReview({
     <div className="divide-y divide-border/70 border-y border-border/70 text-sm">
       <div className="flex items-center justify-between gap-4 py-3">
         <span className="text-muted-foreground">
-          {i18n.t(($) => {
-            return $.billing.concurrency.slots;
-          })}
+          {i18n.t("billing.concurrency.slots")}
         </span>
         <span className="font-medium tabular-nums text-foreground">
           {numberFormat.format(preview.targetQuantity)}
@@ -1268,9 +1175,7 @@ function ConcurrencyChangeReview({
       ) : null}
       <div className="flex items-center justify-between gap-4 py-3">
         <span className="text-muted-foreground">
-          {i18n.t(($) => {
-            return $.billing.concurrency.monthlyTotal;
-          })}
+          {i18n.t("billing.concurrency.monthlyTotal")}
         </span>
         <span className="font-medium tabular-nums text-foreground">
           {i18n.t(
@@ -1286,9 +1191,7 @@ function ConcurrencyChangeReview({
       {preview.immediateAmountCents > 0 && (
         <div className="flex items-center justify-between gap-4 py-3">
           <span className="text-muted-foreground">
-            {i18n.t(($) => {
-              return $.billing.concurrency.dueToday;
-            })}
+            {i18n.t("billing.concurrency.dueToday")}
           </span>
           <span className="text-xl font-semibold tabular-nums tracking-tight text-foreground">
             {usdFormat.format(preview.immediateAmountCents / 100)}
@@ -1458,9 +1361,7 @@ function ConcurrencyConfirmDialogContent({
               setChangeMode("cancel");
             }}
           >
-            {i18n.t(($) => {
-              return $.billing.concurrency.cancelEntireOption;
-            })}
+            {i18n.t("billing.concurrency.cancelEntireOption")}
           </Button>
           <div className="ml-auto flex justify-end gap-2">{dialogActions}</div>
         </div>
@@ -1491,17 +1392,13 @@ function ConcurrencyPurchaseReviewDialogContent({
     <DialogContent smMaxWidth={420}>
       <DialogHeader>
         <DialogTitle>
-          {i18n.t(($) => {
-            return $.billing.concurrency.reviewPurchaseTitle;
-          })}
+          {i18n.t("billing.concurrency.reviewPurchaseTitle")}
         </DialogTitle>
       </DialogHeader>
       <ConcurrencyChangeReview preview={dialog.preview} />
       <DialogFooter>
         <Button variant="outline" disabled={loading} onClick={onClose}>
-          {i18n.t(($) => {
-            return $.billing.common.cancel;
-          })}
+          {i18n.t("billing.common.cancel")}
         </Button>
         <Button
           disabled={loading}
@@ -1518,16 +1415,10 @@ function ConcurrencyPurchaseReviewDialogContent({
           }}
         >
           {loading
-            ? i18n.t(($) => {
-                return $.billing.common.updating;
-              })
+            ? i18n.t("billing.common.updating")
             : dialog.preview.immediateAmountCents > 0
-              ? i18n.t(($) => {
-                  return $.billing.concurrency.payAndAddSlots;
-                })
-              : i18n.t(($) => {
-                  return $.billing.concurrency.addSlots;
-                })}
+              ? i18n.t("billing.concurrency.payAndAddSlots")
+              : i18n.t("billing.concurrency.addSlots")}
         </Button>
       </DialogFooter>
     </DialogContent>
@@ -1597,9 +1488,7 @@ function ConcurrencyPurchaseDialog({
           : $.billing.common.redirecting;
       })
     : reviewAvailable
-      ? i18n.t(($) => {
-          return $.billing.concurrency.reviewPurchase;
-        })
+      ? i18n.t("billing.concurrency.reviewPurchase")
       : monthlyPrice
         ? i18n.t(
             ($) => {
@@ -1607,9 +1496,7 @@ function ConcurrencyPurchaseDialog({
             },
             { amount: monthlyPrice },
           )
-        : i18n.t(($) => {
-            return $.billing.concurrency.buyButton;
-          });
+        : i18n.t("billing.concurrency.buyButton");
 
   return (
     <Dialog
@@ -1620,27 +1507,19 @@ function ConcurrencyPurchaseDialog({
     >
       <DialogContent smMaxWidth={420}>
         <DialogHeader>
-          <DialogTitle>
-            {i18n.t(($) => {
-              return $.billing.concurrency.buyTitle;
-            })}
-          </DialogTitle>
+          <DialogTitle>{i18n.t("billing.concurrency.buyTitle")}</DialogTitle>
         </DialogHeader>
 
         <div className="divide-y divide-border/70 border-y border-border/70 text-sm">
           <ConcurrencyQuantityControl
             disabled={checkoutLoading}
-            label={i18n.t(($) => {
-              return $.billing.concurrency.slots;
-            })}
+            label={i18n.t("billing.concurrency.slots")}
             onQuantityChange={setQuantity}
             quantity={quantity}
           />
           <div className="flex items-center justify-between gap-4 py-3">
             <span className="text-muted-foreground">
-              {i18n.t(($) => {
-                return $.billing.concurrency.monthlyTotal;
-              })}
+              {i18n.t("billing.concurrency.monthlyTotal")}
             </span>
             <span className="font-medium tabular-nums text-foreground">
               {monthlyPrice ?? "—"}
@@ -1656,9 +1535,7 @@ function ConcurrencyPurchaseDialog({
               return close();
             }}
           >
-            {i18n.t(($) => {
-              return $.billing.common.cancel;
-            })}
+            {i18n.t("billing.common.cancel")}
           </Button>
           <Button
             disabled={checkoutLoading || quantity === null}
@@ -1718,9 +1595,7 @@ function ConcurrencyBillingSection({
   return (
     <section className="flex flex-col gap-3">
       <h3 className="text-sm font-medium text-foreground">
-        {i18n.t(($) => {
-          return $.billing.concurrency.title;
-        })}
+        {i18n.t("billing.concurrency.title")}
       </h3>
       <div className="overflow-hidden rounded-xl bg-card border border-surface-border">
         <div className="px-5 py-4">
@@ -1738,18 +1613,14 @@ function ConcurrencyBillingSection({
           <p className="mt-1 flex flex-wrap items-center gap-x-1 text-[13px] text-muted-foreground">
             <span className="tabular-nums">
               {numberFormat.format(includedConcurrency)}{" "}
-              {i18n.t(($) => {
-                return $.billing.concurrency.includedWithPlan;
-              })}
+              {i18n.t("billing.concurrency.includedWithPlan")}
             </span>
             {paidConcurrency > 0 ? (
               <>
                 <span aria-hidden="true">·</span>
                 <span className="tabular-nums">
                   {numberFormat.format(paidConcurrency)}{" "}
-                  {i18n.t(($) => {
-                    return $.billing.concurrency.paidAddOn;
-                  })}
+                  {i18n.t("billing.concurrency.paidAddOn")}
                 </span>
               </>
             ) : null}
@@ -1759,14 +1630,10 @@ function ConcurrencyBillingSection({
         {subscriptions.length === 0 ? (
           <div className="px-5 py-4">
             <p className="text-sm font-medium text-foreground">
-              {i18n.t(($) => {
-                return $.billing.concurrency.emptyTitle;
-              })}
+              {i18n.t("billing.concurrency.emptyTitle")}
             </p>
             <p className="text-[13px] text-muted-foreground mt-0.5">
-              {i18n.t(($) => {
-                return $.billing.concurrency.emptyDescription;
-              })}
+              {i18n.t("billing.concurrency.emptyDescription")}
             </p>
           </div>
         ) : (
@@ -1799,9 +1666,7 @@ function ConcurrencyBillingSection({
                 className="h-9 px-4 text-sm font-medium"
                 onClick={openPurchaseDialog}
               >
-                {i18n.t(($) => {
-                  return $.billing.concurrency.buyButton;
-                })}
+                {i18n.t("billing.concurrency.buyButton")}
               </Button>
             </div>
           </>
@@ -1824,9 +1689,7 @@ function usagePackMigrationStatusLabel(
       { date: dateFormat.format(new Date(migration.effectiveAt)) },
     );
   }
-  return i18n.t(($) => {
-    return $.billing.plans.usagePacks.migration.processing;
-  });
+  return i18n.t("billing.plans.usagePacks.migration.processing");
 }
 
 function UsagePackMigrationAvailability({
@@ -1845,9 +1708,7 @@ function UsagePackMigrationAvailability({
     <section className="flex flex-col gap-3">
       <div>
         <h3 className="text-sm font-medium text-foreground">
-          {i18n.t(($) => {
-            return $.billing.plans.usagePacks.migration.title;
-          })}
+          {i18n.t("billing.plans.usagePacks.migration.title")}
         </h3>
         <p className="mt-0.5 text-[13px] text-muted-foreground">
           {i18n.t(
@@ -1861,9 +1722,7 @@ function UsagePackMigrationAvailability({
       <div className="flex items-center justify-between gap-4 rounded-xl bg-card px-5 py-4 border border-surface-border">
         <p className="text-sm text-muted-foreground">
           {configurable
-            ? i18n.t(($) => {
-                return $.billing.plans.usagePacks.migration.ready;
-              })
+            ? i18n.t("billing.plans.usagePacks.migration.ready")
             : usagePackMigrationStatusLabel(migration, dateFormat)}
         </p>
         <div className="flex shrink-0 items-center gap-2">
@@ -1877,17 +1736,13 @@ function UsagePackMigrationAvailability({
                 "h-8 text-xs",
               )}
             >
-              {i18n.t(($) => {
-                return $.billing.plans.usagePacks.migration.invoice;
-              })}
+              {i18n.t("billing.plans.usagePacks.migration.invoice")}
               <ExternalLink size={13} strokeWidth={1.5} />
             </a>
           )}
           {configurable && onOpen && (
             <Button size="sm" className="h-8 text-xs" onClick={onOpen}>
-              {i18n.t(($) => {
-                return $.billing.plans.usagePacks.migration.action;
-              })}
+              {i18n.t("billing.plans.usagePacks.migration.action")}
             </Button>
           )}
         </div>
@@ -1979,9 +1834,7 @@ function CurrentPlanTitle({
       <span>{label}</span>
       {legacy && (
         <Badge className="text-[10px] font-medium text-muted-foreground">
-          {i18n.t(($) => {
-            return $.billing.plans.legacy;
-          })}
+          {i18n.t("billing.plans.legacy")}
         </Badge>
       )}
     </p>
@@ -2007,9 +1860,7 @@ function UsagePackPricingFlowContent({
   if (modeLoadable.state !== "hasData") {
     return (
       <PricingStepContent
-        title={i18n.t(($) => {
-          return $.settings.dialog.sections.billing.title;
-        })}
+        title={i18n.t("settings.dialog.sections.billing.title")}
       >
         {modeLoadable.state === "loading" ? (
           <div
@@ -2018,9 +1869,7 @@ function UsagePackPricingFlowContent({
           />
         ) : (
           <p role="status" className="text-sm text-muted-foreground">
-            {i18n.t(($) => {
-              return $.billing.plans.loadError;
-            })}
+            {i18n.t("billing.plans.loadError")}
           </p>
         )}
       </PricingStepContent>
@@ -2033,9 +1882,7 @@ function UsagePackPricingFlowContent({
     return (
       <PricingStepContent
         onBack={onClose}
-        title={i18n.t(($) => {
-          return $.billing.plans.usagePacks.migration.title;
-        })}
+        title={i18n.t("billing.plans.usagePacks.migration.title")}
       >
         <UsagePackMigrationAvailability migration={mode.migration} />
       </PricingStepContent>
@@ -2198,9 +2045,7 @@ export function OrgBillingTab({
     <div className="flex flex-col gap-8">
       <section className="flex flex-col gap-3">
         <h3 className="text-sm font-medium text-foreground">
-          {t(($) => {
-            return $.billing.plans.sectionTitle;
-          })}
+          {t("billing.plans.sectionTitle")}
         </h3>
         <div className="overflow-hidden rounded-xl bg-card border border-surface-border">
           {statusLoading && !status ? (
@@ -2214,9 +2059,7 @@ export function OrgBillingTab({
           ) : statusError ? (
             <div className="px-5 py-6 text-center">
               <p className="text-sm text-muted-foreground mb-3">
-                {t(($) => {
-                  return $.billing.plans.loadError;
-                })}
+                {t("billing.plans.loadError")}
               </p>
             </div>
           ) : (
@@ -2287,14 +2130,10 @@ export function OrgBillingTab({
                   <div className="flex items-center justify-between gap-4 px-5 py-4">
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-foreground">
-                        {t(($) => {
-                          return $.billing.paymentMethods.title;
-                        })}
+                        {t("billing.paymentMethods.title")}
                       </p>
                       <p className="text-[13px] text-muted-foreground mt-0.5">
-                        {t(($) => {
-                          return $.billing.paymentMethods.description;
-                        })}
+                        {t("billing.paymentMethods.description")}
                       </p>
                     </div>
                     <Button
@@ -2304,9 +2143,7 @@ export function OrgBillingTab({
                       disabled={loading}
                       onClick={openBillingPortal}
                     >
-                      {t(($) => {
-                        return $.billing.common.manage;
-                      })}
+                      {t("billing.common.manage")}
                       <ExternalLink size={13} />
                     </Button>
                   </div>
@@ -2319,9 +2156,7 @@ export function OrgBillingTab({
                 onClick={openPricingPage}
               >
                 <span className="inline-flex items-center gap-2 text-sm font-medium text-foreground">
-                  {t(($) => {
-                    return $.billing.plans.compareAll;
-                  })}
+                  {t("billing.plans.compareAll")}
                   <Coins size={14} className="text-foreground/40" />
                 </span>
                 <ChevronRight size={14} className="shrink-0" />

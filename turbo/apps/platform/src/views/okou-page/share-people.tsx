@@ -66,15 +66,11 @@ function AccountSuggestions({
   return (
     <CommandList
       className="max-h-48"
-      aria-label={t(($) => {
-        return $.artifacts.people.accounts;
-      })}
+      aria-label={t("artifacts.people.accounts")}
     >
       {failed ? (
         <p className="px-2 py-2 text-xs text-muted-foreground" role="alert">
-          {t(($) => {
-            return $.artifacts.people.searchUnavailable;
-          })}
+          {t("artifacts.people.searchUnavailable")}
         </p>
       ) : loading ? (
         <div
@@ -82,9 +78,7 @@ function AccountSuggestions({
           role="status"
         >
           <Loader2 size={14} className="animate-spin" />
-          {t(($) => {
-            return $.artifacts.people.searching;
-          })}
+          {t("artifacts.people.searching")}
         </div>
       ) : accounts && accounts.length > 0 ? (
         accounts.map((account) => {
@@ -109,9 +103,7 @@ function AccountSuggestions({
         })
       ) : accounts ? (
         <p className="px-2 py-2 text-xs text-muted-foreground">
-          {t(($) => {
-            return $.artifacts.people.noAccounts;
-          })}
+          {t("artifacts.people.noAccounts")}
         </p>
       ) : null}
     </CommandList>
@@ -168,12 +160,8 @@ function AccountSearch({
             <CommandInput
               wrapperClassName="min-w-0 flex-1"
               id={session.peopleInputId}
-              aria-label={t(($) => {
-                return $.artifacts.people.label;
-              })}
-              placeholder={t(($) => {
-                return $.artifacts.people.placeholder;
-              })}
+              aria-label={t("artifacts.people.label")}
+              placeholder={t("artifacts.people.placeholder")}
               maxLength={254}
               disabled={busy}
               autoComplete="off"
@@ -181,9 +169,7 @@ function AccountSearch({
                 roles ? (
                   <ShareRoleSelect
                     value={role}
-                    label={t(($) => {
-                      return $.artifacts.people.inviteRole;
-                    })}
+                    label={t("artifacts.people.inviteRole")}
                     disabled={busy}
                     onChange={setRole}
                   />
@@ -200,9 +186,7 @@ function AccountSearch({
             aria-busy={busy}
           >
             {busy && <Loader2 size={14} className="animate-spin" />}
-            {t(($) => {
-              return $.artifacts.people.share;
-            })}
+            {t("artifacts.people.share")}
           </Button>
         </div>
         <ComboboxContent>
@@ -247,9 +231,7 @@ function OwnerRow() {
         )}
       </span>
       <span className="shrink-0 text-xs text-muted-foreground">
-        {t(($) => {
-          return $.artifacts.people.owner;
-        })}
+        {t("artifacts.people.owner")}
       </span>
     </li>
   );
@@ -283,9 +265,7 @@ function PeopleList({
   return (
     <ul
       className="mt-2 max-h-44 overflow-y-auto"
-      aria-label={t(($) => {
-        return $.artifacts.people.viewers;
-      })}
+      aria-label={t("artifacts.people.viewers")}
     >
       {!roles && <OwnerRow />}
       {current.map((share) => {
@@ -311,9 +291,7 @@ function PeopleList({
               </span>
               {workspaceEditors && share.role === "viewer" && (
                 <span className="block text-xs text-muted-foreground">
-                  {t(($) => {
-                    return $.artifacts.people.workspaceInherited;
-                  })}
+                  {t("artifacts.people.workspaceInherited")}
                 </span>
               )}
             </span>
@@ -382,17 +360,13 @@ export function SharePeople({
         }}
       >
         <label className="sr-only" htmlFor={session.peopleInputId}>
-          {t(($) => {
-            return $.artifacts.people.label;
-          })}
+          {t("artifacts.people.label")}
         </label>
         <AccountSearch session={session} busy={busy} roles={roles} />
       </form>
       {failed && (
         <p className="mt-2 text-xs text-muted-foreground" role="alert">
-          {t(($) => {
-            return $.artifacts.people.updateUnavailable;
-          })}
+          {t("artifacts.people.updateUnavailable")}
         </p>
       )}
       <PeopleList

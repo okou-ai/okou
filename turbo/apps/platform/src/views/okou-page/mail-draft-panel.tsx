@@ -72,9 +72,7 @@ function SidebarCloseButton({
       showTooltip
       type="button"
       onClick={close}
-      aria-label={t(($) => {
-        return $.chat.mail.closeDetails;
-      })}
+      aria-label={t("chat.mail.closeDetails")}
       variant="quiet"
       size="icon-sm"
     >
@@ -95,9 +93,7 @@ function MailDraftSidebarSkeleton({
   return (
     <Container
       aria-busy="true"
-      aria-label={t(($) => {
-        return $.chat.mail.loadingDetails;
-      })}
+      aria-label={t("chat.mail.loadingDetails")}
       className={cn(
         "flex h-full w-full min-h-0 flex-col bg-background",
         close && "border-l border-border/60 xl:border-l-0",
@@ -149,9 +145,7 @@ function UnavailableMailDraftSidebar({
   const Container = close ? "aside" : "section";
   return (
     <Container
-      aria-label={t(($) => {
-        return $.chat.mail.details;
-      })}
+      aria-label={t("chat.mail.details")}
       className={cn(
         "flex h-full w-full flex-col bg-background",
         close && "border-l border-border/60 xl:border-l-0",
@@ -159,9 +153,7 @@ function UnavailableMailDraftSidebar({
     >
       <div className="flex min-h-14 items-center border-b border-border/60 px-4">
         <span className="min-w-0 flex-1 text-sm font-medium">
-          {t(($) => {
-            return $.chat.mail.email;
-          })}
+          {t("chat.mail.email")}
         </span>
         {showCloseButton ? <SidebarCloseButton close={close} /> : null}
       </div>
@@ -199,9 +191,7 @@ function MailReconnectButton({
     >
       {reconnecting ? <Loader2 size={15} className="animate-spin" /> : null}
       {reconnecting
-        ? t(($) => {
-            return $.chat.mail.reconnecting;
-          })
+        ? t("chat.mail.reconnecting")
         : t(
             ($) => {
               return $.chat.mail.reconnectProvider;
@@ -230,10 +220,7 @@ function MailMessageHeader({
       <div className="flex items-start gap-3">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <h1 className="break-words text-xl font-semibold leading-7 tracking-[-0.015em] text-foreground">
-            {draft.subject ||
-              t(($) => {
-                return $.chat.mail.noSubject;
-              })}
+            {draft.subject || t("chat.mail.noSubject")}
           </h1>
           {/* The same badge as the chat card and batch rows, plus an icon. */}
           <MailDraftStatusBadge
@@ -299,10 +286,7 @@ function MailMessageHeader({
               <>
                 <span aria-hidden="true"> · </span>
                 <span>
-                  {t(($) => {
-                    return $.chat.mail.cc;
-                  })}{" "}
-                  {draft.cc.join(", ")}
+                  {t("chat.mail.cc")} {draft.cc.join(", ")}
                 </span>
               </>
             ) : null}
@@ -310,10 +294,7 @@ function MailMessageHeader({
               <>
                 <span aria-hidden="true"> · </span>
                 <span>
-                  {t(($) => {
-                    return $.chat.mail.bcc;
-                  })}{" "}
-                  {draft.bcc.join(", ")}
+                  {t("chat.mail.bcc")} {draft.bcc.join(", ")}
                 </span>
               </>
             ) : null}
@@ -458,9 +439,7 @@ export function MailBounceNotice({
         <summary className="order-last flex w-fit cursor-default list-none items-center gap-1 rounded-sm pl-5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
           <span className="group-open:hidden">
             {everyone
-              ? t(($) => {
-                  return $.chat.mail.bounceShowAddresses;
-                })
+              ? t("chat.mail.bounceShowAddresses")
               : t(
                   ($) => {
                     return $.chat.mail.bounceMore;
@@ -469,9 +448,7 @@ export function MailBounceNotice({
                 )}
           </span>
           <span className="hidden group-open:inline">
-            {t(($) => {
-              return $.chat.mail.bounceShowLess;
-            })}
+            {t("chat.mail.bounceShowLess")}
           </span>
           <ChevronDown
             aria-hidden="true"
@@ -1198,10 +1175,7 @@ function MailDraftMessage({
       }
       className="whitespace-pre-wrap break-words text-sm leading-6 text-foreground"
     >
-      {draft.body ||
-        t(($) => {
-          return $.chat.mail.noMessage;
-        })}
+      {draft.body || t("chat.mail.noMessage")}
     </div>
   );
 }
@@ -1256,9 +1230,7 @@ export function MailDraftDetails({
         {attachments.length > 0 ? (
           <div className="grid gap-2.5 border-t border-border/60 pt-4">
             <div className="text-xs font-medium text-muted-foreground">
-              {t(($) => {
-                return $.chat.attachments.title;
-              })}
+              {t("chat.attachments.title")}
             </div>
             <div className="flex flex-wrap gap-3">
               {previewedAttachments.map(({ attachment, text$, url }) => {
@@ -1327,11 +1299,7 @@ function MailDraftActions({
     const sendAndNotify = async () => {
       const status = await send(pageSignal);
       if (status === "sent") {
-        toast.success(
-          t(($) => {
-            return $.chat.mail.sentToast;
-          }),
-        );
+        toast.success(t("chat.mail.sentToast"));
       }
     };
     detach(sendAndNotify(), Reason.DomCallback);
@@ -1352,9 +1320,7 @@ function MailDraftActions({
           ) : (
             <Trash size={15} />
           )}
-          {t(($) => {
-            return $.chat.actions.delete;
-          })}
+          {t("chat.actions.delete")}
         </Button>
       ) : (
         <span />
@@ -1369,9 +1335,7 @@ function MailDraftActions({
               return reloadDraft();
             }}
           >
-            {t(($) => {
-              return $.chat.mail.refreshStatus;
-            })}
+            {t("chat.mail.refreshStatus")}
           </Button>
         ) : null}
         {openInProvider ? (
@@ -1403,9 +1367,7 @@ function MailDraftActions({
             ) : (
               <Send size={15} />
             )}
-            {t(($) => {
-              return $.chat.actions.send;
-            })}
+            {t("chat.actions.send")}
           </Button>
         ) : null}
       </div>
@@ -1428,9 +1390,7 @@ function MailDraftDetail({
   const Container = close ? "aside" : "section";
   return (
     <Container
-      aria-label={t(($) => {
-        return $.chat.mail.details;
-      })}
+      aria-label={t("chat.mail.details")}
       data-chat-thread-container-id={signals.threadId}
       data-testid={close ? "mail-draft-sidebar" : undefined}
       className={cn(
@@ -1445,15 +1405,11 @@ function MailDraftDetail({
       />
       {draft.status === "sending" ? (
         <p role="status" className="px-4 py-3 text-sm text-muted-foreground">
-          {t(($) => {
-            return $.chat.mail.sendingDescription;
-          })}
+          {t("chat.mail.sendingDescription")}
         </p>
       ) : draft.status === "queued" ? (
         <p role="status" className="px-4 py-3 text-sm text-muted-foreground">
-          {t(($) => {
-            return $.chat.mail.queuedDescription;
-          })}
+          {t("chat.mail.queuedDescription")}
         </p>
       ) : null}
       <MailDraftActions draft={draft} signals={signals} close={close} />
@@ -1481,9 +1437,7 @@ export function MailDraftPanel({
       <UnavailableMailDraftSidebar
         close={onClose}
         showCloseButton={showCloseButton}
-        message={t(($) => {
-          return $.chat.mail.unavailable;
-        })}
+        message={t("chat.mail.unavailable")}
       />
     );
   }
@@ -1516,9 +1470,7 @@ export function MailDraftPanel({
       <UnavailableMailDraftSidebar
         close={onClose}
         showCloseButton={showCloseButton}
-        message={t(($) => {
-          return $.chat.mail.deleted;
-        })}
+        message={t("chat.mail.deleted")}
       />
     );
   }

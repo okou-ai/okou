@@ -65,9 +65,7 @@ export function ChatThreadMutedButton({
       size="icon-sm"
       iconSize="md"
       className="shrink-0 text-gray-600 duration-150"
-      aria-label={t(($) => {
-        return $.chat.sidebar.unmute;
-      })}
+      aria-label={t("chat.sidebar.unmute")}
       onClick={() => {
         detach(
           setMuted({ threadId: thread.threadId, muted: false }, pageSignal),
@@ -96,13 +94,7 @@ function MobileMuteMenuItem({ thread }: { readonly thread: ChatPanelSignals }) {
       }}
     >
       {muted ? <Bell size={16} /> : <BellOff size={16} />}
-      {muted
-        ? t(($) => {
-            return $.chat.sidebar.unmute;
-          })
-        : t(($) => {
-            return $.chat.sidebar.mute;
-          })}
+      {muted ? t("chat.sidebar.unmute") : t("chat.sidebar.mute")}
     </DropdownMenuItem>
   );
 }
@@ -124,9 +116,7 @@ function MobileBrowserMenuItem({
       }}
     >
       <Globe size={16} />
-      {t(($) => {
-        return $.chat.thread.openBrowser;
-      })}
+      {t("chat.thread.openBrowser")}
     </DropdownMenuItem>
   );
 }
@@ -148,9 +138,7 @@ function ConnectionsMenuItem({
   const content = (
     <>
       <Plug size={16} />
-      {t(($) => {
-        return $.chat.connectors.title;
-      })}
+      {t("chat.connectors.title")}
     </>
   );
   function select() {
@@ -202,9 +190,7 @@ export function MobileChatThreadMoreMenu({
       <ChatHeaderIconButton
         thread={thread}
         icon={<Ellipsis size={18} />}
-        label={t(($) => {
-          return $.chat.actions.more;
-        })}
+        label={t("chat.actions.more")}
         largeTarget
         usage={{ kind: "popup", popup: "menu" }}
       />
@@ -216,13 +202,7 @@ export function MobileChatThreadMoreMenu({
           }}
         >
           {pinned ? <PinOff size={16} /> : <Pin size={16} />}
-          {pinned
-            ? t(($) => {
-                return $.chat.sidebar.unpin;
-              })
-            : t(($) => {
-                return $.chat.sidebar.pin;
-              })}
+          {pinned ? t("chat.sidebar.unpin") : t("chat.sidebar.pin")}
         </DropdownMenuItem>
         <DropdownMenuItem
           className="min-h-11"
@@ -231,9 +211,7 @@ export function MobileChatThreadMoreMenu({
           }}
         >
           <Pencil size={16} />
-          {t(($) => {
-            return $.chat.actions.rename;
-          })}
+          {t("chat.actions.rename")}
         </DropdownMenuItem>
         <MobileMuteMenuItem thread={thread} />
         <DropdownMenuItem
@@ -255,13 +233,7 @@ export function MobileChatThreadMoreMenu({
           }}
         >
           {archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
-          {archived
-            ? t(($) => {
-                return $.chat.sidebar.unarchive;
-              })
-            : t(($) => {
-                return $.chat.sidebar.archive;
-              })}
+          {archived ? t("chat.sidebar.unarchive") : t("chat.sidebar.archive")}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
@@ -273,9 +245,7 @@ export function MobileChatThreadMoreMenu({
           }}
         >
           <Clock size={16} />
-          {t(($) => {
-            return $.chat.automations.title;
-          })}
+          {t("chat.automations.title")}
         </DropdownMenuItem>
         <MobileBrowserMenuItem thread={thread} />
         <ConnectionsMenuItem thread={thread} mobile />
@@ -306,9 +276,7 @@ export function DesktopChatThreadMoreMenu({
           ref={anchorRef}
           thread={thread}
           icon={<Ellipsis size={18} />}
-          label={t(($) => {
-            return $.chat.actions.more;
-          })}
+          label={t("chat.actions.more")}
           usage={{ kind: "popup", popup: "menu" }}
         />
         <DropdownMenuContent
@@ -336,9 +304,7 @@ export function DesktopChatThreadMoreMenu({
               }}
             >
               <Clock size={16} />
-              {t(($) => {
-                return $.chat.automations.title;
-              })}
+              {t("chat.automations.title")}
               <DropdownMenuRadioItemIndicator />
             </DropdownMenuRadioItem>
             <DropdownMenuItem
@@ -348,9 +314,7 @@ export function DesktopChatThreadMoreMenu({
               }}
             >
               <Mail size={16} />
-              {t(($) => {
-                return $.chat.mail.manager.open;
-              })}
+              {t("chat.mail.manager.open")}
             </DropdownMenuItem>
             <DropdownMenuRadioItem
               value="browser"
@@ -361,9 +325,7 @@ export function DesktopChatThreadMoreMenu({
               }}
             >
               <Globe size={16} />
-              {t(($) => {
-                return $.chat.thread.openBrowser;
-              })}
+              {t("chat.thread.openBrowser")}
               <DropdownMenuRadioItemIndicator />
             </DropdownMenuRadioItem>
             <ConnectionsMenuItem thread={thread} />

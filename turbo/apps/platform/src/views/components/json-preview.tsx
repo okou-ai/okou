@@ -45,12 +45,8 @@ function JsonPageRow({
         }}
       >
         {row.remaining === 0
-          ? t(($) => {
-              return $.artifacts.jsonPreview.allShown;
-            })
-          : t(($) => {
-              return $.artifacts.jsonPreview.more;
-            })}
+          ? t("artifacts.jsonPreview.allShown")
+          : t("artifacts.jsonPreview.more")}
       </Button>
     </div>
   );
@@ -291,9 +287,7 @@ function JsonLimitedStatus({
   const { t } = useTranslation();
   return limited ? (
     <p role="status" className="text-sm text-muted-foreground">
-      {t(($) => {
-        return $.artifacts.jsonPreview.limited;
-      })}
+      {t("artifacts.jsonPreview.limited")}
     </p>
   ) : null;
 }
@@ -321,9 +315,7 @@ export function JsonPreview({
             return selectView("tree");
           }}
         >
-          {t(($) => {
-            return $.artifacts.jsonPreview.tree;
-          })}
+          {t("artifacts.jsonPreview.tree")}
         </Button>
         <Button
           variant={sourceMode ? "neutral" : "quiet"}
@@ -333,9 +325,7 @@ export function JsonPreview({
             return selectView("source");
           }}
         >
-          {t(($) => {
-            return $.artifacts.jsonPreview.source;
-          })}
+          {t("artifacts.jsonPreview.source")}
         </Button>
         {!sourceMode && (
           <Button
@@ -345,17 +335,13 @@ export function JsonPreview({
               return collapseAll();
             }}
           >
-            {t(($) => {
-              return $.artifacts.jsonPreview.collapseAll;
-            })}
+            {t("artifacts.jsonPreview.collapseAll")}
           </Button>
         )}
         <CopyButton
           text={signals.source.text}
           showTooltip={false}
-          aria-label={t(($) => {
-            return $.artifacts.jsonPreview.copySource;
-          })}
+          aria-label={t("artifacts.jsonPreview.copySource")}
           className="ml-auto"
         />
       </div>
@@ -365,16 +351,10 @@ export function JsonPreview({
           className="m-0 shrink-0 border-b border-border px-4 py-3 text-sm text-muted-foreground"
         >
           {model.reason === "incomplete"
-            ? t(($) => {
-                return $.artifacts.jsonPreview.incomplete;
-              })
+            ? t("artifacts.jsonPreview.incomplete")
             : model.reason === "invalid"
-              ? t(($) => {
-                  return $.artifacts.jsonPreview.invalid;
-                })
-              : t(($) => {
-                  return $.artifacts.jsonPreview.complexity;
-                })}
+              ? t("artifacts.jsonPreview.invalid")
+              : t("artifacts.jsonPreview.complexity")}
         </p>
       )}
       <div className="min-h-0 flex-1 overflow-auto p-4">

@@ -480,17 +480,13 @@ function WorkflowListBody({
       {children}
       {loading ? (
         <LoadingSkeleton
-          label={t(($) => {
-            return $.chat.composer.workflows.loading;
-          })}
+          label={t("chat.composer.workflows.loading")}
           variant="rows"
           className="px-2 py-1.5"
         />
       ) : workflows.length === 0 ? (
         <div className="px-2 py-1.5 text-[13px] text-muted-foreground">
-          {t(($) => {
-            return $.workflows.list.noWorkflows;
-          })}
+          {t("workflows.list.noWorkflows")}
         </div>
       ) : (
         workflows.map((workflow, offset) => {
@@ -536,9 +532,7 @@ function WorkflowListFooter({
         onClick={onNewWorkflow}
       >
         <QuietRowContent icon={<Plus size={16} aria-hidden />}>
-          {t(($) => {
-            return $.chat.composer.workflows.newWorkflow;
-          })}
+          {t("chat.composer.workflows.newWorkflow")}
         </QuietRowContent>
       </button>
       <Link
@@ -557,9 +551,7 @@ function WorkflowListFooter({
         onClick={onManageWorkflows}
       >
         <QuietRowContent icon={<Settings2 size={16} aria-hidden />}>
-          {t(($) => {
-            return $.chat.composer.workflows.manage;
-          })}
+          {t("chat.composer.workflows.manage")}
         </QuietRowContent>
       </Link>
     </div>
@@ -612,9 +604,7 @@ function BackRow({
   return (
     <button
       type="button"
-      aria-label={t(($) => {
-        return $.chat.composer.slashActions.back;
-      })}
+      aria-label={t("chat.composer.slashActions.back")}
       className={cn(ROW, "hover:bg-state-hover")}
       onClick={onBack}
     >
@@ -634,9 +624,7 @@ function WorkflowPane(props: WorkflowListProps) {
     <div
       className={PANE}
       role="region"
-      aria-label={t(($) => {
-        return $.chat.composer.workflows.title;
-      })}
+      aria-label={t("chat.composer.workflows.title")}
       data-slot="slash-workflow-detail"
     >
       {/* The list scrolls within the height the first level sets. */}
@@ -660,12 +648,7 @@ function WorkflowPage({
       data-slot="slash-workflow-detail"
     >
       <WorkflowListBody {...props}>
-        <BackRow
-          label={t(($) => {
-            return $.chat.composer.workflows.title;
-          })}
-          onBack={onBack}
-        />
+        <BackRow label={t("chat.composer.workflows.title")} onBack={onBack} />
       </WorkflowListBody>
       <WorkflowListFooter {...props} />
     </div>
@@ -969,9 +952,7 @@ function FirstLevelRows({
       <SlashEntryRow
         id={WORKFLOWS_ENTRY_ID}
         Icon={Route}
-        label={t(($) => {
-          return $.chat.composer.workflows.title;
-        })}
+        label={t("chat.composer.workflows.title")}
         count={workflowCount}
         index={layout.workflowsEntry}
         marked={openEntry === layout.workflowsEntry}

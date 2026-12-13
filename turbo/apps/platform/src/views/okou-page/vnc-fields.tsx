@@ -178,33 +178,24 @@ export function VncDisplayNameField({
   if (!connection && setup?.fromComputer && setup.protocol === "vnc") {
     return (
       <RemoteDisclosure
-        summary={t(($) => {
-          return $.remoteControlSetup.optionalName;
-        })}
+        summary={t("remoteControlSetup.optionalName")}
         bodyClassName="gap-2"
       >
         <input type="hidden" name="displayName" />
         <Input
           name="connectionLabel"
           maxLength={VNC_DISPLAY_NAME_MAX_LENGTH}
-          aria-label={t(($) => {
-            return $.remoteControlSetup.name;
-          })}
+          aria-label={t("remoteControlSetup.name")}
           aria-describedby="vnc-connection-name-help"
           placeholder={
-            destinationHost ||
-            t(($) => {
-              return $.remoteControlSetup.namePlaceholder;
-            })
+            destinationHost || t("remoteControlSetup.namePlaceholder")
           }
         />
         <p
           id="vnc-connection-name-help"
           className="text-xs text-muted-foreground"
         >
-          {t(($) => {
-            return $.remoteControlSetup.automaticNameHelp;
-          })}
+          {t("remoteControlSetup.automaticNameHelp")}
         </p>
       </RemoteDisclosure>
     );
@@ -212,23 +203,17 @@ export function VncDisplayNameField({
   return (
     <label className="grid gap-2">
       <span className="text-sm font-medium text-foreground">
-        {t(($) => {
-          return $.remoteControlSetup.name;
-        })}
+        {t("remoteControlSetup.name")}
       </span>
       <Input
         name="displayName"
         required
         maxLength={VNC_DISPLAY_NAME_MAX_LENGTH}
         defaultValue={connection?.displayName ?? ""}
-        placeholder={t(($) => {
-          return $.remoteControlSetup.namePlaceholder;
-        })}
+        placeholder={t("remoteControlSetup.namePlaceholder")}
       />
       <span className="text-xs text-muted-foreground">
-        {t(($) => {
-          return $.remoteControlSetup.nameHelp;
-        })}
+        {t("remoteControlSetup.nameHelp")}
       </span>
     </label>
   );
@@ -262,9 +247,7 @@ export function VncEndpointFields({
               htmlFor="vnc-loopback-host"
               className="text-sm font-medium text-foreground"
             >
-              {t(($) => {
-                return $.remoteControlSetup.deviceAddress;
-              })}
+              {t("remoteControlSetup.deviceAddress")}
             </label>
             <Select
               items={loopbackItems}
@@ -298,9 +281,7 @@ export function VncEndpointFields({
                 htmlFor="vnc-destination-host"
                 className="text-sm font-medium text-foreground"
               >
-                {t(($) => {
-                  return $.remoteControlSetup.deviceAddress;
-                })}
+                {t("remoteControlSetup.deviceAddress")}
               </label>
               <RemoteAddressHelp route={transport} />
             </div>
@@ -313,9 +294,7 @@ export function VncEndpointFields({
               onChange={(event) => {
                 editDestination(event.currentTarget.value);
               }}
-              placeholder={t(($) => {
-                return $.vnc.hostHint;
-              })}
+              placeholder={t("vnc.hostHint")}
               aria-describedby={
                 privateDirect ? "vnc-direct-private-error" : undefined
               }
@@ -331,9 +310,7 @@ export function VncEndpointFields({
           role="alert"
           className="text-sm text-destructive"
         >
-          {t(($) => {
-            return $.vnc.transport.privateDirectHelp;
-          })}
+          {t("vnc.transport.privateDirectHelp")}
         </p>
       )}
     </div>
@@ -347,11 +324,7 @@ function VncPortSettings({
 }) {
   const { t } = useTranslation();
   return (
-    <RemoteDisclosure
-      summary={t(($) => {
-        return $.remoteControlSetup.more;
-      })}
-    >
+    <RemoteDisclosure summary={t("remoteControlSetup.more")}>
       <VncPortField connection={connection} />
     </RemoteDisclosure>
   );
@@ -367,9 +340,7 @@ function VncPortField({
   return (
     <label className="grid gap-2">
       <span className="text-sm font-medium text-foreground">
-        {t(($) => {
-          return $.ssh.port;
-        })}
+        {t("ssh.port")}
       </span>
       <Input
         key={transport}
@@ -399,9 +370,7 @@ export function VncClientCertificateWarning() {
         className="mt-0.5 shrink-0 text-brand-text"
         aria-hidden
       />
-      {t(($) => {
-        return $.vnc.security.clientCertificateHelp;
-      })}
+      {t("vnc.security.clientCertificateHelp")}
     </p>
   );
 }
@@ -418,9 +387,7 @@ export function VncX509NoneWarning() {
         className="mt-0.5 shrink-0 text-brand-text"
         aria-hidden
       />
-      {t(($) => {
-        return $.vnc.security.x509NoneHelp;
-      })}
+      {t("vnc.security.x509NoneHelp")}
     </p>
   );
 }
@@ -434,18 +401,8 @@ function VncSecurityProfileHelp({ profile }: { readonly profile: VncProfile }) {
   ) {
     return (
       <div className="grid gap-2 text-sm text-muted-foreground">
-        <p role="alert">
-          {t(($) => {
-            return $.vnc.native.protectionHelp;
-          })}
-        </p>
-        {!isRsaAesProfile(profile) && (
-          <p>
-            {t(($) => {
-              return $.vnc.native.macHelp;
-            })}
-          </p>
-        )}
+        <p role="alert">{t("vnc.native.protectionHelp")}</p>
+        {!isRsaAesProfile(profile) && <p>{t("vnc.native.macHelp")}</p>}
       </div>
     );
   }
@@ -474,12 +431,8 @@ function VncSecurityProfileHelp({ profile }: { readonly profile: VncProfile }) {
     return (
       <p className="text-sm text-muted-foreground">
         {profile === "qemu_kerberos_ticket"
-          ? t(($) => {
-              return $.vnc.kerberos.offlineHelp;
-            })
-          : t(($) => {
-              return $.vnc.kerberos.onlineHelp;
-            })}
+          ? t("vnc.kerberos.offlineHelp")
+          : t("vnc.kerberos.onlineHelp")}
       </p>
     );
   }
@@ -492,32 +445,18 @@ function VncSecurityProfileHelp({ profile }: { readonly profile: VncProfile }) {
   return (
     <p className="text-sm text-muted-foreground">
       {profile === "apple_vnc_password"
-        ? t(($) => {
-            return $.vnc.security.appleVncSecurityHelp;
-          })
+        ? t("vnc.security.appleVncSecurityHelp")
         : profile === "apple_dh"
-          ? t(($) => {
-              return $.vnc.security.appleDhHelp;
-            })
+          ? t("vnc.security.appleDhHelp")
           : profile === "apple_srp"
-            ? t(($) => {
-                return $.vnc.security.appleSrpHelp;
-              })
+            ? t("vnc.security.appleSrpHelp")
             : profile === "apple_rsa_srp"
-              ? t(($) => {
-                  return $.vnc.security.appleRsaSrpHelp;
-                })
+              ? t("vnc.security.appleRsaSrpHelp")
               : profile === "x509_vnc"
-                ? t(($) => {
-                    return $.vnc.security.x509VncHelp;
-                  })
+                ? t("vnc.security.x509VncHelp")
                 : profile === "qemu_x509_sasl"
-                  ? t(($) => {
-                      return $.vnc.security.qemuX509SaslHelp;
-                    })
-                  : t(($) => {
-                      return $.vnc.security.x509PlainHelp;
-                    })}
+                  ? t("vnc.security.qemuX509SaslHelp")
+                  : t("vnc.security.x509PlainHelp")}
     </p>
   );
 }
@@ -529,9 +468,7 @@ function useVncSecurityProfileItems(group: ReturnType<typeof profileGroup>) {
       ...kerberosProfileItems(t),
       {
         value: "qemu_x509_sasl",
-        label: t(($) => {
-          return $.vnc.security.qemuX509Sasl;
-        }),
+        label: t("vnc.security.qemuX509Sasl"),
       },
     ];
   }
@@ -550,60 +487,42 @@ function useVncSecurityProfileItems(group: ReturnType<typeof profileGroup>) {
     return [
       {
         value: "apple_vnc_password",
-        label: t(($) => {
-          return $.vnc.security.appleVncPassword;
-        }),
+        label: t("vnc.security.appleVncPassword"),
       },
       {
         value: "apple_dh",
-        label: t(($) => {
-          return $.vnc.security.appleDh;
-        }),
+        label: t("vnc.security.appleDh"),
       },
       {
         value: "apple_srp",
-        label: t(($) => {
-          return $.vnc.security.appleSrp;
-        }),
+        label: t("vnc.security.appleSrp"),
       },
       {
         value: "apple_rsa_srp",
-        label: t(($) => {
-          return $.vnc.security.appleRsaSrp;
-        }),
+        label: t("vnc.security.appleRsaSrp"),
       },
     ];
   }
   return [
     {
       value: "x509_none",
-      label: t(($) => {
-        return $.vnc.security.x509None;
-      }),
+      label: t("vnc.security.x509None"),
     },
     {
       value: "x509_vnc",
-      label: t(($) => {
-        return $.vnc.security.x509Vnc;
-      }),
+      label: t("vnc.security.x509Vnc"),
     },
     {
       value: "client_certificate_none",
-      label: t(($) => {
-        return $.vnc.security.clientCertificateNone;
-      }),
+      label: t("vnc.security.clientCertificateNone"),
     },
     {
       value: "client_certificate_vnc",
-      label: t(($) => {
-        return $.vnc.security.clientCertificateVnc;
-      }),
+      label: t("vnc.security.clientCertificateVnc"),
     },
     {
       value: "x509_plain",
-      label: t(($) => {
-        return $.vnc.security.x509Plain;
-      }),
+      label: t("vnc.security.x509Plain"),
     },
   ];
 }
@@ -643,45 +562,19 @@ function useVncLoginDescription(profile: VncProfile) {
     );
   }
   const descriptions = {
-    x509_none: t(($) => {
-      return $.remoteConnectionHelp.loginNone;
-    }),
-    x509_vnc: t(($) => {
-      return $.remoteConnectionHelp.loginVnc;
-    }),
-    x509_plain: t(($) => {
-      return $.remoteConnectionHelp.loginAccount;
-    }),
-    client_certificate_none: t(($) => {
-      return $.remoteConnectionHelp.loginCertificate;
-    }),
-    client_certificate_vnc: t(($) => {
-      return $.remoteConnectionHelp.loginCertificatePassword;
-    }),
-    apple_vnc_password: t(($) => {
-      return $.remoteConnectionHelp.loginApplePassword;
-    }),
-    apple_dh: t(($) => {
-      return $.remoteConnectionHelp.loginAppleAccount;
-    }),
-    apple_srp: t(($) => {
-      return $.remoteConnectionHelp.loginAppleAccount;
-    }),
-    apple_rsa_srp: t(($) => {
-      return $.remoteConnectionHelp.loginAppleAccount;
-    }),
-    qemu_x509_sasl: t(($) => {
-      return $.remoteConnectionHelp.loginQemu;
-    }),
-    qemu_kerberos_password: t(($) => {
-      return $.remoteConnectionHelp.loginCompanyPassword;
-    }),
-    qemu_kerberos_ticket: t(($) => {
-      return $.remoteConnectionHelp.loginCompanyTicket;
-    }),
-    qemu_kerberos_keytab: t(($) => {
-      return $.remoteConnectionHelp.loginCompanyKeytab;
-    }),
+    x509_none: t("remoteConnectionHelp.loginNone"),
+    x509_vnc: t("remoteConnectionHelp.loginVnc"),
+    x509_plain: t("remoteConnectionHelp.loginAccount"),
+    client_certificate_none: t("remoteConnectionHelp.loginCertificate"),
+    client_certificate_vnc: t("remoteConnectionHelp.loginCertificatePassword"),
+    apple_vnc_password: t("remoteConnectionHelp.loginApplePassword"),
+    apple_dh: t("remoteConnectionHelp.loginAppleAccount"),
+    apple_srp: t("remoteConnectionHelp.loginAppleAccount"),
+    apple_rsa_srp: t("remoteConnectionHelp.loginAppleAccount"),
+    qemu_x509_sasl: t("remoteConnectionHelp.loginQemu"),
+    qemu_kerberos_password: t("remoteConnectionHelp.loginCompanyPassword"),
+    qemu_kerberos_ticket: t("remoteConnectionHelp.loginCompanyTicket"),
+    qemu_kerberos_keytab: t("remoteConnectionHelp.loginCompanyKeytab"),
   };
   return descriptions[profile];
 }
@@ -691,27 +584,11 @@ function VncLoginDifferences() {
   return (
     <div className="grid gap-3 text-sm text-muted-foreground">
       <ul className="grid list-disc gap-2 pl-4">
-        <li>
-          {t(($) => {
-            return $.remoteConnectionHelp.certificateGroup;
-          })}
-        </li>
-        <li>
-          {t(($) => {
-            return $.remoteConnectionHelp.rsaGroup;
-          })}
-        </li>
-        <li>
-          {t(($) => {
-            return $.remoteConnectionHelp.companyGroup;
-          })}
-        </li>
+        <li>{t("remoteConnectionHelp.certificateGroup")}</li>
+        <li>{t("remoteConnectionHelp.rsaGroup")}</li>
+        <li>{t("remoteConnectionHelp.companyGroup")}</li>
       </ul>
-      <p>
-        {t(($) => {
-          return $.remoteControlSetup.vncProfileConfirm;
-        })}
-      </p>
+      <p>{t("remoteControlSetup.vncProfileConfirm")}</p>
     </div>
   );
 }
@@ -729,11 +606,7 @@ function VncProfileGuidance({
     return (
       <div className="flex items-start justify-between gap-3 text-sm leading-relaxed text-muted-foreground">
         <p>{description}</p>
-        <RemoteFieldHelp
-          title={t(($) => {
-            return $.remoteConnectionHelp.technicalDetails;
-          })}
-        >
+        <RemoteFieldHelp title={t("remoteConnectionHelp.technicalDetails")}>
           <VncSecurityProfileHelp profile={profile} />
           <VncLoginDifferences />
         </RemoteFieldHelp>
@@ -746,18 +619,10 @@ function VncProfileGuidance({
         <Info size={16} className="mt-0.5 shrink-0" aria-hidden />
         <p>{description}</p>
       </div>
-      <RemoteDisclosure
-        summary={t(($) => {
-          return $.remoteConnectionHelp.loginDifferences;
-        })}
-      >
+      <RemoteDisclosure summary={t("remoteConnectionHelp.loginDifferences")}>
         <VncLoginDifferences />
       </RemoteDisclosure>
-      <RemoteDisclosure
-        summary={t(($) => {
-          return $.remoteConnectionHelp.technicalDetails;
-        })}
-      >
+      <RemoteDisclosure summary={t("remoteConnectionHelp.technicalDetails")}>
         <VncSecurityProfileHelp profile={profile} />
       </RemoteDisclosure>
     </>
@@ -769,27 +634,19 @@ function useVncServiceGroups() {
   return [
     {
       value: "apple",
-      label: t(($) => {
-        return $.remoteControlSetup.appleGroup;
-      }),
+      label: t("remoteControlSetup.appleGroup"),
     },
     {
       value: "certificate",
-      label: t(($) => {
-        return $.remoteControlSetup.certificateGroup;
-      }),
+      label: t("remoteControlSetup.certificateGroup"),
     },
     {
       value: "rsa",
-      label: t(($) => {
-        return $.remoteControlSetup.rsaGroup;
-      }),
+      label: t("remoteControlSetup.rsaGroup"),
     },
     {
       value: "company",
-      label: t(($) => {
-        return $.remoteControlSetup.companyGroup;
-      }),
+      label: t("remoteControlSetup.companyGroup"),
     },
   ];
 }
@@ -805,15 +662,11 @@ export function ComputerScreenService({
   const items = [
     {
       value: "mac",
-      label: t(($) => {
-        return $.remoteControlSetup.appleGroup;
-      }),
+      label: t("remoteControlSetup.appleGroup"),
     },
     {
       value: "other",
-      label: t(($) => {
-        return $.remoteComputerSetup.otherScreenService;
-      }),
+      label: t("remoteComputerSetup.otherScreenService"),
     },
   ];
   return (
@@ -823,9 +676,7 @@ export function ComputerScreenService({
           htmlFor="computer-screen-service"
           className="text-sm font-medium text-foreground"
         >
-          {t(($) => {
-            return $.remoteComputerSetup.screenService;
-          })}
+          {t("remoteComputerSetup.screenService")}
         </label>
         <Select
           items={items}
@@ -839,9 +690,7 @@ export function ComputerScreenService({
         >
           <SelectTrigger id="computer-screen-service">
             <SelectValue
-              placeholder={t(($) => {
-                return $.remoteComputerSetup.selectScreenService;
-              })}
+              placeholder={t("remoteComputerSetup.selectScreenService")}
             />
           </SelectTrigger>
           <SelectContent>
@@ -858,15 +707,9 @@ export function ComputerScreenService({
       {setup?.computerScreenService === "mac" && (
         <>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            {t(($) => {
-              return $.remoteComputerSetup.macScreenReady;
-            })}
+            {t("remoteComputerSetup.macScreenReady")}
           </p>
-          <RemoteDisclosure
-            summary={t(($) => {
-              return $.remoteControlSetup.more;
-            })}
-          >
+          <RemoteDisclosure summary={t("remoteControlSetup.more")}>
             <VncSecurityProfileField
               disabled={disabled}
               showServiceGroup={false}
@@ -905,9 +748,7 @@ export function VncSecurityProfileField({
               htmlFor="vnc-service-group"
               className="text-sm font-medium text-foreground"
             >
-              {t(($) => {
-                return $.remoteControlSetup.vncGroup;
-              })}
+              {t("remoteControlSetup.vncGroup")}
             </label>
             <Select
               items={groups}
@@ -950,9 +791,7 @@ export function VncSecurityProfileField({
             htmlFor="vnc-profile"
             className="text-sm font-medium text-foreground"
           >
-            {t(($) => {
-              return $.remoteControlSetup.vncLoginMethod;
-            })}
+            {t("remoteControlSetup.vncLoginMethod")}
           </label>
           <Select
             items={profileItems}
@@ -1020,9 +859,7 @@ function VncSshConnectionHelp({ isEmpty }: { readonly isEmpty: boolean }) {
           return $.remoteConnectionHelp.sshEmptyHelp;
         },
         {
-          directory: t(($) => {
-            return $.connectors.catalog.remoteAccess;
-          }),
+          directory: t("connectors.catalog.remoteAccess"),
         },
       )}
     </p>
@@ -1059,35 +896,25 @@ function VncSshConnectionFields({ disabled }: { readonly disabled: boolean }) {
         htmlFor="vnc-ssh-connection"
         className="text-sm font-medium text-foreground"
       >
-        {t(($) => {
-          return $.vnc.transport.sshConnection;
-        })}
+        {t("vnc.transport.sshConnection")}
       </label>
       {connections.state === "hasError" ? (
         <div
           role="alert"
           className="flex items-center justify-between gap-3 text-sm"
         >
-          <p>
-            {t(($) => {
-              return $.vnc.transport.loadFailed;
-            })}
-          </p>
+          <p>{t("vnc.transport.loadFailed")}</p>
         </div>
       ) : connections.state === "loading" ? (
         <Skeleton
           role="status"
           aria-busy="true"
-          aria-label={t(($) => {
-            return $.vnc.transport.loading;
-          })}
+          aria-label={t("vnc.transport.loading")}
           className="h-9 w-full"
         />
       ) : connections.data === null ? (
         <p role="alert" className="text-sm">
-          {t(($) => {
-            return $.vnc.transport.unavailable;
-          })}
+          {t("vnc.transport.unavailable")}
         </p>
       ) : (
         <Select
@@ -1132,9 +959,7 @@ function VncSshConnectionFields({ disabled }: { readonly disabled: boolean }) {
       )}
       {selectedUnavailable && (
         <p role="alert" className="text-sm text-muted-foreground">
-          {t(($) => {
-            return $.vnc.transport.selectionUnavailable;
-          })}
+          {t("vnc.transport.selectionUnavailable")}
         </p>
       )}
       <VncSshConnectionHelp isEmpty={isEmpty} />
@@ -1177,9 +1002,7 @@ function VncRsaPinFields({ disabled }: { readonly disabled: boolean }) {
         htmlFor="vnc-rsa-pin"
         className="text-sm font-medium text-foreground"
       >
-        {t(($) => {
-          return $.vnc.rsaAes.pin;
-        })}
+        {t("vnc.rsaAes.pin")}
       </label>
       <Input
         id="vnc-rsa-pin"
@@ -1196,17 +1019,13 @@ function VncRsaPinFields({ disabled }: { readonly disabled: boolean }) {
         }}
       />
       <p id="vnc-rsa-pin-help" className="text-xs text-muted-foreground">
-        {t(($) => {
-          return $.vnc.rsaAes.pinHelp;
-        })}
+        {t("vnc.rsaAes.pinHelp")}
       </p>
       <label
         htmlFor="vnc-rsa-public-key"
         className="text-sm font-medium text-foreground"
       >
-        {t(($) => {
-          return $.vnc.rsaAes.publicKey;
-        })}
+        {t("vnc.rsaAes.publicKey")}
       </label>
       <Textarea
         id="vnc-rsa-public-key"
@@ -1230,14 +1049,10 @@ function VncRsaPinFields({ disabled }: { readonly disabled: boolean }) {
           detach(importKey(form, signal), Reason.DomCallback);
         }}
       >
-        {t(($) => {
-          return $.vnc.rsaAes.importKey;
-        })}
+        {t("vnc.rsaAes.importKey")}
       </Button>
       <p id="vnc-rsa-import-help" className="text-xs text-muted-foreground">
-        {t(($) => {
-          return $.vnc.rsaAes.importHelp;
-        })}
+        {t("vnc.rsaAes.importHelp")}
       </p>
       {editor.rsaImportedModulusBits !== null && (
         <p role="status">
@@ -1265,9 +1080,7 @@ function VncCertificateNameField() {
         htmlFor="vnc-server-name"
         className="text-sm font-medium text-foreground"
       >
-        {t(($) => {
-          return $.remoteConnectionHelp.certificateLabel;
-        })}
+        {t("remoteConnectionHelp.certificateLabel")}
       </label>
       <Input
         id="vnc-server-name"
@@ -1278,9 +1091,7 @@ function VncCertificateNameField() {
         onChange={(event) => {
           editServerName(event.currentTarget.value);
         }}
-        placeholder={t(($) => {
-          return $.vnc.security.serverNameHint;
-        })}
+        placeholder={t("vnc.security.serverNameHint")}
       />
     </>
   );
@@ -1296,15 +1107,11 @@ export function VncTlsFields({ disabled }: { readonly disabled: boolean }) {
   const trustItems = [
     {
       value: "system",
-      label: t(($) => {
-        return $.vnc.security.system;
-      }),
+      label: t("vnc.security.system"),
     },
     {
       value: "custom_ca",
-      label: t(($) => {
-        return $.vnc.security.custom;
-      }),
+      label: t("vnc.security.custom"),
     },
   ];
   if (isRsaAesProfile(profile)) {
@@ -1320,9 +1127,7 @@ export function VncTlsFields({ disabled }: { readonly disabled: boolean }) {
         htmlFor="vnc-trust"
         className="text-sm font-medium text-foreground"
       >
-        {t(($) => {
-          return $.vnc.security.title;
-        })}
+        {t("vnc.security.title")}
       </label>
       <Select
         items={trustItems}
@@ -1350,9 +1155,7 @@ export function VncTlsFields({ disabled }: { readonly disabled: boolean }) {
         </SelectContent>
       </Select>
       <p className="text-sm text-muted-foreground">
-        {t(($) => {
-          return $.remoteConnectionHelp.certificateTrust;
-        })}
+        {t("remoteConnectionHelp.certificateTrust")}
       </p>
       {trust === "custom_ca" && (
         <div className="grid gap-2 text-sm">
@@ -1360,9 +1163,7 @@ export function VncTlsFields({ disabled }: { readonly disabled: boolean }) {
             htmlFor="vnc-ca-bundle"
             className="text-sm font-medium text-foreground"
           >
-            {t(($) => {
-              return $.vnc.security.caBundle;
-            })}
+            {t("vnc.security.caBundle")}
           </label>
           <Textarea
             id="vnc-ca-bundle"
@@ -1374,15 +1175,11 @@ export function VncTlsFields({ disabled }: { readonly disabled: boolean }) {
             onChange={(event) => {
               editCaBundle(event.currentTarget.value);
             }}
-            placeholder={t(($) => {
-              return $.vnc.security.caHint;
-            })}
+            placeholder={t("vnc.security.caHint")}
             className="min-h-32 font-mono text-xs"
           />
           <p id="vnc-ca-help" className="text-xs text-muted-foreground">
-            {t(($) => {
-              return $.vnc.security.caHelp;
-            })}
+            {t("vnc.security.caHelp")}
           </p>
         </div>
       )}
@@ -1404,63 +1201,43 @@ function VncAuthenticationMethodSelector({
     ...kerberosItems,
     {
       value: "rsa_aes_ra2",
-      label: t(($) => {
-        return $.vnc.rsaAes.passwordMethod;
-      }),
+      label: t("vnc.rsaAes.passwordMethod"),
     },
     {
       value: "rsa_aes_ra2_username_password",
-      label: t(($) => {
-        return $.vnc.rsaAes.usernamePasswordMethod;
-      }),
+      label: t("vnc.rsaAes.usernamePasswordMethod"),
     },
     {
       value: "x509_vnc",
-      label: t(($) => {
-        return $.vnc.credential.method;
-      }),
+      label: t("vnc.credential.method"),
     },
     {
       value: "x509_plain",
-      label: t(($) => {
-        return $.vnc.credential.usernamePasswordMethod;
-      }),
+      label: t("vnc.credential.usernamePasswordMethod"),
     },
     {
       value: "qemu_x509_sasl",
-      label: t(($) => {
-        return $.vnc.security.qemuX509Sasl;
-      }),
+      label: t("vnc.security.qemuX509Sasl"),
     },
     {
       value: "client_certificate_none",
-      label: t(($) => {
-        return $.vnc.security.clientCertificateNone;
-      }),
+      label: t("vnc.security.clientCertificateNone"),
     },
     {
       value: "client_certificate_vnc",
-      label: t(($) => {
-        return $.vnc.security.clientCertificateVnc;
-      }),
+      label: t("vnc.security.clientCertificateVnc"),
     },
     {
       value: "apple_dh",
-      label: t(($) => {
-        return $.vnc.credential.appleDhMethod;
-      }),
+      label: t("vnc.credential.appleDhMethod"),
     },
     {
       value: "apple_srp",
-      label: t(($) => {
-        return $.vnc.credential.appleSrpMethod;
-      }),
+      label: t("vnc.credential.appleSrpMethod"),
     },
     {
       value: "apple_rsa_srp",
-      label: t(($) => {
-        return $.vnc.credential.appleRsaSrpMethod;
-      }),
+      label: t("vnc.credential.appleRsaSrpMethod"),
     },
   ];
   return (
@@ -1469,9 +1246,7 @@ function VncAuthenticationMethodSelector({
         htmlFor="vnc-auth-method"
         className="text-sm font-medium text-foreground"
       >
-        {t(($) => {
-          return $.vnc.credential.authentication;
-        })}
+        {t("vnc.credential.authentication")}
       </label>
       <Select
         items={profileItems}
@@ -1541,9 +1316,7 @@ function VncClientCertificateInputs({
     <>
       <label className="grid gap-2">
         <span className="text-sm font-medium text-foreground">
-          {t(($) => {
-            return $.vnc.credential.certificateChain;
-          })}
+          {t("vnc.credential.certificateChain")}
         </span>
         <Textarea
           ref={mountSecret}
@@ -1556,9 +1329,7 @@ function VncClientCertificateInputs({
       </label>
       <label className="grid gap-2">
         <span className="text-sm font-medium text-foreground">
-          {t(($) => {
-            return $.vnc.credential.privateKey;
-          })}
+          {t("vnc.credential.privateKey")}
         </span>
         <Textarea
           ref={mountSecret}
@@ -1570,9 +1341,7 @@ function VncClientCertificateInputs({
         />
       </label>
       <p className="text-sm text-muted-foreground">
-        {t(($) => {
-          return $.vnc.credential.clientKeyHelp;
-        })}
+        {t("vnc.credential.clientKeyHelp")}
       </p>
     </>
   );
@@ -1604,12 +1373,8 @@ function VncPasswordInput({
           className="text-sm font-medium text-foreground"
         >
           {classic
-            ? t(($) => {
-                return $.vnc.credential.password;
-              })
-            : t(($) => {
-                return $.vnc.credential.usernamePassword;
-              })}
+            ? t("vnc.credential.password")
+            : t("vnc.credential.usernamePassword")}
         </label>
         {classic && (
           <VncPasswordHelp apple={profile === "apple_vnc_password"} />
@@ -1639,16 +1404,10 @@ function VncPasswordInput({
         }
         placeholder={
           optional
-            ? t(($) => {
-                return $.remoteControlSetup.keepSavedSecret;
-              })
+            ? t("remoteControlSetup.keepSavedSecret")
             : classic
-              ? t(($) => {
-                  return $.remoteConnectionHelp.passwordPlaceholder;
-                })
-              : t(($) => {
-                  return $.vnc.credential.usernamePasswordHint;
-                })
+              ? t("remoteConnectionHelp.passwordPlaceholder")
+              : t("vnc.credential.usernamePasswordHint")
         }
       />
     </div>
@@ -1670,9 +1429,7 @@ function VncUsernameInput({
           htmlFor="vnc-username"
           className="text-sm font-medium text-foreground"
         >
-          {t(($) => {
-            return $.vnc.credential.username;
-          })}
+          {t("vnc.credential.username")}
         </label>
         <RemoteUsernameHelp />
       </div>
@@ -1693,9 +1450,7 @@ function VncUsernameInput({
         pattern={
           method === "qemu_scram_sha256" ? "(?!.*[,=])[!-~]{1,255}" : undefined
         }
-        placeholder={t(($) => {
-          return $.vnc.credential.usernameHint;
-        })}
+        placeholder={t("vnc.credential.usernameHint")}
       />
     </div>
   );
@@ -1777,18 +1532,14 @@ export function VncCredentialFields({
       ) : (
         <label className="grid gap-2">
           <span className="text-sm font-medium text-foreground">
-            {t(($) => {
-              return $.vnc.credential.name;
-            })}
+            {t("vnc.credential.name")}
           </span>
           <Input
             name="credentialName"
             required
             maxLength={VNC_DISPLAY_NAME_MAX_LENGTH}
             defaultValue={credential?.name ?? ""}
-            placeholder={t(($) => {
-              return $.vnc.credential.nameHint;
-            })}
+            placeholder={t("vnc.credential.nameHint")}
           />
         </label>
       )}
@@ -1800,24 +1551,12 @@ export function VncCredentialFields({
       )}
       {credential && connectionLogin && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-          <span>
-            {t(($) => {
-              return $.vnc.credential.authentication;
-            })}
-          </span>
+          <span>{t("vnc.credential.authentication")}</span>
           <span className="text-foreground">
             <VncAuthenticationLabel method={method} />
           </span>
-          <RemoteFieldHelp
-            title={t(($) => {
-              return $.remoteControlSetup.loginHeading;
-            })}
-          >
-            <p>
-              {t(($) => {
-                return $.remoteControlSetup.keepSavedLoginHelp;
-              })}
-            </p>
+          <RemoteFieldHelp title={t("remoteControlSetup.loginHeading")}>
+            <p>{t("remoteControlSetup.keepSavedLoginHelp")}</p>
           </RemoteFieldHelp>
         </div>
       )}
@@ -1842,11 +1581,7 @@ function VncCredentialLoadError() {
       role="alert"
       className="flex items-center justify-between gap-3 text-sm"
     >
-      <p>
-        {t(($) => {
-          return $.vnc.loadFailed;
-        })}
-      </p>
+      <p>{t("vnc.loadFailed")}</p>
     </div>
   );
 }
@@ -1903,9 +1638,7 @@ function VncSavedLoginPicker({
       <LoadingSkeleton
         variant="text"
         className="min-w-0 max-w-28 flex-1 w-auto"
-        label={t(($) => {
-          return $.vnc.loading;
-        })}
+        label={t("vnc.loading")}
       />
     );
   }
@@ -1950,9 +1683,7 @@ function VncCredentialStatus() {
   if (credentials.data === null) {
     return (
       <p role="alert" className="text-sm">
-        {t(($) => {
-          return $.vnc.unavailable;
-        })}
+        {t("vnc.unavailable")}
       </p>
     );
   }
@@ -1979,9 +1710,7 @@ export function VncCredentialSelection({
     <fieldset className="grid min-w-0 gap-4">
       <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold">
-          {t(($) => {
-            return $.remoteControlSetup.loginHeading;
-          })}
+          {t("remoteControlSetup.loginHeading")}
         </h3>
         <VncSavedLoginPicker
           disabled={disabled}
@@ -1991,9 +1720,7 @@ export function VncCredentialSelection({
       <VncCredentialStatus />
       {selectedCredentialUnavailable && (
         <p role="alert" className="text-sm text-muted-foreground">
-          {t(($) => {
-            return $.vnc.errors.credentialUnavailable;
-          })}
+          {t("vnc.errors.credentialUnavailable")}
         </p>
       )}
       {login && (
@@ -2061,9 +1788,7 @@ export function VncCredentialImpact({
               },
               { count: credential.hosts.length },
             )
-          : t(($) => {
-              return $.vnc.credential.unused;
-            })}
+          : t("vnc.credential.unused")}
       </p>
       {credential.hosts.length > 0 && (
         <ul className="grid list-disc gap-1 pl-5 leading-6 marker:text-muted-foreground">

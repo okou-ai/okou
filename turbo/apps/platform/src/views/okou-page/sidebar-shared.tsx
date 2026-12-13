@@ -15,9 +15,7 @@ import { assistantName$ } from "../../signals/branding.ts";
 export function useChatListFilterOptions() {
   const { t } = useTranslation();
   const all = useResolved(archiveListFilter$) === "all";
-  const showAllChats = t(($) => {
-    return $.chat.sidebar.showAllChats;
-  });
+  const showAllChats = t("chat.sidebar.showAllChats");
   return {
     unarchivedLabel: t(($) => {
       return all ? $.chat.sidebar.unarchived : $.chat.sidebar.inbox;
@@ -30,11 +28,7 @@ export function useChatListFilterOptions() {
     }),
     showWithArchived: {
       filter: "withArchived",
-      label: all
-        ? showAllChats
-        : t(($) => {
-            return $.chat.sidebar.showArchivedChats;
-          }),
+      label: all ? showAllChats : t("chat.sidebar.showArchivedChats"),
     },
     showAll: {
       filter: all ? "withArchived" : "unarchived",
@@ -113,21 +107,11 @@ export function ChatThreadStateText({
     return null;
   }
   const labels = {
-    running: t(($) => {
-      return $.activity.statuses.running;
-    }),
-    muted: t(($) => {
-      return $.chat.sidebar.muted;
-    }),
-    unread: t(($) => {
-      return $.chat.sidebar.unread;
-    }),
-    draft: t(($) => {
-      return $.chat.sidebar.draft;
-    }),
-    pinned: t(($) => {
-      return $.chat.sidebar.pinned;
-    }),
+    running: t("activity.statuses.running"),
+    muted: t("chat.sidebar.muted"),
+    unread: t("chat.sidebar.unread"),
+    draft: t("chat.sidebar.draft"),
+    pinned: t("chat.sidebar.pinned"),
   };
 
   return <span className="sr-only"> {labels[state]}</span>;

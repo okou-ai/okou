@@ -182,14 +182,10 @@ function WorkflowComposerPlaceholder({
       ) : (
         <div aria-hidden="true">
           <span className="block truncate composer-wide:hidden">
-            {t(($) => {
-              return $.chat.composer.emptyPromptCompact;
-            })}
+            {t("chat.composer.emptyPromptCompact")}
           </span>
           <span className="hidden truncate composer-wide:block">
-            {t(($) => {
-              return $.chat.composer.emptyPrompt;
-            })}
+            {t("chat.composer.emptyPrompt")}
           </span>
         </div>
       )}
@@ -226,24 +222,16 @@ function FollowupAcceptButton({
         "pointer-events-auto shrink-0 rounded-md border-state-pressed text-[13px]",
         !touch && "pr-1",
       )}
-      aria-label={t(($) => {
-        return $.chat.composer.useSuggestion;
-      })}
+      aria-label={t("chat.composer.useSuggestion")}
       onClick={onAccept}
     >
       {touch ? (
-        t(($) => {
-          return $.chat.composer.followupTouchLabel;
-        })
+        t("chat.composer.followupTouchLabel")
       ) : (
         <>
-          {t(($) => {
-            return $.chat.composer.followupAcceptLabel;
-          })}
+          {t("chat.composer.followupAcceptLabel")}
           <Kbd aria-hidden="true" className="bg-state-pressed">
-            {t(($) => {
-              return $.chat.composer.followupTabLabel;
-            })}
+            {t("chat.composer.followupTabLabel")}
           </Kbd>
         </>
       )}
@@ -535,9 +523,7 @@ function useCreateSlashActions(
       keywords: [task === "visualization" ? "chart" : task],
       hint:
         task === "image"
-          ? t(($) => {
-              return $.settings.paidTools.tools["image-generation"].description;
-            })
+          ? t("settings.paidTools.tools.image-generation.description")
           : undefined,
       run: () => {
         leaveSlash(true);
@@ -1124,12 +1110,7 @@ function useFollowupPlaceholder(
     return acceptFollowupWithMethod("button");
   };
   const displayPlaceholder =
-    followup ||
-    (showDefaultPlaceholder
-      ? t(($) => {
-          return $.chat.composer.emptyPrompt;
-        })
-      : "");
+    followup || (showDefaultPlaceholder ? t("chat.composer.emptyPrompt") : "");
   const tabEnabled = Boolean(followup) && !hasInput && !sessionActive;
   const tabKey = tabEnabled ? (source?.eventId ?? "") : "";
   const placeholderRef = (element: HTMLDivElement | null) => {

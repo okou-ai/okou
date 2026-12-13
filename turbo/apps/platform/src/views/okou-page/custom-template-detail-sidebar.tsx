@@ -58,9 +58,7 @@ export function SharedByLabel({
   return (
     <>
       {ownerDisplayName === null
-        ? t(($) => {
-            return $.templates.sharedByMember;
-          })
+        ? t("templates.sharedByMember")
         : t(
             ($) => {
               return $.templates.sharedBy;
@@ -90,20 +88,14 @@ function VisibilityOptionList({
           onChange(next);
         }
       }}
-      aria-label={t(($) => {
-        return $.templates.visibility.change;
-      })}
+      aria-label={t("templates.visibility.change")}
     >
       {VISIBILITY_OPTIONS.map((value) => {
         const Icon = value === "private" ? Lock : Users;
         const label =
           value === "private"
-            ? t(($) => {
-                return $.templates.visibility.private;
-              })
-            : t(($) => {
-                return $.templates.visibility.organization;
-              });
+            ? t("templates.visibility.private")
+            : t("templates.visibility.organization");
         return (
           <DropdownMenuRadioItem
             key={value}
@@ -126,12 +118,8 @@ function VisibilityOptionList({
                 className="block text-xs text-muted-foreground"
               >
                 {value === "private"
-                  ? t(($) => {
-                      return $.templates.visibility.privateState;
-                    })
-                  : t(($) => {
-                      return $.templates.visibility.organizationState;
-                    })}
+                  ? t("templates.visibility.privateState")
+                  : t("templates.visibility.organizationState")}
               </span>
             </span>
             <DropdownMenuRadioItemIndicator className="mt-0.5" />
@@ -159,25 +147,15 @@ function CustomTemplateVisibilityControl({
       icon={detail.visibility === "private" ? Lock : Users}
       level={
         detail.visibility === "private"
-          ? t(($) => {
-              return $.templates.visibility.private;
-            })
-          : t(($) => {
-              return $.templates.visibility.organization;
-            })
+          ? t("templates.visibility.private")
+          : t("templates.visibility.organization")
       }
       consequence={
         detail.visibility === "private"
-          ? t(($) => {
-              return $.templates.visibility.privateState;
-            })
-          : t(($) => {
-              return $.templates.visibility.organizationState;
-            })
+          ? t("templates.visibility.privateState")
+          : t("templates.visibility.organizationState")
       }
-      triggerLabel={t(($) => {
-        return $.artifacts.templates.visibility.changeLabel;
-      })}
+      triggerLabel={t("artifacts.templates.visibility.changeLabel")}
     >
       <VisibilityOptionList
         templateId={detail.id}
@@ -242,9 +220,7 @@ export function CustomTemplateTitleInput({
           disabled={saving}
           rows={1}
           maxLength={255}
-          aria-label={t(($) => {
-            return $.templates.actions.rename;
-          })}
+          aria-label={t("templates.actions.rename")}
           className={TEMPLATE_DETAIL_TITLE_TEXTAREA}
           onChange={(event) => {
             // The field always renders inside the mirror that sizes it.
@@ -268,9 +244,7 @@ export function CustomTemplateTitleInput({
       </div>
       {saveLoadable.state === "hasError" ? (
         <span role="alert" className="shrink-0 text-xs text-destructive">
-          {t(($) => {
-            return $.templates.renameFailed;
-          })}
+          {t("templates.renameFailed")}
         </span>
       ) : null}
     </>
@@ -317,9 +291,7 @@ export function CustomTemplateDeleteButton({
   const requestDelete = useSet(requestDeleteCustomTemplate$);
   return (
     <TemplateDetailDeleteButton
-      label={t(($) => {
-        return $.templates.actions.delete;
-      })}
+      label={t("templates.actions.delete")}
       onDelete={() => {
         requestDelete({ id: detail.id, title: detail.title });
       }}

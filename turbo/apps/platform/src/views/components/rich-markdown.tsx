@@ -182,11 +182,7 @@ function MediaImage({
           data-testid="markdown-image-preview-loading"
           role={imageStatus === "error" ? "status" : undefined}
           aria-label={
-            imageStatus === "error"
-              ? t(($) => {
-                  return $.artifacts.access.title;
-                })
-              : undefined
+            imageStatus === "error" ? t("artifacts.access.title") : undefined
           }
           className="col-start-1 row-start-1 z-10 flex h-full w-full min-h-0 min-w-0 items-center justify-center bg-muted/70 text-muted-foreground"
         >
@@ -459,13 +455,7 @@ function ResolvedDocumentImage({
   const { t } = useTranslation();
   const source = useLoadable(preview.imageUrl$);
   if (source.state === "hasError") {
-    return (
-      <span role="status">
-        {t(($) => {
-          return $.artifacts.access.title;
-        })}
-      </span>
-    );
+    return <span role="status">{t("artifacts.access.title")}</span>;
   }
   return (
     <img
@@ -707,9 +697,7 @@ export function SharedThreadArtifactCard({
         testId="markdown-artifact-preview-video"
         unavailableLabel={
           resourceUrl.state === "hasError"
-            ? t(($) => {
-                return $.artifacts.access.title;
-              })
+            ? t("artifacts.access.title")
             : undefined
         }
       />
@@ -734,9 +722,7 @@ export function SharedThreadArtifactCard({
           role="status"
           className="absolute inset-0 flex items-center justify-center px-3 text-sm text-muted-foreground"
         >
-          {t(($) => {
-            return $.artifacts.access.title;
-          })}
+          {t("artifacts.access.title")}
         </span>
       ) : signals.kind === "html" ? (
         <SitePreviewContent

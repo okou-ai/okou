@@ -129,9 +129,7 @@ export function ArtifactCatalogRowActions({
             }}
           >
             <MessageSquarePlus aria-hidden="true" />
-            {t(($) => {
-              return $.artifacts.library.addToChat;
-            })}
+            {t("artifacts.library.addToChat")}
           </DropdownMenuItem>
         )}
         {sourceId && (
@@ -153,9 +151,7 @@ export function ArtifactCatalogRowActions({
             }}
           >
             <ArrowUpRight aria-hidden="true" />
-            {t(($) => {
-              return $.artifacts.library.openSourceChat;
-            })}
+            {t("artifacts.library.openSourceChat")}
           </DropdownMenuItem>
         )}
       </ArtifactDeleteMoreMenu>

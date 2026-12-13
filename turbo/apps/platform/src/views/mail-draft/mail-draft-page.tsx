@@ -28,9 +28,7 @@ export function MailDraftPage({
           <MailDraftPanel signals={signals} />
         ) : (
           <div className="flex flex-1 items-center justify-center p-6 text-center text-sm text-muted-foreground">
-            {t(($) => {
-              return $.chat.mail.unavailable;
-            })}
+            {t("chat.mail.unavailable")}
           </div>
         )}
       </div>

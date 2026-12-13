@@ -32,18 +32,14 @@ function usePaidToolNoticeRow(
   if (disabled.state === "loading") {
     return {
       kind: "pending",
-      message: t(($) => {
-        return $.settings.paidTools.loading;
-      }),
+      message: t("settings.paidTools.loading"),
       action: null,
     };
   }
   if (disabled.state === "hasError") {
     return {
       kind: "settled",
-      message: t(($) => {
-        return $.settings.paidTools.loadError;
-      }),
+      message: t("settings.paidTools.loadError"),
       action: null,
     };
   }
@@ -59,17 +55,13 @@ function usePaidToolNoticeRow(
     ...(blocked.includes("image-generation") && onDiscardImage
       ? {
           discard: {
-            label: t(($) => {
-              return $.settings.shared.discard;
-            }),
+            label: t("settings.shared.discard"),
             run: onDiscardImage,
           },
         }
       : {}),
     action: {
-      label: t(($) => {
-        return $.settings.paidTools.openSettings;
-      }),
+      label: t("settings.paidTools.openSettings"),
       run: () => {
         detach(openSettings("tools", signal), Reason.DomCallback);
       },

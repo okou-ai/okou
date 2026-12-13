@@ -881,13 +881,7 @@ const syncCurrentChatThreadDocumentTitle$ = command(
     const meta = get(threadMeta(threadId));
     signal.throwIfAborted();
     if (meta) {
-      set(
-        updateDocumentTitle$,
-        meta.title ??
-          i18n.t(($) => {
-            return $.chat.newChat;
-          }),
-      );
+      set(updateDocumentTitle$, meta.title ?? i18n.t("chat.newChat"));
     }
   },
 );

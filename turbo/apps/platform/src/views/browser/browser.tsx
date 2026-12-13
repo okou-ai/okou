@@ -82,11 +82,7 @@ function BrowserOperationError({
     return Boolean(occurrence);
   });
   const message =
-    failures.length > 0
-      ? t(($) => {
-          return $.browserViewer.operationFailed;
-        })
-      : undefined;
+    failures.length > 0 ? t("browserViewer.operationFailed") : undefined;
   return (
     <TransientAlert
       occurrences={failures}
@@ -153,9 +149,7 @@ function BrowserSettings({
             <IconButton
               type="button"
               disabled={disabled}
-              aria-label={t(($) => {
-                return $.browserViewer.settings;
-              })}
+              aria-label={t("browserViewer.settings")}
               className="size-8"
             />
           }
@@ -165,9 +159,7 @@ function BrowserSettings({
         <DropdownMenuContent
           align="end"
           className="min-w-52"
-          aria-label={t(($) => {
-            return $.browserViewer.settings;
-          })}
+          aria-label={t("browserViewer.settings")}
         >
           <CaptureSettingsMenu
             signals={signals}
@@ -237,9 +229,7 @@ function CaptureSettingsMenu({
     <>
       <DropdownMenuSub>
         <DropdownMenuSubTrigger>
-          {t(($) => {
-            return $.browserViewer.format;
-          })}
+          {t("browserViewer.format")}
         </DropdownMenuSubTrigger>
         <DropdownMenuSubContent>
           <DropdownMenuRadioGroup
@@ -258,16 +248,10 @@ function CaptureSettingsMenu({
                 >
                   <span className="flex-1">
                     {format === "webp"
-                      ? t(($) => {
-                          return $.browserViewer.formatWebp;
-                        })
+                      ? t("browserViewer.formatWebp")
                       : format === "jpeg"
-                        ? t(($) => {
-                            return $.browserViewer.formatJpeg;
-                          })
-                        : t(($) => {
-                            return $.browserViewer.formatPng;
-                          })}
+                        ? t("browserViewer.formatJpeg")
+                        : t("browserViewer.formatPng")}
                   </span>
                   <DropdownMenuRadioItemIndicator />
                 </DropdownMenuRadioItem>
@@ -302,9 +286,7 @@ function QualitySettingsMenu({
   const values = useGet(signals.quality.values$);
   const begin = useSet(signals.quality.begin$);
   const reset = useSet(signals.quality.reset$);
-  const qualityLabel = t(($) => {
-    return $.browserViewer.quality;
-  });
+  const qualityLabel = t("browserViewer.quality");
   return (
     <DropdownMenuSub
       onOpenChange={(open, details) => {
@@ -319,9 +301,7 @@ function QualitySettingsMenu({
         <span className="flex-1">{qualityLabel}</span>
         {capture.format === "png" && (
           <span className="text-muted-foreground">
-            {t(($) => {
-              return $.browserViewer.qualityLossless;
-            })}
+            {t("browserViewer.qualityLossless")}
           </span>
         )}
       </DropdownMenuSubTrigger>
@@ -358,16 +338,10 @@ function QualitySettingsMenu({
                 }}
               >
                 {quality === 40
-                  ? t(($) => {
-                      return $.browserViewer.qualitySaver;
-                    })
+                  ? t("browserViewer.qualitySaver")
                   : quality === 70
-                    ? t(($) => {
-                        return $.browserViewer.qualityBalanced;
-                      })
-                    : t(($) => {
-                        return $.browserViewer.qualitySharper;
-                      })}
+                    ? t("browserViewer.qualityBalanced")
+                    : t("browserViewer.qualitySharper")}
               </DropdownMenuRadioItem>
             );
           })}
@@ -395,9 +369,7 @@ function QualityControls({
   const values = useGet(signals.quality.values$);
   const edit = useSet(signals.quality.edit$);
   const reset = useSet(signals.quality.reset$);
-  const qualityLabel = t(($) => {
-    return $.browserViewer.quality;
-  });
+  const qualityLabel = t("browserViewer.quality");
   return (
     <Field.Root invalid={values.invalid} className="space-y-2 px-2 pb-2">
       <div className="flex items-start gap-3">
@@ -472,9 +444,7 @@ function QualityControls({
         role="alert"
         className="text-xs text-destructive"
       >
-        {t(($) => {
-          return $.browserViewer.qualityInvalid;
-        })}
+        {t("browserViewer.qualityInvalid")}
       </Field.Error>
     </Field.Root>
   );
@@ -494,9 +464,7 @@ function ResolutionSettingsMenu({
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger>
-        {t(($) => {
-          return $.browserViewer.resolution;
-        })}
+        {t("browserViewer.resolution")}
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent>
         <DropdownMenuItem
@@ -511,9 +479,7 @@ function ResolutionSettingsMenu({
             );
           }}
         >
-          {t(($) => {
-            return $.browserViewer.automatic;
-          })}
+          {t("browserViewer.automatic")}
         </DropdownMenuItem>
         {captureResolutions.map(({ width: maxWidth, height: maxHeight }) => {
           return (
@@ -555,9 +521,7 @@ function WindowSettingsMenu({
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger>
-        {t(($) => {
-          return $.browserViewer.windowSize;
-        })}
+        {t("browserViewer.windowSize")}
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent>
         <DropdownMenuRadioGroup
@@ -576,16 +540,10 @@ function WindowSettingsMenu({
               >
                 <span className="flex-1">
                   {value === "off"
-                    ? t(($) => {
-                        return $.browserViewer.sizeOff;
-                      })
+                    ? t("browserViewer.sizeOff")
                     : value === "initial"
-                      ? t(($) => {
-                          return $.browserViewer.sizeInitial;
-                        })
-                      : t(($) => {
-                          return $.browserViewer.sizeLive;
-                        })}
+                      ? t("browserViewer.sizeInitial")
+                      : t("browserViewer.sizeLive")}
                 </span>
                 <DropdownMenuRadioItemIndicator />
               </DropdownMenuRadioItem>
@@ -599,9 +557,7 @@ function WindowSettingsMenu({
           }}
         >
           <Maximize2 size={14} />
-          {t(($) => {
-            return $.browserViewer.syncSize;
-          })}
+          {t("browserViewer.syncSize")}
         </DropdownMenuItem>
       </DropdownMenuSubContent>
     </DropdownMenuSub>
@@ -622,9 +578,7 @@ function TransportSettingsMenu({
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger>
-        {t(($) => {
-          return $.browserViewer.transport;
-        })}
+        {t("browserViewer.transport")}
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent>
         <DropdownMenuRadioGroup
@@ -643,12 +597,8 @@ function TransportSettingsMenu({
               >
                 <span className="flex-1">
                   {value === "shared"
-                    ? t(($) => {
-                        return $.browserViewer.sharedTransport;
-                      })
-                    : t(($) => {
-                        return $.browserViewer.splitTransport;
-                      })}
+                    ? t("browserViewer.sharedTransport")
+                    : t("browserViewer.splitTransport")}
                 </span>
                 <DropdownMenuRadioItemIndicator />
               </DropdownMenuRadioItem>
@@ -714,12 +664,8 @@ function BrowserAddress({
         <Input
           ref={addressRef}
           data-browser-address
-          aria-label={t(($) => {
-            return $.browserViewer.address;
-          })}
-          placeholder={t(($) => {
-            return $.browserSession.addressPlaceholder;
-          })}
+          aria-label={t("browserViewer.address")}
+          placeholder={t("browserSession.addressPlaceholder")}
           className="h-8 min-w-0 flex-1"
           value={address}
           inputMode="url"
@@ -818,9 +764,7 @@ function BrowserHistoryButtons({
       <IconButton
         type="button"
         className="size-8"
-        aria-label={t(($) => {
-          return $.browserViewer.back;
-        })}
+        aria-label={t("browserViewer.back")}
         disabled={!streaming || !entries?.canGoBack || navigating}
         onClick={() => {
           onNavigate("back");
@@ -831,9 +775,7 @@ function BrowserHistoryButtons({
       <IconButton
         type="button"
         className="size-8"
-        aria-label={t(($) => {
-          return $.browserViewer.forward;
-        })}
+        aria-label={t("browserViewer.forward")}
         disabled={!streaming || !entries?.canGoForward || navigating}
         onClick={() => {
           onNavigate("forward");
@@ -893,9 +835,7 @@ function BrowserNavigation({
       <IconButton
         type="button"
         className="size-8"
-        aria-label={t(($) => {
-          return $.browserViewer.reload;
-        })}
+        aria-label={t("browserViewer.reload")}
         disabled={!streaming || navigating}
         onClick={() => {
           detach(navigate("reload", pageSignal), Reason.DomCallback);
@@ -1050,9 +990,7 @@ function BrowserTabPicker({
         render={
           <IconButton
             type="button"
-            aria-label={t(($) => {
-              return $.browserViewer.allTabs;
-            })}
+            aria-label={t("browserViewer.allTabs")}
             className="size-8"
           />
         }
@@ -1106,9 +1044,7 @@ function BrowserNewTabButton({
     <IconButton
       data-browser-new-tab
       type="button"
-      aria-label={t(($) => {
-        return $.browserViewer.newTab;
-      })}
+      aria-label={t("browserViewer.newTab")}
       disabled={!canCreateTab || creating}
       className="size-8"
       onClick={() => {
@@ -1146,13 +1082,8 @@ function BrowserTabs({
   const title = (id: string, value: string) => {
     return (selectedTabId === id && navigation?.url === "about:blank") ||
       value === "about:blank"
-      ? t(($) => {
-          return $.browserSession.blankTabTitle;
-        })
-      : value ||
-          t(($) => {
-            return $.browserViewer.untitledTab;
-          });
+      ? t("browserSession.blankTabTitle")
+      : value || t("browserViewer.untitledTab");
   };
   return (
     <div
@@ -1309,9 +1240,7 @@ function BrowserRecoveryActions({
             detach(navigate("reload", pageSignal), Reason.DomCallback);
           }}
         >
-          {t(($) => {
-            return $.browserViewer.reload;
-          })}
+          {t("browserViewer.reload")}
         </Button>
       )}
       {controls.showImageRetry ? (
@@ -1324,9 +1253,7 @@ function BrowserRecoveryActions({
             detach(retryImage(pageSignal), Reason.DomCallback);
           }}
         >
-          {t(($) => {
-            return $.browserViewer.retryImage;
-          })}
+          {t("browserViewer.retryImage")}
         </Button>
       ) : (
         controls.showRecovery && (
@@ -1339,9 +1266,7 @@ function BrowserRecoveryActions({
               detach(reconnect(pageSignal), Reason.DomCallback);
             }}
           >
-            {t(($) => {
-              return $.browserViewer.reconnect;
-            })}
+            {t("browserViewer.reconnect")}
           </Button>
         )
       )}
@@ -1354,9 +1279,7 @@ function BrowserRecoveryActions({
             detach(onCreate(), Reason.DomCallback);
           }}
         >
-          {t(($) => {
-            return $.browserViewer.newTab;
-          })}
+          {t("browserViewer.newTab")}
         </Button>
       )}
     </>
@@ -1368,24 +1291,14 @@ function useBrowserStatusText(signals: BrowserSignals, recovering: boolean) {
   const controls = useGet(signals.controls$);
   const presentation = useGet(signals.presentation$);
   return recovering || presentation.status === "connecting"
-    ? t(($) => {
-        return $.browserViewer.connecting;
-      })
+    ? t("browserViewer.connecting")
     : presentation.status === "paused"
-      ? t(($) => {
-          return $.browserViewer.paused;
-        })
+      ? t("browserViewer.paused")
       : controls.empty
-        ? t(($) => {
-            return $.browserViewer.noTabs;
-          })
+        ? t("browserViewer.noTabs")
         : presentation.status === "disconnected"
-          ? t(($) => {
-              return $.browserViewer.disconnected;
-            })
-          : t(($) => {
-              return $.browserViewer.unavailable;
-            });
+          ? t("browserViewer.disconnected")
+          : t("browserViewer.unavailable");
 }
 
 function BrowserStatus({
@@ -1464,19 +1377,13 @@ function BrowserClipboard({ signals }: { readonly signals: BrowserSignals }) {
     >
       <p>
         {clipboard.text
-          ? t(($) => {
-              return $.browserViewer.copyRecovery;
-            })
-          : t(($) => {
-              return $.browserViewer.copyUnavailable;
-            })}
+          ? t("browserViewer.copyRecovery")
+          : t("browserViewer.copyUnavailable")}
       </p>
       {clipboard.text !== null && (
         <Textarea
           data-browser-clipboard
-          aria-label={t(($) => {
-            return $.browserViewer.copiedText;
-          })}
+          aria-label={t("browserViewer.copiedText")}
           value={clipboard.text}
           readOnly
           onFocus={(event) => {
@@ -1501,9 +1408,7 @@ function BrowserClipboard({ signals }: { readonly signals: BrowserSignals }) {
             return dismiss();
           }}
         >
-          {t(($) => {
-            return $.browserViewer.dismiss;
-          })}
+          {t("browserViewer.dismiss")}
         </Button>
         {clipboard.text !== null && (
           <Button
@@ -1514,9 +1419,7 @@ function BrowserClipboard({ signals }: { readonly signals: BrowserSignals }) {
               detach(copyClipboard(pageSignal), Reason.DomCallback);
             }}
           >
-            {t(($) => {
-              return $.browserViewer.copyText;
-            })}
+            {t("browserViewer.copyText")}
           </Button>
         )}
       </div>
@@ -1536,9 +1439,7 @@ function BrowserInput({ signals }: { readonly signals: BrowserSignals }) {
       <Input
         ref={inputRef}
         data-browser-input
-        aria-label={t(($) => {
-          return $.browserViewer.remoteInput;
-        })}
+        aria-label={t("browserViewer.remoteInput")}
         disabled={!streaming}
         type={type}
         inputMode="text"
@@ -1609,9 +1510,7 @@ function BrowserContent({
           ref={canvasRef}
           data-browser-canvas
           role="img"
-          aria-label={t(($) => {
-            return $.browserViewer.liveView;
-          })}
+          aria-label={t("browserViewer.liveView")}
           aria-hidden={!canvasVisible}
           className="block h-full w-full object-contain"
         />
@@ -1670,9 +1569,7 @@ export function Browser({
       }}
       data-browser-viewer
       className="relative isolate flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-background text-foreground"
-      aria-label={t(($) => {
-        return $.browserViewer.browser;
-      })}
+      aria-label={t("browserViewer.browser")}
     >
       <BrowserTabs
         signals={signals}
@@ -1711,14 +1608,10 @@ function BrowserBlankPage() {
     <div className="flex h-full flex-col items-center justify-center px-8 pb-10 text-center">
       <Globe size={20} aria-hidden className="text-muted-foreground" />
       <p className="mt-3 text-sm font-medium text-foreground">
-        {t(($) => {
-          return $.browserSession.blankPage.title;
-        })}
+        {t("browserSession.blankPage.title")}
       </p>
       <p className="mt-1 max-w-72 text-xs leading-5 text-muted-foreground">
-        {t(($) => {
-          return $.browserSession.blankPage.description;
-        })}
+        {t("browserSession.blankPage.description")}
       </p>
     </div>
   );

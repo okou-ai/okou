@@ -59,12 +59,7 @@ export function UnsavedBar({
       >
         <div className="flex items-center gap-2 text-sm text-foreground">
           <Pencil size={18} className="shrink-0" />
-          <span>
-            {message ??
-              t(($) => {
-                return $.settings.workspace.unsaved.message;
-              })}
-          </span>
+          <span>{message ?? t("settings.workspace.unsaved.message")}</span>
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <Button
@@ -75,10 +70,7 @@ export function UnsavedBar({
             onClick={onDiscard}
             disabled={saving}
           >
-            {discardLabel ??
-              t(($) => {
-                return $.settings.shared.discard;
-              })}
+            {discardLabel ?? t("settings.shared.discard")}
           </Button>
           <Button
             data-testid="save-button"
@@ -97,10 +89,7 @@ export function UnsavedBar({
                 className="animate-spin mr-1.5"
               />
             ) : null}
-            {saveLabel ??
-              t(($) => {
-                return $.settings.shared.save;
-              })}
+            {saveLabel ?? t("settings.shared.save")}
           </Button>
         </div>
       </div>

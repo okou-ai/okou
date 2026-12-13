@@ -150,12 +150,8 @@ function TableExportMenu({
           <IconButton
             aria-label={
               pending
-                ? t(($) => {
-                    return $.markdown.tableExport.saving;
-                  })
-                : t(($) => {
-                    return $.markdown.tableExport.export;
-                  })
+                ? t("markdown.tableExport.saving")
+                : t("markdown.tableExport.export")
             }
             disabled={disabled}
             aria-busy={pending}
@@ -177,9 +173,7 @@ function TableExportMenu({
           }}
         >
           <Download />
-          {t(($) => {
-            return $.markdown.tableExport.excel;
-          })}
+          {t("markdown.tableExport.excel")}
         </DropdownMenuItem>
         <DropdownMenuItem
           className="[@media(hover:none),(pointer:coarse),(any-pointer:coarse)]:min-h-11"
@@ -189,9 +183,7 @@ function TableExportMenu({
           }}
         >
           <BrandGoogleDrive />
-          {t(($) => {
-            return $.markdown.tableExport.drive;
-          })}
+          {t("markdown.tableExport.drive")}
         </DropdownMenuItem>
         <DropdownMenuItem
           className="[@media(hover:none),(pointer:coarse),(any-pointer:coarse)]:min-h-11"
@@ -201,9 +193,7 @@ function TableExportMenu({
           }}
         >
           <BrandGoogleSheets />
-          {t(($) => {
-            return $.markdown.tableExport.sheets;
-          })}
+          {t("markdown.tableExport.sheets")}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -339,9 +329,7 @@ function ExpandTableTrigger() {
     <DialogTrigger
       render={
         <IconButton
-          aria-label={t(($) => {
-            return $.markdown.tableExport.expand;
-          })}
+          aria-label={t("markdown.tableExport.expand")}
           className="hidden shrink-0 text-muted-foreground hover:text-foreground group-has-[[data-has-overflow-x]]/table:flex [@media(hover:none),(pointer:coarse),(any-pointer:coarse)]:size-11"
         />
       }
@@ -359,18 +347,14 @@ function TableViewSegments() {
     <SegmentControl<TableViewMode>
       size="xs"
       defaultValue="table"
-      aria-label={t(($) => {
-        return $.markdown.tableExport.viewMode;
-      })}
+      aria-label={t("markdown.tableExport.viewMode")}
       className="[@media(hover:none),(pointer:coarse),(any-pointer:coarse)]:h-11"
     >
       <SegmentControlItem
         value="table"
         data-table-view-option="table"
         className="aspect-square px-0"
-        aria-label={t(($) => {
-          return $.markdown.tableExport.tableView;
-        })}
+        aria-label={t("markdown.tableExport.tableView")}
       >
         <Table2 aria-hidden="true" />
       </SegmentControlItem>
@@ -378,9 +362,7 @@ function TableViewSegments() {
         value="list"
         data-table-view-option="list"
         className="aspect-square px-0"
-        aria-label={t(($) => {
-          return $.markdown.tableExport.listView;
-        })}
+        aria-label={t("markdown.tableExport.listView")}
       >
         <List aria-hidden="true" />
       </SegmentControlItem>
@@ -440,9 +422,7 @@ function ExpandableTableDialog({
             <DialogClose
               render={
                 <IconButton
-                  aria-label={t(($) => {
-                    return $.actions.close;
-                  })}
+                  aria-label={t("actions.close")}
                   className="shrink-0 text-muted-foreground hover:text-foreground [@media(hover:none),(pointer:coarse),(any-pointer:coarse)]:size-11"
                 />
               }
@@ -521,9 +501,7 @@ function TableGoogleConnectionDialog({
             }}
           >
             {connecting && <Loader2 className="animate-spin" />}
-            {t(($) => {
-              return $.connectors.actions.connect;
-            })}
+            {t("connectors.actions.connect")}
           </Button>
         </DialogFooter>
       </DialogContent>

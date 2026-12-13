@@ -50,9 +50,7 @@ export function GetStartedCheckinDialog() {
           <div className="flex min-w-0 flex-1 flex-col gap-3 p-6">
             <DialogHeader>
               <DialogTitle className="pr-7">
-                {t(($) => {
-                  return $.chat.homePage.getStarted.intro.checkin.title;
-                })}
+                {t("chat.homePage.getStarted.intro.checkin.title")}
               </DialogTitle>
               <div className="min-h-5 text-sm text-muted-foreground">
                 {streak !== undefined &&
@@ -88,9 +86,7 @@ export function GetStartedCheckinDialog() {
             </DialogDescription>
             <DialogFooter className="mt-auto">
               <DialogClose render={<Button type="button" />}>
-                {t(($) => {
-                  return $.chat.homePage.getStarted.intro.checkin.confirm;
-                })}
+                {t("chat.homePage.getStarted.intro.checkin.confirm")}
               </DialogClose>
             </DialogFooter>
           </div>

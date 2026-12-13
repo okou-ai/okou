@@ -46,11 +46,7 @@ export const setupProjectPage$ = command(
     ]);
     signal.throwIfAborted();
     if (!project) {
-      toast.error(
-        i18n.t(($) => {
-          return $.projects.unavailable;
-        }),
-      );
+      toast.error(i18n.t("projects.unavailable"));
       set(detachedNavigateTo$, ROUTES.home, { replace: true });
       return;
     }

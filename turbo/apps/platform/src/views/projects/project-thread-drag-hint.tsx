@@ -38,9 +38,7 @@ export function ProjectThreadDragHint() {
         )}
         <span className="truncate">
           {hint.projectId === null
-            ? t(($) => {
-                return $.projects.remove;
-              })
+            ? t("projects.remove")
             : t(
                 ($) => {
                   return $.projects.moveTo;

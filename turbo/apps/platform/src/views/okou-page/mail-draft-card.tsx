@@ -38,29 +38,19 @@ function MailDraftCardShell({ children }: { readonly children: ReactNode }) {
 function statusLabel(status: MailDraftStatus): string {
   switch (status) {
     case "draft": {
-      return i18n.t(($) => {
-        return $.chat.mail.status.draft;
-      });
+      return i18n.t("chat.mail.status.draft");
     }
     case "queued": {
-      return i18n.t(($) => {
-        return $.chat.mail.status.queued;
-      });
+      return i18n.t("chat.mail.status.queued");
     }
     case "sending": {
-      return i18n.t(($) => {
-        return $.chat.mail.status.sending;
-      });
+      return i18n.t("chat.mail.status.sending");
     }
     case "sent": {
-      return i18n.t(($) => {
-        return $.chat.mail.status.sent;
-      });
+      return i18n.t("chat.mail.status.sent");
     }
     case "deleted": {
-      return i18n.t(($) => {
-        return $.chat.mail.status.deleted;
-      });
+      return i18n.t("chat.mail.status.deleted");
     }
   }
 }
@@ -85,9 +75,7 @@ function MailDraftCardSkeleton() {
 function mailDraftRecipients(draft: MailDraft): string {
   const firstRecipient = draft.to[0];
   if (!firstRecipient) {
-    return i18n.t(($) => {
-      return $.chat.mail.noRecipient;
-    });
+    return i18n.t("chat.mail.noRecipient");
   }
   return draft.to.length === 1
     ? firstRecipient
@@ -160,10 +148,7 @@ function MailDraftCardContent({
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium leading-5 text-foreground">
-          {draft.subject ||
-            t(($) => {
-              return $.chat.mail.noSubject;
-            })}
+          {draft.subject || t("chat.mail.noSubject")}
         </span>
         <span className="mt-0.5 block truncate text-xs text-muted-foreground">
           {t(
@@ -181,17 +166,11 @@ function MailDraftCardContent({
           status={bounced ? "bounced" : reconnect ? "reconnect" : draft.status}
         >
           {bounced
-            ? t(($) => {
-                return $.chat.mail.status.bounced;
-              })
+            ? t("chat.mail.status.bounced")
             : reconnecting
-              ? t(($) => {
-                  return $.chat.mail.reconnecting;
-                })
+              ? t("chat.mail.reconnecting")
               : reconnect
-                ? t(($) => {
-                    return $.chat.mail.needReconnect;
-                  })
+                ? t("chat.mail.needReconnect")
                 : statusLabel(draft.status)}
         </MailDraftStatusBadge>
         {!deleted ? <ChevronRight size={16} className="" /> : null}
@@ -262,9 +241,7 @@ function MailDraftCardState({ signals }: MailDraftCardProps) {
       >
         <AlertCircle size={20} className="shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1 line-clamp-2 text-sm text-muted-foreground">
-          {t(($) => {
-            return $.chat.mail.unavailable;
-          })}
+          {t("chat.mail.unavailable")}
         </span>
       </div>
     );
@@ -274,11 +251,7 @@ function MailDraftCardState({ signals }: MailDraftCardProps) {
   const deleted = draft.status === "deleted";
   const needsReconnect = draft.accessStatus === "reconnect";
   const selected = selectedMailDraftId === signals.mailDraftId;
-  const subject =
-    draft.subject ||
-    t(($) => {
-      return $.chat.mail.noSubjectPlain;
-    });
+  const subject = draft.subject || t("chat.mail.noSubjectPlain");
   const openDraft = () => {
     openSidebar(signals);
   };

@@ -31,12 +31,8 @@ export function AntigravitySignInDialog() {
   const close = useSet(closeAntigravitySignIn$);
   const title =
     dialog?.mode === "reconnect"
-      ? t(($) => {
-          return $.settings.models.deviceAuth.antigravity.reconnectTitle;
-        })
-      : t(($) => {
-          return $.settings.models.deviceAuth.antigravity.connectTitle;
-        });
+      ? t("settings.models.deviceAuth.antigravity.reconnectTitle")
+      : t("settings.models.deviceAuth.antigravity.connectTitle");
   return (
     <DeviceAuthDialogShell
       open={dialog !== null}
@@ -60,9 +56,7 @@ function AntigravitySignInBody({ reconnect }: { readonly reconnect: boolean }) {
     return (
       <DeviceAuthLoadingContent
         testId="antigravity-sign-in-loading"
-        label={t(($) => {
-          return $.settings.models.deviceAuth.antigravity.preparing;
-        })}
+        label={t("settings.models.deviceAuth.antigravity.preparing")}
       />
     );
   }
@@ -72,9 +66,7 @@ function AntigravitySignInBody({ reconnect }: { readonly reconnect: boolean }) {
         message={
           error ??
           (start.state === "hasError"
-            ? t(($) => {
-                return $.settings.models.deviceAuth.antigravity.failed;
-              })
+            ? t("settings.models.deviceAuth.antigravity.failed")
             : undefined)
         }
         testId="antigravity-sign-in-start"
@@ -83,12 +75,8 @@ function AntigravitySignInBody({ reconnect }: { readonly reconnect: boolean }) {
         }}
         label={
           reconnect
-            ? t(($) => {
-                return $.settings.models.deviceAuth.antigravity.reconnectAction;
-              })
-            : t(($) => {
-                return $.settings.models.deviceAuth.antigravity.signIn;
-              })
+            ? t("settings.models.deviceAuth.antigravity.reconnectAction")
+            : t("settings.models.deviceAuth.antigravity.signIn")
         }
       />
     );
@@ -119,9 +107,7 @@ function AntigravitySignInForm({
   const message =
     error ??
     (submission.state === "hasError" && !addressEditedSinceSubmit
-      ? t(($) => {
-          return $.settings.models.deviceAuth.antigravity.failed;
-        })
+      ? t("settings.models.deviceAuth.antigravity.failed")
       : null);
   return (
     <form
@@ -136,16 +122,8 @@ function AntigravitySignInForm({
       }}
     >
       <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3 text-xs leading-5 text-muted-foreground">
-        <p>
-          {t(($) => {
-            return $.settings.models.deviceAuth.antigravity.usageNotice;
-          })}
-        </p>
-        <p>
-          {t(($) => {
-            return $.settings.models.deviceAuth.antigravity.instructions;
-          })}
-        </p>
+        <p>{t("settings.models.deviceAuth.antigravity.usageNotice")}</p>
+        <p>{t("settings.models.deviceAuth.antigravity.instructions")}</p>
       </div>
       <a
         href={browserUrl}
@@ -153,25 +131,21 @@ function AntigravitySignInForm({
         rel="noopener noreferrer"
         className={buttonVariants({ variant: "outline", className: "w-full" })}
       >
-        {t(($) => {
-          return $.settings.models.deviceAuth.antigravity.openApproval;
-        })}
+        {t("settings.models.deviceAuth.antigravity.openApproval")}
       </a>
       <div className="flex flex-col gap-2">
         <label
           className="text-sm font-medium text-foreground"
           htmlFor="antigravity-sign-in-address"
         >
-          {t(($) => {
-            return $.settings.models.deviceAuth.antigravity.address;
-          })}
+          {t("settings.models.deviceAuth.antigravity.address")}
         </label>
         <Input
           id="antigravity-sign-in-address"
           value={address}
-          placeholder={t(($) => {
-            return $.settings.models.deviceAuth.antigravity.addressPlaceholder;
-          })}
+          placeholder={t(
+            "settings.models.deviceAuth.antigravity.addressPlaceholder",
+          )}
           readOnly={submitting}
           onChange={(event) => {
             setAddress(event.target.value);
@@ -186,12 +160,8 @@ function AntigravitySignInForm({
       <Button type="submit" className="w-full gap-2" disabled={submitting}>
         {submitting && <Loader2 size={14} className="animate-spin" />}
         {submitting
-          ? t(($) => {
-              return $.settings.shared.connecting;
-            })
-          : t(($) => {
-              return $.settings.models.deviceAuth.antigravity.submit;
-            })}
+          ? t("settings.shared.connecting")
+          : t("settings.models.deviceAuth.antigravity.submit")}
       </Button>
     </form>
   );

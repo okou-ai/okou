@@ -304,9 +304,7 @@ export function ArtifactSidebarContent({
     } else {
       recovery = (
         <p role="status" className="text-sm text-muted-foreground">
-          {t(($) => {
-            return $.artifacts.preview.genericUnavailable;
-          })}
+          {t("artifacts.preview.genericUnavailable")}
         </p>
       );
     }
@@ -551,9 +549,7 @@ function ArtifactSidebarHeader({
           tooltipSide="bottom"
           type="button"
           onClick={onBack}
-          aria-label={t(($) => {
-            return $.artifacts.actions.backToAll;
-          })}
+          aria-label={t("artifacts.actions.backToAll")}
           variant="quiet"
           size="icon-sm"
           className="shrink-0"
@@ -690,17 +686,13 @@ function ArtifactSidebarPreviewActions({
         <ArtifactShareButton
           surface="sidebar"
           shareUrl={shareUrl}
-          ariaLabel={t(($) => {
-            return $.artifacts.actions.shareArtifact;
-          })}
+          ariaLabel={t("artifacts.actions.shareArtifact")}
           url={url}
         />
       )}
       <ArtifactDownloadMenu
         key={`${url}:${filename}`}
-        ariaLabel={t(($) => {
-          return $.artifacts.actions.downloadArtifact;
-        })}
+        ariaLabel={t("artifacts.actions.downloadArtifact")}
         artifactKind={artifactKind}
         contentType={contentType}
         previewKind={kind}
@@ -718,18 +710,12 @@ function ArtifactOpenExternalAction({ url }: { url: string }) {
   const { t } = useTranslation();
   const changes = useGet(hostedSiteUrlChanges$);
   return (
-    <ArtifactActionTooltip
-      label={t(($) => {
-        return $.artifacts.actions.openNewTab;
-      })}
-    >
+    <ArtifactActionTooltip label={t("artifacts.actions.openNewTab")}>
       <a
         href={currentHostedSiteUrl(publicAttachmentUrl(url), changes)}
         target="_blank"
         rel="noopener noreferrer"
-        aria-label={t(($) => {
-          return $.artifacts.actions.openNewTab;
-        })}
+        aria-label={t("artifacts.actions.openNewTab")}
         data-testid="artifact-sidebar-open-external"
         className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
       >
@@ -748,12 +734,8 @@ function ArtifactFullscreenAction({
 }) {
   const { t } = useTranslation();
   const label = fullscreen
-    ? t(($) => {
-        return $.artifacts.actions.exitFullscreen;
-      })
-    : t(($) => {
-        return $.artifacts.actions.enterFullscreen;
-      });
+    ? t("artifacts.actions.exitFullscreen")
+    : t("artifacts.actions.enterFullscreen");
   return (
     <Button
       showTooltip
@@ -779,9 +761,7 @@ function ArtifactCloseAction({ onClose }: { onClose: () => void }) {
       tooltipSide="bottom"
       type="button"
       onClick={onClose}
-      aria-label={t(($) => {
-        return $.artifacts.actions.closeArtifact;
-      })}
+      aria-label={t("artifacts.actions.closeArtifact")}
       data-testid="artifact-sidebar-close"
       variant="quiet"
       size="icon-sm"
@@ -828,33 +808,21 @@ function ArtifactBody({
         selection={markdownSelection}
       />
     ) : (
-      <ArtifactBodyError
-        message={t(($) => {
-          return $.artifacts.preview.genericUnavailable;
-        })}
-      />
+      <ArtifactBodyError message={t("artifacts.preview.genericUnavailable")} />
     );
   }
   if (kind === "text" || kind === "json") {
     return text$ ? (
       <ArtifactPlainTextBody kind={kind} text$={text$} />
     ) : (
-      <ArtifactBodyError
-        message={t(($) => {
-          return $.artifacts.preview.genericUnavailable;
-        })}
-      />
+      <ArtifactBodyError message={t("artifacts.preview.genericUnavailable")} />
     );
   }
   if (kind === "csv") {
     return text$ ? (
       <ArtifactCsvBody text$={text$} />
     ) : (
-      <ArtifactBodyError
-        message={t(($) => {
-          return $.artifacts.preview.genericUnavailable;
-        })}
-      />
+      <ArtifactBodyError message={t("artifacts.preview.genericUnavailable")} />
     );
   }
   if (kind === "image") {
@@ -905,9 +873,7 @@ function ArtifactSpinner() {
   return (
     <div
       role="status"
-      aria-label={t(($) => {
-        return $.artifacts.catalog.loading;
-      })}
+      aria-label={t("artifacts.catalog.loading")}
       className="flex h-full items-center justify-center text-muted-foreground"
     >
       <Loader2 size={20} className="animate-spin" />
@@ -1010,9 +976,7 @@ function ArtifactMarkdownBody({
                 return $.artifacts.preview.unavailable;
               },
               {
-                kind: t(($) => {
-                  return $.artifacts.kinds.markdown;
-                }),
+                kind: t("artifacts.kinds.markdown"),
               },
             )}
           />
@@ -1061,9 +1025,7 @@ function ArtifactPlainTextBody({
                             return $.artifacts.preview.unavailable;
                           },
                           {
-                            kind: t(($) => {
-                              return $.artifacts.kinds.json;
-                            }),
+                            kind: t("artifacts.kinds.json"),
                           },
                         )
                       : t(
@@ -1071,9 +1033,7 @@ function ArtifactPlainTextBody({
                             return $.artifacts.preview.unavailable;
                           },
                           {
-                            kind: t(($) => {
-                              return $.artifacts.kinds.text;
-                            }),
+                            kind: t("artifacts.kinds.text"),
                           },
                         )
                   }
@@ -1133,9 +1093,7 @@ function ArtifactCsvBody({ text$ }: { text$: TextPreviewComputed }) {
                       return $.artifacts.preview.unavailable;
                     },
                     {
-                      kind: t(($) => {
-                        return $.artifacts.kinds.csv;
-                      }),
+                      kind: t("artifacts.kinds.csv"),
                     },
                   )}
                 />
@@ -1159,11 +1117,7 @@ function ArtifactCsvBody({ text$ }: { text$: TextPreviewComputed }) {
           return (
             <ArtifactStageShell>
               <ArtifactStageCard>
-                <ArtifactBodyError
-                  message={t(($) => {
-                    return $.artifacts.preview.emptyCsv;
-                  })}
-                />
+                <ArtifactBodyError message={t("artifacts.preview.emptyCsv")} />
               </ArtifactStageCard>
             </ArtifactStageShell>
           );
@@ -1416,11 +1370,7 @@ function ArtifactGenericBody({ filename }: { filename: string }) {
   return (
     <ArtifactStageShell centered>
       <div className="flex w-full max-w-md flex-col items-center justify-center gap-3 rounded-xl border border-border/70 bg-background p-6 text-center text-muted-foreground shadow-sm">
-        <p className="text-sm">
-          {t(($) => {
-            return $.artifacts.preview.noInline;
-          })}
-        </p>
+        <p className="text-sm">{t("artifacts.preview.noInline")}</p>
         <p className="text-xs">{filename}</p>
       </div>
     </ArtifactStageShell>

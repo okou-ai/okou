@@ -73,9 +73,7 @@ function invalidParams(
     returnPath: pathname,
     error: {
       code,
-      title: i18n.t(($) => {
-        return $.connectors.providerConnect.agentphone.invalidTitle;
-      }),
+      title: i18n.t("connectors.providerConnect.agentphone.invalidTitle"),
       message,
     },
   };
@@ -111,12 +109,10 @@ export function parseAgentPhoneConnectParams(
       returnPath: pathname,
       error: {
         code: "incomplete",
-        title: i18n.t(($) => {
-          return $.connectors.providerConnect.agentphone.incompleteTitle;
-        }),
-        message: i18n.t(($) => {
-          return $.connectors.providerConnect.agentphone.incompleteDescription;
-        }),
+        title: i18n.t("connectors.providerConnect.agentphone.incompleteTitle"),
+        message: i18n.t(
+          "connectors.providerConnect.agentphone.incompleteDescription",
+        ),
       },
     };
   }
@@ -125,9 +121,7 @@ export function parseAgentPhoneConnectParams(
   if (timestamp === undefined) {
     return invalidParams(
       "invalid_timestamp",
-      i18n.t(($) => {
-        return $.connectors.providerConnect.agentphone.invalidTimestamp;
-      }),
+      i18n.t("connectors.providerConnect.agentphone.invalidTimestamp"),
       pathname,
     );
   }
@@ -135,9 +129,7 @@ export function parseAgentPhoneConnectParams(
   if (!isValidSignature(signature)) {
     return invalidParams(
       "invalid_signature",
-      i18n.t(($) => {
-        return $.connectors.providerConnect.agentphone.invalidSignature;
-      }),
+      i18n.t("connectors.providerConnect.agentphone.invalidSignature"),
       pathname,
     );
   }

@@ -29,11 +29,7 @@ export function AccountHelpMenu({
     <DropdownMenuSub>
       <DropdownMenuSubTrigger className="gap-3 px-3">
         <CircleHelp size={18} />
-        <span className="flex-1">
-          {t(($) => {
-            return $.settings.accountMenu.help.label;
-          })}
-        </span>
+        <span className="flex-1">{t("settings.accountMenu.help.label")}</span>
         <ChevronRight size={14} />
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent className="w-[220px]">
@@ -46,11 +42,7 @@ export function AccountHelpMenu({
             className="gap-3 px-3"
           >
             <Keyboard size={18} />
-            <span>
-              {t(($) => {
-                return $.settings.accountMenu.help.keyboardShortcuts;
-              })}
-            </span>
+            <span>{t("settings.accountMenu.help.keyboardShortcuts")}</span>
             <ChatThreadMenuShortcut shortcut={showShortcuts.binding} />
           </DropdownMenuItem>
         )}
@@ -68,11 +60,7 @@ export function AccountHelpMenu({
           className="gap-3 px-3"
         >
           <BookOpen size={18} />
-          <span>
-            {t(($) => {
-              return $.settings.accountMenu.help.docs;
-            })}
-          </span>
+          <span>{t("settings.accountMenu.help.docs")}</span>
         </DropdownMenuItem>
       </DropdownMenuSubContent>
     </DropdownMenuSub>

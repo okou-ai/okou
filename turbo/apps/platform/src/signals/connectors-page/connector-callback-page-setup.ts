@@ -51,38 +51,24 @@ function connectorSlugFromPath(
 
 function connectorLabel(connectorSlug: ConnectorCallbackSlug | null): string {
   if (!connectorSlug) {
-    return i18n.t(($) => {
-      return $.connectors.callback.genericLabel;
-    });
+    return i18n.t("connectors.callback.genericLabel");
   }
   if (connectorSlug === "custom") {
-    return i18n.t(($) => {
-      return $.connectors.callback.customConnectorLabel;
-    });
+    return i18n.t("connectors.callback.customConnectorLabel");
   }
   if (connectorSlug === "link") {
-    return i18n.t(($) => {
-      return $.connectors.callback.linkLabel;
-    });
+    return i18n.t("connectors.callback.linkLabel");
   }
   if (connectorSlug === "slack") {
-    return i18n.t(($) => {
-      return $.works.slack.title;
-    });
+    return i18n.t("works.slack.title");
   }
   if (connectorSlug === "microsoft-365") {
-    return i18n.t(($) => {
-      return $.works.teams.title;
-    });
+    return i18n.t("works.teams.title");
   }
   return connectorSlug === "github"
-    ? i18n.t(($) => {
-        return $.connectors.callback.githubLabel;
-      })
+    ? i18n.t("connectors.callback.githubLabel")
     : connectorSlug === "mercury"
-      ? i18n.t(($) => {
-          return $.connectors.callback.mercuryLabel;
-        })
+      ? i18n.t("connectors.callback.mercuryLabel")
       : connectorSlug.toUpperCase();
 }
 
@@ -132,9 +118,7 @@ function resultFromPath(
       nativeAppReturn,
       message:
         searchParams.get("message") ||
-        i18n.t(($) => {
-          return $.connectors.callback.errorFallback;
-        }),
+        i18n.t("connectors.callback.errorFallback"),
     };
   }
   return null;
@@ -334,9 +318,7 @@ export const setupConnectorCallbackPage$ = command(
       (!callbackConnectorSlug
         ? {
             status: "error" as const,
-            message: i18n.t(($) => {
-              return $.connectors.callback.invalidUrl;
-            }),
+            message: i18n.t("connectors.callback.invalidUrl"),
           }
         : { status: "loading" as const });
     set(

@@ -11,12 +11,7 @@ import { reloadWorkflows$ } from "./workflows-signals.ts";
 export const setupWorkflowsPage$ = command(
   async ({ set }, signal: AbortSignal) => {
     set(updatePage$, createElement(WorkflowsPage), "sidebar");
-    set(
-      updateDocumentTitle$,
-      i18n.t(($) => {
-        return $.workflows.common.workflows;
-      }),
-    );
+    set(updateDocumentTitle$, i18n.t("workflows.common.workflows"));
     set(reloadWorkflows$);
     await set(hideAppSkeleton$, signal);
   },
