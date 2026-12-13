@@ -390,6 +390,195 @@ async fn missing_source_lock_is_recreated_and_busy_source_keeps_its_background_o
 }
 
 #[tokio::test]
+async fn warm_decoded_and_cached_fill_use_shared_archive_lock_without_blocking_foreground_readers()
+{
+    for already_cached_before_prepare in [true, false] {
+        let temp = tempfile::tempdir().unwrap();
+        let home = home_at(&temp);
+        let cache = decoded::DecodedCache::new(home.clone());
+        let name = if already_cached_before_prepare {
+            "warm-decoded-shared-lock"
+        } else {
+            "cached-fill-shared-lock"
+        };
+        let bytes = tarball_bytes();
+        if already_cached_before_prepare {
+            write_cached_archive(&home, name, VERSION, &bytes);
+            write_storage_lock(&home, name, VERSION);
+        }
+        let (api_url, api) =
+            telemetry_capture_server(if already_cached_before_prepare { 2 } else { 1 }).await;
+        let mut telemetry = new_telemetry_for_api_url(&api_url);
+        let deferred = prepare(
+            &home,
+            &cache,
+            &[name],
+            "https://storage.example/unused",
+            bytes.len(),
+            &mut telemetry,
+        )
+        .await;
+        if !already_cached_before_prepare {
+            // Simulate a concurrent writer publishing the archive before the
+            // queued background Fill runs.
+            write_cached_archive(&home, name, VERSION, &bytes);
+            write_storage_lock(&home, name, VERSION);
+        }
+
+        let cache_dir = home.storage_cache_dir(name, VERSION);
+        let old_mtime = std::time::SystemTime::UNIX_EPOCH;
+        std::fs::File::open(&cache_dir)
+            .unwrap()
+            .set_times(std::fs::FileTimes::new().set_modified(old_mtime))
+            .unwrap();
+
+        // Hold a foreground shared flock while background work runs. If the
+        // worker attempted an exclusive flock, flock(2) would deterministically
+        // report Busy and skip decoded warming.
+        let lock_path = home.storage_lock(name, VERSION);
+        let reader =
+            match lock::try_acquire_existing_shared_or_missing_blocking(&lock_path).unwrap() {
+                lock::ExistingTryLock::Acquired(lock) => lock,
+                _ => panic!("expected shared lock on existing storage_lock"),
+            };
+
+        let coordinator = StorageCacheBackgroundFillCoordinator::new().unwrap();
+        deferred.start(&coordinator, &mut telemetry);
+        idle(&coordinator).await;
+        coordinator.shutdown().await;
+
+        assert!(
+            std::fs::metadata(&cache_dir).unwrap().modified().unwrap() > old_mtime,
+            "shared-lock background cache probe should refresh cache_dir mtime"
+        );
+
+        // A concurrent foreground archive probe must still hit under shared
+        // locking and never degrade to LockBusyPassthrough.
+        let plan = fresh_storage_plan("https://storage.example/unused".into(), name, VERSION);
+        let targets = collect_targets(plan.cache_candidates());
+        let mut metrics = CacheProcessMetrics::default();
+        let foreground = process_one_hit_or_passthrough(&targets[0], &home, &mut metrics)
+            .await
+            .unwrap();
+        assert!(matches!(foreground.outcome, TargetOutcome::Hit));
+        assert_eq!(
+            foreground.stage_write.unwrap().bytes.as_ref(),
+            bytes.as_slice()
+        );
+
+        drop(reader);
+        assert!(
+            matches!(
+                lock::try_acquire_existing_or_missing_blocking(&lock_path).unwrap(),
+                lock::ExistingTryLock::Acquired(_)
+            ),
+            "background shared-lock probe should not retain storage_lock after finishing"
+        );
+
+        let requests = api.assert_finished_with_requests().await;
+        assert!(
+            requests
+                .iter()
+                .any(|request| request.contains(STORAGE_CACHE_BACKGROUND_FILL_ALREADY_CACHED)),
+            "expected AlreadyCached outcome while foreground shared lock was held, got: {requests:?}"
+        );
+        assert!(
+            !requests
+                .iter()
+                .any(|request| request.contains(STORAGE_CACHE_BACKGROUND_FILL_BUSY)),
+            "background fill should not report Busy under a foreground shared lock: {requests:?}"
+        );
+        let files = cache
+            .get_ready(name, VERSION)
+            .await
+            .unwrap()
+            .expect("decoded cache should warm while foreground shared lock is held");
+        assert_eq!(files.files[0].content, b"storage cache test file\n");
+        cache.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn background_fill_invalid_cached_archives_escalate_to_exclusive_lock() {
+    for oversized in [false, true] {
+        let temp = tempfile::tempdir().unwrap();
+        let home = home_at(&temp);
+        let name = if oversized {
+            "oversized-archive-escalation"
+        } else {
+            "empty-archive-escalation"
+        };
+        let valid_bytes = tarball_bytes();
+        write_cached_archive(&home, name, VERSION, b"");
+        if oversized {
+            let archive_path = home.storage_cache_dir(name, VERSION).join("archive.tar.gz");
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(&archive_path)
+                .unwrap()
+                .set_len(CACHE_MAX_SIZE + 1)
+                .unwrap();
+        }
+        write_storage_lock(&home, name, VERSION);
+
+        let server = MockServer::start_async().await;
+        let get = server
+            .mock_async(|when, then| {
+                when.method(GET).path("/archive").header_missing("range");
+                then.status(200).body(valid_bytes.clone());
+            })
+            .await;
+
+        let plan = plan_from_entries(
+            vec![storage_entry_with_archive_size(
+                "/mnt/storage".into(),
+                server.url("/archive"),
+                name,
+                VERSION,
+                Some(valid_bytes.len() as u64),
+            )],
+            Vec::new(),
+            None,
+        );
+        let targets = collect_targets(plan.cache_candidates());
+        let http = Client::new();
+
+        // While a foreground reader holds a shared lock, invalid entries must
+        // escalate to exclusive locking and report Busy rather than evicting
+        // under a shared lock.
+        let lock_path = home.storage_lock(name, VERSION);
+        let reader =
+            match lock::try_acquire_existing_shared_or_missing_blocking(&lock_path).unwrap() {
+                lock::ExistingTryLock::Acquired(lock) => lock,
+                _ => panic!("expected shared lock on existing storage_lock"),
+            };
+        let busy =
+            process_one_background_fill(&targets[0], Some(valid_bytes.len() as u64), &http, &home)
+                .await
+                .unwrap();
+        assert!(matches!(busy, BackgroundFillOutcome::Busy));
+        get.assert_calls_async(0).await;
+        drop(reader);
+
+        // Once the shared reader releases the lock, exclusive escalation evicts
+        // the invalid entry and publishes the replacement archive.
+        let filled =
+            process_one_background_fill(&targets[0], Some(valid_bytes.len() as u64), &http, &home)
+                .await
+                .unwrap();
+        assert!(matches!(
+            filled,
+            BackgroundFillOutcome::Filled { size } if size == valid_bytes.len() as u64
+        ));
+        get.assert_calls_async(1).await;
+        assert_eq!(
+            std::fs::read(home.storage_cache_dir(name, VERSION).join("archive.tar.gz")).unwrap(),
+            valid_bytes
+        );
+    }
+}
+
+#[tokio::test]
 async fn malformed_rejection_fails_background_work_without_failing_archive_preparation() {
     let temp = tempfile::tempdir().unwrap();
     let home = home_at(&temp);
