@@ -128,7 +128,7 @@ class ScreenshotScenario {
             val card = action(By.pkg(app.packageName).textContains("Map"))
             // Compose rounds the column and each side of its padding independently.
             val density = app.resources.displayMetrics.density
-            val minimum = (168 * density).roundToInt() - 2 * (12 * density).roundToInt()
+            val minimum = (240 * density).roundToInt() - 2 * (12 * density).roundToInt()
             check(card.visibleBounds.width() >= minimum)
             navigation.await(By.pkg(app.packageName).textContains("Image"))
             ScreenshotCapture.capture("$name.png")

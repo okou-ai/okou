@@ -62,8 +62,9 @@ width for replies. Body uses Material 3 default `bodyLarge` (16/24sp), H1 uses
 is 12dp. Wide tables scroll in their own frame with 14/20sp text, 8 × 12dp cell
 padding, 12dp corners and `SurfaceContainerHigh` header.
 Size columns from their header and body text at the current font scale.
-Allow 64–240dp including padding. Reserve at least 168dp for columns
-with inline images or image artifact cards, even for a short link label.
+Allow 64–240dp including padding, with a 168dp minimum for inline images.
+Use 240dp for a visible image artifact card so its thumbnail and chevron
+leave room for the title and type at large font scales.
 Give wider content more space and scroll the grid horizontally when it
 outgrows the frame. Use `SurfaceContainerLow` on alternate body rows and
 keep Find's `SecondaryContainer` highlight above the row treatment.
@@ -2456,8 +2457,8 @@ are reached through Find.
   it and return to its focused action. Check the 12-line boundary.
 - At 320dp with 200% text and in a wide pane, compare a short key and long
   value column, image cells and alternating rows with Find active. Check
-  that an image artifact card with a short label beside a long value
-  shows its title and type and opens the image. Scroll
+  that an image artifact card beside a long value shows a short title
+  (`Map`) and type (`Image`) on one line each and opens the image. Scroll
   sideways and use the keyboard to copy one of two tables. Verify the
   accessible action name and the exact pasted text. Start Copy reply and
   Copy table, then Copy code before they finish. Paste only the code.

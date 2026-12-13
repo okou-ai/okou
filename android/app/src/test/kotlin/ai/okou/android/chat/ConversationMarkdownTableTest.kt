@@ -22,10 +22,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.width
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -94,6 +95,7 @@ class ConversationMarkdownTableTest {
     }
 
     @Test
+    @Config(fontScale = 2f)
     fun shortImageCardKeepsItsTitleAndOpensBesideALongValue() {
         val image = "https://a.okou.io/aaaaaaaaaa.png"
         var opened: String? = null
@@ -101,11 +103,21 @@ class ConversationMarkdownTableTest {
             "| Fig | Notes |\n| --- | --- |\n| [Map]($image) | Follow the route past the station |",
             ChatArtifactActions({ link, _ -> opened = link }, null, {}),
         )
-        val card = compose.onNodeWithText("Map")
-        assertTrue(card.getUnclippedBoundsInRoot().width >= 144.dp)
-        compose.onNodeWithText("Map", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Image", useUnmergedTree = true).assertIsDisplayed()
-        card.performClick()
+        for (label in listOf("Map", "Image")) {
+            val node = compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                assertTrue(it(layouts))
+            }
+            val layout = layouts.single()
+            assertEquals(label, 1, layout.lineCount)
+            assertFalse(label, layout.didOverflowHeight || layout.isLineEllipsized(0))
+            // String semantics can rebuild a wider paragraph. Check the rendered line instead.
+            val visible = node.fetchSemanticsNode().boundsInRoot
+            assertTrue(label, layout.getLineRight(0) <= visible.width + 1f)
+            assertEquals(label, layout.size.height.toFloat(), visible.height, 1f)
+        }
+        compose.onNodeWithText("Map").performClick()
         assertEquals(image, opened)
     }
 

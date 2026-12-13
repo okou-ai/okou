@@ -1893,12 +1893,9 @@ private fun tableColumnWidths(
                     var image = false
                     rows.forEachIndexed { index, row ->
                         val content = row.getOrNull(column)?.content ?: return@forEachIndexed
-                        // Table cells only promote image links to cards.
-                        if (
-                            content.images.isNotEmpty() || (showCards && content.cards.isNotEmpty())
-                        ) {
-                            image = true
-                        }
+                        // Leave room for both labels between the thumbnail and chevron.
+                        if (showCards && content.cards.isNotEmpty()) return@mapIndexed maximum
+                        if (content.images.isNotEmpty()) image = true
                         val text = content.text.text
                         if (index > 0 && text.length > longest.length) longest = text
                     }
