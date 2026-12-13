@@ -4,6 +4,7 @@ import { command, computed, state } from "ccstate";
 import pLimit from "p-limit";
 import { number, object, string, type infer as Infer } from "zod";
 import { accept } from "../lib/accept.ts";
+import { monotonicNow } from "../lib/time.ts";
 import { apiClient$ } from "./api-client.ts";
 import { openTunnel$ } from "./node-tunnel-transport.ts";
 import { onDomEventFn, onRef, resetSignal, setLoop } from "./utils.ts";
@@ -29,7 +30,13 @@ const snapshot = object({
   nodeCpu: number().nullable(),
   nodeMemory: number().nullable(),
 });
+type Traffic = {
+  readonly at: number;
+  readonly tx: number;
+  readonly rx: number;
+};
 export type ResourceSample = Infer<typeof snapshot> & {
+  readonly traffic: readonly Traffic[];
   readonly latency: number | null;
 };
 const current$ = state<
@@ -79,6 +86,7 @@ const updateSummary$ = command(
 async function* samples(body: ReadableStream<Uint8Array>) {
   const decoder = new TextDecoder();
   let pending = "";
+  let last: Infer<typeof snapshot> | undefined;
   for await (const value of body) {
     pending += decoder.decode(value, { stream: true });
     if (pending.length > 65_536) {
@@ -88,7 +96,11 @@ async function* samples(body: ReadableStream<Uint8Array>) {
     pending = events.pop() ?? "";
     for (const event of events) {
       if (event.startsWith("data: ")) {
-        yield snapshot.parse(JSON.parse(event.slice(6)));
+        last = snapshot.parse(JSON.parse(event.slice(6)));
+        yield last;
+      } else if (event === ": keepalive" && last) {
+        // The node emits this instead of repeating an identical sample.
+        yield last;
       }
     }
   }
@@ -143,10 +155,20 @@ const readResources$ = command(
       if (result.status !== 200) {
         return false;
       }
+      let traffic: readonly Traffic[] = [];
       for await (const value of samples(result.body)) {
         signal.throwIfAborted();
         if (mode === "summary") {
           return value;
+        }
+        if (mode === "preview") {
+          const at = monotonicNow();
+          traffic = [
+            ...traffic.slice(-29).filter((point) => {
+              return at - point.at < 30_000;
+            }),
+            { at, tx: value.tx, rx: value.rx },
+          ];
         }
         const [ping] =
           mode === "card" ? await Promise.allSettled([session.ping()]) : [];
@@ -158,6 +180,7 @@ const readResources$ = command(
           id,
           sample: {
             ...value,
+            traffic,
             latency:
               ping?.status === "fulfilled" ? Math.round(ping.value) : null,
           },

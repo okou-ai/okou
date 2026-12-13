@@ -873,7 +873,8 @@ test("a single Mac permission replaces service counts and applies to every chat"
     },
   );
   await setupPage({ context, path: "/connectors?scope=remote-control" });
-  await user.click(await screen.findByText("Ask"));
+  await screen.findByText("Ask");
+  await user.click(screen.getByLabelText("More options for Studio Mac"));
   await user.click(await screen.findByText("Agent permissions"));
   const group = await screen.findByRole("group", { name: "Agent permissions" });
   await screen.findByText(/Across all your chats/);
@@ -1132,7 +1133,14 @@ function mockResourceDevice() {
   };
   mockLoopbackNode(context, {
     nodeId: deviceId,
-    resources: [sample, { ...sample, cpuIdle: 83 }],
+    resources: [
+      // The initial spike should be outside both 30-second peaks by the final frame.
+      { ...sample, tx: 900, rx: 800 },
+      ...Array.from({ length: 29 }, () => {
+        return sample;
+      }),
+      { ...sample, cpuIdle: 83, tx: 100, rx: 5 },
+    ],
     fs: () => {
       throw new Error("Unexpected filesystem request");
     },
@@ -1149,7 +1157,7 @@ test("the owner can inspect live resources with all agent permissions denied", a
     await screen.findByRole("dialog", { name: "Build Mac" }),
   );
   await expect(panel.findByText("83%")).resolves.toBeInTheDocument();
-  expect(panel.getByText("↑ 200 B/s · ↓ 10 B/s")).toBeInTheDocument();
+  expect(panel.getByText("↑ 100 B/s · ↓ 5 B/s")).toBeInTheDocument();
   expect(panel.getByText("1 GiB")).toBeInTheDocument();
   expect(panel.queryByText("GPU idle")).not.toBeInTheDocument();
   expect(
@@ -1195,7 +1203,7 @@ test("online resource usage opens live device details independently of managemen
     /Build Mac.*Resources.*50%.*88%/,
   );
   expect(within(preview).getByText("37 ms")).toBeInTheDocument();
-  expect(screen.queryByText("↑ 200 B/s · ↓ 10 B/s")).not.toBeInTheDocument();
+  expect(screen.queryByText("↑ Upload")).not.toBeInTheDocument();
   await user.hover(preview);
   const details = within(
     await screen.findByRole("dialog", { name: "Build Mac · Resources" }),
@@ -1215,7 +1223,12 @@ test("online resource usage opens live device details independently of managemen
   );
   expect(details.getByText("US")).toBeInTheDocument();
   expect(details.getByText("SEA")).toBeInTheDocument();
-  expect(details.getByText("↑ 200 B/s · ↓ 10 B/s")).toBeInTheDocument();
+  expect(details.getByRole("img", { name: "↑ Upload" })).toBeInTheDocument();
+  expect(details.getByText("100 B/s")).toBeInTheDocument();
+  expect(details.getByText("Peak 200 B/s")).toBeInTheDocument();
+  expect(details.getByRole("img", { name: "↓ Download" })).toBeInTheDocument();
+  expect(details.getByText("5 B/s")).toBeInTheDocument();
+  expect(details.getByText("Peak 10 B/s")).toBeInTheDocument();
   expect(preview).toHaveTextContent("17%");
   expect(screen.queryByText("Rename")).not.toBeInTheDocument();
   await user.unhover(preview);

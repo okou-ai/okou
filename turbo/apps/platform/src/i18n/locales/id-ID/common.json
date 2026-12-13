@@ -318,7 +318,7 @@
     "averageTtft": "TTFT rata-rata",
     "calls": "Panggilan alat",
     "now": "Kini",
-    "peak": "Puncak {{rate}} t/s",
+    "peak": "Puncak {{rate}}",
     "rate": "{{rate}} t/s",
     "secondsAgo": "30 dtk lalu",
     "speedHistory": "Kecepatan output",
@@ -5313,6 +5313,7 @@
       "cpuUsage": "Penggunaan CPU",
       "disk": "Disk kosong",
       "diskUsed": "Disk terpakai",
+      "download": "↓ Unduh",
       "gpu": "GPU menganggur",
       "load": "Beban",
       "memory": "Memori tersedia",
@@ -5322,7 +5323,8 @@
       "node": "okou-node",
       "processCpu": "CPU {{percent}}%",
       "traffic": "↑ {{up}}/s · ↓ {{down}}/s",
-      "unavailable": "Sumber daya tidak tersedia"
+      "unavailable": "Sumber daya tidak tersedia",
+      "upload": "↑ Unggah"
     },
     "wholeOrganization": "Seluruh organisasi"
   },

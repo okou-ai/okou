@@ -332,7 +332,7 @@
     "averageTtft": "TTFT medio",
     "calls": "Llamadas a herramientas",
     "now": "Ahora",
-    "peak": "Pico {{rate}} t/s",
+    "peak": "Pico {{rate}}",
     "rate": "{{rate}} t/s",
     "secondsAgo": "Hace 30 s",
     "speedHistory": "Velocidad de salida",
@@ -5414,6 +5414,7 @@
       "cpuUsage": "Uso de CPU",
       "disk": "Disco libre",
       "diskUsed": "Disco usado",
+      "download": "↓ Bajada",
       "gpu": "GPU libre",
       "load": "Carga",
       "memory": "Memoria disponible",
@@ -5423,7 +5424,8 @@
       "node": "okou-node",
       "processCpu": "CPU {{percent}}%",
       "traffic": "↑ {{up}}/s · ↓ {{down}}/s",
-      "unavailable": "Recursos no disponibles"
+      "unavailable": "Recursos no disponibles",
+      "upload": "↑ Subida"
     },
     "wholeOrganization": "Toda la organización"
   },

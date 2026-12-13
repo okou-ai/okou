@@ -318,7 +318,7 @@
     "averageTtft": "औसत TTFT",
     "calls": "टूल कॉल",
     "now": "अभी",
-    "peak": "अधिकतम {{rate}} t/s",
+    "peak": "अधिकतम {{rate}}",
     "rate": "{{rate}} t/s",
     "secondsAgo": "30 से. पहले",
     "speedHistory": "आउटपुट गति",
@@ -5342,6 +5342,7 @@
       "cpuUsage": "CPU उपयोग",
       "disk": "खाली डिस्क",
       "diskUsed": "इस्तेमाल की गई डिस्क",
+      "download": "↓ डाउनलोड",
       "gpu": "निष्क्रिय GPU",
       "load": "लोड",
       "memory": "उपलब्ध मेमोरी",
@@ -5351,7 +5352,8 @@
       "node": "okou-node",
       "processCpu": "CPU {{percent}}%",
       "traffic": "↑ {{up}}/s · ↓ {{down}}/s",
-      "unavailable": "संसाधन उपलब्ध नहीं हैं"
+      "unavailable": "संसाधन उपलब्ध नहीं हैं",
+      "upload": "↑ अपलोड"
     },
     "wholeOrganization": "पूरा संगठन"
   },

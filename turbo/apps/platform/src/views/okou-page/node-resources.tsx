@@ -24,11 +24,16 @@ import {
   resourceSummaries$,
   nodeResources$,
 } from "../../signals/node-resources.ts";
+import { RateChart } from "./rate-chart.tsx";
 
 function size(bytes: number) {
   const unit =
     bytes >= 2 ** 30 ? 3 : bytes >= 2 ** 20 ? 2 : bytes >= 1024 ? 1 : 0;
   return `${Number((bytes / 1024 ** unit).toFixed(1))} ${["B", "KiB", "MiB", "GiB"][unit]}`;
+}
+
+function transferRate(bytes: number) {
+  return `${size(bytes)}/s`;
 }
 
 function usedPercent(available: number, total: number) {
@@ -135,14 +140,28 @@ function ResourceDetails({ data }: { readonly data: ResourceSample }) {
             );
           })}
         </div>
-        <span className="text-muted-foreground">
-          {t(
-            ($) => {
-              return $.remoteDevices.usage.traffic;
-            },
-            { up: size(data.tx), down: size(data.rx) },
-          )}
-        </span>
+        <RateChart
+          compact
+          color="text-emerald-600 dark:text-emerald-400"
+          label={t(($) => {
+            return $.remoteDevices.usage.upload;
+          })}
+          points={data.traffic.map((point) => {
+            return point.tx;
+          })}
+          formatRate={transferRate}
+        />
+        <RateChart
+          compact
+          color="text-sky-600 dark:text-sky-400"
+          label={t(($) => {
+            return $.remoteDevices.usage.download;
+          })}
+          points={data.traffic.map((point) => {
+            return point.rx;
+          })}
+          formatRate={transferRate}
+        />
       </div>
     </>
   );
