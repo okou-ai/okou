@@ -1155,6 +1155,11 @@ async fn owner_resources_stay_live_when_an_agent_is_revoked() {
     assert!(data["memoryTotal"].as_u64().unwrap() > 0);
     node.ctx.revoke_agents();
     assert!(agent.closed().await);
+    // Allow scheduling jitter while distinguishing a one-second stream from the old interval.
+    let next = tokio::time::timeout(Duration::from_secs(3), owner.read())
+        .await
+        .expect("the owner's next resource event should arrive within three seconds");
+    assert!(next.starts_with(b"data: ") || next.starts_with(b": keepalive"));
     let after = owner
         .http(
             "svc:resources",
@@ -1170,10 +1175,12 @@ async fn owner_resources_stay_live_when_an_agent_is_revoked() {
 async fn managed_resources_bind_the_owner_to_the_signed_relay_mask() {
     let node = start_node().await;
     let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = relay.local_addr().unwrap();
+    let relay_port = relay.local_addr().unwrap().port();
     let ctx = node.ctx.clone();
     let task = tokio::spawn(async move {
-        let url = format!("ws://{addr}/v1/pipes/test?role=host&sub=org_1:user_1&port=112");
+        let url = format!(
+            "ws://127.0.0.1:{relay_port}/v1/pipes/test?role=host&sub=org_1:user_1&port=112"
+        );
         let cancel = ctx.session_token();
         okou_node::node::link_relay::run_relay_tunnel(&url, ctx, cancel).await
     });

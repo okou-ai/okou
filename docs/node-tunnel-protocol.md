@@ -327,10 +327,10 @@ service, also on tunnel streams. `X-Okou-Reason`, `X-Okou-Thread-Id` and
 Nodes advertising `node.resources.v1` serve `GET /v1/resources` on this
 read-only tunnel target. A single JSON snapshot is the default. With
 `Accept: text/event-stream`, the node sends an initial JSON data event,
-then changed samples or keepalive comments every five seconds. Readers
-share a machine sample. The node keeps no history and sampling stops when
-there are no readers. File access and legacy grants do not imply the
-agent's `resources` permission.
+then changed samples or keepalive comments every second. Disk and GPU
+readings refresh every five seconds. Readers share a machine sample.
+The node keeps no history and sampling stops when there are no readers.
+File access and legacy grants do not imply the agent's `resources` permission.
 
 Capacity and memory fields are bytes, interface rates are bytes per second
 excluding loopback, and idle percentages are 0–100. Node process CPU uses

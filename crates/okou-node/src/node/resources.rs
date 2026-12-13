@@ -2,14 +2,16 @@
 use std::io;
 use std::time::{Duration, Instant};
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use sysinfo::{Disks, Networks, Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tokio::io::{AsyncWrite, AsyncWriteExt};
 use tokio::sync::Mutex;
 
 use super::http;
 
-const EVERY: Duration = Duration::from_secs(5);
+const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
+// Mount enumeration and GPU subprocesses are more expensive than reading counters.
+const PROBE_INTERVAL: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
 pub(super) struct Resources(Mutex<Option<Sample>>);
@@ -18,7 +20,8 @@ struct Sample {
     system: System,
     network: Networks,
     at: Instant,
-    value: Value,
+    probed_at: Instant,
+    value: Map<String, Value>,
 }
 
 fn refresh(system: &mut System, network: &mut Networks, pid: Pid) {
@@ -31,10 +34,16 @@ fn refresh(system: &mut System, network: &mut Networks, pid: Pid) {
     network.refresh(true);
 }
 
-fn sample(previous: Option<Sample>) -> Sample {
+fn sample(previous: Option<Sample>, probe: bool) -> Sample {
     let pid = Pid::from_u32(std::process::id());
-    let (mut system, mut network, start) = match previous {
-        Some(last) if last.at.elapsed() < EVERY * 2 => (last.system, last.network, last.at),
+    let (mut system, mut network, start, mut value, probed_at) = match previous {
+        Some(last) => (
+            last.system,
+            last.network,
+            last.at,
+            last.value,
+            last.probed_at,
+        ),
         _ => {
             // CPU and byte rates need two readings even for the first viewer.
             let mut system = System::new();
@@ -42,7 +51,10 @@ fn sample(previous: Option<Sample>) -> Sample {
             refresh(&mut system, &mut network, pid);
             let start = Instant::now();
             std::thread::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
-            (system, network, start)
+            let mut value = Map::new();
+            value.insert("host".into(), json!(System::host_name()));
+            value.insert("os".into(), json!(crate::config::os_version_string()));
+            (system, network, start, value, start)
         }
     };
     refresh(&mut system, &mut network, pid);
@@ -58,32 +70,44 @@ fn sample(previous: Option<Sample>) -> Sample {
         }
     }
     let seconds = at.duration_since(start).as_secs_f64();
-    let disks = Disks::new_with_refreshed_list();
-    let home = crate::config::home_dir().unwrap_or_else(|_| "/".into());
-    let disk = disks
-        .list()
-        .iter()
-        .filter(|disk| home.starts_with(disk.mount_point()))
-        .max_by_key(|disk| disk.mount_point().as_os_str().len());
-    let value = json!({
-        "host": System::host_name(),
-        "os": crate::config::os_version_string(),
-        "cores": system.cpus().len(),
-        "cpuIdle": (100.0 - system.global_cpu_usage()).clamp(0.0, 100.0).round(),
-        "load": System::load_average().one,
-        "memoryTotal": system.total_memory(),
-        "memoryAvailable": system.available_memory(),
-        "diskTotal": disk.map(|d| d.total_space()),
-        "diskAvailable": disk.map(|d| d.available_space()),
-        "rx": (rx as f64 / seconds).round(),
-        "tx": (tx as f64 / seconds).round(),
-        "nodeCpu": process.map(|p| (p.cpu_usage()*10.0).round()/10.0),
-        "nodeMemory": process.map(|p| p.memory()),
-    });
+    if probe {
+        let disks = Disks::new_with_refreshed_list();
+        let home = crate::config::home_dir().unwrap_or_else(|_| "/".into());
+        let disk = disks
+            .list()
+            .iter()
+            .filter(|disk| home.starts_with(disk.mount_point()))
+            .max_by_key(|disk| disk.mount_point().as_os_str().len());
+        value.insert("diskTotal".into(), json!(disk.map(|d| d.total_space())));
+        value.insert(
+            "diskAvailable".into(),
+            json!(disk.map(|d| d.available_space())),
+        );
+    }
+    value.insert("cores".into(), json!(system.cpus().len()));
+    value.insert(
+        "cpuIdle".into(),
+        json!(
+            (100.0 - system.global_cpu_usage())
+                .clamp(0.0, 100.0)
+                .round()
+        ),
+    );
+    value.insert("load".into(), json!(System::load_average().one));
+    value.insert("memoryTotal".into(), json!(system.total_memory()));
+    value.insert("memoryAvailable".into(), json!(system.available_memory()));
+    value.insert("rx".into(), json!((rx as f64 / seconds).round()));
+    value.insert("tx".into(), json!((tx as f64 / seconds).round()));
+    value.insert(
+        "nodeCpu".into(),
+        json!(process.map(|p| (p.cpu_usage() * 10.0).round() / 10.0)),
+    );
+    value.insert("nodeMemory".into(), json!(process.map(|p| p.memory())));
     Sample {
         system,
         network,
         at,
+        probed_at: if probe { at } else { probed_at },
         value,
     }
 }
@@ -137,21 +161,30 @@ impl Resources {
     async fn snapshot(&self) -> io::Result<(Value, Duration)> {
         let mut cache = self.0.lock().await;
         if let Some(last) = cache.as_ref()
-            && let Some(wait) = EVERY.checked_sub(last.at.elapsed())
+            && let Some(wait) = SAMPLE_INTERVAL.checked_sub(last.at.elapsed())
         {
-            return Ok((last.value.clone(), wait));
+            return Ok((Value::Object(last.value.clone()), wait));
         }
-        let previous = cache.take();
-        let (reading, gpu) = tokio::join!(
-            tokio::task::spawn_blocking(move || sample(previous)),
-            tokio::time::timeout(Duration::from_secs(1), gpu()),
-        );
-        let mut reading = reading?;
-        if let Some(fields) = reading.value.as_object_mut() {
-            fields.insert("gpu".into(), gpu.ok().flatten().unwrap_or(Value::Null));
-        }
-        let wait = EVERY.saturating_sub(reading.at.elapsed());
-        let value = reading.value.clone();
+        let previous = cache
+            .take()
+            .filter(|last| last.at.elapsed() < PROBE_INTERVAL);
+        let probe = previous
+            .as_ref()
+            .is_none_or(|last| last.probed_at.elapsed() >= PROBE_INTERVAL);
+        let reading = tokio::task::spawn_blocking(move || sample(previous, probe));
+        let reading = if probe {
+            let (reading, gpu) =
+                tokio::join!(reading, tokio::time::timeout(Duration::from_secs(1), gpu()));
+            let mut reading = reading?;
+            reading
+                .value
+                .insert("gpu".into(), gpu.ok().flatten().unwrap_or(Value::Null));
+            reading
+        } else {
+            reading.await?
+        };
+        let wait = SAMPLE_INTERVAL.saturating_sub(reading.at.elapsed());
+        let value = Value::Object(reading.value.clone());
         *cache = Some(reading);
         Ok((value, wait))
     }
