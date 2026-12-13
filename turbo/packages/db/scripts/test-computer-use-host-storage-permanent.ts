@@ -53,7 +53,6 @@ export async function validatePermanentComputerUseHostStorage(
     assert.equal(created.status, "online");
     assert.equal(created.accessAllowed, false);
     assert.equal(created.accessExpiresAt, null);
-    assert.equal("remoteDeviceId" in created, false);
     await db
       .update(computerUseHosts)
       .set({ accessAllowed: true })
@@ -94,7 +93,7 @@ export async function validatePermanentComputerUseHostStorage(
         .select()
         .from(physicalHosts)
         .where(eq(physicalHosts.id, created.id)),
-      [{ ...reconnected, remoteDeviceId: null }],
+      [reconnected],
       "Both exported mappings must generate legal current SQL",
     );
 

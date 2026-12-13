@@ -1,7 +1,6 @@
 import { phoneUseColumns } from "../columns/phone-use";
 import { sql } from "drizzle-orm";
 import {
-  foreignKey,
   index,
   integer,
   jsonb,
@@ -13,23 +12,12 @@ import {
 } from "drizzle-orm/pg-core";
 import type { PhoneUseObject } from "../jsonb-contracts/phone-use";
 import { chatThreads } from "./chat-thread";
-import { remoteDevices } from "./remote-device";
 
 export const phoneUseDevices = pgTable(
   "phone_use_devices",
-  { ...phoneUseColumns(), remoteDeviceId: uuid("remote_device_id") },
+  phoneUseColumns(),
   (table) => {
     return [
-      foreignKey({
-        name: "phone_use_devices_remote_device_owner_fk",
-        columns: [table.remoteDeviceId, table.orgId, table.userId],
-        foreignColumns: [
-          remoteDevices.id,
-          remoteDevices.orgId,
-          remoteDevices.userId,
-        ],
-      }).onDelete("restrict"),
-      index("idx_phone_use_devices_remote_device").on(table.remoteDeviceId),
       uniqueIndex("phone_use_device_installation").on(
         table.orgId,
         table.userId,
