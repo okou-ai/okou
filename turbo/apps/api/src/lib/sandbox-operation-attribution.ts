@@ -1,7 +1,7 @@
 import { isPersonalSubscriptionProviderType } from "@okouai/api-contracts/contracts/model-provider-types";
 
 export type SandboxOperationAttribution =
-  | { readonly runnerAuthType: "user" | "official-runner" }
+  | { readonly runnerAuthType: "official-runner" }
   | {
       readonly launchFramework: string | null;
       readonly modelProvider: string | null;

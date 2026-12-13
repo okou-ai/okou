@@ -1,40 +1,25 @@
 import { runnerBrowserContract } from "@okouai/api-contracts/contracts/runner-browser";
 import { command, computed } from "ccstate";
 
-import { runnerAuth$ } from "../auth/runner-auth";
+import { isOfficialRunnerAuthorization } from "../auth/runner-auth";
 import { authorization$, setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import { browserErrorResponse } from "../services/browser-error";
 import { createBrowserGraph } from "../services/browser.service";
 
-const authorizeBrowserRunner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    set(setResHeader$, "Cache-Control", "no-store");
-    const auth = await set(runnerAuth$, get(authorization$), signal);
-    signal.throwIfAborted();
-    if (!auth) {
-      return {
-        status: 401 as const,
-        body: {
-          error: { code: "UNAUTHORIZED", message: "Authentication required" },
-        },
-      };
-    }
-    if (auth.type !== "official-runner") {
-      return {
-        status: 403 as const,
-        body: {
-          error: {
-            code: "FORBIDDEN",
-            message: "Only official runners can access Browser connections",
-          },
-        },
-      };
-    }
-    return null;
-  },
-);
+const authorizeBrowserRunner$ = command(({ get, set }) => {
+  set(setResHeader$, "Cache-Control", "no-store");
+  if (!isOfficialRunnerAuthorization(get(authorization$))) {
+    return {
+      status: 401 as const,
+      body: {
+        error: { code: "UNAUTHORIZED", message: "Authentication required" },
+      },
+    };
+  }
+  return null;
+});
 
 function openRunnerBrowser(
   route: typeof runnerBrowserContract.use | typeof runnerBrowserContract.create,
@@ -49,7 +34,7 @@ function openRunnerBrowser(
     }),
   );
   return command(async ({ get, set }, signal: AbortSignal) => {
-    const error = await set(authorizeBrowserRunner$, signal);
+    const error = set(authorizeBrowserRunner$);
     if (error) {
       return error;
     }
@@ -79,7 +64,7 @@ const restartBrowser = createBrowserGraph(
   }),
 );
 const restart$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const error = await set(authorizeBrowserRunner$, signal);
+  const error = set(authorizeBrowserRunner$);
   if (error) {
     return error;
   }

@@ -1812,7 +1812,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     },
   );
 
-  it("run-lifecycle-completion.bdd-004 scopes CLI PAT realtime access to allowed Runner groups", async () => {
+  it("run-lifecycle-completion.bdd-004 rejects CLI PATs on runner heartbeat and realtime token while scoping official runner groups", async () => {
     const actor = bdd.user();
     const group = `vm0/bdd-${randomUUID().slice(0, 8)}`;
 
@@ -1842,17 +1842,28 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     };
 
     const runnerId = randomUUID();
-    await accept(
-      runnersHeartbeatApi.heartbeat({
-        headers: patHeaders,
-        body: heartbeatPayload({
-          runnerId,
-          runnerHostname: `runner-${runnerId}.okou.app`,
-          group,
+    const [patHeartbeat, patRealtime] = await Promise.all([
+      accept(
+        runnersHeartbeatApi.heartbeat({
+          headers: patHeaders,
+          body: heartbeatPayload({
+            runnerId,
+            runnerHostname: `runner-${runnerId}.okou.app`,
+            group,
+          }),
         }),
-      }),
-      [200],
-    );
+        [401],
+      ),
+      accept(
+        runnerRealtimeTokenApi.create({
+          headers: patHeaders,
+          body: { group },
+        }),
+        [401],
+      ),
+    ]);
+    expect(patHeartbeat.body.error.code).toBe("UNAUTHORIZED");
+    expect(patRealtime.body.error.code).toBe("UNAUTHORIZED");
 
     const issuedTokenRequest = {
       keyName: "bdd-key.name",
@@ -1869,14 +1880,14 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     const [allowed, forbidden] = await Promise.all([
       accept(
         runnerRealtimeTokenApi.create({
-          headers: patHeaders,
+          headers: officialRunnerHeaders(),
           body: { group },
         }),
         [200],
       ),
       accept(
         runnerRealtimeTokenApi.create({
-          headers: patHeaders,
+          headers: officialRunnerHeaders(),
           body: { group: "wrong-org/default" },
         }),
         [403],
@@ -1885,7 +1896,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
 
     expect(allowed.body).toStrictEqual(issuedTokenRequest);
     expect(forbidden.body.error.message).toBe(
-      "Only vm0/* runner groups are supported",
+      "Official runners can only subscribe to vm0/* groups",
     );
   });
 

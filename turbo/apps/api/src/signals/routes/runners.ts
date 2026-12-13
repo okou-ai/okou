@@ -31,7 +31,7 @@ import { nowDate } from "../../lib/time";
 import { authContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { waitUntil } from "../context/wait-until";
-import { runnerAuth$, type RunnerAuthContext } from "../auth/runner-auth";
+import { isOfficialRunnerAuthorization } from "../auth/runner-auth";
 import { authorization$, request$, setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
@@ -128,9 +128,7 @@ function canonicalizeHeldHomeStates(
 const heartbeatBody$ = bodyResultOf(runnersHeartbeatContract.heartbeat);
 
 const heartbeatInner$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const auth = await set(runnerAuth$, get(authorization$), signal);
-  signal.throwIfAborted();
-  if (!auth) {
+  if (!isOfficialRunnerAuthorization(get(authorization$))) {
     return unauthorizedNotAuthenticated;
   }
 
@@ -147,18 +145,13 @@ const heartbeatInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const heldSandboxStates = canonicalizeHeldSandboxStates(
     body.data.heldSandboxStates,
   );
-  const heldHomeStates =
-    auth.type === "official-runner"
-      ? canonicalizeHeldHomeStates(body.data.heldHomeStates)
-      : [];
+  const heldHomeStates = canonicalizeHeldHomeStates(body.data.heldHomeStates);
   const admittableProfiles = body.data.admittableProfiles;
-  // Every accepted writer replaces locality. An omitted or PAT hostname cannot
-  // retain an earlier official observation; stale messages retain the whole row.
-  const runnerHostname =
-    auth.type === "official-runner" ? (body.data.runnerHostname ?? null) : null;
+  // Every accepted writer replaces locality. An omitted hostname cannot
+  // retain an earlier observation; stale messages retain the whole row.
+  const runnerHostname = body.data.runnerHostname ?? null;
   const currentDate = nowDate();
-  const ingressServiceActive =
-    auth.type === "official-runner" && body.data.ingressServiceActive === true;
+  const ingressServiceActive = body.data.ingressServiceActive === true;
   const snapshotOrder = {
     generation: body.data.snapshotGeneration,
     sequence: body.data.snapshotSequence,
@@ -259,18 +252,6 @@ const getRunNetworkPolicyScope$ = command(
   },
 );
 
-function runnerRunAuthorizationError(
-  auth: RunnerAuthContext,
-  run: Pick<RunNetworkPolicyScope, "userId">,
-) {
-  if (auth.type === "official-runner") {
-    return null;
-  }
-  return run.userId === auth.userId
-    ? null
-    : forbidden("Run does not belong to user");
-}
-
 function isTerminalRunStatus(status: RunStatus): boolean {
   return (
     status === "completed" ||
@@ -286,9 +267,7 @@ const runnerRealtimeTokenBody$ = bodyResultOf(
 
 const connectorRuntimeSyncInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const auth = await set(runnerAuth$, get(authorization$), signal);
-    signal.throwIfAborted();
-    if (!auth) {
+    if (!isOfficialRunnerAuthorization(get(authorization$))) {
       return unauthorizedAuthenticationRequired;
     }
 
@@ -315,13 +294,8 @@ const connectorRuntimeSyncInner$ = command(
       };
     }
 
-    const authError = runnerRunAuthorizationError(auth, run);
     if (run.status !== "running") {
-      if (
-        authError ||
-        run.status === null ||
-        !isTerminalRunStatus(run.status)
-      ) {
+      if (run.status === null || !isTerminalRunStatus(run.status)) {
         return notFound("Run not found");
       }
       return {
@@ -333,9 +307,6 @@ const connectorRuntimeSyncInner$ = command(
           },
         },
       };
-    }
-    if (authError) {
-      return authError;
     }
 
     const results = await set(resolveConnectorRuntimeTargets$, {
@@ -355,10 +326,8 @@ const connectorRuntimeSyncInner$ = command(
 );
 
 const runnerRealtimeTokenInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const auth = await set(runnerAuth$, get(authorization$), signal);
-    signal.throwIfAborted();
-    if (!auth) {
+  async ({ get }, signal: AbortSignal) => {
+    if (!isOfficialRunnerAuthorization(get(authorization$))) {
       return unauthorizedAuthenticationRequired;
     }
 
@@ -369,12 +338,8 @@ const runnerRealtimeTokenInner$ = command(
     }
 
     const { group } = body.data;
-    if (auth.type === "official-runner") {
-      if (!isOfficialRunnerGroup(group)) {
-        return forbidden("Official runners can only subscribe to vm0/* groups");
-      }
-    } else if (!isOfficialRunnerGroup(group)) {
-      return forbidden("Only vm0/* runner groups are supported");
+    if (!isOfficialRunnerGroup(group)) {
+      return forbidden("Official runners can only subscribe to vm0/* groups");
     }
 
     const tokenRequest = await createRunnerGroupRealtimeToken(group);
@@ -409,9 +374,7 @@ function matchesCatalogETag(
 
 const builtinFirewallsGet$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const auth = await set(runnerAuth$, get(authorization$), signal);
-    signal.throwIfAborted();
-    if (!auth) {
+    if (!isOfficialRunnerAuthorization(get(authorization$))) {
       return unauthorizedAuthenticationRequired;
     }
 

@@ -302,6 +302,20 @@ describe("Runner execution and builtin firewalls", () => {
         resolved.body.firewalls["public-mcp"]?.placeholders,
       ).toBeUndefined();
     });
+
+    it("runners-builtin-firewalls-009 rejects CLI PAT authentication", async () => {
+      const actor = bdd.user();
+      const cli = await runsApi.createCliToken(actor);
+
+      const rejected = await accept(
+        builtinFirewallsApi.get({
+          headers: { authorization: `Bearer ${cli.token}` },
+        }),
+        [401],
+      );
+
+      expect(rejected.body.error.code).toBe("UNAUTHORIZED");
+    });
   });
 
   describe("Runner first-start Thread binding", () => {
