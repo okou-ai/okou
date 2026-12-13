@@ -62,7 +62,7 @@
   {"method":"GET","route":"/api/chat-threads/:threadId/remote-access","target":"/api/chat-threads/53000000-0000-4000-8000-000000000019/remote-access"},
   {"method":"DELETE","route":"/api/chat-threads/:threadId/remote-access/:protocol/:connectionId","target":"/api/chat-threads/53000000-0000-4000-8000-000000000019/remote-access/ssh/53000000-0000-4000-8000-000000000019"},
   {"method":"PUT","route":"/api/chat-threads/:threadId/remote-access/:protocol/:connectionId","target":"/api/chat-threads/53000000-0000-4000-8000-000000000019/remote-access/ssh/53000000-0000-4000-8000-000000000019","body":{"enabled":true}},
-  {"method":"POST","route":"/api/chat-threads/:threadId/remote-device-approval","target":"/api/chat-threads/53000000-0000-4000-8000-000000000019/remote-device-approval","body":{"deviceId":"53000000-0000-4000-8000-000000000019"}},
+  {"method":"POST","route":"/api/chat-threads/:threadId/remote-connection-approval","target":"/api/chat-threads/53000000-0000-4000-8000-000000000019/remote-connection-approval","body":{"deviceId":"53000000-0000-4000-8000-000000000019"}},
   {"method":"POST","route":"/api/chat-threads/:threadId/shared-threads/visibility","target":"/api/chat-threads/53000000-0000-4000-8000-000000000019/shared-threads/visibility","body":{"eventIds":["53000000-0000-4000-8000-000000000019"],"audience":"private"}},
   {"method":"GET","route":"/api/chat-threads/events"},
   {"method":"GET","route":"/api/chat-threads/snapshot"},

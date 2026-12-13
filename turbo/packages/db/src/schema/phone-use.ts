@@ -1,6 +1,6 @@
+import { phoneUseColumns } from "../columns/phone-use";
 import { sql } from "drizzle-orm";
 import {
-  boolean,
   foreignKey,
   index,
   integer,
@@ -17,21 +17,7 @@ import { remoteDevices } from "./remote-device";
 
 export const phoneUseDevices = pgTable(
   "phone_use_devices",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    orgId: text("org_id").notNull(),
-    userId: text("user_id").notNull(),
-    installationId: uuid("installation_id").notNull(),
-    sessionId: text("session_id").notNull(),
-    generation: integer("generation").notNull().default(1),
-    displayName: text("display_name").notNull(),
-    remoteDeviceId: uuid("remote_device_id").notNull(),
-    osVersion: text("os_version").notNull(),
-    appVersion: text("app_version").notNull(),
-    ready: boolean("ready").notNull().default(false),
-    lastSeenAt: timestamp("last_seen_at").notNull().defaultNow(),
-    createdAt: timestamp("created_at").notNull().defaultNow(),
-  },
+  { ...phoneUseColumns(), remoteDeviceId: uuid("remote_device_id") },
   (table) => {
     return [
       foreignKey({

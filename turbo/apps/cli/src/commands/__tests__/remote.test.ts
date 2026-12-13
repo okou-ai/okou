@@ -14,7 +14,6 @@ import { createRemoteCommand, remoteCommand } from "../remote";
 
 const chatThreadId = "a0000000-0000-4000-8000-000000000001";
 const deviceId = "b0000000-0000-4000-8000-000000000001";
-const connectionId = "c0000000-0000-4000-8000-000000000001";
 const desktopConnectionId = "c0000000-0000-4000-8000-000000000002";
 const iosConnectionId = "c0000000-0000-4000-8000-000000000003";
 const devices = [
@@ -24,13 +23,6 @@ const devices = [
     accessAllowed: false,
     accessExpiresAt: null,
     connections: [
-      {
-        kind: "ssh",
-        id: connectionId,
-        displayName: "Build login",
-        lastSeenAt: null,
-        sshDependencyIds: [],
-      },
       {
         kind: "desktop",
         id: desktopConnectionId,
@@ -91,7 +83,7 @@ it("prints exact connection IDs and builds a Chat-scoped approval link from the 
   const url = new URL(action.authorizationUrl);
   expect(url.origin).toBe("https://app.okou.ai");
   expect(url.pathname).toBe(`/chats/${chatThreadId}`);
-  expect(url.searchParams.get("remoteDeviceApproval")).toBe(deviceId);
+  expect(url.searchParams.get("remoteConnectionApproval")).toBe(deviceId);
   expect(url.searchParams.get("reason")).toBe("Check build + test logs");
   expect(url.searchParams.get("callbackPrompt")).toBe("Continue checking logs");
   expect(url.searchParams.get("threadId")).toBe(chatThreadId);
@@ -108,6 +100,9 @@ it("exposes unified exec, upload, download, and pipe subcommands without shell",
     });
   expect(visibleSubcommands).toEqual([
     "list",
+    "show",
+    "rename",
+    "delete",
     "request-access",
     "exec",
     "upload",
@@ -177,7 +172,7 @@ it("guides unapproved device access and rejects unsupported connection kinds", a
       [
         "pipe",
         "--connection-id",
-        connectionId,
+        iosConnectionId,
         "--reason",
         "Forward dev server",
         "3000",
@@ -204,7 +199,7 @@ it("guides unapproved device access and rejects unsupported connection kinds", a
     ),
   ).rejects.toThrow("process.exit called");
   expect(error.mock.calls.flat().join("\n")).toContain(
-    "supported for Desktop and SSH connections",
+    "supported for Desktop connections",
   );
 
   // Verify --reason is required on exec, upload, download, and pipe.

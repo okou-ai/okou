@@ -22,10 +22,6 @@ import { subscribeProjectSkillsRealtime$ } from "./projects/project-skills.ts";
 import { onRef } from "./utils.ts";
 
 const revision$ = state(0);
-const creation$ = state<{ readonly id: string; readonly name: string } | null>(
-  null,
-);
-
 // Browsers cannot schedule a single timeout beyond this delay. The open
 // composer schedules the remaining time again if the grant is still active.
 const MAX_TIMEOUT_MS = 2_147_483_647;
@@ -48,35 +44,6 @@ export const mountComposerRemoteDeviceExpiry$ = onRef(
 export const focusDeviceMenuControl$ = onRef(
   command((_context, element: HTMLElement, _signal: AbortSignal) => {
     element.focus({ preventScroll: true });
-  }),
-);
-
-export const remoteDeviceCreation$ = computed((get) => {
-  return get(creation$);
-});
-
-export const setRemoteDeviceCreationOpen$ = command(
-  ({ set }, open: boolean) => {
-    set(creation$, open ? { id: crypto.randomUUID(), name: "" } : null);
-  },
-);
-
-export const updateRemoteDeviceName$ = command(({ get, set }, name: string) => {
-  const draft = get(creation$);
-  if (draft) {
-    set(creation$, { ...draft, name });
-  }
-});
-
-export const mountRemoteDeviceCreation$ = onRef(
-  command(({ set }, _element: HTMLElement, signal: AbortSignal) => {
-    signal.addEventListener(
-      "abort",
-      () => {
-        set(creation$, null);
-      },
-      { once: true },
-    );
   }),
 );
 
@@ -285,35 +252,6 @@ export const remoteDeviceDirectory$ = computed(async (get) => {
   );
   return body.devices;
 });
-
-export const createRemoteDevice$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const draft = get(creation$);
-    if (!draft?.name.trim()) {
-      return;
-    }
-    await accept(
-      get(apiClient$)(remoteDevicesContract).create({
-        body: { id: draft.id, displayName: draft.name },
-        fetchOptions: { signal },
-      }),
-      [200, 201],
-      signal,
-    );
-    set(invalidateRemoteDeviceDirectory$);
-    // Keep the creation form in its pending state until the detail can render.
-    // The detail owns the retry if the directory read fails after a successful create.
-    await Promise.allSettled([get(remoteDeviceDirectory$)]);
-    signal.throwIfAborted();
-    if (get(creation$)?.id === draft.id) {
-      set(creation$, null);
-      const params = new URLSearchParams(get(searchParams$));
-      params.delete("setup");
-      params.set("remoteDevice", draft.id);
-      set(updateSearchParams$, params);
-    }
-  },
-);
 
 export const renameRemoteDevice$ = command(
   async ({ get, set }, signal: AbortSignal) => {

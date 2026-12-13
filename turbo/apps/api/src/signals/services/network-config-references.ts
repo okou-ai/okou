@@ -1,6 +1,4 @@
-import { sshConnections } from "@okouai/db/runtime/ssh-connection";
-import { vncConnections } from "@okouai/db/schema/vnc-connection";
-import { and, asc, eq, or, sql, type SQLWrapper } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { enum as zEnum } from "zod";
 import {
@@ -14,64 +12,22 @@ import {
 } from "./network-config-model";
 
 const protocolDecoder = zodEnumDriverValueDecoder(zEnum(["ssh", "vnc"]));
-export function networkReferenceColumns(provider: NetworkProvider) {
-  return provider === "tailscale"
-    ? {
-        ssh: sshConnections.tailscaleId,
-        rfb: vncConnections.tailscaleId,
-        kdc: vncConnections.kdcTailscaleId,
-      }
-    : {
-        ssh: sshConnections.cloudflareAccessId,
-        rfb: vncConnections.cloudflareAccessId,
-        kdc: vncConnections.kdcCloudflareAccessId,
-      };
-}
 
-/** One row per protocol/host, including a native Host that uses both roles. */
-export function networkReferencesQuery(
-  provider: NetworkProvider,
-  orgId: string,
-  configId: string | SQLWrapper,
-) {
-  const qb = new QueryBuilder();
-  const columns = networkReferenceColumns(provider);
-  return qb
+// The network metadata contract still includes a host reference collection.
+// Preserve its typed, empty projection until installed consumers drain.
+export function networkReferencesQuery() {
+  return new QueryBuilder()
     .select({
-      protocol: sql`'ssh'::text`.mapWith(protocolDecoder).as("protocol"),
-      id: sshConnections.id,
-      userId: sshConnections.userId,
-      displayName: sshConnections.displayName,
-      generation: sshConnections.generation,
-      rfb: sql`false`.mapWith(pgBooleanDecoder).as("rfb"),
-      kdc: sql`false`.mapWith(pgBooleanDecoder).as("kdc"),
+      protocol: sql`NULL::text`.mapWith(protocolDecoder).as("ref_protocol"),
+      id: sql`NULL::uuid`.mapWith(String).as("ref_id"),
+      userId: sql`NULL::text`.mapWith(String).as("ref_user_id"),
+      displayName: sql`NULL::text`.mapWith(String).as("ref_display_name"),
+      generation: sql`NULL::integer`.mapWith(Number).as("ref_generation"),
+      rfb: sql`false`.mapWith(pgBooleanDecoder).as("ref_rfb"),
+      kdc: sql`false`.mapWith(pgBooleanDecoder).as("ref_kdc"),
     })
-    .from(sshConnections)
-    .where(and(eq(sshConnections.orgId, orgId), eq(columns.ssh, configId)))
-    .unionAll(
-      qb
-        .select({
-          protocol: sql`'vnc'::text`.mapWith(protocolDecoder).as("protocol"),
-          id: vncConnections.id,
-          userId: vncConnections.userId,
-          displayName: vncConnections.displayName,
-          generation: vncConnections.generation,
-          rfb: sql`coalesce(${eq(columns.rfb, configId)}, false)`
-            .mapWith(pgBooleanDecoder)
-            .as("rfb"),
-          kdc: sql`coalesce(${eq(columns.kdc, configId)}, false)`
-            .mapWith(pgBooleanDecoder)
-            .as("kdc"),
-        })
-        .from(vncConnections)
-        .where(
-          and(
-            eq(vncConnections.orgId, orgId),
-            or(eq(columns.rfb, configId), eq(columns.kdc, configId)),
-          ),
-        ),
-    )
-    .orderBy(asc(sql`protocol`), asc(sql`id`));
+    .from(sql`(SELECT 1) AS empty_refs`)
+    .where(sql`false`);
 }
 
 export function networkConfigListReads(
@@ -79,9 +35,7 @@ export function networkConfigListReads(
   owner: NetworkOwner,
 ) {
   const table = networkConfigTable(provider);
-  const refs = networkReferencesQuery(provider, owner.orgId, table.id).as(
-    "network_host_references",
-  );
+  const refs = networkReferencesQuery().as("network_host_references");
   const predicate = and(
     eq(table.orgId, owner.orgId),
     or(

@@ -1,6 +1,5 @@
 import { remoteDraftBoundary$ } from "../../signals/remote-form-draft.ts";
 import {
-  Skeleton,
   Tooltip,
   TooltipContent,
   TooltipProvider,
@@ -28,20 +27,13 @@ import {
   connectorsSearch$,
   setConnectorsSearch$,
 } from "../../signals/okou-page/settings/connectors.ts";
-import {
-  enterRemoteSetup$,
-  setRemoteNetworkPicker$,
-} from "../../signals/remote-control-setup.ts";
+import { setRemoteNetworkPicker$ } from "../../signals/remote-control-setup.ts";
 import {
   remoteDeviceDirectory$,
-  mountRemoteDeviceCreation$,
-  setRemoteDeviceCreationOpen$,
   remoteDevicesEnabled$,
 } from "../../signals/remote-devices.ts";
 import { privateNetworkDirectorySummary$ } from "../../signals/remote-resource-detail.ts";
 import { searchParams$ } from "../../signals/route.ts";
-import { sshCredentials$, sshSummary$ } from "../../signals/ssh.ts";
-import { vncCredentials$, vncSummary$ } from "../../signals/vnc.ts";
 import { shouldHandleLinkClick } from "../router/link-click.ts";
 import { Link } from "../router/link.tsx";
 import {
@@ -52,10 +44,6 @@ import {
   PrivateNetworkPanel,
   RemoteControlPanel,
 } from "./connectors-remote-panels.tsx";
-import {
-  RemoteCredentialsPanel,
-  RemoteCredentialsToolbar,
-} from "./remote-credentials-page.tsx";
 
 function Count({ value }: { readonly value?: number }) {
   const numberFormat = useGet(numberFormat$);
@@ -66,19 +54,6 @@ function Count({ value }: { readonly value?: number }) {
   );
 }
 
-function LegacyConnectionCount() {
-  const ssh = useLastResolved(sshSummary$);
-  const vnc = useLastResolved(vncSummary$);
-  return (
-    <Count
-      value={
-        ssh !== undefined && vnc !== undefined
-          ? (ssh?.configuredCount ?? 0) + (vnc?.configuredCount ?? 0)
-          : undefined
-      }
-    />
-  );
-}
 function DeviceCount() {
   const devices = useLastResolved(remoteDeviceDirectory$);
   return <Count value={devices?.length} />;
@@ -90,49 +65,19 @@ function NetworkCount() {
     />
   );
 }
-function CredentialCount() {
-  const ssh = useLastResolved(sshCredentials$);
-  const vnc = useLastResolved(vncCredentials$);
-  return (
-    <Count
-      value={
-        ssh !== undefined && vnc !== undefined
-          ? (ssh?.length ?? 0) + (vnc?.length ?? 0)
-          : undefined
-      }
-    />
-  );
-}
-
 function useResourceLabels() {
   const { t } = useTranslation();
   const flag = useLastLoadable(remoteDevicesEnabled$);
-  const legacy =
-    flag.state !== "loading" && !(flag.state === "hasData" && flag.data);
   return [
     {
       value: "remote-control" as const,
-      label: t(($) => {
-        return legacy
-          ? $.remoteDevices.connections
-          : $.remoteAccessDirectory.devices;
-      }),
-      count:
-        flag.state === "loading" ? null : legacy ? (
-          <LegacyConnectionCount />
-        ) : (
-          <DeviceCount />
-        ),
+      label: t("remoteAccessDirectory.devices"),
+      count: flag.state === "hasData" && flag.data ? <DeviceCount /> : null,
     },
     {
       value: "private-network" as const,
       label: t("remoteControlSetup.networkTitle"),
       count: <NetworkCount />,
-    },
-    {
-      value: "credentials" as const,
-      label: t("connectors.catalog.remoteControl.credentials"),
-      count: <CredentialCount />,
     },
   ];
 }
@@ -180,15 +125,9 @@ function ResourceControls({ network }: { readonly network: boolean }) {
   const devices = flag.state === "hasData" && flag.data;
   const search = useGet(connectorsSearch$);
   const setSearch = useSet(setConnectorsSearch$);
-  const addDevice = useSet(setRemoteDeviceCreationOpen$);
-  const mountCreation = useSet(mountRemoteDeviceCreation$);
-  const addConnection = useSet(enterRemoteSetup$);
   const addNetwork = useSet(setRemoteNetworkPicker$);
   return (
-    <div
-      ref={devices && !network ? mountCreation : undefined}
-      className="flex min-w-0 flex-1 basis-72 items-center justify-end gap-2"
-    >
+    <div className="flex min-w-0 flex-1 basis-72 items-center justify-end gap-2">
       <RemoteGuideButton />
       <div className="min-w-0 max-w-64 flex-1">
         <ConnectorDirectorySearch
@@ -204,31 +143,15 @@ function ResourceControls({ network }: { readonly network: boolean }) {
           onChange={setSearch}
         />
       </div>
-      {!network && flag.state === "loading" ? (
-        <Skeleton className="h-9 w-28 shrink-0" />
-      ) : (
-        <div className="shrink-0">
-          <DirectoryAddButton
-            primary
-            id="remote-directory-add"
-            label={t(($) => {
-              return network
-                ? $.remoteControlSetup.addNetwork
-                : devices
-                  ? $.remoteDevices.add
-                  : $.remoteControlSetup.add;
-            })}
-            onClick={() => {
-              if (network) {
-                addNetwork(true);
-              } else if (devices) {
-                addDevice(true);
-              } else {
-                addConnection();
-              }
-            }}
-          />
-        </div>
+      {network && (
+        <DirectoryAddButton
+          primary
+          id="remote-directory-add"
+          label={t("remoteControlSetup.addNetwork")}
+          onClick={() => {
+            addNetwork(true);
+          }}
+        />
       )}
     </div>
   );
@@ -311,15 +234,9 @@ function OwnerDirectory({
       </h2>
       <div className="flex min-w-0 flex-wrap items-center gap-3">
         <RemoteAccessTabs scope={scope} />
-        {scope === "credentials" ? (
-          <RemoteCredentialsToolbar leading={<RemoteGuideButton />} />
-        ) : (
-          <ResourceControls network={scope === "private-network"} />
-        )}
+        <ResourceControls network={scope === "private-network"} />
       </div>
-      {scope === "credentials" ? (
-        <RemoteCredentialsPanel />
-      ) : scope === "private-network" ? (
+      {scope === "private-network" ? (
         <PrivateNetworkPanel covered={covered} />
       ) : (
         <RemoteControlPanel covered={covered} />

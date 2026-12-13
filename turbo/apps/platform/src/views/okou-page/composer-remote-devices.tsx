@@ -209,7 +209,6 @@ function ComposerDeviceList({
                     options={{
                       searchParams: new URLSearchParams({
                         ...directoryParams,
-                        setup: "add",
                       }),
                     }}
                     className={buttonVariants({
@@ -219,7 +218,7 @@ function ComposerDeviceList({
                   />
                 }
               >
-                {t("remoteDevices.add")}
+                {t("remoteDevices.manage")}
               </PopoverClose>
             )}
           </div>

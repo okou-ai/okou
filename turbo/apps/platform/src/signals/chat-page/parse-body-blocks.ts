@@ -44,10 +44,7 @@ import {
   parseBrowserAuthorizationUrl,
   type BrowserAuthorizationDescriptor,
 } from "./browser-authorization-block.ts";
-import {
-  parseHostAuthorizationUrl,
-  type HostAuthorizationDescriptor,
-} from "./host-authorization-block.ts";
+import { type HostAuthorizationDescriptor } from "./host-authorization-block.ts";
 import {
   parsePlanUpgradeUrl,
   type PlanUpgradeDescriptor,
@@ -680,23 +677,6 @@ function createComputerAuthorizationBlock(
       type: "browser-authorization",
       resourceKey: browserAuthorization.originalUrl,
       descriptor: browserAuthorization,
-    };
-  }
-
-  const vncAuthorization = parseHostAuthorizationUrl("vnc", url);
-  if (vncAuthorization) {
-    return {
-      type: "vnc-authorization",
-      resourceKey: vncAuthorization.id,
-      descriptor: vncAuthorization,
-    };
-  }
-  const sshAuthorization = parseHostAuthorizationUrl("ssh", url);
-  if (sshAuthorization) {
-    return {
-      type: "ssh-authorization",
-      resourceKey: sshAuthorization.id,
-      descriptor: sshAuthorization,
     };
   }
 

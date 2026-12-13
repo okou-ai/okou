@@ -1,12 +1,8 @@
-import type { InitialRemoteAccessOverride } from "@okouai/api-contracts/contracts/chat-remote-access";
-import { chatThreadSshAccessOverrides } from "@okouai/db/schema/chat-thread-ssh-access-override";
-import { chatThreadVncAccessOverrides } from "@okouai/db/schema/chat-thread-vnc-access-override";
 import { count, exists, gte, sql, type SQL } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { nowDate } from "../../lib/time";
 import { canonicalChatEventAppendCtes } from "./chat-event-append.service";
 import { prepareChatEvent } from "./chat-event.service";
-import { initialRemoteAccessValues } from "./chat-remote-access.service";
 import {
   chatThreadCreatedEventPlan,
   type createdChatThreadFromRow,
@@ -21,27 +17,11 @@ function completedWrite(name: string) {
   );
 }
 
-function remoteOverrideValues(
-  values: readonly {
-    readonly chatThreadId: string;
-    readonly connectionId: string;
-    readonly enabled: boolean;
-  }[],
-) {
-  return sql.join(
-    values.map((value) => {
-      return sql`(${value.chatThreadId}::uuid, ${value.connectionId}::uuid, ${value.enabled}::boolean)`;
-    }),
-    sql`, `,
-  );
-}
-
 /** Every child is gated by the winning INSERT, including both event sequences. */
 export function chatThreadInitializationCtes(args: {
   readonly orgId: string;
   readonly eventId: string | undefined;
   readonly thread: ReturnType<typeof createdChatThreadFromRow>;
-  readonly remoteOverrides: readonly InitialRemoteAccessOverride[];
   readonly assistantMessage: string | undefined;
 }) {
   const created = exists(
@@ -50,35 +30,10 @@ export function chatThreadInitializationCtes(args: {
       .from(sql`${sql.identifier("created_chat_thread")}`),
   );
   const ctes: SQL[] = [];
-  let ready = created;
-  const remote = initialRemoteAccessValues(
-    args.thread.id,
-    args.remoteOverrides,
-  );
-  if (remote.ssh.length > 0) {
-    ctes.push(sql`initial_ssh_access AS (
-      INSERT INTO ${chatThreadSshAccessOverrides} (chat_thread_id, connection_id, enabled)
-      SELECT value.chat_thread_id, value.connection_id, value.enabled
-      FROM (VALUES ${remoteOverrideValues(remote.ssh)}) AS value(chat_thread_id, connection_id, enabled)
-      WHERE ${ready}
-      RETURNING ${chatThreadSshAccessOverrides.chatThreadId}
-    )`);
-    ready = sql`${created} AND ${completedWrite("initial_ssh_access")}`;
-  }
-  if (remote.vnc.length > 0) {
-    ctes.push(sql`initial_vnc_access AS (
-      INSERT INTO ${chatThreadVncAccessOverrides} (chat_thread_id, connection_id, enabled)
-      SELECT value.chat_thread_id, value.connection_id, value.enabled
-      FROM (VALUES ${remoteOverrideValues(remote.vnc)}) AS value(chat_thread_id, connection_id, enabled)
-      WHERE ${ready}
-      RETURNING ${chatThreadVncAccessOverrides.chatThreadId}
-    )`);
-    ready = sql`${created} AND ${completedWrite("initial_vnc_access")}`;
-  }
   const event = chatThreadCreatedEventPlan(
     { orgId: args.orgId, eventId: args.eventId, thread: args.thread },
     {
-      gate: ready,
+      gate: created,
       reservationSource: sql`${sql.identifier("created_thread_events_reserved")}`,
     },
   );

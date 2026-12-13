@@ -46,11 +46,11 @@ export function parseRemoteDeviceApprovalUrl(
 ): ChatActionParseResult<RemoteDeviceApprovalDescriptor> {
   const url = parseTrustedPlatformUrl(value);
   const threadId = url?.pathname.match(/^\/chats\/([^/]+)$/u)?.[1];
-  if (!url || !threadId || !url.searchParams.has("remoteDeviceApproval")) {
+  if (!url || !threadId || !url.searchParams.has("remoteConnectionApproval")) {
     return { status: "unrelated" };
   }
   const parsed = remoteDeviceApprovalSchema.safeParse({
-    deviceId: url.searchParams.get("remoteDeviceApproval")?.toLowerCase(),
+    deviceId: url.searchParams.get("remoteConnectionApproval")?.toLowerCase(),
     actionId: url.searchParams.get("actionId")?.toLowerCase(),
     reason: url.searchParams.get("reason"),
   });
@@ -107,7 +107,7 @@ function createRemoteDeviceApprovalSignals(
     }
     if (!current.allowed) {
       await accept(
-        get(apiClient$)(remoteDevicesContract).approve({
+        get(apiClient$)(remoteDevicesContract).approveConnection({
           params: { threadId: action.threadId },
           body: { deviceId: action.deviceId },
           fetchOptions: { signal },
@@ -175,7 +175,7 @@ export function createRemoteDeviceApprovalRegistry() {
 export const remoteDeviceApprovalLink$ = computed((get) => {
   const threadId = get(currentLeftThread$)?.threadId;
   const params = get(searchParams$);
-  if (!threadId || !params.has("remoteDeviceApproval")) {
+  if (!threadId || !params.has("remoteConnectionApproval")) {
     return null;
   }
   const link = `${get(pathname$)}?${params.toString()}`;
@@ -212,7 +212,7 @@ export const mountRemoteDeviceApprovalLink$ = onRef(
 export const closeRemoteDeviceApprovalLink$ = command(({ get, set }) => {
   const params = new URLSearchParams(get(searchParams$));
   for (const key of [
-    "remoteDeviceApproval",
+    "remoteConnectionApproval",
     "reason",
     "actionId",
     "callbackPrompt",

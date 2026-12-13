@@ -22,7 +22,6 @@ import type { CreateSshConnectionRequest } from "@okouai/api-contracts/contracts
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { encryptStoredSecretValue } from "./crypto.utils";
-import { publishNetworkHostInvalidation$ } from "./network-config-invalidation.service";
 import {
   networkConfigListReads,
   networkReferencesQuery,
@@ -217,10 +216,6 @@ const publishUpdateInvalidation$ = command(
     },
   ) => {
     await publishTailscaleClientInvalidation(args.owner, args.scope);
-    await set(publishNetworkHostInvalidation$, {
-      orgId: args.owner.orgId,
-      hosts: args.hosts,
-    });
   },
 );
 const updateTailscaleMetadata$ = command(
@@ -274,11 +269,9 @@ const updateTailscaleMetadata$ = command(
         )
         .returning({ ...metadata }),
     );
-    const metadataHosts = networkReferencesQuery(
-      "tailscale",
-      args.owner.orgId,
-      args.configId,
-    ).as("tailscale_metadata_hosts");
+    const metadataHosts = networkReferencesQuery().as(
+      "tailscale_metadata_hosts",
+    );
     // Host names are caller-only, nonlocking statement-snapshot observations,
     // not reviewed impact or revocation authority. Read changed config fields
     // from RETURNING: the base table retains the statement's initial snapshot.
@@ -479,11 +472,7 @@ export function createTailscaleImpactPreview(
     if (args.owner.orgRole !== "admin") {
       return tailscaleFailure("forbidden");
     }
-    const query = networkReferencesQuery(
-      "tailscale",
-      args.owner.orgId,
-      args.configId,
-    ).as("tailscale_impact_hosts");
+    const query = networkReferencesQuery().as("tailscale_impact_hosts");
     const hosts = await db.select().from(query);
     const others = hosts.filter((host) => {
       return host.userId !== args.owner.userId;

@@ -5,12 +5,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import {
-  click,
-  fill,
-  queryAllByRoleFast,
-  setupPage,
-} from "../../../__tests__/page-helper.ts";
+import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { formatLocalDateTime } from "../../../i18n/format.ts";
 import { mockNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -35,7 +30,7 @@ function enableRemoteDevices() {
 
 function authorizationLink(actionId: string) {
   const url = new URL(`http://localhost/chats/${context.resourceId}`);
-  url.searchParams.set("remoteDeviceApproval", deviceId);
+  url.searchParams.set("remoteConnectionApproval", deviceId);
   url.searchParams.set("reason", "Read the build log.");
   url.searchParams.set("actionId", actionId);
   return url.href;
@@ -54,7 +49,7 @@ test("cancelling one device request leaves its policy alone and a later card app
   });
   const approvals: unknown[] = [];
   context.mocks.api(
-    remoteDevicesContract.approve,
+    remoteDevicesContract.approveConnection,
     ({ params, body, respond }) => {
       approvals.push({ threadId: params.threadId, body });
       device.accessAllowed = true;
@@ -90,141 +85,6 @@ test("cancelling one device request leaves its policy alone and a later card app
   expect(approvals).toStrictEqual([
     { threadId: context.resourceId, body: { deviceId } },
   ]);
-});
-
-test("device cards omit connection counts and device details allow adding SSH or VNC without moving connections", async () => {
-  enableRemoteDevices();
-  const sshConnectionId = "d0000000-0000-4000-8000-000000000001";
-  const desktopConnectionId = "d0000000-0000-4000-8000-000000000002";
-  const emptyDevice = {
-    accessAllowed: false,
-    accessExpiresAt: null,
-    connections: [],
-  };
-  const sshConnection = {
-    kind: "ssh" as const,
-    id: sshConnectionId,
-    displayName: "Build login",
-    lastSeenAt: null,
-    sshDependencyIds: [],
-  };
-  const desktopConnection = {
-    kind: "desktop" as const,
-    id: desktopConnectionId,
-    displayName: "Build Mac desktop",
-    lastSeenAt: null,
-    sshDependencyIds: [],
-  };
-  const source = {
-    ...emptyDevice,
-    id: deviceId,
-    displayName: "Build Mac",
-    connections: [desktopConnection, sshConnection],
-  };
-  let devices = [source];
-  const createdIds: string[] = [];
-  const directoryRefresh = context.mocks.deferred<void>();
-  context.mocks.api(remoteDevicesContract.list, async ({ respond }) => {
-    if (createdIds.length) {
-      await directoryRefresh.promise;
-    }
-    return respond(200, { devices });
-  });
-  context.mocks.api(remoteDevicesContract.create, ({ body, respond }) => {
-    createdIds.push(body.id);
-    const device = { ...emptyDevice, ...body };
-    devices = [...devices, device];
-    return respond(201, device);
-  });
-  await setupPage({ context, path: "/connectors?scope=remote-control" });
-  const buildCard = (await findFastControl("link", "Build Mac")).closest(
-    "article",
-  );
-  expect(buildCard).not.toBeNull();
-  expect(
-    within(buildCard!).getByText("Computer use · SSH"),
-  ).toBeInTheDocument();
-
-  const user = userEvent.setup({ delay: null });
-  click(await findFastControl("button", "Add device"));
-  const createDialog = await screen.findByRole("dialog", {
-    name: "Add device",
-  });
-  expect(within(createDialog).queryByText("SSH")).toBeNull();
-  await user.type(
-    within(createDialog).getByRole("textbox", { name: "Device name" }),
-    "Personal Mac",
-  );
-  const create = await findFastControl("button", "Add device", createDialog);
-  click(create);
-  await waitFor(() => {
-    expect(createdIds).toHaveLength(1);
-  });
-  expect(create).toHaveAttribute("aria-busy", "true");
-  directoryRefresh.resolve();
-  const personal = await screen.findByRole("dialog", { name: "Personal Mac" });
-  expect(personal).toBe(createDialog);
-  const computerUseButton = await findFastControl(
-    "button",
-    "Computer use",
-    personal,
-  );
-  await expect(
-    findFastControl("button", "SSH", personal),
-  ).resolves.toBeInTheDocument();
-  await expect(
-    findFastControl("button", "VNC", personal),
-  ).resolves.toBeInTheDocument();
-  expect(queryFastControl("button", "Back", personal)).toBeNull();
-  click(computerUseButton);
-  const guideDialog = await screen.findByRole("dialog", {
-    name: /Install and sign in/i,
-  });
-  click(await findFastControl("button", "Cancel", guideDialog));
-  await waitFor(() => {
-    expect(guideDialog).not.toBeInTheDocument();
-  });
-  expect(personal).toBeVisible();
-  click(await findFastControl("button", "Close", personal));
-
-  const search = await screen.findByRole("textbox", { name: "Search devices" });
-  await fill(search, "build login");
-  expect(queryFastControl("link", "Personal Mac")).toBeNull();
-  click(await findFastControl("link", "Build Mac"));
-  const sourceDialog = await screen.findByRole("dialog", { name: "Build Mac" });
-  expect(queryFastControl("button", "Computer use", sourceDialog)).toBeNull();
-  await expect(
-    findFastControl("button", "SSH", sourceDialog),
-  ).resolves.toBeInTheDocument();
-  await expect(
-    findFastControl("button", "VNC", sourceDialog),
-  ).resolves.toBeInTheDocument();
-  expect(
-    within(sourceDialog).queryByRole("textbox", { name: "Find connections" }),
-  ).toBeNull();
-  expect(within(sourceDialog).getByText("Build login")).toBeVisible();
-  await user.click(
-    await findFastControl(
-      "button",
-      "More options for Build login",
-      sourceDialog,
-    ),
-  );
-  const actions = await screen.findByRole("menu");
-  expect(
-    queryAllByRoleFast("menuitem", actions).map((item) => {
-      return item.getAttribute("aria-label") ?? item.textContent?.trim();
-    }),
-  ).toStrictEqual(["Edit connection", "Delete connection"]);
-  await user.keyboard("{Escape}");
-  click(await findFastControl("button", "Close", sourceDialog));
-  expect(search).toHaveValue("build login");
-  click(await findFastControl("radio", "Connected"));
-  click(await findFastControl("radio", "Remote access"));
-  await findFastControl("button", "Add device");
-  expect(
-    screen.queryByRole("heading", { name: "Connections" }),
-  ).not.toBeInTheDocument();
 });
 
 test("renames a device inline in device details and retains the draft after a failed save", async () => {

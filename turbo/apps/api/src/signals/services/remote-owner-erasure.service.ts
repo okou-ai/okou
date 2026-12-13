@@ -1,18 +1,11 @@
 import { cloudflareAccessConfigs } from "@okouai/db/schema/cloudflare-access-config";
 import { orgCustomConnectorCloudflareBindings } from "@okouai/db/schema/org-custom-connector-cloudflare-binding";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
-import { remoteDevices } from "@okouai/db/schema/remote-device";
-import { phoneUseDevices } from "@okouai/db/schema/phone-use";
-import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { tailscaleConfigs } from "@okouai/db/schema/tailscale-config";
-import { sshConnections } from "@okouai/db/runtime/ssh-connection";
-import { sshCredentials } from "@okouai/db/schema/ssh-credential";
-import { vncConnections } from "@okouai/db/schema/vnc-connection";
-import { vncCredentials } from "@okouai/db/schema/vnc-credential";
-import { and, eq, exists, notExists } from "drizzle-orm";
+import { and, eq, exists } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { command } from "ccstate";
-import { writeDb$, type Db } from "../external/db";
+import { writeDb$ } from "../external/db";
 
 type RemoteErasureScope =
   | { readonly kind: "owner"; readonly orgId: string; readonly userId: string }
@@ -35,33 +28,6 @@ function boundCustomConnectorErasureCondition(orgId: string) {
             eq(orgCustomConnectorCloudflareBindings.orgId, orgId),
           ),
         ),
-    ),
-  );
-}
-
-function eraseEmptyRemoteDevices(db: Db, scope: RemoteErasureScope) {
-  // Native installations have their own retention lifecycle. Keep their
-  // device links while erasing records with no surviving connections.
-  const linkedConnections = [
-    computerUseHosts,
-    phoneUseDevices,
-    sshConnections,
-    vncConnections,
-  ];
-  return db.delete(remoteDevices).where(
-    and(
-      scope.kind === "user" ? undefined : eq(remoteDevices.orgId, scope.orgId),
-      scope.kind === "organization"
-        ? undefined
-        : eq(remoteDevices.userId, scope.userId),
-      ...linkedConnections.map((connection) => {
-        return notExists(
-          db
-            .select({ id: connection.id })
-            .from(connection)
-            .where(eq(connection.remoteDeviceId, remoteDevices.id)),
-        );
-      }),
     ),
   );
 }
@@ -108,58 +74,6 @@ export const eraseRemoteOwnerData$ = command(
       signal.throwIfAborted();
     }
     await db
-      .delete(vncConnections)
-      .where(
-        and(
-          scope.kind === "user"
-            ? undefined
-            : eq(vncConnections.orgId, scope.orgId),
-          scope.kind === "organization"
-            ? undefined
-            : eq(vncConnections.userId, scope.userId),
-        ),
-      );
-    signal.throwIfAborted();
-    await db
-      .delete(vncCredentials)
-      .where(
-        and(
-          scope.kind === "user"
-            ? undefined
-            : eq(vncCredentials.orgId, scope.orgId),
-          scope.kind === "organization"
-            ? undefined
-            : eq(vncCredentials.userId, scope.userId),
-        ),
-      );
-    signal.throwIfAborted();
-    await db
-      .delete(sshConnections)
-      .where(
-        and(
-          scope.kind === "user"
-            ? undefined
-            : eq(sshConnections.orgId, scope.orgId),
-          scope.kind === "organization"
-            ? undefined
-            : eq(sshConnections.userId, scope.userId),
-        ),
-      );
-    signal.throwIfAborted();
-    await db
-      .delete(sshCredentials)
-      .where(
-        and(
-          scope.kind === "user"
-            ? undefined
-            : eq(sshCredentials.orgId, scope.orgId),
-          scope.kind === "organization"
-            ? undefined
-            : eq(sshCredentials.userId, scope.userId),
-        ),
-      );
-    signal.throwIfAborted();
-    await db
       .delete(cloudflareAccessConfigs)
       .where(
         and(
@@ -191,7 +105,6 @@ export const eraseRemoteOwnerData$ = command(
         ),
       );
     signal.throwIfAborted();
-    await eraseEmptyRemoteDevices(db, scope);
     signal.throwIfAborted();
   },
 );

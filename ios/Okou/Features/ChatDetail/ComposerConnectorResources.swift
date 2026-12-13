@@ -129,19 +129,14 @@ final class ComposerConnectorResources {
         do {
           let value = try await read {
             let overview = try await service.remotes()
-            var access: ChatThreadRemoteAccess?
             var computer: ChatComputerAccess?
             if let threadID {
-              try Task.checkCancellation()
-              access = try await service.remoteAccess(threadID: threadID)
               try Task.checkCancellation()
               computer = try await service.computerAccess(threadID: threadID)
             }
             try Task.checkCancellation()
-            let connections =
-              overview.vncHosts.isEmpty ? [] : try await service.vncConnections()
             return Remote(
-              overview: overview, access: access, computer: computer, connections: connections)
+              overview: overview, access: nil, computer: computer, connections: [])
           }
           try Task.checkCancellation()
           try signal.checkCancellation()

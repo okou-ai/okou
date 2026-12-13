@@ -1119,7 +1119,7 @@ describe("Native Computer Use session authentication", () => {
       [201],
     );
     await accept(
-      remoteDevices.approve({
+      remoteDevices.approveConnection({
         headers: sessionHeaders,
         params: { threadId: thread.body.id },
         body: { deviceId: device.id },

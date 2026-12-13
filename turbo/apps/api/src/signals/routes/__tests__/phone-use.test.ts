@@ -442,7 +442,7 @@ describe("Phone Use chat consent", () => {
 
       webSession(owner);
       const approved = await accept(
-        remoteDevicesApi.approve({
+        remoteDevicesApi.approveConnection({
           headers,
           params: { threadId },
           body: { deviceId: remoteDevice.id },

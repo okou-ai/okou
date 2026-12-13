@@ -104,8 +104,6 @@ final class ApprovalCardRegistry {
   >()
   private var deviceApprovals =
     RetainedCards<ChatRemoteDeviceApprovalAction, RemoteDeviceApprovalStore>()
-  private var sshCards = RetainedCards<String, SSHAuthorizationStore>()
-  private var vncCards = RetainedCards<String, VNCAuthorizationStore>()
   private var browserSessions = RetainedCards<String, BrowserSessionStore>()
   private var browserUserActions = RetainedCards<
     ChatBrowserUserActionLink, BrowserUserActionStore
@@ -229,32 +227,6 @@ final class ApprovalCardRegistry {
       activate: { $0.activate() }, close: { $0.close() })
   }
 
-  func ssh(_ action: ChatSSHAuthorizationAction) -> SSHAuthorizationStore {
-    let key = action.id
-    return sshCards.resolve(
-      key, state: lifecycleState,
-      make: {
-        SSHAuthorizationStore(
-          action: action, threadID: thread.id, client: client, graph: graph, didFail: didFail,
-          didContinue: didContinue,
-          didRetainInteraction: { [weak self] card in self?.sshCards.retain(card, for: key) })
-      },
-      activate: { $0.activate() }, close: { $0.close() })
-  }
-
-  func vnc(_ action: ChatVNCAuthorizationAction) -> VNCAuthorizationStore {
-    let key = action.id
-    return vncCards.resolve(
-      key, state: lifecycleState,
-      make: {
-        VNCAuthorizationStore(
-          action: action, threadID: thread.id, client: client, graph: graph, didFail: didFail,
-          didContinue: didContinue,
-          didRetainInteraction: { [weak self] card in self?.vncCards.retain(card, for: key) })
-      },
-      activate: { $0.activate() }, close: { $0.close() })
-  }
-
   func browserSession(_ action: ChatBrowserSessionAction) -> BrowserSessionStore {
     browserSessions.resolve(
       action.threadID, state: lifecycleState,
@@ -342,8 +314,6 @@ final class ApprovalCardRegistry {
     mailDraftBatchLinks.forEachLive { $0.activate() }
     mailDraftBatches.forEachLive { $0.activate() }
     computers.forEachLive { $0.activate() }
-    sshCards.forEachLive { $0.activate() }
-    vncCards.forEachLive { $0.activate() }
     browserSessions.forEachLive { $0.activate() }
     browserUserActions.forEachLive { $0.activate() }
     bankingCards.forEachLive { $0.activate() }
@@ -359,8 +329,6 @@ final class ApprovalCardRegistry {
     mailDraftBatches.forEachLive { $0.deactivate() }
     mailDrafts.forEachLive { $0.deactivate() }
     computers.forEachLive { $0.deactivate() }
-    sshCards.forEachLive { $0.deactivate() }
-    vncCards.forEachLive { $0.deactivate() }
     browserSessions.forEachLive { $0.deactivate() }
     browserUserActions.forEachLive { $0.deactivate() }
     bankingCards.forEachLive { $0.deactivate() }
@@ -372,8 +340,6 @@ final class ApprovalCardRegistry {
   func refreshComputers() async {
     guard !closed else { return }
     for card in computers.liveCards() { await card.refresh() }
-    for card in sshCards.liveCards() { await card.refresh() }
-    for card in vncCards.liveCards() { await card.refresh() }
     for card in browserSessions.liveCards() { await card.refresh() }
     for card in browserUserActions.liveCards() { await card.refresh() }
     for card in bankingCards.liveCards() { await card.refresh() }
@@ -388,8 +354,6 @@ final class ApprovalCardRegistry {
     mailDraftBatches.closeAll { $0.close() }
     mailDrafts.closeAll { $0.close() }
     computers.closeAll { $0.close() }
-    sshCards.closeAll { $0.close() }
-    vncCards.closeAll { $0.close() }
     browserSessions.closeAll { $0.close() }
     browserUserActions.closeAll { $0.close() }
     bankingCards.closeAll { $0.close() }

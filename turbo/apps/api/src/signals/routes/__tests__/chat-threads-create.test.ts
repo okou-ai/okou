@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
-import { chatRemoteAccessContract } from "@okouai/api-contracts/contracts/chat-remote-access";
 import {
   chatThreadConnectorSelectionContract,
   chatThreadMetadataContract,
@@ -12,11 +11,7 @@ import {
   customConnectorValuesContract,
   customConnectorsContract,
 } from "@okouai/api-contracts/contracts/custom-connectors";
-import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
-import { vncConnectionsContract } from "@okouai/api-contracts/contracts/vnc-connections";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { createStore } from "ccstate";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -29,7 +24,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
-import { chatRemoteAccessRoutes } from "../chat-remote-access";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
@@ -38,18 +32,12 @@ import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
 import { customConnectorsRoutes } from "../custom-connectors";
 import { customConnectorsValuesSetRoutes } from "../custom-connectors-values-set";
-import { sshConnectionsRoutes } from "../ssh-connections";
 import { userPreferencesRoutes } from "../user-preferences";
-import { vncConnectionsRoutes } from "../vnc-connections";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
-import { seedOrgMembership$ } from "./helpers/org-membership";
 import { channelsPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 import { createRunExecutionCredentials } from "./helpers/run-execution-credentials";
-import { inlineSshKey } from "./helpers/ssh-credential";
-import { vncConnectionBody } from "./helpers/vnc-runtime";
 
 const context = testContext();
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
@@ -70,9 +58,6 @@ const app = setupApp({
   context,
   routes: [
     ...chatThreadCreateRoutes,
-    ...chatRemoteAccessRoutes,
-    ...sshConnectionsRoutes,
-    ...vncConnectionsRoutes,
     ...builtinConnectorsRoutes,
     ...customConnectorsRoutes,
     ...customConnectorsValuesSetRoutes,
@@ -81,9 +66,6 @@ const app = setupApp({
   ],
 });
 const threadsApi = app(chatThreadsContract);
-const remoteAccessApi = app(chatRemoteAccessContract);
-const sshApi = app(sshConnectionsContract);
-const vncApi = app(vncConnectionsContract);
 const builtinConnectApi = app(builtinConnectorManualGrantContract);
 const customConnectorsApi = app(customConnectorsContract);
 const customValuesApi = app(customConnectorValuesContract);
@@ -165,75 +147,6 @@ async function createdEventsFor(
   return response.body.events.filter((event) => {
     return event.chatThreadId === threadId && event.kind === "created";
   });
-}
-
-async function setupRemoteAccessChat() {
-  const userId = `user_${randomUUID()}`;
-  const orgId = `org_${randomUUID()}`;
-  await createStore().set(
-    seedOrgMembership$,
-    { userId, orgId, role: "admin" },
-    context.signal,
-  );
-  await updateFeatureSwitchesForUser(
-    context,
-    { userId, orgId, orgRole: "org:admin" },
-    { [FeatureSwitchKey.RemoteDevices]: false },
-  );
-  const authHeaders = signIn(userId, orgId);
-  const sshId = randomUUID();
-  const [ssh, vnc] = await Promise.all([
-    accept(
-      sshApi.create({
-        headers: authHeaders,
-        body: {
-          id: sshId,
-          displayName: "Selected host",
-          host: `host-${sshId.slice(0, 8)}.example.test`,
-          credential: inlineSshKey("deploy", `key-${randomUUID()}`),
-        },
-      }),
-      [201],
-    ),
-    accept(
-      vncApi.create({
-        headers: authHeaders,
-        body: vncConnectionBody(),
-      }),
-      [201],
-    ),
-  ]);
-  await accept(
-    remoteAccessApi.updateHostDefault({
-      headers: authHeaders,
-      params: { protocol: "ssh", connectionId: ssh.body.id },
-      body: { enabled: true },
-    }),
-    [200],
-  );
-  const clientThreadId = randomUUID();
-  const created = await accept(
-    threadsApi.create({
-      headers: authHeaders,
-      body: {
-        clientThreadId,
-        model: null,
-        initialRemoteAccessOverrides: [
-          { protocol: "ssh", connectionId: ssh.body.id, enabled: false },
-          { protocol: "vnc", connectionId: vnc.body.id, enabled: true },
-        ],
-      },
-    }),
-    [201],
-  );
-  return {
-    authHeaders,
-    sshId: ssh.body.id,
-    sshGeneration: ssh.body.generation,
-    vncId: vnc.body.id,
-    clientThreadId,
-    threadId: created.body.id,
-  };
 }
 
 async function setupConnectorSelectionChat() {
@@ -321,117 +234,6 @@ async function setupConnectorSelectionChat() {
 }
 
 describe("POST /api/chat-threads", () => {
-  it("chat-threads-create-003 (1/2) creates initial SSH and VNC overrides, preserves them on inverted replay, and rejects unknown hosts", async () => {
-    const { authHeaders, sshId, vncId, clientThreadId, threadId } =
-      await setupRemoteAccessChat();
-
-    const access = await accept(
-      remoteAccessApi.listThreadAccess({
-        headers: authHeaders,
-        params: { threadId },
-      }),
-      [200],
-    );
-    expect(access.body.ssh).toContainEqual(
-      expect.objectContaining({
-        connectionId: sshId,
-        enabled: false,
-        overrideEnabled: false,
-        source: "override",
-      }),
-    );
-    expect(access.body.vnc).toContainEqual(
-      expect.objectContaining({
-        connectionId: vncId,
-        enabled: true,
-        overrideEnabled: true,
-        source: "override",
-      }),
-    );
-
-    const replayedInverted = await accept(
-      threadsApi.create({
-        headers: authHeaders,
-        body: {
-          clientThreadId,
-          model: null,
-          initialRemoteAccessOverrides: [
-            { protocol: "ssh", connectionId: sshId, enabled: true },
-            { protocol: "vnc", connectionId: vncId, enabled: false },
-          ],
-        },
-      }),
-      [201],
-    );
-    expect(replayedInverted.body.id).toBe(threadId);
-    const afterInverted = await accept(
-      remoteAccessApi.listThreadAccess({
-        headers: authHeaders,
-        params: { threadId },
-      }),
-      [200],
-    );
-    expect(afterInverted.body).toStrictEqual(access.body);
-
-    const unknownChatId = randomUUID();
-    await accept(
-      threadsApi.create({
-        headers: authHeaders,
-        body: {
-          clientThreadId: unknownChatId,
-          model: null,
-          initialRemoteAccessOverrides: [
-            { protocol: "ssh", connectionId: randomUUID(), enabled: true },
-          ],
-        },
-      }),
-      [400],
-    );
-    await accept(
-      remoteAccessApi.listThreadAccess({
-        headers: authHeaders,
-        params: { threadId: unknownChatId },
-      }),
-      [404],
-    );
-  });
-
-  it("chat-threads-create-003 (2/2) replays the created chat after deleting the overridden SSH host", async () => {
-    const {
-      authHeaders,
-      sshId,
-      sshGeneration,
-      vncId,
-      clientThreadId,
-      threadId,
-    } = await setupRemoteAccessChat();
-
-    await accept(
-      sshApi.delete({
-        headers: authHeaders,
-        params: { connectionId: sshId },
-        body: { expectedGeneration: sshGeneration },
-      }),
-      [204],
-    );
-
-    const replayedAfterDelete = await accept(
-      threadsApi.create({
-        headers: authHeaders,
-        body: {
-          clientThreadId,
-          model: null,
-          initialRemoteAccessOverrides: [
-            { protocol: "ssh", connectionId: sshId, enabled: false },
-            { protocol: "vnc", connectionId: vncId, enabled: true },
-          ],
-        },
-      }),
-      [201],
-    );
-    expect(replayedAfterDelete.body.id).toBe(threadId);
-  });
-
   it("chat-threads-create-006 (1/2) stores builtin and custom selections and rejects them while disallowed in the Chat", async () => {
     const { authHeaders, threadId, targets, initial } =
       await setupConnectorSelectionChat();
@@ -666,72 +468,6 @@ describe("POST /api/chat-threads", () => {
       expect(secondMetadata.body).toMatchObject({ cloudBrowserEnabled: true });
       expect(secondEvents).toHaveLength(1);
       expect(secondEvents).toMatchObject([{ cloudBrowserEnabled: true }]);
-    },
-  );
-
-  it(
-    "chat-threads-create-004 does not let a run token choose access to a host when creating a chat",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const actor = createBddApi(context).user();
-      const orgId = requireOrgId(actor);
-      await updateFeatureSwitchesForUser(
-        context,
-        { userId: actor.userId, orgId, orgRole: actor.orgRole },
-        { [FeatureSwitchKey.RemoteDevices]: false },
-      );
-      const tokenHeaders = bearerHeaders(await runCredentials.okouToken(actor));
-      await createStore().set(
-        seedOrgMembership$,
-        { userId: actor.userId, orgId, role: "admin" },
-        context.signal,
-      );
-      const authHeaders = signIn(actor.userId, orgId);
-      const sshId = randomUUID();
-      const ssh = await accept(
-        sshApi.create({
-          headers: authHeaders,
-          body: {
-            id: sshId,
-            displayName: "Disabled host",
-            host: `host-${sshId.slice(0, 8)}.example.test`,
-            credential: inlineSshKey("deploy", `key-${randomUUID()}`),
-          },
-        }),
-        [201],
-      );
-      await accept(
-        remoteAccessApi.updateHostDefault({
-          headers: authHeaders,
-          params: { protocol: "ssh", connectionId: ssh.body.id },
-          body: { enabled: false },
-        }),
-        [200],
-      );
-
-      const clientThreadId = randomUUID();
-      const rejected = await accept(
-        runThreadsApi.create({
-          headers: tokenHeaders,
-          body: {
-            clientThreadId,
-            model: null,
-            initialRemoteAccessOverrides: [
-              { protocol: "ssh", connectionId: ssh.body.id, enabled: true },
-            ],
-          },
-        }),
-        [403],
-      );
-      expect(rejected.body.error.code).toBe("FORBIDDEN");
-
-      await accept(
-        remoteAccessApi.listThreadAccess({
-          headers: signIn(actor.userId, orgId),
-          params: { threadId: clientThreadId },
-        }),
-        [404],
-      );
     },
   );
 

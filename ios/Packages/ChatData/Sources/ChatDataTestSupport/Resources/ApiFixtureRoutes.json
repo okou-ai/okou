@@ -149,7 +149,7 @@
     {"method":"PUT","path":"/api/chat-threads/:id/project","pathParams":235,"body":368},
     {"method":"GET","path":"/api/projects/snapshot"},
     {"method":"PATCH","path":"/api/projects/:id","pathParams":235,"body":369},
-    {"method":"POST","path":"/api/chat-threads/:threadId/remote-device-approval","pathParams":24,"body":370},
+    {"method":"POST","path":"/api/chat-threads/:threadId/remote-connection-approval","pathParams":24,"body":370},
     {"method":"POST","path":"/api/remote-devices","body":371},
     {"method":"DELETE","path":"/api/remote-devices/:deviceId","pathParams":370},
     {"method":"GET","path":"/api/remote-devices/directory"},
