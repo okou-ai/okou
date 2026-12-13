@@ -164,28 +164,24 @@ async function openPaired(
 }
 
 describe("relay link", () => {
-  it.each(["client", "host"] as const)(
-    "starts Yamux RTT measurement after relay pairing (%s)",
-    async (role) => {
-      const relay = await startRelay();
-      const onConnected = vi.fn();
-      const opening = RelayLink.open(relay.url, new AbortController().signal, {
-        role,
-        onConnected,
-      });
-      const peer = await relay.peer(0);
-      await vi.waitFor(() => {
-        expect(onConnected).toHaveBeenCalledOnce();
-      });
-      expect(peer.pings).toBe(0);
-      peer.pair();
-      const link = await opening;
-      await vi.waitFor(() => {
-        expect(peer.pings).toBe(1);
-      });
-      link.close("test finished");
-    },
-  );
+  it("starts Yamux RTT measurement after relay pairing", async () => {
+    const relay = await startRelay();
+    const onConnected = vi.fn();
+    const opening = RelayLink.open(relay.url, new AbortController().signal, {
+      onConnected,
+    });
+    const peer = await relay.peer(0);
+    await vi.waitFor(() => {
+      expect(onConnected).toHaveBeenCalledOnce();
+    });
+    expect(peer.pings).toBe(0);
+    peer.pair();
+    const link = await opening;
+    await vi.waitFor(() => {
+      expect(peer.pings).toBe(1);
+    });
+    link.close("test finished");
+  });
 
   it("rejects an open aborted while the relay connection is still being set up", async () => {
     // The relay accepts TCP but never answers the WebSocket upgrade.

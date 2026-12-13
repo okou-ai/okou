@@ -5381,6 +5381,7 @@
     "latencyMs": "{{ms}} ms",
     "loadFailed": "Impossibile caricare i dispositivi remoti.",
     "manage": "Gestisci dispositivi",
+    "managedHelp": "I permessi valgono per il tuo agente in tutte le chat. I trasferimenti richiedono comandi e file. I comandi possono accedere ai dati locali e alla rete.",
     "moreOptions": "Altre opzioni per {{name}}",
     "name": "Nome del dispositivo",
     "noConnections": "Nessuna connessione",
@@ -5389,10 +5390,12 @@
     "off": "Disattivato",
     "offline": "Offline",
     "online": "Online",
+    "onlyMe": "Solo io",
     "policy": "Accesso a {{device}}, {{status}}",
     "rename": "Rinomina",
     "renameDevice": "Rinomina dispositivo",
     "retry": "Riprova",
+    "revocationPending": "Revoca in sospeso. Riprova per confermare la chiusura delle connessioni.",
     "save": "Salva",
     "saveFailed": "Impossibile salvare la modifica al dispositivo.",
     "serviceCount": "{{allowed}}/{{total}} consentiti",
@@ -5403,9 +5406,15 @@
       "forward": "Inoltro porte",
       "fs": "Accedi ai file"
     },
+    "shared": "Condiviso",
+    "shareDevice": "Condividi computer",
+    "sharedWithMe": "Condiviso con me",
+    "sharingHelp": "I membri possono autorizzare i propri agenti a eseguire comandi, accedere ai file e inoltrare porte locali. Solo tu gestisci la condivisione.",
     "slow": "Latenza alta",
+    "specificMembers": "Membri specifici",
     "title": "Dispositivi remoti",
-    "unavailable": "Questo dispositivo non è disponibile."
+    "unavailable": "Questo dispositivo non è disponibile.",
+    "wholeOrganization": "Intera organizzazione"
   },
   "runErrors": {
     "actions": {

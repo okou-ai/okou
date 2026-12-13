@@ -19,6 +19,7 @@ interface PipeGrantIdentity {
   readonly orgId: string;
   readonly userId: string;
   readonly maxTtlSeconds?: number;
+  readonly managedPort?: number;
 }
 
 const getPipeSigningKey = envSingleton((): Buffer => {
@@ -43,7 +44,9 @@ function signRoleGrant(
 ): string {
   const { pipeId, sub, port, exp } = grant;
   return createHmac("sha256", getPipeSigningKey())
-    .update(`v4:tunnel:${pipeId}:${sub}:${role}:${port}:${exp}`)
+    .update(
+      `${port >= 16 ? "v5" : "v4"}:tunnel:${pipeId}:${sub}:${role}:${port}:${exp}`,
+    )
     .digest("base64url");
 }
 
@@ -64,7 +67,12 @@ export function createHostPipeGrant(identity: PipeGrantIdentity) {
   const pipeId = randomBytes(32).toString("base64url");
   const sub = `${identity.orgId}:${identity.userId}`;
   const exp = Math.floor(now() / 1000) + ttlSeconds;
-  const grant = { pipeId, sub, port: TUNNEL_PIPE_PORT, exp };
+  const grant = {
+    pipeId,
+    sub,
+    port: identity.managedPort ?? TUNNEL_PIPE_PORT,
+    exp,
+  };
   return { ...grant, hostSig: signRoleGrant(grant, "host") };
 }
 
@@ -91,4 +99,19 @@ export function contextClientGrant(
 export function createPipeGrant(identity: PipeGrantIdentity) {
   const grant = createHostPipeGrant(identity);
   return { ...grant, clientSig: signRoleGrant(grant, "client") };
+}
+
+export function pipeRevocation(pipeId: string) {
+  const exp = Math.floor(now() / 1000) + 60;
+  const url = new URL(`/v1/pipes/${pipeId}?exp=${exp}`, pipeRelayUrl());
+  if (url.protocol === "wss:") {
+    url.protocol = "https:";
+  }
+  if (url.protocol === "ws:") {
+    url.protocol = "http:";
+  }
+  const signature = createHmac("sha256", getPipeSigningKey())
+    .update(`v5:revoke:${pipeId}:${exp}`)
+    .digest("base64url");
+  return { url, signature };
 }

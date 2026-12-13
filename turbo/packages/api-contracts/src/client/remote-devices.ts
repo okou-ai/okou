@@ -97,6 +97,18 @@ export const remoteDevicesContract: ClientDescriptor<
       409: true,
     },
   },
+  setSharing: {
+    method: "PUT",
+    path: "/api/remote-devices/:deviceId/sharing",
+    statuses: {
+      204: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      503: true,
+    },
+  },
   setServiceAccess: {
     method: "PUT",
     path: "/api/remote-devices/:deviceId/service-access",
@@ -106,6 +118,7 @@ export const remoteDevicesContract: ClientDescriptor<
       401: true,
       403: true,
       404: true,
+      503: true,
     },
   },
   setAccess: {

@@ -1,5 +1,5 @@
 //! The device service catalog drives both advertisement and stream admission.
-//! Sandbox publishers register their own exact targets in the TS node host.
+//! Sandbox publications are restricted to separately registered exact targets.
 
 use crate::node::frame::ClientInfo;
 use crate::node::ticket::{SCOPE_EXEC, SCOPE_FS, SCOPE_META, SCOPE_TCP, SCOPE_VNC, TicketClaims};

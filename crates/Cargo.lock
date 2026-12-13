@@ -3729,6 +3729,7 @@ dependencies = [
  "log",
  "nbd-cow",
  "nix 0.32.0",
+ "okou-node",
  "raw-http-test-support",
  "reqwest",
  "runner-executor",

@@ -5306,6 +5306,7 @@
     "latencyMs": "{{ms}} ms",
     "loadFailed": "Could not load remote devices.",
     "manage": "Manage devices",
+    "managedHelp": "These permissions apply to your agent across your chats. File transfers require both commands and files. Commands can access local data and the network.",
     "moreOptions": "More options for {{name}}",
     "name": "Device name",
     "noConnections": "No connections",
@@ -5314,10 +5315,12 @@
     "off": "Off",
     "offline": "Offline",
     "online": "Online",
+    "onlyMe": "Only me",
     "policy": "Access for {{device}}, {{status}}",
     "rename": "Rename",
     "renameDevice": "Rename device",
     "retry": "Retry",
+    "revocationPending": "Revocation pending. Retry to confirm that the connections have closed.",
     "save": "Save",
     "saveFailed": "Could not save the device change.",
     "serviceCount": "{{allowed}}/{{total}} allowed",
@@ -5328,9 +5331,15 @@
       "forward": "Port forwarding",
       "fs": "Access files"
     },
+    "shared": "Shared",
+    "shareDevice": "Share computer",
+    "sharedWithMe": "Shared with me",
+    "sharingHelp": "Members can authorize their own agents to run commands, access files and forward local ports on this computer. Only you can manage sharing.",
     "slow": "High latency",
+    "specificMembers": "Specific members",
     "title": "Remote devices",
-    "unavailable": "This device is unavailable."
+    "unavailable": "This device is unavailable.",
+    "wholeOrganization": "Entire organization"
   },
   "runErrors": {
     "actions": {

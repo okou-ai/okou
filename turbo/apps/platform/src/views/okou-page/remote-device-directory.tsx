@@ -1,3 +1,5 @@
+import { RemoteSharingDialog } from "./remote-sharing.tsx";
+import { editSharing$ } from "../../signals/remote-sharing.ts";
 import {
   serviceSummary,
   ServiceDialogContent,
@@ -55,6 +57,7 @@ import {
   LockKeyholeOpen,
   Monitor,
   Pencil,
+  Users,
   Smartphone,
   Trash2,
 } from "lucide-react";
@@ -513,8 +516,12 @@ function DeviceActions({
             return $.connectors.card.managePermissions;
           })}
         </DropdownMenuItem>
-        <ViewDesktopLink device={device} menu />
-        <DropdownMenuSeparator />
+        {!device.sharedWithMe && (
+          <>
+            <ViewDesktopLink device={device} menu />
+            <DropdownMenuSeparator />
+          </>
+        )}
       </>
     );
   }
@@ -599,6 +606,7 @@ function DeviceOptions({ device, row }: DeviceOptionsProps) {
   const signal = useGet(pageSignal$);
   const policy = useDevicePolicy(device);
   const openRename = useSet(openRemoteDeviceRename$);
+  const share = useSet(editSharing$);
   const [deleting, remove] = useLoadableSet(deleteRemoteDevice$);
   const pending = deleting.state === "loading";
   const label = t(($) => {
@@ -627,27 +635,43 @@ function DeviceOptions({ device, row }: DeviceOptionsProps) {
               onChange={policy.onChange}
             />
           )}
-          <DropdownMenuItem
-            onClick={() => {
-              openRename(device.id);
-            }}
-          >
-            <Pencil size={14} aria-hidden />
-            {t(($) => {
-              return $.remoteDevices.rename;
-            })}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DialogTrigger
-            nativeButton={false}
-            role="menuitem"
-            render={
-              <DropdownMenuItem className="text-destructive focus:text-destructive" />
-            }
-          >
-            <Trash2 size={14} aria-hidden />
-            {label}
-          </DialogTrigger>
+          {device.sharing && (
+            <DropdownMenuItem
+              onClick={() => {
+                share(device);
+              }}
+            >
+              <Users size={14} aria-hidden />
+              {t(($) => {
+                return $.remoteDevices.shareDevice;
+              })}
+            </DropdownMenuItem>
+          )}
+          {!device.sharedWithMe && (
+            <>
+              <DropdownMenuItem
+                onClick={() => {
+                  openRename(device.id);
+                }}
+              >
+                <Pencil size={14} aria-hidden />
+                {t(($) => {
+                  return $.remoteDevices.rename;
+                })}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DialogTrigger
+                nativeButton={false}
+                role="menuitem"
+                render={
+                  <DropdownMenuItem className="text-destructive focus:text-destructive" />
+                }
+              >
+                <Trash2 size={14} aria-hidden />
+                {label}
+              </DialogTrigger>
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
       <DialogContent
@@ -913,7 +937,15 @@ function RemoteDeviceDetails({
       </DialogHeader>
       <DialogBody className="-m-1 grid content-start gap-5 p-1">
         <div className="grid gap-4">
-          <InlineDeviceNameForm key={device.displayName} device={device} />
+          {device.sharedWithMe ? (
+            <span className="text-sm text-muted-foreground">
+              {t(($) => {
+                return $.remoteDevices.sharedWithMe;
+              })}
+            </span>
+          ) : (
+            <InlineDeviceNameForm key={device.displayName} device={device} />
+          )}
           <div className="grid gap-1.5">
             <span className="text-sm font-medium text-foreground">
               {t(($) => {
@@ -994,7 +1026,7 @@ function RemoteDeviceDetails({
         </section>
       </DialogBody>
       <RemoteDialogFooter>
-        <DeleteDeviceButton device={device} />
+        {!device.sharedWithMe && <DeleteDeviceButton device={device} />}
       </RemoteDialogFooter>
     </DialogStep>
   );
@@ -1147,6 +1179,18 @@ function DeviceRowContent({
         <Icon size={18} aria-hidden />
       </span>
       <DeviceStatus name={device.displayName} paired={paired} />
+      {(device.sharedWithMe ||
+        (device.sharing && device.sharing.scope !== "private")) && (
+        <Badge>
+          {device.sharedWithMe
+            ? t(($) => {
+                return $.remoteDevices.sharedWithMe;
+              })
+            : t(($) => {
+                return $.remoteDevices.shared;
+              })}
+        </Badge>
+      )}
       <span
         className={cn(
           "inline-flex max-w-[38%] items-center justify-end gap-1.5 text-right text-xs tabular-nums @2xl:w-44 @2xl:text-sm",
@@ -1200,6 +1244,11 @@ function DeviceEntry({
     connectionIcons[paired?.kind ?? device.connections[0]?.kind ?? "desktop"];
   const allowed = deviceAccessAllowed(device, time);
   function description() {
+    if (device.sharedWithMe) {
+      return t(($) => {
+        return $.remoteDevices.sharedWithMe;
+      });
+    }
     const kinds = [
       ...new Set(
         device.connections.map(({ kind }) => {
@@ -1261,7 +1310,11 @@ function DeviceEntry({
           · {summary}
         </span>
       }
-      actions={selected ? null : <DeviceOptions device={device} />}
+      actions={
+        selected || device.sharedWithMe ? null : (
+          <DeviceOptions device={device} />
+        )
+      }
     />
   );
 }
@@ -1341,6 +1394,7 @@ export function RemoteDeviceDirectory() {
       })}
     >
       {expiry}
+      <RemoteSharingDialog />
       <Dialog
         open={!!selected}
         onOpenChange={(open) => {

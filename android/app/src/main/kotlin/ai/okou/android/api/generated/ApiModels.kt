@@ -18227,6 +18227,118 @@ data class RemoteDeviceDirectoryDevicesItemConnectionsItem(
     val `sshDependencyIds`: List<String>,
 )
 
+@Serializable(with = RemoteDeviceDirectoryDevicesItemSharingSerializer::class)
+sealed interface RemoteDeviceDirectoryDevicesItemSharing
+
+@Serializable
+enum class RemoteDeviceDirectoryDevicesItemSharingVariant1Scope {
+    @SerialName("private") PRIVATE,
+}
+
+@Serializable
+data class RemoteDeviceDirectoryDevicesItemSharingVariant1(
+    val `scope`: RemoteDeviceDirectoryDevicesItemSharingVariant1Scope,
+) : RemoteDeviceDirectoryDevicesItemSharing
+
+@Serializable
+enum class RemoteDeviceDirectoryDevicesItemSharingVariant2Scope {
+    @SerialName("organization") ORGANIZATION,
+}
+
+@Serializable
+data class RemoteDeviceDirectoryDevicesItemSharingVariant2(
+    val `scope`: RemoteDeviceDirectoryDevicesItemSharingVariant2Scope,
+) : RemoteDeviceDirectoryDevicesItemSharing
+
+@Serializable
+enum class RemoteDeviceDirectoryDevicesItemSharingVariant3Scope {
+    @SerialName("members") MEMBERS,
+}
+
+@Serializable
+data class RemoteDeviceDirectoryDevicesItemSharingVariant3(
+    val `scope`: RemoteDeviceDirectoryDevicesItemSharingVariant3Scope,
+    val `userIds`: List<String>,
+) : RemoteDeviceDirectoryDevicesItemSharing
+
+object RemoteDeviceDirectoryDevicesItemSharingSerializer :
+    KSerializer<RemoteDeviceDirectoryDevicesItemSharing> {
+    override val descriptor =
+        buildClassSerialDescriptor(
+            "ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemSharing",
+        )
+
+    override fun deserialize(decoder: Decoder): RemoteDeviceDirectoryDevicesItemSharing {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for RemoteDeviceDirectoryDevicesItemSharing",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException(
+                    "Expected object for RemoteDeviceDirectoryDevicesItemSharing",
+                )
+        val matches =
+            listOf(
+                (value["scope"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("private")
+                } == true,
+                (value["scope"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("organization")
+                } == true,
+                (value["scope"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("members")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous RemoteDeviceDirectoryDevicesItemSharing variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    RemoteDeviceDirectoryDevicesItemSharingVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    RemoteDeviceDirectoryDevicesItemSharingVariant2.serializer(),
+                    value,
+                )
+            2 ->
+                input.json.decodeFromJsonElement(
+                    RemoteDeviceDirectoryDevicesItemSharingVariant3.serializer(),
+                    value,
+                )
+            else ->
+                throw SerializationException(
+                    "Unknown RemoteDeviceDirectoryDevicesItemSharing variant",
+                )
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: RemoteDeviceDirectoryDevicesItemSharing) {
+        when (value) {
+            is RemoteDeviceDirectoryDevicesItemSharingVariant1 ->
+                encoder.encodeSerializableValue(
+                    RemoteDeviceDirectoryDevicesItemSharingVariant1.serializer(),
+                    value,
+                )
+            is RemoteDeviceDirectoryDevicesItemSharingVariant2 ->
+                encoder.encodeSerializableValue(
+                    RemoteDeviceDirectoryDevicesItemSharingVariant2.serializer(),
+                    value,
+                )
+            is RemoteDeviceDirectoryDevicesItemSharingVariant3 ->
+                encoder.encodeSerializableValue(
+                    RemoteDeviceDirectoryDevicesItemSharingVariant3.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
 @Serializable
 enum class RemoteDeviceDirectoryDevicesItemServicesItemService {
     @SerialName("exec") EXEC,
@@ -18256,6 +18368,9 @@ data class RemoteDeviceDirectoryDevicesItem(
     val `accessAllowed`: Boolean,
     val `accessExpiresAt`: String?,
     val `connections`: List<RemoteDeviceDirectoryDevicesItemConnectionsItem>,
+    val `sharing`: RemoteDeviceDirectoryDevicesItemSharing? = null,
+    val `sharedWithMe`: Boolean? = null,
+    val `managed`: CanonicalTrue? = null,
     val `services`: List<RemoteDeviceDirectoryDevicesItemServicesItem>? = null,
 )
 

@@ -5278,6 +5278,7 @@
     "latencyMs": "{{ms}} ms",
     "loadFailed": "无法加载远程设备。",
     "manage": "管理设备",
+    "managedHelp": "授权仅适用于你在各个对话中的 Agent。文件传输需要同时允许命令和文件。命令本身也能访问本机数据和网络。",
     "moreOptions": "{{name}} 的更多选项",
     "name": "设备名称",
     "noConnections": "暂无连接",
@@ -5286,10 +5287,12 @@
     "off": "关闭",
     "offline": "离线",
     "online": "在线",
+    "onlyMe": "仅自己",
     "policy": "{{device}} 的访问权限，{{status}}",
     "rename": "重命名",
     "renameDevice": "重命名设备",
     "retry": "重试",
+    "revocationPending": "撤销待确认。请重试以确认连接已断开。",
     "save": "保存",
     "saveFailed": "无法保存设备更改。",
     "serviceCount": "{{allowed}}/{{total}} 已允许",
@@ -5300,9 +5303,15 @@
       "forward": "端口转发",
       "fs": "访问文件"
     },
+    "shared": "已分享",
+    "shareDevice": "分享电脑",
+    "sharedWithMe": "分享给我的",
+    "sharingHelp": "成员可自行授权自己的 Agent 在这台电脑上执行命令、访问文件和转发本机端口。只有你能管理分享。",
     "slow": "延迟高",
+    "specificMembers": "指定成员",
     "title": "远程设备",
-    "unavailable": "此设备不可用。"
+    "unavailable": "此设备不可用。",
+    "wholeOrganization": "整个组织"
   },
   "runErrors": {
     "actions": {

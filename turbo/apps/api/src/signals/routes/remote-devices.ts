@@ -1,3 +1,11 @@
+import { shareableHost } from "../services/remote-audience";
+import { remotePipes } from "@okouai/db/schema/remote-sharing";
+import { shareConnection$ } from "../services/remote-sharing";
+import {
+  revocationPending,
+  revokeRemotePipes$,
+  servicePipes,
+} from "../services/remote-pipes";
 import { servicePermissionsEnabled$ } from "../services/remote-service-feature";
 import { changeRemoteService$ } from "../services/remote-service-change";
 import { hasServiceGrants } from "../services/remote-service-access";
@@ -237,6 +245,33 @@ const notifyDesktopHostsAccessChanged$ = command(
   },
 );
 
+const setSharing$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const owner = get(organizationAuthContext$);
+  const { deviceId } = get(pathParamsOf(remoteDevicesContract.setSharing));
+  const body = await get(bodyResultOf(remoteDevicesContract.setSharing));
+  signal.throwIfAborted();
+  if (!body.ok) {
+    return body.response;
+  }
+  const outcome = await set(
+    shareConnection$,
+    owner,
+    deviceId,
+    body.data,
+    signal,
+  );
+  if (outcome === "missing") {
+    return missing;
+  }
+  if (outcome === "invalid") {
+    return badRequestMessage("Choose other members of this organization");
+  }
+  if (outcome === "pending") {
+    return revocationPending(503);
+  }
+  return { status: 204 as const, body: undefined };
+});
+
 const setServiceAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(organizationAuthContext$);
   const { deviceId } = get(
@@ -258,9 +293,20 @@ const setServiceAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!changed) {
     return missing;
   }
+  if (
+    changed.managed &&
+    (body.data.action === "deny" || body.data.action === "ask") &&
+    !(await set(
+      revokeRemotePipes$,
+      servicePipes(deviceId, owner.userId, body.data.service),
+      signal,
+    ))
+  ) {
+    return revocationPending(503);
+  }
   await set(
     notifyDesktopHostsAccessChanged$,
-    { owner, deviceId, revoked: changed.revoked },
+    { owner, deviceId, revoked: !changed.managed && changed.revoked },
     signal,
   );
   signal.throwIfAborted();
@@ -294,7 +340,12 @@ const requiresService$ = command(
     const [scoped] = await get(db$)
       .select({ id: computerUseHosts.id })
       .from(computerUseHosts)
-      .where(and(ownedConnection(table, owner, id), hasServiceGrants()))
+      .where(
+        and(
+          ownedConnection(table, owner, id),
+          or(shareableHost(), hasServiceGrants()),
+        ),
+      )
       .limit(1);
     signal.throwIfAborted();
     return Boolean(scoped);
@@ -421,6 +472,32 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
       ).as("audit_event_id"),
     });
   signal.throwIfAborted();
+  // A retry after a failed Worker acknowledgement has no host row left.
+  if (table === computerUseHosts) {
+    const ownedPipes = and(
+      eq(remotePipes.connectionId, deviceId),
+      eq(remotePipes.ownerId, owner.userId),
+      eq(remotePipes.orgId, owner.orgId),
+      owner.tokenType === "agent"
+        ? remoteDeviceRunActive(owner, owner.runId)
+        : undefined,
+    );
+    const pending =
+      !deleted &&
+      (
+        await db
+          .select({ id: remotePipes.pipeId })
+          .from(remotePipes)
+          .where(ownedPipes)
+          .limit(1)
+      ).length > 0;
+    if (!(await set(revokeRemotePipes$, ownedPipes, signal))) {
+      return revocationPending(409);
+    }
+    if (pending) {
+      return { status: 204 as const, body: undefined };
+    }
+  }
   if (!deleted) {
     return missing;
   }
@@ -593,6 +670,10 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
   {
     route: remoteDevicesContract.legacyMove,
     handler: authRoute(ownerAuth, retired$),
+  },
+  {
+    route: remoteDevicesContract.setSharing,
+    handler: authRoute(ownerAuth, setSharing$),
   },
   {
     route: remoteDevicesContract.setServiceAccess,

@@ -5278,6 +5278,7 @@
     "latencyMs": "{{ms}} ms",
     "loadFailed": "Perangkat jarak jauh tidak dapat dimuat.",
     "manage": "Kelola perangkat",
+    "managedHelp": "Izin berlaku untuk agen Anda di semua obrolan. Transfer memerlukan perintah dan file. Perintah dapat mengakses data lokal dan jaringan.",
     "moreOptions": "Opsi lainnya untuk {{name}}",
     "name": "Nama perangkat",
     "noConnections": "Tidak ada koneksi",
@@ -5286,10 +5287,12 @@
     "off": "Nonaktif",
     "offline": "Offline",
     "online": "Online",
+    "onlyMe": "Hanya saya",
     "policy": "Akses untuk {{device}}, {{status}}",
     "rename": "Ganti nama",
     "renameDevice": "Ubah nama perangkat",
     "retry": "Coba lagi",
+    "revocationPending": "Pencabutan tertunda. Coba lagi untuk memastikan koneksi ditutup.",
     "save": "Simpan",
     "saveFailed": "Perubahan perangkat tidak dapat disimpan.",
     "serviceCount": "{{allowed}}/{{total}} diizinkan",
@@ -5300,9 +5303,15 @@
       "forward": "Penerusan porta",
       "fs": "Akses file"
     },
+    "shared": "Dibagikan",
+    "shareDevice": "Bagikan komputer",
+    "sharedWithMe": "Dibagikan kepada saya",
+    "sharingHelp": "Anggota dapat mengizinkan agen mereka menjalankan perintah, mengakses file, dan meneruskan port lokal. Hanya Anda yang dapat mengelola berbagi.",
     "slow": "Latensi tinggi",
+    "specificMembers": "Anggota tertentu",
     "title": "Perangkat jarak jauh",
-    "unavailable": "Perangkat ini tidak tersedia."
+    "unavailable": "Perangkat ini tidak tersedia.",
+    "wholeOrganization": "Seluruh organisasi"
   },
   "runErrors": {
     "actions": {

@@ -1,276 +1,56 @@
-import {
-  generateKeyPairSync,
-  randomBytes,
-  randomUUID,
-  sign,
-} from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { once } from "node:events";
-import { createServer as httpServer } from "node:http";
-import { createServer, type AddressInfo } from "node:net";
-import { http, HttpResponse, ws } from "msw";
 import { it, expect } from "vitest";
-import { WebSocketServer, type WebSocket } from "ws";
-import { openRelayTunnel } from "@okouai/core/node-tunnel/index";
-import type { NodeTunnelSession } from "@okouai/core/node-tunnel/session";
-import { listen } from "../../../commands/__tests__/forwarding";
-import { deferred } from "../../../test-fixtures/ably-realtime";
-import { testContext } from "../../../test/cli-context";
 import { PassThrough } from "node:stream";
 import { CANONICAL_WORKING_DIR } from "@okouai/api-contracts/contracts/runners";
 import { runDiagnosticsSchema } from "@okouai/api-contracts/validators/run-diagnostics";
-import type { NodeService } from "@okouai/core/node-tunnel/host";
 import {
+  type ContextSource,
   contextService,
   piContextService,
   acpContextService,
 } from "../agent-context";
-import { publishSandbox } from "../sandbox-node";
-
-const cli = testContext();
-const origin = "https://api.okou.ai/api/node-tunnel/sandbox/";
-function encode(data: unknown) {
-  return Buffer.from(JSON.stringify(data)).toString("base64url");
-}
-
-async function exchange(
-  session: NodeTunnelSession,
-  target: string,
-  request: string,
-) {
-  const stream = await session.openStream(target);
-  const writer = stream.writable.getWriter();
-  await writer.write(Buffer.from(request));
-  await writer.close();
-  return new Response(stream.readable).text();
-}
-
-async function setupRelay(controller: AbortController) {
-  const relay = new WebSocketServer({ host: "127.0.0.1", port: 0 });
-  await once(relay, "listening");
-  const relayUrl = "ws://127.0.0.1:" + (relay.address() as AddressInfo).port;
-  const waiting = new Map<string, WebSocket>();
-  relay.on("connection", (socket, request) => {
-    const path = new URL(request.url ?? "/", relayUrl).pathname;
-    const peer = waiting.get(path);
-    socket.on("message", (bytes, binary) => {
-      if (!binary) socket.send("pong");
-      else (peer ?? waiting.get(path))?.send(bytes);
-    });
-    waiting.set(path, socket);
-    if (peer) {
-      peer.send('{"type":"paired"}');
-      socket.send('{"type":"paired"}');
-      peer.on("close", () => {
-        return socket.close();
-      });
-      socket.on("close", () => {
-        return peer.close();
-      });
-    }
-  });
-  const runId = randomUUID();
-  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-  const keys = [
-    { kid: "test", publicKey: publicKey.export({ format: "jwk" }).x },
-  ];
-  const sub = "org:user";
-  const exp = Math.floor(Date.now() / 1000) + 300;
-  let pipeId = "",
-    nodeId = "";
-  let released = false;
-  function common() {
-    return { mode: "tunnel", pipeId, sub, port: 1, exp, relayUrl } as const;
-  }
-  // Only this fixture issues peer credentials, using the test key trusted by the host.
-  function openTestPeer(target: string) {
-    const input =
-      encode({ alg: "EdDSA", typ: "okou-node-ticket", kid: "test" }) +
-      "." +
-      encode({
-        iss: "okou-api",
-        sub,
-        aud: nodeId,
-        scope: [target],
-        exp,
-        iat: exp - 300,
-        jti: randomUUID(),
-      });
-    const ticket =
-      input +
-      "." +
-      sign(null, Buffer.from(input), privateKey).toString("base64url");
-    return openRelayTunnel({
-      grant: { ...common(), clientSig: "c".repeat(43) },
-      ticket,
-      expectedNodeId: nodeId,
-      client: { kind: "cli", version: "test" },
-      signal: controller.signal,
-    });
-  }
-
-  cli.use(
-    ws.link(relayUrl + "/*").addEventListener("connection", ({ server }) => {
-      return server.connect();
-    }),
-    http.post(origin + "offer", async ({ request }) => {
-      const body = (await request.json()) as {
-        nodeId: string;
-        targets: string[];
-      };
-      pipeId = randomBytes(32).toString("base64url");
-      nodeId =
-        body.targets[0] === "svc:agent:context"
-          ? `context:${runId}:${body.nodeId}:${pipeId}`
-          : "sandbox:" + runId + ":" + body.nodeId;
-      return HttpResponse.json({
-        keys,
-        runId,
-        nodeId: body.nodeId,
-        leaseSeconds: 60,
-        grant: { ...common(), hostSig: "h".repeat(43) },
-      });
-    }),
-    http.post(origin + "release", () => {
-      released = true;
-      return HttpResponse.json({ ok: true });
-    }),
-  );
-
-  return {
-    relay,
-    waiting,
-    openTestPeer,
-    wasReleased: () => {
-      return released;
-    },
-  };
-}
-
-it("carries HTTP and a separately scoped Agent over real relay sessions and closes them on unpublish", async ({
-  onTestFinished,
-}) => {
-  const controller = new AbortController();
-  const { relay, waiting, openTestPeer, wasReleased } =
-    await setupRelay(controller);
-  const web = httpServer((_request, response) => {
-    return response.end("sandbox http body");
-  });
-  const webPort = await listen(web);
-  const agent = createServer({ allowHalfOpen: true }, (socket) => {
-    const chunks: Buffer[] = [];
-    socket.on("data", (chunk) => {
-      return chunks.push(chunk);
-    });
-    socket.on("end", () => {
-      return socket.end("agent: " + Buffer.concat(chunks).toString());
-    });
-  });
-  const agentPort = await listen(agent);
-  let connectedAtPublication = false;
-  const ready = deferred<void>();
-  const log = (message: string) => {
-    throw new Error(message);
-  };
-  const publishing = publishSandbox(
-    {
-      ports: [webPort],
-      agentPort,
-      log,
-      ready: () => {
-        connectedAtPublication = waiting.size > 0;
-        return ready.resolve();
-      },
-    },
-    controller.signal,
-  );
-  onTestFinished(async () => {
-    controller.abort();
-    web.close();
-    agent.close();
-    for (const socket of relay.clients) socket.terminate();
-    relay.close();
-    await publishing;
-  });
-  await Promise.race([ready.promise, publishing]);
-  expect(connectedAtPublication).toBe(true);
-  const target = "tcp://127.0.0.1:" + webPort;
-  const webTunnel = await openTestPeer(target);
-  expect(webTunnel.welcome.kind).toBe("sandbox");
-  await expect(webTunnel.openStream("svc:agent")).rejects.toThrow(
-    "not authorized",
-  );
-  const request =
-    "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
-  const replies = await Promise.all([
-    exchange(webTunnel, target, request),
-    exchange(webTunnel, target, request),
-  ]);
-  for (const response of replies)
-    expect(response).toContain("sandbox http body");
-  const agentTunnel = await openTestPeer("svc:agent");
-  await expect(
-    exchange(agentTunnel, "svc:agent", "request and EOF"),
-  ).resolves.toBe("agent: request and EOF");
-  await new Promise<void>((resolve) => {
-    web.close(() => {
-      resolve();
-    });
-  });
-  await expect(webTunnel.openStream(target)).rejects.toMatchObject({
-    code: "refused",
-  });
-  controller.abort();
-  await publishing;
-  expect(wasReleased()).toBe(true);
-  await Promise.all([webTunnel.closed, agentTunnel.closed]);
-});
+import { testContext } from "../../../test/cli-context";
+testContext();
 
 async function withContextStream(
-  context: NodeService,
+  context: ContextSource,
   check: (read: () => Promise<unknown>) => Promise<void>,
 ) {
   const controller = new AbortController();
-  const { relay, openTestPeer } = await setupRelay(controller);
-  const ready = deferred<void>();
-  const publishing = publishSandbox(
-    {
-      ports: [],
-      context,
-      log: console.error,
-      ready: () => {
-        return ready.resolve();
-      },
-    },
-    controller.signal,
-  );
+  const queue = new PassThrough({ objectMode: true });
+  context.start(controller.signal);
+  const writing = context.stream(controller.signal, (chunk) => {
+    queue.write(chunk);
+    return Promise.resolve();
+  });
+  const frames = queue[Symbol.asyncIterator]();
   try {
-    await Promise.race([ready.promise, publishing]);
-    const tunnel = await openTestPeer("svc:agent");
-    const stream = await tunnel.openStream("svc:agent");
-    const reader = stream.readable.getReader();
-    const read = async () => {
-      let data = "";
-      while (!data.includes("\n")) {
-        const { value, done } = await reader.read();
-        if (done) throw new Error("Stream closed");
-        data += new TextDecoder().decode(value);
+    let previous = "";
+    await check(async () => {
+      // Rate and usage updates are independent of changes to context.
+      for (;;) {
+        const frame: Buffer = (await frames.next()).value;
+        const snapshot = runDiagnosticsSchema.parse(
+          JSON.parse(frame.toString()),
+        ).context;
+        const key = JSON.stringify(snapshot);
+        if (key !== previous) {
+          previous = key;
+          return snapshot;
+        }
       }
-      return runDiagnosticsSchema.parse(JSON.parse(data)).context;
-    };
-    await check(read);
-    tunnel.close();
-    await tunnel.closed;
+    });
   } finally {
     controller.abort();
-    for (const socket of relay.clients) socket.terminate();
-    relay.close();
-    await publishing;
+    queue.destroy();
+    await writing.catch((error: unknown) => {
+      if (!(error instanceof Error && error.name === "AbortError")) throw error;
+    });
   }
 }
-
 it("streams only the selected Codex thread's last input and resets text shares after compaction", async ({
   onTestFinished,
 }) => {
@@ -439,7 +219,7 @@ it("uses the Pi SDK projection and clears stale usage while compaction settles",
   });
 });
 
-it("passes the most recent ACP window through the relay and stops on malformed frames", async () => {
+it("passes the most recent ACP window to the local node and stops on malformed frames", async () => {
   const input = new PassThrough();
   const controller = new AbortController();
   const service = acpContextService(

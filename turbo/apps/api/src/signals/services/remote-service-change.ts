@@ -1,11 +1,21 @@
+import { sharedConnection, recipientAccess } from "./remote-audience";
+import {
+  remoteMemberGrants as memberGrants,
+  remoteShares as shares,
+} from "@okouai/db/schema/remote-sharing";
+import { mayUseSharedHost$ } from "./remote-sharing";
+import {
+  REMOTE_SHARE_CAPABILITY,
+  type RemoteServiceChange,
+} from "@okouai/api-contracts/contracts/remote-devices";
+import { isNodeHostSessionId } from "./computer-use-host-auth.service";
 import { servicePermissionsEnabled$ } from "./remote-service-feature";
 import { NODE_TUNNEL_CAPABILITY } from "@okouai/api-contracts/contracts/node-tunnel";
-import type { RemoteServiceChange } from "@okouai/api-contracts/contracts/remote-devices";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { computerUseHosts as hosts } from "@okouai/db/runtime/computer-use-host";
 import { remoteServiceGrants as grants } from "@okouai/db/schema/remote-service-grant";
 import { command } from "ccstate";
-import { and, eq, gt, sql } from "drizzle-orm";
+import { and, eq, gt, sql, or } from "drizzle-orm";
 import { boolean, object, uuid } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { db$, writeDb$ } from "../external/db";
@@ -20,6 +30,58 @@ import { hasServiceGrants } from "./remote-service-access";
 
 const hours = { "1h": 1, "24h": 24, "7d": 168, always: null } as const;
 
+function servicePolicyChange(
+  owner: RemoteDeviceOwner,
+  deviceId: string,
+  change: RemoteServiceChange,
+) {
+  const approval = change.action === "approve";
+  const action = approval ? "allow" : change.action;
+  const duration = approval
+    ? 1
+    : change.action === "allow"
+      ? hours[change.expiresIn]
+      : null;
+  const timestamp = remoteDeviceStatementTime();
+  const expiry =
+    duration === null
+      ? sql`NULL::timestamp`
+      : sql`${timestamp} + ${duration}::integer * interval '1 hour'`;
+  const threadId = approval ? change.threadId : undefined;
+  const audit = auditEventSql({
+    orgId: owner.orgId,
+    userId: owner.userId,
+    type: "remote_device",
+    action: "device.access_changed",
+    deviceId,
+    connectionId: deviceId,
+    connectionKind: "desktop",
+    threadId,
+    details: auditDetailsSql({
+      displayName: sql`saved.display_name`,
+      permission: change.service,
+      allowed: action === "allow",
+      expiresAt: expiry,
+    }),
+  });
+  const cutoff = action === "allow" ? expiry : timestamp;
+  const revoked =
+    approval || (action === "allow" && duration === null)
+      ? sql`false`
+      : sql`COALESCE(
+      (SELECT ${eq(grants.action, "allow")} AND
+          (${grants.expiresAt} IS NULL OR ${gt(grants.expiresAt, cutoff)})
+        FROM ${grants}
+        WHERE ${grants.connectionId}=saved.id AND ${eq(grants.service, change.service)}),
+      saved.access_allowed AND
+        (saved.access_expires_at IS NULL OR saved.access_expires_at > ${cutoff}),
+      false)`;
+  const ownedThread = threadId
+    ? sql`EXISTS (SELECT 1 FROM ${chatThreads} WHERE ${and(eq(chatThreads.id, threadId), eq(chatThreads.orgId, owner.orgId), eq(chatThreads.userId, owner.userId))})`
+    : sql`TRUE`;
+  return { approval, action, timestamp, expiry, audit, ownedThread, revoked };
+}
+
 export const changeRemoteService$ = command(
   async (
     { get, set },
@@ -30,27 +92,23 @@ export const changeRemoteService$ = command(
   ) => {
     const enabled = await get(servicePermissionsEnabled$);
     signal.throwIfAborted();
-    const approval = change.action === "approve";
-    const action = approval ? "allow" : change.action;
-    const duration = approval
-      ? 1
-      : change.action === "allow"
-        ? hours[change.expiresIn]
-        : null;
-    const timestamp = remoteDeviceStatementTime();
-    const expiry =
-      duration === null
-        ? sql`NULL::timestamp`
-        : sql`${timestamp} + ${duration}::integer * interval '1 hour'`;
-    const threadId = approval ? change.threadId : undefined;
+    const { approval, action, timestamp, expiry, audit, ownedThread, revoked } =
+      servicePolicyChange(owner, deviceId, change);
     const [host] = await get(db$)
       .select({
+        userId: hosts.userId,
+        capabilities: hosts.supportedCapabilities,
         sessionId: hosts.sessionId,
         appVersion: hosts.appVersion,
         generation: hosts.connectionGeneration,
       })
       .from(hosts)
-      .where(ownedConnection(hosts, owner, deviceId))
+      .where(
+        or(
+          ownedConnection(hosts, owner, deviceId),
+          and(eq(hosts.id, deviceId), sharedConnection(owner)),
+        ),
+      )
       .limit(1);
     signal.throwIfAborted();
     if (!host) {
@@ -64,46 +122,50 @@ export const changeRemoteService$ = command(
     if (change.service === "desktop" && !desktop) {
       return undefined;
     }
-    const audit = auditEventSql({
-      orgId: owner.orgId,
-      userId: owner.userId,
-      type: "remote_device",
-      action: "device.access_changed",
-      deviceId,
-      connectionId: deviceId,
-      connectionKind: "desktop",
-      threadId,
-      details: auditDetailsSql({
-        displayName: sql`saved.display_name`,
-        permission: change.service,
-        allowed: action === "allow",
-        expiresAt: expiry,
-      }),
-    });
-    // Lock this registration and retire the legacy grant in the same statement
-    // that copies its remaining lifetime to the other existing services.
-    const cutoff = action === "allow" ? expiry : timestamp;
-    const revoked =
-      approval || (action === "allow" && duration === null)
-        ? sql`false`
-        : sql`COALESCE(
-      (SELECT ${eq(grants.action, "allow")} AND
-          (${grants.expiresAt} IS NULL OR ${gt(grants.expiresAt, cutoff)})
-        FROM ${grants}
-        WHERE ${grants.connectionId}=saved.id AND ${eq(grants.service, change.service)}),
-      saved.access_allowed AND
-        (saved.access_expires_at IS NULL OR saved.access_expires_at > ${cutoff}),
-      false)`;
-    const ownedThread = threadId
-      ? sql`EXISTS (SELECT 1 FROM ${chatThreads} WHERE ${and(eq(chatThreads.id, threadId), eq(chatThreads.orgId, owner.orgId), eq(chatThreads.userId, owner.userId))})`
-      : sql`TRUE`;
+    if (host.userId !== owner.userId) {
+      if (
+        change.service === "desktop" ||
+        !(await set(mayUseSharedHost$, owner, signal))
+      ) {
+        return undefined;
+      }
+      // Serialize with audience edits. A removed member cannot insert a stale
+      // grant after the owner's cleanup and regain it on a later invitation.
+      const rows = parseRawRows(
+        object({ id: uuid() }),
+        await set(writeDb$).execute(sql`
+       WITH saved AS (
+         SELECT ${hosts.id} AS id,${hosts.displayName} AS display_name
+         FROM ${hosts} JOIN ${shares} ON ${recipientAccess(owner)}
+         WHERE ${eq(hosts.id, deviceId)}
+         AND ${eq(hosts.connectionGeneration, host.generation)} AND ${ownedThread}
+         FOR SHARE OF ${shares}
+       ), changed AS (
+          INSERT INTO ${memberGrants} (connection_id,user_id,service,action,expires_at)
+          SELECT id,${owner.userId},${change.service},${action},${expiry} FROM saved
+          ON CONFLICT(connection_id,user_id,service) DO UPDATE SET action=excluded.action,expires_at=excluded.expires_at
+          WHERE NOT ${approval} OR ${memberGrants.action}='ask' OR ${memberGrants.expiresAt}<=${timestamp}
+          RETURNING connection_id
+       ) SELECT saved.id, ${audit} AS audit_event_id FROM saved JOIN changed ON changed.connection_id=saved.id
+      `),
+      );
+      return rows[0]
+        ? { id: deviceId, revoked: false, managed: true }
+        : undefined;
+    }
+    const managed = Boolean(
+      host.sessionId &&
+      isNodeHostSessionId(host.sessionId) &&
+      host.capabilities.includes(REMOTE_SHARE_CAPABILITY),
+    );
+    const canEdit = enabled || managed;
     const rows = parseRawRows(
       object({ id: uuid(), revoked: boolean() }),
       await set(writeDb$).execute(sql`
     WITH owned AS MATERIALIZED (
       SELECT id, display_name, access_allowed, access_expires_at, ${desktop}::boolean AS desktop
       FROM ${hosts} WHERE ${ownedConnection(hosts, owner, deviceId)}
-        AND (${enabled} OR ${hasServiceGrants()})
+        AND (${canEdit} OR ${hasServiceGrants()})
         AND (NOT ${approval} OR NOT access_allowed OR access_expires_at <= ${timestamp})
         AND ${hosts.supportedCapabilities} @> jsonb_build_array(${NODE_TUNNEL_CAPABILITY}::text)
         AND ${eq(hosts.connectionGeneration, host.generation)}
@@ -131,6 +193,6 @@ export const changeRemoteService$ = command(
   `),
     );
     signal.throwIfAborted();
-    return rows[0];
+    return rows[0] ? { ...rows[0], managed } : undefined;
   },
 );

@@ -5381,6 +5381,7 @@
     "latencyMs": "{{ms}} ms",
     "loadFailed": "No se pudieron cargar los dispositivos remotos.",
     "manage": "Gestionar dispositivos",
+    "managedHelp": "Los permisos se aplican a tu agente en todos tus chats. Las transferencias requieren comandos y archivos. Los comandos pueden acceder a datos locales y a la red.",
     "moreOptions": "Más opciones para {{name}}",
     "name": "Nombre del dispositivo",
     "noConnections": "Sin conexiones",
@@ -5389,10 +5390,12 @@
     "off": "Desactivado",
     "offline": "Sin conexión",
     "online": "En línea",
+    "onlyMe": "Solo yo",
     "policy": "Acceso a {{device}}, {{status}}",
     "rename": "Cambiar nombre",
     "renameDevice": "Cambiar nombre del dispositivo",
     "retry": "Reintentar",
+    "revocationPending": "Revocación pendiente. Reinténtalo para confirmar la desconexión.",
     "save": "Guardar",
     "saveFailed": "No se pudo guardar el cambio del dispositivo.",
     "serviceCount": "{{allowed}}/{{total}} permitidos",
@@ -5403,9 +5406,15 @@
       "forward": "Reenvío de puertos",
       "fs": "Acceder a archivos"
     },
+    "shared": "Compartido",
+    "shareDevice": "Compartir equipo",
+    "sharedWithMe": "Compartido conmigo",
+    "sharingHelp": "Los miembros pueden autorizar a sus agentes a ejecutar comandos, acceder a archivos y reenviar puertos locales. Solo tú gestionas el uso compartido.",
     "slow": "Latencia alta",
+    "specificMembers": "Miembros específicos",
     "title": "Dispositivos remotos",
-    "unavailable": "Este dispositivo no está disponible."
+    "unavailable": "Este dispositivo no está disponible.",
+    "wholeOrganization": "Toda la organización"
   },
   "runErrors": {
     "actions": {

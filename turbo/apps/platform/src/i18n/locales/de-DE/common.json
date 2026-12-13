@@ -5308,6 +5308,7 @@
     "latencyMs": "{{ms}} ms",
     "loadFailed": "Remote-Geräte konnten nicht geladen werden.",
     "manage": "Geräte verwalten",
+    "managedHelp": "Diese Rechte gelten für deinen Agenten in allen Chats. Übertragungen erfordern Befehle und Dateien. Befehle können lokale Daten und das Netzwerk nutzen.",
     "moreOptions": "Weitere Optionen für {{name}}",
     "name": "Gerätename",
     "noConnections": "Keine Verbindungen",
@@ -5316,10 +5317,12 @@
     "off": "Aus",
     "offline": "Offline",
     "online": "Online",
+    "onlyMe": "Nur ich",
     "policy": "Zugriff für {{device}}, {{status}}",
     "rename": "Umbenennen",
     "renameDevice": "Gerät umbenennen",
     "retry": "Erneut versuchen",
+    "revocationPending": "Widerruf ausstehend. Versuche es erneut, um die Trennung zu bestätigen.",
     "save": "Speichern",
     "saveFailed": "Die Änderung am Gerät konnte nicht gespeichert werden.",
     "serviceCount": "{{allowed}}/{{total}} erlaubt",
@@ -5330,9 +5333,15 @@
       "forward": "Portweiterleitung",
       "fs": "Dateizugriff"
     },
+    "shared": "Geteilt",
+    "shareDevice": "Computer teilen",
+    "sharedWithMe": "Mit mir geteilt",
+    "sharingHelp": "Mitglieder können ihren Agenten erlauben, Befehle auszuführen, auf Dateien zuzugreifen und lokale Ports weiterzuleiten. Nur du verwaltest die Freigabe.",
     "slow": "Hohe Latenz",
+    "specificMembers": "Bestimmte Mitglieder",
     "title": "Remote-Geräte",
-    "unavailable": "Dieses Gerät ist nicht verfügbar."
+    "unavailable": "Dieses Gerät ist nicht verfügbar.",
+    "wholeOrganization": "Gesamte Organisation"
   },
   "runErrors": {
     "actions": {

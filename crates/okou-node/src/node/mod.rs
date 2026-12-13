@@ -16,6 +16,8 @@ pub mod link_relay;
 pub(crate) mod link_webrtc;
 pub mod link_ws;
 mod registry;
+pub mod sandbox;
+mod sandbox_client;
 pub mod server;
 pub mod services;
 pub mod session;

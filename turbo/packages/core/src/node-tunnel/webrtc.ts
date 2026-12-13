@@ -152,24 +152,21 @@ export function openWebRtcLink(
         // The link is already closed. A failed DTLS shutdown is terminal.
       });
     };
-    const transport = new SocketTransport(
-      {
-        get readyState() {
-          return channel.readyState === "open" ? 1 : 3;
-        },
-        get bufferedAmount() {
-          return channel.bufferedAmount;
-        },
-        send(data) {
-          for (let i = 0; i < data.length; i += 16384)
-            send(data.subarray(i, i + 16384));
-        },
-        close: () => {
-          return close("WebRTC transport closed");
-        },
+    const transport = new SocketTransport({
+      get readyState() {
+        return channel.readyState === "open" ? 1 : 3;
       },
-      false,
-    );
+      get bufferedAmount() {
+        return channel.bufferedAmount;
+      },
+      send(data) {
+        for (let i = 0; i < data.length; i += 16384)
+          send(data.subarray(i, i + 16384));
+      },
+      close: () => {
+        return close("WebRTC transport closed");
+      },
+    });
     channel.addEventListener("message", ({ data }) => {
       if (data instanceof ArrayBuffer) transport.onData(new Uint8Array(data));
       else close("Invalid WebRTC data");
@@ -186,7 +183,7 @@ export function openWebRtcLink(
     channel.addEventListener("open", () => {
       if (ended) return;
       signal.removeEventListener("abort", abort);
-      mux = createTunnelMux(transport, false);
+      mux = createTunnelMux(transport);
       resolve({ mux, closed, close });
     });
     signal.addEventListener("abort", abort, { once: true });

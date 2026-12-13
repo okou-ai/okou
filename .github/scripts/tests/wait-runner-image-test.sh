@@ -28,6 +28,7 @@ cat > "${TMPDIR}/manifest.json" <<'JSON'
   "runnerDir": "/var/lib/vm0-runner/runners/pr-123",
   "runnerSha256": "runner-sha",
   "guestSha256": {
+    "okou-node": "l",
     "guest-agent": "a",
     "guest-storage-apply": "b",
     "guest-init": "c",

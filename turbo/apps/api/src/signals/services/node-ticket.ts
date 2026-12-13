@@ -83,6 +83,7 @@ export function signNodeTicket(
     readonly accessDeadline?: number | undefined;
     /** Restricts the ticket to the node's loopback link (`link: "loopback"`). */
     readonly loopbackOnly: boolean;
+    readonly managedPort?: number;
   },
   iat = Math.floor(now() / 1000),
 ): { readonly ticket: string; readonly ticketExp: number } {
@@ -113,7 +114,11 @@ export function signNodeTicket(
     exp,
     access_exp: params.accessDeadline,
     jti: params.ticketId ?? randomUUID(),
-    ...(params.loopbackOnly ? { link: "loopback" } : {}),
+    ...(params.loopbackOnly
+      ? { link: "loopback" }
+      : params.managedPort
+        ? { link: `relay:${accessor}:${params.managedPort}` }
+        : {}),
   })}`;
   const signature = sign(
     null,

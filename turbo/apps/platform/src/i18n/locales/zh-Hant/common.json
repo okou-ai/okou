@@ -5278,6 +5278,7 @@
     "latencyMs": "{{ms}} ms",
     "loadFailed": "無法載入遠端裝置。",
     "manage": "管理裝置",
+    "managedHelp": "授權僅適用於你在各個對話中的 Agent。檔案傳輸需要同時允許命令和檔案。命令本身也能存取本機資料和網路。",
     "moreOptions": "{{name}} 的更多選項",
     "name": "裝置名稱",
     "noConnections": "沒有連線",
@@ -5286,10 +5287,12 @@
     "off": "關閉",
     "offline": "離線",
     "online": "在線",
+    "onlyMe": "僅自己",
     "policy": "{{device}} 的存取權限，{{status}}",
     "rename": "重新命名",
     "renameDevice": "重新命名裝置",
     "retry": "重試",
+    "revocationPending": "撤銷待確認。請重試以確認連線已中斷。",
     "save": "儲存",
     "saveFailed": "無法儲存裝置變更。",
     "serviceCount": "已允許 {{allowed}}/{{total}}",
@@ -5300,9 +5303,15 @@
       "forward": "連接埠轉送",
       "fs": "存取檔案"
     },
+    "shared": "已分享",
+    "shareDevice": "分享電腦",
+    "sharedWithMe": "分享給我的",
+    "sharingHelp": "成員可自行授權自己的 Agent 在這台電腦上執行命令、存取檔案及轉送本機連接埠。只有你能管理分享。",
     "slow": "延遲高",
+    "specificMembers": "指定成員",
     "title": "遠端裝置",
-    "unavailable": "此裝置無法使用。"
+    "unavailable": "此裝置無法使用。",
+    "wholeOrganization": "整個組織"
   },
   "runErrors": {
     "actions": {

@@ -38,29 +38,11 @@ export async function createNodeTunnelTicket(body: {
 }
 
 export async function createNodeTunnelPipe(body: {
+  readonly services?: NodeTunnelService[];
   readonly connectionId: string;
 }): Promise<NodeTunnelPipeGrant> {
   const client = await getNodeTunnelClient();
   const result = await client.createPipe({ body });
   if (result.status === 200) return result.body;
   handleError(result, "Failed to authorize the device tunnel relay");
-}
-
-export async function offerSandbox(
-  nodeId: string,
-  targets: string[],
-  previousPipeId?: string,
-) {
-  const client = await getNodeTunnelClient();
-  const result = await client.offerSandbox({
-    body: { nodeId, targets, previousPipeId },
-  });
-  if (result.status === 200) return result.body;
-  handleError(result, "Could not publish Sandbox services");
-}
-export async function releaseSandbox(nodeId: string) {
-  const client = await getNodeTunnelClient();
-  const result = await client.releaseSandbox({ body: { nodeId } });
-  if (result.status !== 200)
-    handleError(result, "Could not release the Sandbox lease");
 }

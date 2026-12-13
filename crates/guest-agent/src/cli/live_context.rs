@@ -158,6 +158,45 @@ impl AcpContext {
     }
 }
 
+/// A separate, unprivileged process for the whole Run, including all CLI backends.
+/// Only the ordinary workload environment crosses this boundary. The proxy resolves
+/// its Run token, never the Guest's privileged bootstrap credential.
+pub(super) async fn start_node(
+    runtime: &CliRuntimeConfig<'_>,
+    containment: Option<&crate::workload_containment::WorkloadContainment>,
+) -> Option<tokio::process::Child> {
+    use tokio::io::AsyncReadExt;
+    if user_env_value(runtime.user_env, "OKOU_TOKEN").is_empty() {
+        return None;
+    }
+    let mut cmd = tokio::process::Command::new(guest_contracts::guest_binary::OKOU_NODE_PATH);
+    super::child_env::apply_values_to_tokio_command(
+        &mut cmd,
+        &super::child_env::values_for_runtime(runtime),
+    );
+    cmd.arg("sandbox")
+        .arg(runtime.run_id.as_ref())
+        .current_dir(crate::paths::CANONICAL_WORKING_DIR)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true);
+    if let Some(containment) = containment {
+        containment.configure_command(&mut cmd).ok()?;
+    }
+    let mut child = cmd.spawn().ok()?;
+    let mut ready = child.stdout.take()?;
+    if tokio::time::timeout(std::time::Duration::from_secs(2), ready.read_u8())
+        .await
+        .ok()?
+        .ok()?
+        != 1
+    {
+        return None;
+    }
+    Some(child)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

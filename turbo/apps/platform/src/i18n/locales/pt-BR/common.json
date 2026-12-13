@@ -5381,6 +5381,7 @@
     "latencyMs": "{{ms}} ms",
     "loadFailed": "Não foi possível carregar os dispositivos remotos.",
     "manage": "Gerenciar dispositivos",
+    "managedHelp": "As permissões valem para seu agente em todas as conversas. Transferências exigem comandos e arquivos. Comandos podem acessar dados locais e a rede.",
     "moreOptions": "Mais opções para {{name}}",
     "name": "Nome do dispositivo",
     "noConnections": "Sem conexões",
@@ -5389,10 +5390,12 @@
     "off": "Desativado",
     "offline": "Offline",
     "online": "Online",
+    "onlyMe": "Somente eu",
     "policy": "Acesso a {{device}}, {{status}}",
     "rename": "Renomear",
     "renameDevice": "Renomear dispositivo",
     "retry": "Tentar novamente",
+    "revocationPending": "Revogação pendente. Tente novamente para confirmar o encerramento das conexões.",
     "save": "Salvar",
     "saveFailed": "Não foi possível salvar a alteração do dispositivo.",
     "serviceCount": "{{allowed}}/{{total}} permitidos",
@@ -5403,9 +5406,15 @@
       "forward": "Encaminhar portas",
       "fs": "Acessar arquivos"
     },
+    "shared": "Compartilhado",
+    "shareDevice": "Compartilhar computador",
+    "sharedWithMe": "Compartilhado comigo",
+    "sharingHelp": "Os membros podem autorizar seus agentes a executar comandos, acessar arquivos e encaminhar portas locais. Só você gerencia o compartilhamento.",
     "slow": "Latência alta",
+    "specificMembers": "Membros específicos",
     "title": "Dispositivos remotos",
-    "unavailable": "Este dispositivo está indisponível."
+    "unavailable": "Este dispositivo está indisponível.",
+    "wholeOrganization": "Toda a organização"
   },
   "runErrors": {
     "actions": {

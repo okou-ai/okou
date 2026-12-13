@@ -95,6 +95,7 @@ tracing-test-support.workspace = true
 # runner-rs. They are not used by Runner tests; cfg(any()) keeps them out of
 # ordinary native test builds without removing the release graph edges.
 [target.'cfg(any())'.dev-dependencies]
+okou-node = { workspace = true }
 guest-agent = { workspace = true }
 guest-storage-apply = { workspace = true }
 guest-init = { workspace = true }

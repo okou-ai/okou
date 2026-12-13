@@ -618,7 +618,7 @@ describe("Native Computer Use session authentication", () => {
     expect(readBack?.displayName).toBe("Studio Mac");
   });
 
-  it("enrolls okou-node via Clerk OAuth okou:gateway:host scope, isolates per-host credentials, and prevents revoked host resurrection", async () => {
+  function standaloneOwner() {
     const oauthIssuer = "https://clerk.node.example.test";
     const oauthResource = "https://api.node.example.test/mcp";
     const issuerKeys = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -700,6 +700,240 @@ describe("Native Computer Use session authentication", () => {
       },
     );
 
+    return {
+      owner: { ...owner, orgId: owner.orgId },
+      mintOAuthHeaders,
+      oauthHeaders,
+    };
+  }
+
+  it("shares an enrolled node without inheriting grants and waits for per-service relay revocation", async () => {
+    const { owner, oauthHeaders } = standaloneOwner();
+    const recipient = {
+      ...createBddApi(context).user({ orgRole: "org:member" }),
+      orgId: owner.orgId,
+    };
+    const headers = sessionHeaders;
+    const node = setupApp({ context, routes: nodeTunnelRoutes })(
+      nodeTunnelContract,
+    );
+    const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const installationId = randomUUID();
+    const host = {
+      installationId,
+      hostName: "Shared Linux",
+      appVersion: "1.12.0",
+      osVersion: "Linux",
+      permissions: { accessibility: false, screenRecording: false },
+    };
+    const enrolled = await accept(
+      sessionHosts().enroll({ headers: oauthHeaders, body: host }),
+      [200],
+    );
+    const register = await accept(
+      sessionHosts().register({
+        headers: { authorization: "Bearer " + enrolled.body.hostCredential },
+        body: {
+          ...host,
+          livenessMode: "presence",
+          presenceOnly: true,
+          supportedCapabilities: [
+            "node.tunnel.v2",
+            "node.team.v1",
+            "node.webrtc.v1",
+          ],
+        },
+      }),
+      [200],
+    );
+    const connectionId = register.body.hostId;
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: "node" }],
+    });
+    const params = { deviceId: connectionId };
+    for (const actor of [owner, recipient]) {
+      await updateFeatureSwitchesForUser(context, actor, {
+        [FeatureSwitchKey.RemoteSharing]: true,
+        [FeatureSwitchKey.NodeWebRtc]: true,
+        [FeatureSwitchKey.RemoteServicePermissions]: true,
+      });
+    }
+    const list = async () => {
+      return (await accept(devices.list({ headers }), [200])).body.devices.find(
+        (device) => {
+          return device.id === connectionId;
+        },
+      );
+    };
+    const allow = () => {
+      return accept(
+        devices.setServiceAccess({
+          headers,
+          params,
+          body: { service: "fs", action: "allow", expiresIn: "1h" },
+        }),
+        [204],
+      );
+    };
+    const ticket = () => {
+      return node.createTicket({
+        headers,
+        body: { connectionId, services: ["svc:fs"] },
+      });
+    };
+    signInDesktop(owner);
+    expect((await list())?.sharing).toStrictEqual({ scope: "private" });
+    await allow();
+    signInDesktop(recipient);
+    await expect(list()).resolves.toBeUndefined();
+    setAuthToken(owner, "sess_" + owner.userId);
+    await accept(
+      devices.setSharing({
+        headers,
+        params,
+        body: { scope: "members", userIds: [recipient.userId] },
+      }),
+      [204],
+    );
+    signInDesktop(recipient);
+    await expect(list()).resolves.toMatchObject({
+      sharedWithMe: true,
+      services: expect.arrayContaining([
+        { service: "fs", action: "ask", expiresAt: null },
+      ]),
+    });
+    await accept(
+      devices.rename({ headers, params, body: { displayName: "Hijacked" } }),
+      [404],
+    );
+    await accept(
+      devices.setSharing({ headers, params, body: { scope: "organization" } }),
+      [404],
+    );
+    await accept(devices.delete({ headers, params, body: undefined }), [404]);
+    await accept(
+      devices.setServiceAccess({
+        headers,
+        params,
+        body: { service: "desktop", action: "allow", expiresIn: "always" },
+      }),
+      [404],
+    );
+    await accept(ticket(), [403]);
+    await allow();
+    expect((await accept(ticket(), [200])).body).toMatchObject({
+      managed: true,
+      localPort: null,
+    });
+    const pipe = await accept(
+      node.createPipe({
+        headers,
+        body: { connectionId, services: ["svc:fs"] },
+      }),
+      [200],
+    );
+    expect(pipe.body.sub).toBe(owner.orgId + ":" + recipient.userId);
+    expect(pipe.body.webRtcToken).toBeUndefined();
+    let available = false;
+    const closed: string[] = [];
+    server.use(
+      http.delete("*/v1/pipes/:pipeId", ({ params: pipeParams, request }) => {
+        expect(request.headers.get("X-Pipe-Revocation")).toBeTruthy();
+        closed.push(String(pipeParams.pipeId));
+        return new HttpResponse(null, { status: available ? 204 : 503 });
+      }),
+    );
+    const revoke = () => {
+      return devices.setServiceAccess({
+        headers,
+        params,
+        body: { service: "fs", action: "deny" },
+      });
+    };
+    await accept(revoke(), [503]);
+    await accept(ticket(), [403]);
+    available = true;
+    await accept(revoke(), [204]);
+    expect(closed).toStrictEqual([pipe.body.pipeId, pipe.body.pipeId]);
+    await allow();
+    const another = await accept(
+      node.createPipe({ headers, body: { connectionId } }),
+      [200],
+    );
+    signInDesktop(owner);
+    await accept(ticket(), [200]);
+    const ownerPipe = await accept(
+      node.createPipe({ headers, body: { connectionId } }),
+      [200],
+    );
+    expect(ownerPipe.body.webRtcToken).toBeUndefined();
+    await accept(
+      devices.setSharing({ headers, params, body: { scope: "private" } }),
+      [204],
+    );
+    expect(closed.at(-1)).toBe(another.body.pipeId);
+    expect(closed).not.toContain(ownerPipe.body.pipeId);
+    signInDesktop(recipient);
+    await accept(ticket(), [404]);
+    signInDesktop(owner);
+    await accept(
+      devices.setSharing({ headers, params, body: { scope: "organization" } }),
+      [204],
+    );
+    signInDesktop(recipient);
+    expect((await list())?.services).toContainEqual({
+      service: "fs",
+      action: "ask",
+      expiresAt: null,
+    });
+    await allow();
+    const other = {
+      ...createBddApi(context).user({ orgRole: "org:member" }),
+      orgId: owner.orgId,
+    };
+    setProviderAuthority(other, "sess_" + other.userId);
+    setAuthToken(owner, "sess_" + owner.userId);
+    await accept(
+      devices.setSharing({
+        headers,
+        params,
+        body: { scope: "members", userIds: [other.userId] },
+      }),
+      [204],
+    );
+    signInDesktop(recipient);
+    await accept(ticket(), [404]);
+    signInDesktop(owner);
+    await accept(
+      devices.setSharing({ headers, params, body: { scope: "organization" } }),
+      [204],
+    );
+    signInDesktop(recipient);
+    await accept(ticket(), [403]);
+    expect((await list())?.services).toContainEqual({
+      service: "fs",
+      action: "ask",
+      expiresAt: null,
+    });
+    signInDesktop(owner);
+    available = false;
+    const remove = () => {
+      return devices.delete({ headers, params, body: undefined });
+    };
+    const pending = await accept(remove(), [409]);
+    expect(pending.body.error.code).toBe("REVOCATION_PENDING");
+    available = true;
+    await accept(remove(), [204]);
+    expect(closed.slice(-2)).toStrictEqual([
+      ownerPipe.body.pipeId,
+      ownerPipe.body.pipeId,
+    ]);
+  });
+
+  it("enrolls okou-node via Clerk OAuth okou:gateway:host scope, isolates per-host credentials, and prevents revoked host resurrection", async () => {
+    const { owner, oauthHeaders, mintOAuthHeaders } = standaloneOwner();
     // Node OAuth tokens must not authenticate ordinary user routes without matching oauthScope.
     const authMe = setupApp({ context, routes: authMeRoutes })(authContract);
     await accept(authMe.me({ headers: oauthHeaders }), [401]);

@@ -52,20 +52,6 @@ function isAllowedRelayUrl(url: URL): boolean {
 
 /** Builds the `role=client` relay URL for a tunnel pipe grant. */
 export function buildRelayClientUrl(grant: NodeTunnelPipeGrant): string {
-  return buildRelayUrl(grant, "client", grant.clientSig);
-}
-
-export function buildRelayHostUrl(
-  grant: Omit<NodeTunnelPipeGrant, "clientSig"> & { readonly hostSig: string },
-): string {
-  return buildRelayUrl(grant, "host", grant.hostSig);
-}
-
-function buildRelayUrl(
-  grant: Omit<NodeTunnelPipeGrant, "clientSig">,
-  role: "host" | "client",
-  signature: string,
-): string {
   const url = new URL(
     `${grant.relayUrl.replace(/\/+$/, "")}/v1/pipes/${grant.pipeId}`,
   );
@@ -74,17 +60,16 @@ function buildRelayUrl(
       "Pipe relay URL must use wss:// (or loopback plain WebSocket)",
     );
   }
-  url.searchParams.set("role", role);
+  url.searchParams.set("role", "client");
   url.searchParams.set("mode", "tunnel");
   url.searchParams.set("sub", grant.sub);
   url.searchParams.set("port", String(grant.port));
   url.searchParams.set("exp", String(grant.exp));
-  url.searchParams.set("sig", signature);
+  url.searchParams.set("sig", grant.clientSig);
   return url.toString();
 }
 
-/** Opens a session through the pipe relay once the woken node pairs. */
-export async function openRelayTunnel(options: {
+interface RelayTunnelOptions {
   readonly grant: NodeTunnelPipeGrant;
   readonly ticket: string;
   readonly expectedNodeId: string;
@@ -92,8 +77,18 @@ export async function openRelayTunnel(options: {
   readonly signal: AbortSignal;
   readonly relay?: RelayLinkOptions;
   readonly createPeer?: PeerFactory;
-}): Promise<NodeTunnelSession> {
+}
+
+export type RelayDial = (
+  options: RelayTunnelOptions,
+) => Promise<NodeTunnelSession>;
+
+/** Race the relay and direct clients only when the grant permits a direct link. */
+export async function openRelayTunnel(
+  options: RelayTunnelOptions & { readonly dial?: RelayDial },
+): Promise<NodeTunnelSession> {
   const relay = async (signal: AbortSignal) => {
+    if (options.dial) return options.dial({ ...options, signal });
     const link = await RelayLink.open(
       buildRelayClientUrl(options.grant),
       signal,
@@ -167,6 +162,8 @@ function abortError(signal: AbortSignal): Error {
  * the open fails with `RelayWakeTimeoutError`.
  */
 export async function openWokenRelayTunnel(options: {
+  /** Use the Guest for the relay leg while keeping direct negotiation independent. */
+  readonly dial?: RelayDial;
   /** Requests a pipe grant, which wakes the node. A rejection ends the open. */
   readonly requestPipe: (signal: AbortSignal) => Promise<NodeTunnelPipeGrant>;
   /** How long each attempt waits for the node to pair and answer. */
@@ -207,7 +204,11 @@ export async function openWokenRelayTunnel(options: {
       },
     );
     try {
-      return await openRelayTunnel({ ...options, grant, signal });
+      return await openRelayTunnel({
+        ...options,
+        grant,
+        signal,
+      });
     } catch (error) {
       options.signal.throwIfAborted();
       // The window closed this attempt's link; only then is another wake due.

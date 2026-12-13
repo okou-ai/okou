@@ -59,6 +59,7 @@ impl DirectPipeRegistry {
 }
 
 pub struct NodeRuntimeOptions {
+    pub shareable: bool,
     pub api_url: String,
     pub token_manager: Arc<TokenManager>,
     pub installation_id: String,
@@ -86,13 +87,30 @@ pub async fn run_node(
         directories: directories.clone(),
         node_id: None,
     });
-    let node_listener = server::bind(options.node_port)
-        .await
-        .map_err(|err| format!("Could not bind the node port: {err}"))?;
-    let local_port = node_listener.local_addr().ok().map(|addr| addr.port());
-    let node_server = tokio::spawn(server::serve(node_listener, node.clone()));
+    let node_listener = if options.shareable {
+        None
+    } else {
+        Some(
+            server::bind(options.node_port)
+                .await
+                .map_err(|err| format!("Could not bind the node port: {err}"))?,
+        )
+    };
+    let local_port = node_listener
+        .as_ref()
+        .and_then(|listener| listener.local_addr().ok())
+        .map(|addr| addr.port());
+    let server_context = node.clone();
+    let node_server = tokio::spawn(async move {
+        if let Some(listener) = node_listener {
+            server::serve(listener, server_context).await;
+        }
+    });
 
-    let capabilities = supported_capabilities();
+    let mut capabilities = supported_capabilities();
+    if options.shareable {
+        capabilities.push("node.team.v1".to_string());
+    }
     let os_version = os_version_string();
     let permissions = HostPermissions {
         accessibility: false,
@@ -255,6 +273,9 @@ pub async fn run_node(
                                 node.revoke_all();
                             } else if msg.name.as_deref() == Some(PIPE_WAKE_EVENT) {
                                 match parse_pipe_wake_payload(&msg.data) {
+                                    Ok(req) if options.shareable && !req.managed => {
+                                        tracing::warn!("Rejected unscoped relay on shareable host");
+                                    }
                                     Ok(req) => {
                                         if !
                                             direct_pipes.lock().await.try_claim(&req.pipe_id)

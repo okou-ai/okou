@@ -26,6 +26,14 @@ export class Channel {
     });
   }
 
+  onClose(callback: () => void) {
+    this.stream.addEventListener("close", callback, { once: true });
+  }
+
+  abort(error: Error) {
+    this.stream.abort(error);
+  }
+
   async readControl(): Promise<Record<string, unknown> | null> {
     // Only EOF before the first byte of a new message is a clean FIN.
     let prefix;

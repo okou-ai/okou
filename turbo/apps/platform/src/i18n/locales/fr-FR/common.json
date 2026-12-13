@@ -5381,6 +5381,7 @@
     "latencyMs": "{{ms}} ms",
     "loadFailed": "Impossible de charger les appareils distants.",
     "manage": "Gérer les appareils",
+    "managedHelp": "Ces autorisations concernent votre agent dans toutes vos discussions. Les transferts exigent les commandes et les fichiers. Les commandes peuvent accéder aux données locales et au réseau.",
     "moreOptions": "Plus d’options pour {{name}}",
     "name": "Nom de l’appareil",
     "noConnections": "Aucune connexion",
@@ -5389,10 +5390,12 @@
     "off": "Désactivé",
     "offline": "Hors ligne",
     "online": "En ligne",
+    "onlyMe": "Moi uniquement",
     "policy": "Accès à {{device}}, {{status}}",
     "rename": "Renommer",
     "renameDevice": "Renommer l’appareil",
     "retry": "Réessayer",
+    "revocationPending": "Révocation en attente. Réessayez pour confirmer la fermeture des connexions.",
     "save": "Enregistrer",
     "saveFailed": "Impossible d’enregistrer la modification de l’appareil.",
     "serviceCount": "{{allowed}}/{{total}} autorisés",
@@ -5403,9 +5406,15 @@
       "forward": "Redirection de port",
       "fs": "Accéder aux fichiers"
     },
+    "shared": "Partagé",
+    "shareDevice": "Partager l’ordinateur",
+    "sharedWithMe": "Partagé avec moi",
+    "sharingHelp": "Les membres peuvent autoriser leurs agents à exécuter des commandes, accéder aux fichiers et rediriger des ports locaux. Vous seul gérez le partage.",
     "slow": "Latence élevée",
+    "specificMembers": "Membres spécifiques",
     "title": "Appareils distants",
-    "unavailable": "Cet appareil est indisponible."
+    "unavailable": "Cet appareil est indisponible.",
+    "wholeOrganization": "Toute l’organisation"
   },
   "runErrors": {
     "actions": {

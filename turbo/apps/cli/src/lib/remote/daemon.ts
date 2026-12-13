@@ -181,7 +181,20 @@ export async function serveRemoteDaemon(
           return;
         }
         if (req.type === "rsync") {
-          await handleTunnelRsyncRequest(tunnel, req, socket, rest, log);
+          // Keep the transfer independent of the command-only pipe. Revoking
+          // file access must not tear down unrelated commands on this host.
+          const transfer = tunnel.managed
+            ? await openCliTunnel({
+                connectionId,
+                services: ["svc:exec", "svc:fs"],
+                log,
+              })
+            : tunnel;
+          try {
+            await handleTunnelRsyncRequest(transfer, req, socket, rest, log);
+          } finally {
+            if (transfer !== tunnel) transfer.close("Transfer ended");
+          }
           return;
         }
         writeLine(socket, { ok: false, error: "Unknown daemon request" });

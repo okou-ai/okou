@@ -1,3 +1,6 @@
+import { sharedConnection } from "./remote-audience";
+import { remoteMemberGrants } from "@okouai/db/schema/remote-sharing";
+import { verifyClerkComputerUseMembership } from "../external/clerk";
 import { command } from "ccstate";
 import { and, eq, exists, isNull, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
@@ -107,7 +110,47 @@ export const serviceDeadline$ = command(
     signal.throwIfAborted();
     const [host] = rows;
     if (!host) {
-      return undefined;
+      if (!params.services.length || params.services.includes("desktop")) {
+        return undefined;
+      }
+      const member = await get(db$)
+        .select({ grant: remoteMemberGrants })
+        .from(hosts)
+        .innerJoin(
+          remoteMemberGrants,
+          and(
+            eq(remoteMemberGrants.connectionId, hosts.id),
+            eq(remoteMemberGrants.userId, params.userId),
+          ),
+        )
+        .where(
+          and(
+            sharedConnection(params),
+            eq(hosts.id, params.targetHostId),
+            eq(hosts.connectionGeneration, generation),
+            params.runId
+              ? remoteDeviceRunActive(params, params.runId)
+              : undefined,
+          ),
+        );
+      signal.throwIfAborted();
+      if (
+        !member.length ||
+        !(await verifyClerkComputerUseMembership(params, signal))
+      ) {
+        return undefined;
+      }
+      return deadline(
+        servicePolicies(
+          false,
+          member.map((item) => {
+            return item.grant;
+          }),
+          { accessAllowed: false, accessExpiresAt: null },
+          nowDate(),
+        ),
+        params.services,
+      );
     }
     const policies = servicePolicies(
       true,
@@ -117,31 +160,32 @@ export const serviceDeadline$ = command(
       host,
       nowDate(),
     );
-    const allowed = policies.filter(({ service, action }) => {
-      return (
-        action === "allow" &&
-        (params.services.length
-          ? params.services.includes(service)
-          : service !== "desktop")
-      );
-    });
-    if (
-      !allowed.length ||
-      (params.services.length &&
-        allowed.length !== new Set(params.services).size)
-    ) {
-      return undefined;
-    }
-    // Unscoped relay creation may use any eligible service. The signed ticket
-    // independently limits streams to its exact scopes and earliest deadline.
-    const times = allowed.map(({ expiresAt }) => {
-      return expiresAt ? Date.parse(expiresAt) : Infinity;
-    });
-    const expiry = params.services.length
-      ? Math.min(...times)
-      : Math.max(...times);
-    return {
-      accessExpiresAt: Number.isFinite(expiry) ? new Date(expiry) : null,
-    };
+    return deadline(policies, params.services);
   },
 );
+function deadline(
+  policies: RemoteServicePolicy[],
+  services: readonly RemoteService[],
+) {
+  const allowed = policies.filter(({ service, action }) => {
+    return (
+      action === "allow" &&
+      (services.length ? services.includes(service) : service !== "desktop")
+    );
+  });
+  if (
+    !allowed.length ||
+    (services.length && allowed.length !== new Set(services).size)
+  ) {
+    return undefined;
+  }
+  // Unscoped relay creation may use any eligible service. The signed ticket
+  // independently limits streams to its exact scopes and earliest deadline.
+  const times = allowed.map(({ expiresAt }) => {
+    return expiresAt ? Date.parse(expiresAt) : Infinity;
+  });
+  const expiry = services.length ? Math.min(...times) : Math.max(...times);
+  return {
+    accessExpiresAt: Number.isFinite(expiry) ? new Date(expiry) : null,
+  };
+}

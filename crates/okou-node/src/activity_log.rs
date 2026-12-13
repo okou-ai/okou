@@ -2,12 +2,18 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use chrono::{SecondsFormat, Utc};
 use serde::Serialize;
 
 use crate::config::{ensure_private_dir, home_dir};
+
+static LOG_OPTIONS: OnceLock<(bool, bool)> = OnceLock::new();
+
+pub fn configure(enabled: bool, shareable: bool) {
+    let _ = LOG_OPTIONS.set((enabled, shareable));
+}
 
 const MAX_ACTIVITY_LOG_BYTES: u64 = 1024 * 1024;
 const COMPACT_RETAIN_LINES: usize = 200;
@@ -24,6 +30,9 @@ pub(crate) struct ActivityLabels {
 impl ActivityLabels {
     /// Trims each label and drops empty ones.
     pub fn new(reason: Option<&str>, thread_id: Option<&str>, thread_title: Option<&str>) -> Self {
+        if matches!(LOG_OPTIONS.get(), Some((_, true))) {
+            return Self::default();
+        }
         let clean = |value: Option<&str>| {
             value
                 .map(str::trim)
@@ -100,6 +109,9 @@ pub(crate) fn default_activity_log_path() -> Option<PathBuf> {
 }
 
 pub(crate) fn append_activity_record(record: &PipeActivityRecord) {
+    if matches!(LOG_OPTIONS.get(), Some((false, _))) {
+        return;
+    }
     if let Some(path) = default_activity_log_path() {
         append_activity_record_to(&path, record);
     }

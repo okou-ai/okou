@@ -66,8 +66,21 @@ const connection = object({
   lastSeenAt: iso.datetime().nullable(),
   sshDependencyIds: array(uuid()),
 });
+export const REMOTE_SHARE_CAPABILITY = "node.team.v1";
+const remoteAudience = discriminatedUnion("scope", [
+  object({ scope: literal("private") }).strict(),
+  object({ scope: literal("organization") }).strict(),
+  object({
+    scope: literal("members"),
+    userIds: array(string().trim().min(1).max(128)).min(1).max(100),
+  }).strict(),
+]);
+export type RemoteAudience = Infer<typeof remoteAudience>;
 const directoryDevice = device.extend({
   connections: array(connection),
+  sharing: remoteAudience.optional(),
+  sharedWithMe: boolean().optional(),
+  managed: literal(true).optional(),
   services: array(servicePolicy).optional(),
 });
 const directory = object({ devices: array(directoryDevice) });
@@ -156,13 +169,21 @@ export const remoteDevicesContract = c.router({
     body: c.noBody(),
     responses: { ...errors, 204: c.noBody(), 409: apiErrorSchema },
   },
+  setSharing: {
+    method: "PUT",
+    path: "/api/remote-devices/:deviceId/sharing",
+    pathParams: devicePath,
+    headers: authHeadersSchema,
+    body: remoteAudience,
+    responses: { ...errors, 204: c.noBody(), 503: apiErrorSchema },
+  },
   setServiceAccess: {
     method: "PUT",
     path: "/api/remote-devices/:deviceId/service-access",
     pathParams: devicePath,
     headers: authHeadersSchema,
     body: serviceChange,
-    responses: { ...errors, 204: c.noBody() },
+    responses: { ...errors, 204: c.noBody(), 503: apiErrorSchema },
   },
   setAccess: {
     method: "PUT",

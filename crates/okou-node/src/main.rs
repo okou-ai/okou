@@ -29,6 +29,9 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Run a Guest-owned ephemeral node without enrolling a permanent host.
+    #[command(hide = true)]
+    Sandbox { run_id: uuid::Uuid },
     /// Sign in using Clerk OAuth Device Authorization Grant and enroll a per-host credential
     Login {
         /// Override Okou API base URL (default: https://api.okou.ai)
@@ -46,6 +49,12 @@ enum Command {
     },
     /// Run the node daemon in the foreground
     Run {
+        /// Keep this node private and do not offer team sharing
+        #[arg(long)]
+        no_shareable: bool,
+        /// Record local operations (chat details stay private on shareable nodes)
+        #[arg(long)]
+        activity_log: bool,
         /// Override Okou API base URL
         #[arg(long)]
         api_url: Option<String>,
@@ -147,13 +156,22 @@ fn init_tracing() {
 
 async fn dispatch(command: Command) -> Result<(), String> {
     match command {
+        Command::Sandbox { run_id } => okou_node::node::sandbox::run(run_id).await,
         Command::Login {
             api_url,
             issuer,
             client_id,
             name,
         } => run_login(api_url, issuer, client_id, name).await,
-        Command::Run { api_url, name } => run_foreground(api_url, name).await,
+        Command::Run {
+            api_url,
+            name,
+            no_shareable,
+            activity_log,
+        } => {
+            okou_node::configure_activity_log(activity_log, !no_shareable);
+            run_foreground(api_url, name, !no_shareable).await
+        }
         Command::Desktop {
             api_url,
             app_version,
@@ -293,6 +311,7 @@ async fn run_login(
 async fn run_foreground(
     api_url_override: Option<String>,
     name_override: Option<String>,
+    shareable: bool,
 ) -> Result<(), String> {
     let path = config_path().map_err(|err| err.to_string())?;
     let cfg = NodeConfig::load_or_default(&path).map_err(|err| err.to_string())?;
@@ -315,6 +334,7 @@ async fn run_foreground(
 
     run_node(
         NodeRuntimeOptions {
+            shareable,
             api_url,
             token_manager,
             installation_id: cfg.installation_id,

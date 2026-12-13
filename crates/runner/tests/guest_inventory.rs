@@ -60,6 +60,7 @@ fn expected_runtime_destinations() -> BTreeMap<&'static str, &'static str> {
     use guest_contracts::guest_binary;
 
     BTreeMap::from([
+        ("okou-node", guest_binary::OKOU_NODE_PATH),
         ("guest-agent", guest_binary::AGENT_PATH),
         ("guest-storage-apply", guest_binary::STORAGE_APPLY_PATH),
         ("guest-init", guest_binary::INIT_PATH),
