@@ -368,12 +368,7 @@ function SlackCard({ displayName }: SlackCardProps) {
         setOpen={setShowUninstallDialog}
         uninstall$={uninstallSlackOrg$}
         title={t("works.slack.uninstallTitle")}
-        description={t(
-          ($) => {
-            return $.works.slack.uninstallDescription;
-          },
-          { displayName },
-        )}
+        description={t("works.slack.uninstallDescription", { displayName })}
       />
     </>
   );
@@ -643,12 +638,10 @@ function TeamsCard({ displayName }: { displayName: string }) {
         setOpen={setShowUninstallDialog}
         uninstall$={uninstallTeamsOrg$}
         title={t("works.teams.uninstallTitle")}
-        description={t(
-          ($) => {
-            return $.works.teams.uninstallDescription;
-          },
-          { brandName, displayName },
-        )}
+        description={t("works.teams.uninstallDescription", {
+          brandName,
+          displayName,
+        })}
       />
     </>
   );
@@ -920,12 +913,7 @@ export function WorksPage() {
       <header className="hidden md:block shrink-0 bg-transparent px-4 sm:px-6 pt-10 pb-3">
         <div className="mx-auto max-w-[900px]">
           <h1 className="hidden md:block text-lg font-semibold tracking-tight text-foreground">
-            {t(
-              ($) => {
-                return $.works.header.title;
-              },
-              { displayName: assistantName },
-            )}
+            {t("works.header.title", { displayName: assistantName })}
           </h1>
           <p className="hidden md:block mt-0.5 text-sm text-muted-foreground">
             {t(

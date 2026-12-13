@@ -4,7 +4,7 @@ import { userCache } from "@okouai/db/schema/user-cache";
 import { eq } from "drizzle-orm";
 
 import { authContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { clerk$ } from "../external/clerk";
 import { findClerkUser } from "../external/clerk-users";
 import { db$, writeDb$ } from "../external/db";
@@ -116,9 +116,8 @@ const getAuthMeInner$ = command(
   },
 );
 
+const getAuthMeRoute = bindAuth({ acceptAnySandboxCapability: true });
+
 export const authMeRoutes: readonly RouteEntry[] = [
-  {
-    route: authContract.me,
-    handler: authRoute({ acceptAnySandboxCapability: true }, getAuthMeInner$),
-  },
+  getAuthMeRoute(authContract.me, getAuthMeInner$),
 ];

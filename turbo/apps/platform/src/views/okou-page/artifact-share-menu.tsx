@@ -85,14 +85,9 @@ function SharePermissionChoices({
       label:
         organizationName === null
           ? t("artifacts.sharing.organizationOptionUnnamed")
-          : t(
-              ($) => {
-                return $.artifacts.sharing.organizationOption;
-              },
-              {
-                organization: organizationName,
-              },
-            ),
+          : t("artifacts.sharing.organizationOption", {
+              organization: organizationName,
+            }),
       description: t("artifacts.sharing.organizationDescription"),
     },
     {

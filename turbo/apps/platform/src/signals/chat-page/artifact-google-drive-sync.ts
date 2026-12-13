@@ -101,12 +101,7 @@ export const uploadArtifactToGoogleDrive$ = command(
     }
     toast.success(
       params.successMessage ??
-        i18n.t(
-          ($) => {
-            return $.artifacts.googleDrive.syncedFiles;
-          },
-          { count: 1 },
-        ),
+        i18n.t("artifacts.googleDrive.syncedFiles", { count: 1 }),
       {
         action: response.body.webViewLink
           ? createElement(

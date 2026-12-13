@@ -21,12 +21,7 @@ export function PrivateNetworkHostReferences({
       {(count > 0 || !config.customConnectors?.length) && (
         <p>
           {count
-            ? t(
-                ($) => {
-                  return $.cloudflareAccess.usedBy;
-                },
-                { count },
-              )
+            ? t("cloudflareAccess.usedBy", { count })
             : t("cloudflareAccess.unused")}
         </p>
       )}

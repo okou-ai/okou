@@ -8,7 +8,7 @@ import { and, desc, eq, getTableColumns, or, sql } from "drizzle-orm";
 
 import { notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import {
@@ -31,24 +31,14 @@ import {
 } from "../services/system-storage-presigned-url-cache.service";
 import type { RouteEntry } from "../route-entry";
 
-const templateReadAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "agent:read",
-} as const;
+const templateReadRoute = bindOrgAuth({ requiredCapability: "agent:read" });
 
-const templateWriteAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "agent:write",
-} as const;
+const templateWriteRoute = bindOrgAuth({ requiredCapability: "agent:write" });
 
 /** Publishing is done by the analysis run, not by the browser session. */
-const templatePublishAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
+const templatePublishRoute = bindOrgAuth({
   requiredCapability: "presentation-template:write",
-} as const;
+});
 
 function templateNotFound(templateId: string) {
   return notFound(`Presentation template not found: ${templateId}`);
@@ -477,28 +467,13 @@ const deleteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 export const presentationTemplatesRoutes: readonly RouteEntry[] = [
-  {
-    route: presentationTemplatesContract.publish,
-    handler: authRoute(templatePublishAuth, publishInner$),
-  },
-  {
-    route: presentationTemplatesContract.list,
-    handler: authRoute(templateReadAuth, listInner$),
-  },
-  {
-    route: presentationTemplatesContract.get,
-    handler: authRoute(templateReadAuth, getInner$),
-  },
-  {
-    route: presentationTemplatesContract.resolvePreviewUrls,
-    handler: authRoute(templateReadAuth, resolvePreviewUrlsInner$),
-  },
-  {
-    route: presentationTemplatesContract.update,
-    handler: authRoute(templateWriteAuth, updateInner$),
-  },
-  {
-    route: presentationTemplatesContract.delete,
-    handler: authRoute(templateWriteAuth, deleteInner$),
-  },
+  templatePublishRoute(presentationTemplatesContract.publish, publishInner$),
+  templateReadRoute(presentationTemplatesContract.list, listInner$),
+  templateReadRoute(presentationTemplatesContract.get, getInner$),
+  templateReadRoute(
+    presentationTemplatesContract.resolvePreviewUrls,
+    resolvePreviewUrlsInner$,
+  ),
+  templateWriteRoute(presentationTemplatesContract.update, updateInner$),
+  templateWriteRoute(presentationTemplatesContract.delete, deleteInner$),
 ];

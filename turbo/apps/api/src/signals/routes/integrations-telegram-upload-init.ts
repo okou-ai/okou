@@ -3,7 +3,7 @@ import { integrationsTelegramUploadInitContract } from "@okouai/api-contracts/co
 
 import { sanitizeArtifactFilename } from "../../lib/file-url";
 import { authContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { generatePresignedPutUrl, s3MetadataHeaders } from "../external/s3";
 import { allocateUploadedArtifact$ } from "../services/uploaded-artifact.service";
@@ -62,9 +62,8 @@ const initInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
+const initRoute = bindAuth({ requiredCapability: "telegram:write" });
+
 export const integrationsTelegramUploadInitRoutes: readonly RouteEntry[] = [
-  {
-    route: integrationsTelegramUploadInitContract.init,
-    handler: authRoute({ requiredCapability: "telegram:write" }, initInner$),
-  },
+  initRoute(integrationsTelegramUploadInitContract.init, initInner$),
 ];

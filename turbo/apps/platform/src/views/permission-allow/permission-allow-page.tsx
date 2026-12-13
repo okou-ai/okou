@@ -352,12 +352,10 @@ function ConfirmGrantCard({
 
         <div className="flex w-[500px] max-w-full flex-col items-center gap-4 px-[26px]">
           <p className="text-center text-lg font-medium leading-7 text-foreground">
-            {t(
-              ($) => {
-                return $.authorization.permission.greeting;
-              },
-              { userName, targetName: target.displayName },
-            )}
+            {t("authorization.permission.greeting", {
+              userName,
+              targetName: target.displayName,
+            })}
           </p>
 
           <TargetPill
@@ -427,23 +425,17 @@ function resolvePermissionGrantMetadata(
   | { message: string } {
   if (!metadata) {
     return {
-      message: i18n.t(
-        ($) => {
-          return $.authorization.permission.errors.unknownConnector;
-        },
-        { connector: connectorSlug },
-      ),
+      message: i18n.t("authorization.permission.errors.unknownConnector", {
+        connector: connectorSlug,
+      }),
     };
   }
   const focusedPermission = findPermissionInMetadata(metadata, permission);
   if (!focusedPermission) {
     return {
-      message: i18n.t(
-        ($) => {
-          return $.authorization.permission.errors.unknownPermission;
-        },
-        { permission },
-      ),
+      message: i18n.t("authorization.permission.errors.unknownPermission", {
+        permission,
+      }),
     };
   }
   return { metadata, focusedPermission };
@@ -605,12 +597,9 @@ export function PermissionAllowPage() {
   if (actionParam !== null && action === null) {
     return (
       <ErrorMessage
-        message={t(
-          ($) => {
-            return $.authorization.permission.errors.unknownAction;
-          },
-          { action: actionParam },
-        )}
+        message={t("authorization.permission.errors.unknownAction", {
+          action: actionParam,
+        })}
       />
     );
   }

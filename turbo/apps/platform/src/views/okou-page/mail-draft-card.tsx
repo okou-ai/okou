@@ -151,14 +151,9 @@ function MailDraftCardContent({
           {draft.subject || t("chat.mail.noSubject")}
         </span>
         <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-          {t(
-            ($) => {
-              return $.chat.mail.toRecipients;
-            },
-            {
-              recipients: mailDraftRecipients(draft),
-            },
-          )}
+          {t("chat.mail.toRecipients", {
+            recipients: mailDraftRecipients(draft),
+          })}
         </span>
       </span>
       <span className="flex min-w-0 max-w-[45%] shrink-0 items-center gap-1.5 self-center">
@@ -192,14 +187,9 @@ function DeletedMailDraftCard({
   return (
     <div
       aria-disabled="true"
-      aria-label={t(
-        ($) => {
-          return $.chat.mail.deletedEmail;
-        },
-        {
-          subject,
-        },
-      )}
+      aria-label={t("chat.mail.deletedEmail", {
+        subject,
+      })}
       data-mail-draft-card
       data-mail-draft-status="deleted"
       className="flex h-full w-full cursor-default items-center gap-3 rounded-[var(--okou-chat-card-radius)] border border-border/60 bg-card px-4 py-3 opacity-70"
@@ -279,15 +269,10 @@ function MailDraftCardState({ signals }: MailDraftCardProps) {
         type="button"
         disabled={reconnectDisabled}
         onClick={reconnect}
-        aria-label={t(
-          ($) => {
-            return $.chat.mail.reconnectToAccess;
-          },
-          {
-            subject,
-            provider: draft.provider === "gmail" ? "Gmail" : "Outlook",
-          },
-        )}
+        aria-label={t("chat.mail.reconnectToAccess", {
+          subject,
+          provider: draft.provider === "gmail" ? "Gmail" : "Outlook",
+        })}
         data-mail-draft-card
         data-mail-draft-status={draft.status}
         className="flex h-full w-full items-center gap-3 rounded-[var(--okou-chat-card-radius)] border border-border/70 bg-card px-4 py-3 text-left transition-colors hover:bg-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-wait disabled:opacity-70"
@@ -300,17 +285,12 @@ function MailDraftCardState({ signals }: MailDraftCardProps) {
   return (
     <button
       type="button"
-      aria-label={t(
-        ($) => {
-          return $.chat.mail.openEmail;
-        },
-        {
-          status: statusLabel(draft.status).toLocaleLowerCase(
-            i18n.resolvedLanguage,
-          ),
-          subject,
-        },
-      )}
+      aria-label={t("chat.mail.openEmail", {
+        status: statusLabel(draft.status).toLocaleLowerCase(
+          i18n.resolvedLanguage,
+        ),
+        subject,
+      })}
       data-mail-draft-card
       data-mail-draft-status={draft.status}
       onClick={openDraft}

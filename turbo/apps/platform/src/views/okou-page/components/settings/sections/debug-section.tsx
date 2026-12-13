@@ -51,14 +51,9 @@ function CaptureNetworkBodiesBlock() {
           </Field.Label>
           <Field.Description className="text-sm text-muted-foreground">
             {enabled
-              ? t(
-                  ($) => {
-                    return $.settings.preferences.debug.capture.enabled;
-                  },
-                  {
-                    count: remaining,
-                  },
-                )
+              ? t("settings.preferences.debug.capture.enabled", {
+                  count: remaining,
+                })
               : t("settings.preferences.debug.capture.disabled")}
           </Field.Description>
         </div>

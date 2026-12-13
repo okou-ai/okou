@@ -794,24 +794,10 @@ function formatCodexFileChanges(
 ): string | undefined {
   const lines: string[] = [];
   if (status && isFailedStatus(status)) {
-    lines.push(
-      i18n.t(
-        ($) => {
-          return $.activity.codex.status;
-        },
-        { status },
-      ),
-    );
+    lines.push(i18n.t("activity.codex.status", { status }));
   }
   if (errorMessage) {
-    lines.push(
-      i18n.t(
-        ($) => {
-          return $.activity.codex.error;
-        },
-        { error: errorMessage },
-      ),
-    );
+    lines.push(i18n.t("activity.codex.error", { error: errorMessage }));
   }
   if (changes.length === 0 && lines.length === 0) {
     return undefined;
@@ -830,14 +816,7 @@ function formatCodexFileChanges(
     originalChangeCount - MAX_FORMATTED_FILE_CHANGES,
   );
   if (remaining > 0) {
-    lines.push(
-      i18n.t(
-        ($) => {
-          return $.activity.codex.moreChanges;
-        },
-        { count: remaining },
-      ),
-    );
+    lines.push(i18n.t("activity.codex.moreChanges", { count: remaining }));
   }
 
   return [i18n.t("activity.codex.filesChanged"), ...lines].join("\n");
@@ -878,14 +857,7 @@ function formatPlanLines(plan: unknown): string[] {
   }
   const remaining = totalLineCount - MAX_FORMATTED_PLAN_STEPS;
   if (remaining > 0) {
-    lines.push(
-      i18n.t(
-        ($) => {
-          return $.activity.codex.moreSteps;
-        },
-        { count: remaining },
-      ),
-    );
+    lines.push(i18n.t("activity.codex.moreSteps", { count: remaining }));
   }
   return lines;
 }
@@ -895,12 +867,7 @@ function formatGenericCodexItem(
   item: Record<string, unknown> | null,
 ): string {
   if (!item) {
-    return i18n.t(
-      ($) => {
-        return $.activity.codex.genericEvent;
-      },
-      { eventType },
-    );
+    return i18n.t("activity.codex.genericEvent", { eventType });
   }
 
   const label = getItemType(item) ?? i18n.t("activity.codex.item");
@@ -908,24 +875,10 @@ function formatGenericCodexItem(
   const status = getItemStatus(item);
   const id = getItemId(item);
   if (status) {
-    details.push(
-      i18n.t(
-        ($) => {
-          return $.activity.codex.statusDetail;
-        },
-        { status },
-      ),
-    );
+    details.push(i18n.t("activity.codex.statusDetail", { status }));
   }
   if (id) {
-    details.push(
-      i18n.t(
-        ($) => {
-          return $.activity.codex.idDetail;
-        },
-        { id },
-      ),
-    );
+    details.push(i18n.t("activity.codex.idDetail", { id }));
   }
 
   const rawReadable =
@@ -991,12 +944,11 @@ function formatGenericCodexItem(
 
   const suffix = readable ? `\n${readable}` : "";
   const formattedDetails = [eventType, ...details].join(", ");
-  return i18n.t(
-    ($) => {
-      return $.activity.codex.genericItem;
-    },
-    { label, details: formattedDetails, suffix },
-  );
+  return i18n.t("activity.codex.genericItem", {
+    label,
+    details: formattedDetails,
+    suffix,
+  });
 }
 
 function codexTurnFailureMessage(
@@ -1008,12 +960,7 @@ function codexTurnFailureMessage(
     return errorMessage;
   }
   if (status && !isSuccessfulTurnCompletionStatus(status)) {
-    return i18n.t(
-      ($) => {
-        return $.activity.codex.turnStatus;
-      },
-      { status },
-    );
+    return i18n.t("activity.codex.turnStatus", { status });
   }
   return i18n.t("activity.codex.turnFailed");
 }
@@ -1026,12 +973,7 @@ function formatCodexWarning(eventData: Record<string, unknown>): string {
   const message =
     extractEventErrorMessage(eventData) ??
     i18n.t("activity.codex.warningFallback");
-  return i18n.t(
-    ($) => {
-      return $.activity.codex.warning;
-    },
-    { message },
-  );
+  return i18n.t("activity.codex.warning", { message });
 }
 
 function formatCodexPlan(eventData: Record<string, unknown>): string | null {
@@ -1182,12 +1124,7 @@ function normalizeCodexCommandEvent(
       content:
         combineContentWithError(output, errorMessage) ??
         (isFailedStatus(status)
-          ? i18n.t(
-              ($) => {
-                return $.activity.codex.commandStatus;
-              },
-              { status },
-            )
+          ? i18n.t("activity.codex.commandStatus", { status })
           : ""),
       isError,
       durationMs: getFirstNumber(item, ["duration_ms", "durationMs"]),
@@ -1238,18 +1175,8 @@ function normalizeCodexFileEvent(
         ) ??
         (isFailedStatus(status)
           ? operation === "read"
-            ? i18n.t(
-                ($) => {
-                  return $.activity.codex.fileReadStatus;
-                },
-                { status },
-              )
-            : i18n.t(
-                ($) => {
-                  return $.activity.codex.fileOperationStatus;
-                },
-                { status },
-              )
+            ? i18n.t("activity.codex.fileReadStatus", { status })
+            : i18n.t("activity.codex.fileOperationStatus", { status })
           : operation === "read"
             ? i18n.t("activity.codex.fileReadCompleted")
             : i18n.t("activity.codex.fileOperationCompleted")),
@@ -1444,14 +1371,7 @@ function formatCodexCollabResult(item: Record<string, unknown>): string {
   if (lines.length > 0) {
     return lines.join("\n");
   }
-  return status
-    ? i18n.t(
-        ($) => {
-          return $.activity.codex.status;
-        },
-        { status },
-      )
-    : "";
+  return status ? i18n.t("activity.codex.status", { status }) : "";
 }
 
 function normalizeCodexCollabAgentToolCall(

@@ -134,31 +134,21 @@ function ProfileSection({
     const { width, height } = dimensions;
     if (width < MIN_LOGO_DIMENSION || height < MIN_LOGO_DIMENSION) {
       toast.error(
-        t(
-          ($) => {
-            return $.settings.workspace.validation.logoTooSmall;
-          },
-          {
-            width,
-            height,
-            minimum: MIN_LOGO_DIMENSION,
-          },
-        ),
+        t("settings.workspace.validation.logoTooSmall", {
+          width,
+          height,
+          minimum: MIN_LOGO_DIMENSION,
+        }),
       );
       return;
     }
     if (width > MAX_LOGO_DIMENSION || height > MAX_LOGO_DIMENSION) {
       toast.error(
-        t(
-          ($) => {
-            return $.settings.workspace.validation.logoTooLarge;
-          },
-          {
-            width,
-            height,
-            maximum: MAX_LOGO_DIMENSION,
-          },
-        ),
+        t("settings.workspace.validation.logoTooLarge", {
+          width,
+          height,
+          maximum: MAX_LOGO_DIMENSION,
+        }),
       );
       return;
     }

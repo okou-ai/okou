@@ -93,12 +93,7 @@ export function ChatForwardDialog({
               >
                 <GitFork size={16} className="shrink-0" />
                 <span className="truncate">
-                  {t(
-                    ($) => {
-                      return $.chat.fork.from;
-                    },
-                    { title: fork.titleSnapshot },
-                  )}
+                  {t("chat.fork.from", { title: fork.titleSnapshot })}
                 </span>
                 <ArrowUpRight size={14} className="shrink-0" />
               </Link>

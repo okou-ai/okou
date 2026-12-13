@@ -207,12 +207,9 @@ export function RemoteLoginConfirmation({
         <DialogHeader className="shrink-0">
           <DialogTitle>{t("remoteControlSetup.sharedLoginTitle")}</DialogTitle>
           <DialogDescription>
-            {t(
-              ($) => {
-                return $.remoteControlSetup.sharedLoginHelp;
-              },
-              { connectionCount: impact?.hosts.length ?? 0 },
-            )}
+            {t("remoteControlSetup.sharedLoginHelp", {
+              connectionCount: impact?.hosts.length ?? 0,
+            })}
           </DialogDescription>
         </DialogHeader>
         <DialogBody>

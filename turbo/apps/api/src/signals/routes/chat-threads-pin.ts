@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { chatThreadPinContract } from "@okouai/api-contracts/contracts/chat-threads";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { orgRoute } from "../auth/auth-route";
 import { pathParamsOf, queryOf } from "../context/request";
 import { publishThreadListChanged } from "../external/realtime";
 import { isChatThreadPinOrder } from "@okouai/core/chat-thread-pin-order";
@@ -51,11 +51,5 @@ const pinInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 export const chatThreadPinRoutes: readonly RouteEntry[] = [
-  {
-    route: chatThreadPinContract.pin,
-    handler: authRoute(
-      { requireOrganization: true, missingOrganizationStatus: 401 },
-      pinInner$,
-    ),
-  },
+  orgRoute(chatThreadPinContract.pin, pinInner$),
 ];

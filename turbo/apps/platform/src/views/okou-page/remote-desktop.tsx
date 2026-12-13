@@ -45,12 +45,7 @@ function DesktopPrompt({
       >
         <div className="grid gap-1">
           <h2 className="break-words text-base font-medium">
-            {t(
-              ($) => {
-                return $.remoteDesktop.signInTo;
-              },
-              { name },
-            )}
+            {t("remoteDesktop.signInTo", { name })}
           </h2>
           <p className="text-sm text-muted-foreground">
             {t("remoteDesktop.privacy")}

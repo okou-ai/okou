@@ -57,12 +57,9 @@ export function DefaultErrorFallback() {
       </span>
       <a
         href="/"
-        aria-label={t(
-          ($) => {
-            return $.auth.homeLink;
-          },
-          { brandName: BRAND_PRESENTATION.brandName },
-        )}
+        aria-label={t("auth.homeLink", {
+          brandName: BRAND_PRESENTATION.brandName,
+        })}
         className="absolute top-6 left-6 flex items-center gap-2 hover:opacity-75 focus-visible:opacity-75 focus-visible:outline-none"
       >
         <ProductBrandMark size="compact" />

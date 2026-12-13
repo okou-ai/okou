@@ -132,12 +132,9 @@ export const createCustomConnector$ = command(
       set(invalidateCloudflareAccess$);
     }
     toast.success(
-      i18n.t(
-        ($) => {
-          return $.connectors.custom.toasts.created;
-        },
-        { connector: connector.displayName },
-      ),
+      i18n.t("connectors.custom.toasts.created", {
+        connector: connector.displayName,
+      }),
     );
     if (get(internalDialog$) === dialog) {
       set(closeCustomConnectorDialog$);
@@ -176,12 +173,9 @@ export const updateCustomConnector$ = command(
       set(invalidateCloudflareAccess$);
     }
     toast.success(
-      i18n.t(
-        ($) => {
-          return $.connectors.custom.toasts.updated;
-        },
-        { connector: connector.displayName },
-      ),
+      i18n.t("connectors.custom.toasts.updated", {
+        connector: connector.displayName,
+      }),
     );
     if (get(internalDialog$) === dialog) {
       set(closeCustomConnectorDialog$);

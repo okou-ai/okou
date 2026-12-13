@@ -4,7 +4,7 @@ import { userDisabledPaidTools } from "@okouai/db/schema/user-disabled-paid-tool
 import { and, asc, eq } from "drizzle-orm";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { orgRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import type { RouteEntry } from "../route-entry";
@@ -55,18 +55,7 @@ const updatePaidTool$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const authOptions = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-} as const;
-
 export const paidToolsRoutes: readonly RouteEntry[] = [
-  {
-    route: paidToolsContract.get,
-    handler: authRoute(authOptions, getPaidTools$),
-  },
-  {
-    route: paidToolsContract.update,
-    handler: authRoute(authOptions, updatePaidTool$),
-  },
+  orgRoute(paidToolsContract.get, getPaidTools$),
+  orgRoute(paidToolsContract.update, updatePaidTool$),
 ];

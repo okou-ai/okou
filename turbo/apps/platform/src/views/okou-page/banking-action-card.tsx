@@ -260,14 +260,9 @@ function LoadedBankingActionCard({
     (controller.pending
       ? t("chat.banking.waiting")
       : controller.hasMatchingGrant
-        ? t(
-            ($) => {
-              return $.chat.banking.active;
-            },
-            {
-              count: controller.activeGrantAccountCount,
-            },
-          )
+        ? t("chat.banking.active", {
+            count: controller.activeGrantAccountCount,
+          })
         : signals.reason);
   return (
     <div
@@ -441,12 +436,7 @@ function BankingRepairNotices({
         className="mt-3 flex items-center justify-between gap-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2"
       >
         <div className="min-w-0 text-sm text-amber-800 dark:text-amber-300">
-          {t(
-            ($) => {
-              return $.chat.banking.repairRequired;
-            },
-            { institution: name },
-          )}
+          {t("chat.banking.repairRequired", { institution: name })}
         </div>
         <Button
           size="sm"
@@ -479,23 +469,15 @@ function ActiveBankingGrant({
     <div className="mt-4 rounded-md border border-border/70 px-3 py-3">
       <div className="flex items-center gap-2 text-sm font-medium text-foreground">
         <ShieldCheck className="h-4 w-4 text-emerald-600" />
-        {t(
-          ($) => {
-            return $.chat.banking.active;
-          },
-          { count: controller.activeGrantAccountCount },
-        )}
+        {t("chat.banking.active", {
+          count: controller.activeGrantAccountCount,
+        })}
       </div>
       {grant.expiresAt ? (
         <div className="mt-1 text-xs text-muted-foreground">
-          {t(
-            ($) => {
-              return $.chat.banking.expiresAt;
-            },
-            {
-              time: dateTimeFormat.format(new Date(grant.expiresAt)),
-            },
-          )}
+          {t("chat.banking.expiresAt", {
+            time: dateTimeFormat.format(new Date(grant.expiresAt)),
+          })}
         </div>
       ) : null}
       <div className="mt-1 text-xs text-muted-foreground">

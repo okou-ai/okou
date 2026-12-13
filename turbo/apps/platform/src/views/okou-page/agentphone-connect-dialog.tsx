@@ -118,12 +118,9 @@ export function PhoneNumberCopyButton({
     <CopyTextButton
       value={phoneNumber}
       label={formatted}
-      ariaLabel={t(
-        ($) => {
-          return $.connectors.providerSettings.agentphone.copyAria;
-        },
-        { phone: formatted },
-      )}
+      ariaLabel={t("connectors.providerSettings.agentphone.copyAria", {
+        phone: formatted,
+      })}
       successMessage={i18n.t(
         "connectors.providerSettings.agentphone.copySuccess",
       )}
@@ -215,10 +212,7 @@ export function AgentPhoneConnectionCodeContent({
                 value={connectionCode.code}
                 label={connectionCode.code}
                 ariaLabel={t(
-                  ($) => {
-                    return $.connectors.providerSettings.agentphone
-                      .copyCodeAria;
-                  },
+                  "connectors.providerSettings.agentphone.copyCodeAria",
                   { code: connectionCode.code },
                 )}
                 successMessage={t(
@@ -312,12 +306,9 @@ function AgentPhoneConnectDialogBody({
       <DialogHeader>
         {/* Clear of the close button, which is absolutely placed. */}
         <DialogTitle className="pr-7">
-          {t(
-            ($) => {
-              return $.connectors.providerSettings.agentphone.connectTitle;
-            },
-            { assistantName },
-          )}
+          {t("connectors.providerSettings.agentphone.connectTitle", {
+            assistantName,
+          })}
         </DialogTitle>
         <DialogDescription>
           {t("connectors.providerSettings.agentphone.connectDescription")}

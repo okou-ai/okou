@@ -125,16 +125,11 @@ function ThreadSidebarHeader({
         showTooltip
         type="button"
         onClick={onClose}
-        aria-label={t(
-          ($) => {
-            return $.artifacts.actions.closeNamed;
-          },
-          {
-            title: title.toLocaleLowerCase(
-              i18n.resolvedLanguage ?? i18n.language,
-            ),
-          },
-        )}
+        aria-label={t("artifacts.actions.closeNamed", {
+          title: title.toLocaleLowerCase(
+            i18n.resolvedLanguage ?? i18n.language,
+          ),
+        })}
         variant="quiet"
         size="icon-sm"
       >

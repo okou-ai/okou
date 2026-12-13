@@ -4,7 +4,7 @@ import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 
 import { badRequestMessage } from "../../lib/error";
 import { authContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import {
   isDeviceVoiceUpload,
@@ -184,12 +184,11 @@ const completeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
+const completeRoute = bindAuth({
+  requiredCapability: "file:write",
+  oauthScope: "okou:chat:send",
+});
+
 export const uploadsCompleteRoutes: readonly RouteEntry[] = [
-  {
-    route: uploadsContract.complete,
-    handler: authRoute(
-      { requiredCapability: "file:write", oauthScope: "okou:chat:send" },
-      completeInner$,
-    ),
-  },
+  completeRoute(uploadsContract.complete, completeInner$),
 ];

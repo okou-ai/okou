@@ -28,7 +28,7 @@ import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 import { sanitizeArtifactFilename } from "../../lib/file-url";
 import { inferMimetype } from "../../lib/mimetype";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { bodyResultOf, queryOf } from "../context/request";
 import {
   downloadFeishuMessageResource$,
@@ -711,38 +711,23 @@ const feishuWriteAuth = {
   requiredCapability: "feishu:write",
 } as const;
 
+const feishuWriteRoute = bindAuth(feishuWriteAuth);
+const larkWriteRoute = bindAuth({
+  ...feishuWriteAuth,
+  requiredCapability: "lark:write",
+});
+
 export const integrationsFeishuFileRoutes: readonly RouteEntry[] = [
-  {
-    route: integrationsFeishuDownloadFileContract.download,
-    handler: authRoute(feishuWriteAuth, download$),
-  },
-  {
-    route: integrationsFeishuUploadInitContract.init,
-    handler: authRoute(feishuWriteAuth, initUpload$),
-  },
-  {
-    route: integrationsFeishuUploadCompleteContract.complete,
-    handler: authRoute(feishuWriteAuth, completeUpload$),
-  },
-  {
-    route: integrationsLarkDownloadFileContract.download,
-    handler: authRoute(
-      { ...feishuWriteAuth, requiredCapability: "lark:write" },
-      download$,
-    ),
-  },
-  {
-    route: integrationsLarkUploadInitContract.init,
-    handler: authRoute(
-      { ...feishuWriteAuth, requiredCapability: "lark:write" },
-      initUpload$,
-    ),
-  },
-  {
-    route: integrationsLarkUploadCompleteContract.complete,
-    handler: authRoute(
-      { ...feishuWriteAuth, requiredCapability: "lark:write" },
-      completeUpload$,
-    ),
-  },
+  feishuWriteRoute(integrationsFeishuDownloadFileContract.download, download$),
+  feishuWriteRoute(integrationsFeishuUploadInitContract.init, initUpload$),
+  feishuWriteRoute(
+    integrationsFeishuUploadCompleteContract.complete,
+    completeUpload$,
+  ),
+  larkWriteRoute(integrationsLarkDownloadFileContract.download, download$),
+  larkWriteRoute(integrationsLarkUploadInitContract.init, initUpload$),
+  larkWriteRoute(
+    integrationsLarkUploadCompleteContract.complete,
+    completeUpload$,
+  ),
 ];

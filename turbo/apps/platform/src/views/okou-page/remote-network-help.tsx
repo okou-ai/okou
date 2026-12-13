@@ -93,22 +93,14 @@ function useCloudflareStartSteps(values: {
   const { t } = useTranslation();
   return [
     {
-      title: t(($) => {
-        return $.remoteNetworkGuide.cf2Title;
-      }, values),
+      title: t("remoteNetworkGuide.cf2Title", values),
       path: t("remoteNetworkGuide.cf1c"),
       href: "https://dash.cloudflare.com/",
       link: t("remoteNetworkGuide.openCloudflare"),
       actions: [
-        t(($) => {
-          return $.remoteNetworkGuide.cf2a;
-        }, values),
-        t(($) => {
-          return $.remoteNetworkGuide.cf2b;
-        }, values),
-        t(($) => {
-          return $.remoteNetworkGuide.cf2c;
-        }, values),
+        t("remoteNetworkGuide.cf2a", values),
+        t("remoteNetworkGuide.cf2b", values),
+        t("remoteNetworkGuide.cf2c", values),
       ],
     },
   ];
@@ -123,12 +115,8 @@ function useCloudflareFinishSteps(values: {
   const { t } = useTranslation();
   return [
     {
-      title: t(($) => {
-        return $.remoteNetworkGuide.cf3Title;
-      }, values),
-      description: t(($) => {
-        return $.remoteNetworkGuide.cf3b;
-      }, values),
+      title: t("remoteNetworkGuide.cf3Title", values),
+      description: t("remoteNetworkGuide.cf3b", values),
       path: t("remoteNetworkGuide.cf3a"),
       rows: [
         {
@@ -149,33 +137,17 @@ function useCloudflareFinishSteps(values: {
         },
       ],
       actions: [],
-      note: t(($) => {
-        return $.remoteNetworkGuide.cf3d;
-      }, values),
+      note: t("remoteNetworkGuide.cf3d", values),
       href: "https://dash.cloudflare.com/",
-      blockerTitle: t(($) => {
-        return $.remoteNetworkGuide.cfBlockerTitle;
-      }, values),
-      blocker: [
-        t(($) => {
-          return $.remoteNetworkGuide.cfBlocker;
-        }, values),
-      ],
+      blockerTitle: t("remoteNetworkGuide.cfBlockerTitle", values),
+      blocker: [t("remoteNetworkGuide.cfBlocker", values)],
     },
     {
-      title: t(($) => {
-        return $.remoteNetworkGuide.cf4Title;
-      }, values),
+      title: t("remoteNetworkGuide.cf4Title", values),
       actions: [
-        t(($) => {
-          return $.remoteNetworkGuide.cf4a;
-        }, values),
-        t(($) => {
-          return $.remoteNetworkGuide.cf4b;
-        }, values),
-        t(($) => {
-          return $.remoteNetworkGuide.cf4c;
-        }, values),
+        t("remoteNetworkGuide.cf4a", values),
+        t("remoteNetworkGuide.cf4b", values),
+        t("remoteNetworkGuide.cf4c", values),
       ],
     },
   ];
@@ -197,25 +169,13 @@ function useTailscaleStartSteps(values: {
       link: t("remoteNetworkGuide.downloadTailscale"),
     },
     {
-      title: t(($) => {
-        return $.remoteNetworkGuide.ts2Title;
-      }, values),
-      description: t(($) => {
-        return $.remoteNetworkGuide.ts2a;
-      }, values),
+      title: t("remoteNetworkGuide.ts2Title", values),
+      description: t("remoteNetworkGuide.ts2a", values),
       actions: [],
       href: "https://console.tailscale.com/admin/settings/trust-credentials",
-      link: t(($) => {
-        return $.remoteNetworkGuide.openTailscale;
-      }, values),
-      blockerTitle: t(($) => {
-        return $.remoteNetworkGuide.tsBlockerTitle;
-      }, values),
-      blocker: [
-        t(($) => {
-          return $.remoteNetworkGuide.tsBlocker;
-        }, values),
-      ],
+      link: t("remoteNetworkGuide.openTailscale", values),
+      blockerTitle: t("remoteNetworkGuide.tsBlockerTitle", values),
+      blocker: [t("remoteNetworkGuide.tsBlocker", values)],
     },
   ];
 }
@@ -229,12 +189,8 @@ function useTailscaleFinishSteps(values: {
   const { t } = useTranslation();
   return [
     {
-      title: t(($) => {
-        return $.remoteNetworkGuide.ts3Title;
-      }, values),
-      description: t(($) => {
-        return $.remoteNetworkGuide.ts3a;
-      }, values),
+      title: t("remoteNetworkGuide.ts3Title", values),
+      description: t("remoteNetworkGuide.ts3a", values),
       rows: [
         {
           label: t("remoteNetworkGuide.authKeys"),
@@ -247,49 +203,23 @@ function useTailscaleFinishSteps(values: {
           copyable: Boolean(values.tags),
         },
       ],
-      actions: values.tags
-        ? []
-        : [
-            t(($) => {
-              return $.remoteNetworkGuide.missingTags;
-            }, values),
-          ],
-      note: t(($) => {
-        return $.remoteNetworkGuide.ts3c;
-      }, values),
+      actions: values.tags ? [] : [t("remoteNetworkGuide.missingTags", values)],
+      note: t("remoteNetworkGuide.ts3c", values),
       blockerHref: "https://console.tailscale.com/admin/acls",
-      blockerLink: t(($) => {
-        return $.remoteNetworkGuide.openPolicy;
-      }, values),
-      blockerTitle: t(($) => {
-        return $.remoteNetworkGuide.tsTagTitle;
-      }, values),
+      blockerLink: t("remoteNetworkGuide.openPolicy", values),
+      blockerTitle: t("remoteNetworkGuide.tsTagTitle", values),
       blocker: [
-        t(($) => {
-          return $.remoteNetworkGuide.tsTag1;
-        }, values),
-        t(($) => {
-          return $.remoteNetworkGuide.tsTag2;
-        }, values),
-        t(($) => {
-          return $.remoteNetworkGuide.tsTag3;
-        }, values),
+        t("remoteNetworkGuide.tsTag1", values),
+        t("remoteNetworkGuide.tsTag2", values),
+        t("remoteNetworkGuide.tsTag3", values),
       ],
     },
     {
-      title: t(($) => {
-        return $.remoteNetworkGuide.ts4Title;
-      }, values),
+      title: t("remoteNetworkGuide.ts4Title", values),
       actions: [
-        t(($) => {
-          return $.remoteNetworkGuide.ts4a;
-        }, values),
-        t(($) => {
-          return $.remoteNetworkGuide.ts4b;
-        }, values),
-        t(($) => {
-          return $.remoteNetworkGuide.ts4c;
-        }, values),
+        t("remoteNetworkGuide.ts4a", values),
+        t("remoteNetworkGuide.ts4b", values),
+        t("remoteNetworkGuide.ts4c", values),
       ],
     },
   ];
@@ -339,12 +269,9 @@ function GuideActions({ step }: { readonly step: GuideStep }) {
                       type="button"
                       text={row.value}
                       showTooltip={false}
-                      aria-label={t(
-                        ($) => {
-                          return $.artifacts.jsonPreview.copyNode;
-                        },
-                        { label: row.label },
-                      )}
+                      aria-label={t("artifacts.jsonPreview.copyNode", {
+                        label: row.label,
+                      })}
                     />
                   )}
                 </dd>

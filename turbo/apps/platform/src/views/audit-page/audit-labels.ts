@@ -279,20 +279,14 @@ export function formatAuditDayHeading(
     new Date(currentDate.getTime() - 24 * 60 * 60 * 1000),
   );
   if (key === todayKey) {
-    return i18n.t(
-      ($) => {
-        return $.auditHistory.dates.today;
-      },
-      { date: formatters.dayHeading.format(date) },
-    );
+    return i18n.t("auditHistory.dates.today", {
+      date: formatters.dayHeading.format(date),
+    });
   }
   if (key === yesterdayKey) {
-    return i18n.t(
-      ($) => {
-        return $.auditHistory.dates.yesterday;
-      },
-      { date: formatters.dayHeading.format(date) },
-    );
+    return i18n.t("auditHistory.dates.yesterday", {
+      date: formatters.dayHeading.format(date),
+    });
   }
   if (key.slice(0, 4) === todayKey.slice(0, 4)) {
     return formatters.dayHeading.format(date);

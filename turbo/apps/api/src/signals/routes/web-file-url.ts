@@ -4,7 +4,7 @@ import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 
 import { notFound } from "../../lib/error";
 import { authContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { queryOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import { resolveArtifactPreviewUrl$ } from "../services/artifact-preview-url.service";
@@ -67,16 +67,12 @@ const fileUrlInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
+const fileUrlRoute = bindAuth({
+  requireOrganization: false,
+  missingOrganizationStatus: 401,
+  requiredCapability: "file:read",
+});
+
 export const webFileUrlRoutes: readonly RouteEntry[] = [
-  {
-    route: webFilesContract.fileUrl,
-    handler: authRoute(
-      {
-        requireOrganization: false,
-        missingOrganizationStatus: 401,
-        requiredCapability: "file:read",
-      },
-      fileUrlInner$,
-    ),
-  },
+  fileUrlRoute(webFilesContract.fileUrl, fileUrlInner$),
 ];

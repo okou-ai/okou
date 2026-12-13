@@ -3,7 +3,7 @@ import { runsQueueContract } from "@okouai/api-contracts/contracts/run-routes";
 import { runWssContract } from "@okouai/api-contracts/contracts/run-wss";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { authRoute, bindAuth } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { pathParamsOf } from "../context/request";
 import {
@@ -46,10 +46,9 @@ const bootstrapWssNoStore$ = command(async ({ set }, signal: AbortSignal) => {
   return await set(bootstrapWss$, signal);
 });
 
+const runReadRoute = bindAuth(runReadAuth);
+
 export const runsRoutes: readonly RouteEntry[] = [
   { route: runWssContract.bootstrap, handler: bootstrapWssNoStore$ },
-  {
-    route: runsQueueContract.getQueue,
-    handler: authRoute(runReadAuth, getRunQueueInner$),
-  },
+  runReadRoute(runsQueueContract.getQueue, getRunQueueInner$),
 ];

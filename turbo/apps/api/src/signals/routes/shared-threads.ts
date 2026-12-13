@@ -12,7 +12,7 @@ import {
   organizationAuthContext$,
   requiredAuthContext$,
 } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { authorization$, cookie$, setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import {
@@ -248,54 +248,30 @@ const updateVisibility$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: result.body };
 });
 
-const visibilityOwnerAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
+const visibilityOwnerRoute = bindOrgAuth({
   requiredCapability: "chat-thread:write",
-} as const;
+});
+
+const eventReadRoute = bindOrgAuth({ requiredCapability: "chat-event:read" });
+const deleteSharedThreadRoute = bindOrgAuth({
+  requiredCapability: "chat-thread:write",
+});
 
 export const sharedThreadRoutes: readonly RouteEntry[] = [
-  {
-    route: sharedThreadVisibilityContract.create,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
-      },
-      createVisibleSharedThreadInner$,
-    ),
-  },
-  {
-    route: sharedThreadVisibilityContract.get,
-    handler: authRoute(visibilityOwnerAuth, getVisibility$),
-  },
-  {
-    route: sharedThreadVisibilityContract.update,
-    handler: authRoute(visibilityOwnerAuth, updateVisibility$),
-  },
-  {
-    route: sharedThreadsContract.delete,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "chat-thread:write",
-      },
-      deleteSharedThreadInner$,
-    ),
-  },
-  {
-    route: sharedThreadsContract.create,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
-      },
-      createSharedThreadInner$,
-    ),
-  },
+  eventReadRoute(
+    sharedThreadVisibilityContract.create,
+    createVisibleSharedThreadInner$,
+  ),
+  visibilityOwnerRoute(sharedThreadVisibilityContract.get, getVisibility$),
+  visibilityOwnerRoute(
+    sharedThreadVisibilityContract.update,
+    updateVisibility$,
+  ),
+  deleteSharedThreadRoute(
+    sharedThreadsContract.delete,
+    deleteSharedThreadInner$,
+  ),
+  eventReadRoute(sharedThreadsContract.create, createSharedThreadInner$),
   {
     route: sharedThreadsContract.get,
     handler: getSharedThread$,

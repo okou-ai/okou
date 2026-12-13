@@ -34,27 +34,17 @@ export function formatCodexResetCredits(
       ? formatCodexResetCreditExpiry(expiresAt ?? null, numberFormat)
       : null;
   if (expiry) {
-    return i18n.t(
-      ($) => {
-        return $.settings.models.reset.remainingWithExpiry;
-      },
-      {
-        count: value,
-        value: numberFormat.format(value),
-        expiry: expiry.relativeText,
-      },
-    );
-  }
-
-  return i18n.t(
-    ($) => {
-      return $.settings.models.reset.remaining;
-    },
-    {
+    return i18n.t("settings.models.reset.remainingWithExpiry", {
       count: value,
       value: numberFormat.format(value),
-    },
-  );
+      expiry: expiry.relativeText,
+    });
+  }
+
+  return i18n.t("settings.models.reset.remaining", {
+    count: value,
+    value: numberFormat.format(value),
+  });
 }
 
 function formatCodexResetCreditsDisplay(
@@ -193,14 +183,9 @@ function CodexResetUsageDialogBody({
       <DialogHeader>
         <DialogTitle>{t("settings.models.reset.title")}</DialogTitle>
         <DialogDescription>
-          {t(
-            ($) => {
-              return $.settings.models.reset.confirmDescription;
-            },
-            {
-              remaining,
-            },
-          )}
+          {t("settings.models.reset.confirmDescription", {
+            remaining,
+          })}
         </DialogDescription>
       </DialogHeader>
       {error && (

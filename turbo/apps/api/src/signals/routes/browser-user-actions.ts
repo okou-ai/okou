@@ -6,7 +6,7 @@ import { command } from "ccstate";
 
 import { badRequestMessage } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { authRoute, bindAuth } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import {
@@ -23,11 +23,11 @@ const authOptions = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
 } as const;
-const createAuthOptions = {
+const createRoute = bindAuth({
   ...authOptions,
   acceptAnySandboxCapability: true,
   accept: ["agent", "sandbox"],
-} as const;
+});
 
 function errorResponse(error: BrowserUserActionServiceError) {
   return {
@@ -178,23 +178,13 @@ const cancelInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     : { status: 200 as const, body: result.value };
 });
 
+const memberRoute = bindAuth(authOptions);
+
 export const browserUserActionRoutes: readonly RouteEntry[] = [
-  {
-    route: browserUserActionsContract.create,
-    handler: authRoute(createAuthOptions, createInner$),
-  },
-  {
-    route: browserUserActionsContract.get,
-    handler: authRoute(authOptions, getInner$),
-  },
-  {
-    route: browserUserActionsContract.preflight,
-    handler: authRoute(authOptions, preflightInner$),
-  },
-  {
-    route: browserUserActionsContract.prepareFileUpload,
-    handler: authRoute(authOptions, prepareFileInner$),
-  },
+  createRoute(browserUserActionsContract.create, createInner$),
+  memberRoute(browserUserActionsContract.get, getInner$),
+  memberRoute(browserUserActionsContract.preflight, preflightInner$),
+  memberRoute(browserUserActionsContract.prepareFileUpload, prepareFileInner$),
   {
     route: browserUserActionsContract.apply,
     handler: authRoute(authOptions, applyInner$),
@@ -203,8 +193,5 @@ export const browserUserActionRoutes: readonly RouteEntry[] = [
       tooLargeMessage: "Browser input request is too large",
     },
   },
-  {
-    route: browserUserActionsContract.cancel,
-    handler: authRoute(authOptions, cancelInner$),
-  },
+  memberRoute(browserUserActionsContract.cancel, cancelInner$),
 ];

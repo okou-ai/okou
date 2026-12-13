@@ -49,14 +49,9 @@ export function AccountPolicyControl({
   if (!policy) {
     return null;
   }
-  const accessLabel = t(
-    ($) => {
-      return $.connectorChatAccess.accountAccess;
-    },
-    {
-      account: label,
-    },
-  );
+  const accessLabel = t("connectorChatAccess.accountAccess", {
+    account: label,
+  });
   return (
     <AccessPolicyDropdown
       policy={policy}

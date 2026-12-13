@@ -673,14 +673,9 @@ export function SharedThreadArtifactCard({
     return (
       <ChatVideoPreviewButton
         resourceUrl$={signals.resourceUrl$}
-        ariaLabel={t(
-          ($) => {
-            return $.chat.attachments.previewFile;
-          },
-          {
-            filename: title,
-          },
-        )}
+        ariaLabel={t("chat.attachments.previewFile", {
+          filename: title,
+        })}
         buttonClassName={
           compact
             ? CHAT_INLINE_VIDEO_ATTACHMENT_PREVIEW_CLASS

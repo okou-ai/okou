@@ -49,12 +49,9 @@ export function useAuditEventPresentation(
             ? t("auditHistory.summary.permissionDefault")
             : heading;
     const expiry = grant.expiresAt
-      ? t(
-          ($) => {
-            return $.auditHistory.detail.expiresAt;
-          },
-          { date: formatters.fullDateTime.format(new Date(grant.expiresAt)) },
-        )
+      ? t("auditHistory.detail.expiresAt", {
+          date: formatters.fullDateTime.format(new Date(grant.expiresAt)),
+        })
       : grant.expiresAt === null && grant.action === "allow"
         ? t("authorization.permission.durationOptions.always")
         : null;
@@ -94,16 +91,11 @@ export function useAuditEventPresentation(
           heading,
           resource.kindLabel,
           event.details.expiresAt
-            ? t(
-                ($) => {
-                  return $.auditHistory.detail.expiresAt;
-                },
-                {
-                  date: formatters.fullDateTime.format(
-                    new Date(event.details.expiresAt),
-                  ),
-                },
-              )
+            ? t("auditHistory.detail.expiresAt", {
+                date: formatters.fullDateTime.format(
+                  new Date(event.details.expiresAt),
+                ),
+              })
             : null,
           resource.deleted ? t("auditHistory.deletedMarker") : null,
         ]
@@ -129,15 +121,10 @@ export function AuditEventRow({
     <button
       type="button"
       aria-current={selected ? "true" : undefined}
-      aria-label={t(
-        ($) => {
-          return $.auditHistory.inspectEventAriaLabel;
-        },
-        {
-          event: `${summary.title} · ${summary.heading}`,
-          resource: summary.resource.primary,
-        },
-      )}
+      aria-label={t("auditHistory.inspectEventAriaLabel", {
+        event: `${summary.title} · ${summary.heading}`,
+        resource: summary.resource.primary,
+      })}
       onClick={(clickEvent) => {
         onSelect(event.id, clickEvent.currentTarget);
       }}

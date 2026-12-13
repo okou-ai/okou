@@ -308,12 +308,7 @@ export function SkillImportStatus({ count }: { readonly count: number }) {
       <span className="truncate">
         {count === 0
           ? t("onboarding.sourcesFirst.skills.waiting")
-          : t(
-              ($) => {
-                return $.onboarding.sourcesFirst.skills.importedCount;
-              },
-              { count },
-            )}
+          : t("onboarding.sourcesFirst.skills.importedCount", { count })}
       </span>
     </p>
   );
@@ -384,14 +379,9 @@ function CompactSkillImportPanel({
       <ol className="list-inside list-decimal space-y-2 p-5 text-sm leading-6">
         <li>{t("onboarding.sourcesFirst.mobile.copyImportPrompt")}</li>
         <li>
-          {t(
-            ($) => {
-              return $.onboarding.sourcesFirst.mobile.pasteIntoProvider;
-            },
-            {
-              provider: providerName,
-            },
-          )}
+          {t("onboarding.sourcesFirst.mobile.pasteIntoProvider", {
+            provider: providerName,
+          })}
         </li>
       </ol>
       <div className="border-t border-divider p-1">
@@ -508,12 +498,9 @@ export function SkillImportPanel({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-sm font-medium text-foreground">
-            {t(
-              ($) => {
-                return $.onboarding.sourcesFirst.skills.promptTitle;
-              },
-              { provider: providerName },
-            )}
+            {t("onboarding.sourcesFirst.skills.promptTitle", {
+              provider: providerName,
+            })}
           </p>
           <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
             {t("onboarding.sourcesFirst.skills.promptCopy")}

@@ -94,12 +94,10 @@ export function TemplateDetailStageControls({
         <ChevronRight size={16} />
       </button>
       <span className="pointer-events-none absolute bottom-3 right-3 z-50 rounded-md bg-[rgb(0_0_0_/_0.55)] px-2 py-0.5 text-xs font-medium tabular-nums text-[#ffffff]">
-        {t(
-          ($) => {
-            return $.artifacts.templates.slideCounter;
-          },
-          { current: activeSlideIndex + 1, total: slideCount },
-        )}
+        {t("artifacts.templates.slideCounter", {
+          current: activeSlideIndex + 1,
+          total: slideCount,
+        })}
       </span>
     </>
   );
@@ -177,12 +175,9 @@ export function TemplateDetailFilmstrip({
                   active ? scrollActiveTemplateThumbnailIntoStrip : undefined
                 }
                 type="button"
-                aria-label={t(
-                  ($) => {
-                    return $.artifacts.templates.previewSlide;
-                  },
-                  { slideNumber },
-                )}
+                aria-label={t("artifacts.templates.previewSlide", {
+                  slideNumber,
+                })}
                 aria-pressed={active}
                 onClick={() => {
                   onChange(slideIndex);

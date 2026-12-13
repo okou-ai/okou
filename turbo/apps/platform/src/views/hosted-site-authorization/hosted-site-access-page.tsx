@@ -139,12 +139,7 @@ export function HostedSiteAccessPage({
           className={buttonVariants({ variant: "quiet", size: "sm" })}
         >
           <ArrowLeft aria-hidden />
-          {t(
-            ($) => {
-              return $.artifacts.access.backToBrand;
-            },
-            { brandName: BRAND_NAME },
-          )}
+          {t("artifacts.access.backToBrand", { brandName: BRAND_NAME })}
         </a>
       </header>
       <main className="min-h-0 flex-1 overflow-y-auto bg-muted/30">

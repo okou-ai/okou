@@ -80,18 +80,13 @@ function VncNetworkEmpty({
   const { t } = useTranslation();
   return (
     <p id={id} className="text-sm leading-relaxed text-muted-foreground">
-      {t(
-        ($) => {
-          return $.remoteConnectionHelp.networkEmpty;
-        },
-        {
-          provider: t(($) => {
-            return type === "cloudflare_access"
-              ? $.cloudflareAccess.title
-              : $.tailscale.title;
-          }),
-        },
-      )}
+      {t("remoteConnectionHelp.networkEmpty", {
+        provider: t(($) => {
+          return type === "cloudflare_access"
+            ? $.cloudflareAccess.title
+            : $.tailscale.title;
+        }),
+      })}
     </p>
   );
 }
@@ -180,17 +175,10 @@ function VncNetworkConfigSelection({
           <SelectValue
             placeholder={
               available?.length === 0
-                ? t(
-                    ($) => {
-                      return $.remoteConnectionHelp.networkEmptyPlaceholder;
-                    },
-                    {
-                      provider:
-                        type === "tailscale"
-                          ? "Tailscale"
-                          : "Cloudflare Access",
-                    },
-                  )
+                ? t("remoteConnectionHelp.networkEmptyPlaceholder", {
+                    provider:
+                      type === "tailscale" ? "Tailscale" : "Cloudflare Access",
+                  })
                 : t("vnc.native.select")
             }
           />

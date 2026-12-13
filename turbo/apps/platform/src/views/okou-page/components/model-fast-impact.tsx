@@ -10,12 +10,7 @@ export function ModelFastImpact({ runModel }: { runModel: V2ModelItem }) {
   if (runModel.fastMultiplier === undefined || runModel.provider !== "codex") {
     return t("settings.models.picker.fastImpact.providerUsage");
   }
-  return t(
-    ($) => {
-      return $.settings.models.picker.fastImpact.subscriptionUsage;
-    },
-    {
-      multiplier: numberFormat.format(runModel.fastMultiplier),
-    },
-  );
+  return t("settings.models.picker.fastImpact.subscriptionUsage", {
+    multiplier: numberFormat.format(runModel.fastMultiplier),
+  });
 }

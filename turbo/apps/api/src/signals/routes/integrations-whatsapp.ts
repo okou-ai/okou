@@ -12,7 +12,7 @@ import {
 import { and, eq } from "drizzle-orm";
 import { command } from "ccstate";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { bodyResultOf, queryOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import {
@@ -576,36 +576,22 @@ const sendUploadedFile$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
+const memberRoute = bindAuth(authOptions);
+const sendUploadedFileRoute = bindAuth({
+  ...authOptions,
+  requiredCapability: "whatsapp:file:write",
+});
+const sendMessageRoute = bindAuth({
+  ...authOptions,
+  requiredCapability: "whatsapp:write",
+});
+
 export const integrationsWhatsappRoutes: readonly RouteEntry[] = [
-  {
-    route: contract.getConnectStatus,
-    handler: authRoute(authOptions, getConnectStatus$),
-  },
-  {
-    route: contract.connectWhatsapp,
-    handler: authRoute(authOptions, connectWhatsapp$),
-  },
-  {
-    route: contract.sendUploadedFile,
-    handler: authRoute(
-      { ...authOptions, requiredCapability: "whatsapp:file:write" },
-      sendUploadedFile$,
-    ),
-  },
-  {
-    route: contract.getLinkStatus,
-    handler: authRoute(authOptions, getLinkStatus$),
-  },
-  {
-    route: contract.createLinkCode,
-    handler: authRoute(authOptions, createLinkCode$),
-  },
-  { route: contract.unlink, handler: authRoute(authOptions, unlink$) },
-  {
-    route: contract.sendMessage,
-    handler: authRoute(
-      { ...authOptions, requiredCapability: "whatsapp:write" },
-      sendMessage$,
-    ),
-  },
+  memberRoute(contract.getConnectStatus, getConnectStatus$),
+  memberRoute(contract.connectWhatsapp, connectWhatsapp$),
+  sendUploadedFileRoute(contract.sendUploadedFile, sendUploadedFile$),
+  memberRoute(contract.getLinkStatus, getLinkStatus$),
+  memberRoute(contract.createLinkCode, createLinkCode$),
+  memberRoute(contract.unlink, unlink$),
+  sendMessageRoute(contract.sendMessage, sendMessage$),
 ];

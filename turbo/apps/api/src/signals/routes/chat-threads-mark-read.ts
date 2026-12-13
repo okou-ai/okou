@@ -4,7 +4,7 @@ import { command, computed } from "ccstate";
 import { chatThreadMarkReadContract } from "@okouai/api-contracts/contracts/chat-threads";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { pathParamsOf, queryOf } from "../context/request";
 import { publishChatThreadReadCursorUpdatedSafely } from "../external/realtime";
 import { badRequestMessage, notFound } from "../../lib/error";
@@ -84,12 +84,11 @@ const markReadInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
+const markReadRoute = bindAuth({
+  requireOrganization: true,
+  oauthScope: "okou:chat:read",
+});
+
 export const chatThreadMarkReadRoutes: readonly RouteEntry[] = [
-  {
-    route: chatThreadMarkReadContract.markRead,
-    handler: authRoute(
-      { requireOrganization: true, oauthScope: "okou:chat:read" },
-      markReadInner$,
-    ),
-  },
+  markReadRoute(chatThreadMarkReadContract.markRead, markReadInner$),
 ];

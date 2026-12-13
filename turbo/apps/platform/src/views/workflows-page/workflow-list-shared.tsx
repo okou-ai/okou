@@ -169,12 +169,7 @@ export function VisibilityIcon({
   const isPublic = workflow.visibility === "public";
   const Icon = isPublic ? Globe : Lock;
   const label = isPublic
-    ? i18n.t(
-        ($) => {
-          return $.workflows.workspace.sharedWith;
-        },
-        { workspace: org?.name ?? "" },
-      )
+    ? i18n.t("workflows.workspace.sharedWith", { workspace: org?.name ?? "" })
     : i18n.t("workflows.common.private");
   return (
     <TooltipProvider delay={200}>
@@ -231,12 +226,7 @@ function ConnectorPopoverList({
                     automationId: entry.automation.id,
                   }),
                 }}
-                aria-label={i18n.t(
-                  ($) => {
-                    return $.workflows.list.openRecovery;
-                  },
-                  { title },
-                )}
+                aria-label={i18n.t("workflows.list.openRecovery", { title })}
                 className="flex min-w-0 flex-1 items-center gap-2 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
               >
                 <span

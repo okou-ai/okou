@@ -3,7 +3,7 @@ import { chatThreadUsageContract } from "@okouai/api-contracts/contracts/chat-th
 import { command } from "ccstate";
 import { notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
@@ -62,27 +62,9 @@ const diagnostics$ = command(async ({ get, set }, signal: AbortSignal) => {
     ? notFound("Run diagnostics unavailable")
     : { status: 200 as const, body: result };
 });
+const eventReadRoute = bindOrgAuth({ requiredCapability: "chat-event:read" });
+
 export const chatThreadUsageRoutes: readonly RouteEntry[] = [
-  {
-    route: chatThreadUsageContract.diagnostics,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
-      },
-      diagnostics$,
-    ),
-  },
-  {
-    route: chatThreadUsageContract.read,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
-      },
-      readUsage$,
-    ),
-  },
+  eventReadRoute(chatThreadUsageContract.diagnostics, diagnostics$),
+  eventReadRoute(chatThreadUsageContract.read, readUsage$),
 ];

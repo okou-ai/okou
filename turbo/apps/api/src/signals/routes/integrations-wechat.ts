@@ -10,7 +10,7 @@ import {
   wechatConnectAttempts,
 } from "@okouai/db/schema/wechat";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { bodyResultOf, queryOf } from "../context/request";
 import { waitUntil } from "../context/wait-until";
 import { writeDb$ } from "../external/db";
@@ -425,15 +425,14 @@ const auth = {
   missingOrganizationStatus: 401,
   accept: ["session"],
 } as const;
+const sessionRoute = bindAuth(auth);
+
 export const integrationsWechatRoutes: readonly RouteEntry[] = [
-  { route: contract.status, handler: authRoute(auth, status$) },
-  { route: contract.connect, handler: authRoute(auth, connect$) },
-  { route: contract.poll, handler: authRoute(auth, poll$) },
-  { route: contract.cancel, handler: authRoute(auth, cancel$) },
-  {
-    route: contract.reconnectStatus,
-    handler: authRoute(auth, reconnectStatus$),
-  },
-  { route: contract.reconnect, handler: authRoute(auth, reconnect$) },
-  { route: contract.disconnect, handler: authRoute(auth, disconnect$) },
+  sessionRoute(contract.status, status$),
+  sessionRoute(contract.connect, connect$),
+  sessionRoute(contract.poll, poll$),
+  sessionRoute(contract.cancel, cancel$),
+  sessionRoute(contract.reconnectStatus, reconnectStatus$),
+  sessionRoute(contract.reconnect, reconnect$),
+  sessionRoute(contract.disconnect, disconnect$),
 ];

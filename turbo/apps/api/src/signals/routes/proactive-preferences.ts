@@ -1,7 +1,7 @@
 import { proactiveSuggestionsContract } from "@okouai/api-contracts/contracts/proactive-suggestions";
 import { command } from "ccstate";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { authRoute, bindAuth } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { publishAgentSuggestionsChangedSafely } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
@@ -69,15 +69,12 @@ const writeAuth = {
   ...readAuth,
   requiredCapability: "suggestion:write",
 } as const;
+const readRoute = bindAuth(readAuth);
+const writeRoute = bindAuth(writeAuth);
+
 export const proactiveSuggestionsRoutes: readonly RouteEntry[] = [
-  {
-    route: proactiveSuggestionsContract.get,
-    handler: authRoute(readAuth, read$),
-  },
-  {
-    route: proactiveSuggestionsContract.update,
-    handler: authRoute(writeAuth, update$),
-  },
+  readRoute(proactiveSuggestionsContract.get, read$),
+  writeRoute(proactiveSuggestionsContract.update, update$),
   {
     route: proactiveSuggestionsContract.updateWithFeed,
     handler: authRoute(

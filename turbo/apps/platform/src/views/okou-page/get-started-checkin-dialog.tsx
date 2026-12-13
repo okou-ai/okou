@@ -55,26 +55,16 @@ export function GetStartedCheckinDialog() {
               <div className="min-h-5 text-sm text-muted-foreground">
                 {streak !== undefined &&
                   streak > 0 &&
-                  t(
-                    ($) => {
-                      return $.chat.homePage.getStarted.streak;
-                    },
-                    {
-                      amount: numberFormat.format(streak),
-                    },
-                  )}
+                  t("chat.homePage.getStarted.streak", {
+                    amount: numberFormat.format(streak),
+                  })}
               </div>
             </DialogHeader>
             {"rewardAmount" in receipt && (
               <p className="text-2xl font-semibold tabular-nums tracking-tight text-brand-text">
-                {t(
-                  ($) => {
-                    return $.chat.homePage.getStarted.intro.checkin.amount;
-                  },
-                  {
-                    amount: numberFormat.format(receipt.rewardAmount),
-                  },
-                )}
+                {t("chat.homePage.getStarted.intro.checkin.amount", {
+                  amount: numberFormat.format(receipt.rewardAmount),
+                })}
               </p>
             )}
             <DialogDescription>

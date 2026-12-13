@@ -216,13 +216,9 @@ function SlackSuccessState({
       title={t("connectors.providerConnect.slack.currentConnection")}
       description={
         workspaceName
-          ? t(
-              ($) => {
-                return $.connectors.providerConnect.slack
-                  .successDescriptionWorkspace;
-              },
-              { workspace: workspaceName },
-            )
+          ? t("connectors.providerConnect.slack.successDescriptionWorkspace", {
+              workspace: workspaceName,
+            })
           : t("connectors.providerConnect.slack.successDescription")
       }
       openHref={slackUserId ? returnUrl : "slack://open"}
@@ -266,10 +262,7 @@ function SlackWorkspaceMismatchState({
         body={
           status.currentWorkspaceName
             ? t(
-                ($) => {
-                  return $.connectors.providerConnect.slack
-                    .workspaceMismatchDescriptionNamed;
-                },
+                "connectors.providerConnect.slack.workspaceMismatchDescriptionNamed",
                 { workspace: status.currentWorkspaceName },
               )
             : t("connectors.providerConnect.slack.workspaceMismatchDescription")
@@ -312,16 +305,13 @@ function SlackAccountMismatchState({
         body={
           workspaceName
             ? t(
-                ($) => {
-                  return $.connectors.providerConnect.slack
-                    .accountMismatchDescriptionWorkspace;
-                },
+                "connectors.providerConnect.slack.accountMismatchDescriptionWorkspace",
                 { workspace: workspaceName, ...accounts },
               )
-            : t(($) => {
-                return $.connectors.providerConnect.slack
-                  .accountMismatchDescription;
-              }, accounts)
+            : t(
+                "connectors.providerConnect.slack.accountMismatchDescription",
+                accounts,
+              )
         }
       />
       <ConnectErrorAlert error={connectError} />
@@ -330,23 +320,17 @@ function SlackAccountMismatchState({
           <ConnectSubmitButton
             connecting={connecting}
             onConnect={onSwitch}
-            label={t(
-              ($) => {
-                return $.connectors.providerConnect.slack.switchAccount;
-              },
-              { account: status.requestedSlackUserId },
-            )}
+            label={t("connectors.providerConnect.slack.switchAccount", {
+              account: status.requestedSlackUserId,
+            })}
             spinnerClassName="animate-spin mr-2"
           />
         }
         secondary={
           <SettingsBackLink
-            label={t(
-              ($) => {
-                return $.connectors.providerConnect.slack.keepAccount;
-              },
-              { account: status.currentSlackUserId },
-            )}
+            label={t("connectors.providerConnect.slack.keepAccount", {
+              account: status.currentSlackUserId,
+            })}
           />
         }
       />

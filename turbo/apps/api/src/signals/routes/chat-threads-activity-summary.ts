@@ -2,7 +2,7 @@ import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contrac
 import { command } from "ccstate";
 import { notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
@@ -33,17 +33,11 @@ const summarize$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   return { status: 200 as const, body: result.response };
 });
+const summarizeRoute = bindOrgAuth({
+  requiredCapability: "chat-event:read",
+  oauthScope: "okou:chat:read",
+});
+
 export const chatThreadActivitySummaryRoutes: readonly RouteEntry[] = [
-  {
-    route: chatThreadActivitySummaryContract.summarize,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
-        oauthScope: "okou:chat:read",
-      },
-      summarize$,
-    ),
-  },
+  summarizeRoute(chatThreadActivitySummaryContract.summarize, summarize$),
 ];

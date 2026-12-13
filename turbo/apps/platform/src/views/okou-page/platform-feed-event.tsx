@@ -206,12 +206,9 @@ function PausedAutomationDetails({
           {t("feedEvents.automationDisabled.systemSource")}
         </p>
         <p className="text-base leading-6 text-foreground">
-          {t(
-            ($) => {
-              return $.feedEvents.automationDisabled.reason;
-            },
-            { count: content.consecutiveFailures },
-          )}
+          {t("feedEvents.automationDisabled.reason", {
+            count: content.consecutiveFailures,
+          })}
         </p>
         {content.recoveryScheduled && (
           <p className="text-sm leading-6 text-muted-foreground">
@@ -223,14 +220,9 @@ function PausedAutomationDetails({
             dateTime={content.disabledAt}
             className="block text-sm text-muted-foreground"
           >
-            {t(
-              ($) => {
-                return $.feedEvents.automationDisabled.disabledAt;
-              },
-              {
-                time: dateTimeFormat.format(new Date(content.disabledAt)),
-              },
-            )}
+            {t("feedEvents.automationDisabled.disabledAt", {
+              time: dateTimeFormat.format(new Date(content.disabledAt)),
+            })}
           </time>
         ) : null}
       </div>

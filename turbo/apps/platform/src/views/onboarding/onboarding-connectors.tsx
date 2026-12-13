@@ -196,12 +196,9 @@ function SourceConnectorCard(props: SourceConnectorCardProps) {
         onActivate ? (
           <button
             type="button"
-            aria-label={t(
-              ($) => {
-                return $.connectors.card.connectAria;
-              },
-              { connector: connector.label },
-            )}
+            aria-label={t("connectors.card.connectAria", {
+              connector: connector.label,
+            })}
             data-connector-slug={connectorSlug}
             className="absolute inset-0 z-10 rounded-[inherit] border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             disabled={busy}

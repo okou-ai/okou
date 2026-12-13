@@ -119,12 +119,9 @@ export function ScopeReviewModal({
               <ConnectorIcon icon={connector?.icon} size={20} />
             </div>
             <DialogTitle>
-              {t(
-                ($) => {
-                  return $.connectors.permissions.scopeReview.title;
-                },
-                { connector: connectorLabel },
-              )}
+              {t("connectors.permissions.scopeReview.title", {
+                connector: connectorLabel,
+              })}
             </DialogTitle>
           </div>
         </DialogHeader>

@@ -16,7 +16,7 @@ import { and, eq } from "drizzle-orm";
 import { conflict, notFound, resourceUnavailable } from "../../lib/error";
 import { env } from "../../lib/env";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { authRoute, bindOrgAuth } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import type { RouteEntry } from "../route-entry";
@@ -265,6 +265,15 @@ const reauthorizeMcpOAuthInner$ = command(
   },
 );
 
+const listRunMcpConnectorsRoute = bindOrgAuth({
+  accept: ["agent"],
+  requiredCapability: "connector:read",
+});
+const reauthorizeMcpOAuthRoute = bindOrgAuth({
+  accept: ["agent"],
+  requiredCapability: "connector:write",
+});
+
 export const mcpConnectorsRoutes: readonly RouteEntry[] = [
   {
     route: mcpConnectorsContract.createElicitation,
@@ -298,28 +307,12 @@ export const mcpConnectorsRoutes: readonly RouteEntry[] = [
       consumeMcpElicitationInner$,
     ),
   },
-  {
-    route: mcpConnectorsContract.list,
-    handler: authRoute(
-      {
-        accept: ["agent"],
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "connector:read",
-      },
-      listRunMcpConnectorsInner$,
-    ),
-  },
-  {
-    route: mcpConnectorsContract.reauthorizeOAuth,
-    handler: authRoute(
-      {
-        accept: ["agent"],
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "connector:write",
-      },
-      reauthorizeMcpOAuthInner$,
-    ),
-  },
+  listRunMcpConnectorsRoute(
+    mcpConnectorsContract.list,
+    listRunMcpConnectorsInner$,
+  ),
+  reauthorizeMcpOAuthRoute(
+    mcpConnectorsContract.reauthorizeOAuth,
+    reauthorizeMcpOAuthInner$,
+  ),
 ];

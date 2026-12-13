@@ -181,12 +181,10 @@ function SubscriptionUsageRing({
     window.remainingPercent ??
     (window.usedPercent === null ? null : 100 - window.usedPercent);
   const tone = usageTone(remaining);
-  const ariaLabel = t(
-    ($) => {
-      return $.settings.accountMenu.subscriptions.usageRemaining;
-    },
-    { provider: identity, window: label },
-  );
+  const ariaLabel = t("settings.accountMenu.subscriptions.usageRemaining", {
+    provider: identity,
+    window: label,
+  });
   const graphic = (
     <SubscriptionUsageRingGraphic
       shortLabel={shortLabel}
@@ -337,12 +335,9 @@ function SubscriptionUsageWindowDetails({
         <span className="font-medium text-foreground">{label}</span>
         <span className={`font-medium ${tone.textClassName}`}>
           {displayPercent
-            ? t(
-                ($) => {
-                  return $.settings.models.personal.status.left;
-                },
-                { percent: displayPercent },
-              )
+            ? t("settings.models.personal.status.left", {
+                percent: displayPercent,
+              })
             : "--"}
         </span>
       </div>

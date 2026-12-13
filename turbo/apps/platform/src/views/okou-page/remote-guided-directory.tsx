@@ -364,12 +364,7 @@ function PrivateNetworkGroupRows({
           config.scope === "personal" ||
           (admin.state === "hasData" && admin.data);
         const count = privateNetworkHostCount(config);
-        const countLabel = t(
-          ($) => {
-            return $.remoteNetworkScope.connectionCount;
-          },
-          { count },
-        );
+        const countLabel = t("remoteNetworkScope.connectionCount", { count });
         return (
           <li key={`${kind}:${config.id}`} aria-label={config.name}>
             <RemoteDirectoryCard

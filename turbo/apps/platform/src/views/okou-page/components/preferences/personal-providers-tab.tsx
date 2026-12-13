@@ -427,12 +427,7 @@ function OAuthAccountTableRow({
   const identity =
     account.accountEmail ??
     account.workspaceName ??
-    t(
-      ($) => {
-        return $.settings.models.personal.accountFallback;
-      },
-      { number: fallbackIndex },
-    );
+    t("settings.models.personal.accountFallback", { number: fallbackIndex });
   const plan = formatSubscriptionPlan(account);
   const detail =
     account.workspaceName === identity ? null : account.workspaceName;
@@ -762,12 +757,9 @@ function PersonalAccountDisconnectDialogController() {
   const identity =
     dialog.account.accountEmail ??
     dialog.account.workspaceName ??
-    t(
-      ($) => {
-        return $.settings.models.personal.accountFallback;
-      },
-      { number: dialog.fallbackIndex },
-    );
+    t("settings.models.personal.accountFallback", {
+      number: dialog.fallbackIndex,
+    });
 
   const confirmDisconnect = () => {
     detach(disconnectAccount(pageSignal), Reason.DomCallback);
@@ -785,12 +777,9 @@ function PersonalAccountDisconnectDialogController() {
       <DialogContent maxWidth="md" closeLabel={t("settings.shared.close")}>
         <DialogHeader>
           <DialogTitle className="line-clamp-2 break-words pr-8 leading-snug">
-            {t(
-              ($) => {
-                return $.settings.models.personal.disconnectTitle;
-              },
-              { account: identity },
-            )}
+            {t("settings.models.personal.disconnectTitle", {
+              account: identity,
+            })}
           </DialogTitle>
           <DialogDescription>
             {t("settings.models.personal.disconnectDescription")}

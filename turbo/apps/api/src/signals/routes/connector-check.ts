@@ -9,7 +9,7 @@ import {
   organizationAuthContext$,
   type AuthErrorResponse,
 } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import type { RouteEntry } from "../route-entry";
@@ -69,16 +69,8 @@ const checkInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: result.diagnostic };
 });
 
+const checkRoute = bindOrgAuth({ requiredCapability: "connector:read" });
+
 export const connectorCheckRoutes: readonly RouteEntry[] = [
-  {
-    route: connectorCheckContract.check,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "connector:read",
-      },
-      checkInner$,
-    ),
-  },
+  checkRoute(connectorCheckContract.check, checkInner$),
 ];

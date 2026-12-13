@@ -1,7 +1,7 @@
 import { command } from "ccstate";
 import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { listAvailableRunModels } from "../services/run-models.service";
 import type { RouteEntry } from "../route-entry";
 
@@ -12,17 +12,11 @@ const listRunModels$ = command(async ({ set }, signal: AbortSignal) => {
   return { status: 200 as const, body };
 });
 
+const listRunModelsRoute = bindOrgAuth({
+  acceptAnySandboxCapability: true,
+  oauthScope: "okou:chat:read",
+});
+
 export const runModelsRoutes: readonly RouteEntry[] = [
-  {
-    route: runModelsMainContract.list,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        acceptAnySandboxCapability: true,
-        oauthScope: "okou:chat:read",
-      },
-      listRunModels$,
-    ),
-  },
+  listRunModelsRoute(runModelsMainContract.list, listRunModels$),
 ];

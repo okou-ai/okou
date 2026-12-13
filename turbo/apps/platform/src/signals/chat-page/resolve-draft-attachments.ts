@@ -100,12 +100,9 @@ export const prepareUserMessageFromDraft$ = command(
             const annotatedFileId = get(r.attachment.annotatedFileId$);
             if (isAnnotationMeaningful(annotations) && !annotatedFileId) {
               throw new Error(
-                i18n.t(
-                  ($) => {
-                    return $.chat.attachments.uploadFailed;
-                  },
-                  { filename: r.attachment.filename },
-                ),
+                i18n.t("chat.attachments.uploadFailed", {
+                  filename: r.attachment.filename,
+                }),
               );
             }
             return {

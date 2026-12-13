@@ -2,7 +2,7 @@ import { computed } from "ccstate";
 import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom-connectors";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { createCustomConnectorList } from "../services/custom-connector-list.service";
 import type { RouteEntry } from "../route-entry";
 import { customConnectorsCreateRoutes } from "./custom-connectors-create";
@@ -26,18 +26,15 @@ const listCustomConnectorsInner$ = computed(async (get) => {
   return { status: 200 as const, body: { connectors: [...connectors] } };
 });
 
+const listCustomConnectorsRoute = bindOrgAuth({
+  requiredCapability: "connector:read",
+});
+
 export const customConnectorsRoutes: readonly RouteEntry[] = [
-  {
-    route: customConnectorsContract.list,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "connector:read",
-      },
-      listCustomConnectorsInner$,
-    ),
-  },
+  listCustomConnectorsRoute(
+    customConnectorsContract.list,
+    listCustomConnectorsInner$,
+  ),
   ...customConnectorsCreateRoutes,
   ...customConnectorsGetRoutes,
   ...customConnectorsDeleteRoutes,

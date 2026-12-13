@@ -174,12 +174,9 @@ const devicePolicies: Record<ConnectorAccountPolicyChoice, RemoteDeviceAccess> =
   });
 
 function remoteDeviceAccessUntilText(expiresAt: string): string {
-  return i18n.t(
-    ($) => {
-      return $.remoteDevices.accessUntil;
-    },
-    { time: formatLocalDateTime(expiresAt) },
-  );
+  return i18n.t("remoteDevices.accessUntil", {
+    time: formatLocalDateTime(expiresAt),
+  });
 }
 
 export function RemoteDevicePolicyControl({
@@ -198,12 +195,9 @@ export function RemoteDevicePolicyControl({
   return (
     <AccessPolicyDropdown
       policy={{ enabled, expiresAt: enabled ? device.accessExpiresAt : null }}
-      accessLabel={t(
-        ($) => {
-          return $.connectorChatAccess.accountAccess;
-        },
-        { account: device.displayName },
-      )}
+      accessLabel={t("connectorChatAccess.accountAccess", {
+        account: device.displayName,
+      })}
       pending={pending}
       fullWidth={fullWidth}
       formatExpiry={remoteDeviceAccessUntilText}
@@ -371,18 +365,13 @@ function RemoteDeviceConnectionRow({
             <>
               {" "}
               ·{" "}
-              {t(
-                ($) => {
-                  return $.remoteDevices.lastSeen;
-                },
-                {
-                  time: formatRelativeTimestamp(
-                    connection.lastSeenAt,
-                    relativeTimeFormat,
-                    monthDayTimeFormat,
-                  ),
-                },
-              )}
+              {t("remoteDevices.lastSeen", {
+                time: formatRelativeTimestamp(
+                  connection.lastSeenAt,
+                  relativeTimeFormat,
+                  monthDayTimeFormat,
+                ),
+              })}
             </>
           )}
         </span>
@@ -531,12 +520,9 @@ function DeviceOptions({
           render={
             <IconButton
               className="size-8 shrink-0"
-              aria-label={t(
-                ($) => {
-                  return $.remoteDevices.moreOptions;
-                },
-                { name: device.displayName },
-              )}
+              aria-label={t("remoteDevices.moreOptions", {
+                name: device.displayName,
+              })}
             />
           }
         >
@@ -573,14 +559,9 @@ function DeviceOptions({
       >
         <DialogHeader>
           <DialogTitle>
-            {t(
-              ($) => {
-                return $.remoteDevices.deleteTitle;
-              },
-              {
-                device: device.displayName,
-              },
-            )}
+            {t("remoteDevices.deleteTitle", {
+              device: device.displayName,
+            })}
           </DialogTitle>
           <DialogDescription>
             {t("remoteDevices.deleteDescription")}
@@ -782,14 +763,9 @@ function DeleteDeviceButton({
       <DialogContent maxWidth="md" showCloseButton={false}>
         <DialogHeader>
           <DialogTitle>
-            {t(
-              ($) => {
-                return $.remoteDevices.deleteTitle;
-              },
-              {
-                device: device.displayName,
-              },
-            )}
+            {t("remoteDevices.deleteTitle", {
+              device: device.displayName,
+            })}
           </DialogTitle>
           <DialogDescription>
             {t("remoteDevices.deleteDescription")}
@@ -889,12 +865,9 @@ function RemoteDeviceDetails({
             >
               <Info size={14} className="mt-0.5 shrink-0" aria-hidden />
               <span>
-                {t(
-                  ($) => {
-                    return $.remoteDevices.connectionAddedAccessNudge;
-                  },
-                  { connection: addedHere.displayName },
-                )}
+                {t("remoteDevices.connectionAddedAccessNudge", {
+                  connection: addedHere.displayName,
+                })}
               </span>
             </div>
           )}
@@ -990,12 +963,10 @@ function DeviceCard({
       summary={
         <span
           className="flex min-w-0 items-center gap-1.5 tabular-nums"
-          aria-label={t(
-            ($) => {
-              return $.remoteDevices.policy;
-            },
-            { device: device.displayName, status: summary },
-          )}
+          aria-label={t("remoteDevices.policy", {
+            device: device.displayName,
+            status: summary,
+          })}
         >
           <span
             aria-hidden
@@ -1092,18 +1063,13 @@ function PairedConnectionDetails({
         ) : (
           connection.lastSeenAt && (
             <p className="text-sm text-muted-foreground">
-              {t(
-                ($) => {
-                  return $.remoteDevices.lastSeen;
-                },
-                {
-                  time: formatRelativeTimestamp(
-                    connection.lastSeenAt,
-                    relativeTimeFormat,
-                    monthDayTimeFormat,
-                  ),
-                },
-              )}
+              {t("remoteDevices.lastSeen", {
+                time: formatRelativeTimestamp(
+                  connection.lastSeenAt,
+                  relativeTimeFormat,
+                  monthDayTimeFormat,
+                ),
+              })}
             </p>
           )
         )}

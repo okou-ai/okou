@@ -2,7 +2,7 @@ import { command, computed } from "ccstate";
 import { orgLogoContract } from "@okouai/api-contracts/contracts/org-logo";
 
 import { authContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { request$ } from "../context/hono";
 import { clerk$ } from "../external/clerk";
 import { settle } from "../utils";
@@ -146,13 +146,9 @@ const postOrgLogoInner$ = command(async ({ get }, signal: AbortSignal) => {
   };
 });
 
+const logoRoute = bindAuth({});
+
 export const orgLogoRoutes: readonly RouteEntry[] = [
-  {
-    route: orgLogoContract.get,
-    handler: authRoute({}, getOrgLogoInner$),
-  },
-  {
-    route: orgLogoContract.post,
-    handler: authRoute({}, postOrgLogoInner$),
-  },
+  logoRoute(orgLogoContract.get, getOrgLogoInner$),
+  logoRoute(orgLogoContract.post, postOrgLogoInner$),
 ];

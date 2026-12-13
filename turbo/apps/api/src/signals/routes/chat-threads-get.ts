@@ -8,7 +8,7 @@ import { chatThreadWorkspaceSchema } from "@okouai/api-contracts/validators/chat
 import { modelSettingsSchema } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { pathParamsOf } from "../context/request";
 import { notFound } from "../../lib/error";
 import { chatThreadServiceTierFromCodex } from "../services/chat-thread-event.service";
@@ -67,16 +67,12 @@ const getInner$ = command(async ({ get }, signal: AbortSignal) => {
   };
 });
 
+const getRoute = bindAuth({
+  requireOrganization: true,
+  requiredCapability: "chat-thread:read",
+  oauthScope: "okou:chat:read",
+});
+
 export const chatThreadGetRoutes: readonly RouteEntry[] = [
-  {
-    route: chatThreadMetadataContract.get,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        requiredCapability: "chat-thread:read",
-        oauthScope: "okou:chat:read",
-      },
-      getInner$,
-    ),
-  },
+  getRoute(chatThreadMetadataContract.get, getInner$),
 ];

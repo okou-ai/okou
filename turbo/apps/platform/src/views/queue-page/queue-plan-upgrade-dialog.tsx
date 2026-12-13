@@ -16,12 +16,7 @@ export function QueuePlanUpgradeDialog() {
     return null;
   }
   const planName = t("billing.plans.team.name");
-  const title = t(
-    ($) => {
-      return $.billing.plans.upgradeTo;
-    },
-    { plan: planName },
-  );
+  const title = t("billing.plans.upgradeTo", { plan: planName });
   return (
     <PurchaseConfirmDialogShell
       close$={closeQueuePlanUpgradeReview$}

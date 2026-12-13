@@ -16,7 +16,7 @@ import {
 import { uuid } from "zod";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { authRoute, bindAuth, bindOrgAuth } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { generatePresignedGetUrl } from "../external/s3";
 import { notFound } from "../../lib/error";
@@ -169,6 +169,11 @@ const listChatThreadLifecycleEventsInner$ = computed(async (get) => {
   };
 });
 
+const threadReadRoute = bindOrgAuth({
+  requiredCapability: "chat-thread:read",
+  oauthScope: "okou:chat:read",
+});
+
 export function createChatIndicatorsRoute(activeLimit: number): RouteEntry {
   const listChatIndicators$ = computed(async (get) => {
     const auth = get(organizationAuthContext$);
@@ -185,18 +190,7 @@ export function createChatIndicatorsRoute(activeLimit: number): RouteEntry {
     return { status: 200 as const, body: indicators };
   });
 
-  return {
-    route: chatThreadsContract.indicators,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "chat-thread:read",
-        oauthScope: "okou:chat:read",
-      },
-      listChatIndicators$,
-    ),
-  };
+  return threadReadRoute(chatThreadsContract.indicators, listChatIndicators$);
 }
 
 const catchUpChatEventsInner$ = command(
@@ -380,98 +374,41 @@ const searchChatInner$ = computed(async (get) => {
   };
 });
 
+const threadMemberRoute = bindAuth({ requireOrganization: true });
+const catchUpRoute = bindOrgAuth({ requiredCapability: "chat-event:read" });
+const eventReadRoute = bindAuth({
+  requireOrganization: true,
+  requiredCapability: "chat-event:read",
+  oauthScope: "okou:chat:read",
+});
+const searchRoute = bindOrgAuth({
+  requiredCapability: "chat-event:read",
+  oauthScope: "okou:chat:read",
+});
+
 export const chatThreadRoutes: readonly RouteEntry[] = [
   ...chatRelationsRoutes,
   createChatIndicatorsRoute(50),
-  {
-    route: chatThreadsContract.snapshot,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "chat-thread:read",
-        oauthScope: "okou:chat:read",
-      },
-      getChatThreadSnapshotInner$,
-    ),
-  },
-  {
-    route: chatThreadsContract.events,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "chat-thread:read",
-        oauthScope: "okou:chat:read",
-      },
-      listChatThreadLifecycleEventsInner$,
-    ),
-  },
-  {
-    route: chatThreadsContract.drafts,
-    handler: authRoute(
-      { requireOrganization: true },
-      listChatThreadDraftsInner$,
-    ),
-  },
+  threadReadRoute(chatThreadsContract.snapshot, getChatThreadSnapshotInner$),
+  threadReadRoute(
+    chatThreadsContract.events,
+    listChatThreadLifecycleEventsInner$,
+  ),
+  threadMemberRoute(chatThreadsContract.drafts, listChatThreadDraftsInner$),
   ...chatThreadWorkspaceRoutes,
   {
     route: chatThreadByIdContract.get,
     handler: authRoute({ requireOrganization: true }, getChatThreadInner$),
     responseTransforms: chatThreadDetailTransforms,
   },
-  {
-    route: chatThreadArtifactsContract.list,
-    handler: authRoute(
-      { requireOrganization: true },
-      listChatThreadArtifactsInner$,
-    ),
-  },
-  {
-    route: chatThreadEventsContract.catchUp,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
-      },
-      catchUpChatEventsInner$,
-    ),
-  },
-  {
-    route: chatThreadEventsContract.snapshot,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        requiredCapability: "chat-event:read",
-        oauthScope: "okou:chat:read",
-      },
-      getChatEventSnapshotInner$,
-    ),
-  },
-  {
-    route: chatThreadEventsContract.rows,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        requiredCapability: "chat-event:read",
-        oauthScope: "okou:chat:read",
-      },
-      listChatEventRowsInner$,
-    ),
-  },
-  {
-    route: chatSearchContract.search,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
-        oauthScope: "okou:chat:read",
-      },
-      searchChatInner$,
-    ),
-  },
+  threadMemberRoute(
+    chatThreadArtifactsContract.list,
+    listChatThreadArtifactsInner$,
+  ),
+  catchUpRoute(chatThreadEventsContract.catchUp, catchUpChatEventsInner$),
+  eventReadRoute(chatThreadEventsContract.snapshot, getChatEventSnapshotInner$),
+  eventReadRoute(chatThreadEventsContract.rows, listChatEventRowsInner$),
+  searchRoute(chatSearchContract.search, searchChatInner$),
   ...chatThreadUsageRoutes,
   ...chatThreadActivitySummaryRoutes,
   ...chatThreadFollowupRoutes,

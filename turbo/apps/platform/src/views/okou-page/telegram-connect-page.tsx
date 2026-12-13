@@ -106,13 +106,10 @@ function ConnectedTelegram({
         }
         body={
           mismatch
-            ? t(
-                ($) => {
-                  return $.connectors.providerConnect.telegram
-                    .conflictDescription;
-                },
-                { current: label, requested: target },
-              )
+            ? t("connectors.providerConnect.telegram.conflictDescription", {
+                current: label,
+                requested: target,
+              })
             : t("connectors.providerConnect.telegram.successDescription")
         }
       />

@@ -297,12 +297,7 @@ function SkillsMountGroup({
             )}
           />
           <span>
-            {t(
-              ($) => {
-                return $.activity.context.skillsCount;
-              },
-              { total: items.length },
-            )}
+            {t("activity.context.skillsCount", { total: items.length })}
           </span>
         </span>
         <span className="flex flex-wrap items-center gap-1.5">

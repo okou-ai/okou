@@ -40,14 +40,9 @@ function ArtifactCatalogCard({
       ref={scrollIntoView ? scrollArtifactCardIntoViewRef : undefined}
       type="button"
       data-artifact-id={artifact.id}
-      aria-label={t(
-        ($) => {
-          return $.artifacts.catalog.cardPreview;
-        },
-        {
-          title: artifact.title,
-        },
-      )}
+      aria-label={t("artifacts.catalog.cardPreview", {
+        title: artifact.title,
+      })}
       onClick={() => {
         onOpen(artifact.id);
       }}

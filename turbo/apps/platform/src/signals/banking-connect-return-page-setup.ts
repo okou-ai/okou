@@ -47,12 +47,7 @@ export const setupBankingConnectReturnPage$ = command(
     );
     set(
       updateDocumentTitle$,
-      i18n.t(
-        ($) => {
-          return $.connectors.callback.documentTitle;
-        },
-        { connector: label },
-      ),
+      i18n.t("connectors.callback.documentTitle", { connector: label }),
     );
     await set(hideAppSkeleton$, signal);
 

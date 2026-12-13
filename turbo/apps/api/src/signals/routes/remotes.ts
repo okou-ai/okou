@@ -2,7 +2,7 @@ import { remotesContract } from "@okouai/api-contracts/contracts/remotes";
 import { command } from "ccstate";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { orgSessionRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { clerk$ } from "../external/clerk";
 import type { RouteEntry } from "../route-entry";
@@ -63,15 +63,5 @@ const overview$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 export const remotesRoutes: readonly RouteEntry[] = [
-  {
-    route: remotesContract.overview,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        accept: ["session"],
-      },
-      overview$,
-    ),
-  },
+  orgSessionRoute(remotesContract.overview, overview$),
 ];

@@ -95,12 +95,9 @@ function FrameRateDisplay({ signals }: { readonly signals: FrameRateSignals }) {
     <svg
       data-browser-fps-overlay
       role="img"
-      aria-label={t(
-        ($) => {
-          return $.browserViewer.fpsReading;
-        },
-        { value: snapshot.value ?? "—" },
-      )}
+      aria-label={t("browserViewer.fpsReading", {
+        value: snapshot.value ?? "—",
+      })}
       className="pointer-events-none absolute inset-0 z-10 h-full w-full"
     >
       <foreignObject x={position.x} y={position.y} width={128} height={48}>

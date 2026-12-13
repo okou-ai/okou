@@ -313,18 +313,13 @@ function DirectoryControls() {
             >
               <Filter size={14} aria-hidden="true" />
               <span className="max-w-[160px] truncate">
-                {t(
-                  ($) => {
-                    return $.connectors.catalog.filterWith;
-                  },
-                  {
-                    category:
-                      (customScope
-                        ? t("connectors.catalog.directory.custom")
-                        : active?.menuLabel) ??
-                      t("connectors.catalog.filters.all"),
-                  },
-                )}
+                {t("connectors.catalog.filterWith", {
+                  category:
+                    (customScope
+                      ? t("connectors.catalog.directory.custom")
+                      : active?.menuLabel) ??
+                    t("connectors.catalog.filters.all"),
+                })}
               </span>
               <ChevronDown size={14} aria-hidden="true" />
             </DropdownMenuTrigger>
@@ -881,12 +876,9 @@ function ConnectorCatalogHeader() {
   const remote = isRemoteAccessScope(useGet(connectorsScope$));
   const catalogDescription =
     connectorCatalogCount !== null
-      ? t(
-          ($) => {
-            return $.connectors.catalog.myOkouDescriptionWithCount;
-          },
-          { value: numberFormat.format(connectorCatalogCount) },
-        )
+      ? t("connectors.catalog.myOkouDescriptionWithCount", {
+          value: numberFormat.format(connectorCatalogCount),
+        })
       : t("connectors.catalog.myOkouDescription");
   return (
     <header className="shrink-0 bg-transparent px-4 sm:px-6 pt-0 md:pt-10 pb-0">

@@ -126,24 +126,16 @@ function useQuestCopy(): Record<GetStartedQuestKey, QuestCopy> {
       action: t("chat.homePage.getStarted.connector.action"),
     },
     slack: {
-      name: t(
-        ($) => {
-          return $.chat.homePage.getStarted.slack.name;
-        },
-        { assistantName },
-      ),
+      name: t("chat.homePage.getStarted.slack.name", { assistantName }),
       description: t("chat.homePage.getStarted.slack.description"),
       unit: null,
       action: t("chat.homePage.getStarted.slack.action"),
     },
     imessage: {
       name: t("chat.homePage.getStarted.imessage.name"),
-      description: t(
-        ($) => {
-          return $.chat.homePage.getStarted.imessage.description;
-        },
-        { assistantName },
-      ),
+      description: t("chat.homePage.getStarted.imessage.description", {
+        assistantName,
+      }),
       unit: null,
       action: t("chat.homePage.getStarted.imessage.action"),
     },
@@ -261,12 +253,9 @@ function useQuestState(
     // The streak is the whole reason anyone comes back tomorrow, and it is the
     // one fact about this quest that neither its name nor its reward carries.
     return checkinStreak > 0
-      ? t(
-          ($) => {
-            return $.chat.homePage.getStarted.streak;
-          },
-          { amount: numberFormat.format(checkinStreak) },
-        )
+      ? t("chat.homePage.getStarted.streak", {
+          amount: numberFormat.format(checkinStreak),
+        })
       : null;
   }
   if (
@@ -275,12 +264,9 @@ function useQuestState(
   ) {
     const counts = `${numberFormat.format(quest.completedCount ?? quest.claimedCount)}/${numberFormat.format(quest.limit)}`;
     return quest.pendingCount > 0
-      ? `${counts} · ${t(
-          ($) => {
-            return $.chat.homePage.getStarted.pendingState;
-          },
-          { amount: numberFormat.format(quest.pendingCount) },
-        )}`
+      ? `${counts} · ${t("chat.homePage.getStarted.pendingState", {
+          amount: numberFormat.format(quest.pendingCount),
+        })}`
       : counts;
   }
   return completedWithoutCredits ? t("activity.statuses.completed") : null;
@@ -556,12 +542,9 @@ function GetStartedPanel({
     <DropdownMenuContent align="end" className="w-[420px] rounded-[16px] p-2">
       {hasCampaign && (
         <p className="min-w-0 truncate px-3 pb-2 pt-1.5 text-[13px] font-semibold tabular-nums">
-          {t(
-            ($) => {
-              return $.chat.homePage.getStarted.toGo;
-            },
-            { amount: numberFormat.format(summary.remainingCredits) },
-          )}
+          {t("chat.homePage.getStarted.toGo", {
+            amount: numberFormat.format(summary.remainingCredits),
+          })}
         </p>
       )}
       <div>
@@ -620,12 +603,7 @@ function GetStartedEntrySkeleton() {
       <span aria-hidden="true" className="h-4 w-px shrink-0 bg-divider" />
       <Skeleton aria-hidden="true" className="h-3 rounded">
         <span className="invisible text-xs font-semibold tabular-nums">
-          {t(
-            ($) => {
-              return $.chat.homePage.getStarted.stepCount;
-            },
-            { completed: 0, total: 0 },
-          )}
+          {t("chat.homePage.getStarted.stepCount", { completed: 0, total: 0 })}
         </span>
       </Skeleton>
     </div>
@@ -708,12 +686,10 @@ function GetStartedMenu() {
           </span>
           <span aria-hidden="true" className="h-4 w-px shrink-0 bg-divider" />
           <span className="text-xs font-semibold tabular-nums text-muted-foreground">
-            {t(
-              ($) => {
-                return $.chat.homePage.getStarted.stepCount;
-              },
-              { completed: summary.completed, total: summary.total },
-            )}
+            {t("chat.homePage.getStarted.stepCount", {
+              completed: summary.completed,
+              total: summary.total,
+            })}
           </span>
         </DropdownMenuTrigger>
         <GetStartedPanel

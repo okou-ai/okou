@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { workflowsCollectionContract } from "@okouai/api-contracts/contracts/workflows";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { authRoute, bindAuth } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
@@ -48,11 +48,10 @@ const readAuth = {
 } as const;
 const writeAuth = { ...readAuth, requiredCapability: "agent:write" } as const;
 
+const readRoute = bindAuth(readAuth);
+
 export const workflowRecencyRoutes: readonly RouteEntry[] = [
-  {
-    route: workflowsCollectionContract.recent,
-    handler: authRoute(readAuth, readRecent$),
-  },
+  readRoute(workflowsCollectionContract.recent, readRecent$),
   {
     route: workflowsCollectionContract.recordRecentUse,
     handler: authRoute(writeAuth, updateRecent("use")),

@@ -100,22 +100,12 @@ function ChannelNote({
   return (
     <p className="text-xs leading-5 text-muted-foreground">
       {state.kind === "adminRequired"
-        ? t(
-            ($) => {
-              return $.onboarding.sourcesFirst.slack.channelAdminRequired;
-            },
-            {
-              channel,
-            },
-          )
-        : t(
-            ($) => {
-              return $.onboarding.sourcesFirst.slack.channelUnavailable;
-            },
-            {
-              channel,
-            },
-          )}
+        ? t("onboarding.sourcesFirst.slack.channelAdminRequired", {
+            channel,
+          })
+        : t("onboarding.sourcesFirst.slack.channelUnavailable", {
+            channel,
+          })}
     </p>
   );
 }
@@ -352,14 +342,9 @@ function InlineImessageConnection() {
         <AgentPhoneConnectionCodeError />
       ) : code?.kind === "unavailable" ? (
         <p className="text-sm text-muted-foreground" role="status">
-          {t(
-            ($) => {
-              return $.onboarding.sourcesFirst.slack.channelUnavailable;
-            },
-            {
-              channel: t("onboarding.sourcesFirst.slack.otherImessage"),
-            },
-          )}
+          {t("onboarding.sourcesFirst.slack.channelUnavailable", {
+            channel: t("onboarding.sourcesFirst.slack.otherImessage"),
+          })}
         </p>
       ) : (
         <AgentPhoneConnectionCodeLoading />

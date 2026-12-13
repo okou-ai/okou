@@ -318,24 +318,14 @@ function UsageRecordSummary({
   const numberFormat = useGet(numberFormat$);
   const compactNumberFormat = useGet(compactNumberFormat$);
   const kinds = Object.keys(USAGE_KIND_META) as UsageRecordKind[];
-  const threads = t(
-    ($) => {
-      return $.usage.units.thread;
-    },
-    {
-      count,
-      value: numberFormat.format(count),
-    },
-  );
-  const credits = t(
-    ($) => {
-      return $.usage.units.credit;
-    },
-    {
-      count: totalCredits,
-      value: compactNumberFormat.format(totalCredits),
-    },
-  );
+  const threads = t("usage.units.thread", {
+    count,
+    value: numberFormat.format(count),
+  });
+  const credits = t("usage.units.credit", {
+    count: totalCredits,
+    value: compactNumberFormat.format(totalCredits),
+  });
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-3.5">
       <p className="text-sm text-muted-foreground">

@@ -425,12 +425,7 @@ function SharedThreadHandoff({
                     {t("sharedThread.makeConversationYours")}
                   </p>
                   <p className="hidden truncate text-xs text-muted-foreground sm:block">
-                    {t(
-                      ($) => {
-                        return $.sharedThread.handoffDescription;
-                      },
-                      { assistantName },
-                    )}
+                    {t("sharedThread.handoffDescription", { assistantName })}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1 sm:gap-2">
@@ -669,12 +664,7 @@ export function SharedThreadPage({
   if (shareUrl) {
     handoffUrl.searchParams.set(
       "prompt",
-      t(
-        ($) => {
-          return $.sharedThread.handoffPrompt;
-        },
-        { url: shareUrl },
-      ),
+      t("sharedThread.handoffPrompt", { url: shareUrl }),
     );
   }
   const signInUrl = new URL("/sign-in", `${homeUrl}/`);

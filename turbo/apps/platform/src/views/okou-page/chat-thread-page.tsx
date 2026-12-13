@@ -1369,28 +1369,13 @@ function formatHeaderClockTime(
 function formatHeaderIntervalSeconds(seconds: number): string {
   if (seconds % 3600 === 0) {
     const hours = seconds / 3600;
-    return i18n.t(
-      ($) => {
-        return $.chat.automations.everyHour;
-      },
-      { count: hours },
-    );
+    return i18n.t("chat.automations.everyHour", { count: hours });
   }
   if (seconds % 60 === 0) {
     const minutes = seconds / 60;
-    return i18n.t(
-      ($) => {
-        return $.chat.automations.everyMinute;
-      },
-      { count: minutes },
-    );
+    return i18n.t("chat.automations.everyMinute", { count: minutes });
   }
-  return i18n.t(
-    ($) => {
-      return $.chat.automations.everySecond;
-    },
-    { count: seconds },
-  );
+  return i18n.t("chat.automations.everySecond", { count: seconds });
 }
 
 function headerCronRuleLabel(
@@ -1404,15 +1389,10 @@ function headerCronRuleLabel(
   const minute = Number(minutePart);
   const hour = Number(hourPart);
   if (!Number.isFinite(hour) || !Number.isFinite(minute)) {
-    return i18n.t(
-      ($) => {
-        return $.chat.automations.cronWithTimezone;
-      },
-      {
-        expression: cronExpression,
-        timezone: sourceTimezone,
-      },
-    );
+    return i18n.t("chat.automations.cronWithTimezone", {
+      expression: cronExpression,
+      timezone: sourceTimezone,
+    });
   }
   const converted = cronWallTimeInTimezone(
     hour,
@@ -1426,23 +1406,13 @@ function headerCronRuleLabel(
     formats.time,
   );
   if (dayOfMonth !== "*") {
-    return i18n.t(
-      ($) => {
-        return $.chat.automations.monthlyAt;
-      },
-      {
-        day: dayOfMonth,
-        time,
-      },
-    );
+    return i18n.t("chat.automations.monthlyAt", {
+      day: dayOfMonth,
+      time,
+    });
   }
   if (dayOfWeek === "1-5") {
-    return i18n.t(
-      ($) => {
-        return $.chat.automations.weekdayAt;
-      },
-      { time },
-    );
+    return i18n.t("chat.automations.weekdayAt", { time });
   }
   if (dayOfWeek !== "*") {
     const days = dayOfWeek
@@ -1456,25 +1426,10 @@ function headerCronRuleLabel(
       .filter(Boolean)
       .join(", ");
     return days
-      ? i18n.t(
-          ($) => {
-            return $.chat.automations.weeklyOnAt;
-          },
-          { days, time },
-        )
-      : i18n.t(
-          ($) => {
-            return $.chat.automations.weeklyAt;
-          },
-          { time },
-        );
+      ? i18n.t("chat.automations.weeklyOnAt", { days, time })
+      : i18n.t("chat.automations.weeklyAt", { time });
   }
-  return i18n.t(
-    ($) => {
-      return $.chat.automations.dailyAt;
-    },
-    { time },
-  );
+  return i18n.t("chat.automations.dailyAt", { time });
 }
 
 function headerWorkflowAutomationRule(
@@ -1494,15 +1449,10 @@ function headerWorkflowAutomationRule(
       schedule.atTime,
       automation.timezone,
     );
-    return i18n.t(
-      ($) => {
-        return $.chat.automations.onceAt;
-      },
-      {
-        date,
-        time: formatHeaderClockTime(hour, minute, formats.time),
-      },
-    );
+    return i18n.t("chat.automations.onceAt", {
+      date,
+      time: formatHeaderClockTime(hour, minute, formats.time),
+    });
   }
   return headerCronRuleLabel(
     schedule.cronExpression,
@@ -1557,56 +1507,34 @@ function headerGmailMatcherParts(
   const parts: string[] = [];
   if (matcher.contains) {
     parts.push(
-      i18n.t(
-        ($) => {
-          return $.chat.automations.matchSummary.contains;
-        },
-        {
-          field: fieldLabel,
-          value: quotedAutomationValue(matcher.contains),
-        },
-      ),
+      i18n.t("chat.automations.matchSummary.contains", {
+        field: fieldLabel,
+        value: quotedAutomationValue(matcher.contains),
+      }),
     );
   }
   if (matcher.containsAny) {
     parts.push(
-      i18n.t(
-        ($) => {
-          return $.chat.automations.matchSummary.containsAny;
-        },
-        {
-          field: fieldLabel,
-          values: matcher.containsAny.map(quotedAutomationValue).join(", "),
-        },
-      ),
+      i18n.t("chat.automations.matchSummary.containsAny", {
+        field: fieldLabel,
+        values: matcher.containsAny.map(quotedAutomationValue).join(", "),
+      }),
     );
   }
   if (matcher.doesNotContain) {
     parts.push(
-      i18n.t(
-        ($) => {
-          return $.chat.automations.matchSummary.doesNotContain;
-        },
-        {
-          field: fieldLabel,
-          value: quotedAutomationValue(matcher.doesNotContain),
-        },
-      ),
+      i18n.t("chat.automations.matchSummary.doesNotContain", {
+        field: fieldLabel,
+        value: quotedAutomationValue(matcher.doesNotContain),
+      }),
     );
   }
   if (matcher.doesNotContainAny) {
     parts.push(
-      i18n.t(
-        ($) => {
-          return $.chat.automations.matchSummary.doesNotContainAny;
-        },
-        {
-          field: fieldLabel,
-          values: matcher.doesNotContainAny
-            .map(quotedAutomationValue)
-            .join(", "),
-        },
-      ),
+      i18n.t("chat.automations.matchSummary.doesNotContainAny", {
+        field: fieldLabel,
+        values: matcher.doesNotContainAny.map(quotedAutomationValue).join(", "),
+      }),
     );
   }
   return parts;
@@ -1617,14 +1545,9 @@ function headerGmailMatchSummary(
 ): string {
   const parts: string[] = config.threadId
     ? [
-        i18n.t(
-          ($) => {
-            return $.chat.automations.matchSummary.threadIdIs;
-          },
-          {
-            value: quotedAutomationValue(config.threadId),
-          },
-        ),
+        i18n.t("chat.automations.matchSummary.threadIdIs", {
+          value: quotedAutomationValue(config.threadId),
+        }),
       ]
     : [];
   if (config.match) {
@@ -1651,40 +1574,25 @@ function headerNotionParentPageSummary(
   title: string | null | undefined,
 ): string {
   return title
-    ? i18n.t(
-        ($) => {
-          return $.chat.automations.matchSummary.parentPage;
-        },
-        {
-          value: quotedAutomationValue(title),
-        },
-      )
+    ? i18n.t("chat.automations.matchSummary.parentPage", {
+        value: quotedAutomationValue(title),
+      })
     : i18n.t("chat.automations.matchSummary.configuredParentPage");
 }
 
 function headerNotionDatabaseSummary(title: string | null | undefined): string {
   return title
-    ? i18n.t(
-        ($) => {
-          return $.chat.automations.matchSummary.database;
-        },
-        {
-          value: quotedAutomationValue(title),
-        },
-      )
+    ? i18n.t("chat.automations.matchSummary.database", {
+        value: quotedAutomationValue(title),
+      })
     : i18n.t("chat.automations.matchSummary.configuredDatabase");
 }
 
 function headerNotionPageSummary(title: string | null | undefined): string {
   return title
-    ? i18n.t(
-        ($) => {
-          return $.chat.automations.matchSummary.page;
-        },
-        {
-          value: quotedAutomationValue(title),
-        },
-      )
+    ? i18n.t("chat.automations.matchSummary.page", {
+        value: quotedAutomationValue(title),
+      })
     : i18n.t("chat.automations.matchSummary.configuredPage");
 }
 
@@ -1696,14 +1604,9 @@ function headerWorkflowAutomationMatchSummary(
   }
   switch (automation.eventType) {
     case "gmail-label-applied": {
-      return i18n.t(
-        ($) => {
-          return $.chat.automations.matchSummary.label;
-        },
-        {
-          value: quotedAutomationValue(automation.eventConfig.labelName),
-        },
-      );
+      return i18n.t("chat.automations.matchSummary.label", {
+        value: quotedAutomationValue(automation.eventConfig.labelName),
+      });
     }
     case "github-pull-request": {
       return `${automation.eventConfig.repository} · ${automation.eventConfig.action}`;
@@ -1739,14 +1642,9 @@ function headerWorkflowAutomationMatchSummary(
     case "google-calendar-event-created":
     case "google-calendar-event-updated":
     case "google-calendar-event-cancelled": {
-      return i18n.t(
-        ($) => {
-          return $.chat.automations.matchSummary.calendar;
-        },
-        {
-          value: quotedAutomationValue(automation.eventConfig.calendarId),
-        },
-      );
+      return i18n.t("chat.automations.matchSummary.calendar", {
+        value: quotedAutomationValue(automation.eventConfig.calendarId),
+      });
     }
     case "google-meet-transcript-generated": {
       return i18n.t("chat.automations.matchSummary.meetingsYouOrganize");
@@ -2113,14 +2011,9 @@ function HeaderScheduleAutomationEditForm({
             disabled={saving}
           />
           <span>
-            {t(
-              ($) => {
-                return $.chat.automations.displaysIn;
-              },
-              {
-                timezone: displayTimezone,
-              },
-            )}
+            {t("chat.automations.displaysIn", {
+              timezone: displayTimezone,
+            })}
           </span>
         </label>
       ) : null}
@@ -2134,14 +2027,9 @@ function HeaderScheduleAutomationEditForm({
             disabled={saving}
           />
           <span>
-            {t(
-              ($) => {
-                return $.chat.automations.runsIn;
-              },
-              {
-                timezone: schedule.timezone,
-              },
-            )}
+            {t("chat.automations.runsIn", {
+              timezone: schedule.timezone,
+            })}
           </span>
         </label>
       ) : null}
@@ -2273,66 +2161,48 @@ function HeaderGmailTextMatcherFields({
           <div key={field} className="grid grid-cols-3 gap-2">
             <Input
               name={`${field}Contains`}
-              aria-label={t(
-                ($) => {
-                  return $.chat.automations.gmail.contains;
-                },
-                { field: label },
-              )}
+              aria-label={t("chat.automations.gmail.contains", {
+                field: label,
+              })}
               defaultValue={gmailMatcherDefaultValue(
                 eventConfig,
                 field,
                 "contains",
               )}
               disabled={disabled}
-              placeholder={t(
-                ($) => {
-                  return $.chat.automations.gmail.contains;
-                },
-                { field: label },
-              )}
+              placeholder={t("chat.automations.gmail.contains", {
+                field: label,
+              })}
             />
             <Input
               name={`${field}ContainsAny`}
-              aria-label={t(
-                ($) => {
-                  return $.chat.automations.gmail.containsAny;
-                },
-                { field: label },
-              )}
+              aria-label={t("chat.automations.gmail.containsAny", {
+                field: label,
+              })}
               defaultValue={gmailMatcherDefaultValue(
                 eventConfig,
                 field,
                 "containsAny",
               )}
               disabled={disabled}
-              placeholder={t(
-                ($) => {
-                  return $.chat.automations.gmail.containsAny;
-                },
-                { field: label },
-              )}
+              placeholder={t("chat.automations.gmail.containsAny", {
+                field: label,
+              })}
             />
             <Input
               name={`${field}DoesNotContain`}
-              aria-label={t(
-                ($) => {
-                  return $.chat.automations.gmail.doesNotContain;
-                },
-                { field: label },
-              )}
+              aria-label={t("chat.automations.gmail.doesNotContain", {
+                field: label,
+              })}
               defaultValue={gmailMatcherDefaultValue(
                 eventConfig,
                 field,
                 "doesNotContain",
               )}
               disabled={disabled}
-              placeholder={t(
-                ($) => {
-                  return $.chat.automations.gmail.doesNotContain;
-                },
-                { field: label },
-              )}
+              placeholder={t("chat.automations.gmail.doesNotContain", {
+                field: label,
+              })}
             />
           </div>
         );
@@ -2830,25 +2700,17 @@ function ActiveRunModelNotice({
       runningSelection.selectedModel,
     )
   ) {
-    label = t(
-      ($) => {
-        return $.chat.run.selectedModelAppliesAfterCurrentRun;
-      },
-      { model: runModelDisplayName(t, selectedRunSelection, models) },
-    );
+    label = t("chat.run.selectedModelAppliesAfterCurrentRun", {
+      model: runModelDisplayName(t, selectedRunSelection, models),
+    });
   } else if (
     selectedRunSelection.serviceTier !== runningSelection.serviceTier &&
     (selectedRunSelection.serviceTier === "ultrafast" ||
       runningSelection.serviceTier === "ultrafast")
   ) {
-    label = t(
-      ($) => {
-        return $.chat.run.selectedModelAppliesAfterCurrentRun;
-      },
-      {
-        model: runModelDisplayName(t, selectedRunSelection, models),
-      },
-    );
+    label = t("chat.run.selectedModelAppliesAfterCurrentRun", {
+      model: runModelDisplayName(t, selectedRunSelection, models),
+    });
   } else if (
     fastModeEnabled(selectedRunSelection) !== fastModeEnabled(runningSelection)
   ) {
@@ -2963,42 +2825,25 @@ function firstRunIdForEvents(
 
 function formatCompactDuration(totalSeconds: number): string {
   if (totalSeconds < 60) {
-    return i18n.t(
-      ($) => {
-        return $.chat.run.duration.secondsShort;
-      },
-      {
-        count: totalSeconds,
-      },
-    );
+    return i18n.t("chat.run.duration.secondsShort", {
+      count: totalSeconds,
+    });
   }
   const totalMinutes = Math.round(totalSeconds / 60);
   if (totalMinutes < 60) {
-    return i18n.t(
-      ($) => {
-        return $.chat.run.duration.minutesShort;
-      },
-      {
-        count: totalMinutes,
-      },
-    );
+    return i18n.t("chat.run.duration.minutesShort", {
+      count: totalMinutes,
+    });
   }
   const totalHours = Math.floor(totalMinutes / 60);
   const remainingMinutes = totalMinutes % 60;
   if (remainingMinutes === 0) {
-    return i18n.t(
-      ($) => {
-        return $.chat.run.duration.hoursShort;
-      },
-      { count: totalHours },
-    );
+    return i18n.t("chat.run.duration.hoursShort", { count: totalHours });
   }
-  return i18n.t(
-    ($) => {
-      return $.chat.run.duration.hoursMinutesShort;
-    },
-    { hours: totalHours, minutes: remainingMinutes },
-  );
+  return i18n.t("chat.run.duration.hoursMinutesShort", {
+    hours: totalHours,
+    minutes: remainingMinutes,
+  });
 }
 
 const RUN_SECTION_LABEL_CLASS =
@@ -3225,33 +3070,18 @@ function FoldableWorkSection({
               Math.max(1, Math.round(elapsedTime / 1000)),
             );
             return endTime === undefined
-              ? t(
-                  ($) => {
-                    return $.chat.run.workingFor;
-                  },
-                  { duration },
-                )
-              : t(
-                  ($) => {
-                    return $.chat.run.workedFor;
-                  },
-                  { duration },
-                );
+              ? t("chat.run.workingFor", { duration })
+              : t("chat.run.workedFor", { duration });
           }}
         </ElapsedTime>
         {stepCount > 0 ? (
           <>
             <span aria-hidden>·</span>
             <span>
-              {t(
-                ($) => {
-                  return $.activity.events.steps;
-                },
-                {
-                  count: stepCount,
-                  formattedCount: numberFormat.format(stepCount),
-                },
-              )}
+              {t("activity.events.steps", {
+                count: stepCount,
+                formattedCount: numberFormat.format(stepCount),
+              })}
             </span>
           </>
         ) : null}
@@ -4074,14 +3904,9 @@ function FinishedRunRow({
   const hasSuggestions = Boolean(presentationEventId);
   const label =
     hasSuggestions && runFinishedAt
-      ? t(
-          ($) => {
-            return $.chat.run.keepGoingAt;
-          },
-          {
-            timestamp: monthDayTimeFormat.format(new Date(runFinishedAt)),
-          },
-        )
+      ? t("chat.run.keepGoingAt", {
+          timestamp: monthDayTimeFormat.format(new Date(runFinishedAt)),
+        })
       : hasSuggestions
         ? t("chat.run.keepGoing")
         : donePhrase;
@@ -4643,12 +4468,7 @@ function assistantRecoveryResetTexts(
     return [];
   }
   return [
-    i18n.t(
-      ($) => {
-        return $.chat.errors.recovery.resetsAt;
-      },
-      { time: recovery.retryLabel },
-    ),
+    i18n.t("chat.errors.recovery.resetsAt", { time: recovery.retryLabel }),
   ];
 }
 
@@ -4832,12 +4652,9 @@ function AssistantRecoveryActions({
           }}
         >
           <AssistantRecoveryActionSpinner loading={resetting} />
-          {t(
-            ($) => {
-              return $.chat.errors.recovery.resetUsageRemaining;
-            },
-            { value: numberFormat.format(resetAction.resetsRemaining) },
-          )}
+          {t("chat.errors.recovery.resetUsageRemaining", {
+            value: numberFormat.format(resetAction.resetsRemaining),
+          })}
         </Button>
       )}
       <AssistantRecoveryDestinationAction recovery={recovery} />
@@ -6139,14 +5956,9 @@ function MessageAttachment({
     return (
       <ChatImagePreviewLink
         alt={a.filename}
-        ariaLabel={t(
-          ($) => {
-            return $.chat.attachments.previewFile;
-          },
-          {
-            filename: a.filename,
-          },
-        )}
+        ariaLabel={t("chat.attachments.previewFile", {
+          filename: a.filename,
+        })}
         load={a.signals.previewImageLoad}
         imageClassName="block h-full w-full object-contain"
         linkClassName={CHAT_INLINE_IMAGE_PREVIEW_CLASS}
@@ -6166,14 +5978,9 @@ function MessageAttachment({
         resourceUrl$={a.signals.resourceUrl$}
         posterLoad={a.signals.previewImageLoad}
         previewImageUrl$={a.signals.previewImageUrl$}
-        ariaLabel={t(
-          ($) => {
-            return $.chat.attachments.previewFile;
-          },
-          {
-            filename: a.filename,
-          },
-        )}
+        ariaLabel={t("chat.attachments.previewFile", {
+          filename: a.filename,
+        })}
         buttonClassName={CHAT_INLINE_VIDEO_ATTACHMENT_PREVIEW_CLASS}
         filename={a.filename}
         onPreview={() => {
@@ -6462,12 +6269,7 @@ function MessageAnnotation({
         <Link
           pathname={ROUTES.workflowDetailAutomations}
           options={{ pathParams: { workflowId: part.workflowId } }}
-          aria-label={t(
-            ($) => {
-              return $.chat.workflows.open;
-            },
-            { title: workflowTitle },
-          )}
+          aria-label={t("chat.workflows.open", { title: workflowTitle })}
           className={`${className} transition-colors hover:bg-state-hover hover:text-foreground`}
         >
           {content}
@@ -6476,14 +6278,9 @@ function MessageAnnotation({
     }
     return (
       <div
-        aria-label={t(
-          ($) => {
-            return $.chat.workflows.named;
-          },
-          {
-            title: part.workflowName,
-          },
-        )}
+        aria-label={t("chat.workflows.named", {
+          title: part.workflowName,
+        })}
         className={className}
       >
         {content}
@@ -6545,24 +6342,14 @@ function ChatRunSourceMessageAnnotation({
         pathParams: { threadId: part.threadId },
         hash: chatRunReferenceHash(part),
       }}
-      aria-label={t(
-        ($) => {
-          return $.chat.thread.openNamedChat;
-        },
-        { title: part.titleSnapshot },
-      )}
+      aria-label={t("chat.thread.openNamedChat", { title: part.titleSnapshot })}
       className={`${className} transition-colors hover:bg-state-hover hover:text-foreground`}
     >
       {part.type === "chat_fork" ? (
         <>
           <GitFork size={16} className="shrink-0" />
           <span className="min-w-0 truncate">
-            {t(
-              ($) => {
-                return $.chat.fork.from;
-              },
-              { title: part.titleSnapshot },
-            )}
+            {t("chat.fork.from", { title: part.titleSnapshot })}
           </span>
         </>
       ) : (
@@ -6624,14 +6411,9 @@ function UserMessageFileReference({
         resourceUrl$={signals.resourceUrl$}
         posterLoad={signals.previewImageLoad}
         previewImageUrl$={signals.previewImageUrl$}
-        ariaLabel={t(
-          ($) => {
-            return $.chat.attachments.previewFile;
-          },
-          {
-            filename: part.filenameSnapshot,
-          },
-        )}
+        ariaLabel={t("chat.attachments.previewFile", {
+          filename: part.filenameSnapshot,
+        })}
         buttonClassName={CHAT_INLINE_VIDEO_ATTACHMENT_PREVIEW_CLASS}
         filename={part.filenameSnapshot}
         onPreview={() => {
@@ -6778,30 +6560,20 @@ function userMessageFeedbackHeading(
   const source = parts[0]?.part.source;
   if (chatRunSourceTitle && source?.type !== "artifact") {
     return parts.length === 1
-      ? i18n.t(
-          ($) => {
-            return $.chat.feedback.forwardPartHeading;
-          },
-          { title: chatRunSourceTitle },
-        )
-      : i18n.t(
-          ($) => {
-            return $.chat.feedback.forwardPartsHeading;
-          },
-          { count: parts.length, title: chatRunSourceTitle },
-        );
+      ? i18n.t("chat.feedback.forwardPartHeading", {
+          title: chatRunSourceTitle,
+        })
+      : i18n.t("chat.feedback.forwardPartsHeading", {
+          count: parts.length,
+          title: chatRunSourceTitle,
+        });
   }
   if (!source) {
     return parts.length === 1
       ? i18n.t("chat.feedback.partHeading")
-      : i18n.t(
-          ($) => {
-            return $.chat.feedback.partsHeading;
-          },
-          {
-            count: parts.length,
-          },
-        );
+      : i18n.t("chat.feedback.partsHeading", {
+          count: parts.length,
+        });
   }
   const description =
     source.type === "artifact"
@@ -6810,21 +6582,11 @@ function userMessageFeedbackHeading(
         ? i18n.t("chat.feedback.emailDraftDescription")
         : i18n.t("chat.feedback.sentEmailDescription");
   return parts.length === 1
-    ? i18n.t(
-        ($) => {
-          return $.chat.feedback.sourcePartHeading;
-        },
-        { description },
-      )
-    : i18n.t(
-        ($) => {
-          return $.chat.feedback.sourcePartsHeading;
-        },
-        {
-          count: parts.length,
-          description,
-        },
-      );
+    ? i18n.t("chat.feedback.sourcePartHeading", { description })
+    : i18n.t("chat.feedback.sourcePartsHeading", {
+        count: parts.length,
+        description,
+      });
 }
 
 function UserMessageFeedbackGroup({
@@ -7984,18 +7746,8 @@ function RelatedArtifactRow({ card }: { readonly card: RelatedArtifactCard }) {
       className="group/artifact h-auto w-full justify-start gap-3 rounded-xl px-3 py-2.5 text-left font-normal"
       aria-label={
         previewSupported
-          ? t(
-              ($) => {
-                return $.chat.attachments.previewFile;
-              },
-              { filename: name },
-            )
-          : t(
-              ($) => {
-                return $.artifacts.attachments.download;
-              },
-              { filename: name },
-            )
+          ? t("chat.attachments.previewFile", { filename: name })
+          : t("artifacts.attachments.download", { filename: name })
       }
       data-chat-run-related-artifact-url={card.signals.url}
       onClick={() => {
@@ -8049,15 +7801,10 @@ function RelatedArtifactsDialog({
   }
   const title = t("chat.run.relatedArtifacts");
   const formattedCount = numberFormat.format(cards.length);
-  const triggerLabel = t(
-    ($) => {
-      return $.chat.run.relatedArtifactCount;
-    },
-    {
-      count: cards.length,
-      formattedCount,
-    },
-  );
+  const triggerLabel = t("chat.run.relatedArtifactCount", {
+    count: cards.length,
+    formattedCount,
+  });
   return (
     <Dialog>
       <TooltipProvider delay={300}>

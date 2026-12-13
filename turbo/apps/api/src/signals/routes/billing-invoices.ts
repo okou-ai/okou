@@ -2,7 +2,7 @@ import { computed } from "ccstate";
 import { billingInvoicesContract } from "@okouai/api-contracts/contracts/billing";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { orgRoute } from "../auth/auth-route";
 import { orgInvoices } from "../services/billing-invoices.service";
 import type { RouteEntry } from "../route-entry";
 
@@ -26,11 +26,5 @@ const getInvoicesInner$ = computed(async (get) => {
 });
 
 export const billingInvoicesRoutes: readonly RouteEntry[] = [
-  {
-    route: billingInvoicesContract.get,
-    handler: authRoute(
-      { requireOrganization: true, missingOrganizationStatus: 401 },
-      getInvoicesInner$,
-    ),
-  },
+  orgRoute(billingInvoicesContract.get, getInvoicesInner$),
 ];

@@ -99,12 +99,9 @@ export function BrowserAuthorizationPage() {
         )}
 
         <div className="border-t border-border pt-5 text-xs text-muted-foreground">
-          {t(
-            ($) => {
-              return $.authorization.browser.linkExpires;
-            },
-            { date: dateTimeFormat.format(new Date(request.expiresAt)) },
-          )}
+          {t("authorization.browser.linkExpires", {
+            date: dateTimeFormat.format(new Date(request.expiresAt)),
+          })}
         </div>
       </div>
     </div>

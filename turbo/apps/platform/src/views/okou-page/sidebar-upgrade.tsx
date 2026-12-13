@@ -76,12 +76,7 @@ export function SidebarUpgradeCard({
     >
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium text-[color:var(--nav-copy,var(--color-foreground))]">
-          {t(
-            ($) => {
-              return $.billing.sidebar.getPlan;
-            },
-            { plan: nextLabel },
-          )}
+          {t("billing.sidebar.getPlan", { plan: nextLabel })}
         </p>
         <p className="mt-0.5 text-[11px] text-nav-copy-muted">
           {t("billing.sidebar.description")}

@@ -63,12 +63,10 @@ function PresetTile({
         {usdWholeFormat.format(dollars)}
       </span>
       <span className="mt-1 text-[13px] text-muted-foreground">
-        {t(
-          ($) => {
-            return $.usage.units.credit;
-          },
-          { count: credits, value: numberFormat.format(credits) },
-        )}
+        {t("usage.units.credit", {
+          count: credits,
+          value: numberFormat.format(credits),
+        })}
       </span>
     </button>
   );
@@ -128,15 +126,10 @@ function CustomTile({
       <span className="mt-1 text-[13px] text-muted-foreground">
         {value === ""
           ? t("billing.credits.anyAmount")
-          : t(
-              ($) => {
-                return $.usage.units.credit;
-              },
-              {
-                count: Number(value) * CREDITS_PER_DOLLAR,
-                value: numberFormat.format(Number(value) * CREDITS_PER_DOLLAR),
-              },
-            )}
+          : t("usage.units.credit", {
+              count: Number(value) * CREDITS_PER_DOLLAR,
+              value: numberFormat.format(Number(value) * CREDITS_PER_DOLLAR),
+            })}
       </span>
     </div>
   );
@@ -216,25 +209,17 @@ export function BuyCreditsSection() {
     ? t("billing.common.preparing")
     : buyDollars === null
       ? t("billing.credits.quickBuy")
-      : t(
-          ($) => {
-            return $.billing.credits.quickBuyAmount;
-          },
-          { amount: usdFormat.format(buyDollars) },
-        );
+      : t("billing.credits.quickBuyAmount", {
+          amount: usdFormat.format(buyDollars),
+        });
 
   const handleBuy = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (buyDollars === null) {
       toast.error(
-        t(
-          ($) => {
-            return $.billing.credits.amountRangeError;
-          },
-          {
-            minimum: usdWholeFormat.format(MIN_CUSTOM_USD),
-            maximum: usdWholeFormat.format(MAX_CUSTOM_USD),
-          },
-        ),
+        t("billing.credits.amountRangeError", {
+          minimum: usdWholeFormat.format(MIN_CUSTOM_USD),
+          maximum: usdWholeFormat.format(MAX_CUSTOM_USD),
+        }),
       );
       return;
     }
@@ -260,14 +245,9 @@ export function BuyCreditsSection() {
               {t("billing.credits.amount")}
             </p>
             <p className="mt-0.5 text-[13px] text-muted-foreground">
-              {t(
-                ($) => {
-                  return $.billing.credits.exchangeRate;
-                },
-                {
-                  credits: numberFormat.format(CREDITS_PER_DOLLAR),
-                },
-              )}
+              {t("billing.credits.exchangeRate", {
+                credits: numberFormat.format(CREDITS_PER_DOLLAR),
+              })}
             </p>
           </div>
           <TileGrid

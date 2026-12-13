@@ -818,12 +818,9 @@ function buildFeedbackChromeDecorations(
           return buildFeedbackItemChrome(
             suggestionContext?.titleSnapshot ??
               (source?.type === "artifact"
-                ? `${i18n.t(
-                    ($) => {
-                      return $.chat.feedback.sourcePartHeading;
-                    },
-                    { description: source.filenameSnapshot },
-                  )}: ${quote}`
+                ? `${i18n.t("chat.feedback.sourcePartHeading", {
+                    description: source.filenameSnapshot,
+                  })}: ${quote}`
                 : quote),
             suggestionContext
               ? undefined
@@ -948,33 +945,18 @@ function templateAttachmentRemoveLabel(
   attachment: ComposerTemplateAttachment,
 ): string {
   if (attachment.type === "workflow") {
-    return i18n.t(
-      ($) => {
-        return $.chat.templates.removeWorkflow;
-      },
-      {
-        title: attachment.title,
-      },
-    );
+    return i18n.t("chat.templates.removeWorkflow", {
+      title: attachment.title,
+    });
   }
   if (attachment.type === "website") {
-    return i18n.t(
-      ($) => {
-        return $.chat.templates.removeWebsite;
-      },
-      {
-        title: attachment.title,
-      },
-    );
-  }
-  return i18n.t(
-    ($) => {
-      return $.chat.templates.removeTemplate;
-    },
-    {
+    return i18n.t("chat.templates.removeWebsite", {
       title: attachment.title,
-    },
-  );
+    });
+  }
+  return i18n.t("chat.templates.removeTemplate", {
+    title: attachment.title,
+  });
 }
 
 function templateAttachmentTypeLabel(

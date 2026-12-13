@@ -170,12 +170,9 @@ function WorkflowAudienceSelect({
     {
       value: "organization" as const,
       label: orgLabel,
-      description: t(
-        ($) => {
-          return $.artifacts.people.workspaceMembers;
-        },
-        { organization: orgLabel },
-      ),
+      description: t("artifacts.people.workspaceMembers", {
+        organization: orgLabel,
+      }),
       Icon: Users,
     },
   ];
@@ -354,14 +351,9 @@ function WorkflowPrivateConfirmation({
           </DialogDescription>
         </DialogHeader>
         <p className="text-sm text-muted-foreground">
-          {t(
-            ($) => {
-              return $.workflows.detail.visibility.workflowHidden;
-            },
-            {
-              title: detail.displayName ?? detail.name,
-            },
-          )}
+          {t("workflows.detail.visibility.workflowHidden", {
+            title: detail.displayName ?? detail.name,
+          })}
         </p>
         <DialogFooter>
           <Button

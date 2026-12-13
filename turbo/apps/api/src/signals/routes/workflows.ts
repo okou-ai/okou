@@ -51,7 +51,7 @@ import {
 } from "../../lib/db-structured-result";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { waitUntil } from "../context/wait-until";
 import { bodyResultOf, pathParamsOf } from "../context/request";
@@ -119,17 +119,9 @@ import {
   OFFICIAL_WORKFLOW_READ_ONLY_MESSAGE,
 } from "../services/official-workflow-constants";
 
-const workflowReadAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "agent:read",
-} as const;
+const workflowReadRoute = bindOrgAuth({ requiredCapability: "agent:read" });
 
-const workflowWriteAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "agent:write",
-} as const;
+const workflowWriteRoute = bindOrgAuth({ requiredCapability: "agent:write" });
 
 function memberFromAuth(auth: {
   readonly userId: string;
@@ -1805,62 +1797,35 @@ const updateWorkflowAccessInner$ = command(
 );
 
 export const workflowsRoutes: readonly RouteEntry[] = [
-  {
-    route: workflowVisibilityContract.getAccess,
-    handler: authRoute(workflowReadAuth, getWorkflowAccessInner$),
-  },
-  {
-    route: workflowVisibilityContract.updateAccess,
-    handler: authRoute(workflowWriteAuth, updateWorkflowAccessInner$),
-  },
-  {
-    route: workflowsDetailContract.ownerProfile,
-    handler: authRoute(workflowReadAuth, getWorkflowOwnerProfileInner$),
-  },
-  {
-    route: workflowsCollectionContract.list,
-    handler: authRoute(workflowReadAuth, listWorkflowsInner$),
-  },
+  workflowReadRoute(
+    workflowVisibilityContract.getAccess,
+    getWorkflowAccessInner$,
+  ),
+  workflowWriteRoute(
+    workflowVisibilityContract.updateAccess,
+    updateWorkflowAccessInner$,
+  ),
+  workflowReadRoute(
+    workflowsDetailContract.ownerProfile,
+    getWorkflowOwnerProfileInner$,
+  ),
+  workflowReadRoute(workflowsCollectionContract.list, listWorkflowsInner$),
   // Registered before the `/:workflowId` routes so the static path wins.
   ...workflowRecencyRoutes,
-  {
-    route: workflowsCollectionContract.composer,
-    handler: authRoute(workflowReadAuth, listComposerWorkflowsInner$),
-  },
-  {
-    route: workflowsCollectionContract.create,
-    handler: authRoute(workflowWriteAuth, createWorkflowInner$),
-  },
-  {
-    route: workflowsDetailContract.get,
-    handler: authRoute(workflowReadAuth, getWorkflowDetailInner$),
-  },
-  {
-    route: workflowsDetailContract.update,
-    handler: authRoute(workflowWriteAuth, updateWorkflowInner$),
-  },
-  {
-    route: workflowsDetailContract.delete,
-    handler: authRoute(workflowWriteAuth, deleteWorkflowInner$),
-  },
-  {
-    route: workflowsDetailContract.copy,
-    handler: authRoute(workflowWriteAuth, copyWorkflowInner$),
-  },
-  {
-    route: workflowsDetailContract.chatThread,
-    handler: authRoute(workflowReadAuth, prepareWorkflowChatThreadInner$),
-  },
-  {
-    route: workflowsDetailContract.run,
-    handler: authRoute(workflowWriteAuth, runWorkflowInner$),
-  },
-  {
-    route: workflowVisibilityContract.publish,
-    handler: authRoute(workflowWriteAuth, publishInner$),
-  },
-  {
-    route: workflowVisibilityContract.demote,
-    handler: authRoute(workflowWriteAuth, demoteInner$),
-  },
+  workflowReadRoute(
+    workflowsCollectionContract.composer,
+    listComposerWorkflowsInner$,
+  ),
+  workflowWriteRoute(workflowsCollectionContract.create, createWorkflowInner$),
+  workflowReadRoute(workflowsDetailContract.get, getWorkflowDetailInner$),
+  workflowWriteRoute(workflowsDetailContract.update, updateWorkflowInner$),
+  workflowWriteRoute(workflowsDetailContract.delete, deleteWorkflowInner$),
+  workflowWriteRoute(workflowsDetailContract.copy, copyWorkflowInner$),
+  workflowReadRoute(
+    workflowsDetailContract.chatThread,
+    prepareWorkflowChatThreadInner$,
+  ),
+  workflowWriteRoute(workflowsDetailContract.run, runWorkflowInner$),
+  workflowWriteRoute(workflowVisibilityContract.publish, publishInner$),
+  workflowWriteRoute(workflowVisibilityContract.demote, demoteInner$),
 ];

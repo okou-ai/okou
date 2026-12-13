@@ -394,12 +394,7 @@ function ProjectDeleteChoices({
             disabled={disabled}
             onClick={onConfirmThreads}
           >
-            {t(
-              ($) => {
-                return $.projects.deleteProjectAndThreads;
-              },
-              { count: threads.length },
-            )}
+            {t("projects.deleteProjectAndThreads", { count: threads.length })}
           </Button>
         )}
       </div>
@@ -438,12 +433,9 @@ function ProjectDeleteConfirmation({
       <DialogHeader>
         <DialogTitle>{t("projects.deleteThreadsTitle")}</DialogTitle>
         <DialogDescription>
-          {t(
-            ($) => {
-              return $.projects.deleteThreadsDescription;
-            },
-            { count: confirmation?.length ?? 0 },
-          )}
+          {t("projects.deleteThreadsDescription", {
+            count: confirmation?.length ?? 0,
+          })}
         </DialogDescription>
       </DialogHeader>
       <ul className="max-h-48 overflow-y-auto text-sm">

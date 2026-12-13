@@ -280,12 +280,9 @@ function ApiAuthenticationFields({
             form={form}
             setField={setField}
             label={t("connectors.custom.create.headerTemplate")}
-            hint={t(
-              ($) => {
-                return $.connectors.custom.create.headerTemplateHint;
-              },
-              { placeholder: "{{secret}}" },
-            )}
+            hint={t("connectors.custom.create.headerTemplateHint", {
+              placeholder: "{{secret}}",
+            })}
             placeholder="Bearer {{secret}}"
           />
         </>

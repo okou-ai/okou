@@ -4,7 +4,7 @@ import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { chatThreadSnapshotProjectionSchema } from "@okouai/api-contracts/validators/chat-threads";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { db$ } from "../external/db";
 import { publishThreadListChanged } from "../external/realtime";
@@ -330,106 +330,26 @@ const events$ = computed(async (get) => {
     body: await get(projectEventsAfter(owner, q.sinceSeqId)),
   };
 });
+const readRoute = bindAuth({
+  requireOrganization: true,
+  requiredCapability: "project:read",
+  oauthScope: "okou:project:read",
+});
+const writeRoute = bindAuth({
+  requireOrganization: true,
+  requiredCapability: "project:write",
+});
+
 export const projectRoutes: readonly RouteEntry[] = [
-  {
-    route: projectsContract.snapshot,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        requiredCapability: "project:read",
-        oauthScope: "okou:project:read",
-      },
-      snapshot$,
-    ),
-  },
-  {
-    route: projectsContract.events,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        requiredCapability: "project:read",
-        oauthScope: "okou:project:read",
-      },
-      events$,
-    ),
-  },
-  {
-    route: projectsContract.list,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        requiredCapability: "project:read",
-        oauthScope: "okou:project:read",
-      },
-      list$,
-    ),
-  },
-  {
-    route: projectsContract.skills,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        requiredCapability: "project:read",
-        oauthScope: "okou:project:read",
-      },
-      skills$,
-    ),
-  },
-  {
-    route: projectsContract.threads,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        requiredCapability: "project:read",
-        oauthScope: "okou:project:read",
-      },
-      threads$,
-    ),
-  },
-  {
-    route: projectsContract.get,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        requiredCapability: "project:read",
-        oauthScope: "okou:project:read",
-      },
-      read$,
-    ),
-  },
-  {
-    route: projectsContract.create,
-    handler: authRoute(
-      { requireOrganization: true, requiredCapability: "project:write" },
-      create$,
-    ),
-  },
-  {
-    route: projectsContract.update,
-    handler: authRoute(
-      { requireOrganization: true, requiredCapability: "project:write" },
-      update$,
-    ),
-  },
-  {
-    route: projectsContract.reorder,
-    handler: authRoute(
-      { requireOrganization: true, requiredCapability: "project:write" },
-      reorder$,
-    ),
-  },
-  {
-    route: projectsContract.delete,
-    handler: authRoute(
-      { requireOrganization: true, requiredCapability: "project:write" },
-      remove$,
-    ),
-  },
-  {
-    route: projectsContract.membership,
-    handler: authRoute(
-      { requireOrganization: true, requiredCapability: "project:write" },
-      membership$,
-    ),
-  },
+  readRoute(projectsContract.snapshot, snapshot$),
+  readRoute(projectsContract.events, events$),
+  readRoute(projectsContract.list, list$),
+  readRoute(projectsContract.skills, skills$),
+  readRoute(projectsContract.threads, threads$),
+  readRoute(projectsContract.get, read$),
+  writeRoute(projectsContract.create, create$),
+  writeRoute(projectsContract.update, update$),
+  writeRoute(projectsContract.reorder, reorder$),
+  writeRoute(projectsContract.delete, remove$),
+  writeRoute(projectsContract.membership, membership$),
 ];

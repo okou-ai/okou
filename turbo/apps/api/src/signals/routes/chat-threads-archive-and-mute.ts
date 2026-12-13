@@ -5,7 +5,7 @@ import {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { pathParamsOf, queryOf } from "../context/request";
 import { waitUntil } from "../context/wait-until";
 import {
@@ -22,6 +22,10 @@ const changes = [
   { route: chatThreadMuteContract.mute, patch: { muted: true } },
   { route: chatThreadMuteContract.unmute, patch: { muted: false } },
 ] as const;
+
+const threadWriteRoute = bindOrgAuth({
+  requiredCapability: "chat-thread:write",
+});
 
 export const chatThreadArchiveAndMuteRoutes: readonly RouteEntry[] =
   changes.map(({ route, patch }) => {
@@ -61,15 +65,5 @@ export const chatThreadArchiveAndMuteRoutes: readonly RouteEntry[] =
       return { status: 204 as const, body: undefined };
     });
 
-    return {
-      route,
-      handler: authRoute(
-        {
-          requireOrganization: true,
-          missingOrganizationStatus: 401,
-          requiredCapability: "chat-thread:write",
-        },
-        update$,
-      ),
-    };
+    return threadWriteRoute(route, update$);
   });

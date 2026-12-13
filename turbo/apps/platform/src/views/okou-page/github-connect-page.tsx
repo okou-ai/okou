@@ -78,12 +78,9 @@ function SuccessState({ githubUsername }: { githubUsername?: string }) {
       <GithubMark state="success" />
       <CenterText
         title={t("connectors.providerConnect.github.successTitle")}
-        body={t(
-          ($) => {
-            return $.connectors.providerConnect.github.successDescription;
-          },
-          { account: githubUserLabel(githubUsername) },
-        )}
+        body={t("connectors.providerConnect.github.successDescription", {
+          account: githubUserLabel(githubUsername),
+        })}
       />
       <BackLink />
     </PageShell>
@@ -101,12 +98,9 @@ function AlreadyConnectedState({
       <GithubMark state="success" />
       <CenterText
         title={t("connectors.providerConnect.github.alreadyTitle")}
-        body={t(
-          ($) => {
-            return $.connectors.providerConnect.github.alreadyDescription;
-          },
-          { account: githubUserLabel(githubUsername) },
-        )}
+        body={t("connectors.providerConnect.github.alreadyDescription", {
+          account: githubUserLabel(githubUsername),
+        })}
       />
       <BackLink />
     </PageShell>
@@ -135,18 +129,12 @@ function SignInState(): JSX.Element {
     <ConnectSignInState
       mark={<GithubMark />}
       title={t("connectors.providerConnect.github.signInTitle")}
-      description={t(
-        ($) => {
-          return $.connectors.providerConnect.github.signInDescription;
-        },
-        { brandName },
-      )}
-      button={t(
-        ($) => {
-          return $.connectors.providerConnect.github.signInButton;
-        },
-        { brandName },
-      )}
+      description={t("connectors.providerConnect.github.signInDescription", {
+        brandName,
+      })}
+      button={t("connectors.providerConnect.github.signInButton", {
+        brandName,
+      })}
     />
   );
 }
@@ -170,15 +158,10 @@ function ConnectState({
       <GithubMark />
       <CenterText
         title={t("connectors.providerConnect.github.connectTitle")}
-        body={t(
-          ($) => {
-            return $.connectors.providerConnect.github.connectDescription;
-          },
-          {
-            account: githubUserLabel(params.githubUsername),
-            brandName,
-          },
-        )}
+        body={t("connectors.providerConnect.github.connectDescription", {
+          account: githubUserLabel(params.githubUsername),
+          brandName,
+        })}
       />
       <ConnectErrorAlert error={error} />
       <div className="flex w-full flex-col gap-4">
@@ -249,12 +232,9 @@ export function GithubConnectPage(): JSX.Element {
     return (
       <LoadingState
         title={t("connectors.providerConnect.common.checkingTitle")}
-        body={t(
-          ($) => {
-            return $.connectors.providerConnect.github.checkingSession;
-          },
-          { brandName },
-        )}
+        body={t("connectors.providerConnect.github.checkingSession", {
+          brandName,
+        })}
       />
     );
   }

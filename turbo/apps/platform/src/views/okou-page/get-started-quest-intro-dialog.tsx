@@ -221,18 +221,12 @@ function ConnectorIntro({
   const assistantName = useGet(assistantName$);
   return (
     <IntroLayout
-      title={t(
-        ($) => {
-          return $.chat.homePage.getStarted.intro.connector.title;
-        },
-        { assistantName },
-      )}
-      description={t(
-        ($) => {
-          return $.chat.homePage.getStarted.intro.connector.description;
-        },
-        { assistantName },
-      )}
+      title={t("chat.homePage.getStarted.intro.connector.title", {
+        assistantName,
+      })}
+      description={t("chat.homePage.getStarted.intro.connector.description", {
+        assistantName,
+      })}
       reward={reward}
       secondaryLabel={useLaterLabel()}
       onSecondary={onClose}
@@ -274,12 +268,9 @@ function SlackIntro({ onClose, reward }: IntroProps) {
   return (
     <IntroLayout
       title={t("chat.homePage.getStarted.intro.slack.title")}
-      description={t(
-        ($) => {
-          return $.chat.homePage.getStarted.intro.slack.description;
-        },
-        { assistantName },
-      )}
+      description={t("chat.homePage.getStarted.intro.slack.description", {
+        assistantName,
+      })}
       reward={reward}
       figure={<QuestFigure art="slack" />}
       secondaryLabel={useLaterLabel()}
@@ -360,12 +351,9 @@ function WorkflowIntro({ onClose, reward }: IntroProps) {
 
   return (
     <IntroLayout
-      title={t(
-        ($) => {
-          return $.chat.homePage.getStarted.intro.workflow.title;
-        },
-        { assistantName },
-      )}
+      title={t("chat.homePage.getStarted.intro.workflow.title", {
+        assistantName,
+      })}
       description={t("chat.homePage.getStarted.intro.workflow.description")}
       reward={reward}
       secondaryLabel={useLaterLabel()}

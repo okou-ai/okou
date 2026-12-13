@@ -159,14 +159,9 @@ function ComputerUseGuideContent({
   const copy = {
     install: {
       title: t("chat.computerUse.setupSteps.installTitle"),
-      description: t(
-        ($) => {
-          return $.chat.computerUse.setupSteps.installDescription;
-        },
-        {
-          desktopProductName: productName,
-        },
-      ),
+      description: t("chat.computerUse.setupSteps.installDescription", {
+        desktopProductName: productName,
+      }),
       number: 1,
     },
     permissions: {

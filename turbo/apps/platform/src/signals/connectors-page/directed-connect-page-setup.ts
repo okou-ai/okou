@@ -21,12 +21,9 @@ export const setupDirectedConnectPage$ = command(
     set(updatePage$, createElement(DirectedConnectPage), "standalone");
     set(
       updateDocumentTitle$,
-      i18n.t(
-        ($) => {
-          return $.connectors.directed.connectDocumentTitle;
-        },
-        { connector: connectorSlug },
-      ),
+      i18n.t("connectors.directed.connectDocumentTitle", {
+        connector: connectorSlug,
+      }),
     );
     await set(hideAppSkeleton$, signal);
   },

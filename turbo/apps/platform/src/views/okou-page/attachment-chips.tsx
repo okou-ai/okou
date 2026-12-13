@@ -447,14 +447,7 @@ function ArtifactDialogUnavailableBody({ label }: { label: string }) {
   const { t } = useTranslation();
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-sm text-muted-foreground">
-      <span>
-        {t(
-          ($) => {
-            return $.artifacts.preview.unavailable;
-          },
-          { kind: label },
-        )}
-      </span>
+      <span>{t("artifacts.preview.unavailable", { kind: label })}</span>
     </div>
   );
 }
@@ -605,14 +598,9 @@ function ArtifactDialogTextBody({
                     <CsvPreviewTable rows={rows} />
                   ) : (
                     <div className="text-sm text-muted-foreground">
-                      {t(
-                        ($) => {
-                          return $.artifacts.preview.unavailable;
-                        },
-                        {
-                          kind: kindLabel,
-                        },
-                      )}
+                      {t("artifacts.preview.unavailable", {
+                        kind: kindLabel,
+                      })}
                     </div>
                   )}
                 </div>
@@ -749,12 +737,7 @@ function ArtifactDialogVideoBody({
             playsInline
             preload="metadata"
             className="block h-full w-full bg-black object-contain"
-            aria-label={t(
-              ($) => {
-                return $.artifacts.preview.videoLabel;
-              },
-              { filename },
-            )}
+            aria-label={t("artifacts.preview.videoLabel", { filename })}
           />
         )}
       </div>
@@ -788,12 +771,7 @@ function ArtifactDialogAudioBody({
             autoPlay
             preload="metadata"
             className="w-full"
-            aria-label={t(
-              ($) => {
-                return $.artifacts.preview.audioLabel;
-              },
-              { filename },
-            )}
+            aria-label={t("artifacts.preview.audioLabel", { filename })}
             data-testid="artifact-dialog-audio"
           />
         )}
@@ -830,12 +808,7 @@ function ArtifactDialogDocumentFrameBody({
         {src !== null && (
           <iframe
             src={src}
-            title={t(
-              ($) => {
-                return $.artifacts.preview.dialogLabel;
-              },
-              { filename },
-            )}
+            title={t("artifacts.preview.dialogLabel", { filename })}
             scrolling="yes"
             className="block h-full min-h-0 w-full border-0 bg-background"
           />
@@ -1148,12 +1121,7 @@ function ArtifactDialogHtmlBody({
       focusKey={`${preview.url}:${fullscreen ? "fullscreen" : "dialog"}`}
       focusOnMount={focusOnMount && !isPresentationHtml}
       src={src}
-      title={t(
-        ($) => {
-          return $.artifacts.preview.dialogLabel;
-        },
-        { filename },
-      )}
+      title={t("artifacts.preview.dialogLabel", { filename })}
       sandbox="allow-same-origin allow-scripts"
       referrerPolicy={hostedArtifactReferrerPolicy(src)}
       tabIndex={isPresentationHtml ? -1 : undefined}
@@ -1430,12 +1398,7 @@ function ArtifactPreviewDialogContent({
 
   return (
     <ArtifactPreviewDialogFrame
-      ariaLabel={t(
-        ($) => {
-          return $.artifacts.preview.dialogLabel;
-        },
-        { filename: title },
-      )}
+      ariaLabel={t("artifacts.preview.dialogLabel", { filename: title })}
       kind={preview.kind}
     >
       <div
@@ -1570,18 +1533,8 @@ export function FileAttachmentChip({
       }}
       aria-label={
         canPreview
-          ? t(
-              ($) => {
-                return $.chat.attachments.previewFile;
-              },
-              { filename },
-            )
-          : t(
-              ($) => {
-                return $.artifacts.attachments.download;
-              },
-              { filename },
-            )
+          ? t("chat.attachments.previewFile", { filename })
+          : t("artifacts.attachments.download", { filename })
       }
       className={`${FILE_CHIP_CLASSES} hover:bg-state-hover`}
     >
@@ -1647,15 +1600,10 @@ export function PreviewableFileAttachmentChip({
           pageSignal,
         );
       }}
-      aria-label={t(
-        ($) => {
-          return $.artifacts.preview.openKind;
-        },
-        {
-          kind: kindLabel,
-          filename,
-        },
-      )}
+      aria-label={t("artifacts.preview.openKind", {
+        kind: kindLabel,
+        filename,
+      })}
       className={`${FILE_CHIP_CLASSES} hover:bg-state-hover`}
     >
       <FileChipBody
@@ -1705,15 +1653,10 @@ export function PreviewableAudioAttachmentChip({
           pageSignal,
         );
       }}
-      aria-label={t(
-        ($) => {
-          return $.artifacts.preview.openKind;
-        },
-        {
-          kind: t("artifacts.preview.openKinds.audio"),
-          filename,
-        },
-      )}
+      aria-label={t("artifacts.preview.openKind", {
+        kind: t("artifacts.preview.openKinds.audio"),
+        filename,
+      })}
       className={`${FILE_CHIP_CLASSES} hover:bg-state-hover`}
     >
       <FileChipBody
@@ -1818,21 +1761,11 @@ function ComposerMediaPreviewButton({
   const PreviewIcon = kind === "video" ? Play : Image;
   const label =
     kind === "video"
-      ? t(
-          ($) => {
-            return $.artifacts.preview.openKind;
-          },
-          {
-            kind: t("artifacts.preview.openKinds.video"),
-            filename,
-          },
-        )
-      : t(
-          ($) => {
-            return $.artifacts.attachments.openImagePreview;
-          },
-          { filename },
-        );
+      ? t("artifacts.preview.openKind", {
+          kind: t("artifacts.preview.openKinds.video"),
+          filename,
+        })
+      : t("artifacts.attachments.openImagePreview", { filename });
 
   if (!url || !preview) {
     return (
@@ -1926,12 +1859,7 @@ function UploadProgressRing({
   const { t } = useTranslation();
   return (
     <ProgressRing
-      label={t(
-        ($) => {
-          return $.chat.attachments.loadingFile;
-        },
-        { filename },
-      )}
+      label={t("chat.attachments.loadingFile", { filename })}
       percent={percent}
       className="absolute -top-1 -left-1 size-3.5 rounded-full bg-background p-0.5"
     />
@@ -1961,12 +1889,9 @@ function AnnotatedCopyStatus({
     return (
       <span
         role="progressbar"
-        aria-label={t(
-          ($) => {
-            return $.artifacts.annotation.preparingCopy;
-          },
-          { filename: attachment.filename },
-        )}
+        aria-label={t("artifacts.annotation.preparingCopy", {
+          filename: attachment.filename,
+        })}
         className="absolute -top-1 -left-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-background"
       >
         <Loader2
@@ -1985,12 +1910,9 @@ function AnnotatedCopyStatus({
           detach(retry(attachment, pageSignal), Reason.DomCallback);
         }}
         className="absolute -top-1 -left-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-destructive text-destructive-foreground"
-        aria-label={t(
-          ($) => {
-            return $.artifacts.annotation.retryCopy;
-          },
-          { filename: attachment.filename },
-        )}
+        aria-label={t("artifacts.annotation.retryCopy", {
+          filename: attachment.filename,
+        })}
       >
         <RotateCw size={9} aria-hidden />
       </IconTooltipButton>
@@ -2088,22 +2010,12 @@ function AttachmentChip({
         className={ATTACHMENT_REMOVE_BADGE_CLASS}
         aria-label={
           uploading
-            ? t(
-                ($) => {
-                  return $.artifacts.attachments.cancelUpload;
-                },
-                {
-                  filename: attachment.filename,
-                },
-              )
-            : t(
-                ($) => {
-                  return $.artifacts.attachments.remove;
-                },
-                {
-                  filename: attachment.filename,
-                },
-              )
+            ? t("artifacts.attachments.cancelUpload", {
+                filename: attachment.filename,
+              })
+            : t("artifacts.attachments.remove", {
+                filename: attachment.filename,
+              })
         }
       >
         <X size={9} />

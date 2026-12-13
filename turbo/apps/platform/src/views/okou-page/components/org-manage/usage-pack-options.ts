@@ -16,16 +16,11 @@ export function usagePackOptionLabel(
     return i18n.t("billing.plans.usagePacks.noPackage");
   }
   const discount = Math.round((item.bonusCredits / item.totalCredits) * 100);
-  return i18n.t(
-    ($) => {
-      return $.billing.plans.usagePacks.packOption;
-    },
-    {
-      credits: formats.number.format(item.totalCredits),
-      discount,
-      price: formats.usdWhole.format(item.priceUsd),
-    },
-  );
+  return i18n.t("billing.plans.usagePacks.packOption", {
+    credits: formats.number.format(item.totalCredits),
+    discount,
+    price: formats.usdWhole.format(item.priceUsd),
+  });
 }
 
 export function parseUsagePackOption<T extends number>(

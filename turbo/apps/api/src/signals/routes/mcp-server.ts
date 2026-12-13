@@ -41,7 +41,7 @@ import { VERCEL_PROTECTION_BYPASS_HEADER } from "../../lib/preview-automation-by
 import { request$ } from "../context/hono";
 import { bodyResultOf, queryOf } from "../context/request";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth, bindOrgAuth } from "../auth/auth-route";
 import { verifyClerkOAuthAccessToken } from "../external/clerk";
 import { serveMcpRequest } from "../external/mcp-server";
 import type { RouteEntry } from "../route-entry";
@@ -209,6 +209,26 @@ const toolContracts: ReadonlySet<AppRoute> = Object.freeze(
     runsCancelContract.cancel,
   ]),
 );
+const mcpThreadSnapshotRoute = bindAuth({
+  requireOrganization: true,
+  requiredCapability: "chat-thread:read",
+  oauthScope: "okou:chat:read",
+});
+const mcpSendChatRoute = bindAuth({
+  requireOrganization: true,
+  requiredCapability: "chat-event:write",
+  oauthScope: "okou:chat:send",
+});
+const mcpRevokeChatRoute = bindAuth({
+  requireOrganization: true,
+  requiredCapability: "chat-event:write",
+  oauthScope: "okou:run:cancel",
+});
+const searchResponseRoute = bindOrgAuth({
+  requiredCapability: "chat-event:read",
+  oauthScope: "okou:chat:read",
+});
+
 const toolRoutes = [
   ...chatThreadCreateRoutes,
   ...realtimeTokenRoutes,
@@ -219,52 +239,11 @@ const toolRoutes = [
   ...runModelsRoutes,
   ...meThirdPartySubscriptionsListRoutes,
   ...chatThreadRoutes,
-  {
-    route: mcpThreadSnapshotContract.get,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        requiredCapability: "chat-thread:read",
-        oauthScope: "okou:chat:read",
-      },
-      mcpThreadSnapshot$,
-    ),
-  },
-  {
-    route: mcpChatCommandContract.send,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        requiredCapability: "chat-event:write",
-        oauthScope: "okou:chat:send",
-      },
-      mcpSendChat$,
-    ),
-  },
-  {
-    route: mcpChatCommandContract.revoke,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        requiredCapability: "chat-event:write",
-        oauthScope: "okou:run:cancel",
-      },
-      mcpRevokeChat$,
-    ),
-  },
+  mcpThreadSnapshotRoute(mcpThreadSnapshotContract.get, mcpThreadSnapshot$),
+  mcpSendChatRoute(mcpChatCommandContract.send, mcpSendChat$),
+  mcpRevokeChatRoute(mcpChatCommandContract.revoke, mcpRevokeChat$),
   ...runsCancelRoutes,
-  {
-    route: mcpProjectChatSearchContract.search,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
-        oauthScope: "okou:chat:read",
-      },
-      searchResponse$,
-    ),
-  },
+  searchResponseRoute(mcpProjectChatSearchContract.search, searchResponse$),
 ].filter((entry) => {
   return toolContracts.has(entry.route);
 });

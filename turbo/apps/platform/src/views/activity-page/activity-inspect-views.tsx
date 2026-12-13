@@ -137,19 +137,14 @@ export function ActivityHeaderCard({
                         }
                       />
                       <TooltipContent>
-                        {t(
-                          ($) => {
-                            return $.activity.detail.modelProvidedBy;
-                          },
-                          {
-                            model: detail.selectedModel,
-                            provider: detail.modelProvider
-                              ? (MODEL_PROVIDER_LABELS[
-                                  detail.modelProvider as ModelProviderType
-                                ] ?? detail.modelProvider)
-                              : detail.framework,
-                          },
-                        )}
+                        {t("activity.detail.modelProvidedBy", {
+                          model: detail.selectedModel,
+                          provider: detail.modelProvider
+                            ? (MODEL_PROVIDER_LABELS[
+                                detail.modelProvider as ModelProviderType
+                              ] ?? detail.modelProvider)
+                            : detail.framework,
+                        })}
                       </TooltipContent>
                     </Tooltip>
                   </TooltipProvider>

@@ -198,12 +198,7 @@ function AttachConnectionTitle({ deviceId }: { readonly deviceId: string }) {
     return id === deviceId;
   });
   return device
-    ? t(
-        ($) => {
-          return $.remoteDevices.addConnectionTo;
-        },
-        { device: device.displayName },
-      )
+    ? t("remoteDevices.addConnectionTo", { device: device.displayName })
     : t("remoteDevices.addConnection");
 }
 

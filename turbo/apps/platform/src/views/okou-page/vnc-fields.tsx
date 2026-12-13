@@ -543,23 +543,18 @@ function profileGroup(profile: string) {
 function useVncLoginDescription(profile: VncProfile) {
   const { t } = useTranslation();
   if (isRsaAesProfile(profile)) {
-    return t(
-      ($) => {
-        return $.remoteConnectionHelp.rsaLogin;
-      },
-      {
-        login: t(($) => {
-          return RSA_AES_PROFILES[profile].method === "rsa_aes_password"
-            ? $.remoteConnectionHelp.rsaPassword
-            : $.remoteConnectionHelp.rsaAccount;
-        }),
-        protection: t(($) => {
-          return isVncRsaAesAuthenticationOnly(RSA_AES_PROFILES[profile].type)
-            ? $.remoteConnectionHelp.rsaAuthenticationOnly
-            : $.remoteConnectionHelp.rsaFull;
-        }),
-      },
-    );
+    return t("remoteConnectionHelp.rsaLogin", {
+      login: t(($) => {
+        return RSA_AES_PROFILES[profile].method === "rsa_aes_password"
+          ? $.remoteConnectionHelp.rsaPassword
+          : $.remoteConnectionHelp.rsaAccount;
+      }),
+      protection: t(($) => {
+        return isVncRsaAesAuthenticationOnly(RSA_AES_PROFILES[profile].type)
+          ? $.remoteConnectionHelp.rsaAuthenticationOnly
+          : $.remoteConnectionHelp.rsaFull;
+      }),
+    });
   }
   const descriptions = {
     x509_none: t("remoteConnectionHelp.loginNone"),
@@ -854,14 +849,9 @@ function VncSshConnectionHelp({ isEmpty }: { readonly isEmpty: boolean }) {
   const { t } = useTranslation();
   return isEmpty ? (
     <p id="vnc-ssh-empty-help" className="text-xs text-muted-foreground">
-      {t(
-        ($) => {
-          return $.remoteConnectionHelp.sshEmptyHelp;
-        },
-        {
-          directory: t("connectors.catalog.remoteAccess"),
-        },
-      )}
+      {t("remoteConnectionHelp.sshEmptyHelp", {
+        directory: t("connectors.catalog.remoteAccess"),
+      })}
     </p>
   ) : null;
 }
@@ -1056,14 +1046,9 @@ function VncRsaPinFields({ disabled }: { readonly disabled: boolean }) {
       </p>
       {editor.rsaImportedModulusBits !== null && (
         <p role="status">
-          {t(
-            ($) => {
-              return $.vnc.rsaAes.modulusBits;
-            },
-            {
-              bits: editor.rsaImportedModulusBits,
-            },
-          )}
+          {t("vnc.rsaAes.modulusBits", {
+            bits: editor.rsaImportedModulusBits,
+          })}
         </p>
       )}
     </div>
@@ -1782,12 +1767,7 @@ export function VncCredentialImpact({
     <div className="grid gap-2 rounded-xl border border-divider bg-gray-50 p-4 text-sm text-muted-foreground">
       <p>
         {credential.hosts.length > 0
-          ? t(
-              ($) => {
-                return $.vnc.credential.sharedHelp;
-              },
-              { count: credential.hosts.length },
-            )
+          ? t("vnc.credential.sharedHelp", { count: credential.hosts.length })
           : t("vnc.credential.unused")}
       </p>
       {credential.hosts.length > 0 && (

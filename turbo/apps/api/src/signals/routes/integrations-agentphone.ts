@@ -45,7 +45,7 @@ import { logger } from "../../lib/log";
 import { now } from "../../lib/time";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { bodyResultOf, queryOf } from "../context/request";
 import { request$ } from "../context/hono";
 import { waitUntil } from "../context/wait-until";
@@ -105,10 +105,10 @@ const agentPhoneAuthOptions = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
 } as const;
-const agentPhoneGroupHistoryAuthOptions = {
+const agentPhoneGroupHistoryRoute = bindAuth({
   ...agentPhoneAuthOptions,
   requiredCapability: "phone:read",
-} as const;
+});
 
 const VERIFICATION_SEND_COOLDOWN_MS = 60_000;
 const log = logger("api:agentphone:link");
@@ -1812,38 +1812,31 @@ const groupHistory$ = command(async ({ get }, signal: AbortSignal) => {
   };
 });
 
+const agentPhoneRoute = bindAuth(agentPhoneAuthOptions);
+
 export const integrationsAgentPhoneRoutes: readonly RouteEntry[] = [
   ...integrationsAgentPhoneGroupRoutes,
-  {
-    route: integrationsAgentPhoneContract.getConnectStatus,
-    handler: authRoute(agentPhoneAuthOptions, getConnectStatus$),
-  },
-  {
-    route: integrationsAgentPhoneContract.connectAgentPhone,
-    handler: authRoute(agentPhoneAuthOptions, connectAgentPhone$),
-  },
+  agentPhoneRoute(
+    integrationsAgentPhoneContract.getConnectStatus,
+    getConnectStatus$,
+  ),
+  agentPhoneRoute(
+    integrationsAgentPhoneContract.connectAgentPhone,
+    connectAgentPhone$,
+  ),
   {
     route: integrationsAgentPhoneContract.webhook,
     handler: webhook$,
   },
-  {
-    route: integrationsAgentPhoneContract.groupHistory,
-    handler: authRoute(agentPhoneGroupHistoryAuthOptions, groupHistory$),
-  },
-  {
-    route: integrationsAgentPhoneContract.getLinkStatus,
-    handler: authRoute(agentPhoneAuthOptions, getLinkStatus$),
-  },
-  {
-    route: integrationsAgentPhoneContract.startLink,
-    handler: authRoute(agentPhoneAuthOptions, startLink$),
-  },
-  {
-    route: integrationsAgentPhoneContract.createLinkCode,
-    handler: authRoute(agentPhoneAuthOptions, createLinkCode$),
-  },
-  {
-    route: integrationsAgentPhoneContract.unlink,
-    handler: authRoute(agentPhoneAuthOptions, unlink$),
-  },
+  agentPhoneGroupHistoryRoute(
+    integrationsAgentPhoneContract.groupHistory,
+    groupHistory$,
+  ),
+  agentPhoneRoute(integrationsAgentPhoneContract.getLinkStatus, getLinkStatus$),
+  agentPhoneRoute(integrationsAgentPhoneContract.startLink, startLink$),
+  agentPhoneRoute(
+    integrationsAgentPhoneContract.createLinkCode,
+    createLinkCode$,
+  ),
+  agentPhoneRoute(integrationsAgentPhoneContract.unlink, unlink$),
 ];

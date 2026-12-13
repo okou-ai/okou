@@ -1,7 +1,7 @@
 import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
 import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
 import { command } from "ccstate";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import type { RouteEntry } from "../route-entry";
 
@@ -15,16 +15,10 @@ const getBuiltinTemplates$ = command(({ set }) => {
   };
 });
 
+const getBuiltinTemplatesRoute = bindOrgAuth({
+  acceptAnySandboxCapability: true,
+});
+
 export const builtinTemplatesRoutes: readonly RouteEntry[] = [
-  {
-    route: builtinTemplatesContract.get,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        acceptAnySandboxCapability: true,
-      },
-      getBuiltinTemplates$,
-    ),
-  },
+  getBuiltinTemplatesRoute(builtinTemplatesContract.get, getBuiltinTemplates$),
 ];

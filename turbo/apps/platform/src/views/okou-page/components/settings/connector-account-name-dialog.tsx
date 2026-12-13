@@ -65,12 +65,9 @@ export function ConnectorAccountNameDialog() {
         <form className="flex flex-col gap-5" onSubmit={submit}>
           <DialogHeader>
             <DialogTitle className="line-clamp-2 break-words pr-8 leading-snug">
-              {t(
-                ($) => {
-                  return $.connectors.accounts.namePromptTitle;
-                },
-                { connector: prompt.connectorLabel },
-              )}
+              {t("connectors.accounts.namePromptTitle", {
+                connector: prompt.connectorLabel,
+              })}
             </DialogTitle>
             <DialogDescription>
               {t("connectors.accounts.namePromptDescription")}

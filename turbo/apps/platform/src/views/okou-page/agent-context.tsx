@@ -49,22 +49,15 @@ function ContextUsage({ snapshot }: { snapshot: ContextSnapshot }) {
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <div className="text-3xl font-medium tracking-tight">
           {ratio === null
-            ? t(
-                ($) => {
-                  return $.agentContext.inputTokens;
-                },
-                { input: amount },
-              )
+            ? t("agentContext.inputTokens", { input: amount })
             : estimate + percent.format(ratio)}
         </div>
         {limit && input !== null ? (
           <div className="text-sm text-muted-foreground">
-            {t(
-              ($) => {
-                return $.agentContext.tokens;
-              },
-              { input: estimate + amount, limit: format.format(limit) },
-            )}
+            {t("agentContext.tokens", {
+              input: estimate + amount,
+              limit: format.format(limit),
+            })}
           </div>
         ) : null}
       </div>
@@ -226,37 +219,17 @@ function RunDuration({
         const seconds = Math.max(1, Math.floor(elapsed / 1000));
         const minutes = Math.floor(seconds / 60);
         const duration = minutes
-          ? t(
-              ($) => {
-                return $.agentContext.minutesSeconds;
-              },
-              {
-                minutes,
-                seconds: seconds % 60,
-              },
-            )
-          : t(
-              ($) => {
-                return $.chat.run.duration.secondsShort;
-              },
-              { count: seconds },
-            );
+          ? t("agentContext.minutesSeconds", {
+              minutes,
+              seconds: seconds % 60,
+            })
+          : t("chat.run.duration.secondsShort", { count: seconds });
         if (!label) {
           return duration;
         }
         return endTime === undefined
-          ? t(
-              ($) => {
-                return $.chat.run.workingFor;
-              },
-              { duration },
-            )
-          : t(
-              ($) => {
-                return $.chat.run.workedFor;
-              },
-              { duration },
-            );
+          ? t("chat.run.workingFor", { duration })
+          : t("chat.run.workedFor", { duration });
       }}
     </ElapsedTime>
   );
@@ -288,14 +261,9 @@ export function RunSummary({
         <>
           <span aria-hidden>·</span>
           <span>
-            {t(
-              ($) => {
-                return $.agentContext.inputTokens;
-              },
-              {
-                input: tokenCount(usage, compact),
-              },
-            )}
+            {t("agentContext.inputTokens", {
+              input: tokenCount(usage, compact),
+            })}
           </span>
           <span aria-hidden>·</span>
           <span>{speed(usage, decimal)}</span>
@@ -392,15 +360,10 @@ function RunSteps({ section }: { section: RunWorkSection }) {
   return (
     <details className="border-t border-border/60 pt-3">
       <summary className="rounded-lg px-2 py-2 hover:bg-state-hover">
-        {t(
-          ($) => {
-            return $.activity.events.steps;
-          },
-          {
-            count: section.stepCount,
-            formattedCount: format.format(section.stepCount),
-          },
-        )}
+        {t("activity.events.steps", {
+          count: section.stepCount,
+          formattedCount: format.format(section.stepCount),
+        })}
       </summary>
       <div className="space-y-3 px-2 py-2">
         {section.hiddenGroups.flatMap((group) => {
@@ -451,14 +414,9 @@ function Availability({ signals }: { signals: AgentContextSignals }) {
       ) : null}
       {expired ? (
         <p className="text-muted-foreground">
-          {t(
-            ($) => {
-              return $.agentContext.expired;
-            },
-            {
-              days: RUN_DIAGNOSTICS_RETENTION_DAYS,
-            },
-          )}
+          {t("agentContext.expired", {
+            days: RUN_DIAGNOSTICS_RETENTION_DAYS,
+          })}
         </p>
       ) : null}
       {!expired &&

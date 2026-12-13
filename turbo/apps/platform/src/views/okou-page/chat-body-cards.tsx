@@ -471,14 +471,9 @@ function ArtifactCardView({
     return (
       <ChatImagePreviewLink
         alt={display.filename}
-        ariaLabel={t(
-          ($) => {
-            return $.chat.attachments.previewFile;
-          },
-          {
-            filename: display.filename,
-          },
-        )}
+        ariaLabel={t("chat.attachments.previewFile", {
+          filename: display.filename,
+        })}
         imageClassName="block h-full w-full object-contain"
         linkClassName={CHAT_INLINE_IMAGE_PREVIEW_CLASS}
         onPreview={openPreview}
@@ -494,14 +489,9 @@ function ArtifactCardView({
     return (
       <ChatVideoPreviewButton
         resourceUrl$={signals.resourceUrl$}
-        ariaLabel={t(
-          ($) => {
-            return $.chat.attachments.previewFile;
-          },
-          {
-            filename: display.filename,
-          },
-        )}
+        ariaLabel={t("chat.attachments.previewFile", {
+          filename: display.filename,
+        })}
         buttonClassName={CHAT_INLINE_VIDEO_BODY_PREVIEW_CLASS}
         filename={display.filename}
         onPreview={openPreview}
@@ -1029,22 +1019,12 @@ function permissionActionExpiryText(
     : remainingMs <= 0
       ? i18n.t("chat.permissions.expired")
       : hourCount > 24
-        ? i18n.t(
-            ($) => {
-              return $.chat.permissions.expiresInDays;
-            },
-            { count: dayCount },
-          )
+        ? i18n.t("chat.permissions.expiresInDays", { count: dayCount })
         : hourCount <= 1
           ? null
-          : i18n.t(
-              ($) => {
-                return $.chat.permissions.expiresInHours;
-              },
-              {
-                count: hourCount,
-              },
-            );
+          : i18n.t("chat.permissions.expiresInHours", {
+              count: hourCount,
+            });
 }
 
 function PermissionActionCardContent({
@@ -1078,18 +1058,13 @@ function PermissionActionCardContent({
     status.kind === "saved" || status.kind === "already-applied",
   );
   const expiryText = permissionActionExpiryText(expiresAt, expirationAvailable);
-  const connectorTitle = t(
-    ($) => {
-      return $.chat.permissions.connectorTitle;
-    },
-    { connectorName: connectorLabel },
-  );
-  const actionDescription = t(
-    ($) => {
-      return $.chat.permissions.actionDescription;
-    },
-    { action: actionLabel, permissionName },
-  );
+  const connectorTitle = t("chat.permissions.connectorTitle", {
+    connectorName: connectorLabel,
+  });
+  const actionDescription = t("chat.permissions.actionDescription", {
+    action: actionLabel,
+    permissionName,
+  });
   const showDurationSelect =
     expirationAvailable &&
     (status.kind === "ready" || status.kind === "saving");

@@ -783,12 +783,9 @@ function MarkdownArtifactExportItem({
   readonly paywallLocked: boolean;
 }): ReactElement {
   const { t } = useTranslation();
-  const label = t(
-    ($) => {
-      return $.artifacts.actions.downloadMarkdownAs;
-    },
-    { format: format.toUpperCase() },
-  );
+  const label = t("artifacts.actions.downloadMarkdownAs", {
+    format: format.toUpperCase(),
+  });
   return (
     <DropdownMenuItem
       aria-label={label}

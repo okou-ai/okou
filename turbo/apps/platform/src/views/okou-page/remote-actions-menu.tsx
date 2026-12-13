@@ -26,12 +26,7 @@ export function RemoteActionsMenu({
         render={
           <IconButton
             className="size-8 shrink-0"
-            aria-label={t(
-              ($) => {
-                return $.remoteDevices.moreOptions;
-              },
-              { name },
-            )}
+            aria-label={t("remoteDevices.moreOptions", { name })}
           />
         }
       >

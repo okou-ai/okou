@@ -247,24 +247,14 @@ function BrowserSessionCardState({
             rel="noreferrer"
             data-browser-session-card
             data-browser-session-status={session.status}
-            aria-label={t(
-              ($) => {
-                return $.browserSession.open;
-              },
-              { name: session.name },
-            )}
+            aria-label={t("browserSession.open", { name: session.name })}
           />
         ) : (
           <button
             type="button"
             data-browser-session-card
             data-browser-session-status={session.status}
-            aria-label={t(
-              ($) => {
-                return $.browserSession.open;
-              },
-              { name: session.name },
-            )}
+            aria-label={t("browserSession.open", { name: session.name })}
             onClick={() => {
               // Select viewer acquisition before Start captures its async owner.
               openSidebar(signals.threadId);

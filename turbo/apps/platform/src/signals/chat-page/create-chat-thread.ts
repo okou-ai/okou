@@ -284,68 +284,28 @@ function formatDonePhrase(
     : 0;
   switch (phraseIndex) {
     case 0: {
-      return i18n.t(
-        ($) => {
-          return $.chat.run.done.wrappedUp;
-        },
-        { time },
-      );
+      return i18n.t("chat.run.done.wrappedUp", { time });
     }
     case 1: {
-      return i18n.t(
-        ($) => {
-          return $.chat.run.done.allDone;
-        },
-        { time },
-      );
+      return i18n.t("chat.run.done.allDone", { time });
     }
     case 2: {
-      return i18n.t(
-        ($) => {
-          return $.chat.run.done.delivered;
-        },
-        { time },
-      );
+      return i18n.t("chat.run.done.delivered", { time });
     }
     case 3: {
-      return i18n.t(
-        ($) => {
-          return $.chat.run.done.finished;
-        },
-        { time },
-      );
+      return i18n.t("chat.run.done.finished", { time });
     }
     case 4: {
-      return i18n.t(
-        ($) => {
-          return $.chat.run.done.wrap;
-        },
-        { time },
-      );
+      return i18n.t("chat.run.done.wrap", { time });
     }
     case 5: {
-      return i18n.t(
-        ($) => {
-          return $.chat.run.done.missionComplete;
-        },
-        { time },
-      );
+      return i18n.t("chat.run.done.missionComplete", { time });
     }
     case 6: {
-      return i18n.t(
-        ($) => {
-          return $.chat.run.done.signedOff;
-        },
-        { time },
-      );
+      return i18n.t("chat.run.done.signedOff", { time });
     }
     default: {
-      return i18n.t(
-        ($) => {
-          return $.chat.run.done.doneAndDusted;
-        },
-        { time },
-      );
+      return i18n.t("chat.run.done.doneAndDusted", { time });
     }
   }
 }

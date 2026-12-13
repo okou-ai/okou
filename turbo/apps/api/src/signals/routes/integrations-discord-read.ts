@@ -4,7 +4,7 @@ import {
   type DiscordChannelListResponse,
 } from "@okouai/api-contracts/contracts/integrations-discord-read";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { queryOf } from "../context/request";
 import { discordClient } from "../external/discord-client";
 import {
@@ -164,23 +164,10 @@ const replies$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const discordReadAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "discord:read",
-} as const;
+const discordReadRoute = bindOrgAuth({ requiredCapability: "discord:read" });
 
 export const integrationsDiscordReadRoutes: readonly RouteEntry[] = [
-  {
-    route: integrationsDiscordReadContract.listChannels,
-    handler: authRoute(discordReadAuth, listChannels$),
-  },
-  {
-    route: integrationsDiscordReadContract.history,
-    handler: authRoute(discordReadAuth, history$),
-  },
-  {
-    route: integrationsDiscordReadContract.replies,
-    handler: authRoute(discordReadAuth, replies$),
-  },
+  discordReadRoute(integrationsDiscordReadContract.listChannels, listChannels$),
+  discordReadRoute(integrationsDiscordReadContract.history, history$),
+  discordReadRoute(integrationsDiscordReadContract.replies, replies$),
 ];

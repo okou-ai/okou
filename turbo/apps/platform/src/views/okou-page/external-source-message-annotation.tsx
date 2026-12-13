@@ -195,12 +195,7 @@ export function ExternalSourceMessageAnnotation({
   const { opensChat, openLabel } = sourceMessageLinkText(t, part);
   const ariaLabel =
     opensChat && sourceKind !== "feishu" && sourceKind !== "lark"
-      ? t(
-          ($) => {
-            return $.chat.origins.openChatIn;
-          },
-          { integration: sourceLabel },
-        )
+      ? t("chat.origins.openChatIn", { integration: sourceLabel })
       : sourceKind === "slack"
         ? t("chat.origins.openSlackMessage")
         : sourceKind === "discord"

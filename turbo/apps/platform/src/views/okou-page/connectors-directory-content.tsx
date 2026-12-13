@@ -106,12 +106,7 @@ function DirectoryEmpty({
       <p>
         {scoped
           ? t("connectors.catalog.directory.noCategoryMatches")
-          : t(
-              ($) => {
-                return $.connectors.catalog.empty.search;
-              },
-              { search: search.trim() },
-            )}
+          : t("connectors.catalog.empty.search", { search: search.trim() })}
       </p>
       {scoped ? (
         <Button

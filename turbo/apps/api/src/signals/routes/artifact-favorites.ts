@@ -4,7 +4,7 @@ import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artif
 import { artifactFavorites } from "@okouai/db/schema/artifact-favorite";
 import { badRequestMessage, notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { db$ } from "../external/db";
@@ -149,71 +149,14 @@ const get$ = command(async ({ get, set }, signal: AbortSignal) => {
     : notFound("Artifact not found");
 });
 
+const writeRoute = bindOrgAuth({ requiredCapability: "artifact:write" });
+const readRoute = bindOrgAuth({ requiredCapability: "artifact:read" });
+
 export const artifactFavoritesRoutes: readonly RouteEntry[] = [
-  {
-    route: artifactFavoritesContract.create,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "artifact:write",
-      },
-      create$,
-    ),
-  },
-  {
-    route: artifactFavoritesContract.remove,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "artifact:write",
-      },
-      remove$,
-    ),
-  },
-  {
-    route: artifactFavoritesContract.list,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "artifact:read",
-      },
-      list$,
-    ),
-  },
-  {
-    route: artifactFavoritesContract.status,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "artifact:read",
-      },
-      readStatus$,
-    ),
-  },
-  {
-    route: artifactFavoritesContract.resolve,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "artifact:read",
-      },
-      resolve$,
-    ),
-  },
-  {
-    route: artifactFavoritesContract.get,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "artifact:read",
-      },
-      get$,
-    ),
-  },
+  writeRoute(artifactFavoritesContract.create, create$),
+  writeRoute(artifactFavoritesContract.remove, remove$),
+  readRoute(artifactFavoritesContract.list, list$),
+  readRoute(artifactFavoritesContract.status, readStatus$),
+  readRoute(artifactFavoritesContract.resolve, resolve$),
+  readRoute(artifactFavoritesContract.get, get$),
 ];

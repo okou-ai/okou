@@ -241,12 +241,7 @@ export function AuditPaginationFooter({
           </span>
         )}
         <span className="tabular-nums">
-          {t(
-            ($) => {
-              return $.auditHistory.pagination.showing;
-            },
-            { start, end },
-          )}
+          {t("auditHistory.pagination.showing", { start, end })}
         </span>
         <span aria-hidden="true">·</span>
         <span>{t("auditHistory.pagination.rows")}</span>

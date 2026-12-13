@@ -277,14 +277,9 @@ function ArtifactDeleteConfirmation({
       >
         <DialogHeader>
           <DialogTitle>
-            {t(
-              ($) => {
-                return $.artifacts.deletion.title;
-              },
-              {
-                title: target?.title ?? "",
-              },
-            )}
+            {t("artifacts.deletion.title", {
+              title: target?.title ?? "",
+            })}
           </DialogTitle>
           <DialogDescription>
             {target?.kind === "shared-thread"

@@ -5,7 +5,7 @@ import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 
 import { badRequestMessage, notFound } from "../../lib/error";
 import { authContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import {
   abortMultipartS3Upload,
@@ -148,19 +148,9 @@ const abortMultipartInner$ = command(
   },
 );
 
+const fileWriteRoute = bindAuth({ requiredCapability: "file:write" });
+
 export const uploadsMultipartRoutes: readonly RouteEntry[] = [
-  {
-    route: uploadsContract.completeMultipart,
-    handler: authRoute(
-      { requiredCapability: "file:write" },
-      completeMultipartInner$,
-    ),
-  },
-  {
-    route: uploadsContract.abortMultipart,
-    handler: authRoute(
-      { requiredCapability: "file:write" },
-      abortMultipartInner$,
-    ),
-  },
+  fileWriteRoute(uploadsContract.completeMultipart, completeMultipartInner$),
+  fileWriteRoute(uploadsContract.abortMultipart, abortMultipartInner$),
 ];

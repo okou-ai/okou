@@ -119,22 +119,14 @@ function OnboardingPastedFile({
         {result.state === "loading" && (
           <LoadingSkeleton
             variant="text"
-            label={t(
-              ($) => {
-                return $.chat.attachments.loadingFile;
-              },
-              { filename: file.name },
-            )}
+            label={t("chat.attachments.loadingFile", { filename: file.name })}
           />
         )}
         {result.state === "hasError" && (
           <p role="alert" className="text-xs text-destructive">
-            {t(
-              ($) => {
-                return $.onboarding.sourcesFirst.prompt.uploadFailed;
-              },
-              { filename: file.name },
-            )}
+            {t("onboarding.sourcesFirst.prompt.uploadFailed", {
+              filename: file.name,
+            })}
           </p>
         )}
       </div>
@@ -152,12 +144,7 @@ function OnboardingPastedFile({
       )}
       <IconButton
         type="button"
-        aria-label={t(
-          ($) => {
-            return $.chat.attachments.remove;
-          },
-          { filename: file.name },
-        )}
+        aria-label={t("chat.attachments.remove", { filename: file.name })}
         onClick={() => {
           remove(file);
         }}
@@ -187,12 +174,10 @@ function OnboardingPromptFeedback({
           tooLong && "text-destructive",
         )}
       >
-        {t(
-          ($) => {
-            return $.onboarding.sourcesFirst.prompt.characterCount;
-          },
-          { current: characterCount, max: MARKETING_HANDOFF_PROMPT_MAX_CHARS },
-        )}
+        {t("onboarding.sourcesFirst.prompt.characterCount", {
+          current: characterCount,
+          max: MARKETING_HANDOFF_PROMPT_MAX_CHARS,
+        })}
       </p>
       {tooLong && (
         <p
@@ -254,12 +239,9 @@ function OnboardingPromptAttachments({ busy }: { readonly busy: boolean }) {
             <IconButton
               type="button"
               disabled={busy}
-              aria-label={t(
-                ($) => {
-                  return $.chat.attachments.remove;
-                },
-                { filename: file.filename },
-              )}
+              aria-label={t("chat.attachments.remove", {
+                filename: file.filename,
+              })}
               onClick={() => {
                 removeFile(file);
               }}

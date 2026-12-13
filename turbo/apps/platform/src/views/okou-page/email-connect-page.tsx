@@ -48,14 +48,9 @@ function EmailConnectContent() {
     return (
       <ConnectSuccessState
         title={t("works.email.connected")}
-        description={t(
-          ($) => {
-            return $.works.email.resumed;
-          },
-          {
-            email: connection.data.emailAddress,
-          },
-        )}
+        description={t("works.email.resumed", {
+          email: connection.data.emailAddress,
+        })}
         openHref="mailto:okou@okou.io"
         openLabel={t("works.email.open")}
         openIcon={<Mail size={16} />}

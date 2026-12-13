@@ -3,7 +3,7 @@ import { integrationsSlackUploadCompleteContract } from "@okouai/api-contracts/c
 
 import { appendIntegrationMessageFooter } from "../../lib/integration-message-footer";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import { resolveSlackMessageSendFooter$ } from "../services/slack-message-context.service";
@@ -91,15 +91,11 @@ const completeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const slackWriteAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "slack:write",
-} as const;
+const slackWriteRoute = bindOrgAuth({ requiredCapability: "slack:write" });
 
 export const integrationsSlackUploadCompleteRoutes: readonly RouteEntry[] = [
-  {
-    route: integrationsSlackUploadCompleteContract.complete,
-    handler: authRoute(slackWriteAuth, completeInner$),
-  },
+  slackWriteRoute(
+    integrationsSlackUploadCompleteContract.complete,
+    completeInner$,
+  ),
 ];

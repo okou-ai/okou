@@ -71,12 +71,9 @@ function useGuideImages(
               : platformFeishuCreateEnterpriseCustomAppImg,
           width: platform === "lark" ? 1274 : 1234,
           height: platform === "lark" ? 1118 : 998,
-          alt: t(
-            ($) => {
-              return $.connectors.providerSettings.feishuLark.create.imageAlt;
-            },
-            { provider },
-          ),
+          alt: t("connectors.providerSettings.feishuLark.create.imageAlt", {
+            provider,
+          }),
           label: t("connectors.providerSettings.feishuLark.create.title"),
         },
       ];
@@ -302,15 +299,10 @@ function FeishuGuideControls({
         </p>
         {images.length > 1 ? (
           <span className="shrink-0">
-            {t(
-              ($) => {
-                return $.connectors.setupGuide.imageProgress;
-              },
-              {
-                current: index + 1,
-                total: images.length,
-              },
-            )}
+            {t("connectors.setupGuide.imageProgress", {
+              current: index + 1,
+              total: images.length,
+            })}
           </span>
         ) : null}
       </div>

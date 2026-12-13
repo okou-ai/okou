@@ -19,7 +19,7 @@ import { command } from "ccstate";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 
 import { authContext$, organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { authRoute, bindAuth, bindOrgAuth } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import {
@@ -325,6 +325,12 @@ const deleteSiteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: result.body };
 });
 
+const hostWriteRoute = bindOrgAuth({ requiredCapability: "host:write" });
+const filesRoute = bindAuth({
+  requiredCapability: "host:read",
+});
+const deploymentsRoute = bindOrgAuth({ requiredCapability: "host:read" });
+
 export const hostRoutes: readonly RouteEntry[] = [
   ...hostedSiteTitleRoutes,
   ...hostedSiteUrlRoutes,
@@ -360,17 +366,7 @@ export const hostRoutes: readonly RouteEntry[] = [
       }),
     ),
   },
-  {
-    route: hostContract.complete,
-    handler: authRoute(
-      {
-        requiredCapability: "host:write",
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-      },
-      completeInner$,
-    ),
-  },
+  hostWriteRoute(hostContract.complete, completeInner$),
   {
     route: hostContract.publicFiles,
     handler: command(async ({ get, set }, signal: AbortSignal) => {
@@ -398,35 +394,7 @@ export const hostRoutes: readonly RouteEntry[] = [
         : notFound("Hosted site not found");
     }),
   },
-  {
-    route: hostContract.files,
-    handler: authRoute(
-      {
-        requiredCapability: "host:read",
-      },
-      filesInner$,
-    ),
-  },
-  {
-    route: hostContract.deployments,
-    handler: authRoute(
-      {
-        requiredCapability: "host:read",
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-      },
-      deploymentsInner$,
-    ),
-  },
-  {
-    route: hostContract.deleteSite,
-    handler: authRoute(
-      {
-        requiredCapability: "host:write",
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-      },
-      deleteSiteInner$,
-    ),
-  },
+  filesRoute(hostContract.files, filesInner$),
+  deploymentsRoute(hostContract.deployments, deploymentsInner$),
+  hostWriteRoute(hostContract.deleteSite, deleteSiteInner$),
 ];

@@ -154,12 +154,9 @@ function PermissionsDrawerHeader({
   readonly surface: PermissionsSurface;
 }) {
   const { t } = useTranslation();
-  const title = t(
-    ($) => {
-      return $.connectors.permissions.title;
-    },
-    { connector: connectorLabel },
-  );
+  const title = t("connectors.permissions.title", {
+    connector: connectorLabel,
+  });
   const description = t("connectorChatAccess.permissionsDescription");
 
   if (surface === "dialog") {
@@ -429,12 +426,7 @@ function PermissionAllowDurationDropdown({
   onSelect: (expiresIn: UserPermissionGrantExpiresIn) => void;
 }) {
   const { t } = useTranslation();
-  const menuLabel = t(
-    ($) => {
-      return $.connectors.permissions.allowOptions;
-    },
-    { permission },
-  );
+  const menuLabel = t("connectors.permissions.allowOptions", { permission });
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -609,12 +601,7 @@ function ShowMorePermissions({
   return (
     <div className="px-3 py-2">
       <Button type="button" variant="outline" className="h-8" onClick={onClick}>
-        {t(
-          ($) => {
-            return $.connectors.permissions.showMore;
-          },
-          { count: remaining },
-        )}
+        {t("connectors.permissions.showMore", { count: remaining })}
       </Button>
     </div>
   );
@@ -1271,12 +1258,7 @@ function LoadedPermissionsDrawerContent({
         >
           {searchActive && displayedPermissions.length === 0 ? (
             <p className="px-3 py-4 text-sm text-muted-foreground">
-              {t(
-                ($) => {
-                  return $.connectors.permissions.noResults;
-                },
-                { search: search.trim() },
-              )}
+              {t("connectors.permissions.noResults", { search: search.trim() })}
             </p>
           ) : (
             <PermissionRows
@@ -1392,12 +1374,9 @@ function PermissionsContent({
   const message =
     metadataLoadable.state === "hasError" || grantsLoadable.state === "hasError"
       ? t("connectors.permissions.loadError")
-      : t(
-          ($) => {
-            return $.connectors.permissions.metadataMissing;
-          },
-          { connector: props.connectorSlug },
-        );
+      : t("connectors.permissions.metadataMissing", {
+          connector: props.connectorSlug,
+        });
 
   return (
     <>

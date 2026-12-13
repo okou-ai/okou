@@ -113,12 +113,7 @@ function DirectorySection({
             className="ml-auto gap-1.5"
             onClick={onShowAll}
           >
-            {t(
-              ($) => {
-                return $.chat.connectors.directory.showAll;
-              },
-              { count: showAllCount },
-            )}
+            {t("chat.connectors.directory.showAll", { count: showAllCount })}
             <ArrowRight size={14} aria-hidden="true" />
           </Button>
         )}
@@ -204,12 +199,7 @@ function DirectoryNoResults({
   return (
     <DirectoryEmptyState
       icon={<Search size={24} aria-hidden="true" />}
-      title={t(
-        ($) => {
-          return $.chat.connectors.directory.noResultsTitle;
-        },
-        { query },
-      )}
+      title={t("chat.connectors.directory.noResultsTitle", { query })}
       body={t("chat.connectors.directory.noResultsBody")}
       action={action}
     />
@@ -231,12 +221,9 @@ function CustomConnectorDirectoryCard({
   return (
     <button
       type="button"
-      aria-label={t(
-        ($) => {
-          return $.connectors.card.connectAria;
-        },
-        { connector: connector.displayName },
-      )}
+      aria-label={t("connectors.card.connectAria", {
+        connector: connector.displayName,
+      })}
       className={cn(
         DIRECTORY_SURFACE,
         "overflow-hidden text-left",
@@ -530,14 +517,9 @@ function DirectoryDiscoverPanel({
                 return connector.slug;
               })
               .join(",")}
-            title={t(
-              ($) => {
-                return $.chat.connectors.directory.matchCount;
-              },
-              {
-                count: model.discover.length,
-              },
-            )}
+            title={t("chat.connectors.directory.matchCount", {
+              count: model.discover.length,
+            })}
           >
             {model.discover.map((item) => {
               return renderCard(item, false);

@@ -175,18 +175,8 @@ function MemberApprovalTitle({
   return (
     receipt ??
     (allowed
-      ? t(
-          ($) => {
-            return $.chat.connectorAccountApproval.allowed;
-          },
-          { account },
-        )
-      : t(
-          ($) => {
-            return $.chat.connectorAccountApproval.title;
-          },
-          { account },
-        ))
+      ? t("chat.connectorAccountApproval.allowed", { account })
+      : t("chat.connectorAccountApproval.title", { account }))
   );
 }
 

@@ -23,12 +23,9 @@ function formatBodyForDisplay(
   if (encoding === "base64") {
     const sizeEstimate = Math.round((body.length * 3) / 4);
     return {
-      text: i18n.t(
-        ($) => {
-          return $.activity.network.capture.binaryData;
-        },
-        { size: formatSize(sizeEstimate, sizeFormats) },
-      ),
+      text: i18n.t("activity.network.capture.binaryData", {
+        size: formatSize(sizeEstimate, sizeFormats),
+      }),
       isBinary: true,
     };
   }
@@ -113,12 +110,10 @@ function HeadersSection({
 
   return (
     <CollapsibleSection
-      title={t(
-        ($) => {
-          return $.activity.network.capture.headersWithCount;
-        },
-        { title, formattedCount: numberFormat.format(entries.length) },
-      )}
+      title={t("activity.network.capture.headersWithCount", {
+        title,
+        formattedCount: numberFormat.format(entries.length),
+      })}
       truncated={truncated}
       copyText={copyText}
     >

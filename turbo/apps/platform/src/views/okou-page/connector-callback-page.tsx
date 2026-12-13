@@ -37,25 +37,10 @@ export function ConnectorCallbackPage({
   const { t } = useTranslation();
   const title =
     status === "success"
-      ? t(
-          ($) => {
-            return $.connectors.callback.connected;
-          },
-          { connector: connectorLabel },
-        )
+      ? t("connectors.callback.connected", { connector: connectorLabel })
       : status === "error"
-        ? t(
-            ($) => {
-              return $.connectors.callback.failedTitle;
-            },
-            { connector: connectorLabel },
-          )
-        : t(
-            ($) => {
-              return $.connectors.callback.connecting;
-            },
-            { connector: connectorLabel },
-          );
+        ? t("connectors.callback.failedTitle", { connector: connectorLabel })
+        : t("connectors.callback.connecting", { connector: connectorLabel });
 
   return (
     <ConnectorFlowCard
@@ -125,33 +110,13 @@ function ConnectorCallbackDescription({
   if (status === "error") {
     const error = errorMessage ?? t("connectors.callback.errorFallback");
     return nativeReturnUrl
-      ? t(
-          ($) => {
-            return $.connectors.callback.nativeErrorDescription;
-          },
-          { error },
-        )
-      : t(
-          ($) => {
-            return $.connectors.callback.errorDescription;
-          },
-          { error },
-        );
+      ? t("connectors.callback.nativeErrorDescription", { error })
+      : t("connectors.callback.errorDescription", { error });
   }
   if (username) {
     return nativeReturnUrl
-      ? t(
-          ($) => {
-            return $.connectors.callback.nativeConnectedAs;
-          },
-          { username },
-        )
-      : t(
-          ($) => {
-            return $.connectors.callback.connectedAs;
-          },
-          { username },
-        );
+      ? t("connectors.callback.nativeConnectedAs", { username })
+      : t("connectors.callback.connectedAs", { username });
   }
   return nativeReturnUrl
     ? t("connectors.callback.nativeConnectedDescription")

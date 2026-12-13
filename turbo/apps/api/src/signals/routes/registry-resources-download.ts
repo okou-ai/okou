@@ -14,7 +14,7 @@ import {
   findRegistryArchiveEntry,
   resolvePrivateRegistryResourceArchive,
 } from "@okouai/core/private-registry-resource-archives";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { queryOf } from "../context/request";
 import { db$ } from "../external/db";
 import { generatePresignedGetUrl } from "../external/s3";
@@ -159,19 +159,15 @@ const downloadRegistryResourceInner$ = computed(async (get) => {
   };
 });
 
+const fileReadRoute = bindAuth({ requiredCapability: "file:read" });
+
 export const registryResourceDownloadRoutes: readonly RouteEntry[] = [
-  {
-    route: registryResourceDownloadContract.downloadPresentationTemplate,
-    handler: authRoute(
-      { requiredCapability: "file:read" },
-      downloadPresentationTemplateInner$,
-    ),
-  },
-  {
-    route: registryResourceDownloadContract.download,
-    handler: authRoute(
-      { requiredCapability: "file:read" },
-      downloadRegistryResourceInner$,
-    ),
-  },
+  fileReadRoute(
+    registryResourceDownloadContract.downloadPresentationTemplate,
+    downloadPresentationTemplateInner$,
+  ),
+  fileReadRoute(
+    registryResourceDownloadContract.download,
+    downloadRegistryResourceInner$,
+  ),
 ];

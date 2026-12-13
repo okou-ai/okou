@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { integrationsEmailContract as contract } from "@okouai/api-contracts/contracts/integrations-email";
 import { conflict, resourceUnavailable } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { waitUntil } from "../context/wait-until";
 import { clerk$ } from "../external/clerk";
@@ -127,11 +127,10 @@ const auth = {
   requiredCapability: "email:write",
 } as const;
 
+const emailWriteRoute = bindAuth(auth);
+
 export const integrationsEmailSessionRoutes: readonly RouteEntry[] = [
-  { route: contract.getBinding, handler: authRoute(auth, getBinding$) },
-  {
-    route: contract.switchWorkspace,
-    handler: authRoute(auth, switchWorkspace$),
-  },
-  { route: contract.logout, handler: authRoute(auth, logout$) },
+  emailWriteRoute(contract.getBinding, getBinding$),
+  emailWriteRoute(contract.switchWorkspace, switchWorkspace$),
+  emailWriteRoute(contract.logout, logout$),
 ];

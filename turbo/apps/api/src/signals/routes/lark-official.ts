@@ -14,7 +14,7 @@ import {
 } from "../../lib/error";
 import { nowDate } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { db$, writeDb$ } from "../external/db";
 import type { RouteEntry } from "../route-entry";
 import { encryptPersistentSecretValue } from "../services/crypto.utils";
@@ -203,26 +203,13 @@ const disconnect$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: { success: true as const } };
 });
 
+const sessionRoute = bindAuth({
+  requireOrganization: true,
+  accept: ["session"],
+});
+
 export const larkOfficialRoutes: readonly RouteEntry[] = [
-  {
-    route: larkOfficialContract.getStatus,
-    handler: authRoute(
-      { requireOrganization: true, accept: ["session"] },
-      status$,
-    ),
-  },
-  {
-    route: larkOfficialContract.connect,
-    handler: authRoute(
-      { requireOrganization: true, accept: ["session"] },
-      connect$,
-    ),
-  },
-  {
-    route: larkOfficialContract.disconnect,
-    handler: authRoute(
-      { requireOrganization: true, accept: ["session"] },
-      disconnect$,
-    ),
-  },
+  sessionRoute(larkOfficialContract.getStatus, status$),
+  sessionRoute(larkOfficialContract.connect, connect$),
+  sessionRoute(larkOfficialContract.disconnect, disconnect$),
 ];

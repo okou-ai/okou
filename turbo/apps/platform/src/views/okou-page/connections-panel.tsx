@@ -206,12 +206,7 @@ function DeviceCards({
         </h3>
         {allowed && (
           <span className="text-xs text-muted-foreground">
-            {t(
-              ($) => {
-                return $.remoteDevices.authorizedCount;
-              },
-              { value: allowed.length },
-            )}
+            {t("remoteDevices.authorizedCount", { value: allowed.length })}
           </span>
         )}
         <Link

@@ -216,12 +216,7 @@ function OwnerRow() {
       <span className="min-w-0 flex-1">
         {name && (
           <span className="block truncate text-sm">
-            {t(
-              ($) => {
-                return $.artifacts.people.you;
-              },
-              { name },
-            )}
+            {t("artifacts.people.you", { name })}
           </span>
         )}
         {email && email !== name && (
@@ -316,12 +311,9 @@ function PeopleList({
                 variant="quiet"
                 className="-mr-1.5"
                 disabled={busy}
-                aria-label={t(
-                  ($) => {
-                    return $.artifacts.people.remove;
-                  },
-                  { email: share.email },
-                )}
+                aria-label={t("artifacts.people.remove", {
+                  email: share.email,
+                })}
                 onClick={() => {
                   onRemove(share.userId);
                 }}

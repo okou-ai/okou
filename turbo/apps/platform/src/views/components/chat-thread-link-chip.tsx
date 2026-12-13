@@ -49,12 +49,7 @@ export function ChatThreadLinkChip({
       <Link
         pathname={ROUTES.chat}
         options={{ pathParams: { threadId }, searchParams, hash }}
-        aria-label={t(
-          ($) => {
-            return $.chat.thread.openNamedChat;
-          },
-          { title },
-        )}
+        aria-label={t("chat.thread.openNamedChat", { title })}
         className={
           insideMarkdown
             ? `${STRUCTURED_INLINE_LINK_REFERENCE_CLASS} ${MARKDOWN_CHIP_RESET_CLASS}`

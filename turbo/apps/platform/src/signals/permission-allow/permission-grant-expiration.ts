@@ -53,12 +53,9 @@ export function permissionGrantExpiryText(
       : compactUnitFormats.hour.format(hourCount);
   }
   if (hourCount > 24) {
-    return i18n.t(
-      ($) => {
-        return $.authorization.permission.expiration.inDays;
-      },
-      { count: Math.round(remainingMs / DAY_MS) },
-    );
+    return i18n.t("authorization.permission.expiration.inDays", {
+      count: Math.round(remainingMs / DAY_MS),
+    });
   }
   if (hourCount < 1) {
     return i18n.t(($) => {
@@ -67,12 +64,9 @@ export function permissionGrantExpiryText(
         : $.authorization.permission.expiration.lessThanHour;
     });
   }
-  return i18n.t(
-    ($) => {
-      return $.authorization.permission.expiration.inHours;
-    },
-    { count: hourCount },
-  );
+  return i18n.t("authorization.permission.expiration.inHours", {
+    count: hourCount,
+  });
 }
 
 const internalPermissionGrantExpiresInByScope$ = state<

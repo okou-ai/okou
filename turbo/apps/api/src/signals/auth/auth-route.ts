@@ -3,7 +3,7 @@ import { withAuditContext } from "../../lib/audit-context";
 import { route$ } from "../context/hono";
 import { command, type Command } from "ccstate";
 
-import type { SignalRouteHandler } from "../context/route";
+import type { RouteEntry, SignalRouteHandler } from "../route-entry";
 import type { AuthTokenType } from "../../types/auth";
 import {
   requiredAuthContext$,
@@ -63,3 +63,31 @@ export function authRoute<T>(
     },
   );
 }
+
+// Bind only the static policy. Each registration still gets its own auth command.
+export function bindAuth(options: AuthRouteOptions) {
+  return (
+    route: RouteEntry["route"],
+    handler$: SignalRouteHandler<unknown>,
+  ): RouteEntry => {
+    return { route, handler: authRoute(options, handler$) };
+  };
+}
+
+// Only for endpoints that return 401 for a missing organization.
+// Routes using the default 400 keep their explicit policy in bindAuth.
+export function bindOrgAuth(
+  options: Omit<
+    AuthRouteOptions,
+    "requireOrganization" | "missingOrganizationStatus"
+  >,
+) {
+  return bindAuth({
+    ...options,
+    requireOrganization: true,
+    missingOrganizationStatus: 401,
+  });
+}
+
+export const orgRoute = bindOrgAuth({});
+export const orgSessionRoute = bindOrgAuth({ accept: ["session"] });

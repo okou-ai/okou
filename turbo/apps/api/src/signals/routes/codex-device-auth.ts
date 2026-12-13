@@ -3,7 +3,7 @@ import { command } from "ccstate";
 
 import { badRequestMessage, notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { orgRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import {
@@ -12,11 +12,6 @@ import {
   completeCodexDeviceAuth$,
   startCodexDeviceAuth$,
 } from "../services/codex-device-auth.service";
-
-const modelProviderWriteAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-} as const;
 
 const startCodexDeviceAuthBody$ = bodyResultOf(codexDeviceAuthContract.start);
 const completeCodexDeviceAuthBody$ = bodyResultOf(
@@ -162,16 +157,7 @@ const cancelCodexDeviceAuthInner$ = command(
 );
 
 export const codexDeviceAuthRoutes: readonly RouteEntry[] = [
-  {
-    route: codexDeviceAuthContract.start,
-    handler: authRoute(modelProviderWriteAuth, startCodexDeviceAuthInner$),
-  },
-  {
-    route: codexDeviceAuthContract.complete,
-    handler: authRoute(modelProviderWriteAuth, completeCodexDeviceAuthInner$),
-  },
-  {
-    route: codexDeviceAuthContract.cancel,
-    handler: authRoute(modelProviderWriteAuth, cancelCodexDeviceAuthInner$),
-  },
+  orgRoute(codexDeviceAuthContract.start, startCodexDeviceAuthInner$),
+  orgRoute(codexDeviceAuthContract.complete, completeCodexDeviceAuthInner$),
+  orgRoute(codexDeviceAuthContract.cancel, cancelCodexDeviceAuthInner$),
 ];

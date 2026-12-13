@@ -69,19 +69,11 @@ function ArtifactViewerActions({
   const continueUrl = new URL("/", window.location.origin);
   continueUrl.searchParams.set(
     "prompt",
-    t(
-      ($) => {
-        return $.artifacts.viewer.continuePrompt;
-      },
-      { url: artifact.preview.url },
-    ),
+    t("artifacts.viewer.continuePrompt", { url: artifact.preview.url }),
   );
-  const continueLabel = t(
-    ($) => {
-      return $.artifacts.viewer.continueWithBrand;
-    },
-    { brandName: BRAND_NAME },
-  );
+  const continueLabel = t("artifacts.viewer.continueWithBrand", {
+    brandName: BRAND_NAME,
+  });
   return (
     <div className="flex shrink-0 items-center gap-1">
       {artifact.publicUrl === null && !artifact.sharedThreadSnapshot ? (
@@ -278,12 +270,7 @@ export function SharedArtifactPage({
               className={buttonVariants({ variant: "quiet", size: "sm" })}
             >
               <ArrowLeft aria-hidden />
-              {t(
-                ($) => {
-                  return $.artifacts.access.backToBrand;
-                },
-                { brandName: BRAND_NAME },
-              )}
+              {t("artifacts.access.backToBrand", { brandName: BRAND_NAME })}
             </a>
           )}
         </ArtifactBanner>

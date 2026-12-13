@@ -286,12 +286,7 @@ export function parsePresentationPreviewDraft(
       notes: metadata.slides?.[id]?.speakerNotes ?? "",
       title: slideTitle(
         slide,
-        i18n.t(
-          ($) => {
-            return $.artifacts.preview.slideTitle;
-          },
-          { number: index + 1 },
-        ),
+        i18n.t("artifacts.preview.slideTitle", { number: index + 1 }),
       ),
     };
   });

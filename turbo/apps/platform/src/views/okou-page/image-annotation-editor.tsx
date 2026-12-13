@@ -177,12 +177,9 @@ function InkSwatches({
                   variant="quiet"
                   size="icon-xs"
                   aria-pressed={active}
-                  aria-label={t(
-                    ($) => {
-                      return $.artifacts.annotation.inkLabel;
-                    },
-                    { color: candidate },
-                  )}
+                  aria-label={t("artifacts.annotation.inkLabel", {
+                    color: candidate,
+                  })}
                   onClick={() => {
                     setInk(candidate);
                   }}
@@ -633,12 +630,9 @@ function EditorHeader({
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-medium">{filename}</div>
         <div className="truncate text-xs text-muted-foreground">
-          {t(
-            ($) => {
-              return $.artifacts.annotation.subtitle;
-            },
-            { count: annotation.marks.length },
-          )}
+          {t("artifacts.annotation.subtitle", {
+            count: annotation.marks.length,
+          })}
         </div>
       </div>
       <Button

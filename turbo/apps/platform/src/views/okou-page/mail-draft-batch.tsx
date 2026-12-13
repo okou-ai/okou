@@ -573,12 +573,7 @@ function MailDraftBatchEmailHeader({
           disabled={!ready || pending !== null}
           className={BATCH_CHECKBOX_CLASS_NAME}
           aria-description={recipients || summary.text}
-          aria-label={t(
-            ($) => {
-              return $.chat.mail.batch.selectEmail;
-            },
-            { subject },
-          )}
+          aria-label={t("chat.mail.batch.selectEmail", { subject })}
           onCheckedChange={(checked) => {
             select(row.mailDraftId, checked);
           }}
@@ -588,18 +583,8 @@ function MailDraftBatchEmailHeader({
         disabled={discarded}
         aria-label={
           expanded
-            ? t(
-                ($) => {
-                  return $.chat.mail.batch.collapseEmail;
-                },
-                { subject: accessibleTitle },
-              )
-            : t(
-                ($) => {
-                  return $.chat.mail.batch.expandEmail;
-                },
-                { subject: accessibleTitle },
-              )
+            ? t("chat.mail.batch.collapseEmail", { subject: accessibleTitle })
+            : t("chat.mail.batch.expandEmail", { subject: accessibleTitle })
         }
         className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 text-left text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-default"
       >
@@ -679,12 +664,9 @@ function MailDraftBatchEmailActions({
             className={buttonVariants({ variant: "quiet", size: "sm" })}
           >
             <ExternalLink size={14} />
-            {t(
-              ($) => {
-                return $.chat.mail.openInProvider;
-              },
-              { provider: draft?.provider === "gmail" ? "Gmail" : "Outlook" },
-            )}
+            {t("chat.mail.openInProvider", {
+              provider: draft?.provider === "gmail" ? "Gmail" : "Outlook",
+            })}
           </a>
         ) : null}
         {!sent && !discarded && !state.queued ? (
@@ -715,12 +697,7 @@ function BatchRecipientLines({ draft }: { readonly draft: MailDraft }) {
     <>
       {draft.to.length > 0 ? (
         <span className="block">
-          {t(
-            ($) => {
-              return $.chat.mail.toRecipients;
-            },
-            { recipients: draft.to.join(", ") },
-          )}
+          {t("chat.mail.toRecipients", { recipients: draft.to.join(", ") })}
         </span>
       ) : null}
       {draft.cc.length > 0 ? (
@@ -742,16 +719,11 @@ function BatchMessageHeader({ draft }: { readonly draft: MailDraft }) {
   return (
     <div className="break-words text-xs leading-5 text-muted-foreground">
       <div>
-        {t(
-          ($) => {
-            return $.chat.mail.batch.fromSender;
-          },
-          {
-            sender: draft.fromName
-              ? `${draft.fromName} <${draft.from}>`
-              : draft.from,
-          },
-        )}
+        {t("chat.mail.batch.fromSender", {
+          sender: draft.fromName
+            ? `${draft.fromName} <${draft.from}>`
+            : draft.from,
+        })}
       </div>
       {draft.to.length > 1 || draft.cc.length > 0 || draft.bcc.length > 0 ? (
         <BatchRecipientLines draft={draft} />
@@ -842,12 +814,9 @@ function BatchUnavailableDetails({
       {readFailed
         ? t("chat.mail.manager.loadError")
         : draft?.accessStatus === "reconnect"
-          ? t(
-              ($) => {
-                return $.chat.mail.reconnectDescription;
-              },
-              { provider: draft.provider === "gmail" ? "Gmail" : "Outlook" },
-            )
+          ? t("chat.mail.reconnectDescription", {
+              provider: draft.provider === "gmail" ? "Gmail" : "Outlook",
+            })
           : t("chat.mail.unavailable")}
     </p>
   );
@@ -881,82 +850,45 @@ function MailDraftBatchResult({ result }: { readonly result: MailResult }) {
     result.notStarted === 0 &&
     result.awaitingConfirmation === 0
       ? result.failed > 0
-        ? t(
-            ($) => {
-              return $.chat.mail.manager.resultQueuedFailed;
-            },
-            {
+        ? t("chat.mail.manager.resultQueuedFailed", {
+            succeeded: result.succeeded,
+            queued: result.queued,
+            failed: result.failed,
+          })
+        : result.succeeded > 0
+          ? t("chat.mail.manager.resultQueued", {
               succeeded: result.succeeded,
               queued: result.queued,
-              failed: result.failed,
-            },
-          )
-        : result.succeeded > 0
-          ? t(
-              ($) => {
-                return $.chat.mail.manager.resultQueued;
-              },
-              {
-                succeeded: result.succeeded,
-                queued: result.queued,
-              },
-            )
-          : t(
-              ($) => {
-                return $.chat.mail.manager.resultQueuedOnly;
-              },
-              { queued: result.queued },
-            )
+            })
+          : t("chat.mail.manager.resultQueuedOnly", { queued: result.queued })
       : result.notStarted > 0
         ? result.awaitingConfirmation > 0
-          ? t(
-              ($) => {
-                return $.chat.mail.manager.resultStoppedAwaiting;
-              },
-              {
-                succeeded: result.succeeded,
-                failed: result.failed,
-                awaitingConfirmation: result.awaitingConfirmation,
-                remaining: result.notStarted,
-              },
-            )
+          ? t("chat.mail.manager.resultStoppedAwaiting", {
+              succeeded: result.succeeded,
+              failed: result.failed,
+              awaitingConfirmation: result.awaitingConfirmation,
+              remaining: result.notStarted,
+            })
           : result.failed > 0
-            ? t(
-                ($) => {
-                  return $.chat.mail.manager.resultStoppedFailed;
-                },
-                {
-                  succeeded: result.succeeded,
-                  failed: result.failed,
-                  remaining: result.notStarted,
-                },
-              )
-            : t(
-                ($) => {
-                  return $.chat.mail.manager.resultStopped;
-                },
-                {
-                  succeeded: result.succeeded,
-                  remaining: result.notStarted,
-                },
-              )
-        : result.awaitingConfirmation > 0
-          ? t(
-              ($) => {
-                return $.chat.mail.manager.resultAwaiting;
-              },
-              {
+            ? t("chat.mail.manager.resultStoppedFailed", {
                 succeeded: result.succeeded,
                 failed: result.failed,
-                awaitingConfirmation: result.awaitingConfirmation,
-              },
-            )
-          : t(
-              ($) => {
-                return $.chat.mail.manager.result;
-              },
-              { succeeded: result.succeeded, failed: result.failed },
-            );
+                remaining: result.notStarted,
+              })
+            : t("chat.mail.manager.resultStopped", {
+                succeeded: result.succeeded,
+                remaining: result.notStarted,
+              })
+        : result.awaitingConfirmation > 0
+          ? t("chat.mail.manager.resultAwaiting", {
+              succeeded: result.succeeded,
+              failed: result.failed,
+              awaitingConfirmation: result.awaitingConfirmation,
+            })
+          : t("chat.mail.manager.result", {
+              succeeded: result.succeeded,
+              failed: result.failed,
+            });
   return (
     <span
       role="status"
@@ -1023,12 +955,7 @@ function MailDraftBatchFooter({
   } else {
     status = (
       <span className="text-xs text-muted-foreground">
-        {t(
-          ($) => {
-            return $.chat.mail.manager.selected;
-          },
-          { quantity: count },
-        )}
+        {t("chat.mail.manager.selected", { quantity: count })}
       </span>
     );
   }
@@ -1052,12 +979,7 @@ function MailDraftBatchFooter({
           )}
           {!shownCount
             ? t("chat.actions.send")
-            : t(
-                ($) => {
-                  return $.chat.mail.batch.sendEmails;
-                },
-                { count: shownCount },
-              )}
+            : t("chat.mail.batch.sendEmails", { count: shownCount })}
         </Button>
       )}
     </footer>
@@ -1083,14 +1005,7 @@ function BatchConfirmationRecipients<Row extends MailDraftBatchRow>({
         );
       })}
       {more > 0 ? (
-        <li>
-          {t(
-            ($) => {
-              return $.chat.mail.batch.moreEmails;
-            },
-            { count: more },
-          )}
-        </li>
+        <li>{t("chat.mail.batch.moreEmails", { count: more })}</li>
       ) : null}
     </ul>
   );
@@ -1119,12 +1034,7 @@ function BatchFooterProgress({
   total,
 }: ReturnType<typeof batchSendProgress>) {
   const { t } = useTranslation();
-  const label = t(
-    ($) => {
-      return $.chat.mail.batch.sendProgress;
-    },
-    { done, total },
-  );
+  const label = t("chat.mail.batch.sendProgress", { done, total });
   return (
     <>
       <div
@@ -1164,18 +1074,8 @@ function BatchConfirmationHeading({
     <DialogHeader>
       <DialogTitle>
         {sending
-          ? t(
-              ($) => {
-                return $.chat.mail.batch.sendTitle;
-              },
-              { count: quantity },
-            )
-          : t(
-              ($) => {
-                return $.chat.mail.batch.discardTitle;
-              },
-              { count: quantity },
-            )}
+          ? t("chat.mail.batch.sendTitle", { count: quantity })
+          : t("chat.mail.batch.discardTitle", { count: quantity })}
       </DialogTitle>
       <DialogDescription className="break-words">
         {sending ? (
@@ -1185,12 +1085,7 @@ function BatchConfirmationHeading({
             t("chat.mail.batch.separateEmails")
           )
         ) : (
-          t(
-            ($) => {
-              return $.chat.mail.manager.deleteDescription;
-            },
-            { quantity },
-          )
+          t("chat.mail.manager.deleteDescription", { quantity })
         )}
       </DialogDescription>
     </DialogHeader>

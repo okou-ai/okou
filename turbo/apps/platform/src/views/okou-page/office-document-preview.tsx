@@ -44,12 +44,7 @@ export function OfficeDocumentPreview({
         focusKey={focusKey}
         focusOnMount={focusOnMount}
         src={officeDocumentViewerUrl(resourceUrl)}
-        title={t(
-          ($) => {
-            return $.artifacts.preview.dialogLabel;
-          },
-          { filename },
-        )}
+        title={t("artifacts.preview.dialogLabel", { filename })}
         referrerPolicy="no-referrer"
         scrolling="yes"
         allowFullScreen

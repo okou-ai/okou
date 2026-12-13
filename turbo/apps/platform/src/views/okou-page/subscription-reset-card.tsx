@@ -214,16 +214,11 @@ function useResetIdentity(account: ModelProviderResponse | null) {
     account?.accountEmail ?? account?.workspaceName ?? account?.id;
   const plan = account?.planType?.trim();
   const title = account
-    ? t(
-        ($) => {
-          return $.chat.subscriptionReset.account;
-        },
-        {
-          provider,
-          account: identity,
-          plan: plan ?? t("chat.subscriptionReset.unknown"),
-        },
-      )
+    ? t("chat.subscriptionReset.account", {
+        provider,
+        account: identity,
+        plan: plan ?? t("chat.subscriptionReset.unknown"),
+      })
     : t("chat.subscriptionReset.title");
   const reset = account
     ? formatAccountUsageReset(account, resetDateFormat, numberFormat)
@@ -325,12 +320,7 @@ function useResetCreditLabel(account: ModelProviderResponse | null): string {
   const credits = account?.subscriptionResetCredits;
   return credits === null || credits === undefined
     ? t("chat.subscriptionReset.creditsUnknown")
-    : t(
-        ($) => {
-          return $.chat.subscriptionReset.credits;
-        },
-        { count: credits },
-      );
+    : t("chat.subscriptionReset.credits", { count: credits });
 }
 
 function SubscriptionResetDetails({
@@ -359,12 +349,9 @@ function SubscriptionResetDetails({
       {resetSupported(account) ? <div>{credits}</div> : null}
       {expiry ? (
         <div className="text-muted-foreground">
-          {t(
-            ($) => {
-              return $.chat.subscriptionReset.expiresAt;
-            },
-            { time: dateFormat.format(expiry.date) },
-          )}
+          {t("chat.subscriptionReset.expiresAt", {
+            time: dateFormat.format(expiry.date),
+          })}
         </div>
       ) : null}
       {notice ? <div role="status">{notice}</div> : null}
@@ -397,12 +384,7 @@ function SubscriptionResetControls({
     ? t("chat.subscriptionReset.resetting")
     : credits === null || credits === undefined
       ? t("chat.subscriptionReset.confirmUnknown")
-      : t(
-          ($) => {
-            return $.chat.subscriptionReset.confirm;
-          },
-          { count: credits },
-        );
+      : t("chat.subscriptionReset.confirm", { count: credits });
   return (
     <div className="flex h-9 w-full shrink-0 items-center justify-between gap-3 @[640px]:w-auto @[640px]:justify-end">
       <div className="flex min-w-16 shrink-0 items-center">

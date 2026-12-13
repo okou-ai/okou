@@ -505,22 +505,16 @@ function DisconnectAccountConfirmation() {
       <DialogContent maxWidth="md">
         <DialogHeader>
           <DialogTitle className="line-clamp-2 break-words pr-8 leading-snug">
-            {t(
-              ($) => {
-                return $.connectors.accounts.disconnectTitle;
-              },
-              { account: accountLabel(draft.account) },
-            )}
+            {t("connectors.accounts.disconnectTitle", {
+              account: accountLabel(draft.account),
+            })}
           </DialogTitle>
           <DialogDescription>
             {draft.explicitSelectionCount === 0
               ? t("connectors.accounts.disconnectDescription")
-              : t(
-                  ($) => {
-                    return $.connectors.accounts.disconnectDescriptionWithCount;
-                  },
-                  { value: draft.explicitSelectionCount },
-                )}
+              : t("connectors.accounts.disconnectDescriptionWithCount", {
+                  value: draft.explicitSelectionCount,
+                })}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
@@ -605,20 +599,14 @@ function ConnectorAccountManagerHeader({
         </span>
         <div className="min-w-0 flex-1">
           <DialogTitle className="break-words text-base leading-snug">
-            {t(
-              ($) => {
-                return $.connectors.accounts.managerTitle;
-              },
-              { connector: connectorLabel },
-            )}
+            {t("connectors.accounts.managerTitle", {
+              connector: connectorLabel,
+            })}
           </DialogTitle>
           <DialogDescription>
-            {t(
-              ($) => {
-                return $.connectorChatAccess.memberSettingsDescription;
-              },
-              { connector: connectorLabel },
-            )}
+            {t("connectorChatAccess.memberSettingsDescription", {
+              connector: connectorLabel,
+            })}
           </DialogDescription>
         </div>
       </div>

@@ -2,7 +2,7 @@ import { computed } from "ccstate";
 import { artifactMentionCandidatesContract } from "@okouai/api-contracts/contracts/artifact-mention-candidates";
 import { badRequestMessage, notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { pathParamsOf, queryOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import { createArtifactMentionCandidates } from "../services/artifact-mention-candidates.service";
@@ -43,16 +43,8 @@ const list$ = computed(async (get) => {
   };
 });
 
+const listRoute = bindOrgAuth({ requiredCapability: "chat-event:read" });
+
 export const artifactMentionCandidatesRoutes: readonly RouteEntry[] = [
-  {
-    route: artifactMentionCandidatesContract.list,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
-      },
-      list$,
-    ),
-  },
+  listRoute(artifactMentionCandidatesContract.list, list$),
 ];

@@ -43,12 +43,7 @@ export function CustomConnectorDeleteConfirm({
       <DialogContent maxWidth="md" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>
-            {t(
-              ($) => {
-                return $.connectors.custom.delete.title;
-              },
-              { connector: displayName },
-            )}
+            {t("connectors.custom.delete.title", { connector: displayName })}
           </DialogTitle>
         </DialogHeader>
         <p className="text-sm text-muted-foreground">

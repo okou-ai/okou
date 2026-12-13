@@ -2,7 +2,7 @@ import { settle } from "../utils";
 import { command } from "ccstate";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import {
@@ -159,30 +159,14 @@ const probe$ = command(async ({ get, set }, signal: AbortSignal) => {
     ),
   };
 });
-const ownerAuth = {
-  requiredCapability: "host:write",
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-} as const;
+const ownerRoute = bindOrgAuth({ requiredCapability: "host:write" });
 export const hostedSiteDomainRoutes: readonly RouteEntry[] = [
-  { route: hostContract.siteDomains, handler: authRoute(ownerAuth, list$) },
-  {
-    route: hostContract.siteDomainSetup,
-    handler: authRoute(ownerAuth, setup$),
-  },
-  { route: hostContract.addSiteDomain, handler: authRoute(ownerAuth, add$) },
-  {
-    route: hostContract.verifySiteDomain,
-    handler: authRoute(ownerAuth, verify$),
-  },
-  {
-    route: hostContract.removeSiteDomain,
-    handler: authRoute(ownerAuth, remove$),
-  },
-  {
-    route: hostContract.selectSiteDomain,
-    handler: authRoute(ownerAuth, select$),
-  },
+  ownerRoute(hostContract.siteDomains, list$),
+  ownerRoute(hostContract.siteDomainSetup, setup$),
+  ownerRoute(hostContract.addSiteDomain, add$),
+  ownerRoute(hostContract.verifySiteDomain, verify$),
+  ownerRoute(hostContract.removeSiteDomain, remove$),
+  ownerRoute(hostContract.selectSiteDomain, select$),
   { route: hostContract.resolveCustomDomain, handler: resolve$ },
   { route: hostContract.customDomainProbe, handler: probe$ },
 ];

@@ -122,12 +122,7 @@ function ComposerSelectedTask({
       icon={<Icon size={16} />}
       label={label}
       labelClassName={task === "presentation" ? "hidden" : TASK_CONTROL_LABEL}
-      removeLabel={t(
-        ($) => {
-          return $.chat.taskChips.removeTask;
-        },
-        { task: label },
-      )}
+      removeLabel={t("chat.taskChips.removeTask", { task: label })}
       onRemove={() => {
         selectTask(null);
       }}
