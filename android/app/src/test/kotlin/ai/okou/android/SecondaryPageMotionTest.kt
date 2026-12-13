@@ -14,6 +14,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -108,6 +109,75 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         compose.onNode(hasText("Personal chat") and detailTitle).assertIsDisplayed()
         awaitText("Project update", partial = true)
         assertEquals(listBounds, chatList.getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    fun wideArtifactSourceChatKeepsBackControlWhileExiting() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        openArtifactsHub()
+        awaitText(fixture.summary.title)
+        compose.onNodeWithText(fixture.summary.title).performClick()
+        awaitSource()
+        compose.onNodeWithTag("artifact_source_conversation").performClick()
+        val backToPreview = compose.onNodeWithContentDescription("Back to artifact preview")
+        backToPreview.assertIsDisplayed()
+
+        compose.mainClock.autoAdvance = false
+        try {
+            backToPreview.performClick()
+            compose.mainClock.advanceTimeBy(80)
+            compose
+                .onNodeWithContentDescription("Back to artifact preview", useUnmergedTree = true)
+                .assertExists()
+            compose.mainClock.advanceTimeBy(250)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        awaitSource()
+        compose.onNodeWithTag("conversation").assertDoesNotExist()
+    }
+
+    @Test
+    fun shareOnEnteringWideChatDoesNotMirrorIntoExitingChat() {
+        app.fixture.historyReply = "[Project update](/chats/$CHAT_IN_PROJECT)"
+        app.fixture.setHistoryEvents(
+            CHAT_IN_PROJECT,
+            listOf(
+                historyEventWire(
+                    thread = CHAT_IN_PROJECT,
+                    payload = """{"content":"Peer transcript"}""",
+                ),
+            ),
+        )
+        app.responseGate.countDown()
+        awaitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        awaitText("Project update", partial = true)
+        compose.onNodeWithText("Project update", substring = true).performFirstLinkClick()
+        awaitText("Peer transcript")
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.mainClock.advanceTimeBy(80)
+            compose.runOnIdle { assertTrue(ready.chats.shareConversation(CHAT_PERSONAL)) }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            assertEquals(
+                1,
+                compose
+                    .onAllNodesWithTag("conversation_share_preview", useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .size,
+            )
+            compose.mainClock.advanceTimeBy(250)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.onNodeWithTag("conversation_share_preview").assertIsDisplayed()
     }
 
     private fun checkPositionInMotion(

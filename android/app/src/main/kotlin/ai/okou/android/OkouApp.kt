@@ -4298,11 +4298,9 @@ internal fun OkouApp(
                                         conversation.thread?.id == resourcesId,
                                     conversation,
                                 )
-                            if (LocalDestinationInteractive.current) {
-                                LifecycleResumeEffect(history, resourcesId) {
-                                    history.invalidate(resourcesId)
-                                    onPauseOrDispose {}
-                                }
+                            InteractiveLifecycleStartEffect(history, resourcesId) {
+                                history.invalidate(resourcesId)
+                                onStopOrDispose {}
                             }
                             val availableChats =
                                 remember(threads) {
@@ -4387,25 +4385,61 @@ internal fun OkouApp(
                             if (currentMain) actionableThread
                             else chatTarget?.let { threads.visibleChat(it.id) }
                         val pageDraft = draftTarget(page.target)
+                        val pageShareVisit = shareVisit.takeIf { currentMain }
+                        val pageReplyShare = replyShare.takeIf { currentMain }
+                        val pageShareChromeConversation =
+                            retainLivePageContent(currentMain, shareChromeConversation)
+                        val pageConversationTitle = page.target != WorkspaceTarget.ForYou
+                        val recoveryOrigin = recoveryNewChatOrigin.takeIf {
+                            !currentMain && target is WorkspaceTarget.NewChat
+                        }
+                        val recoveryChatId = (recoveryOrigin?.target as? WorkspaceTarget.Chat)?.id
+                        val recoveryBack =
+                            recoveryOrigin != null &&
+                                (recoveryOrigin.artifacts?.sourceId != null ||
+                                    (recoveryChatId != null &&
+                                        recoveryOrigin.forYouReturnThread == recoveryChatId))
+                        val pageShowsBack =
+                            retainLivePageContent(
+                                currentMain,
+                                if (currentMain) showWorkspaceBack || findVisit?.target != null
+                                else
+                                    listWidth == null ||
+                                        page.target == WorkspaceTarget.ForYou ||
+                                        recoveryBack,
+                            )
+                        val pageBackLabel =
+                            retainLivePageContent(
+                                currentMain,
+                                if (currentMain) {
+                                    if (
+                                        (artifactSource != null ||
+                                            linkedFrom?.fromPreview == true) &&
+                                            findVisit?.target == null
+                                    )
+                                        R.string.artifact_return_preview
+                                    else R.string.back
+                                } else if (recoveryOrigin?.artifacts?.sourceId != null)
+                                    R.string.artifact_return_preview
+                                else R.string.back,
+                            )
                         if (
                             (page.target != WorkspaceTarget.List || wideWelcome) &&
-                                !compactForYouEditor
+                                !(page.target == WorkspaceTarget.ForYou && compactForYouEditor)
                         ) {
                             if (currentMain) workspaceDetailBar()
                             else
                                 WorkspaceDetailTopBar(
                                     title = detailTitle(page.target, pageThread),
                                     titleStyle =
-                                        if (page.target == WorkspaceTarget.ForYou)
-                                            MaterialTheme.typography.titleLarge
-                                        else conversationTitleStyle,
-                                    onBack =
-                                        if (
-                                            listWidth == null ||
-                                                page.target == WorkspaceTarget.ForYou
-                                        )
-                                            ::back
-                                        else null,
+                                        if (pageConversationTitle) conversationTitleStyle
+                                        else MaterialTheme.typography.titleLarge,
+                                    onBack = if (pageShowsBack) ::back else null,
+                                    backLabel = stringResource(pageBackLabel),
+                                    horizontalInset =
+                                        if (pageConversationTitle && window.width < 360) 8.dp
+                                        else 12.dp,
+                                    noBackTitleStartInset = if (listWidth == 344) 40.dp else 32.dp,
                                 )
                         }
                         val contentWidth =
@@ -4514,7 +4548,7 @@ internal fun OkouApp(
                                                     ?.options,
                                             actionOrgId = actionOrgId,
                                             actionUserId = actionUserId,
-                                            shareVisit = shareVisit,
+                                            shareVisit = pageShareVisit,
                                             onShareReply =
                                                 if (
                                                     workspaceReady &&
@@ -4532,8 +4566,11 @@ internal fun OkouApp(
                                                             }
                                                     }
                                                 } else null,
-                                            shareReplyId = replyShare?.replyId,
-                                            forkReplyId = composer?.replyFork?.fork?.eventId,
+                                            shareReplyId = pageReplyShare?.replyId,
+                                            forkReplyId =
+                                                composer?.replyFork?.fork?.eventId.takeIf {
+                                                    currentMain
+                                                },
                                             onForkReply =
                                                 if (
                                                     hasComposer &&
@@ -4701,7 +4738,8 @@ internal fun OkouApp(
                                             interactive = true,
                                         ) - ChatComposerTopInset
                                     val newChatFeedback = conversationSnackbar.takeIf {
-                                        firstSendFeedbackTarget != null &&
+                                        currentMain &&
+                                            firstSendFeedbackTarget != null &&
                                             !conversationFeedbackInOptions
                                     }
                                     Box(
@@ -4799,21 +4837,24 @@ internal fun OkouApp(
                                     }
                                 }
                             }
-                            if (replyShare != null) {
+                            if (pageReplyShare != null) {
                                 ConversationShareSheet(
-                                    replyShare,
+                                    pageReplyShare,
                                     workspaceName,
                                     onDone = ::finishShare,
                                 )
                             }
                             ConversationShareChrome(
-                                shareChromeConversation,
-                                shareVisit != null,
+                                pageShareChromeConversation,
+                                pageShareVisit != null,
                                 Alignment.BottomCenter,
                             ) { sharing ->
                                 if (sharing) {
                                     val visit =
-                                        retainLivePageContent(shareVisit != null, shareVisit)
+                                        retainLivePageContent(
+                                            pageShareVisit != null,
+                                            pageShareVisit,
+                                        )
                                     if (visit != null) {
                                         ConversationShareActions(
                                             visit,
@@ -4873,9 +4914,11 @@ internal fun OkouApp(
                                             onDirectModelOpened = { openModelDirectly = false },
                                             conversationSnackbar =
                                                 conversationSnackbar.takeIf {
-                                                    firstSendFeedbackTarget != null ||
-                                                        chatTarget != null &&
-                                                            visibleConversationId == chatTarget.id
+                                                    currentMain &&
+                                                        (firstSendFeedbackTarget != null ||
+                                                            chatTarget != null &&
+                                                                visibleConversationId ==
+                                                                    chatTarget.id)
                                                 },
                                             onOptionsFeedbackInOverlay = {
                                                 conversationFeedbackInOptions = it

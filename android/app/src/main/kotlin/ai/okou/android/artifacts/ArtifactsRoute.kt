@@ -279,7 +279,7 @@ internal fun ArtifactSelectionPreview(
         val id = selectedId
         val restoreSourceFocus = page.restoreSourceArtifactId == id
         val preview =
-            retainLivePageContent(interactive || state.preview != null, state.preview)?.takeIf {
+            retainLivePageContent(interactive || state.preview?.id == id, state.preview)?.takeIf {
                 it.id == id
             }
         val original = preview?.access?.save.takeUnless { preview?.problem.isImageUnavailable }

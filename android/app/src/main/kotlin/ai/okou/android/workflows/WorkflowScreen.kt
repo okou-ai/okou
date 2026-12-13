@@ -84,7 +84,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -388,18 +387,23 @@ internal fun WorkflowDetailHost(
                         feedback = detailFeedback,
                         onTab = { if (it != route.tab) changeRoute(route.copy(tab = it)) },
                         editorReturnFocus =
-                            savedRuleId?.let(::ruleEditorFocusKey) ?: editorReturnFocus,
+                            (savedRuleId?.let(::ruleEditorFocusKey) ?: editorReturnFocus).takeIf {
+                                editing == null
+                            },
                         savedRuleId = savedRuleId,
                         onEditorFocusRestored = {
                             editorReturnFocus = null
                             savedRuleId?.let(model::ruleSaveFocusRestored)
                         },
                         onEdit = { edit, focused ->
+                            model.edit(edit)
                             editorReturnFocus =
-                                if (focused || (edit as? WorkflowEdit.Rule)?.id != null)
+                                if (
+                                    model.state.value.editing != null &&
+                                        (focused || (edit as? WorkflowEdit.Rule)?.id != null)
+                                )
                                     edit.focusKey
                                 else null
-                            model.edit(edit)
                         },
                         onToggle = model::toggle,
                         onViewConnection = onViewConnection,
@@ -1131,12 +1135,12 @@ private fun WorkflowDetailPane(
             ruleRevealed = true
         }
     }
-    LaunchedEffect(restoreSectionAction, tab, position, tabsHeight, topClearance) {
+    LaunchedWhenInteractive(restoreSectionAction, tab, position, tabsHeight, topClearance) {
         if (!restoreSectionAction) {
             sectionRevealed = false
-            return@LaunchedEffect
+            return@LaunchedWhenInteractive
         }
-        if (tabsHeight == 0) return@LaunchedEffect
+        if (tabsHeight == 0) return@LaunchedWhenInteractive
         val sectionKey =
             when (tab) {
                 WorkflowTab.Instructions -> "workflow_instructions_section"
