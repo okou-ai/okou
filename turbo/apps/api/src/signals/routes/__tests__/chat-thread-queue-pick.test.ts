@@ -535,7 +535,7 @@ describe("chat-thread-queue-pick", () => {
           ]
         : []),
       ...(options?.includeCodex
-        ? [fixture.connectSubscriptionPiModel(actor)]
+        ? [fixture.connectCodexSubscription(actor)]
         : []),
     ]);
     harness.captureRuntime(group);

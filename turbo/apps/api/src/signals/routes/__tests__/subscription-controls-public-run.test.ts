@@ -100,11 +100,11 @@ async function subscriptionScene(addSecond = false) {
       return HttpResponse.json({ outcome: "reset" });
     }),
   );
-  const first = await fixtures.connectSubscriptionPiModel(actor, {
+  const first = await fixtures.connectCodexSubscription(actor, {
     accountId: "chatgpt-account-first",
   });
   const second = addSecond
-    ? await fixtures.connectSubscriptionPiModel(actor, {
+    ? await fixtures.connectCodexSubscription(actor, {
         accountId: "chatgpt-account-second",
       })
     : null;

@@ -180,11 +180,11 @@ describe("CHAT-02: run-level model overrides", () => {
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor } = await fixture.entitledChatActor();
-      const accountA = await fixture.connectSubscriptionPiModel(actor, {
+      const accountA = await fixture.connectCodexSubscription(actor, {
         accountId: "chat-codex-account-a",
         refreshToken: "rt_codex_account_a_high_entropy",
       });
-      const accountB = await fixture.connectSubscriptionPiModel(actor, {
+      const accountB = await fixture.connectCodexSubscription(actor, {
         accountId: "chat-codex-account-b",
         refreshToken: "rt_codex_account_b_high_entropy",
       });
@@ -288,7 +288,7 @@ describe("CHAT-02: run-level model overrides", () => {
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor } = await fixture.entitledChatActor();
-      await fixture.configureSubscriptionPiModel(actor, {}, "gpt-6-luna");
+      await fixture.configureCodexSubscriptionModel(actor, {}, "gpt-6-luna");
 
       const first = await fixture.sendChatRun(actor, {
         prompt: "Start on the Codex subscription",
@@ -475,7 +475,7 @@ describe("CHAT-02: run-level model overrides", () => {
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, runnerGroup } = await fixture.entitledNativeChatActor();
-      await fixture.connectSubscriptionPiModel(actor, {
+      await fixture.connectCodexSubscription(actor, {
         accountId: "codex-cross-framework-account",
       });
       await fixture.api.updateUserModelPreference(actor, "claude-fable-5-1");
@@ -606,7 +606,7 @@ describe("CHAT-02: run-level model overrides", () => {
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor } = await fixture.entitledNativeChatActor();
-      await fixture.connectSubscriptionPiModel(actor, {
+      await fixture.connectCodexSubscription(actor, {
         accountId: "codex-framework-switch",
       });
 

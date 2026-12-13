@@ -407,7 +407,7 @@ describe("CHAT-02: model-first routing", () => {
           type: "claude-code-oauth-token",
           secret: `claude-token-${randomUUID()}`,
         }),
-        fixture.connectSubscriptionPiModel(actor),
+        fixture.connectCodexSubscription(actor),
       ]);
 
       const fastEventId = randomUUID();

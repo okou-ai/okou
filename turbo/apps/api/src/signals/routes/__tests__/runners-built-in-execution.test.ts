@@ -200,7 +200,7 @@ describe("Runner built-in and personal dispatch", () => {
         return bdd.bootstrapLimitedFreeOnboarding(actor);
       });
       const { oauth } = await owner.run(() => {
-        return fixture.configureSubscriptionPiModel(
+        return fixture.configureCodexSubscriptionModel(
           actor,
           { accountId: "personal-codex-luna-account" },
           "gpt-6-luna",
