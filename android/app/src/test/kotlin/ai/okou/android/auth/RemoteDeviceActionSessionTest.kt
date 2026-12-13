@@ -4,11 +4,11 @@ import ai.okou.android.TestAuthentication
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.RemoteDeviceService
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.RemoteDevice
 import ai.okou.android.api.generated.RemoteDeviceDirectory
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItem
-import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemService
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.chat.ChatComposerService
@@ -197,7 +197,7 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
 
         override suspend fun approveRemoteDeviceService(
             deviceId: String,
-            service: RemoteDeviceDirectoryDevicesItemServicesItemService,
+            service: RemoteDeviceService,
             threadId: String,
         ) {
             error("Unexpected service grant")

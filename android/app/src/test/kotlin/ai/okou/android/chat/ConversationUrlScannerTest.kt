@@ -1,6 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemService
+import ai.okou.android.api.RemoteDeviceService
 import org.commonmark.node.Link
 import org.commonmark.node.Node
 import org.commonmark.node.StrongEmphasis
@@ -528,7 +528,7 @@ class ConversationUrlScannerTest {
                     actionId,
                     "Diagnose build",
                     null,
-                    RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
+                    RemoteDeviceService.EXEC,
                 ),
             ),
             classifyConversationActionUrl(serviceSource, context),

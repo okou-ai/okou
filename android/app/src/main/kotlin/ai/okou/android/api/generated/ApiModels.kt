@@ -18415,6 +18415,7 @@ enum class SetRemoteDeviceServiceAccessRequestVariant1Service {
     @SerialName("fs") FS,
     @SerialName("forward") FORWARD,
     @SerialName("desktop") DESKTOP,
+    @SerialName("resources") RESOURCES,
 }
 
 @Serializable
@@ -18443,6 +18444,7 @@ enum class SetRemoteDeviceServiceAccessRequestVariant2Service {
     @SerialName("fs") FS,
     @SerialName("forward") FORWARD,
     @SerialName("desktop") DESKTOP,
+    @SerialName("resources") RESOURCES,
 }
 
 @Serializable
@@ -18462,6 +18464,7 @@ enum class SetRemoteDeviceServiceAccessRequestVariant3Service {
     @SerialName("fs") FS,
     @SerialName("forward") FORWARD,
     @SerialName("desktop") DESKTOP,
+    @SerialName("resources") RESOURCES,
 }
 
 @Serializable
@@ -18481,6 +18484,7 @@ enum class SetRemoteDeviceServiceAccessRequestVariant4Service {
     @SerialName("fs") FS,
     @SerialName("forward") FORWARD,
     @SerialName("desktop") DESKTOP,
+    @SerialName("resources") RESOURCES,
 }
 
 @Serializable

@@ -1,6 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemService
+import ai.okou.android.api.RemoteDeviceService
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,13 +16,14 @@ class RemoteDeviceApprovalUrlTest {
     private val context = ConversationActionContext(threadId, orgId = "org_1", userId = "user_1")
 
     @Test
-    fun connectionApprovalSupportsAllFourRemoteServicesAndNormalizesIds() {
+    fun connectionApprovalSupportsAllFiveRemoteServicesAndNormalizesIds() {
         val cases =
             listOf(
-                "exec" to RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
-                "fs" to RemoteDeviceDirectoryDevicesItemServicesItemService.FS,
-                "forward" to RemoteDeviceDirectoryDevicesItemServicesItemService.FORWARD,
-                "desktop" to RemoteDeviceDirectoryDevicesItemServicesItemService.DESKTOP,
+                "exec" to RemoteDeviceService.EXEC,
+                "fs" to RemoteDeviceService.FS,
+                "forward" to RemoteDeviceService.FORWARD,
+                "desktop" to RemoteDeviceService.DESKTOP,
+                "resources" to RemoteDeviceService.RESOURCES,
             )
         for ((param, expected) in cases) {
             val url =

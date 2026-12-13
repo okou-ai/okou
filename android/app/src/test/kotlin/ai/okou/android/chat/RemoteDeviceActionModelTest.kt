@@ -2,10 +2,13 @@ package ai.okou.android.chat
 
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.RemoteDeviceService
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.RemoteDevice
 import ai.okou.android.api.generated.RemoteDeviceDirectory
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItem
+import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemResourcePolicy
+import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemResourcePolicyAction
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItem
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemAction
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemService
@@ -995,18 +998,13 @@ internal abstract class RemoteDeviceActionFixture {
         val directoryChanges = MutableSharedFlow<Unit>()
         val history = MutableStateFlow(ConversationUiState())
         val grants = mutableListOf<Pair<String, String>>()
-        val serviceGrants =
-            mutableListOf<
-                Triple<String, RemoteDeviceDirectoryDevicesItemServicesItemService, String>,
-            >()
+        val serviceGrants = mutableListOf<Triple<String, RemoteDeviceService, String>>()
         val sends = mutableListOf<SendRequestVariant1>()
         val recorded = mutableSetOf<String>()
         val observations = mutableListOf<String>()
         val refreshedChats = mutableListOf<String>()
         var beforeGrant: suspend () -> Unit = {}
-        var beforeServiceGrant:
-            suspend (RemoteDeviceDirectoryDevicesItemServicesItemService) -> Unit =
-            {}
+        var beforeServiceGrant: suspend (RemoteDeviceService) -> Unit = {}
         var beforeSend: suspend () -> Unit = {}
         var disposition = TextDisposition.Queued
         var beforeObservation: suspend () -> Unit = {}
@@ -1015,8 +1013,14 @@ internal abstract class RemoteDeviceActionFixture {
         }
         private var grantConfirmed = false
         var servicePolicies: List<RemoteDeviceDirectoryDevicesItemServicesItem>? = null
+        var resourcePolicy: RemoteDeviceDirectoryDevicesItemResourcePolicy? = null
         var readDirectory: suspend () -> RemoteDeviceDirectory = {
-            directory("Desktop", granted = grantConfirmed, services = servicePolicies)
+            directory(
+                "Desktop",
+                granted = grantConfirmed,
+                services = servicePolicies,
+                resourcePolicy = resourcePolicy,
+            )
         }
         var directoryReads = 0
         private var ownerCount = 0
@@ -1041,6 +1045,7 @@ internal abstract class RemoteDeviceActionFixture {
             granted: Boolean = false,
             expiry: Instant? = null,
             services: List<RemoteDeviceDirectoryDevicesItemServicesItem>? = null,
+            resourcePolicy: RemoteDeviceDirectoryDevicesItemResourcePolicy? = null,
         ) =
             RemoteDeviceDirectory(
                 listOf(
@@ -1051,6 +1056,7 @@ internal abstract class RemoteDeviceActionFixture {
                         expiry?.toString(),
                         emptyList(),
                         services = services,
+                        resourcePolicy = resourcePolicy,
                     ),
                 ),
             )
@@ -1077,16 +1083,36 @@ internal abstract class RemoteDeviceActionFixture {
 
         override suspend fun approveRemoteDeviceService(
             deviceId: String,
-            service: RemoteDeviceDirectoryDevicesItemServicesItemService,
+            service: RemoteDeviceService,
             threadId: String,
         ) {
             serviceGrants += Triple(deviceId, service, threadId)
             beforeServiceGrant(service)
+            val expiresAt = (clock.now() + 1.hours).toString()
+            if (service == RemoteDeviceService.RESOURCES) {
+                resourcePolicy =
+                    resourcePolicy?.copy(
+                        action = RemoteDeviceDirectoryDevicesItemResourcePolicyAction.ALLOW,
+                        expiresAt = expiresAt,
+                    )
+                return
+            }
+            val wireService =
+                when (service) {
+                    RemoteDeviceService.EXEC ->
+                        RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC
+                    RemoteDeviceService.FS -> RemoteDeviceDirectoryDevicesItemServicesItemService.FS
+                    RemoteDeviceService.FORWARD ->
+                        RemoteDeviceDirectoryDevicesItemServicesItemService.FORWARD
+                    RemoteDeviceService.DESKTOP ->
+                        RemoteDeviceDirectoryDevicesItemServicesItemService.DESKTOP
+                    RemoteDeviceService.RESOURCES -> error("Handled above")
+                }
             servicePolicies = servicePolicies?.map { policy ->
-                if (policy.service == service) {
+                if (policy.service == wireService) {
                     policy.copy(
                         action = RemoteDeviceDirectoryDevicesItemServicesItemAction.ALLOW,
-                        expiresAt = (clock.now() + 1.hours).toString(),
+                        expiresAt = expiresAt,
                     )
                 } else {
                     policy

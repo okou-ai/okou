@@ -1,7 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
-import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemService
+import ai.okou.android.api.RemoteDeviceService
 import ai.okou.android.chat.RemoteDeviceActionModel.DirectoryStatus
 import ai.okou.android.chat.RemoteDeviceActionModel.Phase
 import androidx.annotation.StringRes
@@ -141,13 +141,11 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
 }
 
 @StringRes
-private fun RemoteDeviceDirectoryDevicesItemServicesItemService.labelRes(): Int =
+private fun RemoteDeviceService.labelRes(): Int =
     when (this) {
-        RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC ->
-            R.string.chat_remote_service_exec
-        RemoteDeviceDirectoryDevicesItemServicesItemService.FS -> R.string.chat_remote_service_fs
-        RemoteDeviceDirectoryDevicesItemServicesItemService.FORWARD ->
-            R.string.chat_remote_service_forward
-        RemoteDeviceDirectoryDevicesItemServicesItemService.DESKTOP ->
-            R.string.chat_remote_service_desktop
+        RemoteDeviceService.EXEC -> R.string.chat_remote_service_exec
+        RemoteDeviceService.FS -> R.string.chat_remote_service_fs
+        RemoteDeviceService.FORWARD -> R.string.chat_remote_service_forward
+        RemoteDeviceService.DESKTOP -> R.string.chat_remote_service_desktop
+        RemoteDeviceService.RESOURCES -> R.string.chat_remote_service_resources
     }

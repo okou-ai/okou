@@ -1,11 +1,13 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.RemoteDeviceService
 import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.generated.RemoteDevice
 import ai.okou.android.api.generated.RemoteDeviceDirectory
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItem
+import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemResourcePolicyAction
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemAction
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemService
 import ai.okou.android.api.isWorkspaceSessionFailure
@@ -33,7 +35,7 @@ interface RemoteDeviceActionService {
 
     suspend fun approveRemoteDeviceService(
         deviceId: String,
-        service: RemoteDeviceDirectoryDevicesItemServicesItemService,
+        service: RemoteDeviceService,
         threadId: String,
     )
 }
@@ -44,7 +46,7 @@ internal data class RemoteDeviceRequest(
     val actionId: String,
     val reason: String,
     val callbackPrompt: String?,
-    val service: RemoteDeviceDirectoryDevicesItemServicesItemService? = null,
+    val service: RemoteDeviceService? = null,
 ) {
     val key: Pair<String, String>
         get() = threadId to actionId
@@ -535,7 +537,7 @@ internal constructor(
 
     private suspend fun reconcileServiceApprovalNotFound(
         request: RemoteDeviceRequest,
-        service: RemoteDeviceDirectoryDevicesItemServicesItemService,
+        service: RemoteDeviceService,
         input: ChatActionContinuation.Input?,
     ) {
         // HTTP 404 proves the service approval write did not execute, so leave Approving before
@@ -673,25 +675,60 @@ internal constructor(
     }
 }
 
+private data class ResolvedServicePolicy(
+    val allow: Boolean,
+    val deny: Boolean,
+    val expiresAt: String?,
+)
+
+private fun RemoteDeviceService.toWireService():
+    RemoteDeviceDirectoryDevicesItemServicesItemService? =
+    when (this) {
+        RemoteDeviceService.EXEC -> RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC
+        RemoteDeviceService.FS -> RemoteDeviceDirectoryDevicesItemServicesItemService.FS
+        RemoteDeviceService.FORWARD -> RemoteDeviceDirectoryDevicesItemServicesItemService.FORWARD
+        RemoteDeviceService.DESKTOP -> RemoteDeviceDirectoryDevicesItemServicesItemService.DESKTOP
+        RemoteDeviceService.RESOURCES -> null
+    }
+
+private fun RemoteDeviceDirectoryDevicesItem.policyFor(
+    service: RemoteDeviceService,
+): ResolvedServicePolicy? {
+    val policies = services ?: return null
+    if (service == RemoteDeviceService.RESOURCES) {
+        val policy = resourcePolicy ?: return null
+        return ResolvedServicePolicy(
+            allow = policy.action == RemoteDeviceDirectoryDevicesItemResourcePolicyAction.ALLOW,
+            deny = policy.action == RemoteDeviceDirectoryDevicesItemResourcePolicyAction.DENY,
+            expiresAt = policy.expiresAt,
+        )
+    }
+    val wireService = service.toWireService() ?: return null
+    val policy = policies.find { it.service == wireService } ?: return null
+    return ResolvedServicePolicy(
+        allow = policy.action == RemoteDeviceDirectoryDevicesItemServicesItemAction.ALLOW,
+        deny = policy.action == RemoteDeviceDirectoryDevicesItemServicesItemAction.DENY,
+        expiresAt = policy.expiresAt,
+    )
+}
+
 internal fun RemoteDeviceDirectoryDevicesItem.isAvailableFor(
-    service: RemoteDeviceDirectoryDevicesItemServicesItemService?,
+    service: RemoteDeviceService?,
 ): Boolean {
-    val policies = services
-    if (policies == null) return service == null
+    if (services == null) return service == null
     if (service == null) return false
-    val policy = policies.find { it.service == service } ?: return false
-    return policy.action != RemoteDeviceDirectoryDevicesItemServicesItemAction.DENY
+    val policy = policyFor(service) ?: return false
+    return !policy.deny
 }
 
 private fun RemoteDeviceDirectoryDevicesItem.hasActiveAccess(
-    service: RemoteDeviceDirectoryDevicesItemServicesItemService?,
+    service: RemoteDeviceService?,
     now: Instant,
 ): Boolean {
     if (!isAvailableFor(service)) return false
-    val policies = services
-    if (policies != null) {
-        val policy = policies.find { it.service == service } ?: return false
-        if (policy.action != RemoteDeviceDirectoryDevicesItemServicesItemAction.ALLOW) return false
+    if (services != null) {
+        val policy = service?.let(::policyFor) ?: return false
+        if (!policy.allow) return false
         val expiresAt = policy.expiresAt ?: return true
         return parseInstant(expiresAt)?.let { it > now } == true
     }
@@ -701,12 +738,11 @@ private fun RemoteDeviceDirectoryDevicesItem.hasActiveAccess(
 }
 
 private fun RemoteDeviceDirectoryDevicesItem.activeExpiry(
-    service: RemoteDeviceDirectoryDevicesItemServicesItemService?,
+    service: RemoteDeviceService?,
 ): Instant? {
-    val policies = services
-    if (policies != null) {
-        val policy = policies.find { it.service == service } ?: return null
-        if (policy.action != RemoteDeviceDirectoryDevicesItemServicesItemAction.ALLOW) return null
+    if (services != null) {
+        val policy = service?.let(::policyFor) ?: return null
+        if (!policy.allow) return null
         return policy.expiresAt?.let(::parseInstant)
     }
     if (service != null) return null
@@ -714,13 +750,24 @@ private fun RemoteDeviceDirectoryDevicesItem.activeExpiry(
 }
 
 private fun RemoteDeviceDirectoryDevicesItem.withApprovedService(
-    service: RemoteDeviceDirectoryDevicesItemServicesItemService,
+    service: RemoteDeviceService,
     expiresAt: String,
 ): RemoteDeviceDirectoryDevicesItem {
     val current = services ?: return this
+    if (service == RemoteDeviceService.RESOURCES) {
+        val policy = resourcePolicy ?: return this
+        return copy(
+            resourcePolicy =
+                policy.copy(
+                    action = RemoteDeviceDirectoryDevicesItemResourcePolicyAction.ALLOW,
+                    expiresAt = expiresAt,
+                ),
+        )
+    }
+    val wireService = service.toWireService() ?: return this
     var updated = false
     val next = current.map { policy ->
-        if (policy.service == service) {
+        if (policy.service == wireService) {
             updated = true
             policy.copy(
                 action = RemoteDeviceDirectoryDevicesItemServicesItemAction.ALLOW,
@@ -758,7 +805,28 @@ private fun RemoteDeviceDirectoryDevicesItem.withExpiredGrantsCleared(
             policy
         }
     }
-    return if (changed) copy(accessAllowed = nextAccessAllowed, services = nextServices) else this
+    val nextResourcePolicy = resourcePolicy?.let { policy ->
+        if (
+            services != null &&
+                policy.action == RemoteDeviceDirectoryDevicesItemResourcePolicyAction.ALLOW &&
+                policy.expiresAt?.let(::parseInstant)?.let { it <= elapsed } == true
+        ) {
+            changed = true
+            policy.copy(
+                action = RemoteDeviceDirectoryDevicesItemResourcePolicyAction.ASK,
+                expiresAt = null,
+            )
+        } else {
+            policy
+        }
+    }
+    return if (changed)
+        copy(
+            accessAllowed = nextAccessAllowed,
+            services = nextServices,
+            resourcePolicy = nextResourcePolicy,
+        )
+    else this
 }
 
 private fun parseInstant(value: String): Instant? = runCatching { Instant.parse(value) }.getOrNull()

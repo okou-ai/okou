@@ -2,6 +2,7 @@ package ai.okou.android.auth
 
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.RemoteDeviceService
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.SignedTransferHttpException
@@ -27,7 +28,6 @@ import ai.okou.android.api.generated.InputStatusVariant3Status
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.PersonalInstructions
 import ai.okou.android.api.generated.ProjectArchive
-import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemService
 import ai.okou.android.api.generated.ReorderProjectRequest
 import ai.okou.android.api.generated.RunActivitySummaryStatus
 import ai.okou.android.api.generated.SendRequest
@@ -270,7 +270,7 @@ class CanonicalWorkspaceSession(
 
     override suspend fun approveRemoteDeviceService(
         deviceId: String,
-        service: RemoteDeviceDirectoryDevicesItemServicesItemService,
+        service: RemoteDeviceService,
         threadId: String,
     ) = api.approveRemoteDeviceService(deviceId, service, threadId)
 

@@ -1,6 +1,8 @@
 package ai.okou.android.api
 
 import ai.okou.android.api.generated.RemoteDevice
+import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemResourcePolicy
+import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemResourcePolicyAction
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItem
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemAction
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemService
@@ -45,12 +47,15 @@ class RemoteDeviceApprovalApiTest {
                                   "sshDependencyIds": []
                                 }
                               ],
+                              "ownerAccess": true,
+                              "supportsResources": true,
                               "services": [
                                 {"service": "exec", "action": "allow", "expiresAt": "$expiry"},
                                 {"service": "fs", "action": "ask", "expiresAt": null},
                                 {"service": "forward", "action": "deny", "expiresAt": null},
                                 {"service": "desktop", "action": "ask", "expiresAt": null}
-                              ]
+                              ],
+                              "resourcePolicy": {"action": "ask", "expiresAt": null}
                             },
                             {
                               "id": "$phoneId",
@@ -104,9 +109,19 @@ class RemoteDeviceApprovalApiTest {
                         ),
                         desktop.services,
                     )
+                    assertEquals(true, desktop.ownerAccess)
+                    assertEquals(true, desktop.supportsResources)
+                    assertEquals(
+                        RemoteDeviceDirectoryDevicesItemResourcePolicy(
+                            RemoteDeviceDirectoryDevicesItemResourcePolicyAction.ASK,
+                            null,
+                        ),
+                        desktop.resourcePolicy,
+                    )
                     val phone = directory.devices[1]
                     assertEquals(phoneId, phone.id)
                     assertNull(phone.services)
+                    assertNull(phone.resourcePolicy)
                 }
             val recorded = server.takeRequest()
             assertEquals("GET", recorded.method)
@@ -145,10 +160,11 @@ class RemoteDeviceApprovalApiTest {
     fun approveRemoteDeviceServicePutsCanonicalApprovePayloadForEveryService() = runTest {
         val cases =
             listOf(
-                RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC to "exec",
-                RemoteDeviceDirectoryDevicesItemServicesItemService.FS to "fs",
-                RemoteDeviceDirectoryDevicesItemServicesItemService.FORWARD to "forward",
-                RemoteDeviceDirectoryDevicesItemServicesItemService.DESKTOP to "desktop",
+                RemoteDeviceService.EXEC to "exec",
+                RemoteDeviceService.FS to "fs",
+                RemoteDeviceService.FORWARD to "forward",
+                RemoteDeviceService.DESKTOP to "desktop",
+                RemoteDeviceService.RESOURCES to "resources",
             )
         MockWebServer().use { server ->
             repeat(cases.size) { server.enqueue(MockResponse().setResponseCode(204)) }

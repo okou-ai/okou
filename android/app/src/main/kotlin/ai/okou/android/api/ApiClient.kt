@@ -40,7 +40,6 @@ import ai.okou.android.api.generated.ProjectSnapshot
 import ai.okou.android.api.generated.ReconcileAndroidNotificationsRequest
 import ai.okou.android.api.generated.ReconcileAndroidNotificationsResponse
 import ai.okou.android.api.generated.RegisterAndroidPushRequest
-import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemService
 import ai.okou.android.api.generated.RenameProjectRequest
 import ai.okou.android.api.generated.RenameThreadRequest
 import ai.okou.android.api.generated.ReorderPinnedThreadRequest
@@ -330,7 +329,7 @@ class ApiClient(
 
     suspend fun approveRemoteDeviceService(
         deviceId: String,
-        service: RemoteDeviceDirectoryDevicesItemServicesItemService,
+        service: RemoteDeviceService,
         threadId: String,
     ) {
         writeNoContent {
@@ -788,15 +787,21 @@ class ApiClient(
     }
 }
 
-private fun RemoteDeviceDirectoryDevicesItemServicesItemService.toApproveService():
+enum class RemoteDeviceService {
+    EXEC,
+    FS,
+    FORWARD,
+    DESKTOP,
+    RESOURCES,
+}
+
+private fun RemoteDeviceService.toApproveService():
     SetRemoteDeviceServiceAccessRequestVariant4Service =
     when (this) {
-        RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC ->
-            SetRemoteDeviceServiceAccessRequestVariant4Service.EXEC
-        RemoteDeviceDirectoryDevicesItemServicesItemService.FS ->
-            SetRemoteDeviceServiceAccessRequestVariant4Service.FS
-        RemoteDeviceDirectoryDevicesItemServicesItemService.FORWARD ->
-            SetRemoteDeviceServiceAccessRequestVariant4Service.FORWARD
-        RemoteDeviceDirectoryDevicesItemServicesItemService.DESKTOP ->
-            SetRemoteDeviceServiceAccessRequestVariant4Service.DESKTOP
+        RemoteDeviceService.EXEC -> SetRemoteDeviceServiceAccessRequestVariant4Service.EXEC
+        RemoteDeviceService.FS -> SetRemoteDeviceServiceAccessRequestVariant4Service.FS
+        RemoteDeviceService.FORWARD -> SetRemoteDeviceServiceAccessRequestVariant4Service.FORWARD
+        RemoteDeviceService.DESKTOP -> SetRemoteDeviceServiceAccessRequestVariant4Service.DESKTOP
+        RemoteDeviceService.RESOURCES ->
+            SetRemoteDeviceServiceAccessRequestVariant4Service.RESOURCES
     }

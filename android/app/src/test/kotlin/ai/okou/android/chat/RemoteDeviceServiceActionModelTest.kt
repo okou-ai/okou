@@ -1,6 +1,9 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.RemoteDeviceService
+import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemResourcePolicy
+import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemResourcePolicyAction
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItem
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemAction
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemService
@@ -20,8 +23,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() {
     private fun serviceRequest(
-        service: RemoteDeviceDirectoryDevicesItemServicesItemService =
-            RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
+        service: RemoteDeviceService = RemoteDeviceService.EXEC,
         callbackPrompt: String? = request.callbackPrompt,
         actionId: String = request.actionId,
     ) = request.copy(actionId = actionId, callbackPrompt = callbackPrompt, service = service)
@@ -82,11 +84,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             assertTrue(fixture.grants.isEmpty())
             assertEquals(
                 listOf(
-                    Triple(
-                        execRequest.deviceId,
-                        RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
-                        execRequest.threadId,
-                    ),
+                    Triple(execRequest.deviceId, RemoteDeviceService.EXEC, execRequest.threadId),
                 ),
                 fixture.serviceGrants,
             )
@@ -126,13 +124,13 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
         withFixture { fixture ->
             val execReq =
                 serviceRequest(
-                    RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
+                    RemoteDeviceService.EXEC,
                     callbackPrompt = null,
                     actionId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
                 )
             val fsReq =
                 serviceRequest(
-                    RemoteDeviceDirectoryDevicesItemServicesItemService.FS,
+                    RemoteDeviceService.FS,
                     callbackPrompt = null,
                     actionId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
                 )
@@ -173,13 +171,13 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
         withFixture { fixture ->
             val execReq =
                 serviceRequest(
-                    RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
+                    RemoteDeviceService.EXEC,
                     callbackPrompt = null,
                     actionId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
                 )
             val desktopReq =
                 serviceRequest(
-                    RemoteDeviceDirectoryDevicesItemServicesItemService.DESKTOP,
+                    RemoteDeviceService.DESKTOP,
                     callbackPrompt = null,
                     actionId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
                 )
@@ -580,16 +578,8 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
     @Test
     fun conflictingServiceForSameActionIdBecomesUnavailable() = runTest {
         withFixture { fixture ->
-            val execReq =
-                serviceRequest(
-                    RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
-                    callbackPrompt = null,
-                )
-            val fsReq =
-                serviceRequest(
-                    RemoteDeviceDirectoryDevicesItemServicesItemService.FS,
-                    callbackPrompt = null,
-                )
+            val execReq = serviceRequest(RemoteDeviceService.EXEC, callbackPrompt = null)
+            val fsReq = serviceRequest(RemoteDeviceService.FS, callbackPrompt = null)
             fixture.servicePolicies =
                 listOf(
                     policy(
@@ -608,6 +598,162 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             assertEquals(Phase.Unavailable, fixture.phase(fsReq))
 
             fixture.model.allow(fsReq)
+            runCurrent()
+            assertTrue(fixture.serviceGrants.isEmpty())
+        }
+    }
+
+    @Test
+    fun resourcePolicyApprovesReconcilesAuthoritativeExpiryAndExpiresIndependently() = runTest {
+        withFixture { fixture ->
+            val resourcesReq = serviceRequest(RemoteDeviceService.RESOURCES, callbackPrompt = null)
+            fixture.servicePolicies =
+                listOf(
+                    policy(
+                        RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
+                        RemoteDeviceDirectoryDevicesItemServicesItemAction.ALLOW,
+                    ),
+                )
+            fixture.resourcePolicy =
+                RemoteDeviceDirectoryDevicesItemResourcePolicy(
+                    RemoteDeviceDirectoryDevicesItemResourcePolicyAction.ASK,
+                    null,
+                )
+            val authoritativeExpiry = fixture.clock.now() + 15.seconds
+            val refreshGate = CompletableDeferred<Unit>()
+            fixture.beforeServiceGrant = {
+                fixture.readDirectory = {
+                    refreshGate.await()
+                    fixture.directory(
+                        "Build Mac",
+                        granted = true,
+                        services =
+                            listOf(
+                                policy(
+                                    RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
+                                    RemoteDeviceDirectoryDevicesItemServicesItemAction.ALLOW,
+                                ),
+                            ),
+                        resourcePolicy =
+                            RemoteDeviceDirectoryDevicesItemResourcePolicy(
+                                RemoteDeviceDirectoryDevicesItemResourcePolicyAction.ALLOW,
+                                authoritativeExpiry.toString(),
+                            ),
+                    )
+                }
+            }
+            fixture.model.activate(resourcesReq)
+            runCurrent()
+            assertEquals(Phase.Ready, fixture.phase(resourcesReq))
+
+            fixture.model.allow(resourcesReq)
+            runCurrent()
+            assertEquals(Phase.Allowed, fixture.phase(resourcesReq))
+            assertTrue(fixture.grants.isEmpty())
+            assertEquals(
+                listOf(
+                    Triple(
+                        resourcesReq.deviceId,
+                        RemoteDeviceService.RESOURCES,
+                        resourcesReq.threadId,
+                    ),
+                ),
+                fixture.serviceGrants,
+            )
+
+            refreshGate.complete(Unit)
+            runCurrent()
+            assertEquals(Phase.Allowed, fixture.phase(resourcesReq))
+
+            advanceTimeBy(15_000)
+            runCurrent()
+            assertEquals(Phase.Ready, fixture.phase(resourcesReq))
+            val device = checkNotNull(fixture.model.state.value.devices[resourcesReq.deviceId])
+            assertEquals(
+                RemoteDeviceDirectoryDevicesItemResourcePolicyAction.ASK,
+                device.resourcePolicy?.action,
+            )
+            assertEquals(
+                RemoteDeviceDirectoryDevicesItemServicesItemAction.ALLOW,
+                device.services
+                    ?.single {
+                        it.service == RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC
+                    }
+                    ?.action,
+            )
+        }
+    }
+
+    @Test
+    fun resourcePolicyRespectsDenyMissingEmptyServicesAndLegacyDevices() = runTest {
+        // Empty services list with resourcePolicy = DENY is unavailable, and recovers on ASK/ALLOW.
+        withFixture { fixture ->
+            val resourcesReq = serviceRequest(RemoteDeviceService.RESOURCES, callbackPrompt = null)
+            fixture.servicePolicies = emptyList()
+            fixture.resourcePolicy =
+                RemoteDeviceDirectoryDevicesItemResourcePolicy(
+                    RemoteDeviceDirectoryDevicesItemResourcePolicyAction.DENY,
+                    null,
+                )
+            fixture.model.activate(resourcesReq)
+            runCurrent()
+            assertEquals(Phase.Unavailable, fixture.phase(resourcesReq))
+
+            fixture.resourcePolicy =
+                RemoteDeviceDirectoryDevicesItemResourcePolicy(
+                    RemoteDeviceDirectoryDevicesItemResourcePolicyAction.ASK,
+                    null,
+                )
+            fixture.directoryChanges.emit(Unit)
+            runCurrent()
+            assertEquals(Phase.Ready, fixture.phase(resourcesReq))
+
+            // 404 race when externally allowed reconciles cleanly and sends follow-up once.
+            val callbackReq =
+                serviceRequest(
+                    RemoteDeviceService.RESOURCES,
+                    actionId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+                )
+            fixture.beforeServiceGrant = {
+                fixture.resourcePolicy =
+                    RemoteDeviceDirectoryDevicesItemResourcePolicy(
+                        RemoteDeviceDirectoryDevicesItemResourcePolicyAction.ALLOW,
+                        (fixture.clock.now() + 10.minutes).toString(),
+                    )
+                throw ApiFailure.Http(404, null, "Not found", null)
+            }
+            fixture.model.activate(callbackReq)
+            runCurrent()
+            fixture.model.allow(callbackReq)
+            runCurrent()
+            assertEquals(Phase.Continued, fixture.phase(callbackReq))
+            assertEquals(listOf(callbackReq.actionId), fixture.sends.map { it.clientEventId })
+        }
+
+        // Missing resourcePolicy on service-scoped device is unavailable.
+        withFixture { fixture ->
+            val resourcesReq = serviceRequest(RemoteDeviceService.RESOURCES, callbackPrompt = null)
+            fixture.servicePolicies = emptyList()
+            fixture.resourcePolicy = null
+            fixture.model.activate(resourcesReq)
+            runCurrent()
+            assertEquals(Phase.Unavailable, fixture.phase(resourcesReq))
+        }
+
+        // Legacy device without services list ignores resourcePolicy (matches Web
+        // readDirectoryItem).
+        withFixture { fixture ->
+            val resourcesReq = serviceRequest(RemoteDeviceService.RESOURCES, callbackPrompt = null)
+            fixture.servicePolicies = null
+            fixture.resourcePolicy =
+                RemoteDeviceDirectoryDevicesItemResourcePolicy(
+                    RemoteDeviceDirectoryDevicesItemResourcePolicyAction.ASK,
+                    null,
+                )
+            fixture.model.activate(resourcesReq)
+            runCurrent()
+            assertEquals(Phase.Unavailable, fixture.phase(resourcesReq))
+            fixture.model.allow(resourcesReq)
             runCurrent()
             assertTrue(fixture.serviceGrants.isEmpty())
         }

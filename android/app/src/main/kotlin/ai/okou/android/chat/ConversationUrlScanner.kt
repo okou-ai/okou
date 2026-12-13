@@ -1,8 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
+import ai.okou.android.api.RemoteDeviceService
 import ai.okou.android.api.generated.ApiHeaders
-import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemService
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.util.Locale
@@ -466,14 +466,13 @@ internal fun isRemoteDeviceApprovalUrl(url: HttpUrl): Boolean {
     return "remoteConnectionApproval" in params || "remoteDeviceApproval" in params
 }
 
-private fun parseRemoteService(
-    value: String?,
-): RemoteDeviceDirectoryDevicesItemServicesItemService? =
+private fun parseRemoteService(value: String?): RemoteDeviceService? =
     when (value) {
-        "exec" -> RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC
-        "fs" -> RemoteDeviceDirectoryDevicesItemServicesItemService.FS
-        "forward" -> RemoteDeviceDirectoryDevicesItemServicesItemService.FORWARD
-        "desktop" -> RemoteDeviceDirectoryDevicesItemServicesItemService.DESKTOP
+        "exec" -> RemoteDeviceService.EXEC
+        "fs" -> RemoteDeviceService.FS
+        "forward" -> RemoteDeviceService.FORWARD
+        "desktop" -> RemoteDeviceService.DESKTOP
+        "resources" -> RemoteDeviceService.RESOURCES
         else -> null
     }
 
