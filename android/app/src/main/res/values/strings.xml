@@ -148,6 +148,7 @@
     <string name="chat_remote_service_forward">Forward any reachable TCP port</string>
     <string name="chat_remote_service_desktop">Remote desktop</string>
     <string name="chat_remote_service_resources">Resources</string>
+    <string name="chat_remote_mac_access_scope">Across all your chats, the agent can run commands, access files and the network, control this Mac and view resource usage.</string>
     <string name="chat_remote_authorization_unavailable">This remote access link is no longer valid. Ask Okou to request remote device access.</string>
     <string name="chat_remote_allow">Allow for 1 hour</string>
     <string name="chat_remote_checking">Checking request…</string>

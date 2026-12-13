@@ -146,6 +146,7 @@
     <string name="chat_remote_service_forward">接続可能な任意の TCP ポートを転送</string>
     <string name="chat_remote_service_desktop">リモートデスクトップ</string>
     <string name="chat_remote_service_resources">リソース</string>
+    <string name="chat_remote_mac_access_scope">すべてのチャットで、エージェントはコマンドの実行、ファイルとネットワークへのアクセス、このMacの操作、リソース使用状況の確認ができます。</string>
     <string name="chat_remote_authorization_unavailable">このリモートアクセスリンクは無効になりました。リモートデバイスへのアクセスを申請するよう Okou に依頼してください。</string>
     <string name="chat_remote_allow">1 時間許可する</string>
     <string name="chat_remote_checking">リクエストを確認中…</string>
