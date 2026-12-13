@@ -1,168 +1,127 @@
-import type { RunWorkSection } from "../../signals/chat-page/run-work-folding.ts";
-import { MarkdownEventBody } from "../components/markdown.tsx";
-import {
-  RUN_DIAGNOSTICS_RETENTION_DAYS,
-  type RunDiagnostics,
-} from "@okouai/api-contracts/validators/run-diagnostics";
+import type { RunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
+import type { ContextSnapshot } from "@okouai/core/node-tunnel/agent-context";
+import { Popover, PopoverTrigger, PopoverContent } from "@okouai/ui";
+import { useGet } from "ccstate-react";
+import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import type { Computed } from "ccstate";
 import {
   compactNumberFormat$,
-  oneDecimalFormat$,
-  millisecondFormat$,
   numberFormat$,
+  oneDecimalFormat$,
   percentFormat$,
 } from "../../signals/locale-formatters.ts";
-import type { ContextSnapshot } from "@okouai/core/node-tunnel/agent-context";
-import { Button, ElapsedTime } from "@okouai/ui";
-import {
-  useGet,
-  useSet,
-  useLoadable,
-  useLastLoadable,
-  useLastResolved,
-} from "ccstate-react";
-import { X } from "lucide-react";
-import { useTranslation } from "react-i18next";
-import {
-  diagnosticsEnabled$,
-  retryAgentContext$,
-  type AgentContextSignals,
-} from "../../signals/agent-context.ts";
-import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 
-const runtimeNames = {
-  codex: "Codex",
-  pi: "Pi",
-  "claude-code": "Claude Code",
-  antigravity: "Antigravity",
-} as const;
-
-function ContextUsage({ snapshot }: { snapshot: ContextSnapshot }) {
-  const { t } = useTranslation();
-  const format = useGet(numberFormat$);
-  const percent = useGet(percentFormat$);
-  const { input, window: limit, runtime } = snapshot;
-  const amount = input === null ? "—" : format.format(input);
-  const ratio = limit && input !== null ? input / limit : null;
-  const estimate = runtime === "pi" && input !== null ? "≈" : "";
+type Usage = NonNullable<RunDiagnostics["usage"]>;
+function Meter({ fraction }: { fraction: number }) {
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <div className="text-3xl font-medium tracking-tight">
-          {ratio === null
-            ? t(
-                ($) => {
-                  return $.agentContext.inputTokens;
-                },
-                { input: amount },
-              )
-            : estimate + percent.format(ratio)}
-        </div>
-        {limit && input !== null ? (
-          <div className="text-sm text-muted-foreground">
-            {t(
-              ($) => {
-                return $.agentContext.tokens;
-              },
-              { input: estimate + amount, limit: format.format(limit) },
-            )}
-          </div>
-        ) : null}
-      </div>
-      {ratio === null ? null : (
-        <div className="h-2 overflow-hidden rounded-full bg-muted">
-          <div
-            className="h-full rounded-full bg-primary transition-[width]"
-            style={{ width: Math.min(100, 100 * ratio) + "%" }}
-          />
-        </div>
-      )}
-    </div>
+    <span
+      aria-hidden
+      className="block h-1 overflow-hidden rounded-full bg-muted"
+    >
+      <span
+        className="block h-full rounded-full bg-foreground/60"
+        style={{ width: Math.min(100, 100 * fraction) + "%" }}
+      />
+    </span>
   );
 }
-
-export function AgentContextPanel({
-  thread,
-  signals,
+function Metric({
+  children,
+  details,
 }: {
-  thread: ChatPanelSignals;
-  signals: AgentContextSignals;
+  children: ReactNode;
+  details: ReactNode;
+}) {
+  return (
+    <Popover>
+      <PopoverTrigger
+        openOnHover
+        delay={0}
+        className="inline-flex min-h-7 items-center gap-1 hover:text-foreground aria-expanded:text-foreground"
+      >
+        {children}
+      </PopoverTrigger>
+      <PopoverContent
+        side="bottom"
+        sideOffset={8}
+        className="p-3 text-sm tabular-nums"
+      >
+        {details}
+      </PopoverContent>
+    </Popover>
+  );
+}
+function ContextMetric({
+  snapshot,
+  separator,
+}: {
+  snapshot: ContextSnapshot;
+  separator: boolean;
 }) {
   const { t } = useTranslation();
-
-  const enabled = useLastResolved(diagnosticsEnabled$);
-  const data = useLastLoadable(signals.diagnostics$);
-  const section = useGet(signals.section$);
-  const expired = useGet(signals.expired$);
-  const running = useGet(signals.running$);
-  const close = useSet(thread.sidebar.close$);
-
-  const details =
-    enabled && !expired && data.state === "hasData" ? data.data : undefined;
-  const snapshot = details?.context;
-  const usage = details?.usage;
-  const title = t(($) => {
+  const percent = useGet(percentFormat$);
+  const format = useGet(numberFormat$);
+  const { input, window: limit } = snapshot;
+  if (input === null || !limit) {
+    return null;
+  }
+  const ratio = input / limit;
+  const estimate = snapshot.runtime === "pi" ? "≈" : "";
+  const label = t(($) => {
     return $.agentContext.title;
   });
-  const runtime = snapshot ? runtimeNames[snapshot.runtime] : null;
+  const value = estimate + percent.format(ratio);
   return (
-    <section
-      aria-label={title}
-      className="flex h-full min-h-0 w-full flex-col bg-background"
-    >
-      <header className="flex min-h-14 items-center gap-2 border-b border-border/60 px-4">
-        <h2 className="flex-1 text-sm font-medium">
-          {runtime ? `${title} · ${runtime}` : title}
-        </h2>
-        <Button
-          variant="quiet"
-          size="icon-sm"
-          onClick={close}
-          aria-label={t(($) => {
-            return $.actions.close;
-          })}
-        >
-          <X size={16} />
-        </Button>
-      </header>
-      <div className="min-h-0 flex-1 overflow-y-auto p-5">
-        <div className="space-y-5 text-sm tabular-nums">
-          <div className="flex items-center justify-between font-medium">
-            {t(($) => {
-              return $.agentContext.details;
-            })}
-            <span className="font-normal text-muted-foreground">
-              {running
-                ? t(($) => {
-                    return $.agentContext.live;
-                  })
-                : t(($) => {
-                    return $.agentContext.ended;
-                  })}
-            </span>
-          </div>
-          <RunStats
-            section={section}
-            running={running}
-            durationOnly={expired || !enabled}
-            usage={usage}
-          />
-          {!details ? <Availability signals={signals} /> : null}
-          {usage ? <UsageRows usage={usage} /> : null}
-          {snapshot ? (
-            <div className="space-y-5 border-t border-border/60 pt-5">
-              <ContextUsage snapshot={snapshot} />
-              <ContextBreakdown snapshot={snapshot} />
+    <>
+      {separator ? <span aria-hidden>·</span> : null}
+      <Metric
+        details={
+          <div className="space-y-3">
+            <div className="flex justify-between font-medium">
+              {label}
+              <span>{value}</span>
             </div>
-          ) : null}
-          {!expired && enabled && section.stepCount > 0 ? (
-            <RunSteps section={section} />
-          ) : null}
-        </div>
-      </div>
-    </section>
+            <div className="text-muted-foreground">
+              {t(
+                ($) => {
+                  return $.agentContext.tokens;
+                },
+                {
+                  input: estimate + format.format(input),
+                  limit: format.format(limit),
+                },
+              )}
+            </div>
+            <Meter fraction={ratio} />
+            <ContextBreakdown snapshot={snapshot} />
+          </div>
+        }
+      >
+        <svg
+          aria-hidden
+          className="size-3.5 shrink-0 -rotate-90"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.25"
+        >
+          <circle cx="8" cy="8" r="6" opacity="0.25" />
+          <circle
+            cx="8"
+            cy="8"
+            r="6"
+            pathLength="100"
+            strokeDasharray="100"
+            strokeDashoffset={100 - Math.min(100, 100 * ratio)}
+          />
+        </svg>
+        <span className="sr-only @md/thinking:not-sr-only">{label}</span>
+        {value}
+      </Metric>
+    </>
   );
 }
-
 function ContextBreakdown({ snapshot }: { snapshot: ContextSnapshot }) {
   const { t } = useTranslation();
   const percent = useGet(percentFormat$);
@@ -205,31 +164,19 @@ function ContextBreakdown({ snapshot }: { snapshot: ContextSnapshot }) {
     ],
   ] as const;
   return (
-    <div className="space-y-4 border-t border-border/60 pt-5">
-      <h3 className="sr-only">
-        {t(($) => {
-          return $.agentContext.breakdown;
-        })}
-      </h3>
+    <div className="space-y-2">
       {categories.map(([key, label]) => {
         if (!snapshot.bytes[key]) {
           return null;
         }
         const share = snapshot.bytes[key] / total;
         return (
-          <div key={key} className="space-y-1.5">
-            <div className="flex justify-between gap-2 text-sm">
-              <span>{label}</span>
-              <span className="text-muted-foreground">
-                {percent.format(share)}
-              </span>
-            </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-              <div
-                className="h-full rounded-full bg-foreground/60 transition-[width]"
-                style={{ width: 100 * share + "%" }}
-              />
-            </div>
+          <div key={key} className="flex items-center gap-2">
+            <span className="mr-auto text-muted-foreground">{label}</span>
+            <span className="w-16">
+              <Meter fraction={share} />
+            </span>
+            <span className="w-12 text-right">{percent.format(share)}</span>
           </div>
         );
       })}
@@ -237,173 +184,10 @@ function ContextBreakdown({ snapshot }: { snapshot: ContextSnapshot }) {
   );
 }
 
-type Usage = RunDiagnostics["usage"];
-function tokenCount(usage: NonNullable<Usage>, format: Intl.NumberFormat) {
-  return (
-    format.format(
-      usage.input + usage.cacheRead + usage.cacheCreation + usage.output,
-    ) + (usage.partial ? "+" : "")
-  );
-}
-function speed(usage: Usage, format: Intl.NumberFormat) {
-  const timing = usage?.timing;
-  return timing?.generationMs
-    ? format.format((timing.generated * 1000) / timing.generationMs) + " t/s"
-    : "—";
-}
-interface Times {
-  startTime: number;
-  endTime: number | undefined;
-}
-function RunDuration({
-  startTime,
-  endTime,
-  label = false,
-}: Times & { label?: boolean }) {
-  const { t } = useTranslation();
-  return (
-    <ElapsedTime startTime={startTime} endTime={endTime}>
-      {(elapsed) => {
-        const seconds = Math.max(1, Math.floor(elapsed / 1000));
-        const minutes = Math.floor(seconds / 60);
-        const duration = minutes
-          ? t(
-              ($) => {
-                return $.agentContext.minutesSeconds;
-              },
-              {
-                minutes,
-                seconds: seconds % 60,
-              },
-            )
-          : t(
-              ($) => {
-                return $.chat.run.duration.secondsShort;
-              },
-              { count: seconds },
-            );
-        if (!label) {
-          return duration;
-        }
-        return endTime === undefined
-          ? t(
-              ($) => {
-                return $.chat.run.workingFor;
-              },
-              { duration },
-            )
-          : t(
-              ($) => {
-                return $.chat.run.workedFor;
-              },
-              { duration },
-            );
-      }}
-    </ElapsedTime>
-  );
-}
-
-export function RunSummary({
-  signals,
-  startTime,
-  endTime,
-}: Times & { signals: AgentContextSignals }) {
-  const { t } = useTranslation();
-  const data = useLastLoadable(signals.diagnostics$);
-  const section = useGet(signals.section$);
-  const expired = useGet(signals.expired$);
-  const compact = useGet(compactNumberFormat$);
-  const decimal = useGet(oneDecimalFormat$);
-  const usage = data.state === "hasData" ? data.data?.usage : undefined;
-  const latest = section.endTime === endTime;
-  return (
-    <span className="inline-flex flex-wrap items-center gap-x-1.5 text-sm tabular-nums text-muted-foreground/80">
-      <span>
-        <RunDuration
-          label
-          startTime={latest ? section.startTime : startTime}
-          endTime={endTime}
-        />
-      </span>
-      {latest && !expired && usage ? (
-        <>
-          <span aria-hidden>·</span>
-          <span>
-            {t(
-              ($) => {
-                return $.agentContext.inputTokens;
-              },
-              {
-                input: tokenCount(usage, compact),
-              },
-            )}
-          </span>
-          <span aria-hidden>·</span>
-          <span>{speed(usage, decimal)}</span>
-        </>
-      ) : null}
-    </span>
-  );
-}
-function RunStats({
-  usage,
-  section,
-  running,
-  durationOnly,
-}: {
-  usage: Usage;
-  section: RunWorkSection;
-  running: boolean;
-  durationOnly: boolean;
-}) {
-  const { t } = useTranslation();
-  const decimal = useGet(oneDecimalFormat$);
-  const compact = useGet(compactNumberFormat$);
-  const stats = [
-    [
-      t(($) => {
-        return $.agentContext.duration;
-      }),
-      <RunDuration
-        key="time"
-        startTime={section.startTime}
-        endTime={running ? undefined : section.endTime}
-      />,
-    ],
-    [
-      t(($) => {
-        return $.agentContext.total;
-      }),
-      usage ? tokenCount(usage, compact) : "—",
-    ],
-    [
-      t(($) => {
-        return $.agentContext.speed;
-      }),
-      speed(usage, decimal),
-    ],
-  ] as const;
-  return (
-    <div className="grid grid-cols-3 gap-2">
-      {stats.slice(0, durationOnly ? 1 : 3).map(([label, value]) => {
-        return (
-          <div key={label}>
-            <div className="text-xs text-muted-foreground">{label}</div>
-            <div className="mt-1 text-lg font-medium tracking-tight">
-              {value}
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-function UsageRows({ usage }: { usage: NonNullable<Usage> }) {
+function UsageRows({ usage }: { usage: Usage }) {
   const { t } = useTranslation();
   const format = useGet(numberFormat$);
   const percent = useGet(percentFormat$);
-  const ms = useGet(millisecondFormat$);
-  const timing = usage.timing;
   const input = usage.input + usage.cacheRead + usage.cacheCreation;
   const rows = [
     [
@@ -432,31 +216,20 @@ function UsageRows({ usage }: { usage: NonNullable<Usage> }) {
     ],
     [
       t(($) => {
-        return $.agentContext.hit;
+        return $.agentContext.total;
       }),
-      input ? percent.format(usage.cacheRead / input) : "—",
-    ],
-    [
-      t(($) => {
-        return $.agentContext.requests;
-      }),
-      format.format(usage.requests),
-    ],
-    [
-      t(($) => {
-        return $.agentContext.calls;
-      }),
-      timing ? format.format(timing.toolCalls) : "—",
-    ],
-    [
-      t(($) => {
-        return $.agentContext.first;
-      }),
-      timing?.firstTokenMs === undefined ? "—" : ms.format(timing.firstTokenMs),
+      format.format(input + usage.output),
     ],
   ] as const;
   return (
     <div className="space-y-1.5">
+      <div className="flex justify-between font-medium">
+        {t(($) => {
+          return $.agentContext.hit;
+        })}
+        <span>{input ? percent.format(usage.cacheRead / input) : "—"}</span>
+      </div>
+      {input > 0 ? <Meter fraction={usage.cacheRead / input} /> : null}
       {rows.map(([label, value]) => {
         return (
           <div key={label} className="flex justify-between gap-2">
@@ -465,6 +238,16 @@ function UsageRows({ usage }: { usage: NonNullable<Usage> }) {
           </div>
         );
       })}
+      {usage.timing ? (
+        <div className="flex justify-between gap-2">
+          <span className="text-muted-foreground">
+            {t(($) => {
+              return $.agentContext.calls;
+            })}
+          </span>
+          {format.format(usage.timing.toolCalls)}
+        </div>
+      ) : null}
       {usage.partial ? (
         <p className="pt-2 text-xs text-muted-foreground">
           {t(($) => {
@@ -475,95 +258,65 @@ function UsageRows({ usage }: { usage: NonNullable<Usage> }) {
     </div>
   );
 }
-function RunSteps({ section }: { section: RunWorkSection }) {
+
+function TokenMetric({ usage }: { usage: Usage }) {
   const { t } = useTranslation();
-  const format = useGet(numberFormat$);
+  const compact = useGet(compactNumberFormat$);
+  const decimal = useGet(oneDecimalFormat$);
+  const { timing } = usage;
+  const total =
+    usage.input + usage.cacheRead + usage.cacheCreation + usage.output;
+  const amount = compact.format(total) + (usage.partial ? "+" : "");
   return (
-    <details className="border-t border-border/60 pt-3">
-      <summary className="rounded-lg px-2 py-2 hover:bg-state-hover">
+    <Metric details={<UsageRows usage={usage} />}>
+      <span aria-hidden className="@sm/thinking:hidden">
+        {amount}
+      </span>
+      <span className="sr-only @sm/thinking:not-sr-only">
         {t(
           ($) => {
-            return $.activity.events.steps;
+            return $.agentContext.inputTokens;
           },
-          {
-            count: section.stepCount,
-            formattedCount: format.format(section.stepCount),
-          },
+          { input: amount },
         )}
-      </summary>
-      <div className="space-y-3 px-2 py-2">
-        {section.hiddenGroups.flatMap((group) => {
-          return group.events.map((event) => {
-            return event.tree ? (
-              <MarkdownEventBody
-                key={event.id}
-                chatBubble
-                tree={event.tree}
-                mediaPreview
-              />
-            ) : null;
-          });
-        })}
-      </div>
-    </details>
+      </span>
+      {timing?.generationMs ? (
+        <span className="hidden items-center gap-1.5 @2xs/thinking:inline-flex">
+          <span aria-hidden>·</span>
+          <span>
+            {t(
+              ($) => {
+                return $.agentContext.rate;
+              },
+              {
+                rate: decimal.format(
+                  (timing.generated * 1000) / timing.generationMs,
+                ),
+              },
+            )}
+          </span>
+        </span>
+      ) : null}
+    </Metric>
   );
 }
-function Availability({ signals }: { signals: AgentContextSignals }) {
-  const { t } = useTranslation();
-  const enabled = useLastResolved(diagnosticsEnabled$);
-  const data = useLoadable(signals.diagnostics$);
-  const expired = useGet(signals.expired$);
-  const running = useGet(signals.running$);
-  const retry = useSet(retryAgentContext$);
-  const details = data.state === "hasData" ? data.data : undefined;
+export function ThinkingUsage({
+  diagnostics$,
+}: {
+  diagnostics$: Computed<RunDiagnostics | null>;
+}) {
+  const data = useGet(diagnostics$);
+  const usage = data?.usage;
+  const context = data?.context;
+  if (!usage && !context) {
+    return null;
+  }
   return (
-    <>
-      {running && enabled && !details ? (
-        <div role="status" className="text-muted-foreground">
-          {data.state !== "loading" ? (
-            <>
-              {t(($) => {
-                return $.agentContext.unavailable;
-              })}{" "}
-              <Button
-                variant="quiet"
-                size="sm"
-                onClick={() => {
-                  return retry(signals);
-                }}
-              >
-                {t(($) => {
-                  return $.agentContext.retry;
-                })}
-              </Button>
-            </>
-          ) : (
-            t(($) => {
-              return $.agentContext.connecting;
-            })
-          )}
-        </div>
+    <span className="ml-2 inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs tabular-nums text-muted-foreground/70 empty:hidden">
+      {usage ? <TokenMetric usage={usage} /> : null}
+      {context ? (
+        <ContextMetric snapshot={context} separator={!!usage} />
       ) : null}
-      {expired ? (
-        <p className="text-muted-foreground">
-          {t(
-            ($) => {
-              return $.agentContext.expired;
-            },
-            {
-              days: RUN_DIAGNOSTICS_RETENTION_DAYS,
-            },
-          )}
-        </p>
-      ) : null}
-      {!expired &&
-      (!enabled || (!running && !details && data.state !== "loading")) ? (
-        <p className="text-muted-foreground">
-          {t(($) => {
-            return $.agentContext.missing;
-          })}
-        </p>
-      ) : null}
-    </>
+    </span>
   );
 }

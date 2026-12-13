@@ -1,3 +1,4 @@
+import type { RunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
 import type { TranscriptPages } from "./chat-transcript-pages.ts";
 import type { ChatRunUsageSignals } from "./chat-run-usage.ts";
 import type { ChatRelationSignals } from "./chat-relations.ts";
@@ -75,6 +76,7 @@ export interface MessageListSignals {
   readonly sidebar: ThreadSidebarSignals;
   readonly latestRunId$: Computed<string | null>;
   readonly liveRunId$: Computed<string | null>;
+  readonly liveDiagnostics$: Computed<RunDiagnostics | null>;
   readonly latestRunFinishCreatedAt$: Computed<Promise<string | undefined>>;
   readonly latestAssistantTextCreatedAt$: Computed<Promise<string | undefined>>;
   readonly transcriptPages: TranscriptPages;
@@ -201,6 +203,7 @@ export interface ChatPanelSignals {
     [ChatClipboardPayload, AbortSignal]
   >;
   readonly liveRunId$: Computed<string | null>;
+  readonly liveDiagnostics$: Computed<RunDiagnostics | null>;
 
   // -- Paged events (sole rendering path) ----------------------------------
   readonly latestRunFinishCreatedAt$: Computed<Promise<string | undefined>>;

@@ -1,8 +1,4 @@
-import {
-  diagnosticsEnabled$,
-  type AgentContextSignals,
-} from "../../signals/agent-context.ts";
-import { RunSummary } from "./agent-context.tsx";
+import { ThinkingUsage } from "./agent-context.tsx";
 import {
   chatRunReferenceHash,
   type ChatRunReference,
@@ -278,7 +274,6 @@ import type {
   HeaderWorkflowAutomationEntry,
 } from "../../signals/chat-page/header-automation-menu.ts";
 import {
-  openAgentContext$,
   activeThreadSidebar$,
   openThreadAutomations$,
 } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
@@ -3032,7 +3027,6 @@ function ActiveRunModelNotice({
 
 function createRunWorkSectionControl(
   section: RunWorkSection | null,
-  context: AgentContextSignals | undefined,
   expanded: boolean,
   onToggle: (key: string) => void,
 ): RunWorkSectionControl | undefined {
@@ -3042,7 +3036,6 @@ function createRunWorkSectionControl(
   const { key, ...control } = section;
   return {
     ...control,
-    context,
     expanded,
     onToggle: () => {
       if (!expanded) {
@@ -3068,7 +3061,6 @@ function ChatThreadRow({
   const {
     group,
     runWorkSection,
-    context,
     statusTailEvents,
     stackFirstOnPrevious,
     holdsStatusRow,
@@ -3077,7 +3069,6 @@ function ChatThreadRow({
     modelChanges,
   } = useGet(row.model$);
   const runWorkExpanded = useGet(row.runWorkExpanded$);
-  const diagnostics = useLastResolved(diagnosticsEnabled$);
   const toggleRunWorkExpanded = useSet(toggleRunWorkExpanded$);
   // Before the first result, or when the summary request fails, show the
   // default thinking row. A resolved false means the thread is idle.
@@ -3111,8 +3102,7 @@ function ChatThreadRow({
         dateDividers={dateDividers}
         runWorkSection={createRunWorkSectionControl(
           runWorkSection,
-          diagnostics ? context : undefined,
-          !diagnostics && runWorkExpanded,
+          runWorkExpanded,
           toggleRunWorkExpanded,
         )}
         statusRow={statusRow}
@@ -3314,8 +3304,6 @@ function FoldedModelChangeDivider({ change }: { change: RunModelChange }) {
 }
 
 interface RunWorkSectionProps {
-  thread: ChatPanelSignals;
-  context: AgentContextSignals | undefined;
   startTime: number;
   endTime?: number;
   stepCount: number;
@@ -3323,49 +3311,7 @@ interface RunWorkSectionProps {
   expanded: boolean;
   onToggle: () => void;
 }
-function RunWorkSectionRow(props: RunWorkSectionProps) {
-  const { thread, context, startTime, endTime } = props;
-  const { t } = useTranslation();
-  const open = useSet(openAgentContext$);
-  if (context) {
-    return (
-      <div
-        data-chat-run-work
-        data-chat-selection-actions-disabled
-        className="flex min-h-9 items-center"
-      >
-        <Button
-          type="button"
-          variant="quiet"
-          size="xs"
-          aria-label={t(($) => {
-            return $.agentContext.title;
-          })}
-          onClick={() => {
-            return open(thread, context);
-          }}
-          className="-ml-1.5 h-auto min-h-9 max-w-full flex-wrap justify-start gap-1.5 rounded-lg px-1.5 font-normal text-muted-foreground"
-        >
-          <span className={CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS}>
-            <Hourglass aria-hidden />
-          </span>
-          <RunSummary
-            signals={context}
-            startTime={startTime}
-            endTime={endTime}
-          />
-          <ChevronRight
-            aria-hidden
-            size={16}
-            className="shrink-0 text-muted-foreground/70"
-          />
-        </Button>
-      </div>
-    );
-  }
-  return <FoldableWorkSection {...props} />;
-}
-function FoldableWorkSection({
+function RunWorkSectionRow({
   startTime,
   endTime,
   stepCount,
@@ -4143,10 +4089,12 @@ function ThinkingLoader() {
 }
 
 function InlineThinkingRow({
+  thread,
   isQueued,
   thinkingLabel,
   serverThinkingLabel,
 }: {
+  thread: ChatPanelSignals;
   isQueued: boolean;
   thinkingLabel: string;
   serverThinkingLabel?: ServerThinkingLabel;
@@ -4154,7 +4102,7 @@ function InlineThinkingRow({
   return (
     <div
       className={cn(
-        "flex items-center gap-0 h-5",
+        "@container/thinking flex items-center gap-0 h-5",
         CHAT_THREAD_RESPONSE_LINE_CLASS,
       )}
     >
@@ -4166,6 +4114,9 @@ function InlineThinkingRow({
         thinkingLabel={thinkingLabel}
         serverThinkingLabel={serverThinkingLabel}
       />
+      {!isQueued ? (
+        <ThinkingUsage diagnostics$={thread.liveDiagnostics$} />
+      ) : null}
     </div>
   );
 }
@@ -4204,6 +4155,7 @@ function ThinkingIndicatorRow({ thread }: { thread: ChatPanelSignals }) {
       className="animate-thinking-in min-w-0"
     >
       <InlineThinkingRow
+        thread={thread}
         isQueued={isQueued}
         thinkingLabel={thinkingLabel}
         serverThinkingLabel={serverThinkingLabel}
@@ -7712,7 +7664,6 @@ function PagedUserMessage({
 }
 
 type RunWorkSectionControl = Omit<RunWorkSection, "key"> & {
-  readonly context: AgentContextSignals | undefined;
   readonly expanded: boolean;
   readonly onToggle: () => void;
 };
@@ -7845,8 +7796,6 @@ function PagedAssistantTimeline({
           className={CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS}
         >
           <RunWorkSectionRow
-            thread={thread}
-            context={item.control.context}
             startTime={item.control.startTime}
             endTime={item.control.endTime}
             stepCount={item.control.stepCount}
