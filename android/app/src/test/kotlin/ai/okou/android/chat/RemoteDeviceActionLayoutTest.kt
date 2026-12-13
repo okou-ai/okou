@@ -574,20 +574,22 @@ class RemoteDeviceActionLayoutTest {
                                     true,
                                     null,
                                     emptyList(),
-                                    listOf(
-                                        RemoteDeviceDirectoryDevicesItemServicesItem(
-                                            RemoteDeviceDirectoryDevicesItemServicesItemService.FS,
-                                            RemoteDeviceDirectoryDevicesItemServicesItemAction
-                                                .ALLOW,
-                                            null,
+                                    services =
+                                        listOf(
+                                            RemoteDeviceDirectoryDevicesItemServicesItem(
+                                                RemoteDeviceDirectoryDevicesItemServicesItemService
+                                                    .FS,
+                                                RemoteDeviceDirectoryDevicesItemServicesItemAction
+                                                    .ALLOW,
+                                                null,
+                                            ),
+                                            RemoteDeviceDirectoryDevicesItemServicesItem(
+                                                RemoteDeviceDirectoryDevicesItemServicesItemService
+                                                    .EXEC,
+                                                execAction,
+                                                null,
+                                            ),
                                         ),
-                                        RemoteDeviceDirectoryDevicesItemServicesItem(
-                                            RemoteDeviceDirectoryDevicesItemServicesItemService
-                                                .EXEC,
-                                            execAction,
-                                            null,
-                                        ),
-                                    ),
                                 ),
                             ),
                         )
@@ -645,18 +647,19 @@ class RemoteDeviceActionLayoutTest {
                             true,
                             null,
                             emptyList(),
-                            listOf(
-                                RemoteDeviceDirectoryDevicesItemServicesItem(
-                                    RemoteDeviceDirectoryDevicesItemServicesItemService.FS,
-                                    RemoteDeviceDirectoryDevicesItemServicesItemAction.ALLOW,
-                                    null,
+                            services =
+                                listOf(
+                                    RemoteDeviceDirectoryDevicesItemServicesItem(
+                                        RemoteDeviceDirectoryDevicesItemServicesItemService.FS,
+                                        RemoteDeviceDirectoryDevicesItemServicesItemAction.ALLOW,
+                                        null,
+                                    ),
+                                    RemoteDeviceDirectoryDevicesItemServicesItem(
+                                        RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
+                                        RemoteDeviceDirectoryDevicesItemServicesItemAction.ASK,
+                                        null,
+                                    ),
                                 ),
-                                RemoteDeviceDirectoryDevicesItemServicesItem(
-                                    RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
-                                    RemoteDeviceDirectoryDevicesItemServicesItemAction.ASK,
-                                    null,
-                                ),
-                            ),
                         ),
                     ),
                 ),
@@ -700,13 +703,15 @@ class RemoteDeviceActionLayoutTest {
                                 true,
                                 null,
                                 emptyList(),
-                                listOf(
-                                    RemoteDeviceDirectoryDevicesItemServicesItem(
-                                        RemoteDeviceDirectoryDevicesItemServicesItemService.DESKTOP,
-                                        action,
-                                        null,
+                                services =
+                                    listOf(
+                                        RemoteDeviceDirectoryDevicesItemServicesItem(
+                                            RemoteDeviceDirectoryDevicesItemServicesItemService
+                                                .DESKTOP,
+                                            action,
+                                            null,
+                                        ),
                                     ),
-                                ),
                             ),
                         ),
                     )

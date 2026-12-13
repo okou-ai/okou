@@ -1050,7 +1050,7 @@ internal abstract class RemoteDeviceActionFixture {
                         granted,
                         expiry?.toString(),
                         emptyList(),
-                        services,
+                        services = services,
                     ),
                 ),
             )
