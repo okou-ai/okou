@@ -379,24 +379,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   private func updateStatusButton() {
     guard let button = statusItem?.button else { return }
     let phase = model?.accessPhase ?? .off
+    button.toolTip = model?.accessState.map { "Okou · \($0.menuItemTitle(at: model.accessNow))" } ?? "Okou"
     switch phase {
     case .off:
       button.image = defaultTrayImage
       button.imagePosition = .imageOnly
       button.attributedTitle = NSAttributedString(string: "")
-      button.toolTip = "Okou"
     case .always:
       button.image = orangeTrayImage ?? defaultTrayImage
       button.imagePosition = .imageOnly
       button.attributedTitle = NSAttributedString(string: "")
-      button.toolTip = "Okou · Access allowed (Always)"
     case .timed(_, _, let label):
       button.image = orangeTrayImage ?? defaultTrayImage
       button.imagePosition = .imageLeading
       button.attributedTitle = NSAttributedString(
         string: " \(label)",
         attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .medium)])
-      button.toolTip = "Okou · Access allowed (\(label))"
     }
   }
   private func installMenus() {
@@ -408,7 +406,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       item(
         "Okou · \(model.compatibility.required ? "Update required" : model.online ? model.statusLabel : model.ready ? "Offline" : "Needs setup")",
         enabled: false))
-    if model.online, let access = model.accessState {
+    if let access = model.accessState, let services = access.services {
+      menu.addItem(item(access.serviceSummary(at: model.accessNow), enabled: false))
+      for policy in services {
+        let entry = item("\(policy.title) · \(policy.label(at: model.accessNow))")
+        let choices = NSMenu()
+        choices.autoenablesItems = false
+        for option in ServiceAccessOption.allCases {
+          let choice = item(option.title, action: #selector(changePermission(_:)), enabled: !model.accessUpdating)
+          choice.representedObject = HostRuntime.AccessChange.service(policy.service, option)
+          choices.addItem(choice)
+        }
+        entry.submenu = choices
+        menu.addItem(entry)
+      }
+    } else if let access = model.accessState {
       let phase = access.phase(at: model.accessNow)
       let accessItem = item(access.menuItemTitle(at: model.accessNow))
       let submenu = NSMenu()
@@ -537,11 +549,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     model.signIn()
   }
   @objc private func toggleOnline() { model.online ? model.goOffline() : model.goOnline() }
-  @objc private func extendAccess1h() { model.setAccess(.hours1) }
-  @objc private func extendAccess2h() { model.setAccess(.hours2) }
-  @objc private func extendAccess24h() { model.setAccess(.hours24) }
-  @objc private func allowAccessAlways() { model.setAccess(.always) }
-  @objc private func turnOffAccess() { model.setAccess(.off) }
+  @objc private func changePermission(_ sender: NSMenuItem) {
+    guard let change = sender.representedObject as? HostRuntime.AccessChange else { return }
+    model.setAccess(change)
+  }
+
+  @objc private func extendAccess1h() { model.setAccess(.device(.hours1)) }
+  @objc private func extendAccess2h() { model.setAccess(.device(.hours2)) }
+  @objc private func extendAccess24h() { model.setAccess(.device(.hours24)) }
+  @objc private func allowAccessAlways() { model.setAccess(.device(.always)) }
+  @objc private func turnOffAccess() { model.setAccess(.device(.off)) }
   @objc private func modeSwitchChanged(_ sender: NSSegmentedControl) {
     guard let mode = WindowMode(rawValue: sender.selectedSegment) else { return }
     model.setWindowMode(mode)

@@ -1294,6 +1294,51 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     await runtime.stop()
   }
 
+  func testServiceChangeRefreshesTheDirectoryAfterAnEmptyResponse() async throws {
+    let loaded = expectation(description: "Service permissions loaded")
+    let saved = CompletionFlag()
+    let session = notificationTestSession()
+    defer { session.invalidateAndCancel() }
+    URLProtocolFixture.boundary.set { connection in
+      let path = connection.request.url!.path
+      if path.hasSuffix("/register") {
+        connection.reply(registeredHostResponse(presence: true))
+      } else if path == "/api/remote-devices/directory" {
+        let device = RemoteDeviceDirectory.DevicesElement(
+          id: "mac", displayName: "Mac", accessAllowed: true, accessExpiresAt: nil,
+          connections: [
+            .init(id: "00000000-0000-0000-0000-000000000001", kind: .desktop,
+                  displayName: "Mac", lastSeenAt: nil, sshDependencyIds: [])
+          ],
+          services: [
+            .init(service: .exec, action: .allow, expiresAt: nil),
+            .init(service: .fs, action: saved.value ? .deny : .ask, expiresAt: nil),
+          ])
+        connection.replyData(try! JSONEncoder().encode(RemoteDeviceDirectory(devices: [device])), status: 200)
+      } else if path == "/api/remote-devices/mac/service-access" {
+        XCTAssertEqual(connection.request.httpMethod, "PUT")
+        XCTAssertEqual(connection.body, .object(["service": .string("fs"), "action": .string("deny")]))
+        saved.finish()
+        connection.replyData(Data(), status: 204)
+      } else if path.hasSuffix("/stop") {
+        connection.reply(.object([:]))
+      } else {
+        XCTFail("Unexpected request: \(path)")
+      }
+    }
+    let runtime = notificationTestRuntime(
+      session: session, notifications: NotificationBoundary(attachedOnStart: false) {},
+      enableRemoteAccessSync: true,
+      onChange: { state in
+        if state.accessState?.services?.last?.action == .ask { loaded.fulfill() }
+      })
+    await runtime.start()
+    await fulfillment(of: [loaded], timeout: 3)
+    let updated = try await runtime.updateAccess(.service(.fs, .deny))
+    XCTAssertEqual(updated.services?.map(\.action), [.allow, .deny])
+    await runtime.stop()
+  }
+
   func testRemoteAccessSyncsOnRegisterRealtimeChangeAndUpdate() async throws {
     let streamStarted = expectation(description: "Notification stream started")
     let initialLoaded = expectation(description: "Initial remote device access loaded")
@@ -1378,7 +1423,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     await fulfillment(of: [streamStarted, initialLoaded], timeout: 3)
     await notifications.accessChanged()
     await fulfillment(of: [realtimeLoaded], timeout: 3)
-    let updated = try await runtime.updateAccess(.hours2)
+    let updated = try await runtime.updateAccess(.device(.hours2))
     XCTAssertTrue(updated.accessAllowed)
     await fulfillment(of: [updatedLoaded], timeout: 3)
     await runtime.stop()

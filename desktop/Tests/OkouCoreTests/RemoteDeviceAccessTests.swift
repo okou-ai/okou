@@ -99,6 +99,46 @@ final class RemoteDeviceAccessTests: XCTestCase {
     XCTAssertEqual(parsed.timeIntervalSince(now), 2 * 3600, accuracy: 1)
   }
 
+  func testServiceDeadlinesOverrideAnOpenEndedDeviceSummary() {
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+    let expiry = RemoteDeviceAccessState.formatISO8601(now.addingTimeInterval(30))
+    let commands = ServicePolicy(service: .exec, action: .allow, expiresAt: expiry)
+    let files = ServicePolicy(service: .fs, action: .deny, expiresAt: nil)
+    let state = RemoteDeviceAccessState(
+      deviceId: "mac", displayName: "Mac", accessAllowed: true, accessExpiresAt: nil,
+      services: [commands, files, .init(service: .desktop, action: .ask, expiresAt: nil)])
+    XCTAssertEqual(state.menuItemTitle(at: now), "1 of 3 allowed")
+    XCTAssertEqual(state.menuBarTitle(at: now), "<1m")
+    XCTAssertEqual(files.label(at: now), "Deny")
+    let expired = now.addingTimeInterval(30)
+    XCTAssertEqual(commands.label(at: expired), "Ask")
+    XCTAssertEqual(state.phase(at: expired), .off)
+    XCTAssertEqual(state.menuItemTitle(at: expired), "0 of 3 allowed")
+  }
+
+  func testNextServiceDeadlineAdvancesWithoutLosingPermanentGrants() {
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+    let state = RemoteDeviceAccessState(
+      deviceId: "mac", displayName: "Mac", accessAllowed: true, accessExpiresAt: nil,
+      services: [
+        .init(service: .exec, action: .allow, expiresAt: nil),
+        .init(service: .fs, action: .allow,
+              expiresAt: RemoteDeviceAccessState.formatISO8601(now.addingTimeInterval(3600))),
+        .init(service: .forward, action: .allow,
+              expiresAt: RemoteDeviceAccessState.formatISO8601(now.addingTimeInterval(60))),
+      ])
+    XCTAssertEqual(state.menuBarTitle(at: now), "1m")
+    XCTAssertEqual(state.menuBarTitle(at: now.addingTimeInterval(60)), "59m")
+    XCTAssertEqual(state.phase(at: now.addingTimeInterval(3600)), .always)
+  }
+
+  func testServiceChangesUseOnlyTheSelectedServiceAndDuration() {
+    XCTAssertEqual(ServiceAccessOption.week.requestBody(for: .forward),
+      .object(["service": .string("forward"), "action": .string("allow"), "expiresIn": .string("7d")]))
+    XCTAssertEqual(ServiceAccessOption.ask.requestBody(for: .desktop),
+      .object(["service": .string("desktop"), "action": .string("ask")]))
+  }
+
   func testDirectoryLookupMatchesDesktopHostConnection() {
     let directory = RemoteDeviceDirectory(devices: [
       .init(

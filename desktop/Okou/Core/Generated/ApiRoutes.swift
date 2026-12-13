@@ -134,6 +134,12 @@ public enum ApiRoutes {
       path: "/api/remote-devices/\(pathSegment(deviceId))/access")
   }
 
+  public static func remoteDeviceSetServiceAccess(deviceId: String) -> ApiRoute {
+    ApiRoute(
+      method: "PUT",
+      path: "/api/remote-devices/\(pathSegment(deviceId))/service-access")
+  }
+
   private static let pathSegmentAllowed = CharacterSet.urlPathAllowed.subtracting(
     CharacterSet(charactersIn: "/"))
 

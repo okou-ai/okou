@@ -132,7 +132,7 @@ public actor HostRuntime {
   private var notificationStops = 0
   private var workspaceSyncTask: Task<Void, Never>?
   private var pendingWorkspaceSync = false
-  private var accessSyncTask: Task<Void, Never>?
+  private var accessSyncTask: Task<Bool, Never>?
   private var pendingAccessSync = false
   private var skillWatcher: SkillDirectoryWatcher?
   private var watchedSkillPaths: [String] = []
@@ -772,25 +772,34 @@ public actor HostRuntime {
     requestAccessSync(generation: generation, connection: connection)
   }
 
-  public func updateAccess(_ option: RemoteDeviceAccessOption) async throws
-    -> RemoteDeviceAccessState
-  {
+  public enum AccessChange: Sendable {
+    case device(RemoteDeviceAccessOption)
+    case service(ServicePolicy.Service, ServiceAccessOption)
+  }
+
+  public func updateAccess(_ change: AccessChange) async throws -> RemoteDeviceAccessState {
     guard let connection, running, acceptingCommands else {
       throw DesktopFailure("offline", "Go online before changing remote access")
     }
     let current = generation
-    let deviceId: String
-    if let existingId = state.accessState?.deviceId {
-      deviceId = existingId
-    } else if let fetched = await fetchAccessState(generation: current, connection: connection) {
-      deviceId = fetched.deviceId
-    } else {
+    guard let access = state.accessState else {
       throw DesktopFailure("missing_device", "Unable to locate this Mac in remote devices")
+    }
+    let route: ApiRoute
+    let body: JSONValue
+    switch change {
+    case .device(let option) where access.services == nil:
+      route = ApiRoutes.remoteDeviceSetAccess(deviceId: access.deviceId)
+      body = option.requestBody()
+    case .service(let service, let option) where access.services?.contains(where: { $0.service == service }) == true:
+      route = ApiRoutes.remoteDeviceSetServiceAccess(deviceId: access.deviceId)
+      body = option.requestBody(for: service)
+    default:
+      throw DesktopFailure("access_changed", "Permissions changed. Check the current options.")
     }
     let provider = tokenProvider
     let response = try await api.authenticatedRequest(
-      ApiRoutes.remoteDeviceSetAccess(deviceId: deviceId),
-      body: option.requestBody(now: Date()),
+      route, body: body,
       timeout: 10,
       tokenProvider: { forceRefresh in
         let token = try await provider(forceRefresh)
@@ -804,6 +813,16 @@ public actor HostRuntime {
         (try? response.decode(ApiError.self))?.error.message
         ?? "Unable to update remote access (HTTP \(response.status))"
       throw DesktopFailure("network_error", message)
+    }
+    if case .service = change {
+      // A 204 has no policy. Queue a directory read behind any in-flight pre-write snapshot.
+      requestAccessSync(generation: current, connection: connection)
+      let refreshed = await accessSyncTask?.value
+      try checkGeneration(current)
+      guard refreshed == true, let updated = state.accessState, updated.services != nil else {
+        throw DesktopFailure("refresh_failed", "Permission saved. Couldn’t refresh permissions.")
+      }
+      return updated
     }
     let updated = RemoteDeviceAccessState(device: try response.decode(RemoteDevice.self))
     if state.accessState != updated {
@@ -822,18 +841,19 @@ public actor HostRuntime {
     }
   }
 
-  private func synchronizeAccessState(generation current: Int, connection: Connection) async {
+  private func synchronizeAccessState(generation current: Int, connection: Connection) async -> Bool {
     defer { if generation == current { accessSyncTask = nil } }
     while running && acceptingCommands && generation == current {
       pendingAccessSync = false
-      if let fetched = await fetchAccessState(generation: current, connection: connection),
-        running, acceptingCommands, generation == current, state.accessState != fetched
-      {
+      let fetched = await fetchAccessState(generation: current, connection: connection)
+      guard running, acceptingCommands, generation == current else { return false }
+      if let fetched, state.accessState != fetched {
         state.accessState = fetched
         await publish()
       }
-      if !pendingAccessSync { return }
+      if !pendingAccessSync { return fetched != nil }
     }
+    return false
   }
 
   private func fetchAccessState(generation current: Int, connection: Connection) async
