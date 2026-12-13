@@ -246,7 +246,11 @@ internal fun ForYouScreen(
                 )
                 if (!feedbackInOptions) {
                     Box(Modifier.align(Alignment.BottomCenter)) {
-                        WorkspaceFeedbackHost(snackbar, Modifier, manageTimeout = false)
+                        WorkspaceFeedbackHost(
+                            snackbar,
+                            Modifier.padding(bottom = 8.dp),
+                            manageTimeout = false,
+                        )
                     }
                 }
             }

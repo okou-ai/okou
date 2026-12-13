@@ -16,6 +16,7 @@ import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.ArtifactImageViewpoint
 import ai.okou.android.state.rememberArtifactImageViewerState
+import ai.okou.android.updateFocusOutline
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
@@ -32,6 +33,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -598,7 +600,10 @@ private fun ImageViewerButton(
     modifier: Modifier = Modifier,
     tint: Color = MaterialTheme.colorScheme.onSurface,
 ) {
-    IconButton(onClick = onClick, modifier = modifier) {
+    IconButton(
+        onClick = onClick,
+        modifier = modifier.updateFocusOutline(CircleShape, tint, keyboardOnly = true),
+    ) {
         Icon(
             painterResource(icon),
             stringResource(label),

@@ -1,5 +1,7 @@
 package ai.okou.android.workflows
 
+import ai.okou.android.WorkspaceDetailMaxContentWidth
+import ai.okou.android.workspaceDetailHorizontalInset
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -13,11 +15,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 
-internal val WorkflowPaneMaxContentWidth = 720.dp
+internal val WorkflowPaneMaxContentWidth = WorkspaceDetailMaxContentWidth
 
-internal fun workflowPaneHorizontalInset(wide: Boolean) = if (wide) 32.dp else 20.dp
+internal fun workflowPaneHorizontalInset(wide: Boolean) = workspaceDetailHorizontalInset(wide)
 
 /** Keep controls in place while there is room for a usable content viewport. */
 @Composable

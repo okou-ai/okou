@@ -2,15 +2,15 @@ package ai.okou.android.connectors
 
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
+import ai.okou.android.ContentReadFeedback
 import ai.okou.android.FeedbackReceipt
-import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.PaneReadAnnouncements
+import ai.okou.android.PaneReadNotice
 import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackHost
-import ai.okou.android.chat.ContentReadFeedback
-import ai.okou.android.paneReadError
+import ai.okou.android.rememberPaneReadFeedback
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,15 +45,13 @@ internal fun rememberConnectorReadFeedback(
     notices: List<ConnectorReadNotice>,
     announcements: PaneReadAnnouncements,
     extraErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> = { emptyList() },
-): SnackbarHostState {
-    val snackbar = remember { SnackbarHostState() }
-    announcements.RetireOnExit(notices.map { it.round })
-    PaneFeedback(
-        notices.mapNotNull { paneReadError(it.round, it.message, announcements, snackbar) } +
-            extraErrors(snackbar),
+): SnackbarHostState =
+    rememberPaneReadFeedback(
+        announcements = announcements,
+        notices = notices.map { PaneReadNotice(it.round, it.message) },
+        retainOrders = null,
+        extraErrors = extraErrors,
     )
-    return snackbar
-}
 
 @Composable
 internal fun ConnectorReadFeedbackHost(
@@ -63,7 +61,7 @@ internal fun ConnectorReadFeedbackHost(
     extraErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> = { emptyList() },
 ) {
     val snackbar = rememberConnectorReadFeedback(notices, announcements, extraErrors)
-    Box(modifier) { WorkspaceFeedbackHost(snackbar, Modifier) }
+    Box(modifier) { WorkspaceFeedbackHost(snackbar, Modifier, manageTimeout = false) }
 }
 
 internal class ShownPolicyFailures(
@@ -134,6 +132,6 @@ internal fun ConnectorReadFailureContent(
 internal fun ConnectorReadError(@StringRes message: Int, modifier: Modifier = Modifier) {
     ContentReadFeedback(
         message,
-        modifier.fillMaxWidth().padding(start = 12.dp, top = 24.dp, end = 12.dp),
+        modifier.fillMaxWidth().padding(top = 24.dp),
     )
 }

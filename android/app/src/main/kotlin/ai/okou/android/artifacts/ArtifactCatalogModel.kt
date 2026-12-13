@@ -10,6 +10,7 @@ import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.contentReadCacheIsStale
+import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.markContentReadStart
 import ai.okou.android.nextPaneFeedbackOrder
 import android.graphics.Bitmap
@@ -27,6 +28,7 @@ import java.io.Closeable
 import java.io.IOException
 import java.io.OutputStream
 import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -150,6 +152,7 @@ internal constructor(
     catalogChanges: Flow<ChatChanges> = emptyFlow(),
     unavailableChat: Flow<String?> = emptyFlow(),
     private val wallMillis: () -> Long = System::currentTimeMillis,
+    private val snapshotClock: TimeSource = MemorySnapshotClock,
     private val onCatalogDenied: () -> Unit = {},
     sharedInlineImages: InlineArtifactImages? = null,
     private val sessionFailure: (Exception) -> Unit,
@@ -166,7 +169,13 @@ internal constructor(
 
     private val revokedPreviews = mutableStateMapOf<String, ArtifactProblem>()
     private val replacedPreviewImages = mutableStateSetOf<String>()
-    private val catalogs = LinkedHashMap<ArtifactQuery, ConfirmedArtifactCatalog>(8, 0.75f, true)
+
+    private data class CachedCatalog(
+        val catalog: ConfirmedArtifactCatalog,
+        val cachedAt: TimeMark,
+    )
+
+    private val catalogs = LinkedHashMap<ArtifactQuery, CachedCatalog>(8, 0.75f, true)
 
     private data class RecentPreview(
         val state: ArtifactPreviewState,
@@ -199,6 +208,7 @@ internal constructor(
     internal var active by mutableStateOf(false)
         private set
 
+    private var foreground = true
     private var catalogVisible = false
     private var catalogJob: Job? = null
     private var catalogWrite: Job? = null
@@ -218,7 +228,11 @@ internal constructor(
                     inlineImages.invalidate(changes.artifactThreads)
                 if (changes.resync) inlineImages.revalidate(excluding = changes.artifactThreads)
                 val threadId = mutable.value.query.chatThreadId ?: return@collect
-                if (catalogVisible && (changes.resync || threadId in changes.artifactThreads)) {
+                if (
+                    catalogVisible &&
+                        foreground &&
+                        (changes.resync || threadId in changes.artifactThreads)
+                ) {
                     readCatalog()
                     val state = mutable.value
                     state.preview?.let { readPreview(it.id, refresh = true) }
@@ -242,13 +256,81 @@ internal constructor(
     }
 
     private fun startCatalogReads(currentQuery: ArtifactQuery) {
-        thumbnailRevision++
+        if (foreground) thumbnailRevision++
         if (currentQuery != mutable.value.query) {
             query(currentQuery, debounce = false)
-        } else {
+        } else if (foreground) {
             readCatalog(append = mutable.value.failedRead == ArtifactCatalogFailure.More)
             refreshRelatedChats()
             refreshWorkflows()
+        }
+    }
+
+    private fun startPreviewReads() {
+        mutable.value.preview?.let { readPreview(it.id, refresh = true) }
+        previewVisit?.let { visit ->
+            visit.clearEdgeFailure()
+            val index = visit.selectedIndex
+            val id = visit.entries[index].source
+            val current = mutable.value.preview?.takeIf { it.id == id }
+            val ready = current?.hasReadResult == true || previewVisitProblem(id) != null
+            prepareNeighbors(visit, index, ready)
+        }
+    }
+
+    private fun freshCatalog(query: ArtifactQuery): ConfirmedArtifactCatalog? {
+        val cached = catalogs[query] ?: return null
+        if (
+            query.chatThreadId == null &&
+                query != previewVisit?.query &&
+                !cached.cachedAt.isFreshMemorySnapshot()
+        ) {
+            catalogs.remove(query)
+            return null
+        }
+        return cached.catalog
+    }
+
+    private fun expireWorkspaceCatalogsForEntry(targetQuery: ArtifactQuery) {
+        val retained = previewVisit?.query
+        val iterator = catalogs.entries.iterator()
+        while (iterator.hasNext()) {
+            val (query, cached) = iterator.next()
+            if (
+                query.chatThreadId == null &&
+                    query != retained &&
+                    !cached.cachedAt.isFreshMemorySnapshot()
+            ) {
+                iterator.remove()
+            }
+        }
+        val current = mutable.value
+        if (
+            current.query == targetQuery &&
+                targetQuery.chatThreadId == null &&
+                targetQuery != retained &&
+                current.catalog != null &&
+                targetQuery !in catalogs
+        ) {
+            mutable.update {
+                it.copy(catalog = null, failedRead = null, refreshFailure = null)
+            }
+        }
+    }
+
+    internal fun pause() {
+        if (!foreground) return
+        foreground = false
+        cancelPreviewReads()
+        stopCatalogReads()
+    }
+
+    internal fun resume() {
+        if (foreground) return
+        foreground = true
+        if (active) {
+            if (catalogVisible) startCatalogReads(mutable.value.query)
+            startPreviewReads()
         }
     }
 
@@ -288,23 +370,21 @@ internal constructor(
         if (active == visible) {
             if (visible && catalogVisible != nextCatalogVisible) {
                 catalogVisible = nextCatalogVisible
-                if (catalogVisible) startCatalogReads(currentQuery) else stopCatalogReads()
+                if (catalogVisible) {
+                    expireWorkspaceCatalogsForEntry(currentQuery)
+                    startCatalogReads(currentQuery)
+                } else stopCatalogReads()
             }
             return
         }
         active = visible
         catalogVisible = nextCatalogVisible
         if (visible) {
-            if (catalogVisible) startCatalogReads(currentQuery)
-            mutable.value.preview?.let { readPreview(it.id, refresh = true) }
-            previewVisit?.let { visit ->
-                visit.clearEdgeFailure()
-                val index = visit.selectedIndex
-                val id = visit.entries[index].source
-                val current = mutable.value.preview?.takeIf { it.id == id }
-                val ready = current?.hasReadResult == true || previewVisitProblem(id) != null
-                prepareNeighbors(visit, index, ready)
+            if (catalogVisible) {
+                expireWorkspaceCatalogsForEntry(currentQuery)
+                startCatalogReads(currentQuery)
             }
+            if (foreground) startPreviewReads()
         } else {
             cancelPreviewReads()
             stopCatalogReads()
@@ -319,7 +399,7 @@ internal constructor(
         mutable.update {
             it.copy(
                 query = next,
-                catalog = catalogs[next],
+                catalog = freshCatalog(next),
                 failedRead = null,
                 refreshFailure = null,
                 reading = null,
@@ -517,7 +597,8 @@ internal constructor(
     internal fun loadPreviewEdge(visit: ArtifactPreviewVisit) {
         val query = visit.query ?: return
         val cursor = visit.nextCursor ?: return
-        if (!active || previewVisit !== visit || previewPageJob?.isActive == true) return
+        if (!active || !foreground || previewVisit !== visit || previewPageJob?.isActive == true)
+            return
         if (!visit.beginAppend()) return
         previewPageJob = viewModelScope.launch {
             try {
@@ -845,7 +926,7 @@ internal constructor(
 
     private fun refreshRelatedChats() {
         val threadId = mutable.value.query.chatThreadId ?: return
-        if (!catalogVisible || threadId == missingThread) return
+        if (!catalogVisible || !foreground || threadId == missingThread) return
         relatedRefresh.request {
             val startedAt = wallMillis()
             val previous = mutable.value.relatedChats
@@ -949,6 +1030,7 @@ internal constructor(
         val current = mutable.value
         if (
             !catalogVisible ||
+                !foreground ||
                 ids.isEmpty() ||
                 threadId != current.query.chatThreadId ||
                 threadId == missingThread ||
@@ -1022,7 +1104,7 @@ internal constructor(
 
     private fun readCatalog(append: Boolean = false, debounce: Boolean = false) {
         val current = mutable.value
-        if (!catalogVisible) return
+        if (!catalogVisible || !foreground) return
         val query = current.query
         val cursor = if (append) current.page?.nextCursor ?: return else null
         val threadId = query.chatThreadId
@@ -1036,7 +1118,7 @@ internal constructor(
         val startedAt = wallMillis()
         val initialReadRound =
             if (current.catalog == null)
-                ArtifactCatalogReadRound(markContentReadStart(MemorySnapshotClock))
+                ArtifactCatalogReadRound(markContentReadStart(snapshotClock))
             else null
         mutable.update {
             it.copy(
@@ -1053,7 +1135,12 @@ internal constructor(
                 base = restoreCatalog(threadId)
                 currentCoroutineContext().ensureActive()
                 if (base != null) {
-                    catalogs.remember(query, base, 8, retain = previewVisit?.query)
+                    catalogs.remember(
+                        query,
+                        CachedCatalog(base, snapshotClock.markNow()),
+                        8,
+                        retain = previewVisit?.query,
+                    )
                     mutable.update {
                         it.copy(
                             catalog = base,
@@ -1081,7 +1168,15 @@ internal constructor(
                     val appendedTo = base.takeIf { append }
                     storeCatalog { cache.saveArtifactCatalog(threadId, snapshot, appendedTo) }
                 }
-                catalogs.remember(query, snapshot, 8, retain = previewVisit?.query)
+                val cachedAt =
+                    if (append) catalogs[query]?.cachedAt ?: snapshotClock.markNow()
+                    else snapshotClock.markNow()
+                catalogs.remember(
+                    query,
+                    CachedCatalog(snapshot, cachedAt),
+                    8,
+                    retain = previewVisit?.query,
+                )
                 mutable.update {
                     it.copy(
                         catalog = snapshot,
@@ -1332,7 +1427,7 @@ internal constructor(
     }
 
     private fun readPreview(id: String, refresh: Boolean = false) {
-        if (!active || previewVisit?.edge == ArtifactPreviewEdge.Denied) return
+        if (!active || !foreground || previewVisit?.edge == ArtifactPreviewEdge.Denied) return
         val before = mutable.value.preview(id) ?: return
         val selected = mutable.value.preview?.id == id
         val preparedImage = before.content as? ArtifactContent.PreparedImage

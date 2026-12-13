@@ -2,6 +2,7 @@ package ai.okou.android.connectors
 
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
+import ai.okou.android.ContentReadFeedback
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
@@ -13,11 +14,13 @@ import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetFeedbackPlacement
+import ai.okou.android.WorkspaceDetailMaxContentWidth
 import ai.okou.android.chat.ChatSkeletonBlock
-import ai.okou.android.chat.ContentReadFeedback
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.workspaceDetailHorizontalInset
+import ai.okou.android.workspaceDetailTopPadding
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,8 +64,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-private val ConnectorDetailMaxContentWidth = 720.dp
-
 private enum class ConnectorPanel {
     Account,
     Authorize,
@@ -87,14 +88,15 @@ internal fun ConnectorDetails(
     val detailFailure = state.detail.failure
     val detailUnavailable = detailFailure == ConnectorReadFailure.Unavailable
     val entry = detail?.entry ?: preview
-    val inset = if (wide) 32.dp else 20.dp
+    val inset = workspaceDetailHorizontalInset(wide)
+    val topPadding = workspaceDetailTopPadding(wide)
     val showSkeleton =
         entry == null &&
             detailFailure == null &&
             startupRecovery == null &&
             rememberContentPresentationSkeleton(state.detail.startedAt, preparing = model == null)
     if (model == null || entry == null && (detailFailure != null || startupRecovery != null)) {
-        val pane = Modifier.widthIn(max = ConnectorDetailMaxContentWidth)
+        val pane = Modifier.widthIn(max = WorkspaceDetailMaxContentWidth)
         Box(
             Modifier.fillMaxSize().testTag("connector-detail"),
             contentAlignment = Alignment.TopCenter,
@@ -105,13 +107,12 @@ internal fun ConnectorDetails(
                     ConnectorReadFailureContent(
                         detailFailure,
                         R.string.connector_load_failed,
-                        if (detailUnavailable) pane
+                        if (detailUnavailable) body
                         else pane.fillMaxHeight().padding(horizontal = inset),
                         failureTitle = R.string.connector_load_failed_title,
                     )
                 startupRecovery != null && !wide -> Box(body) { startupRecovery() }
-                showSkeleton ->
-                    ConnectorDetailSkeleton(body.padding(top = if (wide) 28.dp else 20.dp))
+                showSkeleton -> ConnectorDetailSkeleton(body.padding(top = topPadding))
             }
         }
         return
@@ -273,11 +274,11 @@ internal fun ConnectorDetails(
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
-            Modifier.widthIn(max = ConnectorDetailMaxContentWidth)
+            Modifier.widthIn(max = WorkspaceDetailMaxContentWidth)
                 .fillMaxWidth()
                 .verticalScroll(scroll)
                 .padding(horizontal = inset)
-                .padding(top = if (wide) 28.dp else 20.dp, bottom = 24.dp)
+                .padding(top = topPadding, bottom = 24.dp)
                 .testTag("connector-detail"),
         ) {
             if (entry != null) {
@@ -441,6 +442,7 @@ internal fun ConnectorDetails(
                             policyFailureErrors,
                         ),
                         SettingsSheetFeedbackPlacement.OutsidePanel,
+                        manageTimeout = false,
                     ),
             ) {
                 ConnectorStatusBanner(R.string.connector_account_unavailable)
@@ -471,6 +473,7 @@ internal fun ConnectorDetails(
                                             policyFailureErrors,
                                         ),
                                         SettingsSheetFeedbackPlacement.OutsidePanel,
+                                        manageTimeout = false,
                                     ),
                         ) {
                             ConnectorAccountActions(

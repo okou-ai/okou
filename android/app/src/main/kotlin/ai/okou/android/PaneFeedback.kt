@@ -58,20 +58,36 @@ internal fun paneReadError(
     }
 }
 
+internal data class PaneReadNotice(val order: Long, @StringRes val message: Int)
+
 @Composable
 internal fun rememberPaneReadFeedback(
     announcements: PaneReadAnnouncements,
     order: Long?,
     @StringRes message: Int,
     extraErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> = { emptyList() },
+): SnackbarHostState =
+    rememberPaneReadFeedback(
+        announcements = announcements,
+        notices = listOfNotNull(order?.let { PaneReadNotice(it, message) }),
+        extraErrors = extraErrors,
+    )
+
+@Composable
+internal fun rememberPaneReadFeedback(
+    announcements: PaneReadAnnouncements,
+    notices: List<PaneReadNotice>,
+    retainOrders: Collection<Long>? = notices.map { it.order },
+    extraErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> = { emptyList() },
 ): SnackbarHostState {
     val interactive = LocalDestinationInteractive.current
     val snackbar = remember(announcements) { SnackbarHostState() }
-    val active = listOfNotNull(order)
-    SideEffect { if (interactive) announcements.retain(active) }
-    announcements.RetireOnExit(active)
+    if (retainOrders != null) {
+        SideEffect { if (interactive) announcements.retain(retainOrders) }
+    }
+    announcements.RetireOnExit(notices.map { it.order })
     PaneFeedback(
-        listOf(order?.let { paneReadError(it, message, announcements, snackbar) }) +
+        notices.mapNotNull { paneReadError(it.order, it.message, announcements, snackbar) } +
             extraErrors(snackbar),
     )
     WorkspaceFeedbackTimeout(snackbar)

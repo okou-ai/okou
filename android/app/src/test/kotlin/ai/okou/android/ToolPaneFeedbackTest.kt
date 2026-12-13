@@ -7,6 +7,7 @@ import ai.okou.android.connectors.ConnectorReadFeedbackHost
 import ai.okou.android.connectors.ConnectorReadNotice
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -106,6 +107,57 @@ class ToolPaneFeedbackTest {
         second.assertDoesNotExist()
 
         compose.runOnIdle { notices.value = listOf(newer.copy(round = 3)) }
+        second.assertIsDisplayed()
+    }
+
+    @Test
+    fun paneReadFeedbackQueuesNoticesGatedByInteractiveAndRetiresChildScopeWithoutDroppingParentRetain() {
+        val announcements = PaneReadAnnouncements()
+        val older = PaneReadNotice(1, R.string.connector_refresh_failed)
+        val newer = PaneReadNotice(2, R.string.connector_accounts_failed)
+        val notices = mutableStateOf(listOf(newer, older))
+        val interactive = mutableStateOf(false)
+        val childScope = mutableStateOf(0)
+        compose.setContent {
+            OkouTheme {
+                CompositionLocalProvider(LocalDestinationInteractive provides interactive.value) {
+                    key(childScope.value) {
+                        val snackbar =
+                            rememberPaneReadFeedback(
+                                announcements = announcements,
+                                notices = notices.value,
+                                retainOrders = null,
+                            )
+                        WorkspaceFeedbackHost(snackbar, Modifier, manageTimeout = false)
+                    }
+                }
+            }
+        }
+        val first = compose.onNodeWithText(compose.activity.getString(older.message))
+        val second = compose.onNodeWithText(compose.activity.getString(newer.message))
+        first.assertDoesNotExist()
+        second.assertDoesNotExist()
+
+        compose.runOnIdle { interactive.value = true }
+        first.assertIsDisplayed()
+        second.assertDoesNotExist()
+
+        compose.mainClock.advanceTimeBy(5_300)
+        second.assertIsDisplayed()
+
+        // Exiting the child scope retires displayed and waiting notices while preserving
+        // any unrelated orders the parent still retains.
+        compose.runOnIdle {
+            announcements.retain(listOf(1L, 2L, 99L))
+            notices.value = listOf(older.copy(order = 10), newer.copy(order = 11))
+        }
+        first.assertIsDisplayed()
+        compose.runOnIdle { childScope.value++ }
+        first.assertDoesNotExist()
+        second.assertDoesNotExist()
+
+        // A new round in the remounted scope still announces normally.
+        compose.runOnIdle { notices.value = listOf(newer.copy(order = 12)) }
         second.assertIsDisplayed()
     }
 }

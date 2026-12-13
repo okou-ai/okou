@@ -20,7 +20,6 @@ import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.updateFocusOutline
 import androidx.annotation.DrawableRes
-import androidx.annotation.StringRes
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -1721,16 +1720,6 @@ private fun ChatStatusGlyph(status: ChatRowStatus, runningFrame: LongState, row:
             ChatRowStatus.None -> Unit
         }
     }
-}
-
-@Composable
-internal fun ContentReadFeedback(@StringRes message: Int, modifier: Modifier = Modifier) {
-    Text(
-        stringResource(message),
-        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.bodyMedium,
-    )
 }
 
 @Composable

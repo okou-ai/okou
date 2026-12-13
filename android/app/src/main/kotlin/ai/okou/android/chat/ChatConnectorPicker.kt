@@ -279,10 +279,12 @@ internal fun ChatConnectorOptionsButton(
     }
     val state = options?.state?.collectAsStateWithLifecycle()?.value
     SideEffect {
-        readAnnouncements.retain(
-            listOfNotNull(state?.overview?.failureRound) +
-                state?.details.orEmpty().values.mapNotNull { it.accounts.failureRound },
-        )
+        if (interactive) {
+            readAnnouncements.retain(
+                listOfNotNull(state?.overview?.failureRound) +
+                    state?.details.orEmpty().values.mapNotNull { it.accounts.failureRound },
+            )
+        }
     }
     val overview = state?.overview
     val overviewData = overview?.data
@@ -873,7 +875,9 @@ private fun ChatConnectorReadPlaceholder(
             ConnectorReadFailureContent(
                 failure,
                 unavailable,
-                Modifier,
+                if (failure == ConnectorReadFailure.Unavailable)
+                    Modifier.padding(horizontal = 16.dp)
+                else Modifier,
                 ContentIllustrationLayout.Panel,
                 failureTitle = failureTitle,
             )

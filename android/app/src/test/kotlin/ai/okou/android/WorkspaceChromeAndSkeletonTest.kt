@@ -20,6 +20,7 @@ import ai.okou.android.chat.ComposerWorkflowPickerContent
 import ai.okou.android.chat.ComposerWorkflowService
 import ai.okou.android.chat.ConversationFind
 import ai.okou.android.chat.ConversationFindVisit
+import ai.okou.android.chat.ConversationToolbarActions
 import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.HistoryCheckpoint
 import ai.okou.android.chat.HistoryCursor
@@ -34,25 +35,26 @@ import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.settings.ProactiveSettingsPage
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.rememberChatSearchHost
+import ai.okou.android.workflows.WorkflowDirectorySkeleton
 import ai.okou.android.workflows.WorkflowPaneLayout
 import android.os.Looper
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -66,9 +68,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.InterceptPlatformTextInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -97,7 +100,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
@@ -200,49 +202,6 @@ class WorkspaceChromeAndSkeletonTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w900dp-h800dp")
-    fun detailTopBarWrapsActionAlignedToCatalogWidthAtLargeFontScale() {
-        compose.setContent {
-            val density = Density(LocalDensity.current.density, fontScale = 2f)
-            CompositionLocalProvider(LocalDensity provides density) {
-                OkouTheme(false) {
-                    WorkspaceDetailTopBar(
-                        title = "Workspace workflows and scheduled automations",
-                        onBack = {},
-                        showDivider = false,
-                        trailingActionMaxWidth = 720.dp,
-                        actions = {
-                            TextButton(
-                                onClick = {},
-                                modifier = Modifier.padding(end = 4.dp).testTag("trailing_action"),
-                            ) {
-                                Text("New")
-                            }
-                        },
-                    )
-                }
-            }
-        }
-
-        val titleNode =
-            compose
-                .onNodeWithText("Workspace workflows and scheduled automations")
-                .assertIsDisplayed()
-                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
-        val layouts = mutableListOf<TextLayoutResult>()
-        titleNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-            assertTrue(it(layouts))
-        }
-        assertEquals(1, layouts.single().lineCount)
-
-        val titleBounds = titleNode.getUnclippedBoundsInRoot()
-        val actionBounds = compose.onNodeWithTag("trailing_action").getUnclippedBoundsInRoot()
-        assertTrue(actionBounds.top >= titleBounds.bottom)
-        val catalogRight = (900.dp + 720.dp) / 2
-        assertEquals(catalogRight - 4.dp, actionBounds.right)
-    }
-
-    @Test
     @Config(qualifiers = "en-rUS-w840dp-h800dp")
     fun settingsPageWithSharedDetailTopBarDrawsSingleDividerInWideMode() {
         compose.setContent {
@@ -310,7 +269,7 @@ class WorkspaceChromeAndSkeletonTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w900dp-h800dp")
-    fun toolDetailsAndArtifactCatalogShareThe720DpContentCap() {
+    fun toolDetailsShareThe720DpContentCapAndArtifactCatalogFillsParent() {
         compose.setContent {
             OkouTheme(false) {
                 Column(Modifier.fillMaxSize()) {
@@ -370,8 +329,8 @@ class WorkspaceChromeAndSkeletonTest {
         assertEquals(columnLeft + 20.dp, connectorBounds.left)
 
         val artifactBounds = compose.onNodeWithTag("artifact_cap").getUnclippedBoundsInRoot()
-        assertEquals(720.dp - 32.dp, artifactBounds.right - artifactBounds.left)
-        assertEquals(columnLeft + 16.dp, artifactBounds.left)
+        assertEquals(900.dp - 32.dp, artifactBounds.right - artifactBounds.left)
+        assertEquals(16.dp, artifactBounds.left)
 
         val workflowBounds = compose.onNodeWithTag("workflow_cap").getUnclippedBoundsInRoot()
         val actionBounds = compose.onNodeWithTag("workflow_actions").getUnclippedBoundsInRoot()
@@ -922,6 +881,123 @@ class WorkspaceChromeAndSkeletonTest {
                 compose.runOnIdle { store.clear() }
             }
         }
+    }
+
+    @Test
+    fun workflowDirectorySkeletonStartsAtZeroTopOffsetAndUsesSharedSkeletonTokens() {
+        compose.setContent {
+            OkouTheme(false) {
+                Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    Box(Modifier.testTag("workflow_skeleton_host")) { WorkflowDirectorySkeleton() }
+                    WorkspaceToolDirectoryRowSkeleton(
+                        Modifier.testTag("shared_row_skeleton"),
+                        segmented = SegmentedRowPosition(0, 1),
+                    ) {
+                        Text("Row")
+                    }
+                    Box(Modifier.fillMaxWidth().height(120.dp)) {
+                        WorkspaceDetailEmptyPlaceholder(R.string.artifact_select_prompt)
+                    }
+                }
+            }
+        }
+
+        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val workflowPixels =
+            compose.onNodeWithTag("workflow_skeleton_host").captureToImage().toPixelMap()
+        val cardCenterX = workflowPixels.width / 2
+        assertEquals(
+            colors.surfaceContainerLow.toArgb(),
+            workflowPixels[cardCenterX, 1].toArgb(),
+        )
+
+        val sharedRow = compose.onNodeWithTag("shared_row_skeleton").assertIsDisplayed()
+        val rowPixels = sharedRow.captureToImage().toPixelMap()
+        val leadingBox =
+            colorBoundingBox(
+                rowPixels,
+                0 until minOf(with(compose.density) { 64.dp.roundToPx() }, rowPixels.width),
+                0 until rowPixels.height,
+                colors.surfaceContainerHigh.toArgb(),
+            )
+        assertEquals(40, with(compose.density) { leadingBox.width.toDp().value.toInt() })
+        assertEquals(40, with(compose.density) { leadingBox.height.toDp().value.toInt() })
+
+        compose
+            .onNodeWithText(compose.activity.getString(R.string.artifact_select_prompt))
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun compactPanelBackAndConversationOverflowDrawKeyboardFocusOutline() {
+        val keyboard =
+            object : InputModeManager {
+                override val inputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
+            }
+        compose.setContent {
+            CompositionLocalProvider(LocalInputModeManager provides keyboard) {
+                OkouTheme(false) {
+                    Column(Modifier.background(MaterialTheme.colorScheme.background)) {
+                        Box(Modifier.testTag("compact_bar_host")) {
+                            CompactPanelTopAppBar("Settings", back = {})
+                        }
+                        Box(Modifier.testTag("conversation_overflow_host")) {
+                            ConversationToolbarActions(
+                                listState = remember { mutableStateOf(ChatListUiState()) },
+                                thread = null,
+                                onRowAction = { _, _ -> },
+                                onMove = {},
+                                onRename = { _, _ -> },
+                                renameFocus = null,
+                                onRenameFocusFinished = {},
+                                onFind = {},
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val barHost = compose.onNodeWithTag("compact_bar_host")
+        val barUnfocused = barHost.captureToImage().toPixelMap()
+        val back = compose.onNodeWithContentDescription("Back")
+        back.performSemanticsAction(SemanticsActions.RequestFocus)
+        back.assertIsFocused()
+        val barFocused = barHost.captureToImage().toPixelMap()
+        assertTrue(
+            "CompactPanelTopAppBar back button should draw a keyboard focus outline",
+            hasAddedColorPixels(barUnfocused, barFocused, colors.onSurface.toArgb()),
+        )
+
+        val overflowHost = compose.onNodeWithTag("conversation_overflow_host")
+        val overflowUnfocused = overflowHost.captureToImage().toPixelMap()
+        val overflow =
+            compose.onNodeWithContentDescription(compose.activity.getString(R.string.chat_actions))
+        overflow.performSemanticsAction(SemanticsActions.RequestFocus)
+        overflow.assertIsFocused()
+        val overflowFocused = overflowHost.captureToImage().toPixelMap()
+        assertTrue(
+            "ConversationToolbarActions overflow button should draw a keyboard focus outline",
+            hasAddedColorPixels(overflowUnfocused, overflowFocused, colors.onSurface.toArgb()),
+        )
+    }
+
+    private fun hasAddedColorPixels(
+        before: androidx.compose.ui.graphics.PixelMap,
+        after: androidx.compose.ui.graphics.PixelMap,
+        targetArgb: Int,
+    ): Boolean {
+        for (x in 0 until minOf(before.width, after.width)) {
+            for (y in 0 until minOf(before.height, after.height)) {
+                if (after[x, y].toArgb() == targetArgb && before[x, y].toArgb() != targetArgb) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     private data class PixelBox(val left: Int, val top: Int, val width: Int, val height: Int)
