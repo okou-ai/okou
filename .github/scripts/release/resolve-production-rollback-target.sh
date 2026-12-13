@@ -1815,6 +1815,21 @@ if ! git merge-base --is-ancestor "$feishu_active_installation_api" "$TARGET_COM
   fail "Rollback API target predates the Feishu account-owned connection writer: ${feishu_active_installation_api}."
 fi
 
+# Android share previews rely on #55896 keeping external URLs intact. Older
+# publishers can copy an artifact from a URL suffix without a preview warning.
+if ! artifact_url_scanner_floor=$(git show origin/main:.github/rollback-floors/artifact-url-scanner-api); then
+  fail "Cannot read the artifact URL scanner rollback floor from main."
+fi
+if [[ ! "$artifact_url_scanner_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid artifact URL scanner rollback floor."
+fi
+if ! git merge-base --is-ancestor "$artifact_url_scanner_floor" origin/main; then
+  fail "Artifact URL scanner rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$artifact_url_scanner_floor" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates the artifact URL scanner fix: ${artifact_url_scanner_floor}."
+fi
+
 deployments=$(curl -fsS --get "https://api.vercel.com/v6/deployments" \
   -H "Authorization: Bearer ${VERCEL_TOKEN}" \
   --data-urlencode "teamId=${VERCEL_ORG_ID}" \
