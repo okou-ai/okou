@@ -1864,11 +1864,15 @@ private fun TableBlock.markdownRows(): Sequence<Node> = children().flatMap { it.
 private fun Node.markdownCells(): Sequence<TableCell> = children().filterIsInstance<TableCell>()
 
 @Composable
-private fun tableColumnWidths(rows: List<List<HistoryMarkdownCell>>, available: Dp): List<Dp> {
+private fun tableColumnWidths(
+    rows: List<List<HistoryMarkdownCell>>,
+    available: Dp,
+    showCards: Boolean,
+): List<Dp> {
     val measurer = rememberTextMeasurer()
     val body = MaterialTheme.typography.bodyMedium
     val density = LocalDensity.current
-    return remember(rows, measurer, body, density, available) {
+    return remember(rows, measurer, body, density, available, showCards) {
         with(density) {
             val maximum = 240.dp
             val header = body.copy(fontWeight = FontWeight.SemiBold)
@@ -1889,7 +1893,12 @@ private fun tableColumnWidths(rows: List<List<HistoryMarkdownCell>>, available: 
                     var image = false
                     rows.forEachIndexed { index, row ->
                         val content = row.getOrNull(column)?.content ?: return@forEachIndexed
-                        if (content.images.isNotEmpty()) image = true
+                        // Table cells only promote image links to cards.
+                        if (
+                            content.images.isNotEmpty() || (showCards && content.cards.isNotEmpty())
+                        ) {
+                            image = true
+                        }
                         val text = content.text.text
                         if (index > 0 && text.length > longest.length) longest = text
                     }
@@ -1973,7 +1982,7 @@ private fun HistoryMarkdownTable(
     if (rows.firstOrNull().isNullOrEmpty()) return
     val colors = MaterialTheme.colorScheme
     BoxWithConstraints(modifier) {
-        val widths = tableColumnWidths(rows, maxWidth)
+        val widths = tableColumnWidths(rows, maxWidth, showCards = artifactTurnKey != null)
         val gridWidth = widths.fold(0.dp, Dp::plus)
         Surface(
             Modifier.width(gridWidth).conversationFrame(),

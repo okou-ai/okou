@@ -23,6 +23,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -92,6 +93,22 @@ class ConversationMarkdownTableTest {
         assertTrue(notices.isEmpty())
     }
 
+    @Test
+    fun shortImageCardKeepsItsTitleAndOpensBesideALongValue() {
+        val image = "https://a.okou.io/aaaaaaaaaa.png"
+        var opened: String? = null
+        show(
+            "| Fig | Notes |\n| --- | --- |\n| [Map]($image) | Follow the route past the station |",
+            ChatArtifactActions({ link, _ -> opened = link }, null, {}),
+        )
+        val card = compose.onNodeWithText("Map")
+        assertTrue(card.getUnclippedBoundsInRoot().width >= 144.dp)
+        compose.onNodeWithText("Map", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Image", useUnmergedTree = true).assertIsDisplayed()
+        card.performClick()
+        assertEquals(image, opened)
+    }
+
     private fun clipboard() =
         compose.activity
             .getSystemService(ClipboardManager::class.java)
@@ -100,14 +117,14 @@ class ConversationMarkdownTableTest {
             ?.text
             ?.toString()
 
-    private fun show(source: String) {
+    private fun show(source: String, artifacts: ChatArtifactActions? = null) {
         val actions = ConversationCodeActions({ _, _ -> }, null, {}, { notices.add(it) })
         compose.setContent {
             OkouTheme(false) {
                 HistoryMarkdown(
                     source,
                     MaterialTheme.typography.bodyLarge,
-                    null,
+                    artifacts,
                     "reply",
                     "turn",
                     code = ConversationCodeBody(actions, "reply", 0, {}),
