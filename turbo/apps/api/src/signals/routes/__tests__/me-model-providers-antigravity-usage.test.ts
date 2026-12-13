@@ -22,6 +22,8 @@ import {
   meModelProvidersListRoutes,
   meThirdPartySubscriptionsListRoutes,
 } from "../me-model-providers-list";
+import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
+import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 import { mockSecretKmsHttp } from "./helpers/secret-kms-http";
@@ -34,7 +36,7 @@ const deviceAuthClient = setupApp({
 })(antigravityDeviceAuthContract);
 const providersListClient = setupApp({
   context,
-  routes: meModelProvidersListRoutes,
+  routes: [...meModelProvidersListRoutes, ...meModelProvidersUpsertRoutes],
 })(personalModelProvidersMainContract);
 const thirdPartySubscriptionsClient = setupApp({
   context,
@@ -55,7 +57,7 @@ interface QuotaSummaryBucketFixture {
   readonly bucketId: string;
   readonly displayName?: string;
   readonly window?: string;
-  readonly remainingFraction: number;
+  readonly remainingFraction?: number;
   readonly disabled?: boolean;
   readonly resetTime?: string;
 }
@@ -71,18 +73,20 @@ interface GoogleQuota {
 }
 
 /** Google signs in once, then serves the plan and quota per Settings read. */
-function mockGoogle(quota: GoogleQuota) {
+function mockGoogle(quota: GoogleQuota, beforeRefresh?: () => Promise<void>) {
   const quotaRequests: unknown[] = [];
   const refreshRequests: URLSearchParams[] = [];
   let revokeRefreshGrant = false;
   let minAcceptedRefreshGeneration = 0;
   let currentTier = quota.tier;
+  let currentGroups = quota.groups;
   let cloudCodeErrorStatus: number | null = null;
   server.use(
     http.post("https://oauth2.googleapis.com/token", async ({ request }) => {
       const form = new URLSearchParams(await request.text());
       if (form.get("grant_type") === "refresh_token") {
         refreshRequests.push(form);
+        await beforeRefresh?.();
         if (revokeRefreshGrant) {
           return HttpResponse.json({ error: "invalid_grant" }, { status: 400 });
         }
@@ -137,7 +141,7 @@ function mockGoogle(quota: GoogleQuota) {
         );
       }
       quotaRequests.push(await request.json());
-      return HttpResponse.json({ groups: quota.groups });
+      return HttpResponse.json({ groups: currentGroups });
     }),
   );
   return {
@@ -151,6 +155,9 @@ function mockGoogle(quota: GoogleQuota) {
     },
     setTier(tier: GoogleQuota["tier"]) {
       currentTier = tier;
+    },
+    setGroups(groups: GoogleQuota["groups"]) {
+      currentGroups = groups;
     },
     setCloudCodeErrorStatus(status: number | null) {
       cloudCodeErrorStatus = status;
@@ -237,6 +244,17 @@ describe("Google AI subscription usage", () => {
               window: "5h",
               remainingFraction: 0.4,
               resetTime: carbonReset,
+            },
+            {
+              bucketId: "gemini-5h-unmeasured",
+              window: "5h",
+              resetTime: inHours(1),
+            },
+            {
+              bucketId: "gemini-5h-elapsed",
+              window: "5h",
+              remainingFraction: 0,
+              resetTime: inHours(-1),
             },
             {
               bucketId: "gemini-5h-disabled",
@@ -414,6 +432,78 @@ describe("Google AI subscription usage", () => {
     expect(quotaRequests).toHaveLength(1);
   });
 
+  it("clears the quota denial cooldown when a forced refresh succeeds with plan-only metadata", async () => {
+    const baseTimeMs = now();
+    mockNow(baseTimeMs);
+    const { quotaRequests } = mockGoogle({
+      tier: { id: "g1-pro-tier", name: "Google AI Pro" },
+      groups: [
+        {
+          displayName: "Gemini",
+          buckets: [
+            {
+              bucketId: "gemini-5h-primary",
+              window: "5h",
+              remainingFraction: 0.8,
+            },
+          ],
+        },
+      ],
+    });
+    server.use(
+      http.post(
+        LOAD_CODE_ASSIST,
+        () => {
+          return HttpResponse.text("Forbidden", { status: 403 });
+        },
+        { once: true },
+      ),
+    );
+    await connectGoogleAccount();
+
+    // Still inside the 60s cooldown: an ordinary read skips Cloud Code.
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: null,
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+    });
+    expect(quotaRequests).toHaveLength(0);
+
+    // Forced refresh succeeds with 200 plan-only metadata, clearing cooldown.
+    mockNow(baseTimeMs + 10_000);
+    server.use(
+      http.post(
+        RETRIEVE_USER_QUOTA_SUMMARY,
+        () => {
+          return HttpResponse.json({ groups: [] });
+        },
+        { once: true },
+      ),
+    );
+    const forced = await accept(
+      providersListClient.list({
+        headers: authHeaders(),
+        query: { refresh: "true" },
+      }),
+      [200],
+    );
+    expect(forced.body.modelProviders).toContainEqual(
+      expect.objectContaining({
+        planType: "pro",
+        subscriptionUsage: null,
+        subscriptionUsageCachedAt: null,
+      }),
+    );
+
+    // Next ordinary read before the old 60s deadline probes again and picks up quota.
+    mockNow(baseTimeMs + 20_000);
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "pro",
+      subscriptionUsage: { fiveHour: { remainingPercent: 80 } },
+    });
+    expect(quotaRequests).toHaveLength(1);
+  });
+
   it("shares a quota denial after token renewal across both automatic list routes", async () => {
     const baseTimeMs = now();
     mockNow(baseTimeMs);
@@ -543,72 +633,141 @@ describe("Google AI subscription usage", () => {
     expect(refreshRequests).toHaveLength(2);
   });
 
-  it.each([0, 60_000])(
-    "keeps the published Google plan when an earlier quota request finishes last (requests %i ms apart)",
-    async (staggerMs) => {
-      const start = now();
-      const groups = [
-        {
-          displayName: "Gemini",
-          buckets: [
-            { bucketId: "gemini-5h", window: "5h", remainingFraction: 0.7 },
-          ],
+  it("keeps the published Google plan when an abandoned read finishes after its replacement", async () => {
+    const start = now();
+    const groups = [
+      {
+        displayName: "Gemini",
+        buckets: [
+          { bucketId: "gemini-5h", window: "5h", remainingFraction: 0.7 },
+        ],
+      },
+    ];
+    const google = mockGoogle({ tier: { id: "free", name: "Free" }, groups });
+    await connectGoogleAccount();
+
+    const quotaEntered = createDeferredPromise<void>(context.signal);
+    const releaseQuota = createDeferredPromise<void>(context.signal);
+    server.use(
+      http.post(
+        RETRIEVE_USER_QUOTA_SUMMARY,
+        async () => {
+          quotaEntered.resolve();
+          await releaseQuota.promise;
+          return HttpResponse.json({ groups });
         },
-      ];
-      const google = mockGoogle({ tier: { id: "free", name: "Free" }, groups });
-      await connectGoogleAccount();
+        { once: true },
+      ),
+    );
+    mockNow(start + 6 * 60_000);
+    google.setTier({ id: "pro", name: "Pro" });
+    const earlier = listGoogleAccount();
+    await Promise.race([
+      quotaEntered.promise,
+      earlier.then(() => {
+        throw new Error("The first refresh completed before requesting quota");
+      }),
+    ]);
+    const newerAt = start + 7 * 60_000;
+    mockNow(newerAt);
+    google.setTier({ id: "ultra", name: "Ultra" });
+    const newer = await settleIncludingAbort(listGoogleAccount());
+    releaseQuota.resolve();
+    const superseded = await earlier;
+    if (!newer.ok) {
+      throw newer.error;
+    }
+    const published = {
+      planType: "ultra",
+      subscriptionUsageCachedAt: new Date(newerAt).toISOString(),
+    };
+    expect(newer.value).toMatchObject(published);
+    expect(superseded).toMatchObject(published);
 
-      const quotaEntered = createDeferredPromise<void>(context.signal);
-      const releaseQuota = createDeferredPromise<void>(context.signal);
-      server.use(
-        http.post(
-          RETRIEVE_USER_QUOTA_SUMMARY,
-          async () => {
-            quotaEntered.resolve();
-            await releaseQuota.promise;
-            return HttpResponse.json({ groups });
-          },
-          { once: true },
-        ),
-      );
-      mockNow(start + 6 * 60_000);
-      google.setTier({ id: "pro", name: "Pro" });
-      const earlier = listGoogleAccount();
-      await Promise.race([
-        quotaEntered.promise,
-        earlier.then(() => {
-          throw new Error(
-            "The first refresh completed before requesting quota",
-          );
-        }),
-      ]);
-      const newerAt = start + 6 * 60_000 + staggerMs;
-      mockNow(newerAt);
-      google.setTier({ id: "ultra", name: "Ultra" });
-      const newer = await settleIncludingAbort(listGoogleAccount());
-      releaseQuota.resolve();
-      const superseded = await earlier;
-      if (!newer.ok) {
-        throw newer.error;
-      }
-      const published = {
-        planType: "ultra",
-        subscriptionUsageCachedAt: new Date(newerAt).toISOString(),
-      };
-      expect(newer.value).toMatchObject(published);
-      expect(superseded).toMatchObject(published);
+    const cached = await listGoogleAccount();
+    mockNow(start + 13 * 60_000);
+    google.setCloudCodeErrorStatus(503);
+    const afterExpiry = await listGoogleAccount();
+    expect(cached).toMatchObject(published);
+    expect(afterExpiry).toMatchObject({
+      planType: "ultra",
+      subscriptionUsageCachedAt: null,
+    });
+  });
 
-      const cached = await listGoogleAccount();
-      mockNow(start + 13 * 60_000);
-      google.setCloudCodeErrorStatus(503);
-      const afterExpiry = await listGoogleAccount();
-      expect(cached).toMatchObject(published);
-      expect(afterExpiry).toMatchObject({
-        planType: "ultra",
-        subscriptionUsageCachedAt: null,
-      });
-    },
-  );
+  it("publishes Claude usage while overlapping lists share a pending Google token renewal", async () => {
+    const start = Date.UTC(2029, 0, 1);
+    mockNow(start);
+    const groups = [
+      {
+        displayName: "Gemini",
+        buckets: [
+          { bucketId: "gemini-5h", window: "5h", remainingFraction: 0.7 },
+        ],
+      },
+    ];
+    const entered = createDeferredPromise<void>(context.signal);
+    const release = createDeferredPromise<void>(context.signal);
+    const google = mockGoogle(
+      { tier: { id: "free", name: "Free" }, groups },
+      async () => {
+        entered.resolve();
+        await release.promise;
+      },
+    );
+    await connectGoogleAccount();
+    const claude = mockClaudeCodeTokenEndpoint();
+    await accept(
+      providersListClient.upsert({
+        headers: authHeaders(),
+        body: {
+          type: "claude-code-oauth-token",
+          secret: `sk-ant-oat-${randomUUID()}`,
+        },
+      }),
+      [201],
+    );
+    const refreshAt = start + 61 * 60_000;
+    mockNow(refreshAt);
+    google.setTier({ id: "pro", name: "Pro" });
+    const first = listGoogleAccount();
+    await entered.promise;
+    const other = await settleIncludingAbort(
+      accept(
+        thirdPartySubscriptionsClient.list({ headers: authHeaders() }),
+        [200],
+      ),
+    );
+    release.resolve();
+    const result = await first;
+    if (!other.ok) {
+      throw other.error;
+    }
+    const subscriptions = other.value.body.subscriptions;
+    expect(
+      subscriptions.find((row) => {
+        return row.type === "antigravity";
+      }),
+    ).toMatchObject({
+      subscriptionUsageCachedAt: null,
+    });
+    expect(
+      subscriptions.find((row) => {
+        return row.type === "claude-code-oauth-token";
+      }),
+    ).toMatchObject({
+      subscriptionUsage: { fiveHour: { usedPercent: 12 } },
+      subscriptionUsageCachedAt: new Date(refreshAt).toISOString(),
+    });
+    expect(result).toMatchObject({ planType: "pro" });
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "pro",
+      subscriptionUsage: { fiveHour: { remainingPercent: 70 } },
+    });
+    expect(google.refreshRequests).toHaveLength(1);
+    expect(google.quotaRequests).toHaveLength(2);
+    expect(claude.usage).toHaveLength(1);
+  });
 
   it("persists plan_type on usage refresh to self-heal NULL rows and retains it when later refreshes fail or omit a known tier", async () => {
     const baseTimeMs = Math.floor(now() / 1000) * 1000;
@@ -747,5 +906,53 @@ describe("Google AI subscription usage", () => {
       planType: "ultra",
       subscriptionUsageCachedAt: null,
     });
+  });
+
+  it("does not record a measured cache timestamp when Google sign-in only returns reset metadata", async () => {
+    const baseTimeMs = Math.floor(now() / 1000) * 1000;
+    mockNow(baseTimeMs);
+    const resetAt = inHours(3);
+    const google = mockGoogle({
+      tier: { id: "g1-pro-tier", name: "Google AI Pro" },
+      groups: [
+        {
+          displayName: "Gemini",
+          buckets: [
+            {
+              bucketId: "gemini-5h-unmeasured",
+              window: "5h",
+              resetTime: resetAt,
+            },
+          ],
+        },
+      ],
+    });
+    await connectGoogleAccount();
+
+    google.setGroups([
+      {
+        displayName: "Gemini",
+        buckets: [
+          {
+            bucketId: "gemini-5h-primary",
+            window: "5h",
+            remainingFraction: 0.75,
+            resetTime: resetAt,
+          },
+        ],
+      },
+    ]);
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "pro",
+      subscriptionResetPeriod: "5-hour window",
+      subscriptionNextResetAt: resetAt,
+      subscriptionUsage: {
+        fiveHour: { remainingPercent: 75, usedPercent: 25 },
+      },
+      // Sign-in only had reset metadata, so the first measured quota keeps the
+      // exact observation timestamp without a monotonic +1ms bump.
+      subscriptionUsageCachedAt: new Date(baseTimeMs).toISOString(),
+    });
+    expect(google.quotaRequests).toHaveLength(2);
   });
 });

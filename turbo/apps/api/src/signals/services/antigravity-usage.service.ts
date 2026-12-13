@@ -25,6 +25,12 @@ import type {
   SubscriptionUsageMetadata,
   SubscriptionUsageWindowMetadata,
 } from "./model-provider-subscription-usage.types";
+import {
+  FIVE_HOUR_SECONDS,
+  fixedWindowReset,
+  selectLiveWindow,
+  WEEK_SECONDS,
+} from "./subscription-usage-windows";
 
 const L = logger("antigravity-usage.service");
 
@@ -33,8 +39,6 @@ const L = logger("antigravity-usage.service");
 const ANTIGRAVITY_API_BASE_URL = "https://daily-cloudcode-pa.googleapis.com";
 const ANTIGRAVITY_USER_AGENT =
   "antigravity/hub/2.24.0 (aidev_client; os_type=darwin; arch=arm64)";
-const FIVE_HOUR_SECONDS = 5 * 60 * 60;
-const WEEK_SECONDS = 7 * 24 * 60 * 60;
 const FORBIDDEN_BODY_MAX_BYTES = 16 * 1024;
 const FORBIDDEN_BODY_TIMEOUT_MS = 250;
 const QUOTA_FORBIDDEN_COOLDOWN_MS = 60_000;
@@ -179,7 +183,7 @@ type QuotaSummaryResponse = zInfer<typeof quotaSummarySchema>;
 type QuotaWindowKind = "fiveHour" | "weekly";
 
 interface CandidateBucket {
-  readonly fraction: number;
+  readonly fraction: number | null;
   readonly resetAt: Date | null;
 }
 
@@ -254,14 +258,19 @@ function planTypeFromTiers(response: LoadCodeAssistResponse): string | null {
 }
 
 function usageWindow(
-  remainingFraction: number,
-  resetAt: Date | null,
+  bucket: CandidateBucket,
   windowSeconds: number,
 ): SubscriptionUsageWindowMetadata {
+  const { fraction, resetAt } = bucket;
   const remainingPercent =
-    Math.round(Math.min(Math.max(remainingFraction, 0), 1) * 1000) / 10;
+    fraction === null
+      ? null
+      : Math.round(Math.min(Math.max(fraction, 0), 1) * 1000) / 10;
   return {
-    usedPercent: Math.round((100 - remainingPercent) * 10) / 10,
+    usedPercent:
+      remainingPercent === null
+        ? null
+        : Math.round((100 - remainingPercent) * 10) / 10,
     remainingPercent,
     resetAt,
     windowSeconds,
@@ -317,19 +326,13 @@ function classifyBucketWindow(
   return null;
 }
 
-function isTighterCandidate(
-  candidate: CandidateBucket,
-  current: CandidateBucket | null,
-): boolean {
-  if (!current) {
-    return true;
-  }
-  if (candidate.fraction !== current.fraction) {
-    return candidate.fraction < current.fraction;
-  }
+// Compare unrounded fractions and use the earliest reset to break ties.
+function tightestFirst(left: CandidateBucket, right: CandidateBucket) {
   return (
-    (candidate.resetAt?.getTime() ?? Number.MAX_SAFE_INTEGER) <
-    (current.resetAt?.getTime() ?? Number.MAX_SAFE_INTEGER)
+    (left.fraction ?? Number.MAX_VALUE) -
+      (right.fraction ?? Number.MAX_VALUE) ||
+    (left.resetAt?.getTime() ?? Number.MAX_SAFE_INTEGER) -
+      (right.resetAt?.getTime() ?? Number.MAX_SAFE_INTEGER)
   );
 }
 
@@ -338,9 +341,12 @@ function isTighterCandidate(
  */
 function usageFromQuotaSummary(
   response: QuotaSummaryResponse,
+  nowMs: number,
 ): SubscriptionUsageMetadata | null {
-  let fiveHour: CandidateBucket | null = null;
-  let weekly: CandidateBucket | null = null;
+  const buckets: Record<QuotaWindowKind, CandidateBucket[]> = {
+    fiveHour: [],
+    weekly: [],
+  };
 
   for (const group of response.groups ?? []) {
     if (!isGeminiQuotaGroup(group)) {
@@ -350,27 +356,20 @@ function usageFromQuotaSummary(
       if (bucket.disabled === true) {
         continue;
       }
-      const fraction = bucket.remainingFraction;
-      if (typeof fraction !== "number" || !Number.isFinite(fraction)) {
-        continue;
-      }
       const kind = classifyBucketWindow(bucket);
       if (!kind) {
         continue;
       }
-      const candidate: CandidateBucket = {
-        fraction,
-        resetAt: parseResetTime(bucket.resetTime),
-      };
-      if (kind === "fiveHour" && isTighterCandidate(candidate, fiveHour)) {
-        fiveHour = candidate;
-      } else if (kind === "weekly" && isTighterCandidate(candidate, weekly)) {
-        weekly = candidate;
+      const fraction = bucket.remainingFraction ?? null;
+      const resetAt = parseResetTime(bucket.resetTime);
+      if (fraction === null && !resetAt) {
+        continue;
       }
+      buckets[kind].push({ fraction, resetAt });
     }
   }
 
-  if (!fiveHour && !weekly) {
+  if (buckets.fiveHour.length === 0 && buckets.weekly.length === 0) {
     // Group and bucket identifiers are not secret; record them to adjust matching.
     L.warn("antigravity quota summary has no gemini window", {
       groups: (response.groups ?? []).slice(0, 10).map((group) => {
@@ -388,37 +387,22 @@ function usageFromQuotaSummary(
     return null;
   }
 
-  return {
-    fiveHour: fiveHour
-      ? usageWindow(fiveHour.fraction, fiveHour.resetAt, FIVE_HOUR_SECONDS)
-      : null,
-    weekly: weekly
-      ? usageWindow(weekly.fraction, weekly.resetAt, WEEK_SECONDS)
-      : null,
-  };
-}
-
-function resetMetadataFromUsage(
-  usage: SubscriptionUsageMetadata | null,
-): Pick<
-  AntigravitySubscriptionMetadata,
-  "subscriptionResetPeriod" | "subscriptionNextResetAt"
-> {
-  const weeklyResetAt = usage?.weekly?.resetAt;
-  if (weeklyResetAt) {
-    return {
-      subscriptionResetPeriod: "weekly",
-      subscriptionNextResetAt: weeklyResetAt,
-    };
+  const fiveHour = selectLiveWindow(
+    buckets.fiveHour.sort(tightestFirst).map((bucket) => {
+      return usageWindow(bucket, FIVE_HOUR_SECONDS);
+    }),
+    nowMs,
+  );
+  const weekly = selectLiveWindow(
+    buckets.weekly.sort(tightestFirst).map((bucket) => {
+      return usageWindow(bucket, WEEK_SECONDS);
+    }),
+    nowMs,
+  );
+  if (!fiveHour && !weekly) {
+    return null;
   }
-  const fiveHourResetAt = usage?.fiveHour?.resetAt;
-  if (fiveHourResetAt) {
-    return {
-      subscriptionResetPeriod: "5-hour window",
-      subscriptionNextResetAt: fiveHourResetAt,
-    };
-  }
-  return {};
+  return { fiveHour, weekly };
 }
 
 /**
@@ -463,13 +447,16 @@ export async function fetchAntigravitySubscriptionMetadata(
     );
   }
   const planType = planTypeFromTiers(loaded.data);
-  const subscriptionUsage = usageFromQuotaSummary(summary.data);
+  const subscriptionUsage = usageFromQuotaSummary(summary.data, now());
   if (!planType && !subscriptionUsage) {
     return undefined;
   }
   return {
     ...(planType ? { planType } : {}),
-    ...resetMetadataFromUsage(subscriptionUsage),
+    ...fixedWindowReset(
+      subscriptionUsage?.fiveHour?.resetAt,
+      subscriptionUsage?.weekly?.resetAt,
+    ),
     ...(subscriptionUsage ? { subscriptionUsage } : {}),
   };
 }

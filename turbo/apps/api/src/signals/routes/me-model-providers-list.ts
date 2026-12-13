@@ -6,31 +6,16 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { queryOf } from "../context/request";
 import { refreshPersonalModelProviderSubscriptionUsage$ } from "../services/model-provider-subscription-usage.service";
-import { personalModelProviderAccountsWithUsageCache } from "../services/model-provider-account.service";
 import type { RouteEntry } from "../route-entry";
-
-const accountsWithCache$ = personalModelProviderAccountsWithUsageCache(
-  organizationAuthContext$,
-);
 
 const listAccounts$ = command(
   async ({ get, set }, forceRefresh: boolean, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
-    const { result, usageCacheByAccountId } = await get(accountsWithCache$);
-    signal.throwIfAborted();
-    const refreshed = await set(
+    return await set(
       refreshPersonalModelProviderSubscriptionUsage$,
-      {
-        orgId: auth.orgId,
-        userId: auth.userId,
-        result,
-        usageCacheByAccountId,
-        forceRefresh,
-      },
+      { orgId: auth.orgId, userId: auth.userId, forceRefresh },
       signal,
     );
-    signal.throwIfAborted();
-    return refreshed;
   },
 );
 

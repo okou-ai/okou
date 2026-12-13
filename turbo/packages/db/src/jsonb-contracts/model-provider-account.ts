@@ -1,6 +1,19 @@
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 
 export interface ModelProviderSubscriptionUsageCache {
+  // Short-lived claim coordinating overlapping refreshes for one account.
+  // Replacing or clearing the snapshot revokes the claim.
+  readonly pendingRead?: {
+    readonly id: string;
+    readonly startedAtMs: number;
+    readonly expiresAtMs: number;
+  };
+  // Last completed refresh attempt ID, so waiting callers stop polling when
+  // an attempt finishes without advancing subscriptionUsageCachedAt.
+  readonly lastAttemptId?: string;
+  // Timestamp of the last non-quota metadata observation (such as a
+  // credits-only Codex response) when subscriptionUsageCachedAt did not move.
+  readonly metadataObservedAtMs?: number;
   readonly antigravityQuotaRetryAfterMs?: number;
   readonly accountEmail?: string | null;
   readonly workspaceName?: string | null;

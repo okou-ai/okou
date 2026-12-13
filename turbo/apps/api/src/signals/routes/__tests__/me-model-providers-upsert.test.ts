@@ -657,3 +657,62 @@ test("me-model-providers-upsert-021 rejects a free-plan Codex account", async ()
 
   expect(result.body.error.code).toBe("CODEX_FREE_PLAN_REJECTED");
 });
+
+test("imports Codex using the live five-hour reset when the weekly window omits reset_at", async () => {
+  const start = Date.UTC(2030, 0, 1, 12, 0, 0);
+  mockNow(start);
+  const fiveHourReset = start / 1000 + 3600;
+  codexProvider({
+    usage: (call) => {
+      if (call === 1) {
+        return HttpResponse.json({
+          plan_type: "pro",
+          rate_limit: {
+            primary_window: {
+              used_percent: 40,
+              limit_window_seconds: FIVE_HOURS,
+              reset_at: fiveHourReset,
+            },
+            secondary_window: {
+              used_percent: 20,
+              limit_window_seconds: WEEK,
+            },
+          },
+        });
+      }
+      return HttpResponse.json({ error: "unavailable" }, { status: 503 });
+    },
+  });
+
+  const imported = await importCodex(credentials().raw);
+  const expected = {
+    subscriptionResetPeriod: "5-hour window",
+    subscriptionNextResetAt: new Date(fiveHourReset * 1000).toISOString(),
+  };
+  expect(imported.created.body.provider).toMatchObject(expected);
+  expect((await imported.list())[0]).toMatchObject(expected);
+});
+
+test("does not persist a Codex reset period on import when no window has reset_at", async () => {
+  const start = Date.UTC(2030, 0, 1, 12, 0, 0);
+  mockNow(start);
+  codexProvider({
+    usage: () => {
+      return HttpResponse.json({
+        plan_type: "pro",
+        rate_limit: {
+          primary_window: {
+            used_percent: 40,
+            limit_window_seconds: FIVE_HOURS,
+          },
+        },
+      });
+    },
+  });
+
+  const imported = await importCodex(credentials().raw);
+  expect(imported.created.body.provider).toMatchObject({
+    subscriptionResetPeriod: null,
+    subscriptionNextResetAt: null,
+  });
+});

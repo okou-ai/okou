@@ -18,18 +18,20 @@ import type {
   SubscriptionUsageWindowMetadata,
 } from "./model-provider-subscription-usage.types";
 import { extractCodexAccountEmailFromIdToken } from "./codex-auth-json-parser";
+import {
+  codexResetWindow,
+  codexWindowPeriod,
+  FIVE_HOUR_SECONDS,
+  providerUsageWindow,
+  selectLiveWindow,
+  WEEK_SECONDS,
+} from "./subscription-usage-windows";
 
 const CHATGPT_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
 const CHATGPT_RESET_CREDITS_CONSUME_URL =
   "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume";
 const CODEX_ORIGINATOR = "codex_cli_rs";
 const CODEX_USER_AGENT = "codex_cli_rs/0.0.0";
-const WEEK_SECONDS = 7 * 24 * 60 * 60;
-const DAY_SECONDS = 24 * 60 * 60;
-const HOUR_SECONDS = 60 * 60;
-const FIVE_HOUR_SECONDS = 5 * HOUR_SECONDS;
-const MINUTE_SECONDS = 60;
-
 const rateLimitWindowSchema = object({
   limit_window_seconds: number().nullable().optional(),
   reset_after_seconds: number().nullable().optional(),
@@ -106,12 +108,6 @@ interface CodexUsageMetadata {
 
 export type CodexRateLimitResetCreditOutcome =
   "reset" | "nothingToReset" | "noCredit" | "alreadyRedeemed";
-
-interface UsageResetWindow {
-  readonly period: string | null;
-  readonly nextResetAt: Date | null;
-  readonly limitWindowSeconds: number | null;
-}
 
 function subscriptionCreditsFromUsage(
   value: unknown,
@@ -190,35 +186,10 @@ function workspaceNameFromUsage(usage: CodexUsageResponse): string | null {
   );
 }
 
-function periodLabel(seconds: number | null | undefined): string | null {
-  if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) {
-    return null;
-  }
-  if (seconds === WEEK_SECONDS) {
-    return "weekly";
-  }
-  if (seconds === DAY_SECONDS) {
-    return "daily";
-  }
-  if (seconds === HOUR_SECONDS) {
-    return "hourly";
-  }
-  if (seconds % WEEK_SECONDS === 0) {
-    return `${seconds / WEEK_SECONDS}-week window`;
-  }
-  if (seconds % DAY_SECONDS === 0) {
-    return `${seconds / DAY_SECONDS}-day window`;
-  }
-  if (seconds % HOUR_SECONDS === 0) {
-    return `${seconds / HOUR_SECONDS}-hour window`;
-  }
-  if (seconds % MINUTE_SECONDS === 0) {
-    return `${seconds / MINUTE_SECONDS}-minute window`;
-  }
-  return `${seconds}-second window`;
-}
-
-function dateFromResetWindow(window: RateLimitWindow): Date | null {
+function dateFromResetWindow(
+  window: RateLimitWindow,
+  receivedAtMs: number,
+): Date | null {
   if (typeof window.reset_at === "number" && Number.isFinite(window.reset_at)) {
     return new Date(window.reset_at * 1000);
   }
@@ -226,123 +197,56 @@ function dateFromResetWindow(window: RateLimitWindow): Date | null {
     typeof window.reset_after_seconds === "number" &&
     Number.isFinite(window.reset_after_seconds)
   ) {
-    return new Date(now() + window.reset_after_seconds * 1000);
+    return new Date(receivedAtMs + window.reset_after_seconds * 1000);
   }
   return null;
 }
 
-function resetWindowFromUsageWindow(
+function parseCodexWindow(
   window: RateLimitWindow | null | undefined,
-): UsageResetWindow | null {
-  if (!window) {
-    return null;
-  }
-  const period = periodLabel(window.limit_window_seconds);
-  const nextResetAt = dateFromResetWindow(window);
-  if (!period && !nextResetAt) {
-    return null;
-  }
-  return {
-    period,
-    nextResetAt,
-    limitWindowSeconds: window.limit_window_seconds ?? null,
-  };
-}
-
-function chooseSubscriptionResetWindow(
-  rateLimit: zInfer<typeof rateLimitDetailsSchema> | null | undefined,
-): UsageResetWindow | null {
-  if (!rateLimit) {
-    return null;
-  }
-
-  const windows = [
-    resetWindowFromUsageWindow(rateLimit.primary_window),
-    resetWindowFromUsageWindow(rateLimit.secondary_window),
-  ].filter((window): window is UsageResetWindow => {
-    return window !== null;
-  });
-
-  windows.sort((left, right) => {
-    return (
-      (right.limitWindowSeconds ?? 0) - (left.limitWindowSeconds ?? 0) ||
-      (left.nextResetAt?.getTime() ?? Number.MAX_SAFE_INTEGER) -
-        (right.nextResetAt?.getTime() ?? Number.MAX_SAFE_INTEGER)
-    );
-  });
-  return windows[0] ?? null;
-}
-
-function clampPercent(value: number): number {
-  return Math.min(100, Math.max(0, value));
-}
-
-function normalizedPercent(value: number | null | undefined): number | null {
-  return typeof value === "number" && Number.isFinite(value)
-    ? clampPercent(value)
+  receivedAtMs: number,
+) {
+  return window
+    ? providerUsageWindow({
+        usedPercent: window.used_percent,
+        resetAt: dateFromResetWindow(window, receivedAtMs),
+        windowSeconds: window.limit_window_seconds,
+      })
     : null;
 }
 
-function subscriptionUsageWindowFromCodexWindow(
-  window: RateLimitWindow | null | undefined,
-): SubscriptionUsageWindowMetadata | null {
-  if (!window) {
-    return null;
-  }
-
-  const usedPercent = normalizedPercent(window.used_percent);
-  const resetAt = dateFromResetWindow(window);
-  const usageWindow = {
-    usedPercent,
-    remainingPercent:
-      usedPercent === null ? null : clampPercent(100 - usedPercent),
-    resetAt,
-    windowSeconds: window.limit_window_seconds ?? null,
-  };
-
-  return usedPercent !== null || resetAt !== null ? usageWindow : null;
-}
-
 function subscriptionUsageFromRateLimit(
-  rateLimit: zInfer<typeof rateLimitDetailsSchema> | null | undefined,
+  primary: SubscriptionUsageWindowMetadata | null,
+  secondary: SubscriptionUsageWindowMetadata | null,
+  nowMs: number,
 ): SubscriptionUsageMetadata | null {
-  if (!rateLimit) {
-    return null;
-  }
-
-  const primary = subscriptionUsageWindowFromCodexWindow(
-    rateLimit.primary_window,
-  );
-  const secondary = subscriptionUsageWindowFromCodexWindow(
-    rateLimit.secondary_window,
-  );
-  const windows = [primary, secondary].filter(
-    (window): window is SubscriptionUsageWindowMetadata => {
-      return window !== null;
-    },
-  );
-  const windowBySeconds = (seconds: number) => {
-    return (
-      windows.find((window) => {
-        return window.windowSeconds === seconds;
-      }) ?? null
+  // Known durations identify their slot regardless of provider order.
+  // Other durations and missing durations follow primary/secondary order.
+  function forPeriod(
+    seconds: number,
+    positional: SubscriptionUsageWindowMetadata | null,
+  ) {
+    const candidates = [primary, secondary].filter(
+      (window): window is SubscriptionUsageWindowMetadata => {
+        return window !== null && window.windowSeconds === seconds;
+      },
     );
-  };
-
-  const fiveHour =
-    windowBySeconds(FIVE_HOUR_SECONDS) ??
-    (primary?.windowSeconds === WEEK_SECONDS ? null : primary);
-  const weekly =
-    windowBySeconds(WEEK_SECONDS) ??
-    (secondary?.windowSeconds === FIVE_HOUR_SECONDS ? null : secondary);
+    if (
+      positional &&
+      positional.windowSeconds !== FIVE_HOUR_SECONDS &&
+      positional.windowSeconds !== WEEK_SECONDS
+    ) {
+      candidates.push(positional);
+    }
+    return selectLiveWindow(candidates, nowMs);
+  }
+  const fiveHour = forPeriod(FIVE_HOUR_SECONDS, primary);
+  const weekly = forPeriod(WEEK_SECONDS, secondary);
 
   if (!fiveHour && !weekly) {
     return null;
   }
-  return {
-    fiveHour,
-    weekly,
-  };
+  return { fiveHour, weekly };
 }
 
 export async function fetchCodexUsageMetadata(
@@ -356,14 +260,16 @@ export async function fetchCodexUsageMetadata(
   },
   signal: AbortSignal,
 ): Promise<CodexUsageMetadata> {
+  const startedAtMs = now();
   const detailsWaiter = new AbortController();
   const detailsSignal = AbortSignal.any([signal, detailsWaiter.signal]);
-  const [response, resetCreditExpiry] = await Promise.all([
+  const [{ response, receivedAtMs }, resetCreditExpiry] = await Promise.all([
     (async () => {
       const acceptedResponse = await settle(
         accept(
           fetch(CHATGPT_USAGE_URL, {
             method: "GET",
+            signal,
             headers: {
               authorization: `Bearer ${args.accessToken}`,
               "chatgpt-account-id": args.accountId,
@@ -381,7 +287,9 @@ export async function fetchCodexUsageMetadata(
         }
         throw error;
       }
-      return acceptedResponse.value;
+      // Relative resets belong to the usage response. Credit details and
+      // response body reads can finish after a quota window has reset.
+      return { response: acceptedResponse.value, receivedAtMs: now() };
     })(),
     args.readResetCreditExpiry(args, detailsSignal),
   ]).finally(() => {
@@ -394,14 +302,30 @@ export async function fetchCodexUsageMetadata(
   }
 
   signal.throwIfAborted();
-  const resetWindow = chooseSubscriptionResetWindow(parsed.data.rate_limit);
+  const primary = parseCodexWindow(
+    parsed.data.rate_limit?.primary_window,
+    receivedAtMs,
+  );
+  const secondary = parseCodexWindow(
+    parsed.data.rate_limit?.secondary_window,
+    receivedAtMs,
+  );
+  const subscriptionUsage = subscriptionUsageFromRateLimit(
+    primary,
+    secondary,
+    startedAtMs,
+  );
+  const resetWindow = codexResetWindow(
+    subscriptionUsage?.fiveHour ?? null,
+    subscriptionUsage?.weekly ?? null,
+  );
   return {
     accountEmail: extractCodexAccountEmailFromIdToken(args.idToken),
     planType: nonEmptyString(parsed.data.plan_type),
     workspaceName: workspaceNameFromUsage(parsed.data),
-    subscriptionResetPeriod: resetWindow?.period ?? null,
-    subscriptionNextResetAt: resetWindow?.nextResetAt ?? null,
-    subscriptionUsage: subscriptionUsageFromRateLimit(parsed.data.rate_limit),
+    subscriptionResetPeriod: codexWindowPeriod(resetWindow?.windowSeconds),
+    subscriptionNextResetAt: resetWindow?.resetAt ?? null,
+    subscriptionUsage,
     subscriptionCredits: subscriptionCreditsFromUsage(parsed.data.credits),
     subscriptionResetCredits:
       parsed.data.rate_limit_reset_credits?.available_count ?? null,
