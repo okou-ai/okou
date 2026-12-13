@@ -14,6 +14,7 @@ import {
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import {
+  ArrowRight,
   ChevronDown,
   ChevronRight,
   SlidersHorizontal,
@@ -21,13 +22,14 @@ import {
 } from "lucide-react";
 import {
   Button,
+  cn,
   Input,
   Popover,
   PopoverContent,
   PopoverTrigger,
+  surfaceVariants,
 } from "@okouai/ui";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
-import type { ChatConnectorMenuTarget } from "../../signals/okou-page/chat-connector-access.ts";
 import { connectorAccountTargetKey } from "../../signals/okou-page/connector-accounts.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -39,32 +41,38 @@ import { ComposerConnectorMenuShell } from "./composer-connector-menu-shell.tsx"
 
 function ChatAccountChoiceRow({
   account,
+  manageAccount,
   policyControl,
 }: {
   readonly account: ConnectorAccountConnection;
+  readonly manageAccount?: ReactNode;
   readonly policyControl?: ReactNode;
 }) {
   const { t } = useTranslation();
   const name = useConnectorAccountLabel()(account);
   const identity = connectorAccountExternalIdentity(account);
   return (
-    <div className="flex items-center gap-2 rounded-md px-2 py-2 hover:bg-state-hover">
-      <div className="flex min-w-0 flex-1 items-center gap-2.5">
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm">{name}</span>
-          {identity && identity !== name && (
-            <span className="block truncate text-xs text-muted-foreground">
-              {identity}
-            </span>
-          )}
-          {account.connectionStatus !== "connected" && (
-            <span className="block truncate text-xs text-muted-foreground">
-              {t(($) => {
-                return $.connectors.accounts.reconnectRequired;
-              })}
-            </span>
-          )}
-        </span>
+    <div
+      className={cn(
+        "flex items-center gap-2 rounded-md px-2 py-2 hover:bg-state-hover",
+        manageAccount && "@[340px]:pl-8",
+      )}
+    >
+      <div className="min-w-0 flex-1">
+        <span className="block truncate text-sm">{name}</span>
+        {identity && identity !== name && (
+          <span className="block truncate text-xs text-muted-foreground">
+            {identity}
+          </span>
+        )}
+        {account.connectionStatus !== "connected" && (
+          <span className="block truncate text-xs text-muted-foreground">
+            {t(($) => {
+              return $.connectors.accounts.reconnectRequired;
+            })}
+          </span>
+        )}
+        {manageAccount}
       </div>
       {policyControl}
     </div>
@@ -72,9 +80,11 @@ function ChatAccountChoiceRow({
 }
 
 function ChatAccountChoices({
+  manageAccounts,
   signals,
   entry,
 }: {
+  readonly manageAccounts?: ReactNode;
   readonly signals: ComposerSignals;
   readonly entry: MemberConnectorOverviewEntry;
 }) {
@@ -94,7 +104,12 @@ function ChatAccountChoices({
       : list.state === "loading"
         ? previous
         : undefined;
-  const rows = page?.connections ?? [];
+  const rows = (page?.connections ?? []).filter((account) => {
+    return entry.accounts.some((candidate) => {
+      return candidate.connectionId === account.id;
+    });
+  });
+  const single = entry.accounts.length === 1 && rows.length === 1;
   return (
     <>
       {(entry.accounts.length > 6 || search) && (
@@ -115,11 +130,9 @@ function ChatAccountChoices({
       )}
       <div className="px-1">
         {rows.map((account) => {
-          const available = entry.accounts.some((candidate) => {
-            return candidate.connectionId === account.id;
-          });
-          return available ? (
+          return (
             <ChatAccountChoiceRow
+              manageAccount={single ? manageAccounts : undefined}
               key={account.id}
               account={account}
               policyControl={
@@ -134,7 +147,7 @@ function ChatAccountChoices({
                 ) : undefined
               }
             />
-          ) : null;
+          );
         })}
       </div>
       {list.state === "loading" && !page && (
@@ -173,19 +186,16 @@ function ChatAccountChoices({
           })}
         </Button>
       )}
+      {!single && manageAccounts && (
+        <div className="mt-2 border-t border-border/50 px-1 pt-1">
+          {manageAccounts}
+        </div>
+      )}
     </>
   );
 }
 
-function ConnectorOverviewRow({
-  inline,
-  signals,
-  entry,
-}: {
-  readonly inline?: boolean;
-  readonly signals: ComposerSignals;
-  readonly entry: MemberConnectorOverviewEntry;
-}) {
+function ConnectorOverviewRow({ inline, signals, entry }: ConnectorEntryProps) {
   const { t } = useTranslation();
   const target = useGet(signals.connector.chatAccess.target$);
   const anchor = useGet(signals.connector.chatAccess.anchor$);
@@ -210,7 +220,12 @@ function ConnectorOverviewRow({
       )}
       <span className="min-w-0 flex-1 truncate text-sm">{entry.label}</span>
       {entry.accounts.length > 1 && (
-        <span className="shrink-0 text-xs text-muted-foreground">
+        <span
+          className={cn(
+            "shrink-0 text-xs text-muted-foreground",
+            inline && "@max-[340px]:sr-only",
+          )}
+        >
           {t(
             ($) => {
               return $.connectorChatAccess.totalAccounts;
@@ -224,6 +239,10 @@ function ConnectorOverviewRow({
   if (inline) {
     return (
       <Collapsible.Root
+        className={cn(
+          "@container",
+          open && surfaceVariants({ className: "my-1 py-1" }),
+        )}
         open={open}
         onOpenChange={(nextOpen) => {
           if (nextOpen) {
@@ -233,34 +252,31 @@ function ConnectorOverviewRow({
           }
         }}
       >
-        <Collapsible.Trigger
-          ref={open ? openRowRef : undefined}
-          render={
-            <Button
-              variant="quiet"
-              size="lg"
-              highlightWhenOpen
-              className="w-full px-2 text-left font-normal text-foreground"
-            />
-          }
-        >
-          {summary}
-          {entry.target.kind === "builtin" && entry.hasPermissions && (
-            <SlidersHorizontal
-              size={16}
-              aria-label={t(($) => {
-                return $.connectorChatAccess.permissions;
-              })}
-              className="shrink-0 text-muted-foreground"
-            />
-          )}
-          {open ? (
-            <ChevronDown aria-hidden size={14} />
-          ) : (
-            <ChevronRight aria-hidden size={14} />
-          )}
-        </Collapsible.Trigger>
-        <Collapsible.Panel>
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_2rem] items-center">
+          <Collapsible.Trigger
+            ref={open ? openRowRef : undefined}
+            render={
+              <Button
+                variant="quiet"
+                size="lg"
+                className="col-span-full row-start-1 grid grid-cols-subgrid gap-0 px-0 text-left font-normal text-foreground aria-expanded:font-medium"
+              />
+            }
+          >
+            <span className="flex min-w-0 items-center gap-2 px-2">
+              {summary}
+            </span>
+            <span className="col-start-3 flex justify-center text-muted-foreground">
+              {open ? (
+                <ChevronDown aria-hidden />
+              ) : (
+                <ChevronRight aria-hidden />
+              )}
+            </span>
+          </Collapsible.Trigger>
+          <PermissionsButton inline signals={signals} entry={entry} />
+        </div>
+        <Collapsible.Panel className="border-t border-border/50">
           <ChatConnectorAccountPanel inline signals={signals} entry={entry} />
         </Collapsible.Panel>
       </Collapsible.Root>
@@ -325,65 +341,94 @@ function ChatConnectorOverviewList({
   );
 }
 
-function AccountPanelFooter({
-  signals,
-  target,
-  savedAccounts,
-}: {
+interface ConnectorEntryProps {
   readonly signals: ComposerSignals;
-  readonly target: ChatConnectorMenuTarget;
-  readonly savedAccounts: boolean;
-}) {
+  readonly entry: MemberConnectorOverviewEntry;
+  readonly inline?: boolean;
+}
+
+function PermissionsButton({ signals, entry, inline }: ConnectorEntryProps) {
   const { t } = useTranslation();
   const permissions = useSet(signals.connector.chatAccess.setPermissions$);
+  const setPopoverOpen = useSet(signals.connector.setPopoverOpen$);
+  const { target, label } = entry;
+  if (target.kind !== "builtin" || !entry.hasPermissions) {
+    return null;
+  }
+  return (
+    <Button
+      variant="quiet"
+      size={inline ? "xs" : "default"}
+      className={
+        inline
+          ? "col-start-2 row-start-1 gap-1.5 px-2 text-xs font-normal"
+          : "w-full justify-start px-2 font-normal text-foreground"
+      }
+      aria-label={
+        inline
+          ? t(
+              ($) => {
+                return $.connectors.permissions.title;
+              },
+              { connector: label },
+            )
+          : undefined
+      }
+      disabled={!entry.accounts.length}
+      onClick={(event) => {
+        permissions({
+          target,
+          label,
+          trigger: inline ? event.currentTarget : undefined,
+        });
+        if (!inline) {
+          setPopoverOpen(false);
+        }
+      }}
+    >
+      <SlidersHorizontal
+        aria-hidden
+        className={cn(
+          "text-muted-foreground",
+          inline && "hidden @[340px]:block",
+        )}
+      />
+      {t(($) => {
+        return $.connectorChatAccess.permissions;
+      })}
+    </Button>
+  );
+}
+
+function ManageAccountsButton({ signals, entry, inline }: ConnectorEntryProps) {
+  const { t } = useTranslation();
   const [openingAccountManager, openAccountManager] = useLoadableSet(
     signals.connector.openAccountManager$,
   );
   const signal = useGet(pageSignal$);
-  const setPopoverOpen = useSet(signals.connector.setPopoverOpen$);
-  const popoverOpen = useGet(signals.connector.popoverOpen$);
-  const permissionTarget =
-    target.target.kind === "builtin" && target.hasPermissions
-      ? { target: target.target, label: target.label }
-      : null;
+  const single = inline && entry.accounts.length === 1;
   return (
-    <div className="flex shrink-0 flex-col border-t border-border/50 p-1">
-      {permissionTarget && (
-        <Button
-          variant="quiet"
-          className="w-full justify-start px-2 font-normal text-foreground"
-          disabled={!savedAccounts}
-          onClick={() => {
-            permissions(permissionTarget);
-            if (popoverOpen) {
-              setPopoverOpen(false);
-            }
-          }}
-        >
-          <SlidersHorizontal
-            size={16}
-            aria-hidden="true"
-            className="text-muted-foreground"
-          />
-          {t(($) => {
-            return $.connectorChatAccess.permissions;
-          })}
-        </Button>
+    <Button
+      variant="quiet"
+      size={inline ? "xs" : "default"}
+      className={cn(
+        "max-w-full justify-start px-2 font-normal",
+        inline ? "text-xs" : "w-full text-foreground",
+        single && "gap-1 px-0 @[340px]:-ml-2 @[340px]:px-2",
       )}
-      <Button
-        variant="quiet"
-        className="w-full justify-start px-2 font-normal text-foreground"
-        pending={openingAccountManager.state === "loading"}
-        onClick={() => {
-          detach(openAccountManager(target.target, signal), Reason.DomCallback);
-        }}
-      >
-        <Users size={16} aria-hidden="true" className="text-muted-foreground" />
+      pending={openingAccountManager.state === "loading"}
+      onClick={() => {
+        detach(openAccountManager(entry.target, signal), Reason.DomCallback);
+      }}
+    >
+      {!single && <Users aria-hidden className="text-muted-foreground" />}
+      <span className="truncate">
         {t(($) => {
           return $.connectorChatAccess.manageAccounts;
         })}
-      </Button>
-    </div>
+      </span>
+      {single && <ArrowRight aria-hidden className="hidden @[340px]:block" />}
+    </Button>
   );
 }
 
@@ -418,12 +463,11 @@ function ChatConnectorOverviewRetry({
 function ChatConnectorAccountPanel({
   signals,
   entry,
-  inline = false,
-}: {
-  readonly inline?: boolean;
-  readonly signals: ComposerSignals;
-  readonly entry: MemberConnectorOverviewEntry;
-}) {
+  inline,
+}: ConnectorEntryProps) {
+  const manageAccounts = (
+    <ManageAccountsButton signals={signals} entry={entry} inline={inline} />
+  );
   return (
     <>
       {!inline && (
@@ -434,15 +478,23 @@ function ChatConnectorAccountPanel({
       <div
         role="group"
         aria-label={entry.label}
-        className="min-h-0 flex-1 overflow-y-auto py-2"
+        className={cn(
+          "min-h-0 flex-1 overflow-y-auto",
+          inline ? "pt-1" : "py-2",
+        )}
       >
-        <ChatAccountChoices signals={signals} entry={entry} />
+        <ChatAccountChoices
+          signals={signals}
+          entry={entry}
+          manageAccounts={inline ? manageAccounts : undefined}
+        />
       </div>
-      <AccountPanelFooter
-        signals={signals}
-        target={entry}
-        savedAccounts={entry.accounts.length > 0}
-      />
+      {!inline && (
+        <div className="flex shrink-0 flex-col border-t border-border/50 p-1">
+          <PermissionsButton signals={signals} entry={entry} />
+          {manageAccounts}
+        </div>
+      )}
     </>
   );
 }

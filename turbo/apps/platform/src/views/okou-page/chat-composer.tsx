@@ -3655,7 +3655,6 @@ function ComposerConnectorsSlot({
   const dialogsOpen = useGet(signals.connector.dialogsOpen$);
   const triggerElement = useGet(signals.connector.triggerElement$);
   const permissions = useGet(signals.connector.chatAccess.permissions$);
-  const accountTarget = useGet(signals.connector.chatAccess.target$);
   const permissionSignals = useGet(
     signals.connector.chatAccess.permissionSignals$,
   );
@@ -3671,7 +3670,7 @@ function ComposerConnectorsSlot({
       <ChatConnectorAccountDialogs signals={signals} />
       {permissions && permissionSignals && (
         <ConnectorPermissionsDialog
-          finalFocus={accountTarget ? undefined : triggerElement}
+          finalFocus={permissions.trigger ?? triggerElement}
           entry={permissions}
           signals={permissionSignals}
         />
