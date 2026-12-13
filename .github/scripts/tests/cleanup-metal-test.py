@@ -1937,7 +1937,9 @@ class CleanupTests(unittest.TestCase):
         host = self.stripe_host
         ssh = host / "stripe-ssh.log"
         calls = ssh.read_text().splitlines() if ssh.exists() else []
-        commands = self.stripe_unit_mutations()
+        commands = (
+            self.stripe_unit_mutations() if (host / "systemctl.log").exists() else []
+        )
         operations = ("show", "stop", "disable", "reset-failed", "start", "is-active")
         last = next((op for op in reversed(commands) if op in operations), "none")
         return (
