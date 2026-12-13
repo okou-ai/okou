@@ -62,6 +62,7 @@ const device = object({
 const legacyMoveKind = zEnum(["desktop", "ios", "ssh", "vnc"]);
 export const remoteDeviceConnectionKindSchema = zEnum(["desktop", "ios"]);
 const connection = object({
+  supportsTerminal: boolean().optional(),
   supportsRemoteDesktop: boolean().optional(),
   id: uuid(),
   kind: remoteDeviceConnectionKindSchema,

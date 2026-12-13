@@ -3,6 +3,7 @@ import {
   remoteSharingEnabled$,
   nodeOwnerAccessEnabled$,
   nodeWebRtcEnabled$,
+  webTerminalEnabled$,
   servicePermissionsEnabled$,
 } from "../services/remote-service-feature";
 import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
@@ -105,6 +106,7 @@ type NodeAccess =
       readonly maxTtlSeconds: number | undefined;
       readonly accessDeadline: number | undefined;
       readonly browser: boolean;
+      readonly terminal: boolean;
       readonly ownerSession?: boolean;
       /** The calling run, for agent tokens. */
       readonly runId: string | null;
@@ -170,8 +172,9 @@ const resolveTransport$ = command(
     services: readonly RemoteService[],
     {
       enabled,
+      terminal,
       requiredCapability,
-    }: { enabled: boolean; requiredCapability: string },
+    }: { enabled: boolean; terminal: boolean; requiredCapability: string },
   ): Promise<NodeAccess> => {
     const auth = get(organizationAuthContext$);
     const servicePermissions = await get(servicePermissionsEnabled$);
@@ -186,7 +189,8 @@ const resolveTransport$ = command(
           orgId: auth.orgId,
           userId: auth.userId,
           targetHostId: connectionId,
-          ownerSession: enabled,
+          ownerSession: terminal || enabled,
+          terminal,
           servicePermissions,
           requiredCapability: NODE_TUNNEL_CAPABILITY,
           remoteDesktop: services.includes("desktop"),
@@ -203,6 +207,9 @@ const resolveTransport$ = command(
           };
         }
         case "device_access_required": {
+          if (terminal) {
+            return { status: "denied", response: deviceAccessRequired };
+          }
           return set(legacyLoopback$, connectionId, services, signal);
         }
         case "host_offline": {
@@ -224,6 +231,7 @@ const resolveTransport$ = command(
             maxTtlSeconds: access.maxTtlSeconds,
             accessDeadline: access.accessDeadline,
             browser: true,
+            terminal,
             ownerSession: access.ownerSession,
             runId: null,
           };
@@ -242,6 +250,7 @@ const resolveTransport$ = command(
         orgId: auth.orgId,
         userId: auth.userId,
         runId,
+        terminal,
         services,
         servicePermissions,
         targetHostId,
@@ -268,6 +277,7 @@ const resolveTransport$ = command(
           accessDeadline: access.accessDeadline,
           browser: false,
           runId,
+          terminal,
         };
       }
     }
@@ -280,7 +290,7 @@ const resolveNodeAccess$ = command(
     connectionId: string,
     signal: AbortSignal,
     services: readonly RemoteService[] = [],
-    delegated?: boolean,
+    purpose?: "terminal" | "delegate",
   ): Promise<NodeAccess> => {
     const actor = get(organizationAuthContext$);
     const enabled = await get(nodeOwnerAccessEnabled$);
@@ -295,9 +305,11 @@ const resolveNodeAccess$ = command(
       services,
       {
         enabled,
-        requiredCapability: delegated
-          ? NODE_DELEGATE_CAPABILITY
-          : NODE_TUNNEL_CAPABILITY,
+        terminal: purpose === "terminal",
+        requiredCapability:
+          purpose === "delegate"
+            ? NODE_DELEGATE_CAPABILITY
+            : NODE_TUNNEL_CAPABILITY,
       },
     );
     signal.throwIfAborted();
@@ -456,58 +468,69 @@ const createPipeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 
 const desktopBody$ = bodyResultOf(nodeTunnelContract.openDesktop);
 
-const openDesktopInner$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "private, no-store");
-  const body = await get(desktopBody$);
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  const access = await set(resolveNodeAccess$, body.data.connectionId, signal, [
-    "desktop",
-  ]);
-  signal.throwIfAborted();
-  if (access.status === "denied") {
-    return access.response;
-  }
-  if (access.status !== "allowed") {
-    return deviceAccessRequired;
-  }
+const terminalBody$ = bodyResultOf(nodeTunnelContract.openTerminal);
+function pairedService(terminal: boolean) {
+  return command(async ({ get, set }, signal: AbortSignal) => {
+    set(setResHeader$, "Cache-Control", "private, no-store");
+    if (terminal && !(await get(webTerminalEnabled$))) {
+      return deviceAccessRequired;
+    }
+    const body = await get(terminal ? terminalBody$ : desktopBody$);
+    signal.throwIfAborted();
+    if (!body.ok) {
+      return body.response;
+    }
+    const access = await set(
+      resolveNodeAccess$,
+      body.data.connectionId,
+      signal,
+      [terminal ? "exec" : "desktop"],
+      terminal ? "terminal" : undefined,
+    );
+    signal.throwIfAborted();
+    if (access.status === "denied") {
+      return access.response;
+    }
+    if (access.status !== "allowed") {
+      return deviceAccessRequired;
+    }
 
-  const auth = get(organizationAuthContext$);
-  const ticketId = randomUUID();
-  const pairingKey = randomBytes(32).toString("base64url");
-  const ticket = signNodeTicket({
-    nodeId: access.hostId,
-    orgId: auth.orgId,
-    userId: auth.userId,
-    scope: ["svc:vnc"],
-    managedPort: managedPort(access),
-    ownerSession: access.ownerSession === true,
-    ticketId,
-    maxTtlSeconds: access.maxTtlSeconds,
-    accessDeadline: access.accessDeadline,
-    loopbackOnly: false,
-  });
-  const pipe = await set(wakePipe$, access, { ticketId, pairingKey }, signal);
-  signal.throwIfAborted();
-  if (pipe.status !== 200) {
-    return pipe;
-  }
-  return {
-    status: 200 as const,
-    body: {
-      authorization: {
-        ...ticket,
-        nodeId: access.hostId,
-        localPort: access.localPort,
+    const auth = get(organizationAuthContext$);
+    const ticketId = randomUUID();
+    const pairingKey = randomBytes(32).toString("base64url");
+    const ticket = signNodeTicket({
+      nodeId: access.hostId,
+      orgId: auth.orgId,
+      userId: auth.userId,
+      scope: terminal ? ["svc:terminal"] : ["svc:vnc"],
+      managedPort: managedPort(access),
+      ownerSession: access.ownerSession === true,
+      ticketId,
+      maxTtlSeconds: access.maxTtlSeconds,
+      accessDeadline: access.accessDeadline,
+      loopbackOnly: false,
+    });
+    const pipe = await set(wakePipe$, access, { ticketId, pairingKey }, signal);
+    signal.throwIfAborted();
+    if (pipe.status !== 200) {
+      return pipe;
+    }
+    return {
+      status: 200 as const,
+      body: {
+        authorization: {
+          ...ticket,
+          nodeId: access.hostId,
+          localPort: access.localPort,
+        },
+        grant: pipe.body,
+        pairingKey,
       },
-      grant: pipe.body,
-      pairingKey,
-    },
-  };
-});
-
+    };
+  });
+}
+const openDesktopInner$ = pairedService(false);
+const openTerminalInner$ = pairedService(true);
 // Port 16 is the empty service mask, reserved for pipe-ID-bound delegations.
 // Existing managed sessions always set at least one service bit.
 const DELEGATED_PORT = 16;
@@ -531,7 +554,7 @@ const delegateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     services.map((scope) => {
       return serviceForScope[scope];
     }),
-    true,
+    "delegate",
   );
   signal.throwIfAborted();
   if (access.status === "denied") {
@@ -574,6 +597,21 @@ function pipeLifetime(
     : Math.min(limit, access.maxTtlSeconds ?? limit);
 }
 
+function invalidGrant(
+  access: Extract<NodeAccess, { status: "allowed" }>,
+  fresh: NodeAccess,
+  expiry: number,
+) {
+  return (
+    fresh.status !== "allowed" ||
+    fresh.managed !== access.managed ||
+    fresh.ownerId !== access.ownerId ||
+    managedPort(fresh) !== managedPort(access) ||
+    fresh.connectionGeneration !== access.connectionGeneration ||
+    (fresh.accessDeadline !== undefined && expiry > fresh.accessDeadline)
+  );
+}
+
 const wakePipe$ = command(
   async (
     { get, set },
@@ -610,17 +648,10 @@ const wakePipe$ = command(
         access.hostId,
         signal,
         access.services,
-        delegated,
+        access.terminal ? "terminal" : delegated ? "delegate" : undefined,
       );
       signal.throwIfAborted();
-      if (
-        fresh.status !== "allowed" ||
-        fresh.managed !== access.managed ||
-        fresh.ownerId !== access.ownerId ||
-        managedPort(fresh) !== managedPort(access) ||
-        fresh.connectionGeneration !== access.connectionGeneration ||
-        (fresh.accessDeadline !== undefined && grant.exp > fresh.accessDeadline)
-      ) {
+      if (invalidGrant(access, fresh, grant.exp)) {
         return deviceAccessRequired;
       }
     }
@@ -656,8 +687,10 @@ const wakePipe$ = command(
         status: 503 as const,
         body: {
           error: {
-            code: "DESKTOP_WAKE_FAILED",
-            message: "Could not notify the desktop node",
+            code: access.terminal
+              ? "TERMINAL_WAKE_FAILED"
+              : "DESKTOP_WAKE_FAILED",
+            message: "Could not notify the node",
           },
         },
       };
@@ -698,6 +731,10 @@ export const nodeTunnelRoutes: readonly RouteEntry[] = [
   {
     route: nodeTunnelContract.createTicket,
     handler: authRoute(nodeTunnelAuth, createTicketInner$),
+  },
+  {
+    route: nodeTunnelContract.openTerminal,
+    handler: authRoute(nodeTunnelAuth, openTerminalInner$),
   },
   {
     route: nodeTunnelContract.openDesktop,

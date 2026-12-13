@@ -1,38 +1,23 @@
-import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import { connectors } from "@okouai/db/runtime/connector";
 import { gmailWatchStates } from "@okouai/db/schema/gmail-event";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { command } from "ccstate";
 import { workflowAutomationConnectorSelectionSql } from "./workflow-automation-account.service";
 import { and, asc, eq, getTableColumns, inArray, ne, sql } from "drizzle-orm";
-import {
-  array,
-  object,
-  string,
-  uuid,
-  type infer as zInfer,
-  type ZodType,
-} from "zod";
+import { array, object, string, uuid, type infer as zInfer } from "zod";
 
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { pgBooleanDecoder } from "../../lib/db-structured-result";
 import { optionalEnv } from "../../lib/env";
 import { nowDate } from "../../lib/time";
-import { db$, writeDb$ } from "../external/db";
-import { settle, tapError } from "../utils";
 import {
-  builtinConnectorCredentialRuntimeValueRef,
-  loadBuiltinConnectorCredentialConnection$,
-  loadBuiltinConnectorCredentialValues$,
-  refreshBuiltinConnectorCredentialAccess$,
-} from "./builtin-connector-credential-runtime.service";
-import { readConnectorRuntimeAuthSelection$ } from "./connector-catalog-slug-source.service";
-
-const GMAIL_ACCESS_TOKEN_ENVIRONMENT_NAME = "GMAIL_TOKEN";
+  gmailFetchJson,
+  type GoogleWatchResult,
+} from "./google-watch-http.service";
+import { resolveGmailAccess$ } from "./automation-connector-access.service";
+import { db$, writeDb$ } from "../external/db";
 
 export const GMAIL_API_BASE = "https://gmail.googleapis.com/gmail/v1/users/me";
-
-const TOKEN_REFRESH_BUFFER_MS = 5 * 60 * 1000;
 
 export const WATCH_RENEWAL_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -57,10 +42,6 @@ export interface GmailAccess {
   readonly accessToken: string;
 }
 
-type GmailAccessResult =
-  | { readonly kind: "ok"; readonly access: GmailAccess }
-  | { readonly kind: "bad_request"; readonly message: string };
-
 type EnsureGmailWatchResult =
   | { readonly kind: "ok" }
   | { readonly kind: "bad_request"; readonly message: string };
@@ -74,194 +55,10 @@ type GmailWatchReconcileResult =
 
 export type GmailWatchStateRow = typeof gmailWatchStates.$inferSelect;
 
-interface GmailFetchOk<T> {
-  readonly kind: "ok";
-  readonly value: T;
-}
-
-interface GmailFetchError {
-  readonly kind: "error";
-  readonly status: number;
-  readonly message: string;
-}
-
-export type GmailFetchResult<T> = GmailFetchOk<T> | GmailFetchError;
-
-function tokenNeedsRefresh(tokenExpiresAt: Date | null, currentTime: Date) {
-  if (tokenExpiresAt === null) {
-    return true;
-  }
-  return (
-    tokenExpiresAt.getTime() <= currentTime.getTime() + TOKEN_REFRESH_BUFFER_MS
-  );
-}
-
-export const resolveGmailAccess$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly connectorId: string;
-      readonly refreshExpiredToken?: boolean;
-    },
-    signal: AbortSignal,
-  ): Promise<GmailAccessResult> => {
-    const currentTime = nowDate();
-    const snapshot = await set(
-      readConnectorRuntimeAuthSelection$,
-      {
-        connectorSlugs: ["gmail"],
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    const loaded = await set(loadBuiltinConnectorCredentialConnection$, {
-      snapshot,
-      orgId: args.orgId,
-      userId: args.userId,
-      connectorSlug: "gmail",
-      connectorId: args.connectorId,
-    });
-    signal.throwIfAborted();
-    if (loaded.kind === "missing") {
-      return {
-        kind: "bad_request",
-        message: "Connect Gmail before adding a Gmail event automation",
-      };
-    }
-    if (loaded.kind === "unavailable" || loaded.connection.needsReconnect) {
-      return {
-        kind: "bad_request",
-        message: "Reconnect Gmail before using Gmail event automations",
-      };
-    }
-    const connection = loaded.connection;
-    const accessTokenValueRef = builtinConnectorCredentialRuntimeValueRef(
-      connection,
-      GMAIL_ACCESS_TOKEN_ENVIRONMENT_NAME,
-    );
-    if (accessTokenValueRef === null) {
-      return {
-        kind: "bad_request",
-        message: "Reconnect Gmail before using Gmail event automations",
-      };
-    }
-    const values = await set(
-      loadBuiltinConnectorCredentialValues$,
-      {
-        connection,
-        valueRefs: [accessTokenValueRef],
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    const accessToken = values.get(accessTokenValueRef);
-    if (!accessToken) {
-      return {
-        kind: "bad_request",
-        message: "Reconnect Gmail before using Gmail event automations",
-      };
-    }
-    if (
-      !tokenNeedsRefresh(connection.tokenExpiresAt, currentTime) ||
-      args.refreshExpiredToken === false
-    ) {
-      return {
-        kind: "ok",
-        access: {
-          connectorId: connection.connectorId,
-          emailAddress: connection.externalEmail,
-          accessToken,
-        },
-      };
-    }
-    const refreshed = await set(
-      refreshBuiltinConnectorCredentialAccess$,
-      {
-        connection,
-        orgId: args.orgId,
-        userId: args.userId,
-        runtimeEnvironmentName: GMAIL_ACCESS_TOKEN_ENVIRONMENT_NAME,
-        persist: { markNeedsReconnectOnFailure: true },
-      },
-      signal,
-    );
-    if (refreshed.kind === "configuration-unavailable") {
-      return {
-        kind: "bad_request",
-        message: "Google OAuth client env vars are not configured",
-      };
-    }
-    if (refreshed.kind !== "ok") {
-      return {
-        kind: "bad_request",
-        message: "Reconnect Gmail before using Gmail event automations",
-      };
-    }
-    return {
-      kind: "ok",
-      access: {
-        connectorId: connection.connectorId,
-        emailAddress: connection.externalEmail,
-        accessToken: refreshed.accessToken,
-      },
-    };
-  },
-);
-
-export async function gmailFetchJson<T>(
-  schema: ZodType<T>,
-  accessToken: string,
-  url: string,
-  init: RequestInit,
-  signal: AbortSignal,
-): Promise<GmailFetchResult<T>> {
-  const response = await tapError(
-    (async () => {
-      const acceptedResponse = await settle(
-        accept(
-          fetch(url, {
-            ...init,
-            headers: {
-              Authorization: `Bearer ${accessToken}`,
-              "Content-Type": "application/json",
-              ...init.headers,
-            },
-          }),
-          [200, 204],
-        ),
-      );
-      if (!acceptedResponse.ok) {
-        const error = acceptedResponse.error;
-        if (error instanceof HttpStatusError && error.status >= 300) {
-          return error.response;
-        }
-        throw error;
-      }
-      return acceptedResponse.value;
-    })(),
-  );
-  signal.throwIfAborted();
-  if (!response) {
-    return { kind: "error", status: 0, message: "Gmail request failed" };
-  }
-
-  if (!response.ok) {
-    return {
-      kind: "error",
-      status: response.status,
-      message: await response.text(),
-    };
-  }
-
-  return { kind: "ok", value: schema.parse(await response.json()) };
-}
-
 async function fetchGmailProfile(
   accessToken: string,
   signal: AbortSignal,
-): Promise<GmailFetchResult<zInfer<typeof gmailProfileResponseSchema>>> {
+): Promise<GoogleWatchResult<zInfer<typeof gmailProfileResponseSchema>>> {
   return await gmailFetchJson(
     gmailProfileResponseSchema,
     accessToken,
@@ -277,7 +74,7 @@ async function watchGmailMailbox(
     readonly topicName: string;
   },
   signal: AbortSignal,
-): Promise<GmailFetchResult<zInfer<typeof gmailWatchResponseSchema>>> {
+): Promise<GoogleWatchResult<zInfer<typeof gmailWatchResponseSchema>>> {
   return await gmailFetchJson(
     gmailWatchResponseSchema,
     args.accessToken,
@@ -767,7 +564,7 @@ const gmailLabelsResponseSchema = object({
 async function fetchGmailLabels(
   accessToken: string,
   signal: AbortSignal,
-): Promise<GmailFetchResult<zInfer<typeof gmailLabelsResponseSchema>>> {
+): Promise<GoogleWatchResult<zInfer<typeof gmailLabelsResponseSchema>>> {
   return await gmailFetchJson(
     gmailLabelsResponseSchema,
     accessToken,

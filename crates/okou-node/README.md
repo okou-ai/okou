@@ -10,7 +10,13 @@ Provides Okou Desktop's device capabilities without requiring a GUI app or Node.
 
 By default `okou-node run` is shareable with local activity logging off. Use
 `--no-shareable` to disable sharing and `--activity-log` to opt into local
-records independently. Ordinary sessions on a shareable node use the relay even for its owner.
+records independently. Shareable nodes never listen on loopback. With WebRTC enabled, owners and
+members can connect directly or use the relay. Revocation blocks new grants and
+renewals. A running direct session may survive a Worker revocation until expiry.
+
+Sharing includes the local shell. Members can open, watch, take over and end
+existing terminals under the account running the node. Closing the browser or
+losing the link leaves the shell running. End the terminal to close it.
 It receives no chat titles, thread IDs or request reasons. Files, commands,
 credentials and process output on this machine may be visible to anyone with
 shell access. Choose a dedicated account and review local secrets before sharing.
@@ -40,9 +46,9 @@ also carry the same JWT as a bearer token. Meta and file scopes require file
 access, TCP requires forwarding, resources requires device usage access, and exec requires command access. Each scope
 is checked independently. Revoking any included permission closes the pipe.
 
-For the owner's delegated connections, WebRTC can carry new streams once
+For delegated connections, WebRTC can carry new streams once
 ready. The authenticated relay remains connected for revocation and fallback.
-Sharing recipients use the relay only. Both nodes need delegation support.
+Both nodes need delegation support. Older managed nodes support direct delegation only for the owner.
 
 ## Install
 

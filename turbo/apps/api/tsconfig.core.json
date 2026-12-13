@@ -593,6 +593,8 @@
     "src/signals/services/workflow-queue-admission-timing.service.ts",
     "src/signals/services/workflow-schedule-failure.service.ts",
     "src/types/auth.ts",
+    "src/signals/services/automation-connector-access.service.ts",
+    "src/signals/services/google-watch-http.service.ts",
     "src/signals/services/automation-event-watch-lifecycle.service.ts",
     "src/signals/services/github-webhook-automation-config.ts",
     "src/signals/services/gmail-automation-watch.service.ts",

@@ -57,6 +57,7 @@ import { isForeignKeyViolation } from "../../lib/pg-errors";
 import { now, nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { safeJsonParse, settle } from "../utils";
+import { resolveNotionCredentialAccess$ } from "./automation-connector-access.service";
 import { workflowAutomationColumns } from "./autonomy-budget-schema.service";
 import {
   decryptStoredSecretValue,
@@ -90,7 +91,6 @@ import {
   notionPageParentDataSourceId,
   notionDataSourceReference,
   pageIsUsable,
-  resolveNotionCredentialAccess$,
   retrieveNotionPage,
   retrieveNotionDataSource,
   validateNotionEventConfigForConnector$,

@@ -1,0 +1,17 @@
+diff --git a/dist/ghostty-web.js b/dist/ghostty-web.js
+index a4ca427b95288e70c782ce303013cd644893dcec..e424e59223e669e21d6f4a709ba56afb02277f30 100644
+--- a/dist/ghostty-web.js
++++ b/dist/ghostty-web.js
+@@ -37,12 +37,6 @@ class q {
+         await C.exists() && (B = await C.arrayBuffer());
+       } catch {
+       }
+-    if (!B)
+-      try {
+-        const I = await (await import("./__vite-browser-external-2447137e.js")).readFile(A);
+-        B = I.buffer.slice(I.byteOffset, I.byteOffset + I.byteLength);
+-      } catch {
+-      }
+     if (!B) {
+       const C = await fetch(A);
+       if (!C.ok)

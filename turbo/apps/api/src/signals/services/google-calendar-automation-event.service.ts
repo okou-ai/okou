@@ -17,6 +17,7 @@ import { uuid, type infer as zInfer } from "zod";
 import { now, nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { settle } from "../utils";
+import { resolveGoogleCalendarAccess$ } from "./automation-connector-access.service";
 import {
   AutomationEventSourceTiming,
   type AutomationEventRunTiming,
@@ -39,7 +40,6 @@ import {
   calendarEventAttendeeSchema,
   type GoogleCalendarEvent,
   type GoogleCalendarWatchStateRow,
-  resolveGoogleCalendarAccess$,
   type CalendarEventsListOk,
   listCalendarEvents,
   parseGoogleDate,

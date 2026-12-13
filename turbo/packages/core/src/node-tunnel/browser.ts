@@ -87,6 +87,7 @@ function counter() {
 export async function secureDesktopStream(
   stream: NodeTunnelStream,
   pairingKey: string,
+  purpose: "okou-terminal-v1" | "okou-vnc-v1" = "okou-vnc-v1",
 ) {
   const read = exactReader(stream);
   const writer = stream.writable.getWriter();
@@ -113,7 +114,7 @@ export async function secureDesktopStream(
     },
   );
   const info = new Uint8Array([
-    ...new TextEncoder().encode("okou-vnc-v1"),
+    ...new TextEncoder().encode(purpose),
     ...client,
     ...host,
   ]);
