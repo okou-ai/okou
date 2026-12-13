@@ -38,6 +38,9 @@ import android.net.Uri
 import android.os.Looper
 import android.provider.OpenableColumns
 import android.view.DragEvent
+import android.view.InputDevice
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -65,6 +68,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.text.TextRange
+import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
@@ -437,6 +441,61 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
         assertEquals("image/png", attachment.contentType)
     }
 
+    @Test
+    fun hardwareCtrlVPastesMediaOnlyClipAndAttachesImage() {
+        val app = compose.activity.application as ComposerRootApplication
+        app.contextGate.countDown()
+        val uri =
+            registerExternalFile("com.external.ui.ctrlv", "shortcut.png", "image/png", encodePng())
+
+        openNewChat()
+        val input = compose.onNodeWithTag("message_input").assertIsDisplayed()
+        input.performClick()
+        input.performTextInput("Draft")
+
+        clipboard()
+            .setPrimaryClip(
+                ClipData(ClipDescription("image", arrayOf("image/png")), ClipData.Item(uri)),
+            )
+        val composeView = compose.runOnIdle {
+            findAndroidComposeView(compose.activity.window.decorView)
+        }
+        compose.runOnIdle {
+            // Robolectric's ShadowKeyCharacterMap ignores META_CTRL_ON and returns 'v', which
+            // Compose treats as a typed character; real Android KeyCharacterMap returns 0.
+            val meta = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+            fun ctrlV(action: Int): KeyEvent =
+                object :
+                    KeyEvent(
+                        0L,
+                        0L,
+                        action,
+                        KeyEvent.KEYCODE_V,
+                        0,
+                        meta,
+                        KeyCharacterMap.VIRTUAL_KEYBOARD,
+                        0,
+                        0,
+                        InputDevice.SOURCE_KEYBOARD,
+                    ) {
+                    override fun getUnicodeChar(): Int = 0
+
+                    override fun getUnicodeChar(metaState: Int): Int = 0
+                }
+            assertTrue(composeView.dispatchKeyEvent(ctrlV(KeyEvent.ACTION_DOWN)))
+            composeView.dispatchKeyEvent(ctrlV(KeyEvent.ACTION_UP))
+        }
+
+        compose.waitUntilExactlyOneExists(hasContentDescription("shortcut.png"), 10_000)
+        awaitConversation {
+            editor?.uiState?.value?.attachments(ComposerTarget())?.singleOrNull()?.reference != null
+        }
+        val attachment = checkNotNull(editor).uiState.value.attachments(ComposerTarget()).single()
+        assertEquals("shortcut.png", attachment.filename)
+        assertEquals("image/png", attachment.contentType)
+        assertEquals("Draft", checkNotNull(editor).uiState.value.entry(ComposerTarget()).text)
+    }
+
     private fun openNewChat() {
         compose.onNode(hasText("New chat") and hasClickAction()).performClick()
         captureOwners()
@@ -775,6 +834,15 @@ internal class ChatComposerReceiveContentLockTest {
                         null,
                     ),
                 )
+                composeView.dispatchDragEvent(
+                    buildDragEvent(
+                        DragEvent.ACTION_DRAG_LOCATION,
+                        center.x,
+                        center.y,
+                        description,
+                        null,
+                    ),
+                )
                 val handled =
                     composeView.dispatchDragEvent(
                         buildDragEvent(
@@ -798,7 +866,103 @@ internal class ChatComposerReceiveContentLockTest {
             }
             compose.runOnIdle {
                 assertTrue(model.uiState.value.attachments(target).isEmpty())
+                assertEquals("", model.uiState.value.entry(target).text)
             }
+        } finally {
+            runBlocking { store.close() }
+        }
+    }
+
+    @Test
+    fun unlockingComposerReenablesReceiveContent() {
+        val store = ComposerJournalStore(compose.activity, temporary.newFolder("journal-unlock"))
+        val service = stubService(withAttachments = true)
+        val model =
+            ChatComposerModel(
+                service,
+                store,
+                WorkspaceIdentity("https://api.example/", "u", "s", "o"),
+                { true },
+                {},
+                {},
+            )
+        val target = ComposerTarget()
+        val authority = "com.external.ui.unlock"
+        val uri = Uri.parse("content://$authority/unlocked.png")
+        val provider =
+            object : ContentProvider() {
+                override fun onCreate() = true
+
+                override fun query(
+                    uri: Uri,
+                    projection: Array<out String>?,
+                    selection: String?,
+                    selectionArgs: Array<out String>?,
+                    sortOrder: String?,
+                ): Cursor =
+                    MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE))
+                        .apply { addRow(arrayOf<Any>("unlocked.png", 8L)) }
+
+                override fun getType(uri: Uri): String = "image/png"
+
+                override fun insert(uri: Uri, values: ContentValues?) = null
+
+                override fun delete(
+                    uri: Uri,
+                    selection: String?,
+                    selectionArgs: Array<out String>?,
+                ) = 0
+
+                override fun update(
+                    uri: Uri,
+                    values: ContentValues?,
+                    selection: String?,
+                    selectionArgs: Array<out String>?,
+                ) = 0
+            }
+        provider.attachInfo(compose.activity, ProviderInfo().apply { this.authority = authority })
+        ShadowContentResolver.registerProviderInternal(authority, provider)
+        shadowOf(compose.activity.contentResolver)
+            .registerInputStream(uri, "pngbytes".byteInputStream())
+        var editable by mutableStateOf(false)
+
+        try {
+            compose.setContent {
+                OkouTheme(false) {
+                    ChatComposerField(model = model, target = target, editAvailable = editable)
+                }
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                model.uiState.value.journal != null
+            }
+            compose.onNodeWithTag("message_input").assertIsNotEnabled()
+            compose.runOnIdle { editable = true }
+            val input = compose.onNodeWithTag("message_input").assertIsDisplayed()
+            input.performClick()
+            val editorInfo = EditorInfo()
+            val connection = compose.runOnIdle {
+                val focused = checkNotNull(compose.activity.window.decorView.findFocus())
+                checkNotNull(focused.onCreateInputConnection(editorInfo))
+            }
+            assertTrue(EditorInfoCompat.getContentMimeTypes(editorInfo).isNotEmpty())
+            val accepted = compose.runOnIdle {
+                connection.commitContent(
+                    InputContentInfo(
+                        uri,
+                        ClipDescription("img", arrayOf("image/png")),
+                        null,
+                    ),
+                    0,
+                    null,
+                )
+            }
+            assertTrue(accepted)
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                model.uiState.value.attachments(target).singleOrNull()?.reference != null
+            }
+            assertEquals("unlocked.png", model.uiState.value.attachments(target).single().filename)
         } finally {
             runBlocking { store.close() }
         }
@@ -828,12 +992,14 @@ internal class ChatComposerReceiveContentLockTest {
             }
             val input = compose.onNodeWithTag("message_input").assertIsDisplayed()
             input.performClick()
+            val editorInfo = EditorInfo()
             val focused = compose.runOnIdle {
                 checkNotNull(compose.activity.window.decorView.findFocus())
             }
             val connection = compose.runOnIdle {
-                checkNotNull(focused.onCreateInputConnection(EditorInfo()))
+                checkNotNull(focused.onCreateInputConnection(editorInfo))
             }
+            assertTrue(EditorInfoCompat.getContentMimeTypes(editorInfo).isEmpty())
             val accepted = compose.runOnIdle {
                 connection.commitContent(
                     InputContentInfo(
@@ -846,6 +1012,66 @@ internal class ChatComposerReceiveContentLockTest {
                 )
             }
             assertFalse(accepted)
+            val node = input.fetchSemanticsNode()
+            val center = compose.runOnIdle {
+                node.layoutInfo.coordinates.localToWindow(
+                    Offset(node.size.width / 2f, node.size.height / 2f),
+                )
+            }
+            val composeView = compose.runOnIdle {
+                findAndroidComposeView(compose.activity.window.decorView)
+            }
+            val description = ClipDescription("drop", arrayOf("application/pdf"))
+            val clip = ClipData(description, ClipData.Item(uri))
+            compose.runOnIdle {
+                composeView.dispatchDragEvent(
+                    buildDragEvent(
+                        DragEvent.ACTION_DRAG_STARTED,
+                        center.x,
+                        center.y,
+                        description,
+                        null,
+                    ),
+                )
+                composeView.dispatchDragEvent(
+                    buildDragEvent(
+                        DragEvent.ACTION_DRAG_ENTERED,
+                        center.x,
+                        center.y,
+                        description,
+                        null,
+                    ),
+                )
+                composeView.dispatchDragEvent(
+                    buildDragEvent(
+                        DragEvent.ACTION_DRAG_LOCATION,
+                        center.x,
+                        center.y,
+                        description,
+                        null,
+                    ),
+                )
+                val handled =
+                    composeView.dispatchDragEvent(
+                        buildDragEvent(
+                            DragEvent.ACTION_DROP,
+                            center.x,
+                            center.y,
+                            description,
+                            clip,
+                        ),
+                    )
+                assertFalse(handled)
+                composeView.dispatchDragEvent(
+                    buildDragEvent(
+                        DragEvent.ACTION_DRAG_ENDED,
+                        center.x,
+                        center.y,
+                        description,
+                        null,
+                    ),
+                )
+            }
             compose.runOnIdle {
                 assertTrue(model.uiState.value.attachments(target).isEmpty())
             }

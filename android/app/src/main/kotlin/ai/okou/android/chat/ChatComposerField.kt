@@ -493,6 +493,7 @@ internal fun ChatComposerField(
         )
     val latestDraftKey by rememberUpdatedState(draftKey)
     val latestTargetKey by rememberUpdatedState(target.key)
+    val receiveContentActive = editingEnabled && canReceiveAttachments
     val receiveContentListener =
         remember(editorKey, model, context) {
             ReceiveContentListener { transferableContent ->
@@ -1080,7 +1081,6 @@ internal fun ChatComposerField(
                                         min = minimumTextHeight,
                                         max = availableTextHeight,
                                     )
-                                    .contentReceiver(receiveContentListener)
                                     .focusRequester(editorFocus)
                                     .onFocusChanged {
                                         if (
@@ -1163,6 +1163,13 @@ internal fun ChatComposerField(
                                         }
                                         true
                                     }
+                                    .then(
+                                        if (receiveContentActive) {
+                                            Modifier.contentReceiver(receiveContentListener)
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
                                     .testTag("message_input")
                                     .semantics { contentDescription = editorDescription },
                             enabled = editingEnabled,
