@@ -354,7 +354,7 @@ describe("Chat connector execution", () => {
     ];
     await Promise.all(
       invalid.map((selection) => {
-        return setOwnedOverride(owner, threadId, selection, false, 404);
+        return setOwnedPolicy(owner, selection, false, 404);
       }),
     );
 
@@ -395,7 +395,7 @@ describe("Chat connector execution", () => {
     const setup = await selectOwnedBoth(false);
     const { owner, threadId, openai, custom, initial } = setup;
 
-    const disabled = await setOwnedOverrides(setup, false);
+    const disabled = await setOwnedPolicies(setup, false);
     expect(
       disabled.map((response) => {
         if (response.status !== 200) {
@@ -425,10 +425,16 @@ describe("Chat connector execution", () => {
         });
       },
     );
-    await setOwnedOverrides(setup, true);
+    await setOwnedPolicies(setup, true);
     await expect(readThreadSelections(owner, threadId)).resolves.toStrictEqual(
       initial,
     );
+    await expect(
+      Promise.all([
+        readExplicitSelectionCount(owner, openai),
+        readExplicitSelectionCount(owner, custom),
+      ]),
+    ).resolves.toStrictEqual([1, 1]);
   });
 
   it("chat-thread-connector-selection.ownership-001 (4/6) shows the renamed OpenAI account while keeping the selection", async () => {
@@ -441,6 +447,9 @@ describe("Chat connector execution", () => {
     expect(renamed.descriptions).toContain(
       `${setup.openai.connectionId}:Renamed`,
     );
+    await expect(
+      readExplicitSelectionCount(setup.owner, setup.openai),
+    ).resolves.toBe(1);
   });
 
   it("chat-thread-connector-selection.ownership-001 (5/6) removes the deleted OpenAI account while keeping the custom selection", async () => {
@@ -547,11 +556,26 @@ async function readThreadSelections(actor: ApiTestUser, threadId: string) {
   return summarizeCurrentAccounts(inventory.accounts);
 }
 
-async function setOwnedOverride(
+async function readExplicitSelectionCount(
   actor: ApiTestUser,
-  _threadId: string,
   selection: ConnectorAccountSelection,
-  enabled: boolean | null,
+) {
+  signInUser(actor);
+  const impact = await accept(
+    accountsApi.deletionImpact({
+      headers,
+      params: { connectionId: selection.connectionId },
+      query: selection.target,
+    }),
+    [200],
+  );
+  return impact.body.explicitSelectionCount;
+}
+
+async function setOwnedPolicy(
+  actor: ApiTestUser,
+  selection: ConnectorAccountSelection,
+  enabled: boolean,
   status: 200 | 404,
 ) {
   signInUser(actor);
@@ -561,7 +585,7 @@ async function setOwnedOverride(
       params: { connectionId: selection.connectionId },
       body: {
         target: selection.target,
-        policy: enabled === false ? "deny" : "allow-always",
+        policy: enabled ? "allow-always" : "deny",
       },
     }),
     [status],
@@ -632,19 +656,10 @@ async function selectOwnedBoth(withOutsiders: boolean) {
 
 type OwnedSelectedChat = Awaited<ReturnType<typeof selectOwnedBoth>>;
 
-async function setOwnedOverrides(
-  setup: OwnedSelectedChat,
-  enabled: boolean | null,
-) {
+async function setOwnedPolicies(setup: OwnedSelectedChat, enabled: boolean) {
   return await Promise.all(
     [setup.openai, setup.custom].map((selection) => {
-      return setOwnedOverride(
-        setup.owner,
-        setup.threadId,
-        selection,
-        enabled,
-        200,
-      );
+      return setOwnedPolicy(setup.owner, selection, enabled, 200);
     }),
   );
 }

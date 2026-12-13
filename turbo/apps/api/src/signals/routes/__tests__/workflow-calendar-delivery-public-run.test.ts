@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
 import { webhookGoogleCalendarContract } from "@okouai/api-contracts/contracts/webhooks";
 import {
@@ -18,6 +19,7 @@ import {
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { connectorAccountRoutes } from "../connector-accounts";
 import { runConnectorAccountRoutes } from "../run-connector-accounts";
 import { webhooksGoogleCalendarRoutes } from "../webhooks-google-calendar";
 import { workflowAutomationsRoutes } from "../workflow-automations";
@@ -62,6 +64,10 @@ const runConnectorAccountsApi = setupApp({
   context,
   routes: runConnectorAccountRoutes,
 })(runConnectorAccountsContract);
+const connectorAccountsApi = setupApp({
+  context,
+  routes: connectorAccountRoutes,
+})(connectorAccountsContract);
 const watchSchema = object({
   id: string(),
   token: string(),
@@ -271,6 +277,23 @@ test(
         isDefault: true,
       }),
     ]);
+    const [calendarAccount] = current.body.accounts;
+    if (!calendarAccount) {
+      throw new Error("Expected Google Calendar account in run inventory");
+    }
+    const impact = await accept(
+      connectorAccountsApi.deletionImpact({
+        headers: session(flow.actor),
+        params: { connectionId: calendarAccount.connectionId },
+        query: { kind: "builtin", connectorSlug: "google-calendar" },
+      }),
+      [200],
+    );
+    expect(impact.body).toStrictEqual({
+      connectionId: calendarAccount.connectionId,
+      explicitSelectionCount: 0,
+      hasSibling: false,
+    });
     await expect(flow.push(2)).resolves.toMatchObject({
       dispatched: 0,
       duplicates: 0,

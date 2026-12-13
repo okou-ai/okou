@@ -110,14 +110,29 @@ describe("builtin MCP account surfaces", () => {
         isCurrent: true,
       }),
     );
-    const inspection = await accept(
-      app(connectorAccountsContract).inspect({
-        headers,
-        body: { selections: [selection] },
-      }),
-      [200],
-    );
+    const [inspection, initialImpact] = await Promise.all([
+      accept(
+        app(connectorAccountsContract).inspect({
+          headers,
+          body: { selections: [selection] },
+        }),
+        [200],
+      ),
+      accept(
+        app(connectorAccountsContract).deletionImpact({
+          headers,
+          params: { connectionId },
+          query: target,
+        }),
+        [200],
+      ),
+    ]);
     expect(inspection.body.results[0]?.kind).toBe("available");
+    expect(initialImpact.body).toStrictEqual({
+      connectionId,
+      explicitSelectionCount: 1,
+      hasSibling: false,
+    });
 
     await setOverride(false);
     const disabledPolicies = await accept(

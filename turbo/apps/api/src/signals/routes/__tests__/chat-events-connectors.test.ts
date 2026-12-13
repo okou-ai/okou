@@ -1116,22 +1116,31 @@ describe("Chat events connectors", () => {
         }),
       ).toStrictEqual([]);
 
-      const [retainedInventory, retainedInspection] = await Promise.all([
-        accept(
-          runConnectorAccountsApi.list({
-            headers: bearerHeaders(okouTokenFromExecution(execution)),
-            query: {},
-          }),
-          [200],
-        ),
-        accept(
-          connectorAccountsApi.inspect({
-            headers: ownerHeaders,
-            body: { selections: [{ target: customTarget, connectionId }] },
-          }),
-          [200],
-        ),
-      ]);
+      const [retainedInventory, retainedInspection, retainedImpact] =
+        await Promise.all([
+          accept(
+            runConnectorAccountsApi.list({
+              headers: bearerHeaders(okouTokenFromExecution(execution)),
+              query: {},
+            }),
+            [200],
+          ),
+          accept(
+            connectorAccountsApi.inspect({
+              headers: ownerHeaders,
+              body: { selections: [{ target: customTarget, connectionId }] },
+            }),
+            [200],
+          ),
+          accept(
+            connectorAccountsApi.deletionImpact({
+              headers: ownerHeaders,
+              params: { connectionId },
+              query: customTarget,
+            }),
+            [200],
+          ),
+        ]);
       expect(retainedInventory.body.accounts).toStrictEqual([
         expect.objectContaining({
           target: customTarget,
@@ -1148,6 +1157,11 @@ describe("Chat events connectors", () => {
           missingRequiredFields: ["replacement_secret"],
         }),
       );
+      expect(retainedImpact.body).toStrictEqual({
+        connectionId,
+        explicitSelectionCount: 1,
+        hasSibling: false,
+      });
     },
   );
 });

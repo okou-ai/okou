@@ -959,6 +959,7 @@ describe("Chat connector execution runs", () => {
         const {
           ownerHeaders,
           threadId,
+          openAiDefaultId,
           openAiSelectedId,
           runtimeAccountId,
           openAiDefaultSecret,
@@ -1091,6 +1092,13 @@ describe("Chat connector execution runs", () => {
             }),
             expect.objectContaining({
               target: { kind: "builtin", connectorSlug: "openai" },
+              connectionId: openAiDefaultId,
+              enabled: true,
+              isCurrent: true,
+              isDefault: true,
+            }),
+            expect.objectContaining({
+              target: { kind: "builtin", connectorSlug: "openai" },
               connectionId: openAiSelectedId,
               enabled: false,
               isCurrent: false,
@@ -1195,6 +1203,13 @@ describe("Chat connector execution runs", () => {
               connectionId: runtimeAccountId,
               enabled: true,
               isCurrent: true,
+            }),
+            expect.objectContaining({
+              target: { kind: "builtin", connectorSlug: "openai" },
+              connectionId: openAiDefaultId,
+              enabled: true,
+              isCurrent: true,
+              isDefault: true,
             }),
             expect.objectContaining({
               target: { kind: "builtin", connectorSlug: "openai" },

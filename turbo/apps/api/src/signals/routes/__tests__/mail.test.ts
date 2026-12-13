@@ -518,6 +518,19 @@ async function customSelection() {
       ]);
     },
   );
+  const impact = await accept(
+    accounts.deletionImpact({
+      headers: as(actor),
+      params: { connectionId: account.connectionId },
+      query: selection.target,
+    }),
+    [200],
+  );
+  expect(impact.body).toStrictEqual({
+    connectionId: account.connectionId,
+    explicitSelectionCount: 1,
+    hasSibling: false,
+  });
   return { actor, connector, thread };
 }
 
@@ -1197,6 +1210,19 @@ describe("POST /api/mail/drafts/link", () => {
         isDefault: true,
       }),
     ]);
+    const impact = await accept(
+      accounts.deletionImpact({
+        headers: as(actor),
+        params: { connectionId: replacement.connectionId },
+        query: GMAIL_TARGET,
+      }),
+      [200],
+    );
+    expect(impact.body).toStrictEqual({
+      connectionId: replacement.connectionId,
+      explicitSelectionCount: 1,
+      hasSibling: false,
+    });
   });
 
   it("mail-033 (3/3) links a new draft with the surviving default account", async () => {

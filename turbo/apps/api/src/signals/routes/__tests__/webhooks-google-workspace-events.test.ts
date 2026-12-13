@@ -807,6 +807,23 @@ describe("Google Workspace Events subscription lifecycle", () => {
           isDefault: true,
         }),
       ]);
+      const [meetAccountEntry] = inventory.body.accounts;
+      if (!meetAccountEntry) {
+        throw new Error("Expected Google Meet account in run inventory");
+      }
+      const impact = await accept(
+        accountsApi.deletionImpact({
+          headers: authenticate(),
+          params: { connectionId: meetAccountEntry.connectionId },
+          query: MEET_TARGET,
+        }),
+        [200],
+      );
+      expect(impact.body).toStrictEqual({
+        connectionId: meetAccountEntry.connectionId,
+        explicitSelectionCount: 0,
+        hasSibling: false,
+      });
       expect(deleted.status).toBe(204);
     },
   );
