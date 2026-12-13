@@ -80,6 +80,7 @@ internal class ChatArchiveSwipe(
     val leavesFilter: Boolean,
     initialOffset: Float,
     private val width: Int,
+    val replacesProjectChat: Boolean,
 ) {
     var offset by mutableFloatStateOf(initialOffset)
         private set
@@ -87,13 +88,14 @@ internal class ChatArchiveSwipe(
     var slotFraction by mutableFloatStateOf(1f)
         private set
 
-    private var opacity by mutableFloatStateOf(1f)
+    var handoffFraction by mutableFloatStateOf(1f)
+        private set
 
-    fun slotHeight(height: Int): Int = (height * slotFraction).roundToInt()
+    private var opacity by mutableFloatStateOf(1f)
 
     fun alpha(): Float = opacity
 
-    suspend fun settle(exit: Boolean) = coroutineScope {
+    suspend fun settle(exit: Boolean, keepAction: Boolean) = coroutineScope {
         launch {
             animate(
                 offset,
@@ -108,6 +110,14 @@ internal class ChatArchiveSwipe(
                 slotFraction = value
             }
         }
+        // If a sibling returns, give it back the space reserved for the Project action.
+        val target = if (exit && !keepAction) 0f else 1f
+        if (replacesProjectChat && handoffFraction != target)
+            launch {
+                animate(handoffFraction, target, animationSpec = swipeReturn) { value, _ ->
+                    handoffFraction = value
+                }
+            }
         launch {
             animate(
                 opacity,

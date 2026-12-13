@@ -189,19 +189,22 @@ list slot over 200ms standard easing, with these group rules:
 - When the final Inbox child leaves an expanded Project, reveal its new
   chat action in place. Keep one child row of space throughout the handoff
   and enable the action only once the exit finishes. During overlapping
-  exits, keep the action with the child that still occupies the most space.
-  Removing an earlier exit must not scroll the action out of view.
+  exits, keep the action with the last chat swiped. If a different chat
+  returns, close that space as the chat returns. Removing an earlier
+  exit must not scroll the action out of view.
 - Keep the separator at full height while both pinned and ordinary chats
   remain, even if the surviving pins are above the viewport. Close it with
-  the last chat on either side.
+  the last chat on either side. A closed separator stays closed while a
+  returning chat takes the place of one leaving on the opposite side.
 - When restoring the last match removes a Project from Archived, close
   its header with its children. The departing header is visual only.
 
 If the row stays in the current filter, return it from the drag offset over
 200ms standard easing. Reverse an interrupted exit from its current offset
-and slot size. If a row, Project header or separator is clipped at the
-top of the viewport, close its visible part so that a reversal restores
-the original position.
+and slot size. When a row, Project header or separator is at the top of
+the viewport, close its visible part and keep its scroll position until
+the exit finishes. A reversal in the last frames must still restore the
+original position, even when a second chat is leaving.
 At zero animation scale update directly. Keep system-edge gestures, list
 anchoring, and confirmed Undo. Menu actions and background list updates do
 not initiate swipe completion motion.
@@ -642,9 +645,16 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   The action should replace the upper chat at its original offset, with
   the next row directly below. Repeat with the upper chat pinned.
 - Archive a partially visible top chat above other chats. Reverse the write
-  during the exit. Verify the chat returns to the original visible position
+  near the end of the exit. Verify the chat returns to its original position
   and the following row moves back with it. Repeat with the separator or
   a departing Archived Project header partially visible at the top.
+- With two children in a Project, swipe the partially visible upper chat
+  first, then the lower chat. Reverse the first write before its exit ends.
+  The upper chat should return at its original offset with the next row
+  beneath it. With both chats in view and the upper one pinned, check
+  that the separator stays closed as one chat replaces the other.
+  Repeat with both writes succeeding and check that the new
+  chat action stays in view.
 - Swipe again during a declined archive or a return in Muted. Verify that
   the list stays open, the row settles in place and the next tap opens it.
 - In Archived, restore the last match in an active Project. Check that the

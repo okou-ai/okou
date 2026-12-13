@@ -121,6 +121,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
+import kotlin.math.roundToInt
 
 private val ChatListContentInset = 16.dp
 internal val ChatListLeadingIconSize = 18.dp
@@ -253,6 +254,14 @@ internal fun ChatListScreen(
     // Lazy items must see the same swipe membership as the retained groups during cleanup.
     val archiveSwipes = activeSwipes.toMap()
     val reducedMotion = rememberReducedMotion()
+    val currentGroups =
+        rememberChatListGroups(
+            state.threads,
+            state.projects,
+            state.filter,
+            projectUnreadChatIds,
+            pendingByProject.keys,
+        )
     for ((id, swipe) in archiveSwipes) {
         val current = state.threads.firstOrNull { it.id == id }
         val sameRow =
@@ -260,10 +269,17 @@ internal fun ChatListScreen(
         val exit = swipe.leavesFilter && sameRow && current.archived != swipe.thread.archived
         val waitingForProjection =
             swipe.leavesFilter && sameRow && !exit && state.pendingRowActions[id] == swipe.action
+        val keepAction =
+            swipe.replacesProjectChat &&
+                swipe.thread.projectId !in pendingByProject &&
+                currentGroups
+                    .firstOrNull { it.projectId == swipe.thread.projectId }
+                    ?.threads
+                    ?.isEmpty() == true
         key(id) {
-            LaunchedEffect(swipe, sameRow, exit, waitingForProjection) {
+            LaunchedEffect(swipe, sameRow, exit, waitingForProjection, keepAction) {
                 if (!waitingForProjection) {
-                    if (sameRow) swipe.settle(exit)
+                    if (sameRow) swipe.settle(exit, keepAction)
                     activeSwipes.remove(id)
                 }
             }
@@ -286,14 +302,6 @@ internal fun ChatListScreen(
                     else row
                 }
             }
-    val currentGroups =
-        rememberChatListGroups(
-            state.threads,
-            state.projects,
-            state.filter,
-            projectUnreadChatIds,
-            pendingByProject.keys,
-        )
     val groups =
         if (listThreads === state.threads) currentGroups
         else
@@ -652,7 +660,11 @@ internal fun ChatListScreen(
                     val project = group.project
                     val pending = section.provisionalChats
                     val closingChildren =
-                        if (project != null && pending.isEmpty() && project.archived != true)
+                        if (
+                            state.filter == ChatListFilter.Archived &&
+                                project != null &&
+                                project.archived != true
+                        )
                             group.threads.closingSwipes(archiveSwipes)
                         else null
                     if (project != null) {
@@ -662,16 +674,14 @@ internal fun ChatListScreen(
                         item(key = key) {
                             val header = Modifier.animateItem(null, placement, null)
                             val activity = collapsedActivity[project.id]
-                            if (
-                                state.filter == ChatListFilter.Archived && closingChildren != null
-                            ) {
+                            if (closingChildren != null) {
                                 ListItem(
                                     modifier =
                                         header
                                             .archiveSlot(
                                                 listState,
                                                 key,
-                                                closingChildren::slotHeight,
+                                                closingChildren::slotFraction,
                                                 closingChildren::alpha,
                                             )
                                             .clearAndSetSemantics {}
@@ -848,12 +858,13 @@ internal fun ChatListScreen(
                                 if (provisional == null) group.threads[threadIndex] else null
                             val id = provisional?.threadId ?: checkNotNull(thread).id
                             val archiveSwipe = archiveSwipes[id]
-                            val replacing =
-                                closingChildren != null &&
-                                    state.filter == ChatListFilter.Inbox &&
-                                    hasConfirmedChatList &&
-                                    archiveSwipe === closingChildren.largest
-                            Column(childModifier(swiping = archiveSwipe != null)) {
+                            val replacing = archiveSwipe?.replacesProjectChat == true
+                            val child = childModifier(swiping = archiveSwipe != null)
+                            Column(
+                                if (replacing)
+                                    child.archiveSlot(listState, id, archiveSwipe::handoffFraction)
+                                else child,
+                            ) {
                                 val unread = thread != null && id in unreadChatIds
                                 ChatRow(
                                     id,
@@ -897,7 +908,7 @@ internal fun ChatListScreen(
                                                     listState,
                                                     // The action already holds this entire slot.
                                                     id.takeUnless { replacing },
-                                                    archiveSwipe::slotHeight,
+                                                    archiveSwipe::slotFraction,
                                                     archiveSwipe::alpha,
                                                 )
                                                 .then(
@@ -927,6 +938,13 @@ internal fun ChatListScreen(
                                                     leavesFilter,
                                                     offset,
                                                     width,
+                                                    replacesProjectChat =
+                                                        leavesFilter &&
+                                                            state.filter == ChatListFilter.Inbox &&
+                                                            project != null &&
+                                                            hasConfirmedChatList &&
+                                                            pending.isEmpty() &&
+                                                            actionGroup?.threads?.size == 1,
                                                 )
                                         }
                                     },
@@ -951,7 +969,7 @@ internal fun ChatListScreen(
                                 }
                                 if (replacing) {
                                     Column(
-                                        Modifier.replacingChats(closingChildren)
+                                        Modifier.replacingChat(archiveSwipe)
                                             .clearAndSetSemantics {},
                                     ) {
                                         NewProjectChatRow(newChatEnabled)
@@ -989,8 +1007,8 @@ private fun LazyListScope.chatItems(
 private fun Modifier.archiveSlot(
     list: LazyListState,
     key: String?,
-    height: (Int) -> Int,
-    opacity: () -> Float,
+    fraction: () -> Float,
+    opacity: () -> Float = fraction,
 ): Modifier {
     // Keep the clipped part of the first lazy item until the visible part closes.
     // Otherwise the list can advance past it and a reversal grows it above the viewport.
@@ -998,24 +1016,26 @@ private fun Modifier.archiveSlot(
         remember(list, key) {
             derivedStateOf(structuralEqualityPolicy()) {
                 val first = list.layoutInfo.visibleItemsInfo.firstOrNull()
-                if (first != null && first.key == key) (-first.offset).coerceAtLeast(0) else 0
+                if (first != null && first.key == key) (-first.offset).coerceAtLeast(0) else null
             }
         }
     return clipToBounds()
         .layout { measurable, constraints ->
             val child = measurable.measure(constraints)
-            val top = if (key == null) 0 else minOf(child.height, clipped)
-            layout(child.width, top + height(child.height - top)) { child.place(0, 0) }
+            val hidden = if (key == null) null else clipped
+            val top = minOf(child.height, hidden ?: 0)
+            val visible = (child.height - top) * fraction()
+            // Keep the first item as the anchor until it really reaches zero.
+            val minimum = if (hidden != null && visible > 0f) 1 else 0
+            layout(child.width, top + visible.roundToInt().coerceAtLeast(minimum)) {
+                child.place(0, 0)
+            }
         }
         .graphicsLayer { alpha = opacity() }
 }
 
 private class ClosingChats(private val swipes: List<ChatArchiveSwipe>) {
-    // The last row in list order can finish first. Keep the action with the
-    // largest remaining slot so removing a sibling never removes its scroll anchor.
-    val largest by derivedStateOf(structuralEqualityPolicy()) { swipes.maxBy { it.slotFraction } }
-
-    fun slotHeight(height: Int) = largest.slotHeight(height)
+    fun slotFraction() = swipes.maxOf { it.slotFraction }
 
     fun alpha() = swipes.maxOf { it.alpha() }
 }
@@ -1048,24 +1068,29 @@ private fun Modifier.pinnedDividerSlot(
             threads.closingSwipes(swipes, tail + 1..threads.lastIndex)
         else null
     if (pins == null && ordinary == null) return this
-    // The separator disappears as soon as either side disappears.
+    // A separator needs space for two rows. When both sides move, account for
+    // both losses so one returning row cannot reopen it under an exiting one.
     return archiveSlot(
         listState,
         section.dividerKey,
-        height = { minOf(pins?.slotHeight(it) ?: it, ordinary?.slotHeight(it) ?: it) },
+        fraction = {
+            val pinnedSpace = pins?.slotFraction() ?: 1f
+            val ordinarySpace = ordinary?.slotFraction() ?: 1f
+            (pinnedSpace + ordinarySpace - 1f).coerceAtLeast(0f)
+        },
         opacity = { minOf(pins?.alpha() ?: 1f, ordinary?.alpha() ?: 1f) },
     )
 }
 
 // Reveal the action from the bottom in the space vacated by the last closing child.
-private fun Modifier.replacingChats(children: ClosingChats): Modifier =
+private fun Modifier.replacingChat(swipe: ChatArchiveSwipe): Modifier =
     clipToBounds()
         .layout { measurable, constraints ->
             val child = measurable.measure(constraints)
-            val remaining = children.slotHeight(child.height)
+            val remaining = (child.height * swipe.slotFraction).roundToInt()
             layout(child.width, child.height - remaining) { child.place(0, -remaining) }
         }
-        .graphicsLayer { alpha = 1f - children.alpha() }
+        .graphicsLayer { alpha = 1f - swipe.alpha() }
 
 @Composable
 private fun NewProjectChatRow(enabled: Boolean, onClick: (() -> Unit)? = null) {

@@ -313,7 +313,11 @@ internal class ChatListArchiveSwipeTest : ChatListInteractionFixture() {
         assertSmoothClose(positions, target)
         header.assertDoesNotExist()
     }
+}
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
+internal class ChatListInterruptedSwipeTest : ChatListInteractionFixture() {
     @Test
     fun overlappingPinAndOrdinaryExitsLeaveOnlyOneProjectAction() {
         assertOverlappingExits(chat(MENU_CHAT_C, "Pin", MENU_TEST_DATE))
@@ -350,6 +354,64 @@ internal class ChatListArchiveSwipeTest : ChatListInteractionFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun earlierExitCanReverseWithoutLosingTheClippedPin() {
+        swipeUpperPinFirst(clip = 28.dp, reversePin = true)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun returningPinDoesNotReopenTheSeparatorUnderTheExitingChat() {
+        swipeUpperPinFirst(clip = (-12).dp, reversePin = true)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun completedExitReleasesTheClippedPinOffsetBeforeShowingTheAction() {
+        swipeUpperPinFirst(clip = 12.dp, reversePin = false)
+    }
+
+    private fun swipeUpperPinFirst(clip: Dp, reversePin: Boolean) {
+        val state = showProjectPair(chat(MENU_CHAT_C, "Pin", MENU_TEST_DATE))
+        scrollFromChatTop(MENU_CHAT_C, clip)
+        val pin = compose.onNodeWithTag("chat_$MENU_CHAT_C")
+        val child = compose.onNodeWithTag("chat_$MENU_CHAT_A")
+        val action = compose.onNodeWithText("New chat in this Project")
+        val original = pin.getUnclippedBoundsInRoot()
+        val listTop = compose.onNodeWithTag("chat_list").getUnclippedBoundsInRoot().top
+        val positions =
+            swipeAndTrackNextRow(first = MENU_CHAT_C, interruptAt = 5) {
+                child.performTouchInput {
+                    swipe(center, center - Offset(96.dp.toPx(), 0f), durationMillis = 48)
+                }
+                if (reversePin) {
+                    repeat(5) { compose.mainClock.advanceTimeByFrame() }
+                    pin.assertDoesNotExist()
+                    child.assertDoesNotExist()
+                    compose.runOnIdle {
+                        state.value =
+                            state.value.copy(
+                                threads =
+                                    state.value.threads.map {
+                                        if (it.id == MENU_CHAT_C) it.copy(archived = false) else it
+                                    },
+                            )
+                    }
+                }
+            }
+        child.assertDoesNotExist()
+        if (reversePin) {
+            assertSmoothClose(positions, original.bottom)
+            assertEquals(original, pin.assertIsDisplayed().getUnclippedBoundsInRoot())
+            action.assertDoesNotExist()
+        } else {
+            assertSmoothClose(positions, listTop + (original.bottom - original.top))
+            assertEquals(listTop, action.assertIsDisplayed().getUnclippedBoundsInRoot().top)
+            pin.assertDoesNotExist()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
     fun rollbackRestoresAPartiallyVisibleChat() {
         assertClippedRollback(ChatListFilter.Inbox, scrollFromTop = 18.dp)
     }
@@ -372,9 +434,11 @@ internal class ChatListArchiveSwipeTest : ChatListInteractionFixture() {
         scrollFromChatTop(MENU_CHAT_A, scrollFromTop)
         val row = compose.onNodeWithTag("chat_$MENU_CHAT_A")
         val original = row.getUnclippedBoundsInRoot()
-        val positions = swipeAndTrackNextRow {
-            compose.runOnIdle { state.value = initial }
-        }
+        // Reverse near the end, when the visible height can already round to zero.
+        val positions =
+            swipeAndTrackNextRow(interruptAt = 13) {
+                compose.runOnIdle { state.value = initial }
+            }
         assertTrue("Expected a reversal: $positions", positions.min() < original.bottom)
         assertEquals(original.bottom, positions.last())
         assertEquals(original, row.assertIsDisplayed().getUnclippedBoundsInRoot())
@@ -545,60 +609,6 @@ internal class ChatListArchiveSwipeTest : ChatListInteractionFixture() {
             swipe(center, center - Offset(0f, 48.dp.toPx()), durationMillis = 500)
         }
         assertTrue(action.getUnclippedBoundsInRoot().top < top)
-    }
-
-    private fun projectList(vararg threads: ConfirmedChat) =
-        ChatListUiState(
-            threads = threads.toList(),
-            confirmedAt = 100L,
-            source = ChatListSource.Network,
-            projectList =
-                ProjectListUiState(
-                    rows =
-                        listOf(
-                            ConfirmedProject(
-                                MENU_PROJECT,
-                                "Research",
-                                MENU_TEST_DATE,
-                                MENU_TEST_DATE,
-                            ),
-                        ),
-                    phase = ChatReadPhase.Ready,
-                    source = ChatListSource.Network,
-                    hasArchiveMetadata = true,
-                ),
-        )
-
-    private fun swipeAndTrackNextRow(
-        interruptAt: Int = 7,
-        duringExit: (() -> Unit)? = null,
-    ): List<Dp> {
-        val next = compose.onNodeWithTag("chat_$MENU_CHAT_B")
-        compose.mainClock.autoAdvance = false
-        try {
-            compose.onNodeWithTag("chat_$MENU_CHAT_A").performTouchInput {
-                swipe(center, center - Offset(96.dp.toPx(), 0f))
-            }
-            return List(if (duringExit == null) 20 else 27) { frame ->
-                if (frame == interruptAt) duringExit?.invoke()
-                compose.mainClock.advanceTimeByFrame()
-                next.getUnclippedBoundsInRoot().top
-            }
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
-    }
-
-    private fun assertSmoothClose(positions: List<Dp>, target: Dp) {
-        assertEquals(target, positions.last())
-        assertTrue(
-            "Expected continuous motion: $positions",
-            positions.zipWithNext().all { (a, b) -> a >= b },
-        )
-        assertTrue(
-            "Expected a smooth landing: $positions",
-            positions.any { it > target && it <= target + 4.dp },
-        )
     }
 
     @Test
@@ -1380,6 +1390,61 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
 
 internal abstract class ChatListInteractionFixture {
     @get:Rule val compose = createComposeRule()
+
+    protected fun projectList(vararg threads: ConfirmedChat) =
+        ChatListUiState(
+            threads = threads.toList(),
+            confirmedAt = 100L,
+            source = ChatListSource.Network,
+            projectList =
+                ProjectListUiState(
+                    rows =
+                        listOf(
+                            ConfirmedProject(
+                                MENU_PROJECT,
+                                "Research",
+                                MENU_TEST_DATE,
+                                MENU_TEST_DATE,
+                            ),
+                        ),
+                    phase = ChatReadPhase.Ready,
+                    source = ChatListSource.Network,
+                    hasArchiveMetadata = true,
+                ),
+        )
+
+    protected fun swipeAndTrackNextRow(
+        first: String = MENU_CHAT_A,
+        interruptAt: Int = 7,
+        duringExit: (() -> Unit)? = null,
+    ): List<Dp> {
+        val next = compose.onNodeWithTag("chat_$MENU_CHAT_B")
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("chat_$first").performTouchInput {
+                swipe(center, center - Offset(96.dp.toPx(), 0f))
+            }
+            return List(if (duringExit == null) 20 else interruptAt + 20) { frame ->
+                if (frame == interruptAt) duringExit?.invoke()
+                compose.mainClock.advanceTimeByFrame()
+                next.getUnclippedBoundsInRoot().top
+            }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    protected fun assertSmoothClose(positions: List<Dp>, target: Dp) {
+        assertEquals(target, positions.last())
+        assertTrue(
+            "Expected continuous motion: $positions",
+            positions.zipWithNext().all { (a, b) -> a >= b },
+        )
+        assertTrue(
+            "Expected a smooth landing: $positions",
+            positions.any { it > target && it <= target + 4.dp },
+        )
+    }
 
     @Composable
     private fun ChatListTestTheme(fontScale: Float, content: @Composable () -> Unit) {
