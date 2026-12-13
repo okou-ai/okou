@@ -173,6 +173,9 @@ media, or fetch a mail batch for the revealed page.
 If a resource list gains another page while a file is open, dragging Back
 shows the loaded rows. Cancelling keeps the file open without fetching that
 page. Once Back commits, resume paging when the last loaded row is visible.
+Use only cached thumbnails and video posters on a page revealed by Back.
+If a poster failed to load before opening its source chat, cancelling Back
+must not retry it. Returning to the video resumes normal loading.
 
 Follow a link from chat A to chat B and drag Back. Show A's available
 messages from the current workspace cache, or the normal conversation

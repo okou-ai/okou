@@ -36,7 +36,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -519,17 +518,7 @@ private fun rememberEntryOpeningThumbnail(
             .collectAsStateWithLifecycle(model.inlineImages.thumbnail(threadId, thumbnailSource))
             .value
     } else {
-        val url = entry.item?.thumbnail
-        produceState<Bitmap?>(
-                null,
-                model,
-                url,
-                entry.item?.catalogImageIdentity,
-                model.thumbnailRevision,
-            ) {
-                value = url?.let { model.thumbnail(it, cacheOnly = true, item = entry.item) }
-            }
-            .value
+        entry.item?.thumbnail?.let { model.rememberThumbnail(it, entry.item, cacheOnly = true) }
     }
 }
 

@@ -1439,6 +1439,51 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
     }
 
     @Test
+    fun sourceChatBackWaitsForCommitBeforeRetryingTheVideoPoster() {
+        val fixture = ArtifactApiFixture(app.fixture, includeVideo = true)
+        installRelatedChats(fixture)
+        val reads = AtomicInteger()
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            when (request.requestUrl?.encodedPath) {
+                "/api/artifacts/catalog/${fixture.video.id}" -> {
+                    val detail = JSONObject(checkNotNull(respond(request)?.getBody()).readUtf8())
+                    detail.put("sourceChatThreadId", CHAT_IN_PROJECT)
+                    detail.getJSONObject("file").put("previewImageUrl", "/artifacts/poster0001.png")
+                    jsonResponse(detail.toString())
+                }
+                "/api/artifact-references/poster0001.png" -> {
+                    reads.incrementAndGet()
+                    MockResponse().setResponseCode(404)
+                }
+                else -> respond(request)
+            }
+        }
+        app.responseGate.countDown()
+        openChatResources(fixture.sourceTitle)
+        awaitText(fixture.video.title)
+        compose.onNodeWithText(fixture.video.title).performClick()
+        waitUntilMainIdle("initial poster request", 8_000) { reads.get() > 0 }
+        compose.onNodeWithContentDescription("More actions").performClick()
+        awaitText("View source conversation")
+        compose.onNodeWithText("View source conversation").performClick()
+        val chat = compose.onNodeWithTag("conversation").assertIsDisplayed()
+        val before = reads.get()
+        val back = PredictiveBackGesture(compose)
+        back.assertShrinks(chat)
+        compose.onNodeWithContentDescription("Play", useUnmergedTree = true).assertExists()
+        back.cancel()
+        chat.assertIsDisplayed()
+        assertEquals(before, reads.get())
+
+        back.assertShrinks(chat)
+        assertEquals(before, reads.get())
+        back.commit()
+        compose.onNodeWithContentDescription("Play").assertIsDisplayed()
+        waitUntilMainIdle("poster request after return", 8_000) { reads.get() > before }
+    }
+
+    @Test
     fun backStopsPreviewingResourcesWhenTheSourceChatIsHidden() {
         val fixture = ArtifactApiFixture(app.fixture)
         installRelatedChats(fixture)

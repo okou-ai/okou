@@ -5,6 +5,7 @@ import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadFeedback
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
+import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalCalendarDay
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
@@ -22,6 +23,7 @@ import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchEmptyBottomPadding
 import ai.okou.android.workspaceSearchFocusOutline
+import android.graphics.Bitmap
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
@@ -50,7 +52,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -381,20 +383,25 @@ private fun ArtifactRow(
 }
 
 @Composable
+internal fun ArtifactCatalogModel.rememberThumbnail(
+    url: String,
+    item: ArtifactItem?,
+    accessVersion: String? = null,
+    cacheOnly: Boolean = false,
+): Bitmap? =
+    key(this, url, item?.id, item?.catalogImageIdentity, thumbnailRevision, accessVersion) {
+        // A live Back preview can become interactive without leaving composition.
+        var image by remember { mutableStateOf(cachedThumbnail(url, item)) }
+        if (!cacheOnly) LaunchedWhileInteractive(Unit) { image = thumbnail(url, item) }
+        image
+    }
+
+@Composable
 private fun ArtifactThumbnail(
     item: ArtifactItem,
     model: ArtifactCatalogModel?,
 ) {
-    val image =
-        item.thumbnail?.let { url ->
-            key(model, url, item.catalogImageIdentity, model?.thumbnailRevision) {
-                val bitmap by
-                    produceState(model?.cachedThumbnail(url, item)) {
-                        value = model?.thumbnail(url, item = item)
-                    }
-                bitmap
-            }
-        }
+    val image = item.thumbnail?.let { model?.rememberThumbnail(it, item) }
     if (image != null) {
         Image(image.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
     } else {
