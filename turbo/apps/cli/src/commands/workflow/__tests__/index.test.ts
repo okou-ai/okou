@@ -213,8 +213,12 @@ test("renders workspace examples and nested help", async () => {
   }
 });
 
-test("directs workflow setup to the automation command for scheduling", async () => {
+test("guides users to check copied schedules before adding automations", async () => {
   await workflowCommand.parseAsync(["guide"], { from: "user" });
+  expect(text()).toContain(
+    "caller's own automations, including enabled schedules",
+  );
+  expect(text()).toContain("Check the copy's automations before adding any");
   expect(text()).toContain("okou workflow automation add --help");
   expect(text()).toContain("okou workflow automation list");
 });

@@ -8,7 +8,9 @@ Choose the target
 - Resolve names with okou workflow list and inspect with okou workflow view
   <workflow>. A private workflow takes precedence over a shared namesake.
   Use an exact ID for a particular shared definition. Clarify ambiguous targets
-  by name and purpose. Copy only on request. A private copy has no automations.
+  by name and purpose. Copy only on request. A private copy can include the
+  caller's own automations, including enabled schedules. Other members'
+  automations never transfer. Check the copy's automations before adding any.
 - To save a conversation, summarize the reusable steps and confirm the name and
   instructions. For a clear built-in template, save a private draft first.
   Ask only for missing inputs. Defer connector setup until needed.
