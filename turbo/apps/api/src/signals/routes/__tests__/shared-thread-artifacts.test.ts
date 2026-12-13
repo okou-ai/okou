@@ -141,7 +141,7 @@ function requireOrgId(user: ApiTestUser): string {
 
 function configureArtifactUrls(): void {
   mockEnv("APP_URL", "https://app.okou.ai");
-  mockOptionalEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
+  mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
   mockEnv("R2_HOSTED_SITES_BUCKET_NAME", "test-hosted-sites");
   mockEnv("R2_PRIVATE_ARTIFACTS_BUCKET_NAME", "test-private-artifacts");
   mockEnv("PUBLIC_ARTIFACT_SHARES_BASE_URL", "https://a.okou.io");
@@ -1430,6 +1430,8 @@ describe("shared-thread-artifacts", () => {
       const text = [
         `HTTPS://example.org${path}`,
         `[report](https://example.org/files(v2)${path})`,
+        `https://example.org/docs)𠀀${path}`,
+        "https://example.org/docs]𝟚/artifacts/ab12cd34ef.pdf",
         "hTtP://example.org/artifacts/ab12cd34ef.pdf",
         "https://example.org/files(v2(draft))/artifacts/ab12cd34ef.pdf",
         "https://[2001:db8::1]/artifacts/ab12cd34ef.pdf",
@@ -1487,6 +1489,7 @@ describe("shared-thread-artifacts", () => {
 
       const path = new URL(fileA.url).pathname;
       const external = `https://example.org/files(v2)${path}`;
+      const uploadPath = `/docs)𠀀/../api/web/file-url?file_id=${fileA.id}`;
       const msg = await sendVisibleMessage(
         member,
         [
@@ -1495,6 +1498,7 @@ describe("shared-thread-artifacts", () => {
           `${path}[View online](${external})`,
           `${external}[![preview](https://example.org/preview.png)](${fileB.url})`,
           `['https://example.org/?q=','${path}']`,
+          `https://example.org${uploadPath} https://api.okou.ai${uploadPath}`,
         ].join(" "),
       );
       const created = await accept(
@@ -1511,7 +1515,7 @@ describe("shared-thread-artifacts", () => {
       );
       const links =
         read.body.messages[0]?.content.match(ARTIFACT_LINK_PATTERN) ?? [];
-      expect(links).toHaveLength(7);
+      expect(links).toHaveLength(8);
       expect(links[0]).toBe(links[2]);
       expect(links[0]).not.toBe(links[1]);
       expect(read.body.messages[0]?.content).toBe(
@@ -1521,6 +1525,7 @@ describe("shared-thread-artifacts", () => {
           `${links[0]}[View online](${external})`,
           `${external}[![preview](https://example.org/preview.png)](${links[1]})`,
           `['https://example.org/?q=','${links[0]}']`,
+          `https://example.org${uploadPath} ${links[0]}`,
         ].join(" "),
       );
 
