@@ -49,9 +49,6 @@ import {
   LockKeyhole,
   LockKeyholeOpen,
   Monitor,
-  Signal,
-  SignalMedium,
-  SignalLow,
   Pencil,
   Smartphone,
   Trash2,
@@ -488,7 +485,10 @@ function DeviceActions({
   readonly allowed: boolean;
 }) {
   const { t } = useTranslation();
-  const options = useAccessPolicyOptions();
+  // Put the indefinite grant after the time-limited choices.
+  const options = [...useAccessPolicyOptions()].sort(([left], [right]) => {
+    return Number(left === "allow-always") - Number(right === "allow-always");
+  });
   const selected = !allowed
     ? "deny"
     : device.accessExpiresAt
@@ -587,7 +587,7 @@ function DeviceOptions({ device, row }: DeviceOptionsProps) {
         <DeviceMenuTrigger device={device} row={row} />
         <DropdownMenuContent
           align="end"
-          alignOffset={row ? -12 : 0}
+          alignOffset={row ? 12 : 0}
           className={row ? "min-w-48" : undefined}
         >
           {row && (
@@ -971,7 +971,7 @@ function NetworkQuality({ ms }: { readonly ms: number }) {
   const { t } = useTranslation();
   const good = ms < 100;
   const slow = ms >= 200;
-  const Bars = good ? Signal : slow ? SignalLow : SignalMedium;
+  const bars = good ? 4 : slow ? 1 : 2;
   const label = good
     ? t(($) => {
         return $.remoteDevices.fast;
@@ -989,21 +989,35 @@ function NetworkQuality({ ms }: { readonly ms: number }) {
   return (
     <span
       title={hint}
-      className="inline-flex max-w-full flex-wrap items-center gap-x-1"
+      className="inline-flex max-w-full flex-wrap items-center gap-x-1.5"
     >
-      <Bars
-        size={18}
-        strokeWidth={3}
-        aria-hidden
-        className={
-          good
-            ? "text-emerald-600 dark:text-emerald-400"
-            : slow
-              ? "text-destructive"
-              : "text-amber-600 dark:text-amber-400"
-        }
-      />
-      <span>{label}</span>
+      <span className="inline-flex items-center gap-1.5">
+        <span
+          aria-hidden
+          className={cn(
+            "inline-flex items-end gap-px",
+            good
+              ? "text-emerald-600 dark:text-emerald-400"
+              : slow
+                ? "text-destructive"
+                : "text-amber-600 dark:text-amber-400",
+          )}
+        >
+          {["h-1", "h-2", "h-3", "h-4"].map((height, index) => {
+            return (
+              <span
+                key={height}
+                className={cn(
+                  "w-0.75 rounded-xs",
+                  height,
+                  index < bars ? "bg-current" : "bg-muted-foreground/25",
+                )}
+              />
+            );
+          })}
+        </span>
+        <span>{label}</span>
+      </span>
       <span className="whitespace-nowrap tabular-nums text-muted-foreground">
         {t(
           ($) => {
