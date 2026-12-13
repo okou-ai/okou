@@ -115,8 +115,8 @@ mode to the app and system bars.
   for primary text and `OnSurfaceVariant` for supporting copy. Use `Primary`
   for unread, running, update-available, upload, and loading indicators.
   The [chat-list running pulse](../features/inbox.md#running-pulse) shares the
-  `Primary` role with the unread dot and uses expanding hollow concentric
-  ripples to distinguish the two states, while the
+  `Primary` role with the unread dot and uses a breathing hollow ring with an
+  exhale ripple to distinguish the two states, while the
   [conversation activity row](../features/conversation.md#activity-and-stop)
   uses a hollow four-petal Okou mark. Use
   `Error` for actionable account or authorization errors, field or upload
