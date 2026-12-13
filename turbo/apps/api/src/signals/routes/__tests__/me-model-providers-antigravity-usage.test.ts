@@ -432,6 +432,78 @@ describe("Google AI subscription usage", () => {
     expect(quotaRequests).toHaveLength(1);
   });
 
+  it("clears the quota denial cooldown when a forced refresh succeeds with plan-only metadata", async () => {
+    const baseTimeMs = now();
+    mockNow(baseTimeMs);
+    const { quotaRequests } = mockGoogle({
+      tier: { id: "g1-pro-tier", name: "Google AI Pro" },
+      groups: [
+        {
+          displayName: "Gemini",
+          buckets: [
+            {
+              bucketId: "gemini-5h-primary",
+              window: "5h",
+              remainingFraction: 0.8,
+            },
+          ],
+        },
+      ],
+    });
+    server.use(
+      http.post(
+        LOAD_CODE_ASSIST,
+        () => {
+          return HttpResponse.text("Forbidden", { status: 403 });
+        },
+        { once: true },
+      ),
+    );
+    await connectGoogleAccount();
+
+    // Still inside the 60s cooldown: an ordinary read skips Cloud Code.
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: null,
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+    });
+    expect(quotaRequests).toHaveLength(0);
+
+    // Forced refresh succeeds with 200 plan-only metadata, clearing cooldown.
+    mockNow(baseTimeMs + 10_000);
+    server.use(
+      http.post(
+        RETRIEVE_USER_QUOTA_SUMMARY,
+        () => {
+          return HttpResponse.json({ groups: [] });
+        },
+        { once: true },
+      ),
+    );
+    const forced = await accept(
+      providersListClient.list({
+        headers: authHeaders(),
+        query: { refresh: "true" },
+      }),
+      [200],
+    );
+    expect(forced.body.modelProviders).toContainEqual(
+      expect.objectContaining({
+        planType: "pro",
+        subscriptionUsage: null,
+        subscriptionUsageCachedAt: null,
+      }),
+    );
+
+    // Next ordinary read before the old 60s deadline probes again and picks up quota.
+    mockNow(baseTimeMs + 20_000);
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "pro",
+      subscriptionUsage: { fiveHour: { remainingPercent: 80 } },
+    });
+    expect(quotaRequests).toHaveLength(1);
+  });
+
   it("shares a quota denial after token renewal across both automatic list routes", async () => {
     const baseTimeMs = now();
     mockNow(baseTimeMs);

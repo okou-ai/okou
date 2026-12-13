@@ -138,7 +138,7 @@ export function subscriptionUsageDue(
   }
   if (
     account.type === "antigravity" &&
-    (account.subscriptionUsageCache?.antigravityQuotaRetryAfterMs ?? 0) > nowMs
+    (stored.snapshot?.antigravityQuotaRetryAfterMs ?? 0) > nowMs
   ) {
     return false;
   }
@@ -315,7 +315,7 @@ function preservedCodexCredits(
     subscriptionResetCredits: resetCredits,
     subscriptionResetCreditsNextExpiresAt: codexResetCreditExpiry(
       resetCredits,
-      prior?.subscriptionResetCreditsNextExpiresAt ?? observedExpiry,
+      observedExpiry ?? prior?.subscriptionResetCreditsNextExpiresAt,
     ),
     metadataObservedAtMs: prior?.metadataObservedAtMs,
   };
@@ -435,8 +435,8 @@ function metadataOnlyUpdate(ctx: CacheUpdateContext) {
     ...identityFields(observed.snapshot, prior, planType),
     ...reset,
     ...metadataOnlyCredits(ctx),
-    antigravityQuotaRetryAfterMs:
-      account.subscriptionUsageCache?.antigravityQuotaRetryAfterMs,
+    // A 200 response clears any prior Antigravity 403 cooldown.
+    antigravityQuotaRetryAfterMs: undefined,
     lastAttemptId: ctx.readId,
   };
   return {
@@ -465,8 +465,7 @@ export function subscriptionCacheUpdate(args: {
         ...prior,
         lastAttemptId: args.readId,
         antigravityQuotaRetryAfterMs:
-          args.retryAfterMs ??
-          account.subscriptionUsageCache?.antigravityQuotaRetryAfterMs,
+          args.retryAfterMs ?? prior?.antigravityQuotaRetryAfterMs,
       },
       subscriptionUsageCachedAt: account.subscriptionUsageCachedAt,
     };
