@@ -3,7 +3,7 @@ import { command } from "ccstate";
 import { orgMembershipRequestsContract } from "@okouai/api-contracts/contracts/org-member-routes";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { orgRoute } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import {
   acceptMembershipRequest$,
@@ -100,6 +100,18 @@ const rejectInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 export const orgMembershipRequestsRoutes: readonly RouteEntry[] = [
-  orgRoute(orgMembershipRequestsContract.accept, acceptInner$),
-  orgRoute(orgMembershipRequestsContract.reject, rejectInner$),
+  {
+    route: orgMembershipRequestsContract.accept,
+    handler: authRoute(
+      { requireOrganization: true, missingOrganizationStatus: 401 },
+      acceptInner$,
+    ),
+  },
+  {
+    route: orgMembershipRequestsContract.reject,
+    handler: authRoute(
+      { requireOrganization: true, missingOrganizationStatus: 401 },
+      rejectInner$,
+    ),
+  },
 ];

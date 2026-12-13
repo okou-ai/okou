@@ -8,7 +8,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { notFound, resourceUnavailable } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { queryOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import {
@@ -268,8 +268,18 @@ const history$ = command(async ({ get, set }, signal: AbortSignal) => {
     },
   };
 });
-const readRoute = bindOrgAuth({ requiredCapability: "lark:read" });
+const readAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+  requiredCapability: "lark:read",
+} as const;
 export const larkOfficialReadRoutes: readonly RouteEntry[] = [
-  readRoute(larkOfficialReadContract.listChats, listChats$),
-  readRoute(larkOfficialReadContract.history, history$),
+  {
+    route: larkOfficialReadContract.listChats,
+    handler: authRoute(readAuth, listChats$),
+  },
+  {
+    route: larkOfficialReadContract.history,
+    handler: authRoute(readAuth, history$),
+  },
 ];

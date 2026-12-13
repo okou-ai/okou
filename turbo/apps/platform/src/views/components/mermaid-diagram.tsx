@@ -25,7 +25,9 @@ function DiagramImage({ image }: { image: MermaidDiagramImage }) {
   return (
     <img
       ref={setImageRef}
-      alt={t("shared.mermaid.diagramLabel")}
+      alt={t(($) => {
+        return $.shared.mermaid.diagramLabel;
+      })}
       // An absolutely positioned <img> whose width and height are `auto`
       // is laid out at its own intrinsic size, so the inset alone leaves
       // the diagram at lightbox scale and `object-fit` has nothing to fit
@@ -64,7 +66,9 @@ export function MermaidDiagramView({
   const pageSignal = useGet(pageSignal$);
   const loadable = useLoadable(signals.diagram$);
   const image = loadable.state === "hasData" ? loadable.data : null;
-  const expandLabel = t("shared.mermaid.expand");
+  const expandLabel = t(($) => {
+    return $.shared.mermaid.expand;
+  });
 
   if (loadable.state !== "loading" && image === null) {
     return <MermaidCodeBlock signals={signals} />;
@@ -111,7 +115,9 @@ export function MermaidDiagramView({
       {signals.showSource && (
         <details data-slot="mermaid-diagram-source">
           <summary className="cursor-default text-muted-foreground text-[0.8125rem]">
-            {t("shared.mermaid.viewSource")}
+            {t(($) => {
+              return $.shared.mermaid.viewSource;
+            })}
           </summary>
           {/* The Markdown adapter gives every `pre` a 14px block margin from an
               unlayered rule, so the tighter gap under the summary has to be

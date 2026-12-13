@@ -49,17 +49,30 @@ export function WhatsappConnectContent({
   return (
     <DialogContent smMaxWidth="lg">
       <DialogHeader>
-        <DialogTitle>{t("works.whatsapp.connect")}</DialogTitle>
+        <DialogTitle>
+          {t(($) => {
+            return $.works.whatsapp.connect;
+          })}
+        </DialogTitle>
         <DialogDescription>
-          {t("works.whatsapp.instructions")}
+          {t(($) => {
+            return $.works.whatsapp.instructions;
+          })}
         </DialogDescription>
       </DialogHeader>
       {loading ? (
-        <LoadingSkeleton label={t("works.whatsapp.loading")} variant="text" />
+        <LoadingSkeleton
+          label={t(($) => {
+            return $.works.whatsapp.loading;
+          })}
+          variant="text"
+        />
       ) : null}
       {failed ? (
         <p className="text-sm text-destructive" role="alert">
-          {t("works.whatsapp.codeError")}
+          {t(($) => {
+            return $.works.whatsapp.codeError;
+          })}
         </p>
       ) : null}
       {href && code && phone ? (
@@ -70,7 +83,9 @@ export function WhatsappConnectContent({
               size={160}
               level="M"
               marginSize={1}
-              aria-label={t("works.whatsapp.qrTitle")}
+              aria-label={t(($) => {
+                return $.works.whatsapp.qrTitle;
+              })}
               data-testid="whatsapp-link-qr"
               data-whatsapp-href={href}
             />
@@ -83,15 +98,21 @@ export function WhatsappConnectContent({
             rel="noreferrer"
             className={buttonVariants()}
           >
-            {t("works.whatsapp.open")}
+            {t(($) => {
+              return $.works.whatsapp.open;
+            })}
           </a>
           <p className="text-sm text-muted-foreground">
-            {t("works.whatsapp.expires")}
+            {t(($) => {
+              return $.works.whatsapp.expires;
+            })}
           </p>
         </div>
       ) : null}
       <p className="text-sm text-muted-foreground">
-        {t("works.whatsapp.markets")}
+        {t(($) => {
+          return $.works.whatsapp.markets;
+        })}
       </p>
       <Button
         type="button"
@@ -99,7 +120,9 @@ export function WhatsappConnectContent({
         disabled={loading}
         onClick={onGenerate}
       >
-        {t("works.whatsapp.regenerate")}
+        {t(($) => {
+          return $.works.whatsapp.regenerate;
+        })}
       </Button>
     </DialogContent>
   );
@@ -131,11 +154,17 @@ export function WhatsappCard() {
           actionsPlacement={status?.linked ? "footer" : "header"}
           showDescription={!status?.linked || !status.configured}
           icon={<WhatsappMark size={20} className="text-green-600" />}
-          title={t("works.whatsapp.name")}
+          title={t(($) => {
+            return $.works.whatsapp.name;
+          })}
           description={
             status && !status.configured
-              ? t("works.whatsapp.unavailable")
-              : t("works.channelExamples.whatsapp")
+              ? t(($) => {
+                  return $.works.whatsapp.unavailable;
+                })
+              : t(($) => {
+                  return $.works.channelExamples.whatsapp;
+                })
           }
           actions={
             <>
@@ -147,8 +176,12 @@ export function WhatsappCard() {
                     connectedDetail={status.phoneHandle}
                   />
                   <ProviderCardMenu
-                    moreOptionsLabel={t("works.whatsapp.options")}
-                    disconnectLabel={t("works.actions.disconnect")}
+                    moreOptionsLabel={t(($) => {
+                      return $.works.whatsapp.options;
+                    })}
+                    disconnectLabel={t(($) => {
+                      return $.works.actions.disconnect;
+                    })}
                     disconnecting={disconnectLoadable.state === "loading"}
                     onDisconnect={() => {
                       return detach(disconnect(signal), Reason.DomCallback);
@@ -163,7 +196,9 @@ export function WhatsappCard() {
                   size="icon-xs"
                   className="shrink-0 rounded-md border border-border/60"
                   disabled={!status?.configured}
-                  aria-label={t("works.whatsapp.connect")}
+                  aria-label={t(($) => {
+                    return $.works.whatsapp.connect;
+                  })}
                   onClick={() => {
                     setOpen(true);
                     generateCode();

@@ -4,7 +4,7 @@ import { slackOrgInstallations } from "@okouai/db/schema/slack-org-installation"
 import { eq } from "drizzle-orm";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, queryOf } from "../context/request";
 import { request$ } from "../context/hono";
 import { db$ } from "../external/db";
@@ -146,25 +146,26 @@ const slackConnectAuth = {
   missingOrganizationStatus: 401,
 } as const;
 
-const slackConnectWriteRoute = bindAuth({
+const slackConnectWriteAuth = {
   ...slackConnectAuth,
   requiredCapability: "slack:write",
-});
-
-const slackConnectRoute = bindAuth(slackConnectAuth);
+} as const;
 
 export const slackConnectRoutes: readonly RouteEntry[] = [
-  slackConnectRoute(
-    slackConnectContract.getStatus,
-    getSlackConnectStatusInner$,
-  ),
-  slackConnectRoute(
-    slackConnectContract.getLinkStatus,
-    getSlackConnectLinkStatusInner$,
-  ),
-  slackConnectWriteRoute(slackConnectContract.connect, connectInner$),
-  slackConnectWriteRoute(
-    slackConnectContract.switchAccount,
-    switchAccountInner$,
-  ),
+  {
+    route: slackConnectContract.getStatus,
+    handler: authRoute(slackConnectAuth, getSlackConnectStatusInner$),
+  },
+  {
+    route: slackConnectContract.getLinkStatus,
+    handler: authRoute(slackConnectAuth, getSlackConnectLinkStatusInner$),
+  },
+  {
+    route: slackConnectContract.connect,
+    handler: authRoute(slackConnectWriteAuth, connectInner$),
+  },
+  {
+    route: slackConnectContract.switchAccount,
+    handler: authRoute(slackConnectWriteAuth, switchAccountInner$),
+  },
 ];

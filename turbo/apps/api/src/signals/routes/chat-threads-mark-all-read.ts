@@ -4,7 +4,7 @@ import { command, computed } from "ccstate";
 import { chatThreadMarkAllReadContract } from "@okouai/api-contracts/contracts/chat-threads";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { orgRoute } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { publishChatIndicatorsChangedSafely } from "../external/realtime";
 import {
@@ -65,5 +65,11 @@ const markAllReadInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 export const chatThreadMarkAllReadRoutes: readonly RouteEntry[] = [
-  orgRoute(chatThreadMarkAllReadContract.markAllRead, markAllReadInner$),
+  {
+    route: chatThreadMarkAllReadContract.markAllRead,
+    handler: authRoute(
+      { requireOrganization: true, missingOrganizationStatus: 401 },
+      markAllReadInner$,
+    ),
+  },
 ];

@@ -1218,9 +1218,12 @@ function nonTextInlinePartDisplay(
   >,
 ): string | null {
   if (part.type === "chat_thread") {
-    return i18n.t("chat.messageDocument.chatThread", {
-      title: part.titleSnapshot,
-    });
+    return i18n.t(
+      ($) => {
+        return $.chat.messageDocument.chatThread;
+      },
+      { title: part.titleSnapshot },
+    );
   }
   if (part.type === "artifact") {
     return part.titleSnapshot;
@@ -1235,9 +1238,12 @@ function nonTextInlinePartDisplay(
     return `/${part.name}`;
   }
   if (part.type === "template") {
-    return i18n.t("chat.messageDocument.template", {
-      title: part.titleSnapshot,
-    });
+    return i18n.t(
+      ($) => {
+        return $.chat.messageDocument.template;
+      },
+      { title: part.titleSnapshot },
+    );
   }
   return null;
 }
@@ -1274,7 +1280,11 @@ export function messageDocumentToDisplayText(value: unknown): string | null {
     return part.type === "voice";
   });
   if (hasVoice) {
-    blocks.push(i18n.t("chat.messageDocument.voice"));
+    blocks.push(
+      i18n.t(($) => {
+        return $.chat.messageDocument.voice;
+      }),
+    );
   }
 
   let droppedVoice = false;
@@ -1313,9 +1323,12 @@ export function messageDocumentToDisplayText(value: unknown): string | null {
     if (part.type === "file") {
       flushInlineText();
       blocks.push(
-        i18n.t("chat.messageDocument.file", {
-          filename: part.filenameSnapshot,
-        }),
+        i18n.t(
+          ($) => {
+            return $.chat.messageDocument.file;
+          },
+          { filename: part.filenameSnapshot },
+        ),
       );
       continue;
     }

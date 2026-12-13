@@ -36,38 +36,63 @@ export function ConnectorRedirectingPage({
       connectorIcon={connectorIcon}
       title={
         hasError
-          ? t("connectors.redirect.errorTitle", { connector: connectorLabel })
-          : t("connectors.redirect.redirectTitle", {
-              connector: connectorLabel,
-            })
+          ? t(
+              ($) => {
+                return $.connectors.redirect.errorTitle;
+              },
+              { connector: connectorLabel },
+            )
+          : t(
+              ($) => {
+                return $.connectors.redirect.redirectTitle;
+              },
+              { connector: connectorLabel },
+            )
       }
       description={
         hasError
-          ? t("connectors.redirect.errorDescription", { brandName })
-          : t("connectors.redirect.redirectDescription", {
-              connector: connectorLabel,
-              brandName,
-            })
+          ? t(
+              ($) => {
+                return $.connectors.redirect.errorDescription;
+              },
+              { brandName },
+            )
+          : t(
+              ($) => {
+                return $.connectors.redirect.redirectDescription;
+              },
+              { connector: connectorLabel, brandName },
+            )
       }
     >
       <div className="flex flex-col items-center gap-4">
         {hasError ? (
           <div className="flex items-center gap-2 text-sm text-destructive">
             <AlertCircle size={16} aria-hidden="true" />
-            <span>{t("connectors.redirect.errorStatus")}</span>
+            <span>
+              {t(($) => {
+                return $.connectors.redirect.errorStatus;
+              })}
+            </span>
           </div>
         ) : (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 size={16} className="animate-spin" aria-hidden="true" />
-            <span>{t("connectors.redirect.preparing")}</span>
+            <span>
+              {t(($) => {
+                return $.connectors.redirect.preparing;
+              })}
+            </span>
           </div>
         )}
         {!hasError && showMobileHint && (
           <p className="w-72 max-w-full text-sm text-muted-foreground">
-            {t("connectors.redirect.mobileWarning", {
-              connector: connectorLabel,
-              brandName,
-            })}
+            {t(
+              ($) => {
+                return $.connectors.redirect.mobileWarning;
+              },
+              { connector: connectorLabel, brandName },
+            )}
           </p>
         )}
         <Link
@@ -75,7 +100,12 @@ export function ConnectorRedirectingPage({
           className={buttonVariants({ variant: "outline" })}
         >
           <ArrowLeft size={16} aria-hidden="true" />
-          {t("connectors.redirect.back", { brandName })}
+          {t(
+            ($) => {
+              return $.connectors.redirect.back;
+            },
+            { brandName },
+          )}
         </Link>
       </div>
       {connectorSlug === "mercury" ? (

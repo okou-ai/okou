@@ -140,7 +140,11 @@ function createMyOkouSignals(
     }
     set(published$, response.body);
     set(draft.discard$);
-    toast.success(i18n.t("myOkou.saved"));
+    toast.success(
+      i18n.t(($) => {
+        return $.myOkou.saved;
+      }),
+    );
   });
   return {
     saved$,

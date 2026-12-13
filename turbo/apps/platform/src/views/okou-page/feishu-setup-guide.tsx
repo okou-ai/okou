@@ -71,10 +71,15 @@ function useGuideImages(
               : platformFeishuCreateEnterpriseCustomAppImg,
           width: platform === "lark" ? 1274 : 1234,
           height: platform === "lark" ? 1118 : 998,
-          alt: t("connectors.providerSettings.feishuLark.create.imageAlt", {
-            provider,
+          alt: t(
+            ($) => {
+              return $.connectors.providerSettings.feishuLark.create.imageAlt;
+            },
+            { provider },
+          ),
+          label: t(($) => {
+            return $.connectors.providerSettings.feishuLark.create.title;
           }),
-          label: t("connectors.providerSettings.feishuLark.create.title"),
         },
       ];
     }
@@ -84,8 +89,13 @@ function useGuideImages(
           src: platformFeishuAppCreatedCredentialsImg,
           width: 1190,
           height: 1076,
-          alt: t("connectors.providerSettings.feishuLark.credentials.imageAlt"),
-          label: t("connectors.providerSettings.feishuLark.credentials.title"),
+          alt: t(($) => {
+            return $.connectors.providerSettings.feishuLark.credentials
+              .imageAlt;
+          }),
+          label: t(($) => {
+            return $.connectors.providerSettings.feishuLark.credentials.title;
+          }),
         },
       ];
     }
@@ -95,8 +105,12 @@ function useGuideImages(
           src: platformFeishuEncryptionStrategyImg,
           width: 2356,
           height: 1184,
-          alt: t("connectors.providerSettings.feishuLark.tokens.imageAlt"),
-          label: t("connectors.providerSettings.feishuLark.tokens.title"),
+          alt: t(($) => {
+            return $.connectors.providerSettings.feishuLark.tokens.imageAlt;
+          }),
+          label: t(($) => {
+            return $.connectors.providerSettings.feishuLark.tokens.title;
+          }),
         },
       ];
     }
@@ -106,8 +120,12 @@ function useGuideImages(
           src: platformFeishuSecuritySettingsRedirectUrlImg,
           width: 3190,
           height: 1220,
-          alt: t("connectors.providerSettings.feishuLark.redirect.imageAlt"),
-          label: t("connectors.providerSettings.feishuLark.redirect.title"),
+          alt: t(($) => {
+            return $.connectors.providerSettings.feishuLark.redirect.imageAlt;
+          }),
+          label: t(($) => {
+            return $.connectors.providerSettings.feishuLark.redirect.title;
+          }),
         },
       ];
     }
@@ -233,7 +251,9 @@ export function FeishuSetupGuide({ step }: { readonly step: FeishuSetupStep }) {
   return (
     <section
       id="feishu-setup-reference"
-      aria-label={t("connectors.setupGuide.title")}
+      aria-label={t(($) => {
+        return $.connectors.setupGuide.title;
+      })}
       className="order-2 flex min-w-0 shrink-0 flex-col gap-3 @3xl/feishu-setup:order-1 @3xl/feishu-setup:min-h-0 @3xl/feishu-setup:shrink"
     >
       {GUIDE_PRELOAD_SOURCES.map((src) => {
@@ -295,14 +315,23 @@ function FeishuGuideControls({
     <div className="shrink-0 space-y-3">
       <div className="flex items-start justify-between gap-3 text-xs text-muted-foreground">
         <p>
-          {images.length === 1 ? image.alt : t("connectors.setupGuide.title")}
+          {images.length === 1
+            ? image.alt
+            : t(($) => {
+                return $.connectors.setupGuide.title;
+              })}
         </p>
         {images.length > 1 ? (
           <span className="shrink-0">
-            {t("connectors.setupGuide.imageProgress", {
-              current: index + 1,
-              total: images.length,
-            })}
+            {t(
+              ($) => {
+                return $.connectors.setupGuide.imageProgress;
+              },
+              {
+                current: index + 1,
+                total: images.length,
+              },
+            )}
           </span>
         ) : null}
       </div>
@@ -312,7 +341,9 @@ function FeishuGuideControls({
           size="sm"
           value={index}
           onValueChange={setIndex}
-          aria-label={t("connectors.setupGuide.images")}
+          aria-label={t(($) => {
+            return $.connectors.setupGuide.images;
+          })}
           className="flex h-auto w-full flex-wrap items-stretch gap-2"
         >
           {images.map((item, itemIndex) => {
@@ -339,12 +370,16 @@ function FeishuGuideControls({
       ) : null}
       {platform === "lark" && step !== "create" ? (
         <p className="text-xs text-muted-foreground">
-          {t("connectors.providerSettings.lark.guideReference")}
+          {t(($) => {
+            return $.connectors.providerSettings.lark.guideReference;
+          })}
         </p>
       ) : null}
       {step === "permissions" ? (
         <p className="text-xs text-muted-foreground">
-          {t("connectors.setupGuide.permissionReference")}
+          {t(($) => {
+            return $.connectors.setupGuide.permissionReference;
+          })}
         </p>
       ) : null}
       <Button
@@ -358,7 +393,9 @@ function FeishuGuideControls({
             ?.scrollIntoView({ block: "start" });
         }}
       >
-        {t("connectors.setupGuide.backToFields")}
+        {t(($) => {
+          return $.connectors.setupGuide.backToFields;
+        })}
       </Button>
     </div>
   );

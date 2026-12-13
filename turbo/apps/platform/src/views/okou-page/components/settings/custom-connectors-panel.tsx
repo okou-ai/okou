@@ -76,8 +76,12 @@ function CustomConnectorHeaderContent({
   const { t } = useTranslation();
   const connectorType =
     connector.kind === "mcp"
-      ? t("connectors.custom.mcpType")
-      : t("connectors.custom.create.httpType");
+      ? t(($) => {
+          return $.connectors.custom.mcpType;
+        })
+      : t(($) => {
+          return $.connectors.custom.create.httpType;
+        });
   const connectorTarget = customConnectorTarget(connector);
   return (
     <>
@@ -216,7 +220,9 @@ function CustomConnectorActions({
               variant="ghost"
               size="icon"
               className="h-7 w-7 shrink-0 rounded-lg text-muted-foreground hover:text-foreground"
-              aria-label={t("connectors.custom.moreOptions")}
+              aria-label={t(($) => {
+                return $.connectors.custom.moreOptions;
+              })}
             />
           }
         >
@@ -225,7 +231,9 @@ function CustomConnectorActions({
         <DropdownMenuContent align="end" className="w-44">
           {adminCanEdit ? (
             <DropdownMenuItem onClick={onEdit}>
-              {t("connectors.actions.edit")}
+              {t(($) => {
+                return $.connectors.actions.edit;
+              })}
             </DropdownMenuItem>
           ) : null}
           {adminCanDelete ? (
@@ -233,7 +241,9 @@ function CustomConnectorActions({
               onClick={onDelete}
               className="text-destructive focus:text-destructive"
             >
-              {t("connectors.actions.delete")}
+              {t(($) => {
+                return $.connectors.actions.delete;
+              })}
             </DropdownMenuItem>
           ) : null}
         </DropdownMenuContent>

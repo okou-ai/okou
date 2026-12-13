@@ -18,7 +18,7 @@ import {
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { env } from "../../lib/env";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute, bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
@@ -345,14 +345,12 @@ const sendDraftsInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const mailDraftLinkRoute = bindAuth(
-  Object.freeze({
-    requireOrganization: true,
-    missingOrganizationStatus: 401 as const,
-    requiredCapability: "connector:read" as const,
-    accept: Object.freeze(["session", "agent"] as const),
-  }),
-);
+const mailDraftLinkAuth = Object.freeze({
+  requireOrganization: true,
+  missingOrganizationStatus: 401 as const,
+  requiredCapability: "connector:read" as const,
+  accept: Object.freeze(["session", "agent"] as const),
+});
 
 const mailDraftHumanAuth = Object.freeze({
   requireOrganization: true,
@@ -361,13 +359,23 @@ const mailDraftHumanAuth = Object.freeze({
   accept: Object.freeze(["session"] as const),
 });
 
-const mailDraftHumanRoute = bindAuth(mailDraftHumanAuth);
-
 export const mailRoutes: readonly RouteEntry[] = [
-  mailDraftHumanRoute(mailContract.listThreadMail, listThreadMailInner$),
-  mailDraftLinkRoute(mailContract.linkDraft, linkDraftInner$),
-  mailDraftHumanRoute(mailContract.sendDrafts, sendDraftsInner$),
-  mailDraftLinkRoute(mailContract.createBatch, createBatchInner$),
+  {
+    route: mailContract.listThreadMail,
+    handler: authRoute(mailDraftHumanAuth, listThreadMailInner$),
+  },
+  {
+    route: mailContract.linkDraft,
+    handler: authRoute(mailDraftLinkAuth, linkDraftInner$),
+  },
+  {
+    route: mailContract.sendDrafts,
+    handler: authRoute(mailDraftHumanAuth, sendDraftsInner$),
+  },
+  {
+    route: mailContract.createBatch,
+    handler: authRoute(mailDraftLinkAuth, createBatchInner$),
+  },
   {
     route: mailContract.getBatch,
     handler: authRoute(mailDraftHumanAuth, getBatchInner$),
@@ -378,8 +386,14 @@ export const mailRoutes: readonly RouteEntry[] = [
     handler: authRoute(mailDraftHumanAuth, getDraftInner$),
     responseTransforms: mailDraftGetIosTransforms,
   },
-  mailDraftHumanRoute(mailContract.getAttachment, getAttachmentInner$),
-  mailDraftHumanRoute(mailContract.deleteDraft, deleteDraftInner$),
+  {
+    route: mailContract.getAttachment,
+    handler: authRoute(mailDraftHumanAuth, getAttachmentInner$),
+  },
+  {
+    route: mailContract.deleteDraft,
+    handler: authRoute(mailDraftHumanAuth, deleteDraftInner$),
+  },
   {
     route: mailContract.sendDraft,
     handler: authRoute(mailDraftHumanAuth, sendDraftInner$),

@@ -78,7 +78,9 @@ function ChatResourcesButtonInner({
   const setOpen = useSet(resources.setOpen$);
   const galleryCatalogState = useLoadableState(resources.openGalleryCatalog$);
   const visible = !transitioning && open;
-  const copyLabel = t("chat.resources.copyLink");
+  const copyLabel = t(($) => {
+    return $.chat.resources.copyLink;
+  });
   const copyGlyph = <Copy size={14} />;
   const copyTooltip = (
     <TooltipContent>
@@ -96,20 +98,28 @@ function ChatResourcesButtonInner({
       <ChatHeaderIconButton
         thread={thread}
         icon={<Package size={18} />}
-        label={t("chat.resources.title")}
+        label={t(($) => {
+          return $.chat.resources.title;
+        })}
         largeTarget={largeTarget}
         usage={{ kind: "popup", popup: "popover" }}
       />
       <PopoverContent
         align="end"
         sideOffset={8}
-        aria-label={t("chat.resources.title")}
+        aria-label={t(($) => {
+          return $.chat.resources.title;
+        })}
         className={CHAT_HEADER_PANEL_CLASS}
       >
         <ChatHeaderPanelHeader
           icon={<Package size={18} />}
-          title={t("chat.resources.title")}
-          closeLabel={t("chat.resources.close")}
+          title={t(($) => {
+            return $.chat.resources.title;
+          })}
+          closeLabel={t(($) => {
+            return $.chat.resources.close;
+          })}
         />
         {visible ? (
           <ChatResourcesContent
@@ -155,7 +165,9 @@ function ChatResourcesSkeleton() {
   return (
     <div
       role="status"
-      aria-label={t("chat.resources.loading")}
+      aria-label={t(($) => {
+        return $.chat.resources.loading;
+      })}
       className="mt-1 min-h-0 flex-1 px-3 pb-3"
     >
       <div aria-hidden="true" className={RESOURCE_SECTION_CLASS}>
@@ -243,7 +255,11 @@ function ChatResourcesStatus({
         role="alert"
         className="flex items-center justify-between gap-2 px-2 pt-3 text-xs text-muted-foreground"
       >
-        <p>{t("chat.resources.loadFailed")}</p>
+        <p>
+          {t(($) => {
+            return $.chat.resources.loadFailed;
+          })}
+        </p>
       </div>
     );
   }
@@ -263,8 +279,12 @@ function ChatResourcesStatus({
   return (
     <ChatPanelEmptyState
       image={emptyArtifactImg}
-      title={t("chat.resources.emptyTitle")}
-      description={t("chat.resources.emptyDescription")}
+      title={t(($) => {
+        return $.chat.resources.emptyTitle;
+      })}
+      description={t(($) => {
+        return $.chat.resources.emptyDescription;
+      })}
       className="px-4 pt-6 pb-5"
     />
   );
@@ -295,9 +315,15 @@ function ChatResourceArtifacts({
   return (
     <section
       className={RESOURCE_SECTION_CLASS}
-      aria-label={t("artifacts.sidebar.panelTitle")}
+      aria-label={t(($) => {
+        return $.artifacts.sidebar.panelTitle;
+      })}
     >
-      <ChatResourceSectionHeading title={t("artifacts.sidebar.panelTitle")} />
+      <ChatResourceSectionHeading
+        title={t(($) => {
+          return $.artifacts.sidebar.panelTitle;
+        })}
+      />
       {children}
       {(artifactCount > RESOURCE_PREVIEW_LIMIT || hasMore) && (
         <ChatResourceSectionToggle
@@ -318,12 +344,16 @@ function ChatResourceArtifacts({
         <LoadingSkeleton
           count={2}
           className="px-2 py-1"
-          label={t("chat.resources.loading")}
+          label={t(($) => {
+            return $.chat.resources.loading;
+          })}
         />
       )}
       {expanded && hasMore && paging.state === "hasError" && (
         <p role="alert" className="px-2 py-1 text-xs text-muted-foreground">
-          {t("chat.resources.loadFailed")}
+          {t(($) => {
+            return $.chat.resources.loadFailed;
+          })}
         </p>
       )}
     </section>

@@ -217,7 +217,11 @@ function createVoiceDraftDelivery(
         if (text.trim()) {
           await set(deliverText$, text, signal);
         } else {
-          toast.info(i18n.t("chat.voice.noSpeechDetected"));
+          toast.info(
+            i18n.t(($) => {
+              return $.chat.voice.noSpeechDetected;
+            }),
+          );
         }
       }
 
@@ -232,7 +236,11 @@ function createVoiceDraftDelivery(
       signal.throwIfAborted();
       if (!removed.ok) {
         L.error("Voice recording cleanup failed", removed.error);
-        toast.error(i18n.t("chat.voice.cleanupFailed"));
+        toast.error(
+          i18n.t(($) => {
+            return $.chat.voice.cleanupFailed;
+          }),
+        );
       }
     },
   );
@@ -268,7 +276,9 @@ function createVoiceDraftMutations(
     signal.throwIfAborted();
     await withRecordingFailureToast(
       deleteVoiceDraftRecording(key, recording.id),
-      i18n.t("chat.voice.discardRecordingFailed"),
+      i18n.t(($) => {
+        return $.chat.voice.discardRecordingFailed;
+      }),
       signal,
     );
     signal.throwIfAborted();
@@ -286,7 +296,9 @@ function createVoiceDraftMutations(
     const id = crypto.randomUUID();
     const recording = await withRecordingFailureToast(
       createVoiceDraftRecording(key, id, quota === null),
-      i18n.t("chat.voice.createRecordingFailed"),
+      i18n.t(($) => {
+        return $.chat.voice.createRecordingFailed;
+      }),
       signal,
     );
     signal.throwIfAborted();
@@ -326,7 +338,9 @@ function createVoiceDraftMutations(
         },
         signal,
       ),
-      i18n.t("chat.voice.startRecordingFailed"),
+      i18n.t(($) => {
+        return $.chat.voice.startRecordingFailed;
+      }),
       signal,
     );
     signal.throwIfAborted();
@@ -335,7 +349,9 @@ function createVoiceDraftMutations(
     async ({ set }, mode: ComposerVoiceDeliveryMode, signal: AbortSignal) => {
       await withRecordingFailureToast(
         set(capture.finish$, signal),
-        i18n.t("chat.voice.finishRecordingFailed"),
+        i18n.t(($) => {
+          return $.chat.voice.finishRecordingFailed;
+        }),
         signal,
       );
       signal.throwIfAborted();

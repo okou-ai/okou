@@ -90,7 +90,11 @@ function StartingPromptPanel({
           role="status"
         >
           <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
-          <span>{t("onboarding.sourcesFirst.welcome.preparing")}</span>
+          <span>
+            {t(($) => {
+              return $.onboarding.sourcesFirst.welcome.preparing;
+            })}
+          </span>
         </div>
       ) : (
         <>
@@ -110,7 +114,9 @@ function StartingPromptPanel({
             </p>
           ) : null}
           <label className="sr-only" htmlFor="onboarding-starting-prompt">
-            {t("onboarding.sourcesFirst.welcome.promptLabel")}
+            {t(($) => {
+              return $.onboarding.sourcesFirst.welcome.promptLabel;
+            })}
           </label>
           <Textarea
             id="onboarding-starting-prompt"
@@ -235,13 +241,17 @@ export function OnboardingReadyPage() {
     <OnboardingStepLayout
       currentStep={flow.currentStep}
       totalSteps={flow.totalSteps}
-      title={t("onboarding.sourcesFirst.welcome.title")}
+      title={t(($) => {
+        return $.onboarding.sourcesFirst.welcome.title;
+      })}
       description={t(($) => {
         return isLoading
           ? $.onboarding.sourcesFirst.welcome.preparing
           : $.onboarding.sourcesFirst.welcome.copy;
       })}
-      mobileTitle={t("onboarding.sourcesFirst.mobile.readyTitle")}
+      mobileTitle={t(($) => {
+        return $.onboarding.sourcesFirst.mobile.readyTitle;
+      })}
       primaryLabel={t(($) => {
         return mobile
           ? $.onboarding.sourcesFirst.mobile.startTask

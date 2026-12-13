@@ -67,7 +67,9 @@ const onAgentPhoneChanged$ = command(
     signal.throwIfAborted();
     if (data.linked) {
       toast.success(
-        i18n.t("connectors.providerSettings.toasts.agentphoneConnected"),
+        i18n.t(($) => {
+          return $.connectors.providerSettings.toasts.agentphoneConnected;
+        }),
       );
       set(internalConnectDialogOpen$, false);
     }
@@ -103,7 +105,9 @@ export const disconnectAgentPhone$ = command(
     signal.throwIfAborted();
     set(reloadAgentPhoneLinkStatus$);
     toast.success(
-      i18n.t("connectors.providerSettings.toasts.agentphoneDisconnected"),
+      i18n.t(($) => {
+        return $.connectors.providerSettings.toasts.agentphoneDisconnected;
+      }),
     );
   },
 );

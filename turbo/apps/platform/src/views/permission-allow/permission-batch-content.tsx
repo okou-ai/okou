@@ -144,11 +144,15 @@ function BatchHeader({
         >
           <Check size={32} className="text-green-600 opacity-70" />
           <p className="text-lg font-medium text-foreground">
-            {t("authorization.permissionBatch.allowed")}
+            {t(($) => {
+              return $.authorization.permissionBatch.allowed;
+            })}
           </p>
           {continued && (
             <p className="text-sm text-muted-foreground">
-              {t("authorization.permissionBatch.continued")}
+              {t(($) => {
+                return $.authorization.permissionBatch.continued;
+              })}
             </p>
           )}
         </div>
@@ -157,15 +161,24 @@ function BatchHeader({
           {standalone && target !== null && (
             <>
               <p className="text-center text-lg font-medium leading-7 text-foreground">
-                {t("authorization.permission.greeting", {
-                  userName:
-                    user !== null
-                      ? (user?.firstName ??
-                        user?.username ??
-                        t("authorization.permission.userFallback"))
-                      : t("authorization.permission.userFallback"),
-                  targetName: target.displayName,
-                })}
+                {t(
+                  ($) => {
+                    return $.authorization.permission.greeting;
+                  },
+                  {
+                    userName:
+                      user !== null
+                        ? (user?.firstName ??
+                          user?.username ??
+                          t(($) => {
+                            return $.authorization.permission.userFallback;
+                          }))
+                        : t(($) => {
+                            return $.authorization.permission.userFallback;
+                          }),
+                    targetName: target.displayName,
+                  },
+                )}
               </p>
               <div className="flex w-full items-center gap-2 rounded-lg border border-border bg-muted/30 py-3 pl-2 pr-8">
                 <AvatarFromUrl
@@ -180,7 +193,9 @@ function BatchHeader({
             </>
           )}
           <p className="text-sm font-medium text-foreground">
-            {t("authorization.permissionBatch.title")}
+            {t(($) => {
+              return $.authorization.permissionBatch.title;
+            })}
           </p>
         </>
       )}
@@ -204,20 +219,26 @@ function BatchPermissionDetails({ batch }: BatchViewProps) {
     <>
       {complete && !loadFailed && (
         <p className="text-sm text-muted-foreground">
-          {t("authorization.permissionBatch.allowedCount", {
-            allowed: allowedCount,
-            total: descriptor.items.length,
-          })}
+          {t(
+            ($) => {
+              return $.authorization.permissionBatch.allowedCount;
+            },
+            { allowed: allowedCount, total: descriptor.items.length },
+          )}
         </p>
       )}
       {!ready && !complete && !loadFailed && (
         <LoadingSkeleton
           variant="text"
-          label={t("authorization.permissionBatch.loading")}
+          label={t(($) => {
+            return $.authorization.permissionBatch.loading;
+          })}
         />
       )}
       <p className="text-sm text-muted-foreground">
-        {t("authorization.permissionBatch.myOkouSharedScopeNote")}
+        {t(($) => {
+          return $.authorization.permissionBatch.myOkouSharedScopeNote;
+        })}
       </p>
       {groups.length === 0 && !ready && !loadFailed && (
         <BatchPermissionSkeleton batch={batch} />
@@ -247,7 +268,9 @@ function BatchPermissionDetails({ batch }: BatchViewProps) {
                   >
                     <code className="max-w-full break-all rounded border border-border bg-muted/40 px-1.5 py-0.5 font-mono text-xs text-sky-700">
                       {item.permission === UNKNOWN_PERMISSION_GRANT
-                        ? t("chat.permissions.otherEndpoints")
+                        ? t(($) => {
+                            return $.chat.permissions.otherEndpoints;
+                          })
                         : item.permission}
                     </code>
                     {!loadFailed &&
@@ -257,7 +280,9 @@ function BatchPermissionDetails({ batch }: BatchViewProps) {
                         item.permission,
                       ) === "allow" && (
                         <span className="text-xs text-muted-foreground">
-                          {t("chat.permissions.alreadyAllowed")}
+                          {t(($) => {
+                            return $.chat.permissions.alreadyAllowed;
+                          })}
                         </span>
                       )}
                     {permission?.description && (
@@ -347,35 +372,47 @@ function BatchFeedback({ batch }: BatchViewProps) {
     <>
       {!allowed && (loadFailed || (ready && !complete)) && (
         <p role="alert" className="text-sm text-destructive">
-          {t("authorization.permissionBatch.loadFailed")}
+          {t(($) => {
+            return $.authorization.permissionBatch.loadFailed;
+          })}
         </p>
       )}
       {!allowed && (complete || (!ready && !loadFailed)) && (
         <div className="flex items-center justify-between gap-3 rounded-lg border border-border/70 px-3 py-2">
           <span className="text-sm font-medium text-foreground">
-            {t("authorization.permission.duration")}
+            {t(($) => {
+              return $.authorization.permission.duration;
+            })}
           </span>
           <PermissionGrantDurationSelect
             value={expiresIn}
             disabled={busy || loadFailed || !complete}
             onValueChange={setExpiresIn}
-            ariaLabel={t("authorization.permission.durationLabel")}
+            ariaLabel={t(($) => {
+              return $.authorization.permission.durationLabel;
+            })}
           />
         </div>
       )}
       {!allowed && expiresIn === "always" && (
         <p className="text-sm text-muted-foreground">
-          {t("authorization.permissionBatch.alwaysNote")}
+          {t(($) => {
+            return $.authorization.permissionBatch.alwaysNote;
+          })}
         </p>
       )}
       {saveFailed && !allowed && (
         <p role="alert" className="text-sm text-destructive">
-          {t("authorization.permission.errors.updateFailed")}
+          {t(($) => {
+            return $.authorization.permission.errors.updateFailed;
+          })}
         </p>
       )}
       {callbackFailed && (
         <p role="alert" className="text-sm text-destructive">
-          {t("authorization.permissionBatch.continueFailed")}
+          {t(($) => {
+            return $.authorization.permissionBatch.continueFailed;
+          })}
         </p>
       )}
     </>
@@ -416,10 +453,15 @@ function BatchActions({
           className="h-9 w-full rounded-[10px]"
         >
           {busy
-            ? t("authorization.permission.saving")
-            : t("authorization.permissionBatch.allowAll", {
-                count: descriptor.items.length,
-              })}
+            ? t(($) => {
+                return $.authorization.permission.saving;
+              })
+            : t(
+                ($) => {
+                  return $.authorization.permissionBatch.allowAll;
+                },
+                { count: descriptor.items.length },
+              )}
         </Button>
       )}
       {standalone && !allowed && (
@@ -431,7 +473,9 @@ function BatchActions({
             dismiss();
           }}
         >
-          {t("authorization.permissionBatch.notNow")}
+          {t(($) => {
+            return $.authorization.permissionBatch.notNow;
+          })}
         </Button>
       )}
     </>
@@ -443,10 +487,16 @@ function BatchCardError({ batch }: BatchViewProps) {
   const { callbackFailed, complete, loadFailed, ready } = batch;
   const description =
     loadFailed || (ready && !complete)
-      ? t("authorization.permissionBatch.loadFailed")
+      ? t(($) => {
+          return $.authorization.permissionBatch.loadFailed;
+        })
       : callbackFailed
-        ? t("authorization.permissionBatch.continueFailed")
-        : t("authorization.permission.errors.updateFailed");
+        ? t(($) => {
+            return $.authorization.permissionBatch.continueFailed;
+          })
+        : t(($) => {
+            return $.authorization.permission.errors.updateFailed;
+          });
   return (
     <p role="alert" className="line-clamp-2 text-sm leading-5 text-destructive">
       {description}
@@ -520,16 +570,25 @@ function BatchCardStatus({ batch }: BatchViewProps) {
         ) : !ready ? (
           <LoadingSkeleton
             variant="text"
-            label={t("authorization.permissionBatch.loading")}
+            label={t(($) => {
+              return $.authorization.permissionBatch.loading;
+            })}
           />
         ) : busy ? (
-          t("authorization.permission.saving")
-        ) : allowed ? (
-          t("authorization.permissionBatch.allowed")
-        ) : (
-          t("authorization.permissionBatch.pending", {
-            count: descriptor.items.length - allowedCount,
+          t(($) => {
+            return $.authorization.permission.saving;
           })
+        ) : allowed ? (
+          t(($) => {
+            return $.authorization.permissionBatch.allowed;
+          })
+        ) : (
+          t(
+            ($) => {
+              return $.authorization.permissionBatch.pending;
+            },
+            { count: descriptor.items.length - allowedCount },
+          )
         )}
       </div>
       <div className="mt-0.5 flex h-5 min-w-0 items-center gap-2 text-sm leading-5 text-muted-foreground">
@@ -539,10 +598,15 @@ function BatchCardStatus({ batch }: BatchViewProps) {
             <span aria-hidden="true">·</span>
             <span className="truncate">
               {allowed
-                ? t("authorization.permissionBatch.continuedShort")
-                : t("authorization.permissionBatch.alreadyAllowed", {
-                    count: allowedCount,
-                  })}
+                ? t(($) => {
+                    return $.authorization.permissionBatch.continuedShort;
+                  })
+                : t(
+                    ($) => {
+                      return $.authorization.permissionBatch.alreadyAllowed;
+                    },
+                    { count: allowedCount },
+                  )}
             </span>
           </>
         )}
@@ -588,8 +652,12 @@ function BatchCardSummary({ batch }: BatchViewProps) {
         }
       >
         {allowed || batch.receipt
-          ? t("authorization.permissionBatch.details")
-          : t("authorization.permissionBatch.review")}
+          ? t(($) => {
+              return $.authorization.permissionBatch.details;
+            })
+          : t(($) => {
+              return $.authorization.permissionBatch.review;
+            })}
       </DialogTrigger>
     </div>
   );
@@ -604,14 +672,18 @@ function BatchDialog({ batch, href }: BatchViewProps & { href: string }) {
       <DialogContent maxWidth={640} position="top" showCloseButton={false}>
         <DialogHeader className="flex-row items-center gap-3 text-left">
           <DialogTitle className="min-w-0 flex-1 leading-6">
-            {t("authorization.permissionBatch.title")}
+            {t(($) => {
+              return $.authorization.permissionBatch.title;
+            })}
           </DialogTitle>
           {/* Initial focus stays above the list instead of scrolling to duration. */}
           <DialogClose
             render={
               <IconButton
                 className="shrink-0"
-                aria-label={t("connectors.actions.close")}
+                aria-label={t(($) => {
+                  return $.connectors.actions.close;
+                })}
               />
             }
           >
@@ -632,7 +704,9 @@ function BatchDialog({ batch, href }: BatchViewProps & { href: string }) {
           href={href}
           className="break-words text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
         >
-          {t("authorization.permissionBatch.details")}
+          {t(($) => {
+            return $.authorization.permissionBatch.details;
+          })}
         </a>
       </DialogContent>
     </Dialog>
@@ -651,7 +725,9 @@ export function PermissionBatchContent({
   if (batch.dismissed && !batch.allowed) {
     return (
       <p role="status" className="text-center text-sm text-muted-foreground">
-        {t("authorization.permissionBatch.dismissed")}
+        {t(($) => {
+          return $.authorization.permissionBatch.dismissed;
+        })}
       </p>
     );
   }

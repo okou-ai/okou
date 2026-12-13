@@ -157,7 +157,9 @@ function StatusText({
   const duration = (date: string) => {
     return formatDuration(
       date,
-      t("settings.export.duration.soon"),
+      t(($) => {
+        return $.settings.export.duration.soon;
+      }),
       unitFormats,
       listFormat,
     );
@@ -166,8 +168,12 @@ function StatusText({
   if (viewState === "loading") {
     return (
       <StatusCopy
-        title={t("settings.export.status.checkingTitle")}
-        description={t("settings.export.status.checkingDescription")}
+        title={t(($) => {
+          return $.settings.export.status.checkingTitle;
+        })}
+        description={t(($) => {
+          return $.settings.export.status.checkingDescription;
+        })}
       />
     );
   }
@@ -175,21 +181,34 @@ function StatusText({
   if (viewState === "in-progress") {
     return (
       <StatusCopy
-        title={t("settings.export.status.preparingTitle")}
-        description={t("settings.export.status.preparingDescription")}
+        title={t(($) => {
+          return $.settings.export.status.preparingTitle;
+        })}
+        description={t(($) => {
+          return $.settings.export.status.preparingDescription;
+        })}
       />
     );
   }
 
   if (viewState === "download") {
     const description = data?.job?.expiresAt
-      ? t("settings.export.status.downloadExpires", {
-          duration: duration(data.job.expiresAt),
-        })
-      : t("settings.export.status.downloadNoExpiry");
+      ? t(
+          ($) => {
+            return $.settings.export.status.downloadExpires;
+          },
+          {
+            duration: duration(data.job.expiresAt),
+          },
+        )
+      : t(($) => {
+          return $.settings.export.status.downloadNoExpiry;
+        });
     return (
       <StatusCopy
-        title={t("settings.export.status.downloadTitle")}
+        title={t(($) => {
+          return $.settings.export.status.downloadTitle;
+        })}
         description={description}
       />
     );
@@ -198,8 +217,12 @@ function StatusText({
   if (viewState === "expired") {
     return (
       <StatusCopy
-        title={t("settings.export.status.expiredTitle")}
-        description={t("settings.export.status.expiredDescription")}
+        title={t(($) => {
+          return $.settings.export.status.expiredTitle;
+        })}
+        description={t(($) => {
+          return $.settings.export.status.expiredDescription;
+        })}
       />
     );
   }
@@ -207,21 +230,34 @@ function StatusText({
   if (viewState === "failed") {
     return (
       <StatusCopy
-        title={t("settings.export.status.failedTitle")}
-        description={t("settings.export.status.failedDescription")}
+        title={t(($) => {
+          return $.settings.export.status.failedTitle;
+        })}
+        description={t(($) => {
+          return $.settings.export.status.failedDescription;
+        })}
       />
     );
   }
 
   if (viewState === "rate-limited") {
     const description = data?.nextExportAt
-      ? t("settings.export.status.rateLimitedUntil", {
-          duration: duration(data.nextExportAt),
-        })
-      : t("settings.export.status.rateLimitedFallback");
+      ? t(
+          ($) => {
+            return $.settings.export.status.rateLimitedUntil;
+          },
+          {
+            duration: duration(data.nextExportAt),
+          },
+        )
+      : t(($) => {
+          return $.settings.export.status.rateLimitedFallback;
+        });
     return (
       <StatusCopy
-        title={t("settings.export.status.rateLimitedTitle")}
+        title={t(($) => {
+          return $.settings.export.status.rateLimitedTitle;
+        })}
         description={description}
       />
     );
@@ -229,8 +265,12 @@ function StatusText({
 
   return (
     <StatusCopy
-      title={t("settings.export.status.readyTitle")}
-      description={t("settings.export.status.readyDescription")}
+      title={t(($) => {
+        return $.settings.export.status.readyTitle;
+      })}
+      description={t(($) => {
+        return $.settings.export.status.readyDescription;
+      })}
     />
   );
 }
@@ -259,7 +299,9 @@ function ExportActions({
           className={cn(buttonVariants(), PRIMARY_ACTION_BUTTON_CLASS)}
         >
           <Download size={16} />
-          {t("settings.export.actions.download")}
+          {t(($) => {
+            return $.settings.export.actions.download;
+          })}
         </a>
         {canExport && (
           <Button
@@ -274,7 +316,9 @@ function ExportActions({
             ) : (
               <RefreshCw size={16} />
             )}
-            {t("settings.export.actions.again")}
+            {t(($) => {
+              return $.settings.export.actions.again;
+            })}
           </Button>
         )}
       </div>
@@ -302,8 +346,12 @@ function ExportActions({
         <DatabaseBackup size={16} />
       )}
       {triggering
-        ? t("settings.export.actions.starting")
-        : t("settings.export.actions.start")}
+        ? t(($) => {
+            return $.settings.export.actions.starting;
+          })
+        : t(($) => {
+            return $.settings.export.actions.start;
+          })}
     </Button>
   );
 }
@@ -311,11 +359,21 @@ function ExportActions({
 function ExportScopeList() {
   const { t } = useTranslation();
   const items = [
-    t("settings.export.scope.chatThreads"),
-    t("settings.export.scope.chatMessages"),
-    t("myOkou.instructions"),
-    t("settings.export.scope.workflowInstructions"),
-    t("settings.export.scope.memoryFiles"),
+    t(($) => {
+      return $.settings.export.scope.chatThreads;
+    }),
+    t(($) => {
+      return $.settings.export.scope.chatMessages;
+    }),
+    t(($) => {
+      return $.myOkou.instructions;
+    }),
+    t(($) => {
+      return $.settings.export.scope.workflowInstructions;
+    }),
+    t(($) => {
+      return $.settings.export.scope.memoryFiles;
+    }),
   ];
 
   return (
@@ -329,7 +387,9 @@ function ExportScopeList() {
         );
       })}
       <p className="pt-1 text-xs leading-5 text-muted-foreground">
-        {t("settings.export.scope.filesExcluded")}
+        {t(($) => {
+          return $.settings.export.scope.filesExcluded;
+        })}
       </p>
     </div>
   );
@@ -358,7 +418,9 @@ export function ExportPage() {
     statusLoadable.state === "hasError"
       ? errorMessage(
           statusLoadable.error,
-          t("settings.export.errors.loadFailed"),
+          t(($) => {
+            return $.settings.export.errors.loadFailed;
+          }),
         )
       : null;
   const startError = useGet(userExportStartError$);
@@ -369,7 +431,9 @@ export function ExportPage() {
     startLoadable.state === "hasError"
       ? errorMessage(
           startLoadable.error,
-          t("settings.export.errors.startFailed"),
+          t(($) => {
+            return $.settings.export.errors.startFailed;
+          }),
         )
       : null;
   const error = startError ?? startActionError ?? loadError;
@@ -392,7 +456,9 @@ export function ExportPage() {
               className="inline-flex items-center gap-1.5 text-sm text-muted-foreground no-underline transition-colors hover:text-foreground"
             >
               <ArrowLeft size={14} />
-              {t("settings.export.backToAssistant")}
+              {t(($) => {
+                return $.settings.export.backToAssistant;
+              })}
             </Link>
             <ProductBrandMark size="small" />
           </div>
@@ -400,10 +466,14 @@ export function ExportPage() {
           <div className="space-y-6">
             <div className="space-y-2">
               <h1 className="text-xl font-semibold tracking-tight text-foreground">
-                {t("settings.export.title")}
+                {t(($) => {
+                  return $.settings.export.title;
+                })}
               </h1>
               <p className="text-sm leading-6 text-muted-foreground">
-                {t("settings.export.description")}
+                {t(($) => {
+                  return $.settings.export.description;
+                })}
               </p>
             </div>
 

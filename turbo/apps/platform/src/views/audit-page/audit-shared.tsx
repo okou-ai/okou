@@ -64,8 +64,12 @@ export function useAuditResourceLine(event: AuditEvent): {
   const { t } = useTranslation();
   const resolved = resolveEventPrimaryResource(
     event,
-    t("auditHistory.fallbacks.connector"),
-    t("auditHistory.fallbacks.remoteDevice"),
+    t(($) => {
+      return $.auditHistory.fallbacks.connector;
+    }),
+    t(($) => {
+      return $.auditHistory.fallbacks.remoteDevice;
+    }),
   );
   const kindLabel = event.connectionKind
     ? auditConnectionKindText(event.connectionKind)
@@ -77,7 +81,11 @@ export function useAuditResourceLine(event: AuditEvent): {
     parts.push(kindLabel);
   }
   if (resolved.deleted) {
-    parts.push(t("auditHistory.deletedMarker"));
+    parts.push(
+      t(($) => {
+        return $.auditHistory.deletedMarker;
+      }),
+    );
   }
   return {
     primary: resolved.name,
@@ -234,17 +242,28 @@ export function AuditPaginationFooter({
         {loading && (
           <span
             role="status"
-            aria-label={t("auditHistory.pagination.loading")}
+            aria-label={t(($) => {
+              return $.auditHistory.pagination.loading;
+            })}
             className="inline-flex items-center"
           >
             <RefreshCw className="size-3.5 animate-spin" aria-hidden="true" />
           </span>
         )}
         <span className="tabular-nums">
-          {t("auditHistory.pagination.showing", { start, end })}
+          {t(
+            ($) => {
+              return $.auditHistory.pagination.showing;
+            },
+            { start, end },
+          )}
         </span>
         <span aria-hidden="true">·</span>
-        <span>{t("auditHistory.pagination.rows")}</span>
+        <span>
+          {t(($) => {
+            return $.auditHistory.pagination.rows;
+          })}
+        </span>
         <Select
           value={String(limit)}
           onValueChange={(value) => {
@@ -256,7 +275,9 @@ export function AuditPaginationFooter({
         >
           <SelectTrigger
             variant="neutral"
-            aria-label={t("auditHistory.pagination.rowsPerPage")}
+            aria-label={t(($) => {
+              return $.auditHistory.pagination.rowsPerPage;
+            })}
             className="h-8 w-16 min-w-0 px-2 text-xs"
           >
             <SelectValue>{String(limit)}</SelectValue>
@@ -281,7 +302,9 @@ export function AuditPaginationFooter({
           onClick={onPrevious}
         >
           <ChevronLeft className="size-3.5" aria-hidden="true" />
-          {t("auditHistory.pagination.previous")}
+          {t(($) => {
+            return $.auditHistory.pagination.previous;
+          })}
         </Button>
         <Button
           type="button"
@@ -290,7 +313,9 @@ export function AuditPaginationFooter({
           disabled={!hasNext || loading}
           onClick={onNext}
         >
-          {t("auditHistory.pagination.next")}
+          {t(($) => {
+            return $.auditHistory.pagination.next;
+          })}
           <ChevronRight className="size-3.5" aria-hidden="true" />
         </Button>
       </div>

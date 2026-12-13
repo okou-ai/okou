@@ -8,7 +8,7 @@ import {
 } from "@okouai/api-contracts/contracts/node-tunnel";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth, orgSessionRoute } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import { publishComputerUsePipeWake } from "../external/realtime";
@@ -428,15 +428,33 @@ const wakePipe$ = command(
 // Browser sessions and agent tokens share these routes. The required
 // capability applies only to agent tokens, so the CLI keeps the same
 // `computer-use:shell:write` requirement as Shell pipes.
-const nodeTunnelRoute = bindOrgAuth({
+const nodeTunnelAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
   accept: ["session", "agent"],
   requiredCapability: "computer-use:shell:write",
-});
+} as const;
 
 export const nodeTunnelRoutes: readonly RouteEntry[] = [
   ...sandboxNodeRoutes,
   { route: nodeTunnelContract.keys, handler: keysInner$ },
-  nodeTunnelRoute(nodeTunnelContract.createTicket, createTicketInner$),
-  orgSessionRoute(nodeTunnelContract.openDesktop, openDesktopInner$),
-  nodeTunnelRoute(nodeTunnelContract.createPipe, createPipeInner$),
+  {
+    route: nodeTunnelContract.createTicket,
+    handler: authRoute(nodeTunnelAuth, createTicketInner$),
+  },
+  {
+    route: nodeTunnelContract.openDesktop,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        accept: ["session"],
+      },
+      openDesktopInner$,
+    ),
+  },
+  {
+    route: nodeTunnelContract.createPipe,
+    handler: authRoute(nodeTunnelAuth, createPipeInner$),
+  },
 ];

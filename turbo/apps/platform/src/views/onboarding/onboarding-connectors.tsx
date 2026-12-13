@@ -129,10 +129,14 @@ function CompactSourceConnectorCard({
         {connected ? (
           <ConnectorEntryStatus
             tone="success"
-            label={t("connectors.card.connected")}
+            label={t(($) => {
+              return $.connectors.card.connected;
+            })}
           />
         ) : (
-          t("onboarding.sourcesFirst.mobile.connect")
+          t(($) => {
+            return $.onboarding.sourcesFirst.mobile.connect;
+          })
         )}
       </Button>
     </Card>
@@ -177,7 +181,9 @@ function SourceConnectorCard(props: SourceConnectorCardProps) {
         connected ? (
           <ConnectorEntryStatus
             tone="success"
-            label={t("connectors.card.connected")}
+            label={t(($) => {
+              return $.connectors.card.connected;
+            })}
             className="min-w-0 flex-1 text-xs text-muted-foreground"
           />
         ) : null
@@ -196,9 +202,12 @@ function SourceConnectorCard(props: SourceConnectorCardProps) {
         onActivate ? (
           <button
             type="button"
-            aria-label={t("connectors.card.connectAria", {
-              connector: connector.label,
-            })}
+            aria-label={t(
+              ($) => {
+                return $.connectors.card.connectAria;
+              },
+              { connector: connector.label },
+            )}
             data-connector-slug={connectorSlug}
             className="absolute inset-0 z-10 rounded-[inherit] border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             disabled={busy}
@@ -288,7 +297,11 @@ function ConnectorCatalogReadError() {
       role="alert"
       className="flex items-center justify-between gap-3 text-sm text-muted-foreground"
     >
-      <p>{t("connectors.catalog.directory.builtinLoadFailed")}</p>
+      <p>
+        {t(($) => {
+          return $.connectors.catalog.directory.builtinLoadFailed;
+        })}
+      </p>
     </div>
   );
 }
@@ -325,7 +338,9 @@ function SourcesConnectorGrid({
   if (connectorCatalogItemsLoadable.state === "loading") {
     return (
       <LoadingSkeleton
-        label={t("connectors.catalog.directory.loading")}
+        label={t(($) => {
+          return $.connectors.catalog.directory.loading;
+        })}
         variant="cards"
       />
     );
@@ -456,7 +471,9 @@ function ListConnectorSetup({ connectorSlugs }: ListConnectorSetupProps) {
   if (connectorCatalogItemsLoadable.state === "loading") {
     return (
       <LoadingSkeleton
-        label={t("connectors.catalog.directory.loading")}
+        label={t(($) => {
+          return $.connectors.catalog.directory.loading;
+        })}
         variant="cards"
       />
     );

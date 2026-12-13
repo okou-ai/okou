@@ -93,12 +93,16 @@ function ToolTogglePreferenceRow({
       status={
         toggle.pending ? (
           <p role="status" className="text-sm text-muted-foreground">
-            {t("settings.paidTools.saving")}
+            {t(($) => {
+              return $.settings.paidTools.saving;
+            })}
           </p>
         ) : toggle.failed ? (
           <div className="flex flex-wrap items-center gap-2">
             <p role="alert" className="text-sm text-destructive">
-              {t("settings.paidTools.saveError")}
+              {t(($) => {
+                return $.settings.paidTools.saveError;
+              })}
             </p>
           </div>
         ) : null
@@ -122,11 +126,15 @@ function useToolCardFooter(
   const { t } = useTranslation();
   const status = toggle.pending ? (
     <p role="status" className="text-xs text-muted-foreground">
-      {t("settings.paidTools.saving")}
+      {t(($) => {
+        return $.settings.paidTools.saving;
+      })}
     </p>
   ) : toggle.failed ? (
     <p role="alert" className="text-xs text-destructive">
-      {t("settings.paidTools.saveError")}
+      {t(($) => {
+        return $.settings.paidTools.saveError;
+      })}
     </p>
   ) : null;
   return status || extraStatus ? (
@@ -239,7 +247,9 @@ function useImageModelPicker(
   const draft = useGet(imageModel.draft$);
   const [save, update] = useLoadableSet(imageModel.update$);
   const signal = useGet(settingsActionSignal$);
-  const label = t("settings.paidTools.imageModel.label");
+  const label = t(($) => {
+    return $.settings.paidTools.imageModel.label;
+  });
   const pending = save.state === "loading";
   // The unsaved choice stays visible independently of the request lifecycle.
   // A successful save reconciles it with the stored preference.
@@ -254,12 +264,16 @@ function useImageModelPicker(
   const disabled = !toolOn || pending || !signal || signal.aborted;
   const status = pending ? (
     <p role="status" className="text-sm text-muted-foreground">
-      {t("settings.paidTools.saving")}
+      {t(($) => {
+        return $.settings.paidTools.saving;
+      })}
     </p>
   ) : save.state === "hasError" && draft ? (
     <div className="flex flex-wrap items-center gap-2">
       <p role="alert" className="text-sm text-destructive">
-        {t("settings.paidTools.imageModel.saveError")}
+        {t(($) => {
+          return $.settings.paidTools.imageModel.saveError;
+        })}
       </p>
     </div>
   ) : null;
@@ -282,7 +296,9 @@ function ImageModelRow({
           {picker.label}
         </div>
         <div className="text-sm text-muted-foreground">
-          {t("settings.paidTools.imageModel.description")}
+          {t(($) => {
+            return $.settings.paidTools.imageModel.description;
+          })}
         </div>
         {picker.status}
       </div>
@@ -392,10 +408,16 @@ function PaidToolsLoadStatus({
     <div className="flex items-center gap-3">
       {failed ? (
         <p role="alert" className="text-sm text-destructive">
-          {t("settings.paidTools.loadError")}
+          {t(($) => {
+            return $.settings.paidTools.loadError;
+          })}
         </p>
       ) : (
-        <LoadingSkeleton label={t("settings.paidTools.loading")} />
+        <LoadingSkeleton
+          label={t(($) => {
+            return $.settings.paidTools.loading;
+          })}
+        />
       )}
     </div>
   );
@@ -451,13 +473,22 @@ function PaidToolsContent({
             {workspace.state === "hasData" && workspace.data && (
               <>
                 <span>
-                  {t("settings.paidTools.scope", {
-                    workspace: workspace.data.name,
-                  })}
+                  {t(
+                    ($) => {
+                      return $.settings.paidTools.scope;
+                    },
+                    {
+                      workspace: workspace.data.name,
+                    },
+                  )}
                 </span>{" "}
               </>
             )}
-            <span>{t("settings.paidTools.timing")}</span>
+            <span>
+              {t(($) => {
+                return $.settings.paidTools.timing;
+              })}
+            </span>
           </p>
         </>
       )}
@@ -481,7 +512,9 @@ export function PaidToolsSection() {
 export function ToolsSection() {
   const { t } = useTranslation();
   const cards = useToolsSettingsCards();
-  const title = t("settings.paidTools.title");
+  const title = t(($) => {
+    return $.settings.paidTools.title;
+  });
   if (cards) {
     return (
       <section aria-label={title}>

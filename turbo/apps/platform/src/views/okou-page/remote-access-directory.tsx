@@ -71,12 +71,16 @@ function useResourceLabels() {
   return [
     {
       value: "remote-control" as const,
-      label: t("remoteAccessDirectory.devices"),
+      label: t(($) => {
+        return $.remoteAccessDirectory.devices;
+      }),
       count: flag.state === "hasData" && flag.data ? <DeviceCount /> : null,
     },
     {
       value: "private-network" as const,
-      label: t("remoteControlSetup.networkTitle"),
+      label: t(($) => {
+        return $.remoteControlSetup.networkTitle;
+      }),
       count: <NetworkCount />,
     },
   ];
@@ -88,7 +92,9 @@ function RemoteGuideButton() {
   if (enabled.state !== "hasData" || !enabled.data) {
     return null;
   }
-  const label = t("remoteAccessGuide.bannerTitle");
+  const label = t(($) => {
+    return $.remoteAccessGuide.bannerTitle;
+  });
   return (
     <TooltipProvider delay={200}>
       <Tooltip>
@@ -147,7 +153,9 @@ function ResourceControls({ network }: { readonly network: boolean }) {
         <DirectoryAddButton
           primary
           id="remote-directory-add"
-          label={t("remoteControlSetup.addNetwork")}
+          label={t(($) => {
+            return $.remoteControlSetup.addNetwork;
+          })}
           onClick={() => {
             addNetwork(true);
           }}
@@ -182,7 +190,9 @@ function RemoteAccessTabs({ scope }: { readonly scope: RemoteAccessScope }) {
   const setScope = useSet(setConnectorsScope$);
   return (
     <nav
-      aria-label={t("connectors.catalog.remoteAccess")}
+      aria-label={t(($) => {
+        return $.connectors.catalog.remoteAccess;
+      })}
       className="flex min-w-0 flex-wrap items-center gap-0.5"
     >
       {items.map(({ value, label, count }) => {

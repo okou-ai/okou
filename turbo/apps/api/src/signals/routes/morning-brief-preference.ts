@@ -2,7 +2,7 @@ import { morningBriefPreferenceContract } from "@okouai/api-contracts/contracts/
 import { command } from "ccstate";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import { standalonePreference$ } from "../services/proactive-dispatch-state.service";
@@ -12,13 +12,17 @@ import {
   updateMorningBriefPreference$,
 } from "../services/morning-brief-preference.service";
 
-const morningBriefPreferenceReadRoute = bindOrgAuth({
+const morningBriefPreferenceReadAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
   requiredCapability: "suggestion:read",
-});
+} as const;
 
-const morningBriefPreferenceWriteRoute = bindOrgAuth({
+const morningBriefPreferenceWriteAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
   requiredCapability: "suggestion:write",
-});
+} as const;
 
 function preferenceConflict(message: string) {
   return {
@@ -94,16 +98,25 @@ const updateMorningBriefPreferenceInner$ = command(
 );
 
 export const morningBriefPreferenceRoutes: readonly RouteEntry[] = [
-  morningBriefPreferenceWriteRoute(
-    morningBriefPreferenceContract.retry,
-    retryMorningBriefPreferenceInner$,
-  ),
-  morningBriefPreferenceReadRoute(
-    morningBriefPreferenceContract.get,
-    getMorningBriefPreferenceInner$,
-  ),
-  morningBriefPreferenceWriteRoute(
-    morningBriefPreferenceContract.update,
-    updateMorningBriefPreferenceInner$,
-  ),
+  {
+    route: morningBriefPreferenceContract.retry,
+    handler: authRoute(
+      morningBriefPreferenceWriteAuth,
+      retryMorningBriefPreferenceInner$,
+    ),
+  },
+  {
+    route: morningBriefPreferenceContract.get,
+    handler: authRoute(
+      morningBriefPreferenceReadAuth,
+      getMorningBriefPreferenceInner$,
+    ),
+  },
+  {
+    route: morningBriefPreferenceContract.update,
+    handler: authRoute(
+      morningBriefPreferenceWriteAuth,
+      updateMorningBriefPreferenceInner$,
+    ),
+  },
 ];

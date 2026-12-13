@@ -149,14 +149,24 @@ function DirectoryConnectorStatusLine({
   return (
     <span className="truncate text-muted-foreground">
       {unavailable
-        ? t("chat.connectors.directory.askAdmin")
+        ? t(($) => {
+            return $.chat.connectors.directory.askAdmin;
+          })
         : status === "unavailable"
-          ? t("connectors.accounts.setupUnavailable")
+          ? t(($) => {
+              return $.connectors.accounts.setupUnavailable;
+            })
           : status === "scope-mismatch"
-            ? t("connectors.card.updatePermissions")
+            ? t(($) => {
+                return $.connectors.card.updatePermissions;
+              })
             : status === "reconnect-required"
-              ? t("connectors.card.connectionExpired")
-              : t("connectors.card.connected")}
+              ? t(($) => {
+                  return $.connectors.card.connectionExpired;
+                })
+              : t(($) => {
+                  return $.connectors.card.connected;
+                })}
     </span>
   );
 }
@@ -195,10 +205,18 @@ function DirectoryConnectorCard({
       data-connector-slug={connector.slug}
       aria-label={
         connected
-          ? t("chat.connectors.directory.openDetailAria", {
-              connector: connector.label,
-            })
-          : t("connectors.card.connectAria", { connector: connector.label })
+          ? t(
+              ($) => {
+                return $.chat.connectors.directory.openDetailAria;
+              },
+              { connector: connector.label },
+            )
+          : t(
+              ($) => {
+                return $.connectors.card.connectAria;
+              },
+              { connector: connector.label },
+            )
       }
       className={cn(
         DIRECTORY_SURFACE,
@@ -264,7 +282,13 @@ function AccountConnectionIndicator({ busy }: { readonly busy: boolean }) {
         !busy && "border border-border/60",
       )}
       role={busy ? "status" : undefined}
-      aria-label={busy ? t("connectors.actions.connecting") : undefined}
+      aria-label={
+        busy
+          ? t(($) => {
+              return $.connectors.actions.connecting;
+            })
+          : undefined
+      }
       aria-hidden={busy ? undefined : true}
     >
       {busy ? (
@@ -289,14 +313,22 @@ export function ConnectorMembershipText({
       {status === "loading" ? (
         <LoadingSkeleton
           variant="text"
-          label={t("connectors.catalog.directory.loading")}
+          label={t(($) => {
+            return $.connectors.catalog.directory.loading;
+          })}
         />
       ) : status === "unavailable" ? (
-        t("connectors.accounts.accountsUnavailable")
+        t(($) => {
+          return $.connectors.accounts.accountsUnavailable;
+        })
       ) : connected ? (
-        t("connectors.card.connected")
+        t(($) => {
+          return $.connectors.card.connected;
+        })
       ) : (
-        t("connectors.accounts.noAccounts")
+        t(($) => {
+          return $.connectors.accounts.noAccounts;
+        })
       )}
     </span>
   );
@@ -342,12 +374,18 @@ function AccountsConnectorCard({
             type="button"
             aria-label={
               canManage
-                ? t("connectors.accounts.managerTitle", {
-                    connector: connector.label,
-                  })
-                : t("connectors.card.connectAria", {
-                    connector: connector.label,
-                  })
+                ? t(
+                    ($) => {
+                      return $.connectors.accounts.managerTitle;
+                    },
+                    { connector: connector.label },
+                  )
+                : t(
+                    ($) => {
+                      return $.connectors.card.connectAria;
+                    },
+                    { connector: connector.label },
+                  )
             }
             className="absolute inset-0 z-10 rounded-[inherit] border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             disabled={blocked}
@@ -388,12 +426,20 @@ function ActionConnectorCard({
 }: ActionConnectorCardProps) {
   const { t } = useTranslation();
   const actionLabel = complete
-    ? t("connectors.card.connected")
+    ? t(($) => {
+        return $.connectors.card.connected;
+      })
     : reconnectRequired
-      ? t("connectors.actions.reconnect")
+      ? t(($) => {
+          return $.connectors.actions.reconnect;
+        })
       : connected
-        ? t("chat.actions.continue")
-        : t("connectors.actions.connect");
+        ? t(($) => {
+            return $.chat.actions.continue;
+          })
+        : t(($) => {
+            return $.connectors.actions.connect;
+          });
 
   return (
     <div

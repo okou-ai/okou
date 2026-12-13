@@ -64,9 +64,14 @@ const discardUnavailableHandoff$ = command(
     set(internalHandoff$, null);
     set(replaceSearchParams$, params);
     if (notify) {
-      toast.warning(i18n.t("onboarding.handoffUnavailable"), {
-        id: "marketing-handoff-unavailable",
-      });
+      toast.warning(
+        i18n.t(($) => {
+          return $.onboarding.handoffUnavailable;
+        }),
+        {
+          id: "marketing-handoff-unavailable",
+        },
+      );
     }
   },
 );

@@ -100,19 +100,35 @@ function WalletConnectCard({
   const pageSignal = useGet(pageSignal$);
   const [continuation, start] = useLoadableSet(connect.start$);
   const busy = continuation.state === "loading";
-  const title = t("chat.walletAction.connectTitle");
+  const title = t(($) => {
+    return $.chat.walletAction.connectTitle;
+  });
   const statusLabels = {
-    authorized: t("chat.walletAction.authorized"),
-    pending: t("chat.walletAction.waiting"),
-    expired: t("chat.walletAction.expired"),
-    failed: t("chat.walletAction.failed"),
-    unavailable: t("chat.walletAction.unavailable"),
+    authorized: t(($) => {
+      return $.chat.walletAction.authorized;
+    }),
+    pending: t(($) => {
+      return $.chat.walletAction.waiting;
+    }),
+    expired: t(($) => {
+      return $.chat.walletAction.expired;
+    }),
+    failed: t(($) => {
+      return $.chat.walletAction.failed;
+    }),
+    unavailable: t(($) => {
+      return $.chat.walletAction.unavailable;
+    }),
   };
   const description =
     continuation.state === "hasError" && status?.status === "authorized"
-      ? t("chat.walletAction.callbackFailed")
+      ? t(($) => {
+          return $.chat.walletAction.callbackFailed;
+        })
       : current.state === "hasError" || continuation.state === "hasError"
-        ? t("chat.walletAction.checkFailed")
+        ? t(($) => {
+            return $.chat.walletAction.checkFailed;
+          })
         : status && (status.status !== "pending" || busy)
           ? statusLabels[status.status]
           : descriptor.hostname;
@@ -143,7 +159,9 @@ function WalletConnectCard({
           <Check size={14} />
           {continuation.state === "hasData" && continuation.data === true
             ? statusLabels.authorized
-            : t("chat.walletAction.continueButton")}
+            : t(($) => {
+                return $.chat.walletAction.continueButton;
+              })}
         </Button>
       ) : status && status.status !== "pending" ? (
         <Button
@@ -158,7 +176,9 @@ function WalletConnectCard({
         <WalletActionLink
           descriptor={descriptor}
           title={title}
-          label={t("chat.walletAction.connectButton")}
+          label={t(($) => {
+            return $.chat.walletAction.connectButton;
+          })}
           waiting={busy}
           onClick={activate}
         />
@@ -178,12 +198,22 @@ function WalletApprovalCard({
   const current = useLastLoadable(approval.status$);
   const status =
     current.state === "hasData" ? current.data.status : "unavailable";
-  const title = t("chat.walletAction.approveTitle");
+  const title = t(($) => {
+    return $.chat.walletAction.approveTitle;
+  });
   const descriptions = {
-    pending: t("chat.walletAction.approvalWaiting"),
-    approved: t("chat.walletAction.approvalApproved"),
-    continued: t("chat.walletAction.approvalContinued"),
-    stopped: t("chat.walletAction.approvalStopped"),
+    pending: t(($) => {
+      return $.chat.walletAction.approvalWaiting;
+    }),
+    approved: t(($) => {
+      return $.chat.walletAction.approvalApproved;
+    }),
+    continued: t(($) => {
+      return $.chat.walletAction.approvalContinued;
+    }),
+    stopped: t(($) => {
+      return $.chat.walletAction.approvalStopped;
+    }),
     unavailable: descriptor.hostname,
   };
   return (
@@ -193,7 +223,9 @@ function WalletApprovalCard({
           <WalletActionLink
             descriptor={descriptor}
             title={title}
-            label={t("chat.walletAction.approveButton")}
+            label={t(($) => {
+              return $.chat.walletAction.approveButton;
+            })}
           />
         ) : (
           <Button
@@ -207,7 +239,9 @@ function WalletApprovalCard({
             ) : (
               <Check size={14} />
             )}
-            {t("chat.walletAction.approvalRecorded")}
+            {t(($) => {
+              return $.chat.walletAction.approvalRecorded;
+            })}
           </Button>
         )}
       </WalletCard>
@@ -223,16 +257,28 @@ export function WalletActionCard({
   const { t } = useTranslation();
   const labels = {
     connect: {
-      title: t("chat.walletAction.connectTitle"),
-      button: t("chat.walletAction.connectButton"),
+      title: t(($) => {
+        return $.chat.walletAction.connectTitle;
+      }),
+      button: t(($) => {
+        return $.chat.walletAction.connectButton;
+      }),
     },
     approve: {
-      title: t("chat.walletAction.approveTitle"),
-      button: t("chat.walletAction.approveButton"),
+      title: t(($) => {
+        return $.chat.walletAction.approveTitle;
+      }),
+      button: t(($) => {
+        return $.chat.walletAction.approveButton;
+      }),
     },
     continue: {
-      title: t("chat.walletAction.continueTitle"),
-      button: t("chat.walletAction.continueButton"),
+      title: t(($) => {
+        return $.chat.walletAction.continueTitle;
+      }),
+      button: t(($) => {
+        return $.chat.walletAction.continueButton;
+      }),
     },
   }[signals.action];
 

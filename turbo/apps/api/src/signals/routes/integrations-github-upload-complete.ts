@@ -5,7 +5,7 @@ import { env } from "../../lib/env";
 import { integrationsGithubUploadCompleteContract } from "@okouai/api-contracts/contracts/integrations";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { db$ } from "../external/db";
 import { materializeUploadedArtifact$ } from "../services/uploaded-artifact.service";
@@ -132,11 +132,15 @@ const complete$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const githubWriteRoute = bindOrgAuth({ requiredCapability: "github:write" });
+const githubWriteAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+  requiredCapability: "github:write",
+} as const;
 
 export const integrationsGithubUploadCompleteRoutes: readonly RouteEntry[] = [
-  githubWriteRoute(
-    integrationsGithubUploadCompleteContract.complete,
-    complete$,
-  ),
+  {
+    route: integrationsGithubUploadCompleteContract.complete,
+    handler: authRoute(githubWriteAuth, complete$),
+  },
 ];

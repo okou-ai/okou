@@ -127,7 +127,9 @@ function createWalletConnectSignals(
         runChatActionCallback$,
         {
           threadId: context.threadId,
-          callbackPrompt: i18n.t("chat.walletAction.callbackPrompt"),
+          callbackPrompt: i18n.t(($) => {
+            return $.chat.walletAction.callbackPrompt;
+          }),
           // The authorization identifies this continuation in both event
           // tables, so other tabs cannot create another run.
           callbackIds: {

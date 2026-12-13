@@ -52,7 +52,9 @@ export function NetworkEditButton({
   const open = useNetworkAction(resource);
   return (
     <RemoteEditButton
-      aria-label={t("remoteControlSetup.editNetwork")}
+      aria-label={t(($) => {
+        return $.remoteControlSetup.editNetwork;
+      })}
       onClick={() => {
         return open("edit");
       }}
@@ -77,19 +79,25 @@ export function NetworkActionsMenu({
       {includeEdit && (
         <>
           <DropdownMenuItem
-            aria-label={t("remoteControlSetup.editNetwork")}
+            aria-label={t(($) => {
+              return $.remoteControlSetup.editNetwork;
+            })}
             onClick={() => {
               return open("edit");
             }}
           >
             <Pencil size={14} aria-hidden />
-            {t("connectors.actions.edit")}
+            {t(($) => {
+              return $.connectors.actions.edit;
+            })}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
         </>
       )}
       <RemoteDeleteMenuItem
-        label={t("remoteControlSetup.deleteNetwork")}
+        label={t(($) => {
+          return $.remoteControlSetup.deleteNetwork;
+        })}
         disabled={privateNetworkHostCount(config) > 0 || hasConnectors}
         disabledReason={t(($) => {
           return hasConnectors ? $.cloudflareAccess.inUse : $.vnc.native.inUse;

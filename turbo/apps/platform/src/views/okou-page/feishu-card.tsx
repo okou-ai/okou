@@ -124,7 +124,12 @@ function CopyButton({ value, label }: { value: string; label: string }) {
         const copied = await writeToClipboard(value);
         if (copied) {
           toast.success(
-            i18n.t("connectors.providerSettings.feishuLark.copied", { label }),
+            i18n.t(
+              ($) => {
+                return $.connectors.providerSettings.feishuLark.copied;
+              },
+              { label },
+            ),
           );
         }
       })(),
@@ -134,7 +139,9 @@ function CopyButton({ value, label }: { value: string; label: string }) {
   return (
     <Button type="button" variant="neutral" size="sm" onClick={copy}>
       <Copy size={14} />
-      {t("connectors.providerSettings.feishuLark.copy")}
+      {t(($) => {
+        return $.connectors.providerSettings.feishuLark.copy;
+      })}
     </Button>
   );
 }
@@ -220,7 +227,9 @@ function FeishuCredentialInput({
           autoComplete="off"
           placeholder={
             readOnly && field !== "appId"
-              ? t("connectors.providerSettings.feishuLark.configured")
+              ? t(($) => {
+                  return $.connectors.providerSettings.feishuLark.configured;
+                })
               : placeholder
           }
           onChange={(event) => {
@@ -266,7 +275,9 @@ function FeishuAppCredentialFields({
     <div className="grid gap-6">
       <FeishuCredentialInput
         field="appId"
-        label={t("connectors.providerSettings.feishuLark.credentials.appId")}
+        label={t(($) => {
+          return $.connectors.providerSettings.feishuLark.credentials.appId;
+        })}
         form={form}
         saving={saving}
         readOnly={readOnly}
@@ -274,9 +285,9 @@ function FeishuAppCredentialFields({
       />
       <FeishuCredentialInput
         field="appSecret"
-        label={t(
-          "connectors.providerSettings.feishuLark.credentials.appSecret",
-        )}
+        label={t(($) => {
+          return $.connectors.providerSettings.feishuLark.credentials.appSecret;
+        })}
         form={form}
         saving={saving}
         readOnly={readOnly}
@@ -299,16 +310,19 @@ function FeishuEventCredentialFields({
     <div className="grid gap-6">
       <FeishuCredentialInput
         field="encryptKey"
-        label={t("connectors.providerSettings.feishuLark.tokens.encryptKey")}
+        label={t(($) => {
+          return $.connectors.providerSettings.feishuLark.tokens.encryptKey;
+        })}
         form={form}
         saving={saving}
         readOnly={readOnly}
       />
       <FeishuCredentialInput
         field="verificationToken"
-        label={t(
-          "connectors.providerSettings.feishuLark.tokens.verificationToken",
-        )}
+        label={t(($) => {
+          return $.connectors.providerSettings.feishuLark.tokens
+            .verificationToken;
+        })}
         form={form}
         saving={saving}
         readOnly={readOnly}
@@ -343,10 +357,15 @@ function FeishuCreateStep() {
     <div className="space-y-4">
       <div className="space-y-3 text-sm text-muted-foreground">
         <h2 className="mb-3 text-2xl font-semibold tracking-tight text-foreground">
-          {t("connectors.providerSettings.feishuLark.create.title")}
+          {t(($) => {
+            return $.connectors.providerSettings.feishuLark.create.title;
+          })}
         </h2>
         <p className="leading-relaxed">
-          {t("connectors.providerSettings.feishuLark.create.descriptionBefore")}
+          {t(($) => {
+            return $.connectors.providerSettings.feishuLark.create
+              .descriptionBefore;
+          })}
           <a
             href={new URL(
               "/page/launcher?from=backend_oneclick",
@@ -356,21 +375,33 @@ function FeishuCreateStep() {
             rel="noreferrer"
             className="font-medium text-foreground underline underline-offset-4"
           >
-            {t("connectors.providerSettings.feishuLark.developerConsole", {
-              provider,
-            })}
+            {t(
+              ($) => {
+                return $.connectors.providerSettings.feishuLark
+                  .developerConsole;
+              },
+              { provider },
+            )}
           </a>
-          {t("connectors.providerSettings.feishuLark.create.descriptionAfter", {
-            brandName,
-          })}
+          {t(
+            ($) => {
+              return $.connectors.providerSettings.feishuLark.create
+                .descriptionAfter;
+            },
+            { brandName },
+          )}
         </p>
       </div>
       <div className="flex items-start gap-3 border-t border-border pt-5">
         <div className="min-w-0 flex-1">
           <div className="text-xs font-medium text-foreground">
-            {t("connectors.providerSettings.feishuLark.create.iconTitle", {
-              brandName,
-            })}
+            {t(
+              ($) => {
+                return $.connectors.providerSettings.feishuLark.create
+                  .iconTitle;
+              },
+              { brandName },
+            )}
           </div>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
             <a
@@ -401,18 +432,27 @@ function FeishuCreateStep() {
               }}
               className="font-medium text-foreground underline underline-offset-4"
             >
-              {t("connectors.providerSettings.feishuLark.create.downloadIcon", {
-                brandName,
-              })}
+              {t(
+                ($) => {
+                  return $.connectors.providerSettings.feishuLark.create
+                    .downloadIcon;
+                },
+                { brandName },
+              )}
             </a>
-            {t("connectors.providerSettings.feishuLark.create.iconHint")}
+            {t(($) => {
+              return $.connectors.providerSettings.feishuLark.create.iconHint;
+            })}
           </p>
         </div>
         <img
           src={platformFeishuAppIconImg}
-          alt={t("connectors.providerSettings.feishuLark.create.iconAlt", {
-            brandName,
-          })}
+          alt={t(
+            ($) => {
+              return $.connectors.providerSettings.feishuLark.create.iconAlt;
+            },
+            { brandName },
+          )}
           className="order-first size-10 shrink-0 rounded-xl"
         />
       </div>
@@ -434,10 +474,15 @@ function FeishuCredentialsStep({
     <div className="space-y-4">
       <div className="space-y-3 text-sm text-muted-foreground">
         <h2 className="mb-3 text-2xl font-semibold tracking-tight text-foreground">
-          {t("connectors.providerSettings.feishuLark.credentials.title")}
+          {t(($) => {
+            return $.connectors.providerSettings.feishuLark.credentials.title;
+          })}
         </h2>
         <p className="leading-relaxed">
-          {t("connectors.providerSettings.feishuLark.credentials.description")}
+          {t(($) => {
+            return $.connectors.providerSettings.feishuLark.credentials
+              .description;
+          })}
         </p>
       </div>
       <FeishuAppCredentialFields
@@ -465,21 +510,33 @@ function FeishuTokensStep({
     <div className="space-y-4">
       <div className="space-y-3 text-sm text-muted-foreground">
         <h2 className="mb-3 text-2xl font-semibold tracking-tight text-foreground">
-          {t("connectors.providerSettings.feishuLark.tokens.title")}
+          {t(($) => {
+            return $.connectors.providerSettings.feishuLark.tokens.title;
+          })}
         </h2>
         <p className="leading-relaxed">
-          {t("connectors.providerSettings.feishuLark.tokens.descriptionBefore")}
+          {t(($) => {
+            return $.connectors.providerSettings.feishuLark.tokens
+              .descriptionBefore;
+          })}
           <a
             href={`${FEISHU_PLATFORMS[platform].apiOrigin}/app`}
             target="_blank"
             rel="noreferrer"
             className="font-medium text-foreground underline underline-offset-4"
           >
-            {t("connectors.providerSettings.feishuLark.developerConsole", {
-              provider,
-            })}
+            {t(
+              ($) => {
+                return $.connectors.providerSettings.feishuLark
+                  .developerConsole;
+              },
+              { provider },
+            )}
           </a>
-          {t("connectors.providerSettings.feishuLark.tokens.descriptionAfter")}
+          {t(($) => {
+            return $.connectors.providerSettings.feishuLark.tokens
+              .descriptionAfter;
+          })}
         </p>
       </div>
       <FeishuEventCredentialFields
@@ -499,22 +556,30 @@ function FeishuEventsStep({ data }: { data: FeishuSetupData | null }) {
       <div className="space-y-3 text-sm text-muted-foreground">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-2xl font-semibold tracking-tight text-foreground">
-            {t("connectors.providerSettings.feishuLark.events.title")}
+            {t(($) => {
+              return $.connectors.providerSettings.feishuLark.events.title;
+            })}
           </h2>
           <SetupStatus complete={data?.callbackVerified ?? false}>
             {data?.callbackVerified
-              ? t(
-                  "connectors.providerSettings.feishuLark.callbackStatusVerified",
-                )
-              : t(
-                  "connectors.providerSettings.feishuLark.callbackStatusWaiting",
-                )}
+              ? t(($) => {
+                  return $.connectors.providerSettings.feishuLark
+                    .callbackStatusVerified;
+                })
+              : t(($) => {
+                  return $.connectors.providerSettings.feishuLark
+                    .callbackStatusWaiting;
+                })}
           </SetupStatus>
         </div>
         <p className="leading-relaxed">
-          {t("connectors.providerSettings.feishuLark.events.description", {
-            provider,
-          })}{" "}
+          {t(
+            ($) => {
+              return $.connectors.providerSettings.feishuLark.events
+                .description;
+            },
+            { provider },
+          )}{" "}
           (
           <code className="font-mono text-xs text-foreground">
             im.message.receive_v1
@@ -524,26 +589,31 @@ function FeishuEventsStep({ data }: { data: FeishuSetupData | null }) {
       </div>
       <div className="flex gap-2">
         <Input
-          aria-label={t(
-            "connectors.providerSettings.feishuLark.events.callbackLabel",
-          )}
+          aria-label={t(($) => {
+            return $.connectors.providerSettings.feishuLark.events
+              .callbackLabel;
+          })}
           value={data?.callbackUrl ?? ""}
           readOnly
         />
         {data?.callbackUrl ? (
           <CopyButton
             value={data.callbackUrl}
-            label={t(
-              "connectors.providerSettings.feishuLark.events.callbackLabel",
-            )}
+            label={t(($) => {
+              return $.connectors.providerSettings.feishuLark.events
+                .callbackLabel;
+            })}
           />
         ) : null}
       </div>
       {!data?.callbackVerified ? (
         <p className="text-sm text-muted-foreground">
-          {t("connectors.providerSettings.feishuLark.events.continue", {
-            provider,
-          })}
+          {t(
+            ($) => {
+              return $.connectors.providerSettings.feishuLark.events.continue;
+            },
+            { provider },
+          )}
         </p>
       ) : null}
     </div>
@@ -560,40 +630,52 @@ function FeishuRedirectStep({ data }: { data: FeishuSetupData | null }) {
     <div className="space-y-4">
       <div className="space-y-3 text-sm text-muted-foreground">
         <h2 className="mb-3 text-2xl font-semibold tracking-tight text-foreground">
-          {t("connectors.providerSettings.feishuLark.redirect.title")}
+          {t(($) => {
+            return $.connectors.providerSettings.feishuLark.redirect.title;
+          })}
         </h2>
         <p className="leading-relaxed">
-          {t(
-            "connectors.providerSettings.feishuLark.redirect.descriptionBefore",
-          )}
+          {t(($) => {
+            return $.connectors.providerSettings.feishuLark.redirect
+              .descriptionBefore;
+          })}
           <a
             href={FEISHU_PLATFORMS[platform].developerConsoleUrl}
             target="_blank"
             rel="noreferrer"
             className="font-medium text-foreground underline underline-offset-4"
           >
-            {t("connectors.providerSettings.feishuLark.developerConsole", {
-              provider,
-            })}
+            {t(
+              ($) => {
+                return $.connectors.providerSettings.feishuLark
+                  .developerConsole;
+              },
+              { provider },
+            )}
           </a>
           {t(
-            "connectors.providerSettings.feishuLark.redirect.descriptionAfter",
+            ($) => {
+              return $.connectors.providerSettings.feishuLark.redirect
+                .descriptionAfter;
+            },
             { provider, brandName },
           )}
         </p>
       </div>
       <div className="flex gap-2">
         <Input
-          aria-label={t(
-            "connectors.providerSettings.feishuLark.redirect.label",
-          )}
+          aria-label={t(($) => {
+            return $.connectors.providerSettings.feishuLark.redirect.label;
+          })}
           value={data?.oauthRedirectUrl ?? ""}
           readOnly
         />
         {data?.oauthRedirectUrl ? (
           <CopyButton
             value={data.oauthRedirectUrl}
-            label={t("connectors.providerSettings.feishuLark.redirect.label")}
+            label={t(($) => {
+              return $.connectors.providerSettings.feishuLark.redirect.label;
+            })}
           />
         ) : null}
       </div>
@@ -619,31 +701,42 @@ function FeishuPermissionsStep({ data }: { data: FeishuSetupData | null }) {
     <div className="space-y-4">
       <div className="space-y-3 text-sm text-muted-foreground">
         <h2 className="mb-3 text-2xl font-semibold tracking-tight text-foreground">
-          {t("connectors.providerSettings.feishuLark.permissions.title")}
+          {t(($) => {
+            return $.connectors.providerSettings.feishuLark.permissions.title;
+          })}
         </h2>
         <p className="leading-relaxed">
-          {t("connectors.providerSettings.feishuLark.permissions.description", {
-            provider,
-          })}
+          {t(
+            ($) => {
+              return $.connectors.providerSettings.feishuLark.permissions
+                .description;
+            },
+            { provider },
+          )}
         </p>
       </div>
       <div className="rounded-lg border border-border p-4">
         <div className="mb-3 flex items-center justify-between gap-3">
           <span className="text-sm font-medium text-foreground">
-            {t("connectors.providerSettings.feishuLark.permissions.label")}
+            {t(($) => {
+              return $.connectors.providerSettings.feishuLark.permissions.label;
+            })}
           </span>
           {scopes.length > 0 ? (
             <CopyButton
               value={scopeImportJson}
-              label={t(
-                "connectors.providerSettings.feishuLark.permissions.label",
-              )}
+              label={t(($) => {
+                return $.connectors.providerSettings.feishuLark.permissions
+                  .label;
+              })}
             />
           ) : null}
         </div>
         <details className="rounded-xl bg-gray-50 p-3">
           <summary className="flex cursor-default list-none items-center justify-between gap-2 rounded-lg text-xs text-muted-foreground hover:text-foreground">
-            {t("connectors.setupGuide.permissionsJson")}
+            {t(($) => {
+              return $.connectors.setupGuide.permissionsJson;
+            })}
             <ChevronRight size={14} aria-hidden />
           </summary>
           <code
@@ -657,9 +750,12 @@ function FeishuPermissionsStep({ data }: { data: FeishuSetupData | null }) {
           role="note"
           className="mt-3 text-sm text-amber-600 dark:text-amber-400"
         >
-          {t("connectors.providerSettings.feishuLark.permissions.hint", {
-            provider,
-          })}
+          {t(
+            ($) => {
+              return $.connectors.providerSettings.feishuLark.permissions.hint;
+            },
+            { provider },
+          )}
         </p>
       </div>
     </div>
@@ -672,10 +768,14 @@ function FeishuPublishStep() {
     <div className="space-y-4">
       <div className="space-y-3 text-sm text-muted-foreground">
         <h2 className="mb-3 text-2xl font-semibold tracking-tight text-foreground">
-          {t("connectors.providerSettings.feishuLark.publish.title")}
+          {t(($) => {
+            return $.connectors.providerSettings.feishuLark.publish.title;
+          })}
         </h2>
         <p className="leading-relaxed">
-          {t("connectors.providerSettings.feishuLark.publish.description")}
+          {t(($) => {
+            return $.connectors.providerSettings.feishuLark.publish.description;
+          })}
         </p>
       </div>
     </div>
@@ -687,27 +787,45 @@ function FeishuSetupHelp({ step }: { readonly step: FeishuSetupStep }) {
   const provider = feishuPlatformName(useGet(feishuPlatform$));
   const question =
     step === "publish"
-      ? t("connectors.providerSettings.feishuLark.faq.approvalQuestion")
+      ? t(($) => {
+          return $.connectors.providerSettings.feishuLark.faq.approvalQuestion;
+        })
       : step === "events" || step === "tokens"
-        ? t("connectors.providerSettings.feishuLark.faq.challengeQuestion", {
-            provider,
-          })
+        ? t(
+            ($) => {
+              return $.connectors.providerSettings.feishuLark.faq
+                .challengeQuestion;
+            },
+            { provider },
+          )
         : step === "create"
-          ? t("connectors.providerSettings.feishuLark.faq.botFeatureQuestion")
+          ? t(($) => {
+              return $.connectors.providerSettings.feishuLark.faq
+                .botFeatureQuestion;
+            })
           : null;
   if (!question) {
     return null;
   }
   const answer =
     step === "publish"
-      ? t("connectors.providerSettings.feishuLark.faq.approvalAnswer", {
-          provider,
-        })
+      ? t(
+          ($) => {
+            return $.connectors.providerSettings.feishuLark.faq.approvalAnswer;
+          },
+          { provider },
+        )
       : step === "create"
-        ? t("connectors.providerSettings.feishuLark.faq.botFeatureAnswer", {
-            provider,
-          })
-        : t("connectors.providerSettings.feishuLark.faq.challengeAnswer");
+        ? t(
+            ($) => {
+              return $.connectors.providerSettings.feishuLark.faq
+                .botFeatureAnswer;
+            },
+            { provider },
+          )
+        : t(($) => {
+            return $.connectors.providerSettings.feishuLark.faq.challengeAnswer;
+          });
   return (
     <details className="mt-6 border-t border-border pt-4 text-xs text-muted-foreground">
       <summary className="flex cursor-default list-none items-start gap-2 rounded-lg py-1 hover:text-foreground">
@@ -830,23 +948,39 @@ function feishuSetupContinueLabel(args: {
 }): string {
   if (args.readOnly) {
     return args.step === "publish"
-      ? i18n.t("connectors.providerSettings.feishuLark.steps.done")
-      : i18n.t("connectors.providerSettings.feishuLark.steps.next");
+      ? i18n.t(($) => {
+          return $.connectors.providerSettings.feishuLark.steps.done;
+        })
+      : i18n.t(($) => {
+          return $.connectors.providerSettings.feishuLark.steps.next;
+        });
   }
   if (args.step === "tokens") {
     return args.saving
-      ? i18n.t("connectors.providerSettings.feishuLark.steps.verifying")
-      : i18n.t("connectors.providerSettings.feishuLark.steps.verify");
+      ? i18n.t(($) => {
+          return $.connectors.providerSettings.feishuLark.steps.verifying;
+        })
+      : i18n.t(($) => {
+          return $.connectors.providerSettings.feishuLark.steps.verify;
+        });
   }
   if (args.step === "credentials" && args.checkingAppId) {
-    return i18n.t("connectors.providerSettings.feishuLark.steps.checking");
+    return i18n.t(($) => {
+      return $.connectors.providerSettings.feishuLark.steps.checking;
+    });
   }
   if (args.step === "events" && !args.callbackVerified) {
-    return i18n.t("connectors.providerSettings.feishuLark.steps.waiting");
+    return i18n.t(($) => {
+      return $.connectors.providerSettings.feishuLark.steps.waiting;
+    });
   }
   return args.step === "publish"
-    ? i18n.t("connectors.providerSettings.feishuLark.steps.done")
-    : i18n.t("connectors.providerSettings.feishuLark.steps.next");
+    ? i18n.t(($) => {
+        return $.connectors.providerSettings.feishuLark.steps.done;
+      })
+    : i18n.t(($) => {
+        return $.connectors.providerSettings.feishuLark.steps.next;
+      });
 }
 
 function FeishuSetupWizardFooter({
@@ -871,8 +1005,12 @@ function FeishuSetupWizardFooter({
   const { t } = useTranslation();
   const isFirstStep = step === "create";
   const firstStepLabel = readOnly
-    ? t("connectors.providerSettings.feishuLark.steps.close")
-    : t("connectors.actions.cancel");
+    ? t(($) => {
+        return $.connectors.providerSettings.feishuLark.steps.close;
+      })
+    : t(($) => {
+        return $.connectors.actions.cancel;
+      });
   const continueLabel = feishuSetupContinueLabel({
     step,
     saving,
@@ -893,7 +1031,9 @@ function FeishuSetupWizardFooter({
         ) : (
           <span className="inline-flex items-center gap-2">
             <ArrowLeft size={16} />
-            {t("connectors.providerSettings.feishuLark.steps.back")}
+            {t(($) => {
+              return $.connectors.providerSettings.feishuLark.steps.back;
+            })}
           </span>
         )}
       </Button>
@@ -981,10 +1121,15 @@ function FeishuSetupWizard({
           className="order-1 min-w-0 @3xl/feishu-setup:order-2 @3xl/feishu-setup:min-h-0 @3xl/feishu-setup:overflow-y-auto @3xl/feishu-setup:py-1"
         >
           <p className="mb-3 hidden text-xs text-muted-foreground @3xl/feishu-setup:block">
-            {t("onboarding.common.stepProgress", {
-              current: FEISHU_SETUP_STEPS.indexOf(step) + 1,
-              total: FEISHU_SETUP_STEPS.length,
-            })}
+            {t(
+              ($) => {
+                return $.onboarding.common.stepProgress;
+              },
+              {
+                current: FEISHU_SETUP_STEPS.indexOf(step) + 1,
+                total: FEISHU_SETUP_STEPS.length,
+              },
+            )}
           </p>
           <Button
             type="button"
@@ -998,7 +1143,9 @@ function FeishuSetupWizard({
                 ?.scrollIntoView({ block: "start" });
             }}
           >
-            {t("connectors.setupGuide.viewReference")}
+            {t(($) => {
+              return $.connectors.setupGuide.viewReference;
+            })}
           </Button>
           <FeishuSetupStepContent
             step={step}
@@ -1034,8 +1181,12 @@ export function FeishuCard({
   const connected = connection.state === "hasData" && connection.data;
   const title = feishuPlatformName(platform);
   const actionLabel = connected
-    ? t("connectors.providerSettings.feishuLark.manage")
-    : t("connectors.actions.connect");
+    ? t(($) => {
+        return $.connectors.providerSettings.feishuLark.manage;
+      })
+    : t(($) => {
+        return $.connectors.actions.connect;
+      });
   return (
     <TooltipProvider>
       <Tooltip>
@@ -1061,8 +1212,12 @@ export function FeishuCard({
                 title={title}
                 description={
                   platform === "lark"
-                    ? t("works.channelExamples.lark")
-                    : t("works.channelExamples.feishu")
+                    ? t(($) => {
+                        return $.works.channelExamples.lark;
+                      })
+                    : t(($) => {
+                        return $.works.channelExamples.feishu;
+                      })
                 }
                 actions={
                   <>
@@ -1101,10 +1256,15 @@ function FeishuStatusBadge({ bot }: { bot: FeishuBotInstallation }) {
         <CircleCheck className="h-3.5 w-3.5 text-green-600" />
         <span className="min-w-0 truncate">
           {bot.connectedUserName
-            ? t("connectors.providerSettings.works.connectedDetail", {
-                detail: bot.connectedUserName,
-              })
-            : t("connectors.providerSettings.works.connected")}
+            ? t(
+                ($) => {
+                  return $.connectors.providerSettings.works.connectedDetail;
+                },
+                { detail: bot.connectedUserName },
+              )
+            : t(($) => {
+                return $.connectors.providerSettings.works.connected;
+              })}
         </span>
       </span>
     );
@@ -1112,7 +1272,9 @@ function FeishuStatusBadge({ bot }: { bot: FeishuBotInstallation }) {
   if (!bot.setupCompleted) {
     return (
       <span className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-2 py-1 text-xs font-medium text-muted-foreground">
-        {t("connectors.providerSettings.feishuLark.setupIncomplete")}
+        {t(($) => {
+          return $.connectors.providerSettings.feishuLark.setupIncomplete;
+        })}
       </span>
     );
   }
@@ -1149,7 +1311,9 @@ function FeishuBotMenu({
             size="icon-sm"
             className="shrink-0"
             aria-label={t(
-              "connectors.providerSettings.feishuLark.moreOptions",
+              ($) => {
+                return $.connectors.providerSettings.feishuLark.moreOptions;
+              },
               { bot: title },
             )}
           >
@@ -1177,8 +1341,12 @@ function FeishuBotMenu({
             className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-state-hover hover:text-accent-foreground"
           >
             {bot.setupCompleted
-              ? t("connectors.providerSettings.feishuLark.reviewGuide")
-              : t("connectors.providerSettings.feishuLark.manage")}
+              ? t(($) => {
+                  return $.connectors.providerSettings.feishuLark.reviewGuide;
+                })
+              : t(($) => {
+                  return $.connectors.providerSettings.feishuLark.manage;
+                })}
           </Link>
         ) : null}
         {bot.isConnected ? (
@@ -1191,8 +1359,12 @@ function FeishuBotMenu({
             }}
           >
             {disconnecting
-              ? t("connectors.actions.disconnecting")
-              : t("connectors.actions.disconnect")}
+              ? t(($) => {
+                  return $.connectors.actions.disconnecting;
+                })
+              : t(($) => {
+                  return $.connectors.actions.disconnect;
+                })}
           </button>
         ) : null}
         {isAdmin ? (
@@ -1204,7 +1376,9 @@ function FeishuBotMenu({
               setUninstallInstallationId(bot.id);
             }}
           >
-            {t("connectors.actions.uninstall")}
+            {t(($) => {
+              return $.connectors.actions.uninstall;
+            })}
           </button>
         ) : null}
       </PopoverContent>
@@ -1224,7 +1398,12 @@ function FeishuBotRow({
   const title =
     bot.botName ??
     bot.tenantName ??
-    t("connectors.providerSettings.feishuLark.botFallback", { provider });
+    t(
+      ($) => {
+        return $.connectors.providerSettings.feishuLark.botFallback;
+      },
+      { provider },
+    );
   const connectUrl = bot.connectUrl;
   const canConnect =
     bot.setupCompleted === true && typeof connectUrl === "string";
@@ -1234,9 +1413,12 @@ function FeishuBotRow({
         <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-[10px]">
           <img
             src={bot.botAvatarUrl ?? feishuIconImg}
-            alt={t("connectors.providerSettings.feishuLark.botIconAlt", {
-              bot: title,
-            })}
+            alt={t(
+              ($) => {
+                return $.connectors.providerSettings.feishuLark.botIconAlt;
+              },
+              { bot: title },
+            )}
             className={
               bot.botAvatarUrl
                 ? "h-10 w-10 rounded-[10px] object-cover"
@@ -1274,7 +1456,9 @@ function FeishuBotRow({
               window.open(url.toString(), "_blank");
             }}
           >
-            {t("connectors.actions.connect")}
+            {t(($) => {
+              return $.connectors.actions.connect;
+            })}
           </Button>
         ) : null}
         <FeishuBotMenu bot={bot} title={title} isAdmin={isAdmin} />
@@ -1299,13 +1483,21 @@ function FeishuBotList({
           <img src={feishuIconImg} alt="" className="h-8 w-8" />
         </div>
         <div className="text-sm font-medium text-foreground">
-          {t("connectors.providerSettings.feishuLark.emptyTitle", { provider })}
+          {t(
+            ($) => {
+              return $.connectors.providerSettings.feishuLark.emptyTitle;
+            },
+            { provider },
+          )}
         </div>
         {!isAdmin && (
           <div className="mt-1 text-sm text-muted-foreground">
-            {t("connectors.providerSettings.feishuLark.emptyMember", {
-              provider,
-            })}
+            {t(
+              ($) => {
+                return $.connectors.providerSettings.feishuLark.emptyMember;
+              },
+              { provider },
+            )}
           </div>
         )}
       </div>
@@ -1353,7 +1545,12 @@ function FeishuBotsCard({
     <section className={surfaceVariants({ className: "overflow-hidden" })}>
       <div className="flex items-center justify-between gap-3 border-b border-border/50 px-4 py-3">
         <h2 className="text-sm font-medium text-foreground">
-          {t("connectors.providerSettings.feishuLark.bots", { provider })}
+          {t(
+            ($) => {
+              return $.connectors.providerSettings.feishuLark.bots;
+            },
+            { provider },
+          )}
         </h2>
         {customEnabled &&
         isAdmin &&
@@ -1369,7 +1566,9 @@ function FeishuBotsCard({
             className={buttonVariants({ variant: "default", size: "sm" })}
           >
             <Plus size={16} />
-            {t("connectors.providerSettings.feishuLark.addBot")}
+            {t(($) => {
+              return $.connectors.providerSettings.feishuLark.addBot;
+            })}
           </Link>
         ) : null}
       </div>
@@ -1383,9 +1582,12 @@ function FeishuBotsCard({
             role="alert"
             className="px-6 py-10 text-center text-sm text-destructive"
           >
-            {t("connectors.providerSettings.feishuLark.loadError", {
-              provider,
-            })}
+            {t(
+              ($) => {
+                return $.connectors.providerSettings.feishuLark.loadError;
+              },
+              { provider },
+            )}
           </p>
         ) : loading ? (
           <FeishuBotListSkeleton />
@@ -1416,7 +1618,9 @@ function LarkOfficialMenu({ title }: { title: string }) {
             size="icon-sm"
             className="shrink-0"
             aria-label={t(
-              "connectors.providerSettings.feishuLark.moreOptions",
+              ($) => {
+                return $.connectors.providerSettings.feishuLark.moreOptions;
+              },
               { bot: title },
             )}
           >
@@ -1434,8 +1638,12 @@ function LarkOfficialMenu({ title }: { title: string }) {
           }}
         >
           {disconnecting
-            ? t("connectors.actions.disconnecting")
-            : t("connectors.actions.disconnect")}
+            ? t(($) => {
+                return $.connectors.actions.disconnecting;
+              })
+            : t(($) => {
+                return $.connectors.actions.disconnect;
+              })}
         </button>
       </PopoverContent>
     </Popover>
@@ -1444,7 +1652,9 @@ function LarkOfficialMenu({ title }: { title: string }) {
 
 function LarkOfficialRow() {
   const { t } = useTranslation();
-  const title = t("connectors.providerSettings.lark.official.name");
+  const title = t(($) => {
+    return $.connectors.providerSettings.lark.official.name;
+  });
   const enabled = useLastResolved(larkOfficialEnabled$) ?? false;
   const data = useLastLoadable(larkOfficialData$);
   const signal = useGet(pageSignal$);
@@ -1458,9 +1668,12 @@ function LarkOfficialRow() {
   if (data.state === "hasError") {
     return (
       <p role="alert" className="px-4 py-4 text-sm text-destructive sm:px-5">
-        {t("connectors.providerSettings.feishuLark.loadError", {
-          provider: feishuPlatformName("lark"),
-        })}
+        {t(
+          ($) => {
+            return $.connectors.providerSettings.feishuLark.loadError;
+          },
+          { provider: feishuPlatformName("lark") },
+        )}
       </p>
     );
   }
@@ -1494,7 +1707,9 @@ function LarkOfficialRow() {
                 <Badge className="min-w-0 text-xs font-medium text-secondary-foreground">
                   <CircleCheck className="text-green-600" />
                   {status.connectedUserName ??
-                    t("connectors.providerSettings.works.connected")}
+                    t(($) => {
+                      return $.connectors.providerSettings.works.connected;
+                    })}
                 </Badge>
               ) : null}
             </div>
@@ -1516,14 +1731,18 @@ function LarkOfficialRow() {
             }}
           >
             {pending ? <Loader2 size={14} className="animate-spin" /> : null}
-            {t("connectors.actions.connect")}
+            {t(($) => {
+              return $.connectors.actions.connect;
+            })}
           </Button>
         )}
       </div>
       {connecting.state === "hasError" &&
       connecting.error instanceof LarkOfficialPopupBlockedError ? (
         <p role="alert" className="px-5 pb-4 text-sm text-destructive">
-          {t("connectors.providerSettings.lark.official.popupBlocked")}
+          {t(($) => {
+            return $.connectors.providerSettings.lark.official.popupBlocked;
+          })}
         </p>
       ) : null}
     </section>
@@ -1543,7 +1762,9 @@ function FeishuSetupFaq() {
           id="feishu-setup-faq-title"
           className="text-sm font-medium text-foreground"
         >
-          {t("connectors.providerSettings.feishuLark.faq.title")}
+          {t(($) => {
+            return $.connectors.providerSettings.feishuLark.faq.title;
+          })}
         </h2>
       </div>
       <div className="divide-y divide-border/50">
@@ -1555,15 +1776,19 @@ function FeishuSetupFaq() {
               className="mt-0.5 shrink-0 transition-transform group-open:rotate-90"
             />
             <span>
-              {t(
-                "connectors.providerSettings.feishuLark.faq.botFeatureQuestion",
-              )}
+              {t(($) => {
+                return $.connectors.providerSettings.feishuLark.faq
+                  .botFeatureQuestion;
+              })}
             </span>
           </summary>
           <div className="mt-2 space-y-3 pl-[25px] text-sm leading-relaxed text-muted-foreground">
             <p>
               {t(
-                "connectors.providerSettings.feishuLark.faq.botFeatureAnswer",
+                ($) => {
+                  return $.connectors.providerSettings.feishuLark.faq
+                    .botFeatureAnswer;
+                },
                 { provider },
               )}
             </p>
@@ -1571,9 +1796,10 @@ function FeishuSetupFaq() {
               src={platformLarkAddBotFeatureImg}
               width={2112}
               height={1358}
-              alt={t(
-                "connectors.providerSettings.feishuLark.faq.botFeatureImageAlt",
-              )}
+              alt={t(($) => {
+                return $.connectors.providerSettings.feishuLark.faq
+                  .botFeatureImageAlt;
+              })}
             />
           </div>
         </details>
@@ -1586,13 +1812,19 @@ function FeishuSetupFaq() {
             />
             <span>
               {t(
-                "connectors.providerSettings.feishuLark.faq.challengeQuestion",
+                ($) => {
+                  return $.connectors.providerSettings.feishuLark.faq
+                    .challengeQuestion;
+                },
                 { provider },
               )}
             </span>
           </summary>
           <p className="mt-2 pl-[25px] text-sm leading-relaxed text-muted-foreground">
-            {t("connectors.providerSettings.feishuLark.faq.challengeAnswer")}
+            {t(($) => {
+              return $.connectors.providerSettings.feishuLark.faq
+                .challengeAnswer;
+            })}
           </p>
         </details>
         <details className="group px-4 py-4 sm:px-5">
@@ -1603,13 +1835,20 @@ function FeishuSetupFaq() {
               className="mt-0.5 shrink-0 transition-transform group-open:rotate-90"
             />
             <span>
-              {t("connectors.providerSettings.feishuLark.faq.approvalQuestion")}
+              {t(($) => {
+                return $.connectors.providerSettings.feishuLark.faq
+                  .approvalQuestion;
+              })}
             </span>
           </summary>
           <p className="mt-2 pl-[25px] text-sm leading-relaxed text-muted-foreground">
-            {t("connectors.providerSettings.feishuLark.faq.approvalAnswer", {
-              provider,
-            })}
+            {t(
+              ($) => {
+                return $.connectors.providerSettings.feishuLark.faq
+                  .approvalAnswer;
+              },
+              { provider },
+            )}
           </p>
         </details>
       </div>
@@ -1764,13 +2003,21 @@ export function FeishuSetupPage() {
         backPath={
           platform === "lark" ? ROUTES.settingsLark : ROUTES.settingsFeishu
         }
-        backLabel={t("connectors.providerSettings.feishuLark.bots", {
-          provider,
-        })}
+        backLabel={t(
+          ($) => {
+            return $.connectors.providerSettings.feishuLark.bots;
+          },
+          { provider },
+        )}
       />
       {hasError ? (
         <p role="alert" className="p-8 text-sm text-destructive">
-          {t("connectors.providerSettings.feishuLark.loadError", { provider })}
+          {t(
+            ($) => {
+              return $.connectors.providerSettings.feishuLark.loadError;
+            },
+            { provider },
+          )}
         </p>
       ) : !active || !orgData ? (
         <div
@@ -1782,9 +2029,13 @@ export function FeishuSetupPage() {
         </div>
       ) : !orgData.isAdmin ? (
         <p className="p-8 text-sm text-muted-foreground">
-          {t("connectors.providerSettings.feishuLark.dialogAdminRequired", {
-            provider,
-          })}
+          {t(
+            ($) => {
+              return $.connectors.providerSettings.feishuLark
+                .dialogAdminRequired;
+            },
+            { provider },
+          )}
         </p>
       ) : (
         <FeishuSetupWizard data={data} readOnly={readOnly} onClose={close} />
@@ -1808,7 +2059,9 @@ function FeishuUninstallDialog({ bots }: { bots: FeishuBotInstallation[] }) {
   const title =
     bot?.tenantName ??
     bot?.appId ??
-    t("connectors.providerSettings.feishuLark.uninstallTargetFallback");
+    t(($) => {
+      return $.connectors.providerSettings.feishuLark.uninstallTargetFallback;
+    });
   return (
     <Dialog
       open={Boolean(bot)}
@@ -1818,18 +2071,28 @@ function FeishuUninstallDialog({ bots }: { bots: FeishuBotInstallation[] }) {
         }
       }}
     >
-      <DialogContent closeLabel={t("connectors.actions.close")}>
+      <DialogContent
+        closeLabel={t(($) => {
+          return $.connectors.actions.close;
+        })}
+      >
         <DialogHeader>
           <DialogTitle>
-            {t("connectors.providerSettings.feishuLark.uninstallTitle", {
-              provider,
-            })}
+            {t(
+              ($) => {
+                return $.connectors.providerSettings.feishuLark.uninstallTitle;
+              },
+              { provider },
+            )}
           </DialogTitle>
           <DialogDescription>
-            {t("connectors.providerSettings.feishuLark.uninstallDescription", {
-              bot: title,
-              brandName,
-            })}
+            {t(
+              ($) => {
+                return $.connectors.providerSettings.feishuLark
+                  .uninstallDescription;
+              },
+              { bot: title, brandName },
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
@@ -1841,7 +2104,9 @@ function FeishuUninstallDialog({ bots }: { bots: FeishuBotInstallation[] }) {
               setUninstallInstallationId(null);
             }}
           >
-            {t("connectors.actions.cancel")}
+            {t(($) => {
+              return $.connectors.actions.cancel;
+            })}
           </Button>
           <Button
             type="button"
@@ -1859,8 +2124,12 @@ function FeishuUninstallDialog({ bots }: { bots: FeishuBotInstallation[] }) {
             }}
           >
             {uninstalling
-              ? t("connectors.actions.uninstalling")
-              : t("connectors.actions.uninstall")}
+              ? t(($) => {
+                  return $.connectors.actions.uninstalling;
+                })
+              : t(($) => {
+                  return $.connectors.actions.uninstall;
+                })}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1942,13 +2211,13 @@ export function FeishuSettingsPage() {
     <div className="flex min-h-0 flex-1 flex-col">
       <FeishuPageHeader
         title={feishuPlatformName(platform)}
-        description={t(
-          "connectors.providerSettings.feishuLark.pageDescription",
-        )}
+        description={t(($) => {
+          return $.connectors.providerSettings.feishuLark.pageDescription;
+        })}
         backPath={ROUTES.works}
-        backLabel={t(
-          "connectors.providerSettings.feishuLark.backToIntegrations",
-        )}
+        backLabel={t(($) => {
+          return $.connectors.providerSettings.feishuLark.backToIntegrations;
+        })}
       />
       <main className="flex-1 overflow-auto px-4 pb-safe-or-8 pt-3 sm:px-6">
         <div className="mx-auto flex max-w-[900px] flex-col gap-4">

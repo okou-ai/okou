@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { integrationsTelegramMessageContract } from "@okouai/api-contracts/contracts/integrations";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { sendMessage } from "../external/telegram-client";
 import {
@@ -89,13 +89,15 @@ const sendMessageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const telegramWriteRoute = bindOrgAuth({
+const telegramWriteAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
   requiredCapability: "telegram:write",
-});
+} as const;
 
 export const integrationsTelegramMessageRoutes: readonly RouteEntry[] = [
-  telegramWriteRoute(
-    integrationsTelegramMessageContract.sendMessage,
-    sendMessageInner$,
-  ),
+  {
+    route: integrationsTelegramMessageContract.sendMessage,
+    handler: authRoute(telegramWriteAuth, sendMessageInner$),
+  },
 ];

@@ -228,11 +228,15 @@ export function QuestConnectorPicker({
         {catalogLoadable.state !== "hasError" ? (
           <LoadingSkeleton
             className="px-4 py-6"
-            label={t("chat.homePage.getStarted.intro.connector.pickerLoading")}
+            label={t(($) => {
+              return $.chat.homePage.getStarted.intro.connector.pickerLoading;
+            })}
           />
         ) : (
           <p role="alert" className="px-4 py-6 text-sm text-muted-foreground">
-            {t("chat.homePage.getStarted.intro.connector.pickerFailed")}
+            {t(($) => {
+              return $.chat.homePage.getStarted.intro.connector.pickerFailed;
+            })}
           </p>
         )}
       </>
@@ -266,9 +270,9 @@ export function QuestConnectorPicker({
         >
           <ScrollArea.Content className="flex flex-col gap-3.5">
             <ConnectorGroup
-              heading={t(
-                "chat.homePage.getStarted.intro.connector.notConnected",
-              )}
+              heading={t(($) => {
+                return $.chat.homePage.getStarted.intro.connector.notConnected;
+              })}
               connectors={connectors.filter((connector) => {
                 return !connector.connected;
               })}
@@ -276,7 +280,9 @@ export function QuestConnectorPicker({
               onSelect={select}
             />
             <ConnectorGroup
-              heading={t("chat.homePage.getStarted.intro.connector.connected")}
+              heading={t(($) => {
+                return $.chat.homePage.getStarted.intro.connector.connected;
+              })}
               connectors={connectors.filter((connector) => {
                 return connector.connected;
               })}

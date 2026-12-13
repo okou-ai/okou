@@ -238,7 +238,11 @@ const restoreOnboardingRequestDraft$ = command(
     await set(draft.restoreAttachments$, attachments, signal);
     checkOwner();
     if (get(draft.attachments$).length !== files.length) {
-      throw new Error(i18n.t("onboarding.prefillSendFailed"));
+      throw new Error(
+        i18n.t(($) => {
+          return $.onboarding.prefillSendFailed;
+        }),
+      );
     }
     return { draft, attachments, handoff };
   },
@@ -256,7 +260,11 @@ const validateOnboardingModel$ = command(
         return choice.id === model && isV2ModelAvailable(choice);
       })
     ) {
-      throw new Error(i18n.t("chat.composer.selectedModelUnavailableToast"));
+      throw new Error(
+        i18n.t(($) => {
+          return $.chat.composer.selectedModelUnavailableToast;
+        }),
+      );
     }
   },
 );
@@ -281,7 +289,11 @@ export const runOnboardingRequest$ = command(
     // Guard the command as well as the controls, before resolving, saving or
     // completing anything. Output instructions count toward the wire limit.
     if (prompt.length > MARKETING_HANDOFF_PROMPT_MAX_CHARS) {
-      throw new Error(i18n.t("onboarding.sourcesFirst.prompt.tooLong"));
+      throw new Error(
+        i18n.t(($) => {
+          return $.onboarding.sourcesFirst.prompt.tooLong;
+        }),
+      );
     }
     if (get(hasUnresolvedOnboardingPastedFiles$)) {
       return;
@@ -386,7 +398,11 @@ export const runOnboardingRequest$ = command(
     );
     signal.throwIfAborted();
     if (!sent) {
-      throw new Error(i18n.t("onboarding.prefillSendFailed"));
+      throw new Error(
+        i18n.t(($) => {
+          return $.onboarding.prefillSendFailed;
+        }),
+      );
     }
   },
 );
@@ -438,7 +454,11 @@ export const sendOnboardingPrefillRequest$ = command(
     );
     signal.throwIfAborted();
     if (!sent) {
-      throw new Error(i18n.t("onboarding.prefillSendFailed"));
+      throw new Error(
+        i18n.t(($) => {
+          return $.onboarding.prefillSendFailed;
+        }),
+      );
     }
   },
 );
@@ -451,7 +471,11 @@ export const runPromptOnboarding$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
     if (get(searchParams$).has("prefill")) {
       if (get(onboardingPromptTooLong$)) {
-        throw new Error(i18n.t("onboarding.sourcesFirst.prompt.tooLong"));
+        throw new Error(
+          i18n.t(($) => {
+            return $.onboarding.sourcesFirst.prompt.tooLong;
+          }),
+        );
       }
       if (get(hasUnresolvedOnboardingPastedFiles$)) {
         return;

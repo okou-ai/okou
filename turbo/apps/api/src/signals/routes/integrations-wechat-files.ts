@@ -12,7 +12,7 @@ import { wechatMessages } from "@okouai/db/schema/wechat";
 import { badRequestMessage, notFound } from "../../lib/error";
 import { isAllowedUploadType } from "../../lib/uploads-constants";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, queryOf } from "../context/request";
 import { writeDb$ } from "../external/db";
 import { downloadWechatMedia } from "../external/wechat-media";
@@ -183,14 +183,20 @@ const writeAuth = {
   requiredCapability: "wechat:write",
 } as const;
 
-const writeRoute = bindAuth(writeAuth);
-const downloadRoute = bindAuth({
-  ...writeAuth,
-  requiredCapability: "wechat:read",
-});
-
 export const integrationsWechatFileRoutes: readonly RouteEntry[] = [
-  writeRoute(integrationsWechatUploadInitContract.init, init$),
-  writeRoute(integrationsWechatUploadCompleteContract.complete, complete$),
-  downloadRoute(integrationsWechatDownloadFileContract.download, download$),
+  {
+    route: integrationsWechatUploadInitContract.init,
+    handler: authRoute(writeAuth, init$),
+  },
+  {
+    route: integrationsWechatUploadCompleteContract.complete,
+    handler: authRoute(writeAuth, complete$),
+  },
+  {
+    route: integrationsWechatDownloadFileContract.download,
+    handler: authRoute(
+      { ...writeAuth, requiredCapability: "wechat:read" },
+      download$,
+    ),
+  },
 ];

@@ -26,7 +26,9 @@ export function NewCustomConnectorButton() {
   const openCreate = useSet(openCustomConnectorCreateDialog$);
   return (
     <DirectoryAddButton
-      label={t("connectors.custom.create.title")}
+      label={t(($) => {
+        return $.connectors.custom.create.title;
+      })}
       onClick={openCreate}
     />
   );
@@ -61,19 +63,27 @@ function DirectoryCustomSection({
   }
   return (
     <section
-      aria-label={t("connectors.catalog.directory.custom")}
+      aria-label={t(($) => {
+        return $.connectors.catalog.directory.custom;
+      })}
       className="flex flex-col gap-3"
     >
       <h2 className="text-sm font-medium text-muted-foreground">
-        {t("connectors.catalog.directory.custom")}
+        {t(($) => {
+          return $.connectors.catalog.directory.custom;
+        })}
       </h2>
       {sourceState === "hasError" ? (
         <DirectoryLoadError
-          message={t("connectors.catalog.directory.customLoadFailed")}
+          message={t(($) => {
+            return $.connectors.catalog.directory.customLoadFailed;
+          })}
         />
       ) : sourceState === "loading" ? (
         <LoadingSkeleton
-          label={t("connectors.catalog.directory.loading")}
+          label={t(($) => {
+            return $.connectors.catalog.directory.loading;
+          })}
           variant="cards"
         />
       ) : connectors.length > 0 ? (
@@ -81,10 +91,16 @@ function DirectoryCustomSection({
       ) : (
         <p className="text-sm text-muted-foreground">
           {searching
-            ? t("connectors.catalog.directory.noCustomMatches")
+            ? t(($) => {
+                return $.connectors.catalog.directory.noCustomMatches;
+              })
             : isAdmin
-              ? t("connectors.catalog.directory.emptyCustom")
-              : t("connectors.custom.emptyMember")}
+              ? t(($) => {
+                  return $.connectors.catalog.directory.emptyCustom;
+                })
+              : t(($) => {
+                  return $.connectors.custom.emptyMember;
+                })}
         </p>
       )}
     </section>
@@ -105,8 +121,15 @@ function DirectoryEmpty({
     <div className="flex flex-col items-center gap-3 py-12 text-sm text-muted-foreground">
       <p>
         {scoped
-          ? t("connectors.catalog.directory.noCategoryMatches")
-          : t("connectors.catalog.empty.search", { search: search.trim() })}
+          ? t(($) => {
+              return $.connectors.catalog.directory.noCategoryMatches;
+            })
+          : t(
+              ($) => {
+                return $.connectors.catalog.empty.search;
+              },
+              { search: search.trim() },
+            )}
       </p>
       {scoped ? (
         <Button
@@ -116,7 +139,9 @@ function DirectoryEmpty({
             openScope({ kind: "all" });
           }}
         >
-          {t("connectors.catalog.directory.searchAll")}
+          {t(($) => {
+            return $.connectors.catalog.directory.searchAll;
+          })}
         </Button>
       ) : isAdmin ? (
         <NewCustomConnectorButton />
@@ -184,15 +209,21 @@ function DiscoverDirectoryContent({
     <>
       {builtinState === "hasError" ? (
         <DirectoryLoadError
-          message={t("connectors.catalog.directory.builtinLoadFailed")}
+          message={t(($) => {
+            return $.connectors.catalog.directory.builtinLoadFailed;
+          })}
         />
       ) : search && category === null && builtinCount > 0 ? (
         <section
-          aria-label={t("connectors.catalog.directory.builtin")}
+          aria-label={t(($) => {
+            return $.connectors.catalog.directory.builtin;
+          })}
           className="flex flex-col gap-3"
         >
           <h2 className="text-sm font-medium text-muted-foreground">
-            {t("connectors.catalog.directory.builtin")}
+            {t(($) => {
+              return $.connectors.catalog.directory.builtin;
+            })}
           </h2>
           {builtin}
         </section>

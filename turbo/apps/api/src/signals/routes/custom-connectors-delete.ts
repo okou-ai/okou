@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { customConnectorByIdContract } from "@okouai/api-contracts/contracts/custom-connectors";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { pathParamsOf } from "../context/request";
 import { deleteCustomConnector$ } from "../services/custom-connector.service";
 import type { RouteEntry } from "../route-entry";
@@ -38,8 +38,16 @@ const deleteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 204 as const, body: undefined };
 });
 
-const deleteRoute = bindOrgAuth({ requiredCapability: "connector:write" });
-
 export const customConnectorsDeleteRoutes: readonly RouteEntry[] = [
-  deleteRoute(customConnectorByIdContract.delete, deleteInner$),
+  {
+    route: customConnectorByIdContract.delete,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "connector:write",
+      },
+      deleteInner$,
+    ),
+  },
 ];

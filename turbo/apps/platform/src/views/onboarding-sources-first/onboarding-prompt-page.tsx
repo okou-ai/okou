@@ -119,14 +119,22 @@ function OnboardingPastedFile({
         {result.state === "loading" && (
           <LoadingSkeleton
             variant="text"
-            label={t("chat.attachments.loadingFile", { filename: file.name })}
+            label={t(
+              ($) => {
+                return $.chat.attachments.loadingFile;
+              },
+              { filename: file.name },
+            )}
           />
         )}
         {result.state === "hasError" && (
           <p role="alert" className="text-xs text-destructive">
-            {t("onboarding.sourcesFirst.prompt.uploadFailed", {
-              filename: file.name,
-            })}
+            {t(
+              ($) => {
+                return $.onboarding.sourcesFirst.prompt.uploadFailed;
+              },
+              { filename: file.name },
+            )}
           </p>
         )}
       </div>
@@ -139,12 +147,19 @@ function OnboardingPastedFile({
             detach(retry(file, pageSignal), Reason.DomCallback);
           }}
         >
-          {t("artifacts.actions.retry")}
+          {t(($) => {
+            return $.artifacts.actions.retry;
+          })}
         </Button>
       )}
       <IconButton
         type="button"
-        aria-label={t("chat.attachments.remove", { filename: file.name })}
+        aria-label={t(
+          ($) => {
+            return $.chat.attachments.remove;
+          },
+          { filename: file.name },
+        )}
         onClick={() => {
           remove(file);
         }}
@@ -174,10 +189,12 @@ function OnboardingPromptFeedback({
           tooLong && "text-destructive",
         )}
       >
-        {t("onboarding.sourcesFirst.prompt.characterCount", {
-          current: characterCount,
-          max: MARKETING_HANDOFF_PROMPT_MAX_CHARS,
-        })}
+        {t(
+          ($) => {
+            return $.onboarding.sourcesFirst.prompt.characterCount;
+          },
+          { current: characterCount, max: MARKETING_HANDOFF_PROMPT_MAX_CHARS },
+        )}
       </p>
       {tooLong && (
         <p
@@ -185,7 +202,9 @@ function OnboardingPromptFeedback({
           role="alert"
           className="text-sm text-destructive"
         >
-          {t("onboarding.sourcesFirst.prompt.tooLong")}
+          {t(($) => {
+            return $.onboarding.sourcesFirst.prompt.tooLong;
+          })}
         </p>
       )}
       {pasteRejection && (
@@ -229,7 +248,9 @@ function OnboardingPromptAttachments({ busy }: { readonly busy: boolean }) {
   }
   return (
     <ul
-      aria-label={t("chat.attachments.title")}
+      aria-label={t(($) => {
+        return $.chat.attachments.title;
+      })}
       className="space-y-1 text-sm text-muted-foreground"
     >
       {fileLabels.map((file) => {
@@ -239,9 +260,12 @@ function OnboardingPromptAttachments({ busy }: { readonly busy: boolean }) {
             <IconButton
               type="button"
               disabled={busy}
-              aria-label={t("chat.attachments.remove", {
-                filename: file.filename,
-              })}
+              aria-label={t(
+                ($) => {
+                  return $.chat.attachments.remove;
+                },
+                { filename: file.filename },
+              )}
               onClick={() => {
                 removeFile(file);
               }}
@@ -285,7 +309,9 @@ export function OnboardingSourcesFirstPromptPage() {
   const promptInput = (
     <Textarea
       id="onboarding-prompt"
-      aria-label={t("onboarding.make.promptLabel")}
+      aria-label={t(($) => {
+        return $.onboarding.make.promptLabel;
+      })}
       value={prompt}
       disabled={busy}
       aria-invalid={tooLong || undefined}
@@ -309,9 +335,15 @@ export function OnboardingSourcesFirstPromptPage() {
     <OnboardingStepLayout
       currentStep={1}
       totalSteps={1}
-      title={t("onboarding.make.promptTitle")}
-      description={t("onboarding.sourcesFirst.prompt.intro")}
-      mobileTitle={t("onboarding.sourcesFirst.mobile.promptTitle")}
+      title={t(($) => {
+        return $.onboarding.make.promptTitle;
+      })}
+      description={t(($) => {
+        return $.onboarding.sourcesFirst.prompt.intro;
+      })}
+      mobileTitle={t(($) => {
+        return $.onboarding.sourcesFirst.mobile.promptTitle;
+      })}
       mobileDescription=""
       mobileFooter={<OnboardingSecurityLink />}
       supplement={<OnboardingCompliance />}
@@ -344,10 +376,14 @@ export function OnboardingSourcesFirstPromptPage() {
               id="onboarding-prompt-connectors-title"
               className="text-sm font-medium"
             >
-              {t("onboarding.sourcesFirst.prompt.connectorsTitle")}
+              {t(($) => {
+                return $.onboarding.sourcesFirst.prompt.connectorsTitle;
+              })}
             </h2>
             <p className="text-sm leading-relaxed text-muted-foreground">
-              {t("onboarding.sourcesFirst.prompt.connectorsDescription")}
+              {t(($) => {
+                return $.onboarding.sourcesFirst.prompt.connectorsDescription;
+              })}
             </p>
           </div>
           <OnboardingConnectorSetup

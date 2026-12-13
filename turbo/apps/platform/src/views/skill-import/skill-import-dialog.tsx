@@ -36,8 +36,12 @@ import {
 function useProviderName(provider: SkillImportProvider): string {
   const { t } = useTranslation();
   return provider === "codex"
-    ? t("onboarding.sourcesFirst.subscription.codex")
-    : t("onboarding.sourcesFirst.subscription.claudeCode");
+    ? t(($) => {
+        return $.onboarding.sourcesFirst.subscription.codex;
+      })
+    : t(($) => {
+        return $.onboarding.sourcesFirst.subscription.claudeCode;
+      });
 }
 
 /** The tool picker and the prompt written for it. */
@@ -53,7 +57,9 @@ function SkillImportPromptSection() {
   return (
     <div className="flex flex-col gap-4">
       <SegmentControl
-        aria-label={t("workflows.skillImport.providerLabel")}
+        aria-label={t(($) => {
+          return $.workflows.skillImport.providerLabel;
+        })}
         value={provider}
         onValueChange={(value: SkillImportProvider) => {
           selectProvider(value);
@@ -61,10 +67,14 @@ function SkillImportPromptSection() {
         className="self-start"
       >
         <SegmentControlItem value="claudeCode">
-          {t("onboarding.sourcesFirst.subscription.claudeCode")}
+          {t(($) => {
+            return $.onboarding.sourcesFirst.subscription.claudeCode;
+          })}
         </SegmentControlItem>
         <SegmentControlItem value="codex">
-          {t("onboarding.sourcesFirst.subscription.codex")}
+          {t(($) => {
+            return $.onboarding.sourcesFirst.subscription.codex;
+          })}
         </SegmentControlItem>
       </SegmentControl>
       <SkillImportPanel
@@ -88,9 +98,15 @@ function SkillImportDialogContent() {
   return (
     <DialogContent smMaxWidth={640} showCloseButton={false}>
       <DialogHeader>
-        <DialogTitle>{t("workflows.skillImport.title")}</DialogTitle>
+        <DialogTitle>
+          {t(($) => {
+            return $.workflows.skillImport.title;
+          })}
+        </DialogTitle>
         <DialogDescription>
-          {t("workflows.skillImport.description")}
+          {t(($) => {
+            return $.workflows.skillImport.description;
+          })}
         </DialogDescription>
       </DialogHeader>
       {/* The dialog body is a grid, whose items would otherwise grow to
@@ -118,7 +134,9 @@ function SkillImportDialogContent() {
             close();
           }}
         >
-          {t("workflows.common.close")}
+          {t(($) => {
+            return $.workflows.common.close;
+          })}
         </Button>
         <Link
           pathname={ROUTES.workflows}
@@ -132,7 +150,9 @@ function SkillImportDialogContent() {
             }
           }}
         >
-          {t("workflows.skillImport.viewWorkflows")}
+          {t(($) => {
+            return $.workflows.skillImport.viewWorkflows;
+          })}
         </Link>
       </DialogFooter>
     </DialogContent>

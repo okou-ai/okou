@@ -5,7 +5,7 @@ import { command, computed } from "ccstate";
 
 import { notFound, resourceUnavailable } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { waitUntil } from "../context/wait-until";
@@ -119,17 +119,41 @@ const remove$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 204 as const, body: undefined };
 });
 
-const listRoute = bindOrgAuth({
-  requiredCapability: "chat-thread:read",
-  oauthScope: "okou:chat:read",
-});
-const feedbackWriteRoute = bindOrgAuth({
-  requiredCapability: "chat-thread:write",
-  oauthScope: "okou:chat:manage",
-});
-
 export const chatResponseFeedbackRoutes: readonly RouteEntry[] = [
-  listRoute(chatResponseFeedbackContract.list, list$),
-  feedbackWriteRoute(chatResponseFeedbackContract.upsert, upsert$),
-  feedbackWriteRoute(chatResponseFeedbackContract.remove, remove$),
+  {
+    route: chatResponseFeedbackContract.list,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "chat-thread:read",
+        oauthScope: "okou:chat:read",
+      },
+      list$,
+    ),
+  },
+  {
+    route: chatResponseFeedbackContract.upsert,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "chat-thread:write",
+        oauthScope: "okou:chat:manage",
+      },
+      upsert$,
+    ),
+  },
+  {
+    route: chatResponseFeedbackContract.remove,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "chat-thread:write",
+        oauthScope: "okou:chat:manage",
+      },
+      remove$,
+    ),
+  },
 ];

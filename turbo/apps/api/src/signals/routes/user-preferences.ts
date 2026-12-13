@@ -15,7 +15,7 @@ import { reconcileExistingMorningBrief$ } from "../services/morning-brief-prefer
 
 import { badRequestMessage, conflict } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { orgRoute } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import { initializeMemberMemory$ } from "../services/member-memory-initialization.service";
@@ -259,7 +259,25 @@ const initializeUserPreferencesInner$ = command(
 );
 
 export const userPreferencesRoutes: readonly RouteEntry[] = [
-  orgRoute(userPreferencesContract.initialize, initializeUserPreferencesInner$),
-  orgRoute(userPreferencesContract.get, getUserPreferencesInner$),
-  orgRoute(userPreferencesContract.update, updateUserPreferencesInner$),
+  {
+    route: userPreferencesContract.initialize,
+    handler: authRoute(
+      { requireOrganization: true, missingOrganizationStatus: 401 },
+      initializeUserPreferencesInner$,
+    ),
+  },
+  {
+    route: userPreferencesContract.get,
+    handler: authRoute(
+      { requireOrganization: true, missingOrganizationStatus: 401 },
+      getUserPreferencesInner$,
+    ),
+  },
+  {
+    route: userPreferencesContract.update,
+    handler: authRoute(
+      { requireOrganization: true, missingOrganizationStatus: 401 },
+      updateUserPreferencesInner$,
+    ),
+  },
 ];

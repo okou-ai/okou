@@ -11,7 +11,9 @@ export const setupGithubConnectPage$ = command(
     set(updatePage$, createElement(GithubConnectPage));
     set(
       updateDocumentTitle$,
-      i18n.t("connectors.providerConnect.github.connectTitle"),
+      i18n.t(($) => {
+        return $.connectors.providerConnect.github.connectTitle;
+      }),
     );
     await set(hideAppSkeleton$, signal);
   },

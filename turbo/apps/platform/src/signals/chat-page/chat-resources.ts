@@ -39,7 +39,11 @@ export const copyChatResourceArtifact$ = command(
       return;
     }
     if (url === null) {
-      toast.error(i18n.t("chat.sharing.copyFailed"));
+      toast.error(
+        i18n.t(($) => {
+          return $.chat.sharing.copyFailed;
+        }),
+      );
       return;
     }
     const currentUrl = currentHostedSiteUrl(
@@ -49,9 +53,17 @@ export const copyChatResourceArtifact$ = command(
     const copied = await writeToClipboard(publicAttachmentUrl(currentUrl));
     signal.throwIfAborted();
     if (copied) {
-      toast.success(i18n.t("chat.sharing.linkCopied"));
+      toast.success(
+        i18n.t(($) => {
+          return $.chat.sharing.linkCopied;
+        }),
+      );
     } else {
-      toast.error(i18n.t("chat.sharing.copyFailed"));
+      toast.error(
+        i18n.t(($) => {
+          return $.chat.sharing.copyFailed;
+        }),
+      );
     }
   },
 );

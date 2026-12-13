@@ -9,10 +9,17 @@ export function ConnectorCatalogReleaseBlock() {
   const { t } = useTranslation();
   const release = useLoadable(connectorCatalogRelease$);
   const catalog = release.state === "hasData" ? release.data : null;
-  const unavailable = t("settings.buildInfo.unavailable");
+  const unavailable = t(($) => {
+    return $.settings.buildInfo.unavailable;
+  });
   const placeholder =
     release.state === "loading" ? (
-      <LoadingSkeleton variant="text" label={t("settings.buildInfo.loading")} />
+      <LoadingSkeleton
+        variant="text"
+        label={t(($) => {
+          return $.settings.buildInfo.loading;
+        })}
+      />
     ) : (
       unavailable
     );
@@ -30,12 +37,16 @@ export function ConnectorCatalogReleaseBlock() {
           id="connector-catalog-release-title"
           className="text-sm font-medium text-foreground"
         >
-          {t("settings.connectorCatalog.title")}
+          {t(($) => {
+            return $.settings.connectorCatalog.title;
+          })}
         </h3>
         <dl className="grid min-w-0 gap-4 sm:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-1">
             <dt className="text-xs text-muted-foreground">
-              {t("settings.connectorCatalog.version")}
+              {t(($) => {
+                return $.settings.connectorCatalog.version;
+              })}
             </dt>
             <dd className="break-all font-mono text-sm text-foreground">
               {catalog?.catalogVersion ?? placeholder}
@@ -43,7 +54,9 @@ export function ConnectorCatalogReleaseBlock() {
           </div>
           <div className="flex min-w-0 flex-col gap-1">
             <dt className="text-xs text-muted-foreground">
-              {t("settings.connectorCatalog.schemaVersion")}
+              {t(($) => {
+                return $.settings.connectorCatalog.schemaVersion;
+              })}
             </dt>
             <dd className="font-mono text-sm text-foreground">
               {catalog?.schemaVersion ?? placeholder}
@@ -51,7 +64,9 @@ export function ConnectorCatalogReleaseBlock() {
           </div>
           <div className="flex min-w-0 flex-col gap-1 sm:col-span-2">
             <dt className="text-xs text-muted-foreground">
-              {t("settings.connectorCatalog.hash")}
+              {t(($) => {
+                return $.settings.connectorCatalog.hash;
+              })}
             </dt>
             <dd className="break-all rounded-md bg-muted/40 px-2 py-1.5 font-mono text-[11px] leading-4 text-foreground">
               {catalog?.catalogDigest ?? placeholder}

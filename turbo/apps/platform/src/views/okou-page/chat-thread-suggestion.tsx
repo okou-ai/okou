@@ -187,7 +187,9 @@ export function ComposerMentionSuggestionMenu({
             role="status"
             className="mt-1.5 flex h-8 items-center px-2 text-sm text-muted-foreground"
           >
-            {t("sidebar.noResults")}
+            {t(($) => {
+              return $.sidebar.noResults;
+            })}
           </div>
         )}
       </div>

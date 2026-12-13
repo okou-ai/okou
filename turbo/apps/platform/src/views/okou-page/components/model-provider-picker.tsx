@@ -78,7 +78,9 @@ export function ProBadge() {
   const { t } = useTranslation();
   return (
     <span className="shrink-0 rounded bg-primary px-1.5 py-0.5 text-[11px] font-medium leading-none text-primary-foreground">
-      {t("settings.models.picker.pro")}
+      {t(($) => {
+        return $.settings.models.picker.pro;
+      })}
     </span>
   );
 }
@@ -419,21 +421,29 @@ function EnabledExplicitModelFirstModelPicker({
           loading ? (
             <LoadingSkeleton
               className="px-2 py-2"
-              label={t("settings.models.picker.loading")}
+              label={t(($) => {
+                return $.settings.models.picker.loading;
+              })}
             />
           ) : (
             <p role="alert" className="px-2 py-2 text-sm text-muted-foreground">
-              {t("settings.models.picker.loadError")}
+              {t(($) => {
+                return $.settings.models.picker.loadError;
+              })}
             </p>
           )
         ) : models.length === 0 ? (
           <p role="status" className="px-2 py-2 text-sm text-muted-foreground">
-            {t("settings.models.picker.noConfiguredModels")}
+            {t(($) => {
+              return $.settings.models.picker.noConfiguredModels;
+            })}
           </p>
         ) : (
           <SelectGroup>
             <SelectLabel className="pl-2 pr-8 py-1.5 text-xs font-medium text-muted-foreground">
-              {t("settings.models.picker.models")}
+              {t(($) => {
+                return $.settings.models.picker.models;
+              })}
             </SelectLabel>
             {models.map((runModel) => {
               return (
@@ -465,7 +475,10 @@ export function ModelProviderPicker({
 }: ModelProviderPickerProps) {
   const { t } = useTranslation();
   const resolvedPlaceholder =
-    placeholder ?? t("settings.models.picker.inheritDefault");
+    placeholder ??
+    t(($) => {
+      return $.settings.models.picker.inheritDefault;
+    });
   if (disabled) {
     return (
       <ModelFirstDisabledPickerLabel

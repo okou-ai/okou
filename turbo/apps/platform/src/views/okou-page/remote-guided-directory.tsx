@@ -68,14 +68,18 @@ function PrivateNetworkGroupRows({
       return {
         config,
         kind: "tailscale" as const,
-        label: t("tailscale.title"),
+        label: t(($) => {
+          return $.tailscale.title;
+        }),
       };
     }),
     ...(cf ?? []).map((config) => {
       return {
         config,
         kind: "cloudflare" as const,
-        label: t("cloudflareAccess.title"),
+        label: t(($) => {
+          return $.cloudflareAccess.title;
+        }),
       };
     }),
   ];
@@ -97,7 +101,12 @@ function PrivateNetworkGroupRows({
           config.scope === "personal" ||
           (admin.state === "hasData" && admin.data);
         const count = privateNetworkHostCount(config);
-        const countLabel = t("remoteNetworkScope.connectionCount", { count });
+        const countLabel = t(
+          ($) => {
+            return $.remoteNetworkScope.connectionCount;
+          },
+          { count },
+        );
         return (
           <li key={`${kind}:${config.id}`} aria-label={config.name}>
             <RemoteDirectoryCard
@@ -166,11 +175,23 @@ function PrivateNetworkRows({
   };
   const tailscale =
     ts?.filter((n) => {
-      return matches(n.name, n.scope, t("tailscale.title"));
+      return matches(
+        n.name,
+        n.scope,
+        t(($) => {
+          return $.tailscale.title;
+        }),
+      );
     }) ?? [];
   const cloudflare =
     cf?.filter((n) => {
-      return matches(n.name, n.scope, t("cloudflareAccess.title"));
+      return matches(
+        n.name,
+        n.scope,
+        t(($) => {
+          return $.cloudflareAccess.title;
+        }),
+      );
     }) ?? [];
   if (
     search &&
@@ -181,7 +202,11 @@ function PrivateNetworkRows({
     (ts.length || cf.length)
   ) {
     return (
-      <DirectoryMessage>{t("remoteNetworkScope.noMatches")}</DirectoryMessage>
+      <DirectoryMessage>
+        {t(($) => {
+          return $.remoteNetworkScope.noMatches;
+        })}
+      </DirectoryMessage>
     );
   }
   return (
@@ -248,7 +273,11 @@ function PrivateNetworkConnectionsDialog({
         contentClassName="flex flex-col"
       >
         <DialogHeader>
-          <DialogTitle>{t("remoteControlSetup.linkedConnections")}</DialogTitle>
+          <DialogTitle>
+            {t(($) => {
+              return $.remoteControlSetup.linkedConnections;
+            })}
+          </DialogTitle>
           <DialogDescription className="break-words text-sm">
             {config.name}
           </DialogDescription>
@@ -262,7 +291,9 @@ function PrivateNetworkConnectionsDialog({
         </DialogBody>
         <RemoteDialogFooter>
           <Button type="button" variant="secondary" onClick={close}>
-            {t("privateNetworkDialog.done")}
+            {t(($) => {
+              return $.privateNetworkDialog.done;
+            })}
           </Button>
         </RemoteDialogFooter>
       </DialogContent>
@@ -294,24 +325,34 @@ function OwnerPrivateNetworkPanel({ covered }: { readonly covered: boolean }) {
   return (
     <section
       ref={mount}
-      aria-label={t("remoteControlSetup.networkTitle")}
+      aria-label={t(($) => {
+        return $.remoteControlSetup.networkTitle;
+      })}
       className="grid gap-6"
     >
       {loading && !hasRows && (
         <LoadingSkeleton
           variant="cards"
           count={2}
-          label={t("remoteControlSetup.loading")}
+          label={t(($) => {
+            return $.remoteControlSetup.loading;
+          })}
         />
       )}
       {empty && (
         <DirectoryMessage>
-          {t("remoteControlSetup.networkEmptyTitle")}
+          {t(($) => {
+            return $.remoteControlSetup.networkEmptyTitle;
+          })}
         </DirectoryMessage>
       )}
       {access.state === "hasError" && <CloudflareAccessLoadError />}
       {tailscale.state === "hasError" && (
-        <LoadErrorRow message={t("tailscale.loadFailed")} />
+        <LoadErrorRow
+          message={t(($) => {
+            return $.tailscale.loadFailed;
+          })}
+        />
       )}
       <PrivateNetworkRows ts={ts} cf={cf} />
       {!covered && <PrivateNetworkConnectionsDialog ts={ts} cf={cf} />}

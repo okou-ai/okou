@@ -74,8 +74,12 @@ function SharePermissionChoices({
     {
       audience: "private",
       Icon: LockKeyhole,
-      label: t("artifacts.sharing.onlyMeOption"),
-      description: t("artifacts.sharing.onlyMeDescription"),
+      label: t(($) => {
+        return $.artifacts.sharing.onlyMeOption;
+      }),
+      description: t(($) => {
+        return $.artifacts.sharing.onlyMeDescription;
+      }),
     },
     {
       audience: "organization",
@@ -84,24 +88,39 @@ function SharePermissionChoices({
       // workspace it names, so the unnamed wording stands in for it.
       label:
         organizationName === null
-          ? t("artifacts.sharing.organizationOptionUnnamed")
-          : t("artifacts.sharing.organizationOption", {
-              organization: organizationName,
-            }),
-      description: t("artifacts.sharing.organizationDescription"),
+          ? t(($) => {
+              return $.artifacts.sharing.organizationOptionUnnamed;
+            })
+          : t(
+              ($) => {
+                return $.artifacts.sharing.organizationOption;
+              },
+              {
+                organization: organizationName,
+              },
+            ),
+      description: t(($) => {
+        return $.artifacts.sharing.organizationDescription;
+      }),
     },
     {
       audience: "public",
       Icon: Globe,
-      label: t("artifacts.sharing.publicOption"),
-      description: t("artifacts.sharing.publicDescription"),
+      label: t(($) => {
+        return $.artifacts.sharing.publicOption;
+      }),
+      description: t(($) => {
+        return $.artifacts.sharing.publicDescription;
+      }),
     },
   ] as const;
   // No pending choice is confirmed yet. Keeping every option unchecked also
   // lets native pointer and arrow selection reaffirm the server baseline.
   return (
     <RadioGroup
-      aria-label={t("artifacts.sharing.accessLabel")}
+      aria-label={t(($) => {
+        return $.artifacts.sharing.accessLabel;
+      })}
       disabled={unavailable}
       aria-busy={saving}
       value={saving ? null : (selected ?? null)}
@@ -170,7 +189,9 @@ export function ShareCopyButton({
   readonly onCopy: () => void;
 }) {
   const { t } = useTranslation();
-  const copiedLabel = t("artifacts.sharing.copied");
+  const copiedLabel = t(($) => {
+    return $.artifacts.sharing.copied;
+  });
   return (
     <>
       <Button
@@ -183,7 +204,11 @@ export function ShareCopyButton({
         }}
       >
         {copied ? <Check size={16} /> : <Link2 size={16} />}
-        {copied ? copiedLabel : t("artifacts.sharing.copyLink")}
+        {copied
+          ? copiedLabel
+          : t(($) => {
+              return $.artifacts.sharing.copyLink;
+            })}
       </Button>
       <span role="status" className="sr-only">
         {copied ? copiedLabel : ""}
@@ -237,7 +262,10 @@ export function ShareLoadError({ message }: { readonly message?: string }) {
   return (
     <div className="mt-1.5 flex items-center justify-between gap-3 px-2 py-1">
       <span className="text-xs text-muted-foreground" role="status">
-        {message ?? t("artifacts.sharing.loadFailed")}
+        {message ??
+          t(($) => {
+            return $.artifacts.sharing.loadFailed;
+          })}
       </span>
     </div>
   );
@@ -250,7 +278,12 @@ function ShareSkeleton({
 }) {
   const { t } = useTranslation();
   return (
-    <div role="status" aria-label={t("artifacts.sharing.loadingPermissions")}>
+    <div
+      role="status"
+      aria-label={t(($) => {
+        return $.artifacts.sharing.loadingPermissions;
+      })}
+    >
       {[0, 1, 2].map((index) => {
         return (
           <div
@@ -319,7 +352,9 @@ export function ShareMenuContent({
           aria-hidden="true"
           className="flex items-center gap-2 px-2 pb-1 pt-1 text-xs font-medium text-muted-foreground"
         >
-          {t("artifacts.sharing.accessLabel")}
+          {t(($) => {
+            return $.artifacts.sharing.accessLabel;
+          })}
           {saving && <Loader2 size={14} className="animate-spin" />}
         </div>
       )}
@@ -370,7 +405,12 @@ function ShareButtonPlaceholder({
       variant="quiet"
       size="icon-sm"
       className={className}
-      aria-label={ariaLabel ?? t("artifacts.actions.share")}
+      aria-label={
+        ariaLabel ??
+        t(($) => {
+          return $.artifacts.actions.share;
+        })
+      }
     >
       <Share2 size={iconSize} />
     </Button>
@@ -469,7 +509,9 @@ function ShareSessionMenu({
   const close = useSet(session.close$);
   const copy = useSet(session.copy$);
   const copiedUrl = useGet(session.copiedUrl$);
-  const title = t("artifacts.actions.share");
+  const title = t(($) => {
+    return $.artifacts.actions.share;
+  });
   if (!signal) {
     throw new Error("Artifact sharing session is not mounted");
   }

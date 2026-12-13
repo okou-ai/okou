@@ -29,7 +29,12 @@ export function ArtifactImageNavigationRegion({
       ref={ownerRef}
       role="group"
       tabIndex={0}
-      aria-label={t("artifacts.preview.dialogLabel", { filename })}
+      aria-label={t(
+        ($) => {
+          return $.artifacts.preview.dialogLabel;
+        },
+        { filename },
+      )}
       data-image-navigation-owner
       className="relative h-full min-h-0 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       onKeyDown={(event) => {

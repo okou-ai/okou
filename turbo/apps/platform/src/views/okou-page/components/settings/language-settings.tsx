@@ -37,51 +37,75 @@ function useLanguageSelectItems(
   const items: LanguageSelectItem[] = [
     {
       value: "en-US",
-      label: t("settings.preferences.language.options.english"),
+      label: t(($) => {
+        return $.settings.preferences.language.options.english;
+      }),
     },
     {
       value: "pt-BR",
-      label: t("settings.preferences.language.options.portugueseBrazil"),
+      label: t(($) => {
+        return $.settings.preferences.language.options.portugueseBrazil;
+      }),
     },
     {
       value: "ja-JP",
-      label: t("settings.preferences.language.options.japanese"),
+      label: t(($) => {
+        return $.settings.preferences.language.options.japanese;
+      }),
     },
     {
       value: "ko-KR",
-      label: t("settings.preferences.language.options.korean"),
+      label: t(($) => {
+        return $.settings.preferences.language.options.korean;
+      }),
     },
     {
       value: "id-ID",
-      label: t("settings.preferences.language.options.indonesian"),
+      label: t(($) => {
+        return $.settings.preferences.language.options.indonesian;
+      }),
     },
     {
       value: "de-DE",
-      label: t("settings.preferences.language.options.german"),
+      label: t(($) => {
+        return $.settings.preferences.language.options.german;
+      }),
     },
     {
       value: "es-ES",
-      label: t("settings.preferences.language.options.spanish"),
+      label: t(($) => {
+        return $.settings.preferences.language.options.spanish;
+      }),
     },
     {
       value: "it-IT",
-      label: t("settings.preferences.language.options.italian"),
+      label: t(($) => {
+        return $.settings.preferences.language.options.italian;
+      }),
     },
     {
       value: "fr-FR",
-      label: t("settings.preferences.language.options.french"),
+      label: t(($) => {
+        return $.settings.preferences.language.options.french;
+      }),
     },
     {
       value: "hi-IN",
-      label: t("settings.preferences.language.options.hindi"),
+      label: t(($) => {
+        return $.settings.preferences.language.options.hindi;
+      }),
     },
     {
       value: "zh-Hans",
-      label: t("settings.preferences.language.options.chineseSimplified"),
+      label: t(($) => {
+        return $.settings.preferences.language.options.chineseSimplified;
+      }),
     },
     {
       value: "zh-Hant",
-      label: t("settings.preferences.language.options.chineseTraditional"),
+      label: t(($) => {
+        return $.settings.preferences.language.options.chineseTraditional;
+      }),
     },
   ];
   return items.filter((item) => {
@@ -157,10 +181,15 @@ export function LanguageSettings() {
     <div data-slot="language-setting" className="flex flex-col gap-3">
       <PreferenceCardRow
         icon={Globe}
-        title={t("settings.preferences.language.title")}
-        description={t("settings.preferences.language.description", {
-          brandName,
+        title={t(($) => {
+          return $.settings.preferences.language.title;
         })}
+        description={t(
+          ($) => {
+            return $.settings.preferences.language.description;
+          },
+          { brandName },
+        )}
       >
         <div className="w-full shrink-0 sm:w-40">
           <Select
@@ -170,7 +199,9 @@ export function LanguageSettings() {
             onValueChange={handleChange}
           >
             <SelectTrigger
-              aria-label={t("settings.preferences.language.label")}
+              aria-label={t(($) => {
+                return $.settings.preferences.language.label;
+              })}
               variant="neutral"
             >
               <SelectValue />

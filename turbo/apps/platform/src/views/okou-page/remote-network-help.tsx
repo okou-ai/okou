@@ -72,8 +72,12 @@ function useGuideSteps(
       })
       .join(", "),
     saveAction,
-    clientId: t("remoteNetworkGuide.clientId"),
-    clientSecret: t("remoteNetworkGuide.clientSecret"),
+    clientId: t(($) => {
+      return $.remoteNetworkGuide.clientId;
+    }),
+    clientSecret: t(($) => {
+      return $.remoteNetworkGuide.clientSecret;
+    }),
   };
   const cloudflareStart = useCloudflareStartSteps(values);
   const cloudflareFinish = useCloudflareFinishSteps(values);
@@ -93,14 +97,26 @@ function useCloudflareStartSteps(values: {
   const { t } = useTranslation();
   return [
     {
-      title: t("remoteNetworkGuide.cf2Title", values),
-      path: t("remoteNetworkGuide.cf1c"),
+      title: t(($) => {
+        return $.remoteNetworkGuide.cf2Title;
+      }, values),
+      path: t(($) => {
+        return $.remoteNetworkGuide.cf1c;
+      }),
       href: "https://dash.cloudflare.com/",
-      link: t("remoteNetworkGuide.openCloudflare"),
+      link: t(($) => {
+        return $.remoteNetworkGuide.openCloudflare;
+      }),
       actions: [
-        t("remoteNetworkGuide.cf2a", values),
-        t("remoteNetworkGuide.cf2b", values),
-        t("remoteNetworkGuide.cf2c", values),
+        t(($) => {
+          return $.remoteNetworkGuide.cf2a;
+        }, values),
+        t(($) => {
+          return $.remoteNetworkGuide.cf2b;
+        }, values),
+        t(($) => {
+          return $.remoteNetworkGuide.cf2c;
+        }, values),
       ],
     },
   ];
@@ -115,39 +131,77 @@ function useCloudflareFinishSteps(values: {
   const { t } = useTranslation();
   return [
     {
-      title: t("remoteNetworkGuide.cf3Title", values),
-      description: t("remoteNetworkGuide.cf3b", values),
-      path: t("remoteNetworkGuide.cf3a"),
+      title: t(($) => {
+        return $.remoteNetworkGuide.cf3Title;
+      }, values),
+      description: t(($) => {
+        return $.remoteNetworkGuide.cf3b;
+      }, values),
+      path: t(($) => {
+        return $.remoteNetworkGuide.cf3a;
+      }),
       rows: [
         {
-          label: t("remoteNetworkGuide.fieldName"),
-          value: t("remoteNetworkGuide.Okou"),
+          label: t(($) => {
+            return $.remoteNetworkGuide.fieldName;
+          }),
+          value: t(($) => {
+            return $.remoteNetworkGuide.Okou;
+          }),
         },
         {
-          label: t("remoteNetworkGuide.action"),
-          value: t("remoteNetworkGuide.serviceAuth"),
+          label: t(($) => {
+            return $.remoteNetworkGuide.action;
+          }),
+          value: t(($) => {
+            return $.remoteNetworkGuide.serviceAuth;
+          }),
         },
         {
-          label: t("remoteNetworkGuide.selector"),
-          value: t("remoteNetworkGuide.serviceToken"),
+          label: t(($) => {
+            return $.remoteNetworkGuide.selector;
+          }),
+          value: t(($) => {
+            return $.remoteNetworkGuide.serviceToken;
+          }),
         },
         {
-          label: t("remoteNetworkGuide.value"),
-          value: t("remoteNetworkGuide.createdToken"),
+          label: t(($) => {
+            return $.remoteNetworkGuide.value;
+          }),
+          value: t(($) => {
+            return $.remoteNetworkGuide.createdToken;
+          }),
         },
       ],
       actions: [],
-      note: t("remoteNetworkGuide.cf3d", values),
+      note: t(($) => {
+        return $.remoteNetworkGuide.cf3d;
+      }, values),
       href: "https://dash.cloudflare.com/",
-      blockerTitle: t("remoteNetworkGuide.cfBlockerTitle", values),
-      blocker: [t("remoteNetworkGuide.cfBlocker", values)],
+      blockerTitle: t(($) => {
+        return $.remoteNetworkGuide.cfBlockerTitle;
+      }, values),
+      blocker: [
+        t(($) => {
+          return $.remoteNetworkGuide.cfBlocker;
+        }, values),
+      ],
     },
     {
-      title: t("remoteNetworkGuide.cf4Title", values),
+      title: t(($) => {
+        return $.remoteNetworkGuide.cf4Title;
+      }, values),
       actions: [
-        t("remoteNetworkGuide.cf4a", values),
-        t("remoteNetworkGuide.cf4b", values),
-        t("remoteNetworkGuide.cf4c", values),
+        t(($) => {
+          return $.remoteNetworkGuide.cf4a;
+        }, values),
+        t(($) => {
+          return $.remoteNetworkGuide.cf4b;
+        }, values),
+        t(($) => {
+          return $.remoteNetworkGuide.cf4c;
+        }, values),
       ],
     },
   ];
@@ -162,20 +216,38 @@ function useTailscaleStartSteps(values: {
   const { t } = useTranslation();
   return [
     {
-      title: t("remoteNetworkGuide.downloadTailscale"),
-      description: t("remoteNetworkGuide.installTailscaleHelp"),
+      title: t(($) => {
+        return $.remoteNetworkGuide.downloadTailscale;
+      }),
+      description: t(($) => {
+        return $.remoteNetworkGuide.installTailscaleHelp;
+      }),
       actions: [],
       href: "https://tailscale.com/download",
-      link: t("remoteNetworkGuide.downloadTailscale"),
+      link: t(($) => {
+        return $.remoteNetworkGuide.downloadTailscale;
+      }),
     },
     {
-      title: t("remoteNetworkGuide.ts2Title", values),
-      description: t("remoteNetworkGuide.ts2a", values),
+      title: t(($) => {
+        return $.remoteNetworkGuide.ts2Title;
+      }, values),
+      description: t(($) => {
+        return $.remoteNetworkGuide.ts2a;
+      }, values),
       actions: [],
       href: "https://console.tailscale.com/admin/settings/trust-credentials",
-      link: t("remoteNetworkGuide.openTailscale", values),
-      blockerTitle: t("remoteNetworkGuide.tsBlockerTitle", values),
-      blocker: [t("remoteNetworkGuide.tsBlocker", values)],
+      link: t(($) => {
+        return $.remoteNetworkGuide.openTailscale;
+      }, values),
+      blockerTitle: t(($) => {
+        return $.remoteNetworkGuide.tsBlockerTitle;
+      }, values),
+      blocker: [
+        t(($) => {
+          return $.remoteNetworkGuide.tsBlocker;
+        }, values),
+      ],
     },
   ];
 }
@@ -189,37 +261,73 @@ function useTailscaleFinishSteps(values: {
   const { t } = useTranslation();
   return [
     {
-      title: t("remoteNetworkGuide.ts3Title", values),
-      description: t("remoteNetworkGuide.ts3a", values),
+      title: t(($) => {
+        return $.remoteNetworkGuide.ts3Title;
+      }, values),
+      description: t(($) => {
+        return $.remoteNetworkGuide.ts3a;
+      }, values),
       rows: [
         {
-          label: t("remoteNetworkGuide.authKeys"),
-          value: t("remoteNetworkGuide.write"),
+          label: t(($) => {
+            return $.remoteNetworkGuide.authKeys;
+          }),
+          value: t(($) => {
+            return $.remoteNetworkGuide.write;
+          }),
           copyable: true,
         },
         {
-          label: t("remoteNetworkGuide.tags"),
+          label: t(($) => {
+            return $.remoteNetworkGuide.tags;
+          }),
           value: values.tags,
           copyable: Boolean(values.tags),
         },
       ],
-      actions: values.tags ? [] : [t("remoteNetworkGuide.missingTags", values)],
-      note: t("remoteNetworkGuide.ts3c", values),
+      actions: values.tags
+        ? []
+        : [
+            t(($) => {
+              return $.remoteNetworkGuide.missingTags;
+            }, values),
+          ],
+      note: t(($) => {
+        return $.remoteNetworkGuide.ts3c;
+      }, values),
       blockerHref: "https://console.tailscale.com/admin/acls",
-      blockerLink: t("remoteNetworkGuide.openPolicy", values),
-      blockerTitle: t("remoteNetworkGuide.tsTagTitle", values),
+      blockerLink: t(($) => {
+        return $.remoteNetworkGuide.openPolicy;
+      }, values),
+      blockerTitle: t(($) => {
+        return $.remoteNetworkGuide.tsTagTitle;
+      }, values),
       blocker: [
-        t("remoteNetworkGuide.tsTag1", values),
-        t("remoteNetworkGuide.tsTag2", values),
-        t("remoteNetworkGuide.tsTag3", values),
+        t(($) => {
+          return $.remoteNetworkGuide.tsTag1;
+        }, values),
+        t(($) => {
+          return $.remoteNetworkGuide.tsTag2;
+        }, values),
+        t(($) => {
+          return $.remoteNetworkGuide.tsTag3;
+        }, values),
       ],
     },
     {
-      title: t("remoteNetworkGuide.ts4Title", values),
+      title: t(($) => {
+        return $.remoteNetworkGuide.ts4Title;
+      }, values),
       actions: [
-        t("remoteNetworkGuide.ts4a", values),
-        t("remoteNetworkGuide.ts4b", values),
-        t("remoteNetworkGuide.ts4c", values),
+        t(($) => {
+          return $.remoteNetworkGuide.ts4a;
+        }, values),
+        t(($) => {
+          return $.remoteNetworkGuide.ts4b;
+        }, values),
+        t(($) => {
+          return $.remoteNetworkGuide.ts4c;
+        }, values),
       ],
     },
   ];
@@ -269,9 +377,12 @@ function GuideActions({ step }: { readonly step: GuideStep }) {
                       type="button"
                       text={row.value}
                       showTooltip={false}
-                      aria-label={t("artifacts.jsonPreview.copyNode", {
-                        label: row.label,
-                      })}
+                      aria-label={t(
+                        ($) => {
+                          return $.artifacts.jsonPreview.copyNode;
+                        },
+                        { label: row.label },
+                      )}
                     />
                   )}
                 </dd>
@@ -373,7 +484,9 @@ function GuideFooter({
         }}
       >
         {lastStep
-          ? t("remoteNetworkGuide.returnToForm")
+          ? t(($) => {
+              return $.remoteNetworkGuide.returnToForm;
+            })
           : t(($) => {
               return provider === "tailscale" && step === 0
                 ? $.remoteNetworkGuide.installedContinue
@@ -399,7 +512,9 @@ function GuideFirstStepSkip({ step }: { readonly step: number }) {
         close();
       }}
     >
-      {t("remoteNetworkGuide.existingCredentials")}
+      {t(($) => {
+        return $.remoteNetworkGuide.existingCredentials;
+      })}
     </Button>
   );
 }
@@ -415,7 +530,9 @@ export function RemoteNetworkCredentialHelp({
       type="button"
       showTooltip
       className="size-7 text-muted-foreground"
-      aria-label={t("remoteNetworkGuide.open")}
+      aria-label={t(($) => {
+        return $.remoteNetworkGuide.open;
+      })}
       onClick={(event) => {
         const field = event.currentTarget
           .closest("form")

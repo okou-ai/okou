@@ -149,7 +149,9 @@ function ThreadMailButtonInner({
           <ChatHeaderIconButton
             thread={thread}
             icon={<Mail size={18} />}
-            label={t("chat.mail.manager.open")}
+            label={t(($) => {
+              return $.chat.mail.manager.open;
+            })}
             largeTarget={largeTarget}
             usage={{ kind: "popup", popup: "popover" }}
           />
@@ -158,7 +160,9 @@ function ThreadMailButtonInner({
           anchor={menuAnchor}
           align="end"
           sideOffset={8}
-          aria-label={t("chat.mail.manager.title")}
+          aria-label={t(($) => {
+            return $.chat.mail.manager.title;
+          })}
           finalFocus={
             target?.type === "email-draft" && target.fromMailList
               ? false
@@ -202,9 +206,13 @@ function ThreadMailHeader({ thread }: { readonly thread: ChatPanelSignals }) {
   return (
     <ChatHeaderPanelHeader
       icon={<Mail size={18} />}
-      title={t("chat.mail.manager.title")}
+      title={t(($) => {
+        return $.chat.mail.manager.title;
+      })}
       count={mails.state === "hasData" ? mails.data.length : undefined}
-      closeLabel={t("chat.mail.manager.close")}
+      closeLabel={t(($) => {
+        return $.chat.mail.manager.close;
+      })}
     >
       {loading && <ThreadMailHeaderSkeleton />}
       {!loading && !empty && (
@@ -220,8 +228,12 @@ function ThreadMailHeader({ thread }: { readonly thread: ChatPanelSignals }) {
                 setQuery(event.target.value);
               }}
               className="pl-9"
-              aria-label={t("chat.mail.manager.search")}
-              placeholder={t("chat.mail.manager.search")}
+              aria-label={t(($) => {
+                return $.chat.mail.manager.search;
+              })}
+              placeholder={t(($) => {
+                return $.chat.mail.manager.search;
+              })}
             />
           </div>
           <ThreadMailFilters thread={thread} />
@@ -257,20 +269,28 @@ function ThreadMailFilters({ thread }: { readonly thread: ChatPanelSignals }) {
   }[] = [
     {
       value: "all",
-      label: t("chat.mail.manager.all"),
+      label: t(($) => {
+        return $.chat.mail.manager.all;
+      }),
     },
     {
       value: "draft",
-      label: t("chat.mail.manager.drafts"),
+      label: t(($) => {
+        return $.chat.mail.manager.drafts;
+      }),
     },
     {
       value: "sent",
-      label: t("chat.mail.manager.sent"),
+      label: t(($) => {
+        return $.chat.mail.manager.sent;
+      }),
     },
   ];
   return (
     <ToggleGroup<ThreadMailFilter>
-      aria-label={t("chat.mail.manager.title")}
+      aria-label={t(($) => {
+        return $.chat.mail.manager.title;
+      })}
       value={[filter]}
       onValueChange={(value) => {
         const next = value[0];
@@ -337,10 +357,17 @@ function ThreadMailSelection({
         htmlFor={`mail-select-all-${thread.threadId}`}
         className="cursor-default text-xs text-muted-foreground"
       >
-        {t("chat.mail.manager.selectAll")}
+        {t(($) => {
+          return $.chat.mail.manager.selectAll;
+        })}
       </label>
       <span className="ml-auto text-xs text-muted-foreground">
-        {t("chat.mail.manager.selected", { quantity: selected.size })}
+        {t(
+          ($) => {
+            return $.chat.mail.manager.selected;
+          },
+          { quantity: selected.size },
+        )}
       </span>
     </div>
   );
@@ -365,20 +392,30 @@ function ThreadMailRows({ thread }: { readonly thread: ChatPanelSignals }) {
           className="space-y-3 p-8 text-center text-sm text-muted-foreground"
           role="alert"
         >
-          <p>{t("chat.mail.manager.loadError")}</p>
+          <p>
+            {t(($) => {
+              return $.chat.mail.manager.loadError;
+            })}
+          </p>
         </div>
       ) : filtered.state === "loading" ? (
         <ThreadMailRowsSkeleton />
       ) : mails.state === "hasData" && mails.data.length === 0 ? (
         <ChatPanelEmptyState
           image={emptyMailImg}
-          title={t("chat.mail.manager.emptyTitle")}
-          description={t("chat.mail.manager.emptyDescription")}
+          title={t(($) => {
+            return $.chat.mail.manager.emptyTitle;
+          })}
+          description={t(($) => {
+            return $.chat.mail.manager.emptyDescription;
+          })}
           className="px-4 py-6"
         />
       ) : rows.length === 0 ? (
         <p className="p-8 text-center text-sm text-muted-foreground">
-          {t("chat.mail.manager.noMatches")}
+          {t(($) => {
+            return $.chat.mail.manager.noMatches;
+          })}
         </p>
       ) : (
         rows.map((mail) => {
@@ -399,7 +436,12 @@ function ThreadMailRows({ thread }: { readonly thread: ChatPanelSignals }) {
 function ThreadMailRowsSkeleton() {
   const { t } = useTranslation();
   return (
-    <div role="status" aria-label={t("chat.mail.manager.loading")}>
+    <div
+      role="status"
+      aria-label={t(($) => {
+        return $.chat.mail.manager.loading;
+      })}
+    >
       {[0, 1, 2].map((row) => {
         return (
           <div
@@ -524,7 +566,9 @@ function ThreadMailFooter({ thread }: { readonly thread: ChatPanelSignals }) {
   const draftCount = drafts.state === "hasData" ? drafts.data.length : 0;
   const resultText = result
     ? formatThreadMailResult(result, t)
-    : t("chat.mail.manager.draftOnly");
+    : t(($) => {
+        return $.chat.mail.manager.draftOnly;
+      });
 
   if (
     draftCount === 0 ||
@@ -560,7 +604,9 @@ function ThreadMailFooter({ thread }: { readonly thread: ChatPanelSignals }) {
           }}
         >
           <Trash size={15} />
-          {t("chat.actions.delete")}
+          {t(($) => {
+            return $.chat.actions.delete;
+          })}
         </Button>
         <Button
           type="button"
@@ -576,7 +622,9 @@ function ThreadMailFooter({ thread }: { readonly thread: ChatPanelSignals }) {
           }}
         >
           <Send size={15} />
-          {t("chat.actions.send")}
+          {t(($) => {
+            return $.chat.actions.send;
+          })}
         </Button>
       </div>
     </div>
@@ -596,7 +644,11 @@ function ThreadMailRow({
   const selected = useGet(thread.mail.selected$);
   const pending = useGet(thread.mail.pending$);
   const select = useSet(thread.mail.select$);
-  const subject = mail.subject || t("chat.mail.manager.noSubject");
+  const subject =
+    mail.subject ||
+    t(($) => {
+      return $.chat.mail.manager.noSubject;
+    });
   return (
     <div
       className={cn(
@@ -610,7 +662,12 @@ function ThreadMailRow({
             className="ml-2"
             checked={selected.has(mail.mailDraftId)}
             disabled={pending !== null}
-            aria-label={t("chat.mail.manager.selectEmail", { subject })}
+            aria-label={t(
+              ($) => {
+                return $.chat.mail.manager.selectEmail;
+              },
+              { subject },
+            )}
             onCheckedChange={(checked) => {
               select(mail.mailDraftId, checked);
             }}
@@ -630,7 +687,12 @@ function ThreadMailRow({
           buttonVariants({ variant: "quiet" }),
           "h-auto min-w-0 flex-1 justify-start gap-3 rounded-lg px-2 py-3 text-left",
         )}
-        aria-label={t("chat.mail.manager.openEmail", { subject })}
+        aria-label={t(
+          ($) => {
+            return $.chat.mail.manager.openEmail;
+          },
+          { subject },
+        )}
       >
         <div className="min-w-0 flex-1 space-y-1">
           <p className="truncate text-sm font-medium">{subject}</p>
@@ -640,12 +702,20 @@ function ThreadMailRow({
         </div>
         <span className="shrink-0 rounded-md bg-muted px-2 py-1 text-xs font-normal text-muted-foreground">
           {mail.status === "sending"
-            ? t("chat.mail.status.sending")
+            ? t(($) => {
+                return $.chat.mail.status.sending;
+              })
             : mail.status === "queued"
-              ? t("chat.mail.status.queued")
+              ? t(($) => {
+                  return $.chat.mail.status.queued;
+                })
               : mail.status === "sent"
-                ? t("chat.mail.manager.sent")
-                : t("chat.mail.manager.draft")}
+                ? t(($) => {
+                    return $.chat.mail.manager.sent;
+                  })
+                : t(($) => {
+                    return $.chat.mail.manager.draft;
+                  })}
         </span>
         <ChevronRight size={14} className="text-muted-foreground" />
       </ThreadMailLink>
@@ -682,23 +752,47 @@ function ThreadMailConfirmation({
       <DialogContent
         maxWidth="sm"
         showCloseButton={!busy}
-        closeLabel={t("chat.mail.manager.cancel")}
+        closeLabel={t(($) => {
+          return $.chat.mail.manager.cancel;
+        })}
       >
         <DialogHeader>
           <DialogTitle>
             {sending
-              ? t("chat.mail.manager.sendTitle", { quantity: count })
-              : t("chat.mail.manager.deleteTitle", { quantity: count })}
+              ? t(
+                  ($) => {
+                    return $.chat.mail.manager.sendTitle;
+                  },
+                  { quantity: count },
+                )
+              : t(
+                  ($) => {
+                    return $.chat.mail.manager.deleteTitle;
+                  },
+                  { quantity: count },
+                )}
           </DialogTitle>
           <DialogDescription>
             {sending
-              ? t("chat.mail.manager.sendDescription", { quantity: count })
-              : t("chat.mail.manager.deleteDescription", { quantity: count })}
+              ? t(
+                  ($) => {
+                    return $.chat.mail.manager.sendDescription;
+                  },
+                  { quantity: count },
+                )
+              : t(
+                  ($) => {
+                    return $.chat.mail.manager.deleteDescription;
+                  },
+                  { quantity: count },
+                )}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={cancel}>
-            {t("chat.mail.manager.cancel")}
+            {t(($) => {
+              return $.chat.mail.manager.cancel;
+            })}
           </Button>
           <Button
             variant={sending ? "default" : "destructive"}
@@ -717,7 +811,13 @@ function ThreadMailConfirmation({
             ) : (
               <Trash size={16} />
             )}
-            {sending ? t("chat.actions.send") : t("chat.actions.delete")}
+            {sending
+              ? t(($) => {
+                  return $.chat.actions.send;
+                })
+              : t(($) => {
+                  return $.chat.actions.delete;
+                })}
           </Button>
         </DialogFooter>
       </DialogContent>

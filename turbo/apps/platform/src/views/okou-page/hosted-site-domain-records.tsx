@@ -46,17 +46,25 @@ function DomainRecord({
           {passed && (
             <>
               <Check size={12} className="text-green-600" aria-hidden />
-              {t("artifacts.customDomain.checkPassed")}
+              {t(($) => {
+                return $.artifacts.customDomain.checkPassed;
+              })}
             </>
           )}
         </span>
         <span className="min-w-0 flex-1 text-muted-foreground">
           {certificate
-            ? t("artifacts.customDomain.checks.certificate")
+            ? t(($) => {
+                return $.artifacts.customDomain.checks.certificate;
+              })
             : record.type === "TXT" &&
                 record.name === `_okou-challenge.${domain.hostname}`
-              ? t("artifacts.customDomain.checks.ownership")
-              : t("artifacts.customDomain.checks.dns")}
+              ? t(($) => {
+                  return $.artifacts.customDomain.checks.ownership;
+                })
+              : t(($) => {
+                  return $.artifacts.customDomain.checks.dns;
+                })}
         </span>
       </div>
       <div className="space-y-1">
@@ -65,8 +73,12 @@ function DomainRecord({
             <div key={field} className="flex items-start gap-2">
               <span className="w-10 shrink-0 pt-2 text-xs text-muted-foreground">
                 {field === "name"
-                  ? t("artifacts.customDomain.recordName")
-                  : t("artifacts.customDomain.recordValue")}
+                  ? t(($) => {
+                      return $.artifacts.customDomain.recordName;
+                    })
+                  : t(($) => {
+                      return $.artifacts.customDomain.recordValue;
+                    })}
               </span>
               <code className="min-w-0 flex-1 break-all py-2 text-xs leading-5">
                 {record[field]}
@@ -76,14 +88,18 @@ function DomainRecord({
                 showTooltip={false}
                 aria-label={
                   field === "name"
-                    ? t("artifacts.customDomain.copyRecordName", {
-                        type: record.type,
-                        name: record.name,
-                      })
-                    : t("artifacts.customDomain.copyRecordValue", {
-                        type: record.type,
-                        name: record.name,
-                      })
+                    ? t(
+                        ($) => {
+                          return $.artifacts.customDomain.copyRecordName;
+                        },
+                        { type: record.type, name: record.name },
+                      )
+                    : t(
+                        ($) => {
+                          return $.artifacts.customDomain.copyRecordValue;
+                        },
+                        { type: record.type, name: record.name },
+                      )
                 }
                 copyAction={() => {
                   return copy(record[field], signal);
@@ -124,7 +140,9 @@ export function DomainRecords({
     <div className="space-y-3">
       {sharedTxt && (
         <p className="text-xs leading-5 text-muted-foreground">
-          {t("artifacts.customDomain.keepTxtValues")}
+          {t(($) => {
+            return $.artifacts.customDomain.keepTxtValues;
+          })}
         </p>
       )}
       {records.map((record) => {

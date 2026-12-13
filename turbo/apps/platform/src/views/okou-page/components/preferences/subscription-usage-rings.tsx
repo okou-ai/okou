@@ -174,17 +174,23 @@ function SubscriptionUsageRing({
   const { t } = useTranslation();
   const label =
     kind === "week"
-      ? t("settings.models.personal.status.week")
-      : t("settings.models.personal.status.fiveHour");
+      ? t(($) => {
+          return $.settings.models.personal.status.week;
+        })
+      : t(($) => {
+          return $.settings.models.personal.status.fiveHour;
+        });
   const shortLabel = kind === "week" ? label.charAt(0) : label;
   const remaining =
     window.remainingPercent ??
     (window.usedPercent === null ? null : 100 - window.usedPercent);
   const tone = usageTone(remaining);
-  const ariaLabel = t("settings.accountMenu.subscriptions.usageRemaining", {
-    provider: identity,
-    window: label,
-  });
+  const ariaLabel = t(
+    ($) => {
+      return $.settings.accountMenu.subscriptions.usageRemaining;
+    },
+    { provider: identity, window: label },
+  );
   const graphic = (
     <SubscriptionUsageRingGraphic
       shortLabel={shortLabel}
@@ -335,9 +341,12 @@ function SubscriptionUsageWindowDetails({
         <span className="font-medium text-foreground">{label}</span>
         <span className={`font-medium ${tone.textClassName}`}>
           {displayPercent
-            ? t("settings.models.personal.status.left", {
-                percent: displayPercent,
-              })
+            ? t(
+                ($) => {
+                  return $.settings.models.personal.status.left;
+                },
+                { percent: displayPercent },
+              )
             : "--"}
         </span>
       </div>
@@ -355,7 +364,9 @@ function SubscriptionUsageResetTooltip({
   if (reset === null) {
     return (
       <div className="mt-1 text-[10px] text-muted-foreground">
-        {t("settings.accountMenu.subscriptions.resetTimeUnavailable")}
+        {t(($) => {
+          return $.settings.accountMenu.subscriptions.resetTimeUnavailable;
+        })}
       </div>
     );
   }

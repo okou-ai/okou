@@ -14,7 +14,7 @@ import { connectors } from "@okouai/db/runtime/connector";
 import { connectorOauthStates } from "@okouai/db/schema/connector-oauth-state";
 
 import { authContext$, organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { request$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import {
@@ -58,13 +58,17 @@ import {
   prepareBuiltinConnectorOpenIdAuthStartWithMethod,
 } from "./connector-openid-auth-start";
 
-const connectorReadRoute = bindOrgAuth({
+const connectorReadAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
   requiredCapability: "connector:read",
-});
+} as const;
 
-const connectorWriteRoute = bindOrgAuth({
+const connectorWriteAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
   requiredCapability: "connector:write",
-});
+} as const;
 
 function connectorUnavailable(connectorSlug: string) {
   return {
@@ -687,28 +691,31 @@ const startBuiltinConnectorOpenIdInner$ = command(
 );
 
 export const builtinConnectorsRoutes: readonly RouteEntry[] = [
-  connectorWriteRoute(
-    builtinConnectorManualGrantContract.connect,
-    connectManualGrantBuiltinConnectorInner$,
-  ),
-  connectorWriteRoute(
-    builtinConnectorNoAuthGrantContract.connect,
-    connectNoAuthBuiltinConnectorInner$,
-  ),
-  connectorReadRoute(
-    builtinConnectorsSearchContract.search,
-    searchBuiltinConnectorsInner$,
-  ),
-  connectorReadRoute(
-    builtinConnectorsMainContract.list,
-    getBuiltinConnectorListInner$,
-  ),
-  connectorWriteRoute(
-    builtinConnectorOauthStartContract.start,
-    startBuiltinConnectorOauthInner$,
-  ),
-  connectorWriteRoute(
-    builtinConnectorOpenIdStartContract.start,
-    startBuiltinConnectorOpenIdInner$,
-  ),
+  {
+    route: builtinConnectorManualGrantContract.connect,
+    handler: authRoute(
+      connectorWriteAuth,
+      connectManualGrantBuiltinConnectorInner$,
+    ),
+  },
+  {
+    route: builtinConnectorNoAuthGrantContract.connect,
+    handler: authRoute(connectorWriteAuth, connectNoAuthBuiltinConnectorInner$),
+  },
+  {
+    route: builtinConnectorsSearchContract.search,
+    handler: authRoute(connectorReadAuth, searchBuiltinConnectorsInner$),
+  },
+  {
+    route: builtinConnectorsMainContract.list,
+    handler: authRoute(connectorReadAuth, getBuiltinConnectorListInner$),
+  },
+  {
+    route: builtinConnectorOauthStartContract.start,
+    handler: authRoute(connectorWriteAuth, startBuiltinConnectorOauthInner$),
+  },
+  {
+    route: builtinConnectorOpenIdStartContract.start,
+    handler: authRoute(connectorWriteAuth, startBuiltinConnectorOpenIdInner$),
+  },
 ];

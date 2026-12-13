@@ -15,7 +15,9 @@ import { assistantName$ } from "../../signals/branding.ts";
 export function useChatListFilterOptions() {
   const { t } = useTranslation();
   const all = useResolved(archiveListFilter$) === "all";
-  const showAllChats = t("chat.sidebar.showAllChats");
+  const showAllChats = t(($) => {
+    return $.chat.sidebar.showAllChats;
+  });
   return {
     unarchivedLabel: t(($) => {
       return all ? $.chat.sidebar.unarchived : $.chat.sidebar.inbox;
@@ -28,7 +30,11 @@ export function useChatListFilterOptions() {
     }),
     showWithArchived: {
       filter: "withArchived",
-      label: all ? showAllChats : t("chat.sidebar.showArchivedChats"),
+      label: all
+        ? showAllChats
+        : t(($) => {
+            return $.chat.sidebar.showArchivedChats;
+          }),
     },
     showAll: {
       filter: all ? "withArchived" : "unarchived",
@@ -46,8 +52,18 @@ export function useChatThreadsTitleLabels() {
   const { t } = useTranslation();
   const assistantName = useGet(assistantName$);
   return {
-    titleLabel: t("chat.sidebar.chatsWith", { assistantName }),
-    newChatAriaLabel: t("chat.sidebar.newChatWith", { assistantName }),
+    titleLabel: t(
+      ($) => {
+        return $.chat.sidebar.chatsWith;
+      },
+      { assistantName },
+    ),
+    newChatAriaLabel: t(
+      ($) => {
+        return $.chat.sidebar.newChatWith;
+      },
+      { assistantName },
+    ),
   };
 }
 
@@ -97,11 +113,21 @@ export function ChatThreadStateText({
     return null;
   }
   const labels = {
-    running: t("activity.statuses.running"),
-    muted: t("chat.sidebar.muted"),
-    unread: t("chat.sidebar.unread"),
-    draft: t("chat.sidebar.draft"),
-    pinned: t("chat.sidebar.pinned"),
+    running: t(($) => {
+      return $.activity.statuses.running;
+    }),
+    muted: t(($) => {
+      return $.chat.sidebar.muted;
+    }),
+    unread: t(($) => {
+      return $.chat.sidebar.unread;
+    }),
+    draft: t(($) => {
+      return $.chat.sidebar.draft;
+    }),
+    pinned: t(($) => {
+      return $.chat.sidebar.pinned;
+    }),
   };
 
   return <span className="sr-only"> {labels[state]}</span>;

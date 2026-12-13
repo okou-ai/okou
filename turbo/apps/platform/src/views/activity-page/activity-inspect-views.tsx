@@ -42,7 +42,9 @@ function RunFailureBanner({
   ).data;
   const message =
     detail.status === "timeout"
-      ? t("activity.statuses.timeout")
+      ? t(($) => {
+          return $.activity.statuses.timeout;
+        })
       : formatRunFailureForExternalSurface({
           failureReason: detail.failureReason,
           modelProviderType,
@@ -95,7 +97,9 @@ export function ActivityHeaderCard({
         <div className="flex flex-wrap items-center gap-y-1 text-sm">
           <div className="flex items-center gap-1.5 pr-3">
             <span className="text-muted-foreground shrink-0">
-              {t("activity.detail.fields.status")}
+              {t(($) => {
+                return $.activity.detail.fields.status;
+              })}
             </span>
             <StatusBadge status={status} shellStyle />
           </div>
@@ -107,7 +111,9 @@ export function ActivityHeaderCard({
             <>
               <div className="flex items-center gap-1.5 px-3">
                 <span className="text-muted-foreground shrink-0">
-                  {t("activity.detail.fields.source")}
+                  {t(($) => {
+                    return $.activity.detail.fields.source;
+                  })}
                 </span>
                 <span className="inline-flex items-center gap-1.5 text-foreground whitespace-nowrap">
                   {triggerSource === "discord" && <DiscordMark size={15} />}
@@ -124,7 +130,9 @@ export function ActivityHeaderCard({
             <>
               <div className="flex items-center gap-1.5 px-3">
                 <span className="text-muted-foreground shrink-0">
-                  {t("activity.detail.fields.model")}
+                  {t(($) => {
+                    return $.activity.detail.fields.model;
+                  })}
                 </span>
                 {showModelDetail && detail.selectedModel ? (
                   <TooltipProvider>
@@ -137,14 +145,19 @@ export function ActivityHeaderCard({
                         }
                       />
                       <TooltipContent>
-                        {t("activity.detail.modelProvidedBy", {
-                          model: detail.selectedModel,
-                          provider: detail.modelProvider
-                            ? (MODEL_PROVIDER_LABELS[
-                                detail.modelProvider as ModelProviderType
-                              ] ?? detail.modelProvider)
-                            : detail.framework,
-                        })}
+                        {t(
+                          ($) => {
+                            return $.activity.detail.modelProvidedBy;
+                          },
+                          {
+                            model: detail.selectedModel,
+                            provider: detail.modelProvider
+                              ? (MODEL_PROVIDER_LABELS[
+                                  detail.modelProvider as ModelProviderType
+                                ] ?? detail.modelProvider)
+                              : detail.framework,
+                          },
+                        )}
                       </TooltipContent>
                     </Tooltip>
                   </TooltipProvider>
@@ -166,7 +179,9 @@ export function ActivityHeaderCard({
           )}
           <div className="flex items-center gap-1.5 px-3">
             <span className="text-muted-foreground shrink-0">
-              {t("activity.detail.fields.duration")}
+              {t(($) => {
+                return $.activity.detail.fields.duration;
+              })}
             </span>
             <span className="text-foreground whitespace-nowrap">
               {duration ?? "—"}
@@ -178,7 +193,9 @@ export function ActivityHeaderCard({
           />
           <div className="flex items-center gap-1.5 px-3">
             <span className="text-muted-foreground shrink-0">
-              {t("activity.detail.fields.time")}
+              {t(($) => {
+                return $.activity.detail.fields.time;
+              })}
             </span>
             <span className="text-foreground whitespace-nowrap">{time}</span>
           </div>
@@ -221,14 +238,18 @@ export function StepsList({
     <div className="min-w-0">
       {hasSystemPrompt && (
         <PromptCard
-          label={t("activity.detail.steps.systemPrompt")}
+          label={t(($) => {
+            return $.activity.detail.steps.systemPrompt;
+          })}
           prompt={appendSystemPrompt}
           showConnector={hasPrompt || groups.length > 0}
         />
       )}
       {hasPrompt && (
         <PromptCard
-          label={t("activity.detail.steps.userPrompt")}
+          label={t(($) => {
+            return $.activity.detail.steps.userPrompt;
+          })}
           prompt={prompt}
           showConnector={groups.length > 0}
         />
@@ -239,7 +260,9 @@ export function StepsList({
         </div>
       ) : groups.length === 0 && !hasContent ? (
         <div className="py-8 text-center text-muted-foreground">
-          {t("activity.detail.steps.noEvents")}
+          {t(($) => {
+            return $.activity.detail.steps.noEvents;
+          })}
         </div>
       ) : (
         groups.map((group, index) => {

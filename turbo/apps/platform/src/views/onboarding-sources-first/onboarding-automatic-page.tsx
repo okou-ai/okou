@@ -21,7 +21,9 @@ export function OnboardingAutomaticPage() {
   const params = new URLSearchParams(useGet(searchParams$));
   params.delete("skipOnboarding");
   if (operation.state === "hasError") {
-    const title = t("shared.errorBoundary.title");
+    const title = t(($) => {
+      return $.shared.errorBoundary.title;
+    });
     return (
       <BrandedErrorPage
         title={title}
@@ -36,14 +38,18 @@ export function OnboardingAutomaticPage() {
               detach(retry(signal), Reason.DomCallback);
             }}
           >
-            {t("artifacts.actions.retry")}
+            {t(($) => {
+              return $.artifacts.actions.retry;
+            })}
           </Button>
           <Link
             pathname={ROUTES.onboarding}
             options={{ searchParams: params }}
             className={buttonVariants({ variant: "quiet" })}
           >
-            {t("onboarding.autoComplete.continueManually")}
+            {t(($) => {
+              return $.onboarding.autoComplete.continueManually;
+            })}
           </Link>
         </div>
       </BrandedErrorPage>
@@ -52,7 +58,11 @@ export function OnboardingAutomaticPage() {
   return (
     <main className="flex min-h-full items-center justify-center p-6">
       <div className="w-full max-w-md">
-        <LoadingSkeleton label={t("onboarding.autoComplete.title")} />
+        <LoadingSkeleton
+          label={t(($) => {
+            return $.onboarding.autoComplete.title;
+          })}
+        />
       </div>
     </main>
   );

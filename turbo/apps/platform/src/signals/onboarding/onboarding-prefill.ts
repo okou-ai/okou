@@ -80,7 +80,11 @@ export const discardUnavailableOnboardingPrefill$ = command(
     if (!prefill || prefill !== get(onboardingPrefill$)) {
       throw new DOMException("Prefill changed", "AbortError");
     }
-    toast.warning(i18n.t("onboarding.handoffUnavailable"));
+    toast.warning(
+      i18n.t(($) => {
+        return $.onboarding.handoffUnavailable;
+      }),
+    );
     set(
       detachedNavigateTo$,
       status.needsOnboarding ? ROUTES.onboarding : ROUTES.home,
@@ -138,7 +142,11 @@ export const createOnboardingPrefillDraft$ = command(
     await set(draft.restoreAttachments$, imported, signal);
     checkOwner();
     if (get(draft.attachments$).length !== files.length) {
-      throw new Error(i18n.t("onboarding.prefillSendFailed"));
+      throw new Error(
+        i18n.t(($) => {
+          return $.onboarding.prefillSendFailed;
+        }),
+      );
     }
     return draft;
   },

@@ -8,7 +8,7 @@ import { chatThreadWorkspaceSchema } from "@okouai/api-contracts/validators/chat
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$ } from "../external/db";
 import {
@@ -210,18 +210,31 @@ const listRecentWorkspacesInner$ = command(
   },
 );
 
-const readRoute = bindOrgAuth({
+const readAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
   requiredCapability: "chat-thread:read",
   oauthScope: "okou:chat:read",
-});
+} as const;
 
-const writeRoute = bindOrgAuth({
+const writeAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
   requiredCapability: "chat-thread:write",
   oauthScope: "okou:chat:send",
-});
+} as const;
 
 export const chatThreadWorkspaceRoutes: readonly RouteEntry[] = [
-  readRoute(chatThreadWorkspaceContract.recent, listRecentWorkspacesInner$),
-  readRoute(chatThreadWorkspaceContract.get, getWorkspaceInner$),
-  writeRoute(chatThreadWorkspaceContract.update, updateWorkspaceInner$),
+  {
+    route: chatThreadWorkspaceContract.recent,
+    handler: authRoute(readAuth, listRecentWorkspacesInner$),
+  },
+  {
+    route: chatThreadWorkspaceContract.get,
+    handler: authRoute(readAuth, getWorkspaceInner$),
+  },
+  {
+    route: chatThreadWorkspaceContract.update,
+    handler: authRoute(writeAuth, updateWorkspaceInner$),
+  },
 ];

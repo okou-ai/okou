@@ -65,27 +65,43 @@ function githubConnectParamError(
 ): ParsedGithubConnectParams {
   const title =
     code === "incomplete"
-      ? i18n.t("connectors.providerConnect.github.linkIncompleteTitle")
-      : i18n.t("connectors.providerConnect.github.invalidTitle");
+      ? i18n.t(($) => {
+          return $.connectors.providerConnect.github.linkIncompleteTitle;
+        })
+      : i18n.t(($) => {
+          return $.connectors.providerConnect.github.invalidTitle;
+        });
   const message = (() => {
     switch (code) {
       case "incomplete": {
-        return i18n.t("connectors.providerConnect.github.linkIncomplete");
+        return i18n.t(($) => {
+          return $.connectors.providerConnect.github.linkIncomplete;
+        });
       }
       case "invalid_installation": {
-        return i18n.t("connectors.providerConnect.github.invalidInstallation");
+        return i18n.t(($) => {
+          return $.connectors.providerConnect.github.invalidInstallation;
+        });
       }
       case "invalid_signature": {
-        return i18n.t("connectors.providerConnect.github.invalidSignature");
+        return i18n.t(($) => {
+          return $.connectors.providerConnect.github.invalidSignature;
+        });
       }
       case "invalid_timestamp": {
-        return i18n.t("connectors.providerConnect.github.invalidTimestamp");
+        return i18n.t(($) => {
+          return $.connectors.providerConnect.github.invalidTimestamp;
+        });
       }
       case "invalid_user": {
-        return i18n.t("connectors.providerConnect.github.invalidUser");
+        return i18n.t(($) => {
+          return $.connectors.providerConnect.github.invalidUser;
+        });
       }
       case "invalid_username": {
-        return i18n.t("connectors.providerConnect.github.invalidUsername");
+        return i18n.t(($) => {
+          return $.connectors.providerConnect.github.invalidUsername;
+        });
       }
     }
   })();

@@ -34,8 +34,12 @@ function DefaultModelPreference() {
   return (
     <PreferenceCardRow
       icon={Cpu}
-      title={t("settings.preferences.chat.defaultModel.title")}
-      description={t("settings.preferences.chat.defaultModel.description")}
+      title={t(($) => {
+        return $.settings.preferences.chat.defaultModel.title;
+      })}
+      description={t(($) => {
+        return $.settings.preferences.chat.defaultModel.description;
+      })}
     >
       <ModelProviderPicker
         value={current}
@@ -63,11 +67,17 @@ function SendModePreference() {
   return (
     <PreferenceCardRow
       icon={Keyboard}
-      title={t("settings.preferences.send.title")}
+      title={t(($) => {
+        return $.settings.preferences.send.title;
+      })}
       description={
         current === "enter"
-          ? t("settings.preferences.send.enterDescription")
-          : t("settings.preferences.send.cmdEnterDescription")
+          ? t(($) => {
+              return $.settings.preferences.send.enterDescription;
+            })
+          : t(($) => {
+              return $.settings.preferences.send.cmdEnterDescription;
+            })
       }
     >
       <div className="flex flex-wrap gap-2 shrink-0">
@@ -75,8 +85,12 @@ function SendModePreference() {
           const isActive = current === value;
           const label =
             value === "enter"
-              ? t("settings.preferences.send.enter")
-              : t("settings.preferences.send.cmdEnter");
+              ? t(($) => {
+                  return $.settings.preferences.send.enter;
+                })
+              : t(($) => {
+                  return $.settings.preferences.send.cmdEnter;
+                });
           return (
             <ToggleButton
               key={value}

@@ -25,19 +25,29 @@ export function getTriggerSourceLabel(
 ): string {
   switch (source) {
     case "web": {
-      return i18n.t("activity.sources.web");
+      return i18n.t(($) => {
+        return $.activity.sources.web;
+      });
     }
     case "wechat": {
-      return i18n.t("activity.sources.wechat");
+      return i18n.t(($) => {
+        return $.activity.sources.wechat;
+      });
     }
     case "discord": {
-      return i18n.t("activity.sources.discord");
+      return i18n.t(($) => {
+        return $.activity.sources.discord;
+      });
     }
     case "slack": {
-      return i18n.t("activity.sources.slack");
+      return i18n.t(($) => {
+        return $.activity.sources.slack;
+      });
     }
     case "teams": {
-      return i18n.t("activity.sources.teams");
+      return i18n.t(($) => {
+        return $.activity.sources.teams;
+      });
     }
     case "feishu": {
       // Historical Lark runs retain the shared Feishu source. Preserve their
@@ -48,37 +58,59 @@ export function getTriggerSourceLabel(
       });
     }
     case "lark": {
-      return i18n.t("activity.sources.lark");
+      return i18n.t(($) => {
+        return $.activity.sources.lark;
+      });
     }
     case "email": {
-      return i18n.t("activity.sources.email");
+      return i18n.t(($) => {
+        return $.activity.sources.email;
+      });
     }
     case "telegram": {
-      return i18n.t("activity.sources.telegram");
+      return i18n.t(($) => {
+        return $.activity.sources.telegram;
+      });
     }
     case "agentphone": {
-      return i18n.t("activity.sources.agentphone");
+      return i18n.t(($) => {
+        return $.activity.sources.agentphone;
+      });
     }
     case "github": {
-      return i18n.t("activity.sources.github");
+      return i18n.t(($) => {
+        return $.activity.sources.github;
+      });
     }
     case "test": {
-      return i18n.t("activity.sources.test");
+      return i18n.t(($) => {
+        return $.activity.sources.test;
+      });
     }
     case "agent": {
-      return i18n.t("activity.sources.agent");
+      return i18n.t(($) => {
+        return $.activity.sources.agent;
+      });
     }
     case "webhook": {
-      return i18n.t("activity.sources.webhook");
+      return i18n.t(($) => {
+        return $.activity.sources.webhook;
+      });
     }
     case "proactive": {
-      return i18n.t("settings.dialog.sections.proactiveLearning.title");
+      return i18n.t(($) => {
+        return $.settings.dialog.sections.proactiveLearning.title;
+      });
     }
     case "automation-schedule": {
-      return i18n.t("activity.sources.automationSchedule");
+      return i18n.t(($) => {
+        return $.activity.sources.automationSchedule;
+      });
     }
     case "automation-event": {
-      return i18n.t("activity.sources.automationEvent");
+      return i18n.t(($) => {
+        return $.activity.sources.automationEvent;
+      });
     }
   }
 }

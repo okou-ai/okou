@@ -19,7 +19,12 @@ export const setupMailDraftPage$ = command(
       createElement(MailDraftPage, { key: signals?.mailDraftId, signals }),
       "standalone",
     );
-    set(updateDocumentTitle$, i18n.t("chat.mail.email"));
+    set(
+      updateDocumentTitle$,
+      i18n.t(($) => {
+        return $.chat.mail.email;
+      }),
+    );
     await set(hideAppSkeleton$, signal);
     signal.throwIfAborted();
   },

@@ -106,7 +106,9 @@ function ActionFilterSelect({
   const setAction = useSet(setAuditActionFilter$);
   const label =
     value === "all"
-      ? t("auditHistory.filters.allEvents")
+      ? t(($) => {
+          return $.auditHistory.filters.allEvents;
+        })
       : auditActionFilterLabel(value);
 
   return (
@@ -123,14 +125,18 @@ function ActionFilterSelect({
     >
       <SelectTrigger
         variant="neutral"
-        aria-label={t("auditHistory.filters.allEvents")}
+        aria-label={t(($) => {
+          return $.auditHistory.filters.allEvents;
+        })}
         className="w-auto min-w-28 shrink-0"
       >
         <SelectValue>{label}</SelectValue>
       </SelectTrigger>
       <SelectContent align="end">
         <SelectItem value="all">
-          {t("auditHistory.filters.allEvents")}
+          {t(($) => {
+            return $.auditHistory.filters.allEvents;
+          })}
         </SelectItem>
         {availableActions.map((action) => {
           return (
@@ -173,14 +179,20 @@ function PrimaryFilterRow({
           onChange={(event) => {
             runAuditCommand(updateSearch(event.target.value, pageSignal));
           }}
-          aria-label={t("auditHistory.filters.searchAriaLabel")}
-          placeholder={t("auditHistory.filters.searchPlaceholder")}
+          aria-label={t(($) => {
+            return $.auditHistory.filters.searchAriaLabel;
+          })}
+          placeholder={t(($) => {
+            return $.auditHistory.filters.searchPlaceholder;
+          })}
           className="pl-9 pr-9"
         />
         {searchInput.length > 0 && (
           <IconButton
             type="button"
-            aria-label={t("auditHistory.filters.clearSearch")}
+            aria-label={t(($) => {
+              return $.auditHistory.filters.clearSearch;
+            })}
             onClick={() => {
               runAuditCommand(clearSearch(pageSignal));
             }}
@@ -204,7 +216,9 @@ function PrimaryFilterRow({
       >
         <SelectTrigger
           variant="neutral"
-          aria-label={t("auditHistory.filters.anyTime")}
+          aria-label={t(($) => {
+            return $.auditHistory.filters.anyTime;
+          })}
           className="w-auto min-w-28 shrink-0"
         >
           <SelectValue>{auditTimeRangeText(filters.timeRange)}</SelectValue>
@@ -221,7 +235,9 @@ function PrimaryFilterRow({
       </Select>
       <IconButton
         type="button"
-        aria-label={t("auditHistory.filters.refresh")}
+        aria-label={t(($) => {
+          return $.auditHistory.filters.refresh;
+        })}
         disabled={loading}
         onClick={() => {
           runAuditCommand(refresh(pageSignal));
@@ -247,7 +263,9 @@ function OutcomeFilterSelect({
   const setOutcome = useSet(setAuditOutcomeFilter$);
   const label =
     value === "all"
-      ? t("auditHistory.filters.allResults")
+      ? t(($) => {
+          return $.auditHistory.filters.allResults;
+        })
       : auditOutcomeText(value);
 
   return (
@@ -264,14 +282,18 @@ function OutcomeFilterSelect({
     >
       <SelectTrigger
         variant="neutral"
-        aria-label={t("auditHistory.filters.allResults")}
+        aria-label={t(($) => {
+          return $.auditHistory.filters.allResults;
+        })}
         className="w-auto shrink-0"
       >
         <SelectValue>{label}</SelectValue>
       </SelectTrigger>
       <SelectContent align="end">
         <SelectItem value="all">
-          {t("auditHistory.filters.allResults")}
+          {t(($) => {
+            return $.auditHistory.filters.allResults;
+          })}
         </SelectItem>
         <SelectItem value="success">{auditOutcomeText("success")}</SelectItem>
         <SelectItem value="denied">{auditOutcomeText("denied")}</SelectItem>
@@ -288,7 +310,9 @@ function ActorFilterSelect({ value }: { readonly value: AuditActorFilter }) {
   const setActor = useSet(setAuditActorFilter$);
   const label =
     value === "all"
-      ? t("auditHistory.filters.allActors")
+      ? t(($) => {
+          return $.auditHistory.filters.allActors;
+        })
       : auditActorText(value, assistantName);
 
   return (
@@ -303,14 +327,18 @@ function ActorFilterSelect({ value }: { readonly value: AuditActorFilter }) {
     >
       <SelectTrigger
         variant="neutral"
-        aria-label={t("auditHistory.filters.allActors")}
+        aria-label={t(($) => {
+          return $.auditHistory.filters.allActors;
+        })}
         className="w-auto shrink-0"
       >
         <SelectValue>{label}</SelectValue>
       </SelectTrigger>
       <SelectContent align="end">
         <SelectItem value="all">
-          {t("auditHistory.filters.allActors")}
+          {t(($) => {
+            return $.auditHistory.filters.allActors;
+          })}
         </SelectItem>
         <SelectItem value="user">
           {auditActorText("user", assistantName)}
@@ -337,13 +365,19 @@ function SecondaryFilterRow({
   const pageSignal = useGet(pageSignal$);
   const setType = useSet(setAuditTypeFilter$);
   const setResource = useSet(setAuditResourceFilter$);
-  const allResourcesLabel = t("auditHistory.filters.allResources");
+  const allResourcesLabel = t(($) => {
+    return $.auditHistory.filters.allResources;
+  });
   const selectedResourceLabel = resolveSelectedResourceLabel(
     filters.resourceKey,
     resourceOptions,
     allResourcesLabel,
-    t("auditHistory.fallbacks.connector"),
-    t("auditHistory.fallbacks.remoteDevice"),
+    t(($) => {
+      return $.auditHistory.fallbacks.connector;
+    }),
+    t(($) => {
+      return $.auditHistory.fallbacks.remoteDevice;
+    }),
   );
 
   return (
@@ -357,16 +391,24 @@ function SecondaryFilterRow({
         }}
         size="sm"
         variant="plain"
-        aria-label={t("auditHistory.filters.typeAriaLabel")}
+        aria-label={t(($) => {
+          return $.auditHistory.filters.typeAriaLabel;
+        })}
       >
         <SegmentControlItem value="all">
-          {t("auditHistory.tabs.all")}
+          {t(($) => {
+            return $.auditHistory.tabs.all;
+          })}
         </SegmentControlItem>
         <SegmentControlItem value="connector">
-          {t("auditHistory.tabs.connectors")}
+          {t(($) => {
+            return $.auditHistory.tabs.connectors;
+          })}
         </SegmentControlItem>
         <SegmentControlItem value="remote_device">
-          {t("auditHistory.tabs.remoteDevices")}
+          {t(($) => {
+            return $.auditHistory.tabs.remoteDevices;
+          })}
         </SegmentControlItem>
       </SegmentControl>
 
@@ -392,9 +434,12 @@ function SecondaryFilterRow({
               return (
                 <SelectItem key={option.key} value={option.key}>
                   {option.deleted
-                    ? t("auditHistory.filters.deletedResourceOption", {
-                        name: option.label,
-                      })
+                    ? t(
+                        ($) => {
+                          return $.auditHistory.filters.deletedResourceOption;
+                        },
+                        { name: option.label },
+                      )
                     : option.label}
                 </SelectItem>
               );
@@ -440,13 +485,18 @@ export function AuditToolbar({
             {filters.threadId !== null && (
               <Badge className="gap-1.5 text-xs text-foreground">
                 <span>
-                  {t("auditHistory.filters.threadChip", {
-                    id: formatShortId(filters.threadId, 4, 4),
-                  })}
+                  {t(
+                    ($) => {
+                      return $.auditHistory.filters.threadChip;
+                    },
+                    { id: formatShortId(filters.threadId, 4, 4) },
+                  )}
                 </span>
                 <button
                   type="button"
-                  aria-label={t("auditHistory.filters.clearThreadFilter")}
+                  aria-label={t(($) => {
+                    return $.auditHistory.filters.clearThreadFilter;
+                  })}
                   onClick={() => {
                     runAuditCommand(clearThread(pageSignal));
                   }}
@@ -459,13 +509,18 @@ export function AuditToolbar({
             {filters.runId !== null && (
               <Badge className="gap-1.5 font-mono text-xs text-foreground">
                 <span>
-                  {t("auditHistory.filters.runChip", {
-                    id: formatShortId(filters.runId, 4, 4),
-                  })}
+                  {t(
+                    ($) => {
+                      return $.auditHistory.filters.runChip;
+                    },
+                    { id: formatShortId(filters.runId, 4, 4) },
+                  )}
                 </span>
                 <button
                   type="button"
-                  aria-label={t("auditHistory.filters.clearRunFilter")}
+                  aria-label={t(($) => {
+                    return $.auditHistory.filters.clearRunFilter;
+                  })}
                   onClick={() => {
                     runAuditCommand(setRun(null, pageSignal));
                   }}

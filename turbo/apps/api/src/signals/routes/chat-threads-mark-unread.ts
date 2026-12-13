@@ -8,7 +8,7 @@ import { and, eq } from "drizzle-orm";
 import { chatThreadMarkUnreadContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 
-import { bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { pathParamsOf } from "../context/request";
 import { publishChatThreadReadCursorUpdatedSafely } from "../external/realtime";
 import { notFound } from "../../lib/error";
@@ -56,8 +56,9 @@ const markUnreadInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const markUnreadRoute = bindAuth({ requireOrganization: true });
-
 export const chatThreadMarkUnreadRoutes: readonly RouteEntry[] = [
-  markUnreadRoute(chatThreadMarkUnreadContract.markUnread, markUnreadInner$),
+  {
+    route: chatThreadMarkUnreadContract.markUnread,
+    handler: authRoute({ requireOrganization: true }, markUnreadInner$),
+  },
 ];

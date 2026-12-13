@@ -2,7 +2,7 @@ import { computed } from "ccstate";
 import { customConnectorByIdContract } from "@okouai/api-contracts/contracts/custom-connectors";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { pathParamsOf } from "../context/request";
 import {
   getCustomConnectorPermissionBundle,
@@ -42,9 +42,27 @@ const getPermissionsInner$ = computed(async (get) => {
   return { status: 200 as const, body: permissions };
 });
 
-const readRoute = bindOrgAuth({ requiredCapability: "connector:read" });
-
 export const customConnectorsGetRoutes: readonly RouteEntry[] = [
-  readRoute(customConnectorByIdContract.get, getInner$),
-  readRoute(customConnectorByIdContract.permissions, getPermissionsInner$),
+  {
+    route: customConnectorByIdContract.get,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "connector:read",
+      },
+      getInner$,
+    ),
+  },
+  {
+    route: customConnectorByIdContract.permissions,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "connector:read",
+      },
+      getPermissionsInner$,
+    ),
+  },
 ];

@@ -31,13 +31,19 @@ import { i18n } from "../../i18n/index.ts";
 function sourceLabel(source: ComputerUseAuthorizationSource): string {
   switch (source) {
     case "chat": {
-      return i18n.t("authorization.computerUse.sources.chat");
+      return i18n.t(($) => {
+        return $.authorization.computerUse.sources.chat;
+      });
     }
     case "slack": {
-      return i18n.t("authorization.computerUse.sources.slack");
+      return i18n.t(($) => {
+        return $.authorization.computerUse.sources.slack;
+      });
     }
     case "teams": {
-      return i18n.t("authorization.computerUse.sources.teams");
+      return i18n.t(($) => {
+        return $.authorization.computerUse.sources.teams;
+      });
     }
   }
 }
@@ -68,9 +74,12 @@ function HostOption({
             <span>{host.displayName}</span>
           </div>
           <div className="mt-0.5 text-xs text-muted-foreground">
-            {t("authorization.computerUse.lastSeen", {
-              date: dateTimeFormat.format(new Date(host.lastSeenAt)),
-            })}
+            {t(
+              ($) => {
+                return $.authorization.computerUse.lastSeen;
+              },
+              { date: dateTimeFormat.format(new Date(host.lastSeenAt)) },
+            )}
           </div>
         </div>
       </div>
@@ -85,10 +94,14 @@ function HostOption({
         {applied ? (
           <>
             <Check size={16} />
-            {t("authorization.computerUse.authorized")}
+            {t(($) => {
+              return $.authorization.computerUse.authorized;
+            })}
           </>
         ) : (
-          t("authorization.computerUse.authorize")
+          t(($) => {
+            return $.authorization.computerUse.authorize;
+          })
         )}
       </Button>
     </div>
@@ -115,25 +128,36 @@ function EmptyHosts() {
       </div>
       <div className="flex max-w-sm flex-col gap-1">
         <h2 className="text-sm font-medium text-foreground">
-          {t("authorization.computerUse.noHostsTitle")}
+          {t(($) => {
+            return $.authorization.computerUse.noHostsTitle;
+          })}
         </h2>
         <p className="text-sm leading-5 text-muted-foreground">
-          {t("authorization.computerUse.noHostsDescription", {
-            desktopApplicationName,
-          })}
+          {t(
+            ($) => {
+              return $.authorization.computerUse.noHostsDescription;
+            },
+            { desktopApplicationName },
+          )}
         </p>
         <p className="text-sm leading-5 text-muted-foreground">
-          {t("authorization.computerUse.macRequirement")}
+          {t(($) => {
+            return $.authorization.computerUse.macRequirement;
+          })}
         </p>
       </div>
       {downloadSupportStatus === "unsupported-intel-mac" ? (
         <Button type="button" variant="outline" disabled className="h-9">
           <AlertTriangle size={16} />
-          {t("authorization.computerUse.unsupportedIntelMac")}
+          {t(($) => {
+            return $.authorization.computerUse.unsupportedIntelMac;
+          })}
         </Button>
       ) : downloadSupportStatus === "checking" ? (
         <Button type="button" variant="outline" disabled className="h-9">
-          {t("authorization.computerUse.checkingCompatibility")}
+          {t(($) => {
+            return $.authorization.computerUse.checkingCompatibility;
+          })}
         </Button>
       ) : (
         <a
@@ -143,7 +167,9 @@ function EmptyHosts() {
           className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-border bg-background px-3 text-sm font-medium text-foreground transition-colors hover:bg-state-hover"
         >
           <Download size={16} />
-          {t("authorization.computerUse.downloadMac")}
+          {t(($) => {
+            return $.authorization.computerUse.downloadMac;
+          })}
         </a>
       )}
     </div>
@@ -186,8 +212,12 @@ export function ComputerUseAuthorizationPage() {
   if (requestLoadable.state === "hasError" || !request) {
     return (
       <AuthorizationErrorState
-        title={t("authorization.computerUse.unavailableTitle")}
-        description={t("authorization.computerUse.unavailableDescription")}
+        title={t(($) => {
+          return $.authorization.computerUse.unavailableTitle;
+        })}
+        description={t(($) => {
+          return $.authorization.computerUse.unavailableDescription;
+        })}
       />
     );
   }
@@ -206,12 +236,17 @@ export function ComputerUseAuthorizationPage() {
           </div>
           <div className="flex flex-col gap-2">
             <h1 className="text-lg font-medium text-foreground">
-              {t("authorization.computerUse.title")}
+              {t(($) => {
+                return $.authorization.computerUse.title;
+              })}
             </h1>
             <p className="mx-auto max-w-md text-sm leading-5 text-muted-foreground">
-              {t("authorization.computerUse.description", {
-                source: sourceLabel(request.source),
-              })}
+              {t(
+                ($) => {
+                  return $.authorization.computerUse.description;
+                },
+                { source: sourceLabel(request.source) },
+              )}
             </p>
           </div>
         </div>
@@ -260,9 +295,12 @@ export function ComputerUseAuthorizationPage() {
 
         <div className="flex flex-col gap-3 border-t border-border pt-5">
           <div className="text-xs text-muted-foreground">
-            {t("authorization.computerUse.linkExpires", {
-              date: dateTimeFormat.format(new Date(request.expiresAt)),
-            })}
+            {t(
+              ($) => {
+                return $.authorization.computerUse.linkExpires;
+              },
+              { date: dateTimeFormat.format(new Date(request.expiresAt)) },
+            )}
           </div>
         </div>
       </div>

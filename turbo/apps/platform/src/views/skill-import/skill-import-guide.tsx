@@ -188,25 +188,30 @@ function ClaudeCodeScene({ className }: { readonly className?: string }) {
           <div className="mt-9 flex flex-col gap-[11px]">
             <ClaudeNavItem
               icon={Plus}
-              label={t("onboarding.sourcesFirst.skills.guide.scene.claudeNew")}
+              label={t(($) => {
+                return $.onboarding.sourcesFirst.skills.guide.scene.claudeNew;
+              })}
             />
             <ClaudeNavItem
               icon={Folder}
-              label={t(
-                "onboarding.sourcesFirst.skills.guide.scene.claudeProjects",
-              )}
+              label={t(($) => {
+                return $.onboarding.sourcesFirst.skills.guide.scene
+                  .claudeProjects;
+              })}
             />
             <ClaudeNavItem
               icon={Shapes}
-              label={t(
-                "onboarding.sourcesFirst.skills.guide.scene.claudeArtifacts",
-              )}
+              label={t(($) => {
+                return $.onboarding.sourcesFirst.skills.guide.scene
+                  .claudeArtifacts;
+              })}
             />
             <ClaudeNavItem
               icon={SlidersHorizontal}
-              label={t(
-                "onboarding.sourcesFirst.skills.guide.scene.claudeCustomize",
-              )}
+              label={t(($) => {
+                return $.onboarding.sourcesFirst.skills.guide.scene
+                  .claudeCustomize;
+              })}
             />
           </div>
         </div>
@@ -242,7 +247,9 @@ function CodexScene({ className }: { readonly className?: string }) {
         <div className="w-[180px] shrink-0 rounded-tl-lg bg-[#FAFAFA] px-3 pt-2.5">
           <div className="flex items-center text-[#1F1F1F]">
             <span className="text-sm font-semibold">
-              {t("onboarding.sourcesFirst.subscription.codex")}
+              {t(($) => {
+                return $.onboarding.sourcesFirst.subscription.codex;
+              })}
             </span>
             <ChevronDown size={12} className="ml-0.5 text-[#8C8C8C]" />
             <span className="ml-auto flex gap-2.5 text-[#8C8C8C]">
@@ -252,13 +259,20 @@ function CodexScene({ className }: { readonly className?: string }) {
           </div>
           <p className="-mx-1.5 mt-3 inline-flex items-center gap-2 rounded-md px-1.5 py-1 text-xs text-[#1F1F1F] ring-2 ring-[#FFA500]">
             <SquarePen size={13} />
-            {t("onboarding.sourcesFirst.skills.guide.controls.newChat")}
+            {t(($) => {
+              return $.onboarding.sourcesFirst.skills.guide.controls.newChat;
+            })}
           </p>
           <p className="mt-3 text-[11px] text-[#9A9A9A]">
-            {t("onboarding.sourcesFirst.skills.guide.scene.codexProjects")}
+            {t(($) => {
+              return $.onboarding.sourcesFirst.skills.guide.scene.codexProjects;
+            })}
           </p>
           <p className="mt-1.5 text-[11px] text-[#BDBDBD]">
-            {t("onboarding.sourcesFirst.skills.guide.scene.codexNoProjects")}
+            {t(($) => {
+              return $.onboarding.sourcesFirst.skills.guide.scene
+                .codexNoProjects;
+            })}
           </p>
         </div>
         <div className="flex-1 bg-[#ffffff]" />
@@ -276,33 +290,46 @@ function ClaudeCodeSteps({ first }: { readonly first: number }) {
     <>
       <GuideStep
         index={first}
-        note={t("onboarding.sourcesFirst.skills.guide.claudeCode.openAppNote")}
+        note={t(($) => {
+          return $.onboarding.sourcesFirst.skills.guide.claudeCode.openAppNote;
+        })}
       >
         {withControl(
-          t("onboarding.sourcesFirst.skills.guide.claudeCode.openApp", slot),
+          t(($) => {
+            return $.onboarding.sourcesFirst.skills.guide.claudeCode.openApp;
+          }, slot),
           <GuideControl
             icon={Code}
             highlighted
-            label={t("onboarding.sourcesFirst.skills.guide.controls.codeTab")}
+            label={t(($) => {
+              return $.onboarding.sourcesFirst.skills.guide.controls.codeTab;
+            })}
           />,
         )}
       </GuideStep>
       <GuideStep
         index={first + 1}
-        note={t(
-          "onboarding.sourcesFirst.skills.guide.claudeCode.stayLocalNote",
-        )}
+        note={t(($) => {
+          return $.onboarding.sourcesFirst.skills.guide.claudeCode
+            .stayLocalNote;
+        })}
       >
         {withControl(
-          t("onboarding.sourcesFirst.skills.guide.claudeCode.stayLocal", slot),
+          t(($) => {
+            return $.onboarding.sourcesFirst.skills.guide.claudeCode.stayLocal;
+          }, slot),
           <GuideControl
             icon={Laptop}
-            label={t("onboarding.sourcesFirst.skills.guide.controls.local")}
+            label={t(($) => {
+              return $.onboarding.sourcesFirst.skills.guide.controls.local;
+            })}
           />,
         )}
       </GuideStep>
       <GuideStep index={first + 2}>
-        {t("onboarding.sourcesFirst.skills.guide.paste")}
+        {t(($) => {
+          return $.onboarding.sourcesFirst.skills.guide.paste;
+        })}
       </GuideStep>
     </>
   );
@@ -316,22 +343,32 @@ function CodexSteps({ first }: { readonly first: number }) {
     <>
       <GuideStep
         index={first}
-        note={t("onboarding.sourcesFirst.skills.guide.codex.openAppNote")}
+        note={t(($) => {
+          return $.onboarding.sourcesFirst.skills.guide.codex.openAppNote;
+        })}
       >
         {withControl(
-          t("onboarding.sourcesFirst.skills.guide.codex.openApp", slot),
+          t(($) => {
+            return $.onboarding.sourcesFirst.skills.guide.codex.openApp;
+          }, slot),
           <GuideControl
             icon={SquarePen}
             highlighted
-            label={t("onboarding.sourcesFirst.skills.guide.controls.newChat")}
+            label={t(($) => {
+              return $.onboarding.sourcesFirst.skills.guide.controls.newChat;
+            })}
           />,
         )}
       </GuideStep>
       <GuideStep index={first + 1}>
-        {t("onboarding.sourcesFirst.skills.guide.paste")}
+        {t(($) => {
+          return $.onboarding.sourcesFirst.skills.guide.paste;
+        })}
       </GuideStep>
       <GuideStep index={first + 2}>
-        {t("onboarding.sourcesFirst.skills.guide.codex.keepOpen")}
+        {t(($) => {
+          return $.onboarding.sourcesFirst.skills.guide.codex.keepOpen;
+        })}
       </GuideStep>
     </>
   );
@@ -381,7 +418,9 @@ export function SkillImportGuide({
         )
       ) : null}
       <ol
-        aria-label={t("onboarding.sourcesFirst.skills.guide.label")}
+        aria-label={t(($) => {
+          return $.onboarding.sourcesFirst.skills.guide.label;
+        })}
         className="flex flex-col gap-4"
       >
         {copyStep ? (
@@ -390,7 +429,9 @@ export function SkillImportGuide({
             action={copyStep.action}
             detail={copyStep.detail}
           >
-            {t("onboarding.sourcesFirst.skills.guide.copy")}
+            {t(($) => {
+              return $.onboarding.sourcesFirst.skills.guide.copy;
+            })}
           </GuideStep>
         ) : null}
         {provider === "codex" ? (

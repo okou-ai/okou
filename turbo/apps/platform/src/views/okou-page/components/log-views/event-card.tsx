@@ -165,7 +165,12 @@ export function SystemInitContent({ eventData }: { eventData: unknown }) {
       {tools.length > 0 && (
         <CategoryPopover
           icon={Wrench}
-          label={t("activity.events.tools", { count: tools.length })}
+          label={t(
+            ($) => {
+              return $.activity.events.tools;
+            },
+            { count: tools.length },
+          )}
           count={tools.length}
           items={tools}
         />
@@ -173,7 +178,12 @@ export function SystemInitContent({ eventData }: { eventData: unknown }) {
       {agents.length > 0 && (
         <CategoryPopover
           icon={Bot}
-          label={t("activity.events.agents", { count: agents.length })}
+          label={t(
+            ($) => {
+              return $.activity.events.agents;
+            },
+            { count: agents.length },
+          )}
           count={agents.length}
           items={agents}
         />
@@ -181,7 +191,12 @@ export function SystemInitContent({ eventData }: { eventData: unknown }) {
       {slashCommands.length > 0 && (
         <CategoryPopover
           icon={Terminal}
-          label={t("activity.events.commands", { count: slashCommands.length })}
+          label={t(
+            ($) => {
+              return $.activity.events.commands;
+            },
+            { count: slashCommands.length },
+          )}
           count={slashCommands.length}
           items={slashCommands.map((cmd) => {
             return `/${cmd}`;
@@ -210,10 +225,15 @@ function ModelUsagePopover({ modelUsage }: { modelUsage: ModelUsage }) {
       <PopoverTrigger className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors">
         <Wrench className="h-3 w-3" />
         <span>
-          {t("activity.events.models", {
-            count: entries.length,
-            formattedCount: numberFormat.format(entries.length),
-          })}
+          {t(
+            ($) => {
+              return $.activity.events.models;
+            },
+            {
+              count: entries.length,
+              formattedCount: numberFormat.format(entries.length),
+            },
+          )}
         </span>
       </PopoverTrigger>
       <PopoverContent
@@ -228,16 +248,30 @@ function ModelUsagePopover({ modelUsage }: { modelUsage: ModelUsage }) {
                 <div className="text-muted-foreground pl-2">
                   {usage.inputTokens && (
                     <div>
-                      {t("activity.events.inputTokens", {
-                        formattedCount: numberFormat.format(usage.inputTokens),
-                      })}
+                      {t(
+                        ($) => {
+                          return $.activity.events.inputTokens;
+                        },
+                        {
+                          formattedCount: numberFormat.format(
+                            usage.inputTokens,
+                          ),
+                        },
+                      )}
                     </div>
                   )}
                   {usage.outputTokens && (
                     <div>
-                      {t("activity.events.outputTokens", {
-                        formattedCount: numberFormat.format(usage.outputTokens),
-                      })}
+                      {t(
+                        ($) => {
+                          return $.activity.events.outputTokens;
+                        },
+                        {
+                          formattedCount: numberFormat.format(
+                            usage.outputTokens,
+                          ),
+                        },
+                      )}
                     </div>
                   )}
                 </div>
@@ -281,10 +315,15 @@ export function ResultEventContent({ eventData }: { eventData: unknown }) {
           <div className="inline-flex items-center gap-1 text-xs text-muted-foreground">
             <Repeat className="h-3 w-3" />
             <span>
-              {t("activity.events.turns", {
-                count: numTurns,
-                formattedCount: numberFormat.format(numTurns),
-              })}
+              {t(
+                ($) => {
+                  return $.activity.events.turns;
+                },
+                {
+                  count: numTurns,
+                  formattedCount: numberFormat.format(numTurns),
+                },
+              )}
             </span>
           </div>
         )}

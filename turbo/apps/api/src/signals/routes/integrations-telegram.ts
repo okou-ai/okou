@@ -10,7 +10,7 @@ import {
   organizationAuthContext$,
   requiredAuthContext$,
 } from "../auth/auth-context";
-import { bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { pathParamsOf, queryOf } from "../context/request";
 import { request$ } from "../context/hono";
 import { integrationsTelegramLinkRoutes } from "./integrations-telegram-link";
@@ -410,18 +410,19 @@ const getIntegrationTelegramAuthCallback$ = computed((get): Response => {
   return telegramAuthCallbackV2Response(new URL(get(request$).url));
 });
 
-const telegramReadRoute = bindAuth(telegramReadAuth);
-
 export const integrationsTelegramRoutes: readonly RouteEntry[] = [
   ...integrationsTelegramLinkRoutes,
-  telegramReadRoute(
-    integrationsTelegramContract.list,
-    getIntegrationTelegramListInner$,
-  ),
-  telegramReadRoute(
-    integrationsTelegramContract.getLinkStatus,
-    getIntegrationTelegramLinkStatusInner$,
-  ),
+  {
+    route: integrationsTelegramContract.list,
+    handler: authRoute(telegramReadAuth, getIntegrationTelegramListInner$),
+  },
+  {
+    route: integrationsTelegramContract.getLinkStatus,
+    handler: authRoute(
+      telegramReadAuth,
+      getIntegrationTelegramLinkStatusInner$,
+    ),
+  },
   {
     route: integrationsTelegramContract.authCallback,
     handler: getIntegrationTelegramAuthCallback$,
@@ -434,8 +435,8 @@ export const integrationsTelegramRoutes: readonly RouteEntry[] = [
     route: integrationsTelegramContract.avatar,
     handler: getIntegrationTelegramAvatar$,
   },
-  telegramReadRoute(
-    integrationsTelegramDownloadFileContract.download,
-    getTelegramDownloadFileInner$,
-  ),
+  {
+    route: integrationsTelegramDownloadFileContract.download,
+    handler: authRoute(telegramReadAuth, getTelegramDownloadFileInner$),
+  },
 ];

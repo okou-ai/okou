@@ -12,7 +12,7 @@ import { command } from "ccstate";
 import { nowDate } from "../../lib/time";
 import { notFound } from "../../lib/error";
 import { authContext$, organizationAuthContext$ } from "../auth/auth-context";
-import { bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import { clerk$ } from "../external/clerk";
@@ -153,11 +153,17 @@ const register$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: { status: "registered" as const } };
 });
 
-const linkRoute = bindAuth({ requireOrganization: true, accept: ["session"] });
-const registerRoute = bindAuth({ accept: ["session"] });
-
 export const friendReferralRoutes: readonly RouteEntry[] = [
-  linkRoute(friendReferralsContract.link, link$),
+  {
+    route: friendReferralsContract.link,
+    handler: authRoute(
+      { requireOrganization: true, accept: ["session"] },
+      link$,
+    ),
+  },
   { route: friendReferralsContract.visit, handler: visit$ },
-  registerRoute(friendReferralsContract.register, register$),
+  {
+    route: friendReferralsContract.register,
+    handler: authRoute({ accept: ["session"] }, register$),
+  },
 ];

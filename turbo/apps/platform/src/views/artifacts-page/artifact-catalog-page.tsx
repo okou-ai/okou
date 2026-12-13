@@ -40,9 +40,14 @@ function ArtifactCatalogCard({
       ref={scrollIntoView ? scrollArtifactCardIntoViewRef : undefined}
       type="button"
       data-artifact-id={artifact.id}
-      aria-label={t("artifacts.catalog.cardPreview", {
-        title: artifact.title,
-      })}
+      aria-label={t(
+        ($) => {
+          return $.artifacts.catalog.cardPreview;
+        },
+        {
+          title: artifact.title,
+        },
+      )}
       onClick={() => {
         onOpen(artifact.id);
       }}
@@ -124,7 +129,9 @@ export function ArtifactCatalogSkeleton({
   readonly appearance?: ArtifactCatalogAppearance;
 } = {}) {
   const { t } = useTranslation();
-  const loadingLabel = t("artifacts.catalog.loading");
+  const loadingLabel = t(($) => {
+    return $.artifacts.catalog.loading;
+  });
   if (layout === "list") {
     return (
       <div
@@ -186,7 +193,9 @@ export function ArtifactCatalogError() {
       className="rounded-xl border border-dashed border-border bg-card px-6 py-12 text-center"
     >
       <p className="text-sm font-medium text-foreground">
-        {t("artifacts.catalog.error")}
+        {t(($) => {
+          return $.artifacts.catalog.error;
+        })}
       </p>
     </div>
   );
@@ -204,10 +213,14 @@ export function ArtifactCatalogEmpty() {
         className="mx-auto h-24 w-36 object-contain"
       />
       <h2 className="mt-4 text-sm font-medium text-foreground">
-        {t("artifacts.catalog.emptyTitle")}
+        {t(($) => {
+          return $.artifacts.catalog.emptyTitle;
+        })}
       </h2>
       <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
-        {t("artifacts.catalog.emptyDescription")}
+        {t(($) => {
+          return $.artifacts.catalog.emptyDescription;
+        })}
       </p>
     </div>
   );

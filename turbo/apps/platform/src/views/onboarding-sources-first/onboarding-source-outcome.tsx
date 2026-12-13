@@ -96,10 +96,15 @@ function OutcomeFigure({
   return (
     <figure
       className="@container min-w-0 wrap-anywhere text-[#242121]"
-      aria-label={t("onboarding.sourcesFirst.outcomes.accessibleLabel", {
-        title: copy.industries[industry].title,
-        source: connector.label,
-      })}
+      aria-label={t(
+        ($) => {
+          return $.onboarding.sourcesFirst.outcomes.accessibleLabel;
+        },
+        {
+          title: copy.industries[industry].title,
+          source: connector.label,
+        },
+      )}
     >
       <div
         className={cn(
@@ -183,7 +188,9 @@ export function OnboardingSourceOutcome({
   return mobile ? (
     <details className="mt-5 rounded-xl border border-border px-4 py-3">
       <summary className="cursor-default text-sm hover:text-muted-foreground">
-        {t("onboarding.sourcesFirst.outcomes.expandLabel")}
+        {t(($) => {
+          return $.onboarding.sourcesFirst.outcomes.expandLabel;
+        })}
       </summary>
       <div className="mt-3">{figure}</div>
     </details>

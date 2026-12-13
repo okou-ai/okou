@@ -64,9 +64,12 @@ export const setupConnectorRedirectingPage$ = command(
     );
     set(
       updateDocumentTitle$,
-      i18n.t("connectors.callback.documentTitle", {
-        connector: connectorLabel,
-      }),
+      i18n.t(
+        ($) => {
+          return $.connectors.callback.documentTitle;
+        },
+        { connector: connectorLabel },
+      ),
     );
     await set(hideAppSkeleton$, signal);
   },

@@ -150,8 +150,12 @@ function TableExportMenu({
           <IconButton
             aria-label={
               pending
-                ? t("markdown.tableExport.saving")
-                : t("markdown.tableExport.export")
+                ? t(($) => {
+                    return $.markdown.tableExport.saving;
+                  })
+                : t(($) => {
+                    return $.markdown.tableExport.export;
+                  })
             }
             disabled={disabled}
             aria-busy={pending}
@@ -173,7 +177,9 @@ function TableExportMenu({
           }}
         >
           <Download />
-          {t("markdown.tableExport.excel")}
+          {t(($) => {
+            return $.markdown.tableExport.excel;
+          })}
         </DropdownMenuItem>
         <DropdownMenuItem
           className="[@media(hover:none),(pointer:coarse),(any-pointer:coarse)]:min-h-11"
@@ -183,7 +189,9 @@ function TableExportMenu({
           }}
         >
           <BrandGoogleDrive />
-          {t("markdown.tableExport.drive")}
+          {t(($) => {
+            return $.markdown.tableExport.drive;
+          })}
         </DropdownMenuItem>
         <DropdownMenuItem
           className="[@media(hover:none),(pointer:coarse),(any-pointer:coarse)]:min-h-11"
@@ -193,7 +201,9 @@ function TableExportMenu({
           }}
         >
           <BrandGoogleSheets />
-          {t("markdown.tableExport.sheets")}
+          {t(($) => {
+            return $.markdown.tableExport.sheets;
+          })}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -203,13 +213,17 @@ function TableExportMenu({
 function TableDimensionsLabel({ rows, columns }: TableDimensions) {
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
-  return `${t("markdown.tableExport.rows", {
-    count: rows,
-    formattedCount: numberFormat.format(rows),
-  })} · ${t("markdown.tableExport.columns", {
-    count: columns,
-    formattedCount: numberFormat.format(columns),
-  })}`;
+  return `${t(
+    ($) => {
+      return $.markdown.tableExport.rows;
+    },
+    { count: rows, formattedCount: numberFormat.format(rows) },
+  )} · ${t(
+    ($) => {
+      return $.markdown.tableExport.columns;
+    },
+    { count: columns, formattedCount: numberFormat.format(columns) },
+  )}`;
 }
 
 function ExportableTable({
@@ -325,7 +339,9 @@ function ExpandTableTrigger() {
     <DialogTrigger
       render={
         <IconButton
-          aria-label={t("markdown.tableExport.expand")}
+          aria-label={t(($) => {
+            return $.markdown.tableExport.expand;
+          })}
           className="hidden shrink-0 text-muted-foreground hover:text-foreground group-has-[[data-has-overflow-x]]/table:flex [@media(hover:none),(pointer:coarse),(any-pointer:coarse)]:size-11"
         />
       }
@@ -343,14 +359,18 @@ function TableViewSegments() {
     <SegmentControl<TableViewMode>
       size="xs"
       defaultValue="table"
-      aria-label={t("markdown.tableExport.viewMode")}
+      aria-label={t(($) => {
+        return $.markdown.tableExport.viewMode;
+      })}
       className="[@media(hover:none),(pointer:coarse),(any-pointer:coarse)]:h-11"
     >
       <SegmentControlItem
         value="table"
         data-table-view-option="table"
         className="aspect-square px-0"
-        aria-label={t("markdown.tableExport.tableView")}
+        aria-label={t(($) => {
+          return $.markdown.tableExport.tableView;
+        })}
       >
         <Table2 aria-hidden="true" />
       </SegmentControlItem>
@@ -358,7 +378,9 @@ function TableViewSegments() {
         value="list"
         data-table-view-option="list"
         className="aspect-square px-0"
-        aria-label={t("markdown.tableExport.listView")}
+        aria-label={t(($) => {
+          return $.markdown.tableExport.listView;
+        })}
       >
         <List aria-hidden="true" />
       </SegmentControlItem>
@@ -418,7 +440,9 @@ function ExpandableTableDialog({
             <DialogClose
               render={
                 <IconButton
-                  aria-label={t("actions.close")}
+                  aria-label={t(($) => {
+                    return $.actions.close;
+                  })}
                   className="shrink-0 text-muted-foreground hover:text-foreground [@media(hover:none),(pointer:coarse),(any-pointer:coarse)]:size-11"
                 />
               }
@@ -497,7 +521,9 @@ function TableGoogleConnectionDialog({
             }}
           >
             {connecting && <Loader2 className="animate-spin" />}
-            {t("connectors.actions.connect")}
+            {t(($) => {
+              return $.connectors.actions.connect;
+            })}
           </Button>
         </DialogFooter>
       </DialogContent>

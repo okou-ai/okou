@@ -4,7 +4,7 @@ import {
 } from "@okouai/api-contracts/contracts/onboarding";
 import { command } from "ccstate";
 
-import { bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import type { RouteEntry } from "../route-entry";
 import {
   connectorCatalogAuth,
@@ -24,11 +24,9 @@ const listOnboardingSourcesInner$ = command(
   },
 );
 
-const listOnboardingSourcesRoute = bindAuth(connectorCatalogAuth);
-
 export const onboardingSourcesRoutes: readonly RouteEntry[] = [
-  listOnboardingSourcesRoute(
-    onboardingSourcesContract.list,
-    listOnboardingSourcesInner$,
-  ),
+  {
+    route: onboardingSourcesContract.list,
+    handler: authRoute(connectorCatalogAuth, listOnboardingSourcesInner$),
+  },
 ];

@@ -12,7 +12,7 @@ import {
   organizationAuthContext$,
   requiredAuthContext$,
 } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { authorization$, cookie$, setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import {
@@ -248,30 +248,54 @@ const updateVisibility$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: result.body };
 });
 
-const visibilityOwnerRoute = bindOrgAuth({
+const visibilityOwnerAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
   requiredCapability: "chat-thread:write",
-});
-
-const eventReadRoute = bindOrgAuth({ requiredCapability: "chat-event:read" });
-const deleteSharedThreadRoute = bindOrgAuth({
-  requiredCapability: "chat-thread:write",
-});
+} as const;
 
 export const sharedThreadRoutes: readonly RouteEntry[] = [
-  eventReadRoute(
-    sharedThreadVisibilityContract.create,
-    createVisibleSharedThreadInner$,
-  ),
-  visibilityOwnerRoute(sharedThreadVisibilityContract.get, getVisibility$),
-  visibilityOwnerRoute(
-    sharedThreadVisibilityContract.update,
-    updateVisibility$,
-  ),
-  deleteSharedThreadRoute(
-    sharedThreadsContract.delete,
-    deleteSharedThreadInner$,
-  ),
-  eventReadRoute(sharedThreadsContract.create, createSharedThreadInner$),
+  {
+    route: sharedThreadVisibilityContract.create,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "chat-event:read",
+      },
+      createVisibleSharedThreadInner$,
+    ),
+  },
+  {
+    route: sharedThreadVisibilityContract.get,
+    handler: authRoute(visibilityOwnerAuth, getVisibility$),
+  },
+  {
+    route: sharedThreadVisibilityContract.update,
+    handler: authRoute(visibilityOwnerAuth, updateVisibility$),
+  },
+  {
+    route: sharedThreadsContract.delete,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "chat-thread:write",
+      },
+      deleteSharedThreadInner$,
+    ),
+  },
+  {
+    route: sharedThreadsContract.create,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "chat-event:read",
+      },
+      createSharedThreadInner$,
+    ),
+  },
   {
     route: sharedThreadsContract.get,
     handler: getSharedThread$,

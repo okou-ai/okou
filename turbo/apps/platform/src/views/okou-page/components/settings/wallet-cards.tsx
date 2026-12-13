@@ -46,7 +46,9 @@ function WalletCardRow({ method }: { readonly method: WalletPaymentMethod }) {
           </span>
           {method.isDefault && (
             <Badge className="text-xs text-muted-foreground">
-              {t("settings.wallet.cards.default")}
+              {t(($) => {
+                return $.settings.wallet.cards.default;
+              })}
             </Badge>
           )}
         </div>
@@ -65,7 +67,9 @@ function WalletCardRow({ method }: { readonly method: WalletPaymentMethod }) {
 export function WalletCards() {
   const { t } = useTranslation();
   const cards = useLastLoadable(walletCards$);
-  const title = t("settings.wallet.cards.title");
+  const title = t(($) => {
+    return $.settings.wallet.cards.title;
+  });
   return (
     <Card
       role="region"
@@ -75,24 +79,34 @@ export function WalletCards() {
       <div className="px-5 pt-5 pb-2">
         <h3 className="text-sm font-medium text-foreground">{title}</h3>
         <p className="mt-1 text-sm text-muted-foreground">
-          {t("settings.wallet.cards.description")}
+          {t(($) => {
+            return $.settings.wallet.cards.description;
+          })}
         </p>
       </div>
       {cards.state === "loading" ? (
         <div role="status" className="space-y-3 px-5 py-4">
-          <span className="sr-only">{t("settings.wallet.cards.loading")}</span>
+          <span className="sr-only">
+            {t(($) => {
+              return $.settings.wallet.cards.loading;
+            })}
+          </span>
           <Skeleton className="h-10 w-full rounded-lg" />
           <Skeleton className="h-10 w-full rounded-lg" />
         </div>
       ) : cards.state === "hasError" ? (
         <div className="flex flex-wrap items-center gap-2 px-5 py-4">
           <p role="alert" className="text-sm text-destructive">
-            {t("settings.wallet.cards.loadError")}
+            {t(($) => {
+              return $.settings.wallet.cards.loadError;
+            })}
           </p>
         </div>
       ) : cards.data.length === 0 ? (
         <p className="px-5 py-4 text-sm text-muted-foreground">
-          {t("settings.wallet.cards.empty")}
+          {t(($) => {
+            return $.settings.wallet.cards.empty;
+          })}
         </p>
       ) : (
         <ul aria-label={title} className="divide-y divide-gray-400">
@@ -108,7 +122,9 @@ export function WalletCards() {
           rel="noopener noreferrer"
           className={buttonVariants()}
         >
-          {t("settings.wallet.cards.manage")}
+          {t(($) => {
+            return $.settings.wallet.cards.manage;
+          })}
           <ExternalLink size={16} aria-hidden="true" />
         </a>
       </div>

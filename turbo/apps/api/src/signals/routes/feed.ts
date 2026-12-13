@@ -13,7 +13,7 @@ import {
   readSuggestionManagement$,
   readFeedItems$,
 } from "../services/agent-suggestion-read.service";
-import { authRoute, bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { proactivePreferenceAccess$ } from "../services/proactive-preference-access";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
@@ -109,11 +109,11 @@ const readAuth = {
   requireOrganization: true,
   requiredCapability: "suggestion:read",
 } as const;
-const writeRoute = bindAuth({
+const writeAuth = {
   accept: ["agent"],
   requireOrganization: true,
   requiredCapability: "suggestion:write",
-});
+} as const;
 const sourcesAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
   if (auth.tokenType !== "agent") {
@@ -277,9 +277,9 @@ export const feedRoutes: readonly RouteEntry[] = [
     handler: authRoute(readAuth, list$),
     responseTransforms: feedListArtifactTransforms,
   },
-  writeRoute(feedContract.create, create$),
-  writeRoute(feedContract.update, update$),
-  writeRoute(feedContract.remove, remove$),
+  { route: feedContract.create, handler: authRoute(writeAuth, create$) },
+  { route: feedContract.update, handler: authRoute(writeAuth, update$) },
+  { route: feedContract.remove, handler: authRoute(writeAuth, remove$) },
   {
     route: feedContract.consume,
     responseTransforms: feedConsumeArtifactTransforms,

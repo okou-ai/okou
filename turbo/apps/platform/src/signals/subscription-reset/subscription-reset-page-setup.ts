@@ -18,7 +18,12 @@ export const setupSubscriptionResetPage$ = command(
       }),
       "standalone",
     );
-    set(updateDocumentTitle$, i18n.t("chat.subscriptionReset.title"));
+    set(
+      updateDocumentTitle$,
+      i18n.t(($) => {
+        return $.chat.subscriptionReset.title;
+      }),
+    );
     await set(hideAppSkeleton$, signal);
   },
 );

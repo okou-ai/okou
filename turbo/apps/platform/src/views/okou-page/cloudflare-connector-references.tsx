@@ -13,7 +13,11 @@ export function CloudflareConnectorReferences({
   }
   return (
     <section className="grid gap-2 text-sm">
-      <h3 className="font-medium">{t("cloudflareAccess.customConnectors")}</h3>
+      <h3 className="font-medium">
+        {t(($) => {
+          return $.cloudflareAccess.customConnectors;
+        })}
+      </h3>
       <ul className="grid gap-2">
         {config.customConnectors.map((connector) => {
           return (

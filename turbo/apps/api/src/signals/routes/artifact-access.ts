@@ -3,7 +3,7 @@ import { command, computed } from "ccstate";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute, bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { waitUntil } from "../context/wait-until";
@@ -266,25 +266,38 @@ const removeShare$ = command(async ({ get, set }, signal: AbortSignal) => {
     : notFound("Artifact share not found");
 });
 
-const readRoute = bindAuth({
+const readAuth = {
   requireOrganization: true,
   requiredCapability: "artifact:read",
-});
+} as const;
 
 const writeAuth = {
   requireOrganization: true,
   requiredCapability: "artifact:write",
 } as const;
 
-const writeRoute = bindAuth(writeAuth);
-
 export const artifactAccessRoutes: readonly RouteEntry[] = [
   ...artifactContentEditRoutes,
-  readRoute(artifactAccessContract.getVisibility, getVisibility$),
-  writeRoute(artifactAccessContract.updateVisibility, updateVisibility$),
-  writeRoute(artifactAccessContract.listShares, listShares$),
-  writeRoute(artifactAccessContract.searchShareAccounts, searchShareAccounts$),
-  writeRoute(artifactAccessContract.addShare, addShare$),
+  {
+    route: artifactAccessContract.getVisibility,
+    handler: authRoute(readAuth, getVisibility$),
+  },
+  {
+    route: artifactAccessContract.updateVisibility,
+    handler: authRoute(writeAuth, updateVisibility$),
+  },
+  {
+    route: artifactAccessContract.listShares,
+    handler: authRoute(writeAuth, listShares$),
+  },
+  {
+    route: artifactAccessContract.searchShareAccounts,
+    handler: authRoute(writeAuth, searchShareAccounts$),
+  },
+  {
+    route: artifactAccessContract.addShare,
+    handler: authRoute(writeAuth, addShare$),
+  },
   {
     route: artifactAccessContract.updateShareRole,
     handler: authRoute(
@@ -318,5 +331,8 @@ export const artifactAccessRoutes: readonly RouteEntry[] = [
       }),
     ),
   },
-  writeRoute(artifactAccessContract.removeShare, removeShare$),
+  {
+    route: artifactAccessContract.removeShare,
+    handler: authRoute(writeAuth, removeShare$),
+  },
 ];

@@ -73,9 +73,12 @@ function stringifyArrayJsonValue(
   if (value.length > MAX_STRINGIFY_ARRAY_ITEMS) {
     items.push(
       quoteJsonString(
-        i18n.t("activity.events.moreItems", {
-          count: value.length - MAX_STRINGIFY_ARRAY_ITEMS,
-        }),
+        i18n.t(
+          ($) => {
+            return $.activity.events.moreItems;
+          },
+          { count: value.length - MAX_STRINGIFY_ARRAY_ITEMS },
+        ),
       ),
     );
   }
@@ -96,7 +99,9 @@ function stringifyObjectJsonValue(
     if (inspectedFields >= MAX_STRINGIFY_OBJECT_FIELDS) {
       entries.push(
         `${quoteJsonString("...")}:${quoteJsonString(
-          i18n.t("activity.events.truncated"),
+          i18n.t(($) => {
+            return $.activity.events.truncated;
+          }),
         )}`,
       );
       break;
@@ -798,7 +803,11 @@ function processToolResult(params: {
     toolOperations: [
       {
         toolUseId: toolUseId ?? fallbackToolUseIdValue,
-        toolName: fallbackToolName ?? i18n.t("activity.events.unknownTool"),
+        toolName:
+          fallbackToolName ??
+          i18n.t(($) => {
+            return $.activity.events.unknownTool;
+          }),
         keyParam: fallbackToolName
           ? extractKeyParam(fallbackToolName, fallbackInput)
           : "",

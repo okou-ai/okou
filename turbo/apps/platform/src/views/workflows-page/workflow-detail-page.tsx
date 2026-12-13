@@ -264,13 +264,27 @@ const AUTOMATION_TIMEZONE = "UTC";
 
 function automationActionCopy() {
   return {
-    addAutomation: i18n.t("workflows.automations.common.addAutomation"),
-    cancel: i18n.t("workflows.automations.common.cancel"),
-    deleteAutomation: i18n.t("workflows.automations.common.deleteAutomation"),
-    done: i18n.t("workflows.automations.common.done"),
-    editAutomation: i18n.t("workflows.automations.common.editAutomation"),
-    moreActions: i18n.t("workflows.automations.common.moreActions"),
-    runNow: i18n.t("workflows.automations.common.runNow"),
+    addAutomation: i18n.t(($) => {
+      return $.workflows.automations.common.addAutomation;
+    }),
+    cancel: i18n.t(($) => {
+      return $.workflows.automations.common.cancel;
+    }),
+    deleteAutomation: i18n.t(($) => {
+      return $.workflows.automations.common.deleteAutomation;
+    }),
+    done: i18n.t(($) => {
+      return $.workflows.automations.common.done;
+    }),
+    editAutomation: i18n.t(($) => {
+      return $.workflows.automations.common.editAutomation;
+    }),
+    moreActions: i18n.t(($) => {
+      return $.workflows.automations.common.moreActions;
+    }),
+    runNow: i18n.t(($) => {
+      return $.workflows.automations.common.runNow;
+    }),
   };
 }
 
@@ -303,7 +317,10 @@ function WorkflowDialogFooter({
         disabled={busy}
         onClick={onCancel}
       >
-        {cancelLabel ?? i18n.t("workflows.automations.common.cancel")}
+        {cancelLabel ??
+          i18n.t(($) => {
+            return $.workflows.automations.common.cancel;
+          })}
       </Button>
       <Button
         type={onConfirm ? "button" : "submit"}
@@ -320,27 +337,59 @@ function WorkflowDialogFooter({
 
 function workflowMetadataCopy() {
   return {
-    aria: i18n.t("workflows.detail.metadata.aria"),
-    description: i18n.t("workflows.detail.metadata.description"),
-    descriptionHelp: i18n.t("workflows.detail.metadata.descriptionHelp"),
-    name: i18n.t("workflows.detail.metadata.name"),
-    nameHelp: i18n.t("workflows.detail.metadata.nameHelp"),
-    namePlaceholder: i18n.t("workflows.detail.metadata.namePlaceholder"),
-    saved: i18n.t("workflows.detail.metadata.saved"),
-    slug: i18n.t("workflows.detail.metadata.slug"),
-    slugTitle: i18n.t("workflows.detail.metadata.slugTitle"),
+    aria: i18n.t(($) => {
+      return $.workflows.detail.metadata.aria;
+    }),
+    description: i18n.t(($) => {
+      return $.workflows.detail.metadata.description;
+    }),
+    descriptionHelp: i18n.t(($) => {
+      return $.workflows.detail.metadata.descriptionHelp;
+    }),
+    name: i18n.t(($) => {
+      return $.workflows.detail.metadata.name;
+    }),
+    nameHelp: i18n.t(($) => {
+      return $.workflows.detail.metadata.nameHelp;
+    }),
+    namePlaceholder: i18n.t(($) => {
+      return $.workflows.detail.metadata.namePlaceholder;
+    }),
+    saved: i18n.t(($) => {
+      return $.workflows.detail.metadata.saved;
+    }),
+    slug: i18n.t(($) => {
+      return $.workflows.detail.metadata.slug;
+    }),
+    slugTitle: i18n.t(($) => {
+      return $.workflows.detail.metadata.slugTitle;
+    }),
   };
 }
 
 function workflowWebhookCopy() {
   return {
-    cancel: i18n.t("workflows.automations.common.cancel"),
-    copy: i18n.t("workflows.automations.webhook.copy"),
-    done: i18n.t("workflows.automations.common.done"),
-    reveal: i18n.t("workflows.automations.webhook.reveal"),
-    secret: i18n.t("workflows.automations.webhook.secret"),
-    signedCurl: i18n.t("workflows.automations.webhook.signedCurl"),
-    url: i18n.t("workflows.automations.webhook.url"),
+    cancel: i18n.t(($) => {
+      return $.workflows.automations.common.cancel;
+    }),
+    copy: i18n.t(($) => {
+      return $.workflows.automations.webhook.copy;
+    }),
+    done: i18n.t(($) => {
+      return $.workflows.automations.common.done;
+    }),
+    reveal: i18n.t(($) => {
+      return $.workflows.automations.webhook.reveal;
+    }),
+    secret: i18n.t(($) => {
+      return $.workflows.automations.webhook.secret;
+    }),
+    signedCurl: i18n.t(($) => {
+      return $.workflows.automations.webhook.signedCurl;
+    }),
+    url: i18n.t(($) => {
+      return $.workflows.automations.webhook.url;
+    }),
   };
 }
 
@@ -387,7 +436,9 @@ const GMAIL_MATCH_FIELDS: readonly {
   {
     field: "threadId",
     get label() {
-      return i18n.t("workflows.automations.gmail.field.threadId");
+      return i18n.t(($) => {
+        return $.workflows.automations.gmail.field.threadId;
+      });
     },
   },
   ...GMAIL_TEXT_FIELDS,
@@ -405,21 +456,27 @@ const GMAIL_TEXT_OPERATORS: readonly (GmailMatchOperatorOption & {
   {
     operator: "contains",
     get label() {
-      return i18n.t("workflows.automations.gmail.operator.contains");
+      return i18n.t(($) => {
+        return $.workflows.automations.gmail.operator.contains;
+      });
     },
     formSuffix: "Contains",
   },
   {
     operator: "containsAny",
     get label() {
-      return i18n.t("workflows.automations.gmail.operator.containsAny");
+      return i18n.t(($) => {
+        return $.workflows.automations.gmail.operator.containsAny;
+      });
     },
     formSuffix: "ContainsAny",
   },
   {
     operator: "doesNotContain",
     get label() {
-      return i18n.t("workflows.automations.gmail.operator.doesNotContain");
+      return i18n.t(($) => {
+        return $.workflows.automations.gmail.operator.doesNotContain;
+      });
     },
     formSuffix: "DoesNotContain",
   },
@@ -431,19 +488,25 @@ const GITHUB_SUBJECT_OPTIONS: readonly {
   {
     value: "both",
     get label() {
-      return i18n.t("workflows.automations.github.issuesAndPullRequests");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.issuesAndPullRequests;
+      });
     },
   },
   {
     value: "issues",
     get label() {
-      return i18n.t("workflows.automations.github.issuesOnly");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.issuesOnly;
+      });
     },
   },
   {
     value: "pull_requests",
     get label() {
-      return i18n.t("workflows.automations.github.pullRequestsOnly");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.pullRequestsOnly;
+      });
     },
   },
 ];
@@ -455,67 +518,81 @@ const GITHUB_PULL_REQUEST_ACTION_OPTIONS: readonly {
   {
     value: "opened",
     get label() {
-      return i18n.t("workflows.automations.github.pullRequestActionOpened");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.pullRequestActionOpened;
+      });
     },
   },
   {
     value: "reopened",
     get label() {
-      return i18n.t("workflows.automations.github.pullRequestActionReopened");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.pullRequestActionReopened;
+      });
     },
   },
   {
     value: "closed",
     get label() {
-      return i18n.t("workflows.automations.github.pullRequestActionClosed");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.pullRequestActionClosed;
+      });
     },
   },
   {
     value: "ready_for_review",
     get label() {
-      return i18n.t(
-        "workflows.automations.github.pullRequestActionReadyForReview",
-      );
+      return i18n.t(($) => {
+        return $.workflows.automations.github.pullRequestActionReadyForReview;
+      });
     },
   },
   {
     value: "converted_to_draft",
     get label() {
-      return i18n.t(
-        "workflows.automations.github.pullRequestActionConvertedToDraft",
-      );
+      return i18n.t(($) => {
+        return $.workflows.automations.github.pullRequestActionConvertedToDraft;
+      });
     },
   },
   {
     value: "synchronize",
     get label() {
-      return i18n.t(
-        "workflows.automations.github.pullRequestActionSynchronize",
-      );
+      return i18n.t(($) => {
+        return $.workflows.automations.github.pullRequestActionSynchronize;
+      });
     },
   },
   {
     value: "enqueued",
     get label() {
-      return i18n.t("workflows.automations.github.pullRequestActionEnqueued");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.pullRequestActionEnqueued;
+      });
     },
   },
   {
     value: "dequeued",
     get label() {
-      return i18n.t("workflows.automations.github.pullRequestActionDequeued");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.pullRequestActionDequeued;
+      });
     },
   },
   {
     value: "labeled",
     get label() {
-      return i18n.t("workflows.automations.github.pullRequestActionLabeled");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.pullRequestActionLabeled;
+      });
     },
   },
   {
     value: "unlabeled",
     get label() {
-      return i18n.t("workflows.automations.github.pullRequestActionUnlabeled");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.pullRequestActionUnlabeled;
+      });
     },
   },
 ];
@@ -527,55 +604,73 @@ const GITHUB_WORKFLOW_RUN_CONCLUSION_OPTIONS: readonly {
   {
     value: "success",
     get label() {
-      return i18n.t("workflows.automations.github.option.success");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.option.success;
+      });
     },
   },
   {
     value: "failure",
     get label() {
-      return i18n.t("workflows.automations.github.option.failure");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.option.failure;
+      });
     },
   },
   {
     value: "cancelled",
     get label() {
-      return i18n.t("workflows.automations.github.option.cancelled");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.option.cancelled;
+      });
     },
   },
   {
     value: "timed_out",
     get label() {
-      return i18n.t("workflows.automations.github.option.timedOut");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.option.timedOut;
+      });
     },
   },
   {
     value: "action_required",
     get label() {
-      return i18n.t("workflows.automations.github.option.actionRequired");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.option.actionRequired;
+      });
     },
   },
   {
     value: "neutral",
     get label() {
-      return i18n.t("workflows.automations.github.option.neutral");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.option.neutral;
+      });
     },
   },
   {
     value: "skipped",
     get label() {
-      return i18n.t("workflows.automations.github.option.skipped");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.option.skipped;
+      });
     },
   },
   {
     value: "stale",
     get label() {
-      return i18n.t("workflows.automations.github.option.stale");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.option.stale;
+      });
     },
   },
   {
     value: "startup_failure",
     get label() {
-      return i18n.t("workflows.automations.github.option.startupFailure");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.option.startupFailure;
+      });
     },
   },
 ];
@@ -587,19 +682,25 @@ const GITHUB_REVIEW_STATE_OPTIONS: readonly {
   {
     value: "approved",
     get label() {
-      return i18n.t("workflows.automations.github.option.approved");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.option.approved;
+      });
     },
   },
   {
     value: "changes_requested",
     get label() {
-      return i18n.t("workflows.automations.github.option.changesRequested");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.option.changesRequested;
+      });
     },
   },
   {
     value: "commented",
     get label() {
-      return i18n.t("workflows.automations.github.option.commented");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.option.commented;
+      });
     },
   },
 ];
@@ -611,49 +712,65 @@ const GITHUB_DEPLOYMENT_STATE_OPTIONS: readonly {
   {
     value: "success",
     get label() {
-      return i18n.t("workflows.automations.github.option.success");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.option.success;
+      });
     },
   },
   {
     value: "failure",
     get label() {
-      return i18n.t("workflows.automations.github.option.failure");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.option.failure;
+      });
     },
   },
   {
     value: "error",
     get label() {
-      return i18n.t("workflows.automations.github.option.error");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.option.error;
+      });
     },
   },
   {
     value: "pending",
     get label() {
-      return i18n.t("workflows.automations.github.option.pending");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.option.pending;
+      });
     },
   },
   {
     value: "in_progress",
     get label() {
-      return i18n.t("workflows.automations.github.option.inProgress");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.option.inProgress;
+      });
     },
   },
   {
     value: "queued",
     get label() {
-      return i18n.t("workflows.automations.github.option.queued");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.option.queued;
+      });
     },
   },
   {
     value: "waiting",
     get label() {
-      return i18n.t("workflows.automations.github.option.waiting");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.option.waiting;
+      });
     },
   },
   {
     value: "inactive",
     get label() {
-      return i18n.t("workflows.automations.github.option.inactive");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.option.inactive;
+      });
     },
   },
 ];
@@ -665,31 +782,41 @@ const WORKFLOW_CRON_FREQUENCY_OPTIONS: readonly {
   {
     value: "every_day",
     get label() {
-      return i18n.t("workflows.automations.schedule.everyDay");
+      return i18n.t(($) => {
+        return $.workflows.automations.schedule.everyDay;
+      });
     },
   },
   {
     value: "every_weekday",
     get label() {
-      return i18n.t("workflows.automations.schedule.everyWeekday");
+      return i18n.t(($) => {
+        return $.workflows.automations.schedule.everyWeekday;
+      });
     },
   },
   {
     value: "every_week",
     get label() {
-      return i18n.t("workflows.automations.schedule.everyWeek");
+      return i18n.t(($) => {
+        return $.workflows.automations.schedule.everyWeek;
+      });
     },
   },
   {
     value: "every_month",
     get label() {
-      return i18n.t("workflows.automations.schedule.everyMonth");
+      return i18n.t(($) => {
+        return $.workflows.automations.schedule.everyMonth;
+      });
     },
   },
   {
     value: "custom",
     get label() {
-      return i18n.t("workflows.automations.schedule.customCron");
+      return i18n.t(($) => {
+        return $.workflows.automations.schedule.customCron;
+      });
     },
   },
 ];
@@ -806,7 +933,9 @@ export function WorkflowAutomationEventPage() {
           >
             <LoadingSkeleton
               className="w-full max-w-[900px]"
-              label={t("feedEvents.automationDisabled.loadingAutomation")}
+              label={t(($) => {
+                return $.feedEvents.automationDisabled.loadingAutomation;
+              })}
             />
           </div>
         </main>
@@ -817,7 +946,9 @@ export function WorkflowAutomationEventPage() {
     <DetailPageShell>
       <DetailPageHeader>
         <h1 className="text-lg font-semibold tracking-tight sm:text-xl">
-          {t("feedEvents.automationDisabled.viewAutomation")}
+          {t(($) => {
+            return $.feedEvents.automationDisabled.viewAutomation;
+          })}
         </h1>
       </DetailPageHeader>
       <DetailPageMain>
@@ -825,20 +956,32 @@ export function WorkflowAutomationEventPage() {
           {access.state === "hasError" ? (
             <>
               <p role="status" className="text-muted-foreground">
-                {t("feedEvents.automationDisabled.loadFailed")}
+                {t(($) => {
+                  return $.feedEvents.automationDisabled.loadFailed;
+                })}
               </p>
               <Button variant="outline" onClick={retry}>
-                {t("feedEvents.retry")}
+                {t(($) => {
+                  return $.feedEvents.retry;
+                })}
               </Button>
             </>
           ) : access.data.status === "switchWorkspace" ? (
             <>
               <p className="text-muted-foreground">
-                {t("feedEvents.automationDisabled.otherWorkspace", {
-                  workspace:
-                    access.data.workspaceName.trim() ||
-                    t("feedEvents.automationDisabled.workspaceFallback"),
-                })}
+                {t(
+                  ($) => {
+                    return $.feedEvents.automationDisabled.otherWorkspace;
+                  },
+                  {
+                    workspace:
+                      access.data.workspaceName.trim() ||
+                      t(($) => {
+                        return $.feedEvents.automationDisabled
+                          .workspaceFallback;
+                      }),
+                  },
+                )}
               </p>
               <Button
                 variant="neutral"
@@ -847,24 +990,32 @@ export function WorkflowAutomationEventPage() {
                   detach(switchWorkspace(signal), Reason.DomCallback);
                 }}
               >
-                {t("feedEvents.automationDisabled.switchWorkspace")}
+                {t(($) => {
+                  return $.feedEvents.automationDisabled.switchWorkspace;
+                })}
               </Button>
               {switching.state === "hasError" && (
                 <p role="status" className="text-destructive">
-                  {t("feedEvents.automationDisabled.switchFailed")}
+                  {t(($) => {
+                    return $.feedEvents.automationDisabled.switchFailed;
+                  })}
                 </p>
               )}
             </>
           ) : (
             <p role="status" className="text-muted-foreground">
-              {t("feedEvents.automationDisabled.unavailable")}
+              {t(($) => {
+                return $.feedEvents.automationDisabled.unavailable;
+              })}
             </p>
           )}
           <Link
             pathname={ROUTES.workflows}
             className={buttonVariants({ variant: "quiet", size: "sm" })}
           >
-            {t("feedEvents.automationDisabled.backToWorkflows")}
+            {t(($) => {
+              return $.feedEvents.automationDisabled.backToWorkflows;
+            })}
           </Link>
         </div>
       </DetailPageMain>
@@ -883,7 +1034,9 @@ export function WorkflowDetailPage() {
 
   return (
     <>
-      <title>{`${t("workflows.common.workflow")} | ${brandName}`}</title>
+      <title>{`${t(($) => {
+        return $.workflows.common.workflow;
+      })} | ${brandName}`}</title>
       <GoogleCalendarRecoveryDialogs />
       <WorkflowDetailContent />
     </>
@@ -919,7 +1072,9 @@ function WorkflowDetailContent() {
             <p className="mt-2 text-sm text-muted-foreground">
               {archived
                 ? detail.description
-                : i18n.t("feedEvents.automationDisabled.systemManaged")}
+                : i18n.t(($) => {
+                    return $.feedEvents.automationDisabled.systemManaged;
+                  })}
             </p>
           )}
         </DetailPageHeader>
@@ -941,7 +1096,9 @@ function WorkflowDetailContent() {
           )
         ) : (
           <p className="text-sm text-muted-foreground">
-            {i18n.t("workflows.detail.notFound")}
+            {i18n.t(($) => {
+              return $.workflows.detail.notFound;
+            })}
           </p>
         )}
       </DetailPageMain>
@@ -968,7 +1125,9 @@ function WorkflowBreadcrumb({
         pathname={ROUTES.workflows}
         icon={<Route size={14} className="shrink-0" />}
       >
-        {i18n.t("workflows.common.workflows")}
+        {i18n.t(($) => {
+          return $.workflows.common.workflows;
+        })}
       </BreadcrumbLink>
       <span className="select-none text-muted-foreground/40">/</span>
       <span className="min-w-0 truncate rounded-md px-1.5 py-0.5 font-medium text-foreground">
@@ -1077,15 +1236,21 @@ function WorkflowTabNav({
   const tabItems: { value: WorkflowDetailTab; label: string }[] = [
     {
       value: "automations",
-      label: i18n.t("workflows.list.automations"),
+      label: i18n.t(($) => {
+        return $.workflows.list.automations;
+      }),
     },
     {
       value: "instructions",
-      label: i18n.t("workflows.common.instructions"),
+      label: i18n.t(($) => {
+        return $.workflows.common.instructions;
+      }),
     },
     {
       value: "info",
-      label: i18n.t("workflows.common.settings"),
+      label: i18n.t(($) => {
+        return $.workflows.common.settings;
+      }),
     },
   ];
   return (
@@ -1112,7 +1277,9 @@ function WorkflowTabNav({
         >
           <SelectTrigger
             className="h-9 w-full"
-            aria-label={i18n.t("workflows.detail.sectionNavigation")}
+            aria-label={i18n.t(($) => {
+              return $.workflows.detail.sectionNavigation;
+            })}
           >
             <SelectValue />
           </SelectTrigger>
@@ -1130,15 +1297,21 @@ function WorkflowTabNav({
       <TabsList className="hidden sm:inline-flex">
         <TabsTrigger value="automations">
           <Clock size={14} />
-          {i18n.t("workflows.list.automations")}
+          {i18n.t(($) => {
+            return $.workflows.list.automations;
+          })}
         </TabsTrigger>
         <TabsTrigger value="instructions">
           <FileText size={14} />
-          {i18n.t("workflows.common.instructions")}
+          {i18n.t(($) => {
+            return $.workflows.common.instructions;
+          })}
         </TabsTrigger>
         <TabsTrigger value="info">
           <Info size={14} />
-          {i18n.t("workflows.common.settings")}
+          {i18n.t(($) => {
+            return $.workflows.common.settings;
+          })}
         </TabsTrigger>
       </TabsList>
     </Tabs>
@@ -1177,9 +1350,12 @@ function WorkflowChatButton({
   const [openLoadable, openWorkflowChat] = useLoadableSet(openWorkflowChat$);
   const opening = openLoadable.state === "loading";
 
-  const chatLabel = i18n.t("workflows.detail.refineWith", {
-    assistantName: "Okou",
-  });
+  const chatLabel = i18n.t(
+    ($) => {
+      return $.workflows.detail.refineWith;
+    },
+    { assistantName: "Okou" },
+  );
 
   return (
     <Button
@@ -1250,8 +1426,12 @@ function WorkflowInfoTab({
         <div className="p-4 sm:p-5">
           <WorkflowAccessSetting detail={detail} />
           <InlineSettingsRow
-            label={i18n.t("workflows.workspace.makePrivateCopy")}
-            description={i18n.t("workflows.workspace.copyDescription")}
+            label={i18n.t(($) => {
+              return $.workflows.workspace.makePrivateCopy;
+            })}
+            description={i18n.t(($) => {
+              return $.workflows.workspace.copyDescription;
+            })}
             alignControls="center"
           >
             <Button
@@ -1264,7 +1444,9 @@ function WorkflowInfoTab({
               }}
             >
               <Copy size={14} />
-              {i18n.t("workflows.workspace.makePrivateCopy")}
+              {i18n.t(($) => {
+                return $.workflows.workspace.makePrivateCopy;
+              })}
             </Button>
           </InlineSettingsRow>
         </div>
@@ -1275,10 +1457,14 @@ function WorkflowInfoTab({
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
               <div className="min-w-0 sm:max-w-[46%]">
                 <h3 className="text-sm font-medium text-foreground">
-                  {i18n.t("workflows.detail.delete.dangerTitle")}
+                  {i18n.t(($) => {
+                    return $.workflows.detail.delete.dangerTitle;
+                  })}
                 </h3>
                 <p className="mt-1 text-xs leading-snug text-muted-foreground">
-                  {i18n.t("workflows.detail.delete.dangerDescription")}
+                  {i18n.t(($) => {
+                    return $.workflows.detail.delete.dangerDescription;
+                  })}
                 </p>
               </div>
               <div className="flex w-full shrink-0 justify-end sm:w-auto">
@@ -1292,7 +1478,9 @@ function WorkflowInfoTab({
                   }}
                 >
                   <Trash size={14} />
-                  {i18n.t("workflows.common.deleteWorkflow")}
+                  {i18n.t(($) => {
+                    return $.workflows.common.deleteWorkflow;
+                  })}
                 </Button>
               </div>
             </div>
@@ -1376,10 +1564,18 @@ function WorkflowMetadataFields({
         label={copy.slug}
         description={
           detail.shadowedBy
-            ? i18n.t("workflows.workspace.overrideHelp", { name: detail.name })
-            : `${i18n.t("workflows.detail.metadata.slugHelp", {
-                command: slugCommand,
-              })} ${copy.slugTitle}`
+            ? i18n.t(
+                ($) => {
+                  return $.workflows.workspace.overrideHelp;
+                },
+                { name: detail.name },
+              )
+            : `${i18n.t(
+                ($) => {
+                  return $.workflows.detail.metadata.slugHelp;
+                },
+                { command: slugCommand },
+              )} ${copy.slugTitle}`
         }
         wideControls
       >
@@ -1392,7 +1588,9 @@ function WorkflowMetadataFields({
             onPatch({ name: event.currentTarget.value });
           }}
           disabled={disabled}
-          placeholder={i18n.t("workflows.detail.metadata.slugPlaceholder")}
+          placeholder={i18n.t(($) => {
+            return $.workflows.detail.metadata.slugPlaceholder;
+          })}
           maxLength={64}
           required
           minLength={2}
@@ -1406,7 +1604,9 @@ function WorkflowMetadataFields({
       </InlineSettingsRow>
       <InlineSettingsRow
         label={copy.description}
-        description={i18n.t("workflows.workspace.descriptionHelp")}
+        description={i18n.t(($) => {
+          return $.workflows.workspace.descriptionHelp;
+        })}
         wideControls
       >
         <Textarea
@@ -1541,14 +1741,21 @@ function ShadowWarning({
     <div className="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">
       <AlertTriangle size={16} className="shrink-0" />
       <span>
-        {i18n.t("workflows.workspace.overrideHelp", { name: detail.name })}
+        {i18n.t(
+          ($) => {
+            return $.workflows.workspace.overrideHelp;
+          },
+          { name: detail.name },
+        )}
       </span>
       <Link
         pathname={ROUTES.workflowDetailInstructions}
         options={{ pathParams: { workflowId: detail.shadowedBy.id } }}
         className="font-medium underline hover:text-foreground"
       >
-        {i18n.t("workflows.workspace.openPrivateCopy")}
+        {i18n.t(($) => {
+          return $.workflows.workspace.openPrivateCopy;
+        })}
       </Link>
     </div>
   );
@@ -1562,7 +1769,9 @@ function WorkflowAccessSetting({
   const accessDescription = useWorkflowAccessDescription(detail);
   return (
     <InlineSettingsRow
-      label={i18n.t("workflows.detail.access.label")}
+      label={i18n.t(($) => {
+        return $.workflows.detail.access.label;
+      })}
       description={accessDescription}
       alignControls="center"
     >
@@ -1590,21 +1799,34 @@ function WorkflowDeleteDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{i18n.t("workflows.detail.delete.title")}</DialogTitle>
+          <DialogTitle>
+            {i18n.t(($) => {
+              return $.workflows.detail.delete.title;
+            })}
+          </DialogTitle>
           <DialogDescription>
-            {i18n.t("workflows.detail.delete.description")}
+            {i18n.t(($) => {
+              return $.workflows.detail.delete.description;
+            })}
           </DialogDescription>
         </DialogHeader>
         <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {i18n.t("workflows.detail.delete.confirm", {
-            title: workflowTitle(detail),
-          })}
+          {i18n.t(
+            ($) => {
+              return $.workflows.detail.delete.confirm;
+            },
+            { title: workflowTitle(detail) },
+          )}
         </div>
         <WorkflowDialogFooter
           busy={deleting}
           variant="destructive"
-          cancelLabel={i18n.t("workflows.common.cancel")}
-          label={i18n.t("workflows.common.delete")}
+          cancelLabel={i18n.t(($) => {
+            return $.workflows.common.cancel;
+          })}
+          label={i18n.t(($) => {
+            return $.workflows.common.delete;
+          })}
           onCancel={() => {
             onOpenChange(false);
           }}
@@ -1640,7 +1862,10 @@ function WorkflowFilePicker({
     uploadLoadable.state === "loading" || deleteLoadable.state === "loading";
   const canManageFiles = useWorkflowCanEdit(detail);
   const selectedLabel =
-    selectedFilePath ?? i18n.t("workflows.detail.files.instructions");
+    selectedFilePath ??
+    i18n.t(($) => {
+      return $.workflows.detail.files.instructions;
+    });
   const uploadFiles = (selected: FileList) => {
     detach(
       uploadWorkflowFiles(
@@ -1668,7 +1893,9 @@ function WorkflowFilePicker({
       {canManageFiles ? (
         <input
           ref={setFileInput}
-          aria-label={i18n.t("workflows.detail.files.uploadAria")}
+          aria-label={i18n.t(($) => {
+            return $.workflows.detail.files.uploadAria;
+          })}
           type="file"
           multiple
           disabled={saving}
@@ -1687,7 +1914,9 @@ function WorkflowFilePicker({
         render={
           <button
             type="button"
-            aria-label={i18n.t("workflows.detail.files.aria")}
+            aria-label={i18n.t(($) => {
+              return $.workflows.detail.files.aria;
+            })}
             className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-sm px-0.5 py-0.5 text-sm font-medium text-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         }
@@ -1729,7 +1958,9 @@ function WorkflowFileNavigationItems({
       onValueChange={onSelectFile}
     >
       <DropdownMenuRadioItem value={null} closeOnClick>
-        {i18n.t("workflows.detail.files.instructions")}
+        {i18n.t(($) => {
+          return $.workflows.detail.files.instructions;
+        })}
         <DropdownMenuRadioItemIndicator />
       </DropdownMenuRadioItem>
       {files.map((file) => {
@@ -1737,7 +1968,12 @@ function WorkflowFileNavigationItems({
           <DropdownMenuRadioItem key={file.path} value={file.path} closeOnClick>
             <span className="min-w-0 truncate">{file.path}</span>
             <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-              {i18n.t("workflows.detail.files.sizeBytes", { size: file.size })}
+              {i18n.t(
+                ($) => {
+                  return $.workflows.detail.files.sizeBytes;
+                },
+                { size: file.size },
+              )}
             </span>
             <DropdownMenuRadioItemIndicator className="ml-0" />
           </DropdownMenuRadioItem>
@@ -1767,19 +2003,30 @@ function WorkflowFileManagementItems({
         ) : (
           <Upload size={15} />
         )}
-        <span>{i18n.t("workflows.detail.files.upload")}</span>
+        <span>
+          {i18n.t(($) => {
+            return $.workflows.detail.files.upload;
+          })}
+        </span>
       </DropdownMenuItem>
       {selectedFilePath ? (
         <DropdownMenuItem
-          aria-label={i18n.t("workflows.detail.files.deleteAria", {
-            path: selectedFilePath,
-          })}
+          aria-label={i18n.t(
+            ($) => {
+              return $.workflows.detail.files.deleteAria;
+            },
+            { path: selectedFilePath },
+          )}
           disabled={saving}
           className="text-destructive"
           onClick={onDeleteSelectedFile}
         >
           <Trash size={15} />
-          <span>{i18n.t("workflows.detail.files.deleteSelected")}</span>
+          <span>
+            {i18n.t(($) => {
+              return $.workflows.detail.files.deleteSelected;
+            })}
+          </span>
         </DropdownMenuItem>
       ) : null}
     </>
@@ -1830,7 +2077,9 @@ function WorkflowFilePreview({
   if (selectedFilePath && !selectedFile) {
     return (
       <div className="flex min-h-[360px] items-center justify-center text-sm text-muted-foreground">
-        {i18n.t("workflows.detail.files.noContent")}
+        {i18n.t(($) => {
+          return $.workflows.detail.files.noContent;
+        })}
       </div>
     );
   }
@@ -1917,18 +2166,28 @@ function WorkflowSelectedFileEditor({
           surface="canvas"
           ariaLabel={
             selectedFilePath
-              ? i18n.t("workflows.detail.files.fileContent")
-              : i18n.t("workflows.detail.files.instruction")
+              ? i18n.t(($) => {
+                  return $.workflows.detail.files.fileContent;
+                })
+              : i18n.t(($) => {
+                  return $.workflows.detail.files.instruction;
+                })
           }
           placeholder={
             selectedFilePath
-              ? i18n.t("workflows.detail.files.filePlaceholder")
-              : i18n.t("workflows.detail.files.instructionPlaceholder")
+              ? i18n.t(($) => {
+                  return $.workflows.detail.files.filePlaceholder;
+                })
+              : i18n.t(($) => {
+                  return $.workflows.detail.files.instructionPlaceholder;
+                })
           }
         />
       ) : (
         <textarea
-          aria-label={i18n.t("workflows.detail.files.fileContent")}
+          aria-label={i18n.t(($) => {
+            return $.workflows.detail.files.fileContent;
+          })}
           value={content}
           disabled={!canEdit || saving}
           spellCheck={false}
@@ -2193,19 +2452,29 @@ function workflowScheduleTitle(
   }
   const schedule = automation.schedule;
   if (schedule.type === "loop") {
-    return i18n.t("workflows.automations.schedule.repeatEvery", {
-      interval: formatWorkflowIntervalSeconds(schedule.intervalSeconds),
-    });
+    return i18n.t(
+      ($) => {
+        return $.workflows.automations.schedule.repeatEvery;
+      },
+      {
+        interval: formatWorkflowIntervalSeconds(schedule.intervalSeconds),
+      },
+    );
   }
   if (schedule.type === "once") {
     const { hour, minute } = atTimeInTimezone(
       schedule.atTime,
       format.displayTimezone,
     );
-    return i18n.t("workflows.automations.schedule.onceOn", {
-      date: format.date.format(new Date(schedule.atTime)),
-      time: formatClockTime(format.time, hour, minute),
-    });
+    return i18n.t(
+      ($) => {
+        return $.workflows.automations.schedule.onceOn;
+      },
+      {
+        date: format.date.format(new Date(schedule.atTime)),
+        time: formatClockTime(format.time, hour, minute),
+      },
+    );
   }
 
   const fields = parseWorkflowCronFields(schedule, format.displayTimezone);
@@ -2214,16 +2483,28 @@ function workflowScheduleTitle(
   }
   const time = formatClockTime(format.time, fields.hour, fields.minute);
   if (fields.frequency === "every_day") {
-    return i18n.t("workflows.automations.schedule.everyDayAt", { time });
+    return i18n.t(
+      ($) => {
+        return $.workflows.automations.schedule.everyDayAt;
+      },
+      { time },
+    );
   }
   if (fields.frequency === "every_weekday") {
-    return i18n.t("workflows.automations.schedule.everyWeekdayAt", { time });
+    return i18n.t(
+      ($) => {
+        return $.workflows.automations.schedule.everyWeekdayAt;
+      },
+      { time },
+    );
   }
   if (fields.frequency === "every_month") {
-    return i18n.t("workflows.automations.schedule.everyMonthAt", {
-      day: fields.dayOfMonth,
-      time,
-    });
+    return i18n.t(
+      ($) => {
+        return $.workflows.automations.schedule.everyMonthAt;
+      },
+      { day: fields.dayOfMonth, time },
+    );
   }
   const dayOptions = workflowDayOfWeekOptions(format.weekday);
   const dayLabels = fields.dayOfWeek
@@ -2236,11 +2517,18 @@ function workflowScheduleTitle(
     .filter(Boolean)
     .join(", ");
   return dayLabels
-    ? i18n.t("workflows.automations.schedule.everyWeekOn", {
-        days: dayLabels,
-        time,
-      })
-    : i18n.t("workflows.automations.schedule.everyWeekAt", { time });
+    ? i18n.t(
+        ($) => {
+          return $.workflows.automations.schedule.everyWeekOn;
+        },
+        { days: dayLabels, time },
+      )
+    : i18n.t(
+        ($) => {
+          return $.workflows.automations.schedule.everyWeekAt;
+        },
+        { time },
+      );
 }
 
 function buildAutomationSchedule(
@@ -2360,7 +2648,9 @@ function gmailMatchOperatorOptions(
     ? [
         {
           operator: "is",
-          label: i18n.t("workflows.automations.gmail.operator.is"),
+          label: i18n.t(($) => {
+            return $.workflows.automations.gmail.operator.is;
+          }),
           formSuffix: "",
         },
       ]
@@ -2658,7 +2948,9 @@ function workflowAutomationTitle(
       automation.eventType === "google-forms-response-submitted" ||
       automation.eventType === "webhook-received"
     ) {
-      return i18n.t("workflows.automations.webhook.createTitle");
+      return i18n.t(($) => {
+        return $.workflows.automations.webhook.createTitle;
+      });
     }
   }
   return sharedAutomationTitle(automation);
@@ -2670,22 +2962,39 @@ function githubWorkflowRunAutomationSummary(
   const filters = config.filters;
   return [
     filters.repositories
-      ? i18n.t("workflows.automations.github.repositoriesSummary", {
-          values: filters.repositories.join(", "),
-        })
-      : i18n.t("workflows.automations.github.anyRepository"),
+      ? i18n.t(
+          ($) => {
+            return $.workflows.automations.github.repositoriesSummary;
+          },
+          { values: filters.repositories.join(", ") },
+        )
+      : i18n.t(($) => {
+          return $.workflows.automations.github.anyRepository;
+        }),
     filters.workflows
-      ? i18n.t("workflows.automations.github.workflowsSummary", {
-          values: filters.workflows.join(", "),
-        })
-      : i18n.t("workflows.automations.github.anyWorkflow"),
+      ? i18n.t(
+          ($) => {
+            return $.workflows.automations.github.workflowsSummary;
+          },
+          { values: filters.workflows.join(", ") },
+        )
+      : i18n.t(($) => {
+          return $.workflows.automations.github.anyWorkflow;
+        }),
     filters.conclusions
-      ? i18n.t("workflows.automations.github.conclusionsSummary", {
-          values: filters.conclusions
-            .map(githubAutomationFilterValueLabel)
-            .join(", "),
-        })
-      : i18n.t("workflows.automations.github.anyConclusion"),
+      ? i18n.t(
+          ($) => {
+            return $.workflows.automations.github.conclusionsSummary;
+          },
+          {
+            values: filters.conclusions
+              .map(githubAutomationFilterValueLabel)
+              .join(", "),
+          },
+        )
+      : i18n.t(($) => {
+          return $.workflows.automations.github.anyConclusion;
+        }),
   ].join(" · ");
 }
 
@@ -2695,14 +3004,23 @@ function githubWorkflowJobAutomationSummary(
   const filters = config.filters;
   return [
     filters.repositories?.join(", ") ??
-      i18n.t("workflows.automations.github.anyRepository"),
+      i18n.t(($) => {
+        return $.workflows.automations.github.anyRepository;
+      }),
     filters.jobs
-      ? i18n.t("workflows.automations.github.jobsSummary", {
-          values: filters.jobs.join(", "),
-        })
-      : i18n.t("workflows.automations.github.anyJob"),
+      ? i18n.t(
+          ($) => {
+            return $.workflows.automations.github.jobsSummary;
+          },
+          { values: filters.jobs.join(", ") },
+        )
+      : i18n.t(($) => {
+          return $.workflows.automations.github.anyJob;
+        }),
     filters.conclusions?.map(githubAutomationFilterValueLabel).join(", ") ??
-      i18n.t("workflows.automations.github.anyConclusion"),
+      i18n.t(($) => {
+        return $.workflows.automations.github.anyConclusion;
+      }),
   ].join(" · ");
 }
 
@@ -2712,14 +3030,23 @@ function githubReviewAutomationSummary(
   const filters = config.filters;
   return [
     filters.repositories?.join(", ") ??
-      i18n.t("workflows.automations.github.anyRepository"),
+      i18n.t(($) => {
+        return $.workflows.automations.github.anyRepository;
+      }),
     filters.reviewStates?.map(githubAutomationFilterValueLabel).join(", ") ??
-      i18n.t("workflows.automations.github.anyReviewState"),
+      i18n.t(($) => {
+        return $.workflows.automations.github.anyReviewState;
+      }),
     filters.trustedAuthors
-      ? i18n.t("workflows.automations.github.authorsSummary", {
-          values: filters.trustedAuthors.join(", "),
-        })
-      : i18n.t("workflows.automations.github.anyAuthor"),
+      ? i18n.t(
+          ($) => {
+            return $.workflows.automations.github.authorsSummary;
+          },
+          { values: filters.trustedAuthors.join(", ") },
+        )
+      : i18n.t(($) => {
+          return $.workflows.automations.github.anyAuthor;
+        }),
   ].join(" · ");
 }
 
@@ -2729,19 +3056,33 @@ function githubDeploymentAutomationSummary(
   const filters = config.filters;
   return [
     filters.repositories?.join(", ") ??
-      i18n.t("workflows.automations.github.anyRepository"),
+      i18n.t(($) => {
+        return $.workflows.automations.github.anyRepository;
+      }),
     filters.environments
-      ? i18n.t("workflows.automations.github.environmentsSummary", {
-          values: filters.environments.join(", "),
-        })
-      : i18n.t("workflows.automations.github.anyEnvironment"),
+      ? i18n.t(
+          ($) => {
+            return $.workflows.automations.github.environmentsSummary;
+          },
+          { values: filters.environments.join(", ") },
+        )
+      : i18n.t(($) => {
+          return $.workflows.automations.github.anyEnvironment;
+        }),
     filters.states
-      ? i18n.t("workflows.automations.github.deploymentStatesSummary", {
-          values: filters.states
-            .map(githubAutomationFilterValueLabel)
-            .join(", "),
-        })
-      : i18n.t("workflows.automations.github.anyDeploymentState"),
+      ? i18n.t(
+          ($) => {
+            return $.workflows.automations.github.deploymentStatesSummary;
+          },
+          {
+            values: filters.states
+              .map(githubAutomationFilterValueLabel)
+              .join(", "),
+          },
+        )
+      : i18n.t(($) => {
+          return $.workflows.automations.github.anyDeploymentState;
+        }),
   ].join(" · ");
 }
 
@@ -2752,16 +3093,26 @@ function githubCommentAutomationSummary(
   const subject =
     GITHUB_SUBJECT_OPTIONS.find((option) => {
       return option.value === filters.subject;
-    })?.label ?? i18n.t("workflows.automations.github.issuesAndPullRequests");
+    })?.label ??
+    i18n.t(($) => {
+      return $.workflows.automations.github.issuesAndPullRequests;
+    });
   return [
     filters.repositories?.join(", ") ??
-      i18n.t("workflows.automations.github.anyRepository"),
+      i18n.t(($) => {
+        return $.workflows.automations.github.anyRepository;
+      }),
     subject,
     filters.trustedAuthors
-      ? i18n.t("workflows.automations.github.authorsSummary", {
-          values: filters.trustedAuthors.join(", "),
-        })
-      : i18n.t("workflows.automations.github.anyAuthor"),
+      ? i18n.t(
+          ($) => {
+            return $.workflows.automations.github.authorsSummary;
+          },
+          { values: filters.trustedAuthors.join(", ") },
+        )
+      : i18n.t(($) => {
+          return $.workflows.automations.github.anyAuthor;
+        }),
   ].join(" · ");
 }
 
@@ -2782,10 +3133,13 @@ function githubWorkflowAutomationSummary(
           ? []
           : [
               config.merged
-                ? i18n.t("workflows.automations.github.pullRequestMergedOnly")
-                : i18n.t(
-                    "workflows.automations.github.pullRequestClosedWithoutMergeOnly",
-                  ),
+                ? i18n.t(($) => {
+                    return $.workflows.automations.github.pullRequestMergedOnly;
+                  })
+                : i18n.t(($) => {
+                    return $.workflows.automations.github
+                      .pullRequestClosedWithoutMergeOnly;
+                  }),
             ]),
       ].join(" · ");
     }
@@ -2880,19 +3234,29 @@ function buildIntegrationAutomationOptions({
   return [
     {
       kind: "chat-run-finished",
-      title: i18n.t("workflows.automations.chat.runFinishedTitle"),
-      description: i18n.t("workflows.automations.chat.runFinishedDescription"),
+      title: i18n.t(($) => {
+        return $.workflows.automations.chat.runFinishedTitle;
+      }),
+      description: i18n.t(($) => {
+        return $.workflows.automations.chat.runFinishedDescription;
+      }),
       icon: MessageCircle,
     },
     {
       kind: "webhook",
-      title: i18n.t("workflows.automations.webhook.createTitle"),
-      description: i18n.t("workflows.automations.webhook.createDescription"),
+      title: i18n.t(($) => {
+        return $.workflows.automations.webhook.createTitle;
+      }),
+      description: i18n.t(($) => {
+        return $.workflows.automations.webhook.createDescription;
+      }),
       icon: LinkIcon,
       ...(webhookTierEligible
         ? {}
         : {
-            badge: i18n.t("workflows.automations.webhook.paidBadge"),
+            badge: i18n.t(($) => {
+              return $.workflows.automations.webhook.paidBadge;
+            }),
           }),
     },
   ];
@@ -2902,48 +3266,62 @@ function buildGithubAutomationOptions(): AutomationCreateOption[] {
   return [
     {
       kind: "github-workflow-run",
-      title: i18n.t("workflows.automations.github.workflowRunTitle"),
-      description: i18n.t(
-        "workflows.automations.github.workflowRunDescription",
-      ),
+      title: i18n.t(($) => {
+        return $.workflows.automations.github.workflowRunTitle;
+      }),
+      description: i18n.t(($) => {
+        return $.workflows.automations.github.workflowRunDescription;
+      }),
       icon: BrandGithub,
     },
     {
       kind: "github-pull-request",
-      title: i18n.t("workflows.automations.github.pullRequestTitle"),
-      description: i18n.t(
-        "workflows.automations.github.pullRequestDescription",
-      ),
+      title: i18n.t(($) => {
+        return $.workflows.automations.github.pullRequestTitle;
+      }),
+      description: i18n.t(($) => {
+        return $.workflows.automations.github.pullRequestDescription;
+      }),
       icon: BrandGithub,
     },
     {
       kind: "github-workflow-job",
-      title: i18n.t("workflows.automations.github.workflowJobTitle"),
-      description: i18n.t(
-        "workflows.automations.github.workflowJobDescription",
-      ),
+      title: i18n.t(($) => {
+        return $.workflows.automations.github.workflowJobTitle;
+      }),
+      description: i18n.t(($) => {
+        return $.workflows.automations.github.workflowJobDescription;
+      }),
       icon: BrandGithub,
     },
     {
       kind: "github-pull-request-review",
-      title: i18n.t("workflows.automations.github.reviewTitle"),
-      description: i18n.t("workflows.automations.github.reviewDescription"),
+      title: i18n.t(($) => {
+        return $.workflows.automations.github.reviewTitle;
+      }),
+      description: i18n.t(($) => {
+        return $.workflows.automations.github.reviewDescription;
+      }),
       icon: BrandGithub,
     },
     {
       kind: "github-deployment-status",
-      title: i18n.t("workflows.automations.github.deploymentStatusTitle"),
-      description: i18n.t(
-        "workflows.automations.github.deploymentStatusDescription",
-      ),
+      title: i18n.t(($) => {
+        return $.workflows.automations.github.deploymentStatusTitle;
+      }),
+      description: i18n.t(($) => {
+        return $.workflows.automations.github.deploymentStatusDescription;
+      }),
       icon: BrandGithub,
     },
     {
       kind: "github-issue-comment",
-      title: i18n.t("workflows.automations.github.issueCommentTitle"),
-      description: i18n.t(
-        "workflows.automations.github.issueCommentDescription",
-      ),
+      title: i18n.t(($) => {
+        return $.workflows.automations.github.issueCommentTitle;
+      }),
+      description: i18n.t(($) => {
+        return $.workflows.automations.github.issueCommentDescription;
+      }),
       icon: BrandGithub,
     },
   ];
@@ -2953,24 +3331,32 @@ function buildNotionAutomationOptions(): AutomationCreateOption[] {
   return [
     {
       kind: "notion-child-page",
-      title: i18n.t("workflows.automations.notion.childPageTitle"),
-      description: i18n.t("workflows.automations.notion.childPageDescription"),
+      title: i18n.t(($) => {
+        return $.workflows.automations.notion.childPageTitle;
+      }),
+      description: i18n.t(($) => {
+        return $.workflows.automations.notion.childPageDescription;
+      }),
       icon: FilePlus,
     },
     {
       kind: "notion-database-item",
-      title: i18n.t("workflows.automations.notion.databaseItemTitle"),
-      description: i18n.t(
-        "workflows.automations.notion.databaseItemDescription",
-      ),
+      title: i18n.t(($) => {
+        return $.workflows.automations.notion.databaseItemTitle;
+      }),
+      description: i18n.t(($) => {
+        return $.workflows.automations.notion.databaseItemDescription;
+      }),
       icon: DatabasePlus,
     },
     {
       kind: "notion-page-content-updated",
-      title: i18n.t("workflows.automations.notion.contentUpdatedTitle"),
-      description: i18n.t(
-        "workflows.automations.notion.contentUpdatedDescription",
-      ),
+      title: i18n.t(($) => {
+        return $.workflows.automations.notion.contentUpdatedTitle;
+      }),
+      description: i18n.t(($) => {
+        return $.workflows.automations.notion.contentUpdatedDescription;
+      }),
       icon: FilePen,
     },
   ];
@@ -2980,10 +3366,12 @@ function buildGoogleFormsAutomationOptions(): AutomationCreateOption[] {
   return [
     {
       kind: "google-forms",
-      title: i18n.t("workflows.automations.forms.responseSubmittedTitle"),
-      description: i18n.t(
-        "workflows.automations.forms.responseSubmittedDescription",
-      ),
+      title: i18n.t(($) => {
+        return $.workflows.automations.forms.responseSubmittedTitle;
+      }),
+      description: i18n.t(($) => {
+        return $.workflows.automations.forms.responseSubmittedDescription;
+      }),
       icon: FileText,
     },
   ];
@@ -3007,30 +3395,42 @@ function buildCalendarAutomationOptions(): AutomationCreateOption[] {
   return [
     {
       kind: "google-calendar-created",
-      title: i18n.t("workflows.automations.calendar.createdTitle"),
-      description: i18n.t("workflows.automations.calendar.createdDescription"),
+      title: i18n.t(($) => {
+        return $.workflows.automations.calendar.createdTitle;
+      }),
+      description: i18n.t(($) => {
+        return $.workflows.automations.calendar.createdDescription;
+      }),
       icon: CalendarClock,
     },
     {
       kind: "google-calendar-updated",
-      title: i18n.t("workflows.automations.calendar.updatedTitle"),
-      description: i18n.t("workflows.automations.calendar.updatedDescription"),
+      title: i18n.t(($) => {
+        return $.workflows.automations.calendar.updatedTitle;
+      }),
+      description: i18n.t(($) => {
+        return $.workflows.automations.calendar.updatedDescription;
+      }),
       icon: CalendarClock,
     },
     {
       kind: "google-calendar-cancelled",
-      title: i18n.t("workflows.automations.calendar.cancelledTitle"),
-      description: i18n.t(
-        "workflows.automations.calendar.cancelledDescription",
-      ),
+      title: i18n.t(($) => {
+        return $.workflows.automations.calendar.cancelledTitle;
+      }),
+      description: i18n.t(($) => {
+        return $.workflows.automations.calendar.cancelledDescription;
+      }),
       icon: CalendarClock,
     },
     {
       kind: "google-meet-transcript-generated",
-      title: i18n.t("workflows.automations.meet.transcriptReadyTitle"),
-      description: i18n.t(
-        "workflows.automations.meet.transcriptReadyDescription",
-      ),
+      title: i18n.t(($) => {
+        return $.workflows.automations.meet.transcriptReadyTitle;
+      }),
+      description: i18n.t(($) => {
+        return $.workflows.automations.meet.transcriptReadyDescription;
+      }),
       icon: Video,
     },
   ];
@@ -3040,26 +3440,32 @@ function buildScheduleAutomationOptions(): AutomationCreateOption[] {
   return [
     {
       kind: "interval",
-      title: i18n.t("workflows.automations.schedule.frequencyIntervalTitle"),
-      description: i18n.t(
-        "workflows.automations.schedule.frequencyIntervalDescription",
-      ),
+      title: i18n.t(($) => {
+        return $.workflows.automations.schedule.frequencyIntervalTitle;
+      }),
+      description: i18n.t(($) => {
+        return $.workflows.automations.schedule.frequencyIntervalDescription;
+      }),
       icon: Repeat,
     },
     {
       kind: "scheduled",
-      title: i18n.t("workflows.automations.schedule.frequencyScheduleTitle"),
-      description: i18n.t(
-        "workflows.automations.schedule.frequencyScheduleDescription",
-      ),
+      title: i18n.t(($) => {
+        return $.workflows.automations.schedule.frequencyScheduleTitle;
+      }),
+      description: i18n.t(($) => {
+        return $.workflows.automations.schedule.frequencyScheduleDescription;
+      }),
       icon: Clock,
     },
     {
       kind: "once",
-      title: i18n.t("workflows.automations.schedule.frequencyOnceTitle"),
-      description: i18n.t(
-        "workflows.automations.schedule.frequencyOnceDescription",
-      ),
+      title: i18n.t(($) => {
+        return $.workflows.automations.schedule.frequencyOnceTitle;
+      }),
+      description: i18n.t(($) => {
+        return $.workflows.automations.schedule.frequencyOnceDescription;
+      }),
       icon: Clock,
     },
   ];
@@ -3069,14 +3475,22 @@ function buildEmailAutomationOptions(): AutomationCreateOption[] {
   return [
     {
       kind: "gmail",
-      title: i18n.t("workflows.automations.gmail.newMessageTitle"),
-      description: i18n.t("workflows.automations.gmail.newMessageDescription"),
+      title: i18n.t(($) => {
+        return $.workflows.automations.gmail.newMessageTitle;
+      }),
+      description: i18n.t(($) => {
+        return $.workflows.automations.gmail.newMessageDescription;
+      }),
       icon: Mail,
     },
     {
       kind: "gmail-label",
-      title: i18n.t("workflows.automations.gmail.labelAppliedTitle"),
-      description: i18n.t("workflows.automations.gmail.addLabelDescription"),
+      title: i18n.t(($) => {
+        return $.workflows.automations.gmail.labelAppliedTitle;
+      }),
+      description: i18n.t(($) => {
+        return $.workflows.automations.gmail.addLabelDescription;
+      }),
       icon: Mail,
     },
   ];
@@ -3097,43 +3511,57 @@ function buildAutomationCreateCategories({
   const categories: readonly AutomationCreateCategory[] = [
     {
       key: "schedule",
-      label: i18n.t("workflows.automations.picker.schedule"),
+      label: i18n.t(($) => {
+        return $.workflows.automations.picker.schedule;
+      }),
       icon: Clock,
       options: buildScheduleAutomationOptions(),
     },
     {
       key: "email",
-      label: i18n.t("workflows.automations.picker.email"),
+      label: i18n.t(($) => {
+        return $.workflows.automations.picker.email;
+      }),
       icon: Mail,
       options: buildEmailAutomationOptions(),
     },
     {
       key: "calendar",
-      label: i18n.t("workflows.automations.picker.calendar"),
+      label: i18n.t(($) => {
+        return $.workflows.automations.picker.calendar;
+      }),
       icon: CalendarClock,
       options: buildCalendarAutomationOptions(),
     },
     {
       key: "forms",
-      label: i18n.t("workflows.automations.picker.forms"),
+      label: i18n.t(($) => {
+        return $.workflows.automations.picker.forms;
+      }),
       icon: FileText,
       options: googleFormsOptions,
     },
     {
       key: "notion",
-      label: i18n.t("workflows.automations.picker.notion"),
+      label: i18n.t(($) => {
+        return $.workflows.automations.picker.notion;
+      }),
       icon: BrandNotion,
       options: notionOptions,
     },
     {
       key: "github",
-      label: i18n.t("workflows.automations.picker.github"),
+      label: i18n.t(($) => {
+        return $.workflows.automations.picker.github;
+      }),
       icon: BrandGithub,
       options: githubOptions,
     },
     {
       key: "integrations",
-      label: i18n.t("workflows.automations.picker.integrations"),
+      label: i18n.t(($) => {
+        return $.workflows.automations.picker.integrations;
+      }),
       icon: LinkIcon,
       options: integrationOptions,
     },
@@ -3245,17 +3673,25 @@ function AutomationCreateMenu({
             className="shrink-0 gap-1.5 px-3 hover:bg-control-surface active:bg-control-surface [&_svg]:size-3.5"
           >
             <Plus size={14} />
-            <span>{i18n.t("workflows.automations.common.addAutomation")}</span>
+            <span>
+              {i18n.t(($) => {
+                return $.workflows.automations.common.addAutomation;
+              })}
+            </span>
           </Button>
         }
       />
       <DialogContent smMaxWidth={880}>
         <DialogHeader>
           <DialogTitle>
-            {i18n.t("workflows.automations.common.addAutomation")}
+            {i18n.t(($) => {
+              return $.workflows.automations.common.addAutomation;
+            })}
           </DialogTitle>
           <DialogDescription>
-            {i18n.t("workflows.automations.common.chooseAutomation")}
+            {i18n.t(($) => {
+              return $.workflows.automations.common.chooseAutomation;
+            })}
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-5 sm:min-h-[20rem] sm:flex-row sm:gap-7">
@@ -3313,7 +3749,9 @@ function AutomationFormActions({
         disabled={pending}
         onClick={onCancel}
       >
-        {i18n.t("workflows.automations.common.cancel")}
+        {i18n.t(($) => {
+          return $.workflows.automations.common.cancel;
+        })}
       </Button>
       <Button type="submit" disabled={submitDisabled}>
         {children}
@@ -3350,14 +3788,20 @@ function CreateGoogleFormsResponseSubmittedAutomationDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {i18n.t("workflows.automations.forms.addTitle")}
+            {i18n.t(($) => {
+              return $.workflows.automations.forms.addTitle;
+            })}
           </DialogTitle>
           <DialogDescription>
-            {i18n.t("workflows.automations.forms.addDescription")}
+            {i18n.t(($) => {
+              return $.workflows.automations.forms.addDescription;
+            })}
           </DialogDescription>
         </DialogHeader>
         <form
-          aria-label={i18n.t("workflows.automations.forms.addAria")}
+          aria-label={i18n.t(($) => {
+            return $.workflows.automations.forms.addAria;
+          })}
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault();
@@ -3380,15 +3824,19 @@ function CreateGoogleFormsResponseSubmittedAutomationDialog({
           }}
         >
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-            {i18n.t("workflows.automations.forms.formUrl")}
+            {i18n.t(($) => {
+              return $.workflows.automations.forms.formUrl;
+            })}
             <Input
               name="formUrl"
-              aria-label={i18n.t("workflows.automations.forms.formUrl")}
+              aria-label={i18n.t(($) => {
+                return $.workflows.automations.forms.formUrl;
+              })}
               required
               disabled={creating}
-              placeholder={i18n.t(
-                "workflows.automations.forms.formUrlPlaceholder",
-              )}
+              placeholder={i18n.t(($) => {
+                return $.workflows.automations.forms.formUrlPlaceholder;
+              })}
             />
           </label>
           <AutomationFormActions
@@ -3402,7 +3850,9 @@ function CreateGoogleFormsResponseSubmittedAutomationDialog({
             ) : (
               <FileText size={14} />
             )}
-            {i18n.t("workflows.automations.forms.addAction")}
+            {i18n.t(($) => {
+              return $.workflows.automations.forms.addAction;
+            })}
           </AutomationFormActions>
         </form>
       </DialogContent>
@@ -3426,14 +3876,20 @@ function CreateGoogleMeetTranscriptGeneratedAutomationDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {i18n.t("workflows.automations.meet.addTitle")}
+            {i18n.t(($) => {
+              return $.workflows.automations.meet.addTitle;
+            })}
           </DialogTitle>
           <DialogDescription>
-            {i18n.t("workflows.automations.meet.addDescription")}
+            {i18n.t(($) => {
+              return $.workflows.automations.meet.addDescription;
+            })}
           </DialogDescription>
         </DialogHeader>
         <form
-          aria-label={i18n.t("workflows.automations.meet.addAria")}
+          aria-label={i18n.t(($) => {
+            return $.workflows.automations.meet.addAria;
+          })}
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault();
@@ -3449,7 +3905,9 @@ function CreateGoogleMeetTranscriptGeneratedAutomationDialog({
           }}
         >
           <div className="rounded-md border border-border/60 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-            {i18n.t("workflows.automations.meet.transcriptHint")}
+            {i18n.t(($) => {
+              return $.workflows.automations.meet.transcriptHint;
+            })}
           </div>
           <AutomationFormActions
             pending={creating}
@@ -3462,7 +3920,9 @@ function CreateGoogleMeetTranscriptGeneratedAutomationDialog({
             ) : (
               <Video size={14} />
             )}
-            {i18n.t("workflows.automations.meet.addAction")}
+            {i18n.t(($) => {
+              return $.workflows.automations.meet.addAction;
+            })}
           </AutomationFormActions>
         </form>
       </DialogContent>
@@ -3484,7 +3944,9 @@ function ChatRunFinishedAutomationFields({
   return (
     <>
       <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-        {i18n.t("workflows.automations.chat.threadIdLabel")}
+        {i18n.t(($) => {
+          return $.workflows.automations.chat.threadIdLabel;
+        })}
         <Input
           name="chatThreadId"
           required
@@ -3493,11 +3955,15 @@ function ChatRunFinishedAutomationFields({
         />
       </label>
       <p className="text-xs text-muted-foreground">
-        {i18n.t("workflows.automations.chat.threadIdHint")}
+        {i18n.t(($) => {
+          return $.workflows.automations.chat.threadIdHint;
+        })}
       </p>
       <fieldset className="flex flex-col gap-2">
         <legend className="text-xs text-muted-foreground">
-          {i18n.t("workflows.automations.chat.statusesLabel")}
+          {i18n.t(($) => {
+            return $.workflows.automations.chat.statusesLabel;
+          })}
         </legend>
         <div className="flex flex-wrap gap-4">
           {CHAT_RUN_FINISHED_STATUSES.map((status) => {
@@ -3513,18 +3979,26 @@ function ChatRunFinishedAutomationFields({
         </div>
       </fieldset>
       <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-        {i18n.t("workflows.automations.chat.patternLabel")}
+        {i18n.t(($) => {
+          return $.workflows.automations.chat.patternLabel;
+        })}
         <Input
           name="outputPattern"
           disabled={creating}
-          placeholder={i18n.t("workflows.automations.chat.patternPlaceholder")}
+          placeholder={i18n.t(($) => {
+            return $.workflows.automations.chat.patternPlaceholder;
+          })}
         />
       </label>
       <p className="text-xs text-muted-foreground">
-        {i18n.t("workflows.automations.chat.patternHint")}
+        {i18n.t(($) => {
+          return $.workflows.automations.chat.patternHint;
+        })}
       </p>
       <div className="rounded-md border border-border/60 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-        {i18n.t("workflows.automations.chat.statusesHint")}
+        {i18n.t(($) => {
+          return $.workflows.automations.chat.statusesHint;
+        })}
       </div>
     </>
   );
@@ -3571,14 +4045,20 @@ function CreateChatRunFinishedAutomationDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {i18n.t("workflows.automations.chat.addTitle")}
+            {i18n.t(($) => {
+              return $.workflows.automations.chat.addTitle;
+            })}
           </DialogTitle>
           <DialogDescription>
-            {i18n.t("workflows.automations.chat.addDescription")}
+            {i18n.t(($) => {
+              return $.workflows.automations.chat.addDescription;
+            })}
           </DialogDescription>
         </DialogHeader>
         <form
-          aria-label={i18n.t("workflows.automations.chat.addAria")}
+          aria-label={i18n.t(($) => {
+            return $.workflows.automations.chat.addAria;
+          })}
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault();
@@ -3603,7 +4083,9 @@ function CreateChatRunFinishedAutomationDialog({
             }}
           >
             {creating && <Loader2 size={14} className="mr-1.5 animate-spin" />}
-            {i18n.t("workflows.automations.chat.addAction")}
+            {i18n.t(($) => {
+              return $.workflows.automations.chat.addAction;
+            })}
           </AutomationFormActions>
         </form>
       </DialogContent>
@@ -3655,14 +4137,20 @@ function AutomationsSection({
           >
             <img
               src={emptyAutomationsImg}
-              alt={i18n.t("workflows.automations.common.noAutomations")}
+              alt={i18n.t(($) => {
+                return $.workflows.automations.common.noAutomations;
+              })}
               className="h-24 w-36 object-contain"
             />
             <p className="mt-3 text-sm font-medium text-foreground">
-              {i18n.t("workflows.automations.common.noAutomations")}
+              {i18n.t(($) => {
+                return $.workflows.automations.common.noAutomations;
+              })}
             </p>
             <p className="mt-1 text-sm text-muted-foreground">
-              {i18n.t("workflows.automations.common.noAutomationsDescription")}
+              {i18n.t(($) => {
+                return $.workflows.automations.common.noAutomationsDescription;
+              })}
             </p>
           </div>
         )}
@@ -3806,18 +4294,21 @@ function CreateNotionDatabaseItemAutomationDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {i18n.t("workflows.automations.notion.addAction")}
+            {i18n.t(($) => {
+              return $.workflows.automations.notion.addAction;
+            })}
           </DialogTitle>
           <DialogDescription>
-            {i18n.t(
-              "workflows.automations.notion.databaseItemDialogDescription",
-            )}
+            {i18n.t(($) => {
+              return $.workflows.automations.notion
+                .databaseItemDialogDescription;
+            })}
           </DialogDescription>
         </DialogHeader>
         <form
-          aria-label={i18n.t(
-            "workflows.automations.notion.databaseItemAddAria",
-          )}
+          aria-label={i18n.t(($) => {
+            return $.workflows.automations.notion.databaseItemAddAria;
+          })}
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault();
@@ -3838,15 +4329,19 @@ function CreateNotionDatabaseItemAutomationDialog({
           }}
         >
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-            {i18n.t("workflows.automations.notion.databaseUrl")}
+            {i18n.t(($) => {
+              return $.workflows.automations.notion.databaseUrl;
+            })}
             <Input
               name="databaseUrl"
-              aria-label={i18n.t("workflows.automations.notion.databaseUrl")}
+              aria-label={i18n.t(($) => {
+                return $.workflows.automations.notion.databaseUrl;
+              })}
               required
               disabled={creating}
-              placeholder={i18n.t(
-                "workflows.automations.notion.databaseUrlPlaceholder",
-              )}
+              placeholder={i18n.t(($) => {
+                return $.workflows.automations.notion.databaseUrlPlaceholder;
+              })}
             />
           </label>
           <AutomationFormActions
@@ -3860,7 +4355,9 @@ function CreateNotionDatabaseItemAutomationDialog({
             ) : (
               <BrandNotion size={14} />
             )}
-            {i18n.t("workflows.automations.notion.addAction")}
+            {i18n.t(($) => {
+              return $.workflows.automations.notion.addAction;
+            })}
           </AutomationFormActions>
         </form>
       </DialogContent>
@@ -3907,17 +4404,23 @@ function NotionPageContentUpdatedScopeFields({
   }[] = [
     {
       value: "page",
-      label: i18n.t("workflows.automations.notion.page"),
+      label: i18n.t(($) => {
+        return $.workflows.automations.notion.page;
+      }),
     },
     {
       value: "database",
-      label: i18n.t("workflows.automations.notion.database"),
+      label: i18n.t(($) => {
+        return $.workflows.automations.notion.database;
+      }),
     },
   ];
   return (
     <>
       <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-        {i18n.t("workflows.automations.notion.scope")}
+        {i18n.t(($) => {
+          return $.workflows.automations.notion.scope;
+        })}
         <Select
           items={scopeItems}
           value={scope}
@@ -3931,7 +4434,9 @@ function NotionPageContentUpdatedScopeFields({
           }}
         >
           <SelectTrigger
-            aria-label={i18n.t("workflows.automations.notion.scope")}
+            aria-label={i18n.t(($) => {
+              return $.workflows.automations.notion.scope;
+            })}
           >
             <SelectValue />
           </SelectTrigger>
@@ -3948,28 +4453,36 @@ function NotionPageContentUpdatedScopeFields({
       </label>
       {scope === "page" ? (
         <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          {i18n.t("workflows.automations.notion.pageUrl")}
+          {i18n.t(($) => {
+            return $.workflows.automations.notion.pageUrl;
+          })}
           <Input
             name="pageUrl"
-            aria-label={i18n.t("workflows.automations.notion.pageUrl")}
+            aria-label={i18n.t(($) => {
+              return $.workflows.automations.notion.pageUrl;
+            })}
             required
             disabled={creating}
-            placeholder={i18n.t(
-              "workflows.automations.notion.pageUrlPlaceholder",
-            )}
+            placeholder={i18n.t(($) => {
+              return $.workflows.automations.notion.pageUrlPlaceholder;
+            })}
           />
         </label>
       ) : (
         <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          {i18n.t("workflows.automations.notion.databaseUrl")}
+          {i18n.t(($) => {
+            return $.workflows.automations.notion.databaseUrl;
+          })}
           <Input
             name="databaseUrl"
-            aria-label={i18n.t("workflows.automations.notion.databaseUrl")}
+            aria-label={i18n.t(($) => {
+              return $.workflows.automations.notion.databaseUrl;
+            })}
             required
             disabled={creating}
-            placeholder={i18n.t(
-              "workflows.automations.notion.databaseUrlPlaceholder",
-            )}
+            placeholder={i18n.t(($) => {
+              return $.workflows.automations.notion.databaseUrlPlaceholder;
+            })}
           />
         </label>
       )}
@@ -3995,18 +4508,21 @@ function CreateNotionPageContentUpdatedAutomationDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {i18n.t("workflows.automations.notion.addAction")}
+            {i18n.t(($) => {
+              return $.workflows.automations.notion.addAction;
+            })}
           </DialogTitle>
           <DialogDescription>
-            {i18n.t(
-              "workflows.automations.notion.contentUpdatedDialogDescription",
-            )}
+            {i18n.t(($) => {
+              return $.workflows.automations.notion
+                .contentUpdatedDialogDescription;
+            })}
           </DialogDescription>
         </DialogHeader>
         <form
-          aria-label={i18n.t(
-            "workflows.automations.notion.contentUpdatedAddAria",
-          )}
+          aria-label={i18n.t(($) => {
+            return $.workflows.automations.notion.contentUpdatedAddAria;
+          })}
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault();
@@ -4041,7 +4557,9 @@ function CreateNotionPageContentUpdatedAutomationDialog({
             ) : (
               <BrandNotion size={14} />
             )}
-            {i18n.t("workflows.automations.notion.addAction")}
+            {i18n.t(($) => {
+              return $.workflows.automations.notion.addAction;
+            })}
           </AutomationFormActions>
         </form>
       </DialogContent>
@@ -4065,14 +4583,20 @@ function CreateNotionChildPageAutomationDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {i18n.t("workflows.automations.notion.addAction")}
+            {i18n.t(($) => {
+              return $.workflows.automations.notion.addAction;
+            })}
           </DialogTitle>
           <DialogDescription>
-            {i18n.t("workflows.automations.notion.childPageDialogDescription")}
+            {i18n.t(($) => {
+              return $.workflows.automations.notion.childPageDialogDescription;
+            })}
           </DialogDescription>
         </DialogHeader>
         <form
-          aria-label={i18n.t("workflows.automations.notion.childPageAddAria")}
+          aria-label={i18n.t(($) => {
+            return $.workflows.automations.notion.childPageAddAria;
+          })}
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault();
@@ -4093,15 +4617,19 @@ function CreateNotionChildPageAutomationDialog({
           }}
         >
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-            {i18n.t("workflows.automations.notion.parentPageUrl")}
+            {i18n.t(($) => {
+              return $.workflows.automations.notion.parentPageUrl;
+            })}
             <Input
               name="parentPageUrl"
-              aria-label={i18n.t("workflows.automations.notion.parentPageUrl")}
+              aria-label={i18n.t(($) => {
+                return $.workflows.automations.notion.parentPageUrl;
+              })}
               required
               disabled={creating}
-              placeholder={i18n.t(
-                "workflows.automations.notion.pageUrlPlaceholder",
-              )}
+              placeholder={i18n.t(($) => {
+                return $.workflows.automations.notion.pageUrlPlaceholder;
+              })}
             />
           </label>
           <AutomationFormActions
@@ -4115,7 +4643,9 @@ function CreateNotionChildPageAutomationDialog({
             ) : (
               <BrandNotion size={14} />
             )}
-            {i18n.t("workflows.automations.notion.addAction")}
+            {i18n.t(($) => {
+              return $.workflows.automations.notion.addAction;
+            })}
           </AutomationFormActions>
         </form>
       </DialogContent>
@@ -4139,14 +4669,20 @@ function CreateIntervalAutomationDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {i18n.t("workflows.automations.schedule.addIntervalTitle")}
+            {i18n.t(($) => {
+              return $.workflows.automations.schedule.addIntervalTitle;
+            })}
           </DialogTitle>
           <DialogDescription>
-            {i18n.t("workflows.automations.schedule.addIntervalDescription")}
+            {i18n.t(($) => {
+              return $.workflows.automations.schedule.addIntervalDescription;
+            })}
           </DialogDescription>
         </DialogHeader>
         <form
-          aria-label={i18n.t("workflows.automations.schedule.addIntervalAria")}
+          aria-label={i18n.t(($) => {
+            return $.workflows.automations.schedule.addIntervalAria;
+          })}
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault();
@@ -4175,7 +4711,9 @@ function CreateIntervalAutomationDialog({
             }}
           >
             {creating ? <Loader2 size={14} className="animate-spin" /> : null}
-            {i18n.t("workflows.automations.schedule.addIntervalAction")}
+            {i18n.t(($) => {
+              return $.workflows.automations.schedule.addIntervalAction;
+            })}
           </AutomationFormActions>
         </form>
       </DialogContent>
@@ -4206,14 +4744,20 @@ function CreateScheduledAutomationDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {i18n.t("workflows.automations.schedule.addScheduleTitle")}
+            {i18n.t(($) => {
+              return $.workflows.automations.schedule.addScheduleTitle;
+            })}
           </DialogTitle>
           <DialogDescription>
-            {i18n.t("workflows.automations.schedule.addScheduleDescription")}
+            {i18n.t(($) => {
+              return $.workflows.automations.schedule.addScheduleDescription;
+            })}
           </DialogDescription>
         </DialogHeader>
         <form
-          aria-label={i18n.t("workflows.automations.schedule.addScheduleAria")}
+          aria-label={i18n.t(($) => {
+            return $.workflows.automations.schedule.addScheduleAria;
+          })}
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault();
@@ -4248,7 +4792,9 @@ function CreateScheduledAutomationDialog({
             }}
           >
             {creating ? <Loader2 size={14} className="animate-spin" /> : null}
-            {i18n.t("workflows.automations.schedule.addScheduleAction")}
+            {i18n.t(($) => {
+              return $.workflows.automations.schedule.addScheduleAction;
+            })}
           </AutomationFormActions>
         </form>
       </DialogContent>
@@ -4278,14 +4824,20 @@ function CreateOnceAutomationDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {i18n.t("workflows.automations.schedule.addOnceTitle")}
+            {i18n.t(($) => {
+              return $.workflows.automations.schedule.addOnceTitle;
+            })}
           </DialogTitle>
           <DialogDescription>
-            {i18n.t("workflows.automations.schedule.addOnceDescription")}
+            {i18n.t(($) => {
+              return $.workflows.automations.schedule.addOnceDescription;
+            })}
           </DialogDescription>
         </DialogHeader>
         <form
-          aria-label={i18n.t("workflows.automations.schedule.addOnceAria")}
+          aria-label={i18n.t(($) => {
+            return $.workflows.automations.schedule.addOnceAria;
+          })}
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault();
@@ -4320,7 +4872,9 @@ function CreateOnceAutomationDialog({
             }}
           >
             {creating ? <Loader2 size={14} className="animate-spin" /> : null}
-            {i18n.t("workflows.automations.schedule.addOnceAction")}
+            {i18n.t(($) => {
+              return $.workflows.automations.schedule.addOnceAction;
+            })}
           </AutomationFormActions>
         </form>
       </DialogContent>
@@ -4357,18 +4911,25 @@ function ScheduleAutomationFields({
   if (scheduleType === "once") {
     return (
       <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-        {i18n.t("workflows.automations.schedule.runAt")}
+        {i18n.t(($) => {
+          return $.workflows.automations.schedule.runAt;
+        })}
         <Input
           name="atTime"
-          aria-label={i18n.t("workflows.automations.schedule.runAt")}
+          aria-label={i18n.t(($) => {
+            return $.workflows.automations.schedule.runAt;
+          })}
           type="datetime-local"
           defaultValue={defaultAtTime}
           disabled={disabled}
         />
         <span className="text-xs text-muted-foreground">
-          {i18n.t("workflows.automations.schedule.displaysIn", {
-            timezone: timezoneDisplayName(displayTimezone),
-          })}
+          {i18n.t(
+            ($) => {
+              return $.workflows.automations.schedule.displaysIn;
+            },
+            { timezone: timezoneDisplayName(displayTimezone) },
+          )}
         </span>
       </label>
     );
@@ -4401,7 +4962,9 @@ function WorkflowIntervalField({
   });
   return (
     <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-      {i18n.t("workflows.automations.schedule.every")}
+      {i18n.t(($) => {
+        return $.workflows.automations.schedule.every;
+      })}
       <Select
         items={intervalItems}
         name="intervalSeconds"
@@ -4410,7 +4973,9 @@ function WorkflowIntervalField({
       >
         <SelectTrigger
           className="h-9 w-full"
-          aria-label={i18n.t("workflows.automations.schedule.every")}
+          aria-label={i18n.t(($) => {
+            return $.workflows.automations.schedule.every;
+          })}
         >
           <SelectValue />
         </SelectTrigger>
@@ -4511,7 +5076,9 @@ function WorkflowCronFrequencyField({
 }) {
   return (
     <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-      {i18n.t("workflows.automations.schedule.repeats")}
+      {i18n.t(($) => {
+        return $.workflows.automations.schedule.repeats;
+      })}
       <Select
         items={WORKFLOW_CRON_FREQUENCY_OPTIONS}
         value={frequency}
@@ -4552,9 +5119,13 @@ function WorkflowCustomCronField({
 }) {
   return (
     <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-      {i18n.t("workflows.automations.schedule.cronExpression")}
+      {i18n.t(($) => {
+        return $.workflows.automations.schedule.cronExpression;
+      })}
       <Input
-        aria-label={i18n.t("workflows.automations.schedule.cronExpression")}
+        aria-label={i18n.t(($) => {
+          return $.workflows.automations.schedule.cronExpression;
+        })}
         value={value}
         disabled={disabled}
         placeholder="0 9 * * *"
@@ -4581,7 +5152,9 @@ function WorkflowDayOfMonthField({
   });
   return (
     <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-      {i18n.t("workflows.automations.schedule.dayOfMonth")}
+      {i18n.t(($) => {
+        return $.workflows.automations.schedule.dayOfMonth;
+      })}
       <Select
         items={dayItems}
         value={dayOfMonth}
@@ -4596,7 +5169,9 @@ function WorkflowDayOfMonthField({
       >
         <SelectTrigger
           className="h-9 w-full"
-          aria-label={i18n.t("workflows.automations.schedule.dayOfMonth")}
+          aria-label={i18n.t(($) => {
+            return $.workflows.automations.schedule.dayOfMonth;
+          })}
         >
           <SelectValue />
         </SelectTrigger>
@@ -4632,16 +5207,21 @@ function WorkflowCronTimeField({
   return (
     <div className="flex flex-col gap-1">
       <span className="text-xs text-muted-foreground">
-        {i18n.t("workflows.automations.schedule.time", {
-          timezone: timezoneDisplayName(displayTimezone),
-        })}
+        {i18n.t(
+          ($) => {
+            return $.workflows.automations.schedule.time;
+          },
+          { timezone: timezoneDisplayName(displayTimezone) },
+        )}
       </span>
       <div className="flex items-center gap-2">
         <WorkflowNumberSelect
           value={hour}
           options={WORKFLOW_CRON_HOUR_OPTIONS}
           disabled={disabled}
-          ariaLabel={i18n.t("workflows.automations.schedule.hour")}
+          ariaLabel={i18n.t(($) => {
+            return $.workflows.automations.schedule.hour;
+          })}
           onChange={onHourChange}
         />
         <span className="text-muted-foreground">:</span>
@@ -4649,7 +5229,9 @@ function WorkflowCronTimeField({
           value={minute}
           options={getWorkflowMinuteOptions(minute)}
           disabled={disabled}
-          ariaLabel={i18n.t("workflows.automations.schedule.minute")}
+          ariaLabel={i18n.t(($) => {
+            return $.workflows.automations.schedule.minute;
+          })}
           onChange={onMinuteChange}
         />
       </div>
@@ -4718,13 +5300,17 @@ function WorkflowDayOfWeekPicker({
   return (
     <div className="flex flex-col gap-1">
       <span className="text-xs text-muted-foreground">
-        {i18n.t("workflows.automations.schedule.dayOfWeek")}
+        {i18n.t(($) => {
+          return $.workflows.automations.schedule.dayOfWeek;
+        })}
       </span>
       <ToggleGroup
         multiple
         value={dayOfWeek.split(",").filter(Boolean)}
         disabled={disabled}
-        aria-label={i18n.t("workflows.automations.schedule.dayOfWeek")}
+        aria-label={i18n.t(($) => {
+          return $.workflows.automations.schedule.dayOfWeek;
+        })}
         className="flex flex-wrap gap-1"
         onValueChange={(days) => {
           if (days.length > 0) {
@@ -4779,14 +5365,27 @@ function gmailMatchConditionUsed(
 function gmailMatchConditionCopy(index: number) {
   const number = index + 1;
   return {
-    fieldAria: i18n.t("workflows.automations.gmail.conditionField", { number }),
-    operatorAria: i18n.t("workflows.automations.gmail.conditionOperator", {
-      number,
+    fieldAria: i18n.t(
+      ($) => {
+        return $.workflows.automations.gmail.conditionField;
+      },
+      { number },
+    ),
+    operatorAria: i18n.t(
+      ($) => {
+        return $.workflows.automations.gmail.conditionOperator;
+      },
+      { number },
+    ),
+    placeholder: i18n.t(($) => {
+      return $.workflows.automations.gmail.enterValue;
     }),
-    placeholder: i18n.t("workflows.automations.gmail.enterValue"),
-    removeAria: i18n.t("workflows.automations.gmail.removeCondition", {
-      number,
-    }),
+    removeAria: i18n.t(
+      ($) => {
+        return $.workflows.automations.gmail.removeCondition;
+      },
+      { number },
+    ),
   };
 }
 
@@ -5001,7 +5600,9 @@ function GmailMatchConditionsEditor({
         }}
       >
         <Plus size={14} />
-        {i18n.t("workflows.automations.gmail.addCondition")}
+        {i18n.t(($) => {
+          return $.workflows.automations.gmail.addCondition;
+        })}
       </Button>
     </div>
   );
@@ -5025,14 +5626,20 @@ function CreateGmailNewMessageAutomationDialog({
       <DialogContent maxWidth="2xl">
         <DialogHeader>
           <DialogTitle>
-            {i18n.t("workflows.automations.gmail.addMessageTitle")}
+            {i18n.t(($) => {
+              return $.workflows.automations.gmail.addMessageTitle;
+            })}
           </DialogTitle>
           <DialogDescription>
-            {i18n.t("workflows.automations.gmail.addMessageDescription")}
+            {i18n.t(($) => {
+              return $.workflows.automations.gmail.addMessageDescription;
+            })}
           </DialogDescription>
         </DialogHeader>
         <form
-          aria-label={i18n.t("workflows.automations.gmail.addMessageAria")}
+          aria-label={i18n.t(($) => {
+            return $.workflows.automations.gmail.addMessageAria;
+          })}
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault();
@@ -5056,7 +5663,9 @@ function CreateGmailNewMessageAutomationDialog({
             }}
           >
             {creating ? <Loader2 size={14} className="animate-spin" /> : null}
-            {i18n.t("workflows.automations.gmail.addMessageAction")}
+            {i18n.t(($) => {
+              return $.workflows.automations.gmail.addMessageAction;
+            })}
           </AutomationFormActions>
         </form>
       </DialogContent>
@@ -5098,10 +5707,14 @@ function CreateGmailLabelAppliedAutomationDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {i18n.t("workflows.automations.gmail.addLabelTitle")}
+            {i18n.t(($) => {
+              return $.workflows.automations.gmail.addLabelTitle;
+            })}
           </DialogTitle>
           <DialogDescription>
-            {i18n.t("workflows.automations.gmail.addLabelDescription")}
+            {i18n.t(($) => {
+              return $.workflows.automations.gmail.addLabelDescription;
+            })}
           </DialogDescription>
         </DialogHeader>
         <CreateGmailLabelAppliedAutomationForm
@@ -5138,14 +5751,18 @@ function GmailLabelNameField({
       className="flex flex-col gap-1 text-xs text-muted-foreground"
     >
       <Field.Label>
-        {i18n.t("workflows.automations.gmail.labelName")}
+        {i18n.t(($) => {
+          return $.workflows.automations.gmail.labelName;
+        })}
       </Field.Label>
       <Input
         name="labelName"
         required
         disabled={disabled}
         defaultValue={defaultValue}
-        placeholder={i18n.t("workflows.automations.gmail.labelPlaceholder")}
+        placeholder={i18n.t(($) => {
+          return $.workflows.automations.gmail.labelPlaceholder;
+        })}
         className={className}
       />
       <Field.Error
@@ -5153,7 +5770,9 @@ function GmailLabelNameField({
         role="alert"
         className="text-xs text-destructive"
       >
-        {i18n.t("workflows.automations.gmail.labelNotFound")}
+        {i18n.t(($) => {
+          return $.workflows.automations.gmail.labelNotFound;
+        })}
       </Field.Error>
     </Field.Root>
   );
@@ -5170,7 +5789,9 @@ function CreateGmailLabelAppliedAutomationForm({
 
   return (
     <form
-      aria-label={i18n.t("workflows.automations.gmail.addLabelAria")}
+      aria-label={i18n.t(($) => {
+        return $.workflows.automations.gmail.addLabelAria;
+      })}
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault();
@@ -5189,7 +5810,9 @@ function CreateGmailLabelAppliedAutomationForm({
       <GmailLabelNameField error={error} disabled={creating} />
       <AutomationFormActions pending={creating} onCancel={onCancel}>
         {creating ? <Loader2 size={14} className="animate-spin" /> : null}
-        {i18n.t("workflows.automations.gmail.addLabelAction")}
+        {i18n.t(($) => {
+          return $.workflows.automations.gmail.addLabelAction;
+        })}
       </AutomationFormActions>
     </form>
   );
@@ -5211,41 +5834,61 @@ function GithubWorkflowRunAutomationFields({
   }[] = [
     {
       fieldName: "repositories",
-      label: i18n.t("workflows.automations.github.repositories"),
-      placeholder: i18n.t(
-        "workflows.automations.github.repositoriesPlaceholder",
-      ),
+      label: i18n.t(($) => {
+        return $.workflows.automations.github.repositories;
+      }),
+      placeholder: i18n.t(($) => {
+        return $.workflows.automations.github.repositoriesPlaceholder;
+      }),
       defaultValues: filters?.repositories,
     },
     {
       fieldName: "workflows",
-      label: i18n.t("workflows.automations.github.workflows"),
-      placeholder: i18n.t("workflows.automations.github.workflowsPlaceholder"),
+      label: i18n.t(($) => {
+        return $.workflows.automations.github.workflows;
+      }),
+      placeholder: i18n.t(($) => {
+        return $.workflows.automations.github.workflowsPlaceholder;
+      }),
       defaultValues: filters?.workflows,
     },
     {
       fieldName: "branches",
-      label: i18n.t("workflows.automations.github.branches"),
-      placeholder: i18n.t("workflows.automations.github.branchesPlaceholder"),
+      label: i18n.t(($) => {
+        return $.workflows.automations.github.branches;
+      }),
+      placeholder: i18n.t(($) => {
+        return $.workflows.automations.github.branchesPlaceholder;
+      }),
       defaultValues: filters?.branches,
     },
     {
       fieldName: "events",
-      label: i18n.t("workflows.automations.github.events"),
-      placeholder: i18n.t("workflows.automations.github.eventsPlaceholder"),
+      label: i18n.t(($) => {
+        return $.workflows.automations.github.events;
+      }),
+      placeholder: i18n.t(($) => {
+        return $.workflows.automations.github.eventsPlaceholder;
+      }),
       defaultValues: filters?.events,
     },
     {
       fieldName: "actors",
-      label: i18n.t("workflows.automations.github.actors"),
-      placeholder: i18n.t("workflows.automations.github.actorsPlaceholder"),
+      label: i18n.t(($) => {
+        return $.workflows.automations.github.actors;
+      }),
+      placeholder: i18n.t(($) => {
+        return $.workflows.automations.github.actorsPlaceholder;
+      }),
       defaultValues: filters?.actors,
     },
   ];
   return (
     <div className="flex flex-col gap-3">
       <p className="text-xs text-muted-foreground">
-        {i18n.t("workflows.automations.github.filterHelp")}
+        {i18n.t(($) => {
+          return $.workflows.automations.github.filterHelp;
+        })}
       </p>
       {fields.map((field) => {
         return (
@@ -5266,7 +5909,9 @@ function GithubWorkflowRunAutomationFields({
       })}
       <fieldset className="flex flex-col gap-2">
         <legend className="text-xs text-muted-foreground">
-          {i18n.t("workflows.automations.github.conclusions")}
+          {i18n.t(($) => {
+            return $.workflows.automations.github.conclusions;
+          })}
         </legend>
         <div className="grid grid-cols-2 gap-2">
           {GITHUB_WORKFLOW_RUN_CONCLUSION_OPTIONS.map((option) => {
@@ -5292,7 +5937,9 @@ function GithubWorkflowRunAutomationFields({
           })}
         </div>
         <p className="text-xs text-muted-foreground">
-          {i18n.t("workflows.automations.github.selectNoneConclusion")}
+          {i18n.t(($) => {
+            return $.workflows.automations.github.selectNoneConclusion;
+          })}
         </p>
       </fieldset>
     </div>
@@ -5364,7 +6011,9 @@ function GithubCheckboxFilters<T extends string>({
         })}
       </div>
       <p className="text-xs text-muted-foreground">
-        {i18n.t("workflows.automations.github.selectNoneAny")}
+        {i18n.t(($) => {
+          return $.workflows.automations.github.selectNoneAny;
+        })}
       </p>
     </fieldset>
   );
@@ -5381,48 +6030,64 @@ function GithubWorkflowJobAutomationFields({
     <>
       <GithubFilterInput
         name="workflows"
-        label={i18n.t("workflows.automations.github.workflows")}
-        placeholder={i18n.t(
-          "workflows.automations.github.workflowsShortPlaceholder",
-        )}
+        label={i18n.t(($) => {
+          return $.workflows.automations.github.workflows;
+        })}
+        placeholder={i18n.t(($) => {
+          return $.workflows.automations.github.workflowsShortPlaceholder;
+        })}
         defaultValues={config?.filters.workflows}
         disabled={disabled}
       />
       <GithubFilterInput
         name="jobs"
-        label={i18n.t("workflows.automations.github.jobs")}
-        placeholder={i18n.t("workflows.automations.github.jobsPlaceholder")}
+        label={i18n.t(($) => {
+          return $.workflows.automations.github.jobs;
+        })}
+        placeholder={i18n.t(($) => {
+          return $.workflows.automations.github.jobsPlaceholder;
+        })}
         defaultValues={config?.filters.jobs}
         disabled={disabled}
       />
       <GithubFilterInput
         name="branches"
-        label={i18n.t("workflows.automations.github.branches")}
-        placeholder={i18n.t("workflows.automations.github.branchesPlaceholder")}
+        label={i18n.t(($) => {
+          return $.workflows.automations.github.branches;
+        })}
+        placeholder={i18n.t(($) => {
+          return $.workflows.automations.github.branchesPlaceholder;
+        })}
         defaultValues={config?.filters.branches}
         disabled={disabled}
       />
       <GithubFilterInput
         name="runnerLabels"
-        label={i18n.t("workflows.automations.github.runnerLabels")}
-        placeholder={i18n.t(
-          "workflows.automations.github.runnerLabelsPlaceholder",
-        )}
+        label={i18n.t(($) => {
+          return $.workflows.automations.github.runnerLabels;
+        })}
+        placeholder={i18n.t(($) => {
+          return $.workflows.automations.github.runnerLabelsPlaceholder;
+        })}
         defaultValues={config?.filters.runnerLabels}
         disabled={disabled}
       />
       <GithubFilterInput
         name="runnerGroups"
-        label={i18n.t("workflows.automations.github.runnerGroups")}
-        placeholder={i18n.t(
-          "workflows.automations.github.runnerGroupsPlaceholder",
-        )}
+        label={i18n.t(($) => {
+          return $.workflows.automations.github.runnerGroups;
+        })}
+        placeholder={i18n.t(($) => {
+          return $.workflows.automations.github.runnerGroupsPlaceholder;
+        })}
         defaultValues={config?.filters.runnerGroups}
         disabled={disabled}
       />
       <GithubCheckboxFilters
         name="conclusions"
-        label={i18n.t("workflows.automations.github.conclusions")}
+        label={i18n.t(($) => {
+          return $.workflows.automations.github.conclusions;
+        })}
         options={GITHUB_WORKFLOW_RUN_CONCLUSION_OPTIONS}
         selected={config?.filters.conclusions}
         disabled={disabled}
@@ -5442,30 +6107,42 @@ function GithubReviewAutomationFields({
     <>
       <GithubFilterInput
         name="baseBranches"
-        label={i18n.t("workflows.automations.github.baseBranches")}
-        placeholder={i18n.t("workflows.automations.github.branchesPlaceholder")}
+        label={i18n.t(($) => {
+          return $.workflows.automations.github.baseBranches;
+        })}
+        placeholder={i18n.t(($) => {
+          return $.workflows.automations.github.branchesPlaceholder;
+        })}
         defaultValues={config?.filters.baseBranches}
         disabled={disabled}
       />
       <GithubFilterInput
         name="headBranches"
-        label={i18n.t("workflows.automations.github.headBranches")}
-        placeholder={i18n.t(
-          "workflows.automations.github.headBranchesPlaceholder",
-        )}
+        label={i18n.t(($) => {
+          return $.workflows.automations.github.headBranches;
+        })}
+        placeholder={i18n.t(($) => {
+          return $.workflows.automations.github.headBranchesPlaceholder;
+        })}
         defaultValues={config?.filters.headBranches}
         disabled={disabled}
       />
       <GithubFilterInput
         name="trustedAuthors"
-        label={i18n.t("workflows.automations.github.trustedAuthors")}
-        placeholder={i18n.t("workflows.automations.github.authorsPlaceholder")}
+        label={i18n.t(($) => {
+          return $.workflows.automations.github.trustedAuthors;
+        })}
+        placeholder={i18n.t(($) => {
+          return $.workflows.automations.github.authorsPlaceholder;
+        })}
         defaultValues={config?.filters.trustedAuthors}
         disabled={disabled}
       />
       <GithubCheckboxFilters
         name="reviewStates"
-        label={i18n.t("workflows.automations.github.reviewStates")}
+        label={i18n.t(($) => {
+          return $.workflows.automations.github.reviewStates;
+        })}
         options={GITHUB_REVIEW_STATE_OPTIONS}
         selected={config?.filters.reviewStates}
         disabled={disabled}
@@ -5485,37 +6162,51 @@ function GithubDeploymentAutomationFields({
   const productionItems = [
     {
       value: "any",
-      label: i18n.t("workflows.automations.github.any"),
+      label: i18n.t(($) => {
+        return $.workflows.automations.github.any;
+      }),
     },
     {
       value: "true",
-      label: i18n.t("workflows.automations.github.productionOnly"),
+      label: i18n.t(($) => {
+        return $.workflows.automations.github.productionOnly;
+      }),
     },
     {
       value: "false",
-      label: i18n.t("workflows.automations.github.nonProductionOnly"),
+      label: i18n.t(($) => {
+        return $.workflows.automations.github.nonProductionOnly;
+      }),
     },
   ];
   return (
     <>
       <GithubFilterInput
         name="environments"
-        label={i18n.t("workflows.automations.github.environments")}
-        placeholder={i18n.t(
-          "workflows.automations.github.environmentsPlaceholder",
-        )}
+        label={i18n.t(($) => {
+          return $.workflows.automations.github.environments;
+        })}
+        placeholder={i18n.t(($) => {
+          return $.workflows.automations.github.environmentsPlaceholder;
+        })}
         defaultValues={config?.filters.environments}
         disabled={disabled}
       />
       <GithubFilterInput
         name="refs"
-        label={i18n.t("workflows.automations.github.refs")}
-        placeholder={i18n.t("workflows.automations.github.refsPlaceholder")}
+        label={i18n.t(($) => {
+          return $.workflows.automations.github.refs;
+        })}
+        placeholder={i18n.t(($) => {
+          return $.workflows.automations.github.refsPlaceholder;
+        })}
         defaultValues={config?.filters.refs}
         disabled={disabled}
       />
       <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-        {i18n.t("workflows.automations.github.productionEnvironment")}
+        {i18n.t(($) => {
+          return $.workflows.automations.github.productionEnvironment;
+        })}
         <Select
           items={productionItems}
           name="productionEnvironment"
@@ -5528,9 +6219,9 @@ function GithubDeploymentAutomationFields({
         >
           <SelectTrigger
             className="h-9 w-full"
-            aria-label={i18n.t(
-              "workflows.automations.github.productionEnvironment",
-            )}
+            aria-label={i18n.t(($) => {
+              return $.workflows.automations.github.productionEnvironment;
+            })}
           >
             <SelectValue />
           </SelectTrigger>
@@ -5547,21 +6238,31 @@ function GithubDeploymentAutomationFields({
       </label>
       <GithubFilterInput
         name="creators"
-        label={i18n.t("workflows.automations.github.creators")}
-        placeholder={i18n.t("workflows.automations.github.creatorsPlaceholder")}
+        label={i18n.t(($) => {
+          return $.workflows.automations.github.creators;
+        })}
+        placeholder={i18n.t(($) => {
+          return $.workflows.automations.github.creatorsPlaceholder;
+        })}
         defaultValues={config?.filters.creators}
         disabled={disabled}
       />
       <GithubFilterInput
         name="apps"
-        label={i18n.t("workflows.automations.github.apps")}
-        placeholder={i18n.t("workflows.automations.github.appsPlaceholder")}
+        label={i18n.t(($) => {
+          return $.workflows.automations.github.apps;
+        })}
+        placeholder={i18n.t(($) => {
+          return $.workflows.automations.github.appsPlaceholder;
+        })}
         defaultValues={config?.filters.apps}
         disabled={disabled}
       />
       <GithubCheckboxFilters
         name="deploymentStates"
-        label={i18n.t("workflows.automations.github.deploymentStates")}
+        label={i18n.t(($) => {
+          return $.workflows.automations.github.deploymentStates;
+        })}
         options={GITHUB_DEPLOYMENT_STATE_OPTIONS}
         selected={config?.filters.states}
         disabled={disabled}
@@ -5580,7 +6281,9 @@ function GithubCommentAutomationFields({
   return (
     <>
       <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-        {i18n.t("workflows.automations.github.subject")}
+        {i18n.t(($) => {
+          return $.workflows.automations.github.subject;
+        })}
         <Select
           items={GITHUB_SUBJECT_OPTIONS}
           name="subject"
@@ -5589,7 +6292,9 @@ function GithubCommentAutomationFields({
         >
           <SelectTrigger
             className="h-9 w-full"
-            aria-label={i18n.t("workflows.automations.github.subject")}
+            aria-label={i18n.t(($) => {
+              return $.workflows.automations.github.subject;
+            })}
           >
             <SelectValue />
           </SelectTrigger>
@@ -5606,17 +6311,23 @@ function GithubCommentAutomationFields({
       </label>
       <GithubFilterInput
         name="trustedAuthors"
-        label={i18n.t("workflows.automations.github.trustedAuthors")}
-        placeholder={i18n.t("workflows.automations.github.authorsPlaceholder")}
+        label={i18n.t(($) => {
+          return $.workflows.automations.github.trustedAuthors;
+        })}
+        placeholder={i18n.t(($) => {
+          return $.workflows.automations.github.authorsPlaceholder;
+        })}
         defaultValues={config?.filters.trustedAuthors}
         disabled={disabled}
       />
       <GithubFilterInput
         name="commentPrefixes"
-        label={i18n.t("workflows.automations.github.commentPrefixes")}
-        placeholder={i18n.t(
-          "workflows.automations.github.commentPrefixesPlaceholder",
-        )}
+        label={i18n.t(($) => {
+          return $.workflows.automations.github.commentPrefixes;
+        })}
+        placeholder={i18n.t(($) => {
+          return $.workflows.automations.github.commentPrefixesPlaceholder;
+        })}
         defaultValues={config?.filters.commentPrefixes}
         disabled={disabled}
       />
@@ -5634,22 +6345,28 @@ function GithubPullRequestMergedSelect({
   const mergedItems = [
     {
       value: "any",
-      label: i18n.t("workflows.automations.github.any"),
+      label: i18n.t(($) => {
+        return $.workflows.automations.github.any;
+      }),
     },
     {
       value: "true",
-      label: i18n.t("workflows.automations.github.pullRequestMergedOnly"),
+      label: i18n.t(($) => {
+        return $.workflows.automations.github.pullRequestMergedOnly;
+      }),
     },
     {
       value: "false",
-      label: i18n.t(
-        "workflows.automations.github.pullRequestClosedWithoutMergeOnly",
-      ),
+      label: i18n.t(($) => {
+        return $.workflows.automations.github.pullRequestClosedWithoutMergeOnly;
+      }),
     },
   ];
   return (
     <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-      {i18n.t("workflows.automations.github.pullRequestMerged")}
+      {i18n.t(($) => {
+        return $.workflows.automations.github.pullRequestMerged;
+      })}
       <Select
         items={mergedItems}
         name="merged"
@@ -5660,7 +6377,9 @@ function GithubPullRequestMergedSelect({
       >
         <SelectTrigger
           className="h-9 w-full"
-          aria-label={i18n.t("workflows.automations.github.pullRequestMerged")}
+          aria-label={i18n.t(($) => {
+            return $.workflows.automations.github.pullRequestMerged;
+          })}
         >
           <SelectValue />
         </SelectTrigger>
@@ -5689,33 +6408,45 @@ function GithubPullRequestFilterFields({
     <>
       <GithubFilterInput
         name="baseBranches"
-        label={i18n.t("workflows.automations.github.baseBranches")}
-        placeholder={i18n.t("workflows.automations.github.branchesPlaceholder")}
+        label={i18n.t(($) => {
+          return $.workflows.automations.github.baseBranches;
+        })}
+        placeholder={i18n.t(($) => {
+          return $.workflows.automations.github.branchesPlaceholder;
+        })}
         defaultValues={config?.filters.baseBranches}
         disabled={disabled}
       />
       <GithubFilterInput
         name="authors"
-        label={i18n.t("workflows.automations.github.pullRequestAuthors")}
-        placeholder={i18n.t("workflows.automations.github.authorsPlaceholder")}
+        label={i18n.t(($) => {
+          return $.workflows.automations.github.pullRequestAuthors;
+        })}
+        placeholder={i18n.t(($) => {
+          return $.workflows.automations.github.authorsPlaceholder;
+        })}
         defaultValues={config?.filters.authors}
         disabled={disabled}
       />
       <GithubFilterInput
         name="pullRequestNumbers"
-        label={i18n.t("workflows.automations.github.pullRequestNumbers")}
-        placeholder={i18n.t(
-          "workflows.automations.github.pullRequestNumbersPlaceholder",
-        )}
+        label={i18n.t(($) => {
+          return $.workflows.automations.github.pullRequestNumbers;
+        })}
+        placeholder={i18n.t(($) => {
+          return $.workflows.automations.github.pullRequestNumbersPlaceholder;
+        })}
         defaultValues={config?.filters.pullRequestNumbers}
         disabled={disabled}
       />
       <GithubFilterInput
         name="labels"
-        label={i18n.t("workflows.automations.github.pullRequestLabels")}
-        placeholder={i18n.t(
-          "workflows.automations.github.pullRequestLabelsPlaceholder",
-        )}
+        label={i18n.t(($) => {
+          return $.workflows.automations.github.pullRequestLabels;
+        })}
+        placeholder={i18n.t(($) => {
+          return $.workflows.automations.github.pullRequestLabelsPlaceholder;
+        })}
         defaultValues={config?.filters.labels}
         disabled={disabled}
       />
@@ -5739,20 +6470,26 @@ function GithubPullRequestAutomationFields({
   return (
     <>
       <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-        {i18n.t("workflows.automations.github.repository")}
+        {i18n.t(($) => {
+          return $.workflows.automations.github.repository;
+        })}
         <Input
           name="repository"
-          aria-label={i18n.t("workflows.automations.github.repository")}
+          aria-label={i18n.t(($) => {
+            return $.workflows.automations.github.repository;
+          })}
           required
           disabled={disabled}
           defaultValue={config?.repository ?? ""}
-          placeholder={i18n.t(
-            "workflows.automations.github.repositoryPlaceholder",
-          )}
+          placeholder={i18n.t(($) => {
+            return $.workflows.automations.github.repositoryPlaceholder;
+          })}
         />
       </label>
       <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-        {i18n.t("workflows.automations.github.pullRequestAction")}
+        {i18n.t(($) => {
+          return $.workflows.automations.github.pullRequestAction;
+        })}
         <Select
           items={GITHUB_PULL_REQUEST_ACTION_OPTIONS}
           name="action"
@@ -5768,9 +6505,9 @@ function GithubPullRequestAutomationFields({
         >
           <SelectTrigger
             className="h-9 w-full"
-            aria-label={i18n.t(
-              "workflows.automations.github.pullRequestAction",
-            )}
+            aria-label={i18n.t(($) => {
+              return $.workflows.automations.github.pullRequestAction;
+            })}
           >
             <SelectValue />
           </SelectTrigger>
@@ -5862,16 +6599,20 @@ function GithubWebhookAutomationFields({
   return (
     <div className="flex flex-col gap-3">
       <p className="text-xs text-muted-foreground">
-        {i18n.t("workflows.automations.github.filterHelp")}
+        {i18n.t(($) => {
+          return $.workflows.automations.github.filterHelp;
+        })}
       </p>
       {eventType !== "github-pull-request" &&
       defaultConfig?.event !== "pull_request" ? (
         <GithubFilterInput
           name="repositories"
-          label={i18n.t("workflows.automations.github.repositories")}
-          placeholder={i18n.t(
-            "workflows.automations.github.repositoriesPlaceholder",
-          )}
+          label={i18n.t(($) => {
+            return $.workflows.automations.github.repositories;
+          })}
+          placeholder={i18n.t(($) => {
+            return $.workflows.automations.github.repositoriesPlaceholder;
+          })}
           defaultValues={defaultConfig?.filters.repositories}
           disabled={disabled}
         />
@@ -5897,7 +6638,9 @@ function GithubNotInstalledNotice({
 
   return (
     <div className="rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-      {i18n.t("workflows.automations.github.installedRequired")}{" "}
+      {i18n.t(($) => {
+        return $.workflows.automations.github.installedRequired;
+      })}{" "}
       {installUrl ? (
         <a
           href={installUrl}
@@ -5908,11 +6651,15 @@ function GithubNotInstalledNotice({
             "h-auto p-0 text-xs",
           )}
         >
-          {i18n.t("workflows.automations.github.installApp")}
+          {i18n.t(($) => {
+            return $.workflows.automations.github.installApp;
+          })}
         </a>
       ) : (
         <span>
-          {i18n.t("workflows.automations.github.installAdminRequired")}
+          {i18n.t(($) => {
+            return $.workflows.automations.github.installAdminRequired;
+          })}
         </span>
       )}
     </div>
@@ -5922,7 +6669,9 @@ function GithubNotInstalledNotice({
 function GithubLoadErrorNotice() {
   return (
     <div className="rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-      {i18n.t("workflows.automations.github.loadError")}
+      {i18n.t(($) => {
+        return $.workflows.automations.github.loadError;
+      })}
     </div>
   );
 }
@@ -5951,14 +6700,20 @@ function CreateGithubWorkflowRunCompletedAutomationDialog({
       <DialogContent contentClassName="overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
-            {i18n.t("workflows.automations.github.addWorkflowTitle")}
+            {i18n.t(($) => {
+              return $.workflows.automations.github.addWorkflowTitle;
+            })}
           </DialogTitle>
           <DialogDescription>
-            {i18n.t("workflows.automations.github.addWorkflowDescription")}
+            {i18n.t(($) => {
+              return $.workflows.automations.github.addWorkflowDescription;
+            })}
           </DialogDescription>
         </DialogHeader>
         <form
-          aria-label={i18n.t("workflows.automations.github.addWorkflowAria")}
+          aria-label={i18n.t(($) => {
+            return $.workflows.automations.github.addWorkflowAria;
+          })}
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault();
@@ -5987,7 +6742,9 @@ function CreateGithubWorkflowRunCompletedAutomationDialog({
             submitDisabled={submitDisabled}
           >
             {creating ? <Loader2 size={14} className="animate-spin" /> : null}
-            {i18n.t("workflows.automations.github.addWorkflowAction")}
+            {i18n.t(($) => {
+              return $.workflows.automations.github.addWorkflowAction;
+            })}
           </AutomationFormActions>
         </form>
       </DialogContent>
@@ -6000,30 +6757,49 @@ function githubWebhookAutomationTitle(
 ): string {
   switch (eventType) {
     case "github-pull-request": {
-      return i18n.t("workflows.automations.github.pullRequestTitle");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.pullRequestTitle;
+      });
     }
     case "github-workflow-job-completed": {
-      return i18n.t("workflows.automations.github.workflowJobTitle");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.workflowJobTitle;
+      });
     }
     case "github-pull-request-review-submitted": {
-      return i18n.t("workflows.automations.github.reviewTitle");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.reviewTitle;
+      });
     }
     case "github-deployment-status-created": {
-      return i18n.t("workflows.automations.github.deploymentStatusTitle");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.deploymentStatusTitle;
+      });
     }
     case "github-issue-comment-created": {
-      return i18n.t("workflows.automations.github.issueCommentTitle");
+      return i18n.t(($) => {
+        return $.workflows.automations.github.issueCommentTitle;
+      });
     }
   }
 }
 
 function githubWebhookDialogCopy(title: string) {
-  const aria = i18n.t("workflows.automations.github.addWebhookAria", { title });
+  const aria = i18n.t(
+    ($) => {
+      return $.workflows.automations.github.addWebhookAria;
+    },
+    { title },
+  );
   return {
-    action: i18n.t("workflows.automations.github.addWebhookAction"),
+    action: i18n.t(($) => {
+      return $.workflows.automations.github.addWebhookAction;
+    }),
     aria,
     cancel: automationActionCopy().cancel,
-    description: i18n.t("workflows.automations.github.addWebhookDescription"),
+    description: i18n.t(($) => {
+      return $.workflows.automations.github.addWebhookDescription;
+    }),
     title: aria,
   };
 }
@@ -6104,17 +6880,31 @@ function googleCalendarDialogCopy(
 ) {
   const description =
     eventType === "google-calendar-event-cancelled"
-      ? i18n.t("workflows.automations.calendar.addDescriptionCancelled")
+      ? i18n.t(($) => {
+          return $.workflows.automations.calendar.addDescriptionCancelled;
+        })
       : eventType === "google-calendar-event-updated"
-        ? i18n.t("workflows.automations.calendar.addDescriptionUpdated")
-        : i18n.t("workflows.automations.calendar.addDescriptionCreated");
+        ? i18n.t(($) => {
+            return $.workflows.automations.calendar.addDescriptionUpdated;
+          })
+        : i18n.t(($) => {
+            return $.workflows.automations.calendar.addDescriptionCreated;
+          });
   return {
-    action: i18n.t("workflows.automations.calendar.addAction"),
-    aria: i18n.t("workflows.automations.calendar.addAria"),
-    calendarId: i18n.t("workflows.automations.calendar.calendarId"),
+    action: i18n.t(($) => {
+      return $.workflows.automations.calendar.addAction;
+    }),
+    aria: i18n.t(($) => {
+      return $.workflows.automations.calendar.addAria;
+    }),
+    calendarId: i18n.t(($) => {
+      return $.workflows.automations.calendar.calendarId;
+    }),
     cancel: automationActionCopy().cancel,
     description,
-    title: i18n.t("workflows.automations.calendar.addTitle"),
+    title: i18n.t(($) => {
+      return $.workflows.automations.calendar.addTitle;
+    }),
   };
 }
 
@@ -6159,9 +6949,9 @@ function CreateGoogleCalendarEventAutomationDialog({
               aria-label={copy.calendarId}
               disabled={creating}
               defaultValue="primary"
-              placeholder={i18n.t(
-                "workflows.automations.calendar.calendarIdPlaceholder",
-              )}
+              placeholder={i18n.t(($) => {
+                return $.workflows.automations.calendar.calendarIdPlaceholder;
+              })}
             />
           </label>
           <AutomationFormActions
@@ -6217,10 +7007,14 @@ function CreateWebhookAutomationDialog({
       <DialogContent maxWidth="2xl">
         <DialogHeader>
           <DialogTitle>
-            {i18n.t("workflows.automations.webhook.addTitle")}
+            {i18n.t(($) => {
+              return $.workflows.automations.webhook.addTitle;
+            })}
           </DialogTitle>
           <DialogDescription>
-            {i18n.t("workflows.automations.webhook.addDescription")}
+            {i18n.t(($) => {
+              return $.workflows.automations.webhook.addDescription;
+            })}
           </DialogDescription>
         </DialogHeader>
         {createdAutomation ? (
@@ -6285,7 +7079,9 @@ function CreatedWebhookAutomationView({
         />
       ) : null}
       <div className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
-        {i18n.t("workflows.automations.webhook.signedCurl")}
+        {i18n.t(($) => {
+          return $.workflows.automations.webhook.signedCurl;
+        })}
         <div className="relative min-w-0">
           <pre className="max-h-56 overflow-y-auto whitespace-pre-wrap break-all rounded-md border border-border/60 bg-muted/40 p-3 pr-20 font-mono text-xs leading-5 text-foreground">
             {curlExample}
@@ -6299,13 +7095,17 @@ function CreatedWebhookAutomationView({
             }}
           >
             <Copy size={13} />
-            {i18n.t("workflows.automations.webhook.copy")}
+            {i18n.t(($) => {
+              return $.workflows.automations.webhook.copy;
+            })}
           </Button>
         </div>
       </div>
       <DialogFooter>
         <Button type="button" onClick={onDone}>
-          {i18n.t("workflows.automations.common.done")}
+          {i18n.t(($) => {
+            return $.workflows.automations.common.done;
+          })}
         </Button>
       </DialogFooter>
     </div>
@@ -6328,7 +7128,9 @@ function WebhookReadonlyField({
         <Input readOnly value={value} className="min-w-0" />
         <Button type="button" variant="outline" onClick={onCopy}>
           <Copy size={14} />
-          {i18n.t("workflows.automations.webhook.copy")}
+          {i18n.t(($) => {
+            return $.workflows.automations.webhook.copy;
+          })}
         </Button>
       </div>
     </Field.Root>
@@ -6357,12 +7159,17 @@ function RevealWebhookSecretDialog({
       <DialogContent maxWidth="2xl">
         <DialogHeader>
           <DialogTitle>
-            {i18n.t("workflows.automations.webhook.revealTitle")}
+            {i18n.t(($) => {
+              return $.workflows.automations.webhook.revealTitle;
+            })}
           </DialogTitle>
           <DialogDescription>
-            {i18n.t("workflows.automations.webhook.revealDescription", {
-              suffix: automation.secretLastFour,
-            })}
+            {i18n.t(
+              ($) => {
+                return $.workflows.automations.webhook.revealDescription;
+              },
+              { suffix: automation.secretLastFour },
+            )}
           </DialogDescription>
         </DialogHeader>
         {secret ? (
@@ -6405,7 +7212,9 @@ function RevealWebhookSecretDialog({
           </div>
         ) : (
           <div className="rounded-md border border-border/60 bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
-            {i18n.t("workflows.automations.webhook.secretHiddenHint")}
+            {i18n.t(($) => {
+              return $.workflows.automations.webhook.secretHiddenHint;
+            })}
           </div>
         )}
         <DialogFooter>
@@ -6461,11 +7270,15 @@ function CreateWebhookAutomationView({
   return (
     <div className="flex flex-col gap-4">
       <div className="rounded-md border border-border/60 bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
-        {i18n.t("workflows.automations.webhook.secretOneTimeHint")}
+        {i18n.t(($) => {
+          return $.workflows.automations.webhook.secretOneTimeHint;
+        })}
       </div>
       <WorkflowDialogFooter
         busy={creating}
-        label={i18n.t("workflows.automations.webhook.create")}
+        label={i18n.t(($) => {
+          return $.workflows.automations.webhook.create;
+        })}
         onCancel={onCancel}
         onConfirm={onCreate}
       />
@@ -6522,14 +7335,18 @@ function AutomationRowStats({
     <>
       <AutomationRunStat
         icon={<History size={14} />}
-        label={i18n.t("workflows.automations.schedule.last")}
+        label={i18n.t(($) => {
+          return $.workflows.automations.schedule.last;
+        })}
         value={formatWorkflowAutomationRun(automation.lastRunAt, runFormat)}
         emphasized={hasValidRunTimestamp(automation.lastRunAt)}
       />
       {automation.kind === "schedule" ? (
         <AutomationRunStat
           icon={<Clock size={14} />}
-          label={i18n.t("workflows.automations.schedule.next")}
+          label={i18n.t(($) => {
+            return $.workflows.automations.schedule.next;
+          })}
           value={formatWorkflowAutomationNextRun(
             automation.nextRunAt,
             runFormat,
@@ -6559,8 +7376,12 @@ function GoogleCalendarAutomationWarning({
   }
   const description =
     automation.warning === "calendar_not_found"
-      ? i18n.t("workflows.automations.calendar.calendarNotFoundDescription")
-      : i18n.t("workflows.automations.calendar.reconnectDescription");
+      ? i18n.t(($) => {
+          return $.workflows.automations.calendar.calendarNotFoundDescription;
+        })
+      : i18n.t(($) => {
+          return $.workflows.automations.calendar.reconnectDescription;
+        });
 
   return (
     <div
@@ -6572,11 +7393,15 @@ function GoogleCalendarAutomationWarning({
         <p className="font-medium">
           {automation.enabled ? (
             <>
-              {i18n.t("workflows.automations.calendar.enabledIntent")}
+              {i18n.t(($) => {
+                return $.workflows.automations.calendar.enabledIntent;
+              })}
               <span aria-hidden="true"> · </span>
             </>
           ) : null}
-          {i18n.t("workflows.automations.calendar.actionRequiredPaused")}
+          {i18n.t(($) => {
+            return $.workflows.automations.calendar.actionRequiredPaused;
+          })}
         </p>
         <p>{description}</p>
         {automation.warning === "calendar_not_found" && canEditStructure ? (
@@ -6586,7 +7411,9 @@ function GoogleCalendarAutomationWarning({
             className="h-auto w-fit p-0 text-xs text-amber-700 dark:text-amber-400"
             onClick={onChangeCalendar}
           >
-            {i18n.t("workflows.automations.calendar.changeCalendar")}
+            {i18n.t(($) => {
+              return $.workflows.automations.calendar.changeCalendar;
+            })}
           </Button>
         ) : null}
         {automation.warning === "reconnect_required" && canOperate ? (
@@ -6741,14 +7568,18 @@ function workflowAutomationSubtitle(
     isWebhookWorkflowAutomation(automation) &&
     automation.disabledReason === "paid_plan_required"
   ) {
-    return i18n.t("workflows.automations.common.disabledPaidPlan");
+    return i18n.t(($) => {
+      return $.workflows.automations.common.disabledPaidPlan;
+    });
   }
   const matchSummary = workflowAutomationSummary(automation);
   if (matchSummary) {
     return matchSummary;
   }
   if (isWebhookWorkflowAutomation(automation)) {
-    return i18n.t("workflows.automations.webhook.hidden");
+    return i18n.t(($) => {
+      return $.workflows.automations.webhook.hidden;
+    });
   }
   return automationKindLabel(automation);
 }
@@ -6766,12 +7597,16 @@ function formatWorkflowAutomationRun(
   runFormat: Intl.DateTimeFormat,
 ): string {
   if (!value) {
-    return i18n.t("workflows.automations.schedule.noRunsYet");
+    return i18n.t(($) => {
+      return $.workflows.automations.schedule.noRunsYet;
+    });
   }
 
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
-    return i18n.t("workflows.automations.schedule.noRunsYet");
+    return i18n.t(($) => {
+      return $.workflows.automations.schedule.noRunsYet;
+    });
   }
 
   return runFormat.format(date);
@@ -6782,7 +7617,9 @@ function formatWorkflowAutomationNextRun(
   runFormat: Intl.DateTimeFormat,
 ): string {
   if (!value) {
-    return i18n.t("workflows.automations.schedule.noUpcomingRun");
+    return i18n.t(($) => {
+      return $.workflows.automations.schedule.noUpcomingRun;
+    });
   }
 
   return formatWorkflowAutomationRun(value, runFormat);
@@ -7009,9 +7846,9 @@ function AutomationMoreActionsMenu({
                   variant="ghost"
                   size="icon"
                   disabled={disabled || deleting}
-                  aria-label={i18n.t(
-                    "workflows.automations.common.moreActions",
-                  )}
+                  aria-label={i18n.t(($) => {
+                    return $.workflows.automations.common.moreActions;
+                  })}
                   className="h-8 w-8 shrink-0 rounded-lg text-muted-foreground hover:bg-state-selected-hover hover:text-foreground data-popup-open:bg-state-selected-hover data-popup-open:text-foreground"
                 />
               }
@@ -7022,7 +7859,9 @@ function AutomationMoreActionsMenu({
         />
         <TooltipContent>
           <p className="text-xs">
-            {i18n.t("workflows.automations.common.moreActions")}
+            {i18n.t(($) => {
+              return $.workflows.automations.common.moreActions;
+            })}
           </p>
         </TooltipContent>
       </Tooltip>
@@ -7034,7 +7873,9 @@ function AutomationMoreActionsMenu({
             onClick={onRevealWebhookSecret}
           >
             <Eye size={14} />
-            {i18n.t("workflows.automations.webhook.revealTitle")}
+            {i18n.t(($) => {
+              return $.workflows.automations.webhook.revealTitle;
+            })}
           </DropdownMenuItem>
         ) : null}
         {canDelete ? (
@@ -7053,7 +7894,9 @@ function AutomationMoreActionsMenu({
             ) : (
               <Trash size={14} />
             )}
-            {i18n.t("workflows.automations.common.deleteAutomation")}
+            {i18n.t(($) => {
+              return $.workflows.automations.common.deleteAutomation;
+            })}
           </DropdownMenuItem>
         ) : null}
       </DropdownMenuContent>
@@ -7078,29 +7921,46 @@ function editWorkflowAutomationTitle(
   automation: WorkflowAutomationSummary,
 ): string {
   if (automation.kind === "schedule") {
-    return i18n.t("workflows.automations.schedule.editSchedule");
+    return i18n.t(($) => {
+      return $.workflows.automations.schedule.editSchedule;
+    });
   }
 
   if (automation.eventType === "chat-run-finished") {
-    return i18n.t("workflows.automations.chat.viewTitle");
-  }
-  if (isGoogleCalendarWorkflowAutomation(automation)) {
-    return i18n.t("workflows.automations.calendar.changeCalendar");
-  }
-  if (automation.eventType === "gmail-new-message") {
-    return i18n.t("workflows.automations.gmail.editMatch");
-  }
-  if (automation.eventType === "github-workflow-run-completed") {
-    return i18n.t("workflows.automations.github.editWorkflowFilters");
-  }
-  if (isGithubWebhookWorkflowAutomation(automation)) {
-    return i18n.t("workflows.automations.github.editWebhookFilters", {
-      title: githubWebhookAutomationTitle(automation.eventType),
+    return i18n.t(($) => {
+      return $.workflows.automations.chat.viewTitle;
     });
   }
+  if (isGoogleCalendarWorkflowAutomation(automation)) {
+    return i18n.t(($) => {
+      return $.workflows.automations.calendar.changeCalendar;
+    });
+  }
+  if (automation.eventType === "gmail-new-message") {
+    return i18n.t(($) => {
+      return $.workflows.automations.gmail.editMatch;
+    });
+  }
+  if (automation.eventType === "github-workflow-run-completed") {
+    return i18n.t(($) => {
+      return $.workflows.automations.github.editWorkflowFilters;
+    });
+  }
+  if (isGithubWebhookWorkflowAutomation(automation)) {
+    return i18n.t(
+      ($) => {
+        return $.workflows.automations.github.editWebhookFilters;
+      },
+      { title: githubWebhookAutomationTitle(automation.eventType) },
+    );
+  }
   return automation.eventType === "gmail-label-applied"
-    ? i18n.t("workflows.automations.gmail.editLabel")
-    : i18n.t("workflows.automations.github.editLabel");
+    ? i18n.t(($) => {
+        return $.workflows.automations.gmail.editLabel;
+      })
+    : i18n.t(($) => {
+        return $.workflows.automations.github.editLabel;
+      });
 }
 
 function EditWorkflowAutomationDialog({
@@ -7135,8 +7995,12 @@ function EditWorkflowAutomationDialog({
           <DialogDescription>
             {automation.kind === "event" &&
             automation.eventType === "chat-run-finished"
-              ? i18n.t("workflows.automations.chat.viewDescription")
-              : i18n.t("workflows.automations.common.updateDescription")}
+              ? i18n.t(($) => {
+                  return $.workflows.automations.chat.viewDescription;
+                })
+              : i18n.t(($) => {
+                  return $.workflows.automations.common.updateDescription;
+                })}
           </DialogDescription>
         </DialogHeader>
         {automation.kind === "event" &&
@@ -7208,7 +8072,9 @@ function ChatRunFinishedAutomationDetails({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1 text-xs text-muted-foreground">
-        {i18n.t("workflows.automations.chat.watchedThreadLabel")}
+        {i18n.t(($) => {
+          return $.workflows.automations.chat.watchedThreadLabel;
+        })}
         <Link
           pathname={ROUTES.chat}
           options={{ pathParams: { threadId: config.chatThreadId } }}
@@ -7218,20 +8084,26 @@ function ChatRunFinishedAutomationDetails({
         </Link>
       </div>
       <div className="flex flex-col gap-1 text-xs text-muted-foreground">
-        {i18n.t("workflows.automations.chat.statusesLabel")}
+        {i18n.t(($) => {
+          return $.workflows.automations.chat.statusesLabel;
+        })}
         <span className="text-sm text-foreground">
           {statuses.map(chatRunFinishedStatusLabel).join(", ")}
         </span>
       </div>
       <div className="flex flex-col gap-1 text-xs text-muted-foreground">
-        {i18n.t("workflows.automations.chat.patternLabel")}
+        {i18n.t(($) => {
+          return $.workflows.automations.chat.patternLabel;
+        })}
         {config.outputPattern ? (
           <span className="w-fit rounded bg-muted/50 px-2 py-1 font-mono text-xs text-foreground">
             {config.outputPattern}
           </span>
         ) : (
           <span className="text-sm text-foreground">
-            {i18n.t("workflows.automations.chat.anyOutput")}
+            {i18n.t(($) => {
+              return $.workflows.automations.chat.anyOutput;
+            })}
           </span>
         )}
       </div>
@@ -7264,7 +8136,9 @@ function UpdateScheduleAutomationForm({
 
   return (
     <form
-      aria-label={i18n.t("workflows.automations.schedule.updateScheduleAria")}
+      aria-label={i18n.t(($) => {
+        return $.workflows.automations.schedule.updateScheduleAria;
+      })}
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault();
@@ -7314,7 +8188,11 @@ function UpdateScheduleAutomationForm({
         ) : (
           <Clock size={13} />
         )}
-        <span>{i18n.t("workflows.automations.schedule.saveSchedule")}</span>
+        <span>
+          {i18n.t(($) => {
+            return $.workflows.automations.schedule.saveSchedule;
+          })}
+        </span>
       </AutomationFormActions>
     </form>
   );
@@ -7337,7 +8215,9 @@ function UpdateGoogleCalendarAutomationForm({
 
   return (
     <form
-      aria-label={i18n.t("workflows.automations.calendar.changeAria")}
+      aria-label={i18n.t(($) => {
+        return $.workflows.automations.calendar.changeAria;
+      })}
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault();
@@ -7361,16 +8241,20 @@ function UpdateGoogleCalendarAutomationForm({
       }}
     >
       <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-        {i18n.t("workflows.automations.calendar.calendarId")}
+        {i18n.t(($) => {
+          return $.workflows.automations.calendar.calendarId;
+        })}
         <Input
           name="calendarId"
-          aria-label={i18n.t("workflows.automations.calendar.calendarId")}
+          aria-label={i18n.t(($) => {
+            return $.workflows.automations.calendar.calendarId;
+          })}
           className={AUTOMATION_FIELD_CLASS}
           disabled={saving}
           maxLength={1024}
-          placeholder={i18n.t(
-            "workflows.automations.calendar.calendarIdPlaceholder",
-          )}
+          placeholder={i18n.t(($) => {
+            return $.workflows.automations.calendar.calendarIdPlaceholder;
+          })}
           required
           value={calendarId}
           onChange={(event) => {
@@ -7384,7 +8268,11 @@ function UpdateGoogleCalendarAutomationForm({
           className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-sm text-destructive"
         >
           <AlertTriangle size={16} className="mt-0.5 shrink-0" />
-          <p>{i18n.t("workflows.automations.calendar.updateError")}</p>
+          <p>
+            {i18n.t(($) => {
+              return $.workflows.automations.calendar.updateError;
+            })}
+          </p>
         </div>
       ) : null}
       <AutomationFormActions pending={saving} onCancel={onCancel}>
@@ -7393,7 +8281,11 @@ function UpdateGoogleCalendarAutomationForm({
         ) : (
           <CalendarClock size={13} />
         )}
-        <span>{i18n.t("workflows.automations.calendar.saveCalendar")}</span>
+        <span>
+          {i18n.t(($) => {
+            return $.workflows.automations.calendar.saveCalendar;
+          })}
+        </span>
       </AutomationFormActions>
     </form>
   );
@@ -7422,7 +8314,9 @@ function UpdateGmailNewMessageAutomationForm({
 
   return (
     <form
-      aria-label={i18n.t("workflows.automations.gmail.updateMessageAria")}
+      aria-label={i18n.t(($) => {
+        return $.workflows.automations.gmail.updateMessageAria;
+      })}
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault();
@@ -7455,7 +8349,11 @@ function UpdateGmailNewMessageAutomationForm({
         ) : (
           <Mail size={13} />
         )}
-        <span>{i18n.t("workflows.automations.gmail.saveMatch")}</span>
+        <span>
+          {i18n.t(($) => {
+            return $.workflows.automations.gmail.saveMatch;
+          })}
+        </span>
       </AutomationFormActions>
     </form>
   );
@@ -7479,7 +8377,9 @@ function UpdateGmailLabelAppliedAutomationForm({
 
   return (
     <form
-      aria-label={i18n.t("workflows.automations.gmail.updateLabelAria")}
+      aria-label={i18n.t(($) => {
+        return $.workflows.automations.gmail.updateLabelAria;
+      })}
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault();
@@ -7514,7 +8414,11 @@ function UpdateGmailLabelAppliedAutomationForm({
         ) : (
           <Mail size={13} />
         )}
-        <span>{i18n.t("workflows.automations.gmail.saveLabel")}</span>
+        <span>
+          {i18n.t(($) => {
+            return $.workflows.automations.gmail.saveLabel;
+          })}
+        </span>
       </AutomationFormActions>
     </form>
   );
@@ -7537,7 +8441,9 @@ function UpdateGithubWorkflowRunCompletedAutomationForm({
   const saving = updateLoadable.state === "loading";
   return (
     <form
-      aria-label={i18n.t("workflows.automations.github.updateWorkflowAria")}
+      aria-label={i18n.t(($) => {
+        return $.workflows.automations.github.updateWorkflowAria;
+      })}
       className="flex max-h-[75vh] flex-col gap-4 overflow-y-auto pr-1"
       onSubmit={(event) => {
         event.preventDefault();
@@ -7566,7 +8472,11 @@ function UpdateGithubWorkflowRunCompletedAutomationForm({
         ) : (
           <BrandGithub size={13} />
         )}
-        <span>{i18n.t("workflows.automations.github.saveFilters")}</span>
+        <span>
+          {i18n.t(($) => {
+            return $.workflows.automations.github.saveFilters;
+          })}
+        </span>
       </AutomationFormActions>
     </form>
   );
@@ -7586,9 +8496,12 @@ function UpdateGithubWebhookAutomationForm({
   const saving = updateLoadable.state === "loading";
   return (
     <form
-      aria-label={i18n.t("workflows.automations.github.updateWebhookAria", {
-        title: githubWebhookAutomationTitle(automation.eventType),
-      })}
+      aria-label={i18n.t(
+        ($) => {
+          return $.workflows.automations.github.updateWebhookAria;
+        },
+        { title: githubWebhookAutomationTitle(automation.eventType) },
+      )}
       className="flex max-h-[75vh] flex-col gap-4 overflow-y-auto pr-1"
       onSubmit={(event) => {
         event.preventDefault();
@@ -7616,7 +8529,11 @@ function UpdateGithubWebhookAutomationForm({
         ) : (
           <BrandGithub size={13} />
         )}
-        <span>{i18n.t("workflows.automations.github.saveFilters")}</span>
+        <span>
+          {i18n.t(($) => {
+            return $.workflows.automations.github.saveFilters;
+          })}
+        </span>
       </AutomationFormActions>
     </form>
   );
@@ -7665,12 +8582,18 @@ function PrivateWorkflowCopyDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {i18n.t("workflows.workspace.makePrivateCopy")}
+            {i18n.t(($) => {
+              return $.workflows.workspace.makePrivateCopy;
+            })}
           </DialogTitle>
           <DialogDescription>
             {existing
-              ? i18n.t("workflows.workspace.copyExists")
-              : i18n.t("workflows.workspace.copyDescription")}
+              ? i18n.t(($) => {
+                  return $.workflows.workspace.copyExists;
+                })
+              : i18n.t(($) => {
+                  return $.workflows.workspace.copyDescription;
+                })}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
@@ -7680,7 +8603,9 @@ function PrivateWorkflowCopyDialog({
               options={{ pathParams: { workflowId: existing.id } }}
               className="text-sm underline hover:text-muted-foreground"
             >
-              {i18n.t("workflows.workspace.openPrivateCopy")}
+              {i18n.t(($) => {
+                return $.workflows.workspace.openPrivateCopy;
+              })}
             </Link>
           ) : (
             <Button
@@ -7689,7 +8614,9 @@ function PrivateWorkflowCopyDialog({
                 return detach(copy(detail, signal), Reason.DomCallback);
               }}
             >
-              {i18n.t("workflows.workspace.makePrivateCopy")}
+              {i18n.t(($) => {
+                return $.workflows.workspace.makePrivateCopy;
+              })}
             </Button>
           )}
         </DialogFooter>

@@ -140,16 +140,24 @@ function useToolLabel(): (tool: AnnotationTool) => string {
   return (tool: AnnotationTool): string => {
     switch (tool) {
       case "box": {
-        return t("artifacts.annotation.tools.box");
+        return t(($) => {
+          return $.artifacts.annotation.tools.box;
+        });
       }
       case "arrow": {
-        return t("artifacts.annotation.tools.arrow");
+        return t(($) => {
+          return $.artifacts.annotation.tools.arrow;
+        });
       }
       case "pen": {
-        return t("artifacts.annotation.tools.pen");
+        return t(($) => {
+          return $.artifacts.annotation.tools.pen;
+        });
       }
       case "text": {
-        return t("artifacts.annotation.tools.text");
+        return t(($) => {
+          return $.artifacts.annotation.tools.text;
+        });
       }
     }
   };
@@ -177,9 +185,12 @@ function InkSwatches({
                   variant="quiet"
                   size="icon-xs"
                   aria-pressed={active}
-                  aria-label={t("artifacts.annotation.inkLabel", {
-                    color: candidate,
-                  })}
+                  aria-label={t(
+                    ($) => {
+                      return $.artifacts.annotation.inkLabel;
+                    },
+                    { color: candidate },
+                  )}
                   onClick={() => {
                     setInk(candidate);
                   }}
@@ -231,7 +242,9 @@ function ZoomControls({
         onClick={() => {
           zoomBy(-1);
         }}
-        aria-label={t("artifacts.actions.zoomOut")}
+        aria-label={t(($) => {
+          return $.artifacts.actions.zoomOut;
+        })}
       >
         <Minus size={14} />
       </Button>
@@ -250,7 +263,9 @@ function ZoomControls({
         onClick={() => {
           zoomBy(1);
         }}
-        aria-label={t("artifacts.actions.zoomIn")}
+        aria-label={t(($) => {
+          return $.artifacts.actions.zoomIn;
+        })}
       >
         <Plus size={14} />
       </Button>
@@ -285,21 +300,27 @@ function PillActions({
       icon: Undo2,
       disabled: !canUndo,
       run: undo,
-      label: t("artifacts.annotation.undo"),
+      label: t(($) => {
+        return $.artifacts.annotation.undo;
+      }),
     },
     {
       key: "redo",
       icon: Redo2,
       disabled: !canRedo,
       run: redo,
-      label: t("artifacts.annotation.redo"),
+      label: t(($) => {
+        return $.artifacts.annotation.redo;
+      }),
     },
     {
       key: "remove",
       icon: Trash2,
       disabled: openMarkId === null,
       run: removeSelected,
-      label: t("artifacts.annotation.removeMark"),
+      label: t(($) => {
+        return $.artifacts.annotation.removeMark;
+      }),
     },
   ];
 
@@ -475,8 +496,12 @@ function InlineMarkEditor({
   // 要展示提示文字，只需要一个鼠标丨 闪烁就成，让用户直接输入文字"* — so this
   // reaches assistive technology and the tests, and nothing else.
   const fieldLabel = isLabel
-    ? t("artifacts.annotation.textPlaceholder")
-    : t("artifacts.annotation.notePlaceholder");
+    ? t(($) => {
+        return $.artifacts.annotation.textPlaceholder;
+      })
+    : t(($) => {
+        return $.artifacts.annotation.notePlaceholder;
+      });
   // Dismissing the field hands the keyboard back to the editor. Letting focus
   // fall to the document body instead left the panel out of the tab order for
   // the rest of the session.
@@ -630,9 +655,12 @@ function EditorHeader({
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-medium">{filename}</div>
         <div className="truncate text-xs text-muted-foreground">
-          {t("artifacts.annotation.subtitle", {
-            count: annotation.marks.length,
-          })}
+          {t(
+            ($) => {
+              return $.artifacts.annotation.subtitle;
+            },
+            { count: annotation.marks.length },
+          )}
         </div>
       </div>
       <Button
@@ -641,7 +669,9 @@ function EditorHeader({
         variant="quiet"
         size="icon-sm"
         onClick={close}
-        aria-label={t("artifacts.actions.close")}
+        aria-label={t(($) => {
+          return $.artifacts.actions.close;
+        })}
       >
         <X size={18} />
       </Button>
@@ -665,11 +695,15 @@ function EditorFooter({
   return (
     <div className="flex h-14 shrink-0 items-center gap-3 border-t border-border bg-card px-4">
       <span className="text-xs text-muted-foreground">
-        {t("artifacts.annotation.draftOnly")}
+        {t(($) => {
+          return $.artifacts.annotation.draftOnly;
+        })}
       </span>
       <div className="flex-1" />
       <Button type="button" variant="quiet" size="sm" onClick={close}>
-        {t("chat.actions.cancel")}
+        {t(($) => {
+          return $.chat.actions.cancel;
+        })}
       </Button>
       <Button
         type="button"
@@ -680,7 +714,9 @@ function EditorFooter({
           detach(commit(pageSignal), Reason.DomCallback);
         }}
       >
-        {t("artifacts.annotation.attach")}
+        {t(($) => {
+          return $.artifacts.annotation.attach;
+        })}
       </Button>
     </div>
   );
@@ -1535,7 +1571,9 @@ function AnnotationSurface({
           initialFocus={panelElement}
           overlayClassName="bg-gray-900/45 dark:bg-gray-900/45"
           contentClassName="flex flex-col gap-0 overflow-hidden bg-background p-0"
-          aria-label={t("artifacts.annotation.open")}
+          aria-label={t(($) => {
+            return $.artifacts.annotation.open;
+          })}
           data-testid="image-annotation-editor"
         >
           <div

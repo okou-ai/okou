@@ -206,15 +206,21 @@ function ForYouCover() {
           ) : (
             <ImageIcon aria-hidden />
           )}
-          {t("chat.agentSuggestions.forYou.cover.change")}
+          {t(($) => {
+            return $.chat.agentSuggestions.forYou.cover.change;
+          })}
         </PopoverTrigger>
         <PopoverContent
           align="end"
-          aria-label={t("chat.agentSuggestions.forYou.cover.change")}
+          aria-label={t(($) => {
+            return $.chat.agentSuggestions.forYou.cover.change;
+          })}
           className="w-[28rem] max-w-[calc(100vw-32px)] p-3"
         >
           <p className="px-1.5 pb-2 text-sm font-medium text-foreground">
-            {t("chat.agentSuggestions.forYou.cover.gallery")}
+            {t(($) => {
+              return $.chat.agentSuggestions.forYou.cover.gallery;
+            })}
           </p>
           <div className="max-h-80 overflow-y-auto">
             <RadioGroup
@@ -223,7 +229,9 @@ function ForYouCover() {
               onValueChange={(value) => {
                 detach(select(String(value), signal), Reason.DomCallback);
               }}
-              aria-label={t("chat.agentSuggestions.forYou.cover.gallery")}
+              aria-label={t(($) => {
+                return $.chat.agentSuggestions.forYou.cover.gallery;
+              })}
               className="grid grid-cols-3 gap-2 p-1.5"
             >
               {forYouCovers.map((option, index) => {
@@ -244,13 +252,17 @@ function ForYouCover() {
                     />
                     {option.id === DEFAULT_FOR_YOU_COVER_ID && (
                       <span className="absolute top-1.5 left-1.5 rounded-md bg-card/90 px-1.5 py-0.5 text-[10px] font-medium text-foreground">
-                        {t("chat.agentSuggestions.forYou.cover.default")}
+                        {t(($) => {
+                          return $.chat.agentSuggestions.forYou.cover.default;
+                        })}
                       </span>
                     )}
                     <Radio
                       value={option.id}
                       aria-label={t(
-                        "chat.agentSuggestions.forYou.cover.option",
+                        ($) => {
+                          return $.chat.agentSuggestions.forYou.cover.option;
+                        },
                         { index: index + 1 },
                       )}
                       className="absolute top-1.5 right-1.5 focus-visible:ring-0"
@@ -292,7 +304,9 @@ function ForYouProgress({
   return (
     <div
       role="progressbar"
-      aria-label={t("chat.agentSuggestions.forYou.title")}
+      aria-label={t(($) => {
+        return $.chat.agentSuggestions.forYou.title;
+      })}
       aria-valuemin={1}
       aria-valuemax={total}
       aria-valuenow={position + 1}
@@ -352,10 +366,14 @@ function ForYouHeader({
     >
       <div className="min-w-0">
         <h1 className="text-base font-semibold text-[rgb(var(--for-you-ink))] sm:text-lg">
-          {t("chat.agentSuggestions.forYou.title")}
+          {t(($) => {
+            return $.chat.agentSuggestions.forYou.title;
+          })}
         </h1>
         <p className="mt-0.5 truncate text-xs text-[rgb(var(--for-you-ink))]">
-          {t("chat.agentSuggestions.forYou.subtitle")}
+          {t(($) => {
+            return $.chat.agentSuggestions.forYou.subtitle;
+          })}
         </p>
       </div>
       {/* The header's right padding ends this column on the card's right edge.
@@ -385,9 +403,14 @@ function ForYouHeader({
         )}
         <span role="status" className="sr-only">
           {remaining !== undefined
-            ? t("chat.agentSuggestions.forYou.remaining", {
-                total: remaining,
-              })
+            ? t(
+                ($) => {
+                  return $.chat.agentSuggestions.forYou.remaining;
+                },
+                {
+                  total: remaining,
+                },
+              )
             : null}
         </span>
       </div>
@@ -431,7 +454,9 @@ export function ForYouPage() {
         ) : listState !== "hasError" ? (
           <div
             role="status"
-            aria-label={t("chat.agentSuggestions.forYou.loading")}
+            aria-label={t(($) => {
+              return $.chat.agentSuggestions.forYou.loading;
+            })}
             className={STACK_FRAME}
           >
             <Skeleton className="col-start-1 row-start-1 size-full rounded-surface" />
@@ -443,7 +468,9 @@ export function ForYouPage() {
             className="m-auto flex flex-col items-center gap-4 rounded-surface bg-card p-6"
           >
             <p className="text-sm text-muted-foreground">
-              {t("global.errors.requestFailed")}
+              {t(($) => {
+                return $.global.errors.requestFailed;
+              })}
             </p>
             <Button
               variant="neutral"
@@ -451,7 +478,9 @@ export function ForYouPage() {
                 detach(reload(signal), Reason.DomCallback);
               }}
             >
-              {t("chat.errors.recovery.tryAgain")}
+              {t(($) => {
+                return $.chat.errors.recovery.tryAgain;
+              })}
             </Button>
           </div>
         )}

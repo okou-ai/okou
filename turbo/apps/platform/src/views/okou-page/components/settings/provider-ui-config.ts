@@ -8,16 +8,24 @@ import { i18n } from "../../../../i18n/index.ts";
 export function getMediaModelPriceTierLabel(tier: ModelPriceTier): string {
   switch (tier) {
     case "$": {
-      return i18n.t("settings.models.picker.generationPriceTiers.lowest");
+      return i18n.t(($) => {
+        return $.settings.models.picker.generationPriceTiers.lowest;
+      });
     }
     case "$$": {
-      return i18n.t("settings.models.picker.generationPriceTiers.typical");
+      return i18n.t(($) => {
+        return $.settings.models.picker.generationPriceTiers.typical;
+      });
     }
     case "$$$": {
-      return i18n.t("settings.models.picker.generationPriceTiers.higher");
+      return i18n.t(($) => {
+        return $.settings.models.picker.generationPriceTiers.higher;
+      });
     }
     case "$$$$": {
-      return i18n.t("settings.models.picker.generationPriceTiers.highest");
+      return i18n.t(($) => {
+        return $.settings.models.picker.generationPriceTiers.highest;
+      });
     }
   }
 }

@@ -8,7 +8,7 @@ import { and, eq } from "drizzle-orm";
 
 import { isNotFoundResponse, notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$ } from "../external/db";
 import type { RouteEntry } from "../route-entry";
@@ -168,28 +168,27 @@ const auth = {
   missingOrganizationStatus: 401,
 } as const;
 
-const getSubscriptionRoute = bindAuth({
-  ...auth,
-  requiredCapability: "subscription:read",
-});
-const activateRoute = bindAuth({
-  ...auth,
-  requiredCapability: "subscription:switch",
-});
-const memberRoute = bindAuth(auth);
-
 export const meModelProviderAccountRoutes: readonly RouteEntry[] = [
-  getSubscriptionRoute(
-    personalSubscriptionsContract.get,
-    getSubscriptionInner$,
-  ),
-  activateRoute(
-    personalModelProviderAccountsByIdContract.activate,
-    activateInner$,
-  ),
-  memberRoute(personalModelProviderAccountsByIdContract.delete, deleteInner$),
-  memberRoute(
-    personalModelProviderAccountsByIdContract.resetSubscriptionUsage,
-    resetInner$,
-  ),
+  {
+    route: personalSubscriptionsContract.get,
+    handler: authRoute(
+      { ...auth, requiredCapability: "subscription:read" },
+      getSubscriptionInner$,
+    ),
+  },
+  {
+    route: personalModelProviderAccountsByIdContract.activate,
+    handler: authRoute(
+      { ...auth, requiredCapability: "subscription:switch" },
+      activateInner$,
+    ),
+  },
+  {
+    route: personalModelProviderAccountsByIdContract.delete,
+    handler: authRoute(auth, deleteInner$),
+  },
+  {
+    route: personalModelProviderAccountsByIdContract.resetSubscriptionUsage,
+    handler: authRoute(auth, resetInner$),
+  },
 ];

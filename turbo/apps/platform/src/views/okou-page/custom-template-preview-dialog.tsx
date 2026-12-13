@@ -41,7 +41,13 @@ import {
 
 export function CustomTemplatesLoadError() {
   const { t } = useTranslation();
-  return <LoadErrorRow message={t("templates.loadFailed")} />;
+  return (
+    <LoadErrorRow
+      message={t(($) => {
+        return $.templates.loadFailed;
+      })}
+    />
+  );
 }
 
 /**
@@ -86,7 +92,12 @@ function CustomTemplateGallery({
     <>
       <div
         role="group"
-        aria-label={t("artifacts.templates.slidePreview", { title })}
+        aria-label={t(
+          ($) => {
+            return $.artifacts.templates.slidePreview;
+          },
+          { title },
+        )}
         tabIndex={0}
         onKeyDown={handleKeyDown}
         className={TEMPLATE_DETAIL_STAGE}
@@ -137,9 +148,12 @@ function CustomTemplateSourcePreview({
   readonly detail: UserTemplateDetail;
 }) {
   const { t } = useTranslation();
-  const title = t("artifacts.preview.dialogLabel", {
-    filename: detail.sourceFilename,
-  });
+  const title = t(
+    ($) => {
+      return $.artifacts.preview.dialogLabel;
+    },
+    { filename: detail.sourceFilename },
+  );
   return (
     <div className="relative min-h-80 min-w-0 flex-1 overflow-hidden rounded-xl border border-border bg-background">
       {isOfficeFilePreview(detail.sourceFilename) ? (
@@ -189,7 +203,12 @@ function CustomTemplatePreviewBody({
           title={detail.title}
           pictures={detail.pageUrls}
           pictureLabel={(index) => {
-            return t("templates.detail.page", { number: index + 1 });
+            return t(
+              ($) => {
+                return $.templates.detail.page;
+              },
+              { number: index + 1 },
+            );
           }}
         />
       );
@@ -255,7 +274,9 @@ export function CustomTemplatePreviewDialog({
       <DialogContent
         finalFocus={returnFocus}
         aria-describedby={undefined}
-        closeLabel={t("artifacts.actions.close")}
+        closeLabel={t(($) => {
+          return $.artifacts.actions.close;
+        })}
         maxWidth="6xl"
         height={760}
         contentClassName="flex flex-col gap-0 overflow-hidden p-0"
@@ -275,7 +296,9 @@ export function CustomTemplatePreviewDialog({
                 className="inline-flex shrink-0 items-center p-0 leading-none text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={onClose}
               >
-                {t("templates.detail.back")}
+                {t(($) => {
+                  return $.templates.detail.back;
+                })}
               </button>
               <span className="shrink-0 text-muted-foreground">/</span>
 
@@ -332,7 +355,9 @@ export function CustomTemplatePreviewDialog({
                 onSelect(detail);
               }}
             >
-              {t("artifacts.templates.useThisTemplate")}
+              {t(($) => {
+                return $.artifacts.templates.useThisTemplate;
+              })}
             </Button>
           </div>
         )}

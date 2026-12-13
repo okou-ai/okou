@@ -19,19 +19,31 @@ export function ArtifactAccessCard() {
   );
   return (
     <ResourceAccessCard
-      title={t("artifacts.access.title")}
+      title={t(($) => {
+        return $.artifacts.access.title;
+      })}
       description={
         user
-          ? t("artifacts.access.signedInDescription")
-          : t("artifacts.access.description")
+          ? t(($) => {
+              return $.artifacts.access.signedInDescription;
+            })
+          : t(($) => {
+              return $.artifacts.access.description;
+            })
       }
-      help={t("artifacts.access.help")}
+      help={t(($) => {
+        return $.artifacts.access.help;
+      })}
       email={user?.primaryEmailAddress?.emailAddress}
       error={
         accessLoadable.state === "hasError"
           ? user
-            ? t("artifacts.access.switchAccountFailed")
-            : t("artifacts.access.signInFailed")
+            ? t(($) => {
+                return $.artifacts.access.switchAccountFailed;
+              })
+            : t(($) => {
+                return $.artifacts.access.signInFailed;
+              })
           : undefined
       }
     >
@@ -49,8 +61,12 @@ export function ArtifactAccessCard() {
       >
         {user ? <ArrowRightLeft aria-hidden /> : <LogIn aria-hidden />}
         {user
-          ? t("artifacts.access.switchAccount")
-          : t("artifacts.access.signIn")}
+          ? t(($) => {
+              return $.artifacts.access.switchAccount;
+            })
+          : t(($) => {
+              return $.artifacts.access.signIn;
+            })}
       </Button>
     </ResourceAccessCard>
   );

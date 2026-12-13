@@ -128,24 +128,66 @@ function BrowseErrorText({
 }) {
   const { t } = useTranslation();
   if (code === "access-required") {
-    return <>{t("chat.workspace.allowAccessPrompt")}</>;
+    return (
+      <>
+        {t(($) => {
+          return $.chat.workspace.allowAccessPrompt;
+        })}
+      </>
+    );
   }
   if (code === "offline") {
-    return <>{t("chat.workspace.computerOffline")}</>;
+    return (
+      <>
+        {t(($) => {
+          return $.chat.workspace.computerOffline;
+        })}
+      </>
+    );
   }
   if (code === "unsupported") {
-    return <>{t("chat.workspace.updateDesktopToBrowse")}</>;
+    return (
+      <>
+        {t(($) => {
+          return $.chat.workspace.updateDesktopToBrowse;
+        })}
+      </>
+    );
   }
   if (code === "permission-denied") {
-    return <>{t("chat.workspace.permissionDenied")}</>;
+    return (
+      <>
+        {t(($) => {
+          return $.chat.workspace.permissionDenied;
+        })}
+      </>
+    );
   }
   if (code === "not-found") {
-    return <>{t("chat.workspace.folderNotFound")}</>;
+    return (
+      <>
+        {t(($) => {
+          return $.chat.workspace.folderNotFound;
+        })}
+      </>
+    );
   }
   if (code === "timeout") {
-    return <>{t("chat.workspace.browseTimeout")}</>;
+    return (
+      <>
+        {t(($) => {
+          return $.chat.workspace.browseTimeout;
+        })}
+      </>
+    );
   }
-  return <>{t("chat.workspace.browseFailed")}</>;
+  return (
+    <>
+      {t(($) => {
+        return $.chat.workspace.browseFailed;
+      })}
+    </>
+  );
 }
 
 function DeviceListStep({
@@ -162,15 +204,21 @@ function DeviceListStep({
     <div className="flex flex-col gap-1.5 rounded-lg border border-border p-2">
       <div className="flex items-center justify-between gap-2 px-1">
         <span className="text-xs font-medium text-muted-foreground">
-          {t("chat.workspace.chooseComputer")}
+          {t(($) => {
+            return $.chat.workspace.chooseComputer;
+          })}
         </span>
         <Button type="button" variant="quiet" size="sm" onClick={onCancel}>
-          {t("projects.close")}
+          {t(($) => {
+            return $.projects.close;
+          })}
         </Button>
       </div>
       {options.length === 0 ? (
         <p className="px-1 py-2 text-sm text-muted-foreground">
-          {t("chat.workspace.noComputers")}
+          {t(($) => {
+            return $.chat.workspace.noComputers;
+          })}
         </p>
       ) : (
         <div className="flex max-h-48 flex-col gap-0.5 overflow-y-auto">
@@ -234,7 +282,9 @@ function FolderListingBody({
             variant="quiet"
             size="sm"
             disabled={!canGoUp || loading}
-            aria-label={t("chat.workspace.upOneLevel")}
+            aria-label={t(($) => {
+              return $.chat.workspace.upOneLevel;
+            })}
             onClick={() => {
               onOpenFolder(folderParent(listing.path));
             }}
@@ -261,14 +311,20 @@ function FolderListingBody({
             <BrowseErrorText code={error.code} />
           </span>
           <Button type="button" variant="outline" size="sm" onClick={onRetry}>
-            {t("chat.workspace.retry")}
+            {t(($) => {
+              return $.chat.workspace.retry;
+            })}
           </Button>
         </div>
       )}
       {!listing && loading && (
         <div className="flex items-center gap-2 px-2 py-3 text-sm text-muted-foreground">
           <Loader2 size={14} className="animate-spin" />
-          <span>{t("chat.workspace.loadingFolders")}</span>
+          <span>
+            {t(($) => {
+              return $.chat.workspace.loadingFolders;
+            })}
+          </span>
         </div>
       )}
       {listing && (
@@ -276,7 +332,9 @@ function FolderListingBody({
           <div className="flex max-h-44 flex-col gap-0.5 overflow-y-auto">
             {listing.directories.length === 0 ? (
               <p className="px-2 py-2 text-sm text-muted-foreground">
-                {t("chat.workspace.noSubfolders")}
+                {t(($) => {
+                  return $.chat.workspace.noSubfolders;
+                })}
               </p>
             ) : (
               listing.directories.map((entry) => {
@@ -314,7 +372,9 @@ function FolderListingBody({
                 onConfirmFolder(listing.path);
               }}
             >
-              {t("chat.workspace.useThisFolder")}
+              {t(($) => {
+                return $.chat.workspace.useThisFolder;
+              })}
             </Button>
           </div>
         </>
@@ -362,7 +422,9 @@ function FolderListStep({
           type="button"
           variant="quiet"
           size="sm"
-          aria-label={t("chat.workspace.back")}
+          aria-label={t(($) => {
+            return $.chat.workspace.back;
+          })}
           onClick={onBack}
         >
           <ChevronLeft size={15} />
@@ -374,7 +436,9 @@ function FolderListStep({
           type="button"
           variant="quiet"
           size="sm"
-          aria-label={t("chat.workspace.enterPath")}
+          aria-label={t(($) => {
+            return $.chat.workspace.enterPath;
+          })}
           onClick={() => {
             onOpenPathInput(listing?.path ?? "");
           }}
@@ -385,7 +449,9 @@ function FolderListStep({
       {needsAccess ? (
         <div className="flex flex-col gap-2 px-1 py-2">
           <p className="text-sm text-muted-foreground">
-            {t("chat.workspace.allowAccessPrompt")}
+            {t(($) => {
+              return $.chat.workspace.allowAccessPrompt;
+            })}
           </p>
           <div className="flex items-center gap-2">
             <Button
@@ -395,8 +461,12 @@ function FolderListStep({
               onClick={onAllowAccess}
             >
               {accessPending
-                ? t("chat.workspace.allowingAccess")
-                : t("chat.workspace.allowForOneHour")}
+                ? t(($) => {
+                    return $.chat.workspace.allowingAccess;
+                  })
+                : t(($) => {
+                    return $.chat.workspace.allowForOneHour;
+                  })}
             </Button>
             <Button
               type="button"
@@ -406,7 +476,9 @@ function FolderListStep({
                 onOpenPathInput("");
               }}
             >
-              {t("chat.workspace.enterPath")}
+              {t(($) => {
+                return $.chat.workspace.enterPath;
+              })}
             </Button>
           </div>
         </div>
@@ -446,7 +518,9 @@ function ManualPathStep({
           type="button"
           variant="quiet"
           size="sm"
-          aria-label={t("chat.workspace.back")}
+          aria-label={t(($) => {
+            return $.chat.workspace.back;
+          })}
           onClick={onBack}
         >
           <ChevronLeft size={15} />
@@ -456,8 +530,12 @@ function ManualPathStep({
         </span>
       </div>
       <Input
-        aria-label={t("chat.workspace.pathLabel")}
-        placeholder={t("chat.workspace.pathPlaceholder")}
+        aria-label={t(($) => {
+          return $.chat.workspace.pathLabel;
+        })}
+        placeholder={t(($) => {
+          return $.chat.workspace.pathPlaceholder;
+        })}
         value={pathDraft}
         onChange={(event) => {
           onPathDraftChange(event.target.value);
@@ -480,7 +558,9 @@ function ManualPathStep({
             }
           }}
         >
-          {t("chat.workspace.confirm")}
+          {t(($) => {
+            return $.chat.workspace.confirm;
+          })}
         </Button>
       </div>
     </div>
@@ -515,7 +595,9 @@ function SelectedLocalFolderCard({
         type="button"
         variant="quiet"
         size="sm"
-        aria-label={t("projects.clearLocalFolder")}
+        aria-label={t(($) => {
+          return $.projects.clearLocalFolder;
+        })}
         onClick={onClear}
       >
         <X size={14} />
@@ -538,7 +620,12 @@ function DuplicateFolderAlert({
       className="flex items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive"
     >
       <span className="min-w-0 flex-1">
-        {t("projects.folderAlreadyLinked", { name: duplicateProject.name })}
+        {t(
+          ($) => {
+            return $.projects.folderAlreadyLinked;
+          },
+          { name: duplicateProject.name },
+        )}
       </span>
       <Button
         type="button"
@@ -548,7 +635,9 @@ function DuplicateFolderAlert({
           onOpenExistingProject(duplicateProject.id);
         }}
       >
-        {t("projects.openExistingProject")}
+        {t(($) => {
+          return $.projects.openExistingProject;
+        })}
       </Button>
     </div>
   );
@@ -718,7 +807,11 @@ export function ProjectLocalFolderSection({
 
   return (
     <div ref={mountRemoteDirectory} className="flex flex-col gap-1.5">
-      <span className="text-sm font-medium">{t("projects.localFolder")}</span>
+      <span className="text-sm font-medium">
+        {t(($) => {
+          return $.projects.localFolder;
+        })}
+      </span>
 
       {step === "closed" && folder && (
         <SelectedLocalFolderCard
@@ -740,7 +833,11 @@ export function ProjectLocalFolderSection({
           }}
         >
           <Laptop size={15} className="text-muted-foreground" />
-          <span>{t("projects.attachLocalFolder")}</span>
+          <span>
+            {t(($) => {
+              return $.projects.attachLocalFolder;
+            })}
+          </span>
         </Button>
       )}
 

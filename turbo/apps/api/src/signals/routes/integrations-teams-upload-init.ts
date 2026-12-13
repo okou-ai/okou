@@ -8,7 +8,7 @@ import {
 } from "../../lib/error";
 import { isAllowedUploadType } from "../../lib/uploads-constants";
 import { authContext$ } from "../auth/auth-context";
-import { bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import { preparePublishedImFile$ } from "../services/canonical-asset.service";
@@ -88,8 +88,9 @@ const init$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const initRoute = bindAuth({ requiredCapability: "teams:write" });
-
 export const integrationsTeamsUploadInitRoutes: readonly RouteEntry[] = [
-  initRoute(integrationsTeamsUploadInitContract.init, init$),
+  {
+    route: integrationsTeamsUploadInitContract.init,
+    handler: authRoute({ requiredCapability: "teams:write" }, init$),
+  },
 ];

@@ -27,7 +27,7 @@ import { badRequestMessage, notFound } from "../../lib/error";
 import { pgBooleanDecoder } from "../../lib/db-structured-result";
 import { nowDate } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
@@ -80,11 +80,11 @@ const ownerAuth = {
   accept: ["session"],
 } as const;
 
-const runRoute = bindAuth({
+const runAuth = {
   ...ownerAuth,
   accept: ["agent"],
   requiredCapability: "connector:read",
-});
+} as const;
 
 const discoveryCapabilities = [
   ["desktop", "computer-use:write"],
@@ -467,11 +467,11 @@ const approve$ = command(async ({ get, set }, signal: AbortSignal) => {
   return row ? { status: 200 as const, body: remoteDeviceView(row) } : missing;
 });
 
-const manageRoute = bindAuth({
+const manageAuth = {
   ...ownerAuth,
   accept: ["session", "agent"],
   requiredCapability: "computer-use:write",
-});
+} as const;
 function managedConnection(
   table: Connection,
   owner: RemoteDeviceOwner & { tokenType: string; runId?: string },
@@ -486,18 +486,50 @@ function managedConnection(
       : undefined,
   );
 }
-const ownerRoute = bindAuth(ownerAuth);
 
 export const remoteDevicesRoutes: readonly RouteEntry[] = [
-  ownerRoute(remoteDevicesContract.list, list$),
-  runRoute(remoteDevicesContract.listForRun, listForRun$),
-  ownerRoute(remoteDevicesContract.legacyList, legacyList$),
-  ownerRoute(remoteDevicesContract.create, retired$),
-  manageRoute(remoteDevicesContract.rename, renameDevice$),
-  ownerRoute(remoteDevicesContract.moveConnection, retired$),
-  ownerRoute(remoteDevicesContract.legacyMove, retired$),
-  ownerRoute(remoteDevicesContract.setAccess, setAccess$),
-  manageRoute(remoteDevicesContract.delete, deleteDevice$),
-  ownerRoute(remoteDevicesContract.approve, retired$),
-  ownerRoute(remoteDevicesContract.approveConnection, approve$),
+  {
+    route: remoteDevicesContract.list,
+    handler: authRoute(ownerAuth, list$),
+  },
+  {
+    route: remoteDevicesContract.listForRun,
+    handler: authRoute(runAuth, listForRun$),
+  },
+  {
+    route: remoteDevicesContract.legacyList,
+    handler: authRoute(ownerAuth, legacyList$),
+  },
+  {
+    route: remoteDevicesContract.create,
+    handler: authRoute(ownerAuth, retired$),
+  },
+  {
+    route: remoteDevicesContract.rename,
+    handler: authRoute(manageAuth, renameDevice$),
+  },
+  {
+    route: remoteDevicesContract.moveConnection,
+    handler: authRoute(ownerAuth, retired$),
+  },
+  {
+    route: remoteDevicesContract.legacyMove,
+    handler: authRoute(ownerAuth, retired$),
+  },
+  {
+    route: remoteDevicesContract.setAccess,
+    handler: authRoute(ownerAuth, setAccess$),
+  },
+  {
+    route: remoteDevicesContract.delete,
+    handler: authRoute(manageAuth, deleteDevice$),
+  },
+  {
+    route: remoteDevicesContract.approve,
+    handler: authRoute(ownerAuth, retired$),
+  },
+  {
+    route: remoteDevicesContract.approveConnection,
+    handler: authRoute(ownerAuth, approve$),
+  },
 ];

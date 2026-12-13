@@ -99,24 +99,38 @@ function telegramConnectParamError(
 ): ParsedTelegramConnectParams {
   const title =
     code === "incomplete"
-      ? i18n.t("connectors.providerConnect.telegram.linkIncompleteTitle")
-      : i18n.t("connectors.providerConnect.telegram.invalidTitle");
+      ? i18n.t(($) => {
+          return $.connectors.providerConnect.telegram.linkIncompleteTitle;
+        })
+      : i18n.t(($) => {
+          return $.connectors.providerConnect.telegram.invalidTitle;
+        });
   const message = (() => {
     switch (code) {
       case "incomplete": {
-        return i18n.t("connectors.providerConnect.telegram.linkIncomplete");
+        return i18n.t(($) => {
+          return $.connectors.providerConnect.telegram.linkIncomplete;
+        });
       }
       case "invalid_signature": {
-        return i18n.t("connectors.providerConnect.telegram.invalidSignature");
+        return i18n.t(($) => {
+          return $.connectors.providerConnect.telegram.invalidSignature;
+        });
       }
       case "invalid_timestamp": {
-        return i18n.t("connectors.providerConnect.telegram.invalidTimestamp");
+        return i18n.t(($) => {
+          return $.connectors.providerConnect.telegram.invalidTimestamp;
+        });
       }
       case "invalid_user": {
-        return i18n.t("connectors.providerConnect.telegram.invalidUser");
+        return i18n.t(($) => {
+          return $.connectors.providerConnect.telegram.invalidUser;
+        });
       }
       case "invalid_username": {
-        return i18n.t("connectors.providerConnect.telegram.invalidUsername");
+        return i18n.t(($) => {
+          return $.connectors.providerConnect.telegram.invalidUsername;
+        });
       }
     }
   })();

@@ -45,11 +45,16 @@ export const disabledPaidTools$ = computed(async (get) => {
 });
 
 export function paidToolDisabledMessage(toolId: AvailablePaidToolId): string {
-  return i18n.t("settings.paidTools.disabledForCreation", {
-    tool: i18n.t(($) => {
-      return $.settings.paidTools.tools[toolId].name;
-    }),
-  });
+  return i18n.t(
+    ($) => {
+      return $.settings.paidTools.disabledForCreation;
+    },
+    {
+      tool: i18n.t(($) => {
+        return $.settings.paidTools.tools[toolId].name;
+      }),
+    },
+  );
 }
 
 /** Explicit creation checks fresh preferences; ordinary chat does not depend on this read. */

@@ -272,7 +272,11 @@ function createDomainNavigation(scope: DomainState) {
   const copy$ = command(async ({ set }, value: string, signal: AbortSignal) => {
     const copied = await writeToClipboard(value);
     signal.throwIfAborted();
-    const message = copied ? null : i18n.t("artifacts.customDomain.copyFailed");
+    const message = copied
+      ? null
+      : i18n.t(($) => {
+          return $.artifacts.customDomain.copyFailed;
+        });
     set(notice$, message);
     return copied;
   });

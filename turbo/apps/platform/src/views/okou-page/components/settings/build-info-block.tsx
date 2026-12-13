@@ -48,7 +48,9 @@ function BuildInfoTarget({
       </div>
       <div className="flex min-w-0 flex-col gap-1">
         <div className="text-xs text-muted-foreground">
-          {t("settings.buildInfo.commitSha")}
+          {t(($) => {
+            return $.settings.buildInfo.commitSha;
+          })}
         </div>
         <code className="block min-h-7 break-all rounded-md bg-muted/40 px-2 py-1.5 text-[11px] leading-4 text-foreground">
           {commitSha}
@@ -66,8 +68,12 @@ export function BuildInfoBlock() {
     backendBuildInfoLoadable.state === "hasData"
       ? backendBuildInfoLoadable.data
       : null;
-  const unavailable = t("settings.buildInfo.unavailable");
-  const loadingLabel = t("settings.buildInfo.loading");
+  const unavailable = t(($) => {
+    return $.settings.buildInfo.unavailable;
+  });
+  const loadingLabel = t(($) => {
+    return $.settings.buildInfo.loading;
+  });
   const frontendCommitSha = formatBuildInfoValue(
     getBuildCommitSha(),
     unavailable,
@@ -96,12 +102,16 @@ export function BuildInfoBlock() {
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-3">
         <div className="text-sm font-medium text-foreground">
-          {t("settings.buildInfo.title")}
+          {t(($) => {
+            return $.settings.buildInfo.title;
+          })}
         </div>
         <div className="grid gap-4 sm:grid-cols-2 sm:gap-0">
           <div className="min-w-0 sm:pr-5">
             <BuildInfoTarget
-              title={t("settings.buildInfo.frontend")}
+              title={t(($) => {
+                return $.settings.buildInfo.frontend;
+              })}
               version={frontendVersion}
               commitSha={frontendCommitSha}
               icon={Monitor}
@@ -109,7 +119,9 @@ export function BuildInfoBlock() {
           </div>
           <div className="min-w-0 border-t border-border/60 pt-4 sm:border-l sm:border-t-0 sm:pl-5 sm:pt-0">
             <BuildInfoTarget
-              title={t("settings.buildInfo.backend")}
+              title={t(($) => {
+                return $.settings.buildInfo.backend;
+              })}
               version={backendVersion}
               commitSha={backendCommitSha}
               icon={Package}

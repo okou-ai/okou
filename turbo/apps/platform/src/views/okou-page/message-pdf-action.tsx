@@ -39,10 +39,16 @@ export function MessagePdfAction({
   const generating = operation.state === "loading";
   const label =
     operation.state === "hasData"
-      ? t("chat.actions.downloadPdf")
+      ? t(($) => {
+          return $.chat.actions.downloadPdf;
+        })
       : generating
-        ? t("chat.actions.generatingPdf")
-        : t("chat.actions.generatePdf");
+        ? t(($) => {
+            return $.chat.actions.generatingPdf;
+          })
+        : t(($) => {
+            return $.chat.actions.generatePdf;
+          });
 
   return (
     <span
@@ -105,7 +111,9 @@ export function MessagePdfAction({
       </TooltipProvider>
       {operation.state === "hasError" ? (
         <span role="alert" className="text-xs text-destructive">
-          {t("chat.actions.pdfGenerationFailed")}
+          {t(($) => {
+            return $.chat.actions.pdfGenerationFailed;
+          })}
         </span>
       ) : null}
     </span>

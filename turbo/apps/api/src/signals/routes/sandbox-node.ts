@@ -9,7 +9,7 @@ import { sandboxNodes as nodes } from "@okouai/db/schema/sandbox-node";
 import { notFound } from "../../lib/error";
 import { now } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindAuth, orgSessionRoute } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import { writeDb$ } from "../external/db";
@@ -247,13 +247,29 @@ const openContext$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const hostRoute = bindAuth({
+const hostAuth = {
   requireOrganization: true,
   accept: ["agent"],
   requiredCapability: "sandbox-node:publish",
-});
+} as const;
 export const sandboxNodeRoutes: readonly RouteEntry[] = [
-  orgSessionRoute(nodeTunnelContract.openAgentContext, openContext$),
-  hostRoute(nodeTunnelContract.offerSandbox, offer$),
-  hostRoute(nodeTunnelContract.releaseSandbox, release$),
+  {
+    route: nodeTunnelContract.openAgentContext,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        accept: ["session"],
+      },
+      openContext$,
+    ),
+  },
+  {
+    route: nodeTunnelContract.offerSandbox,
+    handler: authRoute(hostAuth, offer$),
+  },
+  {
+    route: nodeTunnelContract.releaseSandbox,
+    handler: authRoute(hostAuth, release$),
+  },
 ];

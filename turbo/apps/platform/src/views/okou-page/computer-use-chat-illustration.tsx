@@ -7,7 +7,9 @@ export function ComputerUseChatIllustration() {
     <svg
       viewBox="0 0 460 180"
       role="img"
-      aria-label={t("chat.computerUse.setupSteps.chatDescription")}
+      aria-label={t(($) => {
+        return $.chat.computerUse.setupSteps.chatDescription;
+      })}
       className="h-full w-full text-foreground"
     >
       <rect
@@ -46,11 +48,15 @@ export function ComputerUseChatIllustration() {
         className="fill-popover stroke-border drop-shadow-sm"
       />
       <text x="78" y="34" className="fill-muted-foreground text-sm">
-        {t("chat.computerUse.yourComputer")}
+        {t(($) => {
+          return $.chat.computerUse.yourComputer;
+        })}
       </text>
       <Monitor x={78} y={55} size={20} />
       <text x="110" y="71" className="fill-foreground text-base">
-        {t("chat.computerUse.setupSteps.thisMac")}
+        {t(($) => {
+          return $.chat.computerUse.setupSteps.thisMac;
+        })}
       </text>
       <rect
         x="338"
@@ -63,7 +69,9 @@ export function ComputerUseChatIllustration() {
       <circle cx="363" cy="65" r="8" className="fill-white" />
       <Plug x={78} y={95} size={20} />
       <text x="110" y="111" className="fill-foreground text-base">
-        {t("chat.computerUse.connectMyComputer")}
+        {t(($) => {
+          return $.chat.computerUse.connectMyComputer;
+        })}
       </text>
     </svg>
   );

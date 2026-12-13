@@ -63,10 +63,12 @@ function PresetTile({
         {usdWholeFormat.format(dollars)}
       </span>
       <span className="mt-1 text-[13px] text-muted-foreground">
-        {t("usage.units.credit", {
-          count: credits,
-          value: numberFormat.format(credits),
-        })}
+        {t(
+          ($) => {
+            return $.usage.units.credit;
+          },
+          { count: credits, value: numberFormat.format(credits) },
+        )}
       </span>
     </button>
   );
@@ -94,10 +96,14 @@ function CustomTile({
         className={`${tileBaseClass} ${tileBorderClass(false)}`}
       >
         <span className="text-sm font-semibold text-foreground">
-          {t("billing.credits.custom")}
+          {t(($) => {
+            return $.billing.credits.custom;
+          })}
         </span>
         <span className="mt-1 text-[13px] text-muted-foreground">
-          {t("billing.credits.anyAmount")}
+          {t(($) => {
+            return $.billing.credits.anyAmount;
+          })}
         </span>
       </button>
     );
@@ -120,16 +126,25 @@ function CustomTile({
           }}
           placeholder="100"
           className="h-5 w-full border-0 bg-transparent p-0 text-sm font-semibold shadow-none focus-visible:ring-0"
-          aria-label={t("billing.credits.customAmountAria")}
+          aria-label={t(($) => {
+            return $.billing.credits.customAmountAria;
+          })}
         />
       </div>
       <span className="mt-1 text-[13px] text-muted-foreground">
         {value === ""
-          ? t("billing.credits.anyAmount")
-          : t("usage.units.credit", {
-              count: Number(value) * CREDITS_PER_DOLLAR,
-              value: numberFormat.format(Number(value) * CREDITS_PER_DOLLAR),
-            })}
+          ? t(($) => {
+              return $.billing.credits.anyAmount;
+            })
+          : t(
+              ($) => {
+                return $.usage.units.credit;
+              },
+              {
+                count: Number(value) * CREDITS_PER_DOLLAR,
+                value: numberFormat.format(Number(value) * CREDITS_PER_DOLLAR),
+              },
+            )}
       </span>
     </div>
   );
@@ -206,20 +221,32 @@ export function BuyCreditsSection() {
   const buyDollars = resolveBuyDollars(selection, customDollars);
   const buyInvalid = buyDollars === null;
   const buyLabel = preparing
-    ? t("billing.common.preparing")
+    ? t(($) => {
+        return $.billing.common.preparing;
+      })
     : buyDollars === null
-      ? t("billing.credits.quickBuy")
-      : t("billing.credits.quickBuyAmount", {
-          amount: usdFormat.format(buyDollars),
-        });
+      ? t(($) => {
+          return $.billing.credits.quickBuy;
+        })
+      : t(
+          ($) => {
+            return $.billing.credits.quickBuyAmount;
+          },
+          { amount: usdFormat.format(buyDollars) },
+        );
 
   const handleBuy = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (buyDollars === null) {
       toast.error(
-        t("billing.credits.amountRangeError", {
-          minimum: usdWholeFormat.format(MIN_CUSTOM_USD),
-          maximum: usdWholeFormat.format(MAX_CUSTOM_USD),
-        }),
+        t(
+          ($) => {
+            return $.billing.credits.amountRangeError;
+          },
+          {
+            minimum: usdWholeFormat.format(MIN_CUSTOM_USD),
+            maximum: usdWholeFormat.format(MAX_CUSTOM_USD),
+          },
+        ),
       );
       return;
     }
@@ -236,18 +263,27 @@ export function BuyCreditsSection() {
   return (
     <section className="flex flex-col gap-3">
       <h3 className="text-sm font-medium text-foreground">
-        {t("billing.credits.title")}
+        {t(($) => {
+          return $.billing.credits.title;
+        })}
       </h3>
       <div className="overflow-hidden rounded-xl border border-surface-border bg-card">
         <div className="flex flex-col gap-3 px-5 py-4">
           <div className="min-w-0">
             <p className="text-sm font-medium text-foreground">
-              {t("billing.credits.amount")}
+              {t(($) => {
+                return $.billing.credits.amount;
+              })}
             </p>
             <p className="mt-0.5 text-[13px] text-muted-foreground">
-              {t("billing.credits.exchangeRate", {
-                credits: numberFormat.format(CREDITS_PER_DOLLAR),
-              })}
+              {t(
+                ($) => {
+                  return $.billing.credits.exchangeRate;
+                },
+                {
+                  credits: numberFormat.format(CREDITS_PER_DOLLAR),
+                },
+              )}
             </p>
           </div>
           <TileGrid

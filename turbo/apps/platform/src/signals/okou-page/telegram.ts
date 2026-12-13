@@ -68,7 +68,9 @@ export const disconnectTelegramAccount$ = command(
     signal.throwIfAborted();
     set(reloadTelegramBots$);
     toast.success(
-      i18n.t("connectors.providerSettings.toasts.telegramDisconnected"),
+      i18n.t(($) => {
+        return $.connectors.providerSettings.toasts.telegramDisconnected;
+      }),
     );
   },
 );

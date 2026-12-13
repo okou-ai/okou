@@ -47,9 +47,12 @@ const showOnboardingPromptPage$ = command(
       },
       { once: true },
     );
-    const title = i18n.t("onboarding.documentTitles.make", {
-      brandName: get(brandName$),
-    });
+    const title = i18n.t(
+      ($) => {
+        return $.onboarding.documentTitles.make;
+      },
+      { brandName: get(brandName$) },
+    );
     set(updatePage$, createElement(OnboardingSourcesFirstPromptPage), "none");
     set(updateDocumentTitle$, title);
     await set(hideAppSkeleton$, signal);

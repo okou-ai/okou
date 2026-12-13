@@ -92,7 +92,9 @@ function HostedSiteBannerSetting({
         <PanelTop size={16} className="shrink-0 text-muted-foreground" />
         <span className="flex min-w-0 flex-1 items-center gap-2">
           <span className="min-w-0 truncate text-sm">
-            {t("artifacts.siteBanner.label")}
+            {t(($) => {
+              return $.artifacts.siteBanner.label;
+            })}
           </span>
           {paywallLocked && <ProBadge />}
         </span>
@@ -103,7 +105,9 @@ function HostedSiteBannerSetting({
             {saving && <Loader2 size={14} className="animate-spin" />}
             <Switch
               size="compact"
-              aria-label={t("artifacts.siteBanner.label")}
+              aria-label={t(($) => {
+                return $.artifacts.siteBanner.label;
+              })}
               checked={current?.showBanner === true}
               disabled={saving || banner.state !== "hasData"}
               onCheckedChange={(value) => {
@@ -114,7 +118,11 @@ function HostedSiteBannerSetting({
         )}
       </div>
       {failed && (
-        <ShareLoadError message={t("artifacts.siteBanner.loadFailed")} />
+        <ShareLoadError
+          message={t(($) => {
+            return $.artifacts.siteBanner.loadFailed;
+          })}
+        />
       )}
     </div>
   );
@@ -193,7 +201,9 @@ function useWebsiteUrlFeedback(
     return {
       status: null,
       error: true,
-      message: t("artifacts.siteUrl.saveFailed"),
+      message: t(($) => {
+        return $.artifacts.siteUrl.saveFailed;
+      }),
     };
   }
   if (validation === "invalid" || validation === "taken") {
@@ -202,15 +212,21 @@ function useWebsiteUrlFeedback(
       error: true,
       message:
         validation === "invalid"
-          ? t("artifacts.siteUrl.invalid")
-          : t("artifacts.siteUrl.taken"),
+          ? t(($) => {
+              return $.artifacts.siteUrl.invalid;
+            })
+          : t(($) => {
+              return $.artifacts.siteUrl.taken;
+            }),
     };
   }
   if (!checking && checkFailed) {
     return {
       status: null,
       error: true,
-      message: t("artifacts.siteUrl.checkFailed"),
+      message: t(($) => {
+        return $.artifacts.siteUrl.checkFailed;
+      }),
     };
   }
   // Moving the site breaks every link already handed out, so that is said
@@ -224,8 +240,12 @@ function useWebsiteUrlFeedback(
     error: false,
     message:
       !checking && validation === "available"
-        ? t("artifacts.siteUrl.oldUrlWarning")
-        : t("artifacts.siteUrl.hint"),
+        ? t(($) => {
+            return $.artifacts.siteUrl.oldUrlWarning;
+          })
+        : t(($) => {
+            return $.artifacts.siteUrl.hint;
+          }),
   };
 }
 
@@ -240,11 +260,16 @@ function WebsiteUrlStatus({
       role="status"
       className="flex items-center gap-1 text-xs text-muted-foreground"
     >
-      {status === "checking" && t("artifacts.siteUrl.checking")}
+      {status === "checking" &&
+        t(($) => {
+          return $.artifacts.siteUrl.checking;
+        })}
       {status === "available" && (
         <>
           <Check size={14} className="text-green-600" />
-          {t("artifacts.siteUrl.available")}
+          {t(($) => {
+            return $.artifacts.siteUrl.available;
+          })}
         </>
       )}
     </span>
@@ -271,16 +296,24 @@ function DomainChoiceStatus({
       className="mt-1 flex items-center gap-1 text-xs text-muted-foreground"
     >
       {domain.ready ? (
-        t("artifacts.customDomain.httpsReady")
+        t(($) => {
+          return $.artifacts.customDomain.httpsReady;
+        })
       ) : deadline && !timedOut ? (
         <>
           <Loader2 size={12} aria-hidden className="motion-safe:animate-spin" />
-          {t("artifacts.customDomain.connecting")}
+          {t(($) => {
+            return $.artifacts.customDomain.connecting;
+          })}
         </>
       ) : timedOut ? (
-        t("artifacts.customDomain.timedOut")
+        t(($) => {
+          return $.artifacts.customDomain.timedOut;
+        })
       ) : (
-        t("artifacts.customDomain.needsSetup")
+        t(($) => {
+          return $.artifacts.customDomain.needsSetup;
+        })
       )}
     </span>
   );
@@ -307,7 +340,9 @@ function WebsiteDomainChoices({
     <>
       {configuration.domains.length > 0 && (
         <ul
-          aria-label={t("artifacts.customDomain.yourDomains")}
+          aria-label={t(($) => {
+            return $.artifacts.customDomain.yourDomains;
+          })}
           className="space-y-2"
         >
           {configuration.domains.map((domain) => {
@@ -324,9 +359,14 @@ function WebsiteDomainChoices({
                   type="button"
                   variant="quiet"
                   className="h-auto w-full justify-start gap-3 whitespace-normal rounded-xl py-3 pl-3 pr-14 text-left text-foreground"
-                  aria-label={t("artifacts.customDomain.manage", {
-                    hostname: domain.hostname,
-                  })}
+                  aria-label={t(
+                    ($) => {
+                      return $.artifacts.customDomain.manage;
+                    },
+                    {
+                      hostname: domain.hostname,
+                    },
+                  )}
                   aria-current={selected ? "true" : undefined}
                   disabled={saving || domain.removing}
                   onClick={() => {
@@ -349,9 +389,12 @@ function WebsiteDomainChoices({
                 </Button>
                 <IconButton
                   className="absolute right-2 top-1/2 -translate-y-1/2"
-                  aria-label={t("artifacts.customDomain.removeHostname", {
-                    hostname: domain.hostname,
-                  })}
+                  aria-label={t(
+                    ($) => {
+                      return $.artifacts.customDomain.removeHostname;
+                    },
+                    { hostname: domain.hostname },
+                  )}
                   disabled={saving}
                   onClick={() => {
                     return requestRemoval(domain.id);
@@ -374,7 +417,9 @@ function WebsiteDomainChoices({
         }}
       >
         <Plus size={16} />
-        {t("artifacts.customDomain.connect")}
+        {t(($) => {
+          return $.artifacts.customDomain.connect;
+        })}
       </Button>
     </>
   );
@@ -447,11 +492,15 @@ function WebsiteUrlActions({
           cancel();
         }}
       >
-        {t("artifacts.siteUrl.cancel")}
+        {t(($) => {
+          return $.artifacts.siteUrl.cancel;
+        })}
       </Button>
       <Button type="submit" size="sm" disabled={disabled}>
         {saving && <Loader2 size={14} className="animate-spin" />}
-        {t("artifacts.siteUrl.save")}
+        {t(($) => {
+          return $.artifacts.siteUrl.save;
+        })}
       </Button>
     </div>
   );
@@ -505,7 +554,9 @@ function PlatformWebsiteUrlForm({
     >
       <div className="flex items-center justify-between gap-2">
         <label htmlFor={id} className="text-sm font-medium">
-          {t("artifacts.siteUrl.label")}
+          {t(($) => {
+            return $.artifacts.siteUrl.label;
+          })}
         </label>
         <WebsiteUrlStatus status={feedback.status} />
       </div>
@@ -564,7 +615,9 @@ function WebsiteDomainSelectionForm({
       }}
     >
       <p className="mb-3 text-xs text-muted-foreground">
-        {t("artifacts.customDomain.addressHint")}
+        {t(($) => {
+          return $.artifacts.customDomain.addressHint;
+        })}
       </p>
       <WebsiteDomainChoices
         session={session}
@@ -656,10 +709,14 @@ function WebsiteUrlEditor({
       >
         <TabsList className="w-full">
           <TabsTrigger className="flex-1" value="platform" disabled={busy}>
-            {t("artifacts.customDomain.okouUrl")}
+            {t(($) => {
+              return $.artifacts.customDomain.okouUrl;
+            })}
           </TabsTrigger>
           <TabsTrigger className="flex-1" value="custom" disabled={busy}>
-            {t("artifacts.customDomain.title")}
+            {t(($) => {
+              return $.artifacts.customDomain.title;
+            })}
           </TabsTrigger>
         </TabsList>
         <TabsContent value="platform" className="mt-4">
@@ -702,7 +759,9 @@ function CustomizeUrlRow({
   readonly onEdit: () => void;
 }) {
   const { t } = useTranslation();
-  const label = t("artifacts.siteUrl.customize");
+  const label = t(($) => {
+    return $.artifacts.siteUrl.customize;
+  });
   // A menu row, like the access options above it: the chevron says the row
   // opens the address editor, and the current address is its value.
   return (
@@ -782,7 +841,9 @@ function HostedSiteShareActions({
   const loadFailedStatus = loadFailed && (
     <div className="mt-3 flex items-center justify-between gap-2">
       <span role="status" className="text-xs text-muted-foreground">
-        {t("artifacts.siteUrl.loadFailed")}
+        {t(($) => {
+          return $.artifacts.siteUrl.loadFailed;
+        })}
       </span>
     </div>
   );

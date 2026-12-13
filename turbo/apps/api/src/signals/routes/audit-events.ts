@@ -32,7 +32,7 @@ import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { resourceUnavailable } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { queryOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import { db$ } from "../external/db";
@@ -271,11 +271,12 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const listRoute = bindAuth({
-  requireOrganization: true,
-  accept: ["session", "pat"],
-});
-
 export const auditEventsRoutes: readonly RouteEntry[] = [
-  listRoute(auditEventsContract.list, list$),
+  {
+    route: auditEventsContract.list,
+    handler: authRoute(
+      { requireOrganization: true, accept: ["session", "pat"] },
+      list$,
+    ),
+  },
 ];

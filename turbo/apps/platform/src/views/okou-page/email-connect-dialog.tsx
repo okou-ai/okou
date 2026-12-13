@@ -53,7 +53,9 @@ function EmailAddressRow({
         </span>
         {operation.state === "hasError" ? (
           <p role="alert" className="mt-2 text-xs text-destructive">
-            {t("works.email.loadError")}
+            {t(($) => {
+              return $.works.email.loadError;
+            })}
           </p>
         ) : null}
       </td>
@@ -66,7 +68,12 @@ function EmailAddressRow({
           size="icon-sm"
           variant="quiet"
           showTooltip
-          aria-label={t("works.email.deleteAria", { email })}
+          aria-label={t(
+            ($) => {
+              return $.works.email.deleteAria;
+            },
+            { email },
+          )}
           disabled={operation.state === "loading"}
           onClick={() => {
             detach(remove(email, signal), Reason.DomCallback);
@@ -101,16 +108,24 @@ function EmailConnectionsTable({
             scope="col"
             className="pb-3 pr-3 text-xs font-normal text-muted-foreground"
           >
-            {t("works.email.emailAddress")}
+            {t(($) => {
+              return $.works.email.emailAddress;
+            })}
           </th>
           <th
             scope="col"
             className="hidden w-24 pb-3 pr-3 text-xs font-normal text-muted-foreground sm:table-cell"
           >
-            {t("works.email.source")}
+            {t(($) => {
+              return $.works.email.source;
+            })}
           </th>
           <th scope="col" className="w-9 pb-3">
-            <span className="sr-only">{t("works.email.actions")}</span>
+            <span className="sr-only">
+              {t(($) => {
+                return $.works.email.actions;
+              })}
+            </span>
           </th>
         </tr>
       </thead>
@@ -154,11 +169,15 @@ export function EmailConnectDialog() {
       >
         <DialogHeader>
           <DialogTitle className="pr-7">
-            {t("works.email.manageTitle")}
+            {t(($) => {
+              return $.works.email.manageTitle;
+            })}
           </DialogTitle>
           <DialogDescription className="flex flex-wrap items-center gap-x-1.5">
             <span>
-              {t("works.email.description")}
+              {t(($) => {
+                return $.works.email.description;
+              })}
               {address ? " ·" : null}
             </span>
             {address ? (
@@ -182,7 +201,9 @@ export function EmailConnectDialog() {
             />
             <EmailAddAddressCode address={status.data.address} />
             <p className="border-t border-border pt-3 text-xs text-muted-foreground">
-              {t("works.email.healthNotice")}
+              {t(($) => {
+                return $.works.email.healthNotice;
+              })}
             </p>
           </>
         ) : status.state === "hasError" ||
@@ -219,7 +240,9 @@ function EmailAddAddressCode({ address }: { readonly address: string }) {
       {code ? (
         <>
           <p className="text-xs text-muted-foreground">
-            {t("works.email.manageDescription")}
+            {t(($) => {
+              return $.works.email.manageDescription;
+            })}
           </p>
           <EmailConnectionCodePanel
             address={address}
@@ -243,13 +266,17 @@ function EmailAddAddressCode({ address }: { readonly address: string }) {
             {operation.state === "loading" ? (
               <Loader2 className="animate-spin" aria-hidden="true" />
             ) : null}
-            {t("works.email.addEmail")}
+            {t(($) => {
+              return $.works.email.addEmail;
+            })}
           </Button>
         </div>
       )}
       {operation.state === "hasError" ? (
         <p role="alert" className="text-sm text-destructive">
-          {t("works.email.codeError")}
+          {t(($) => {
+            return $.works.email.codeError;
+          })}
         </p>
       ) : null}
     </div>
@@ -271,7 +298,9 @@ function EmailConnectionCodePanel({
   return (
     <div
       className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gray-50 p-4"
-      aria-description={t("works.email.codeInstructions")}
+      aria-description={t(($) => {
+        return $.works.email.codeInstructions;
+      })}
     >
       <div className="min-w-0 flex-1 basis-52">
         <div className="flex flex-wrap items-center gap-2">
@@ -282,7 +311,9 @@ function EmailConnectionCodePanel({
             text={code.code}
             showTooltip={false}
             aria-label={t(
-              "connectors.providerSettings.agentphone.copyCodeAria",
+              ($) => {
+                return $.connectors.providerSettings.agentphone.copyCodeAria;
+              },
               { code: code.code },
             )}
           />
@@ -291,7 +322,9 @@ function EmailConnectionCodePanel({
             variant="quiet"
             size="icon-sm"
             showTooltip
-            aria-label={t("works.email.newCode")}
+            aria-label={t(($) => {
+              return $.works.email.newCode;
+            })}
             disabled={pending}
             onClick={onRegenerate}
           >
@@ -307,10 +340,17 @@ function EmailConnectionCodePanel({
             href={`mailto:${address}`}
             className="break-all underline-offset-4 hover:text-foreground hover:underline"
           >
-            {t("works.email.sendTo", { address })}
+            {t(
+              ($) => {
+                return $.works.email.sendTo;
+              },
+              { address },
+            )}
           </a>
           <time dateTime={code.expiresAt}>
-            {t("connectors.providerSettings.agentphone.codeExpiry")}
+            {t(($) => {
+              return $.connectors.providerSettings.agentphone.codeExpiry;
+            })}
           </time>
         </div>
       </div>
@@ -319,7 +359,9 @@ function EmailConnectionCodePanel({
         className={buttonVariants()}
       >
         <Send aria-hidden="true" />
-        {t("works.email.open")}
+        {t(($) => {
+          return $.works.email.open;
+        })}
       </a>
     </div>
   );

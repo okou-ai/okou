@@ -27,7 +27,11 @@ function EmailConnectContent() {
   const params = useGet(emailConnectParams$);
   if (params && !params.success) {
     return (
-      <ConnectInvalidLinkState description={t("works.email.invalidLink")} />
+      <ConnectInvalidLinkState
+        description={t(($) => {
+          return $.works.email.invalidLink;
+        })}
+      />
     );
   }
   if (connection.state === "hasError") {
@@ -36,7 +40,9 @@ function EmailConnectContent() {
         message={
           connection.error instanceof Error
             ? connection.error.message
-            : t("works.email.loadError")
+            : t(($) => {
+                return $.works.email.loadError;
+              })
         }
       />
     );
@@ -47,12 +53,21 @@ function EmailConnectContent() {
   if (connection.state === "hasData" && connection.data !== null) {
     return (
       <ConnectSuccessState
-        title={t("works.email.connected")}
-        description={t("works.email.resumed", {
-          email: connection.data.emailAddress,
+        title={t(($) => {
+          return $.works.email.connected;
         })}
+        description={t(
+          ($) => {
+            return $.works.email.resumed;
+          },
+          {
+            email: connection.data.emailAddress,
+          },
+        )}
         openHref="mailto:okou@okou.io"
-        openLabel={t("works.email.open")}
+        openLabel={t(($) => {
+          return $.works.email.open;
+        })}
         openIcon={<Mail size={16} />}
       />
     );

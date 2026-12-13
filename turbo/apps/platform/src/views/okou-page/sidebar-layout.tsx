@@ -121,7 +121,9 @@ function InviteButtonLeaf() {
       className="shrink-0 gap-1.5"
     >
       <UserPlus size={14} />
-      {t("appShell.sidebar.mobile.invite")}
+      {t(($) => {
+        return $.appShell.sidebar.mobile.invite;
+      })}
     </Button>
   );
 }
@@ -153,7 +155,9 @@ function MobileAutomationButtonLeaf() {
   return (
     <AutomationMenuButton
       thread={thread}
-      ariaLabel={t("appShell.sidebar.mobile.openAutomations")}
+      ariaLabel={t(($) => {
+        return $.appShell.sidebar.mobile.openAutomations;
+      })}
     />
   );
 }
@@ -176,7 +180,9 @@ function MobileShareButtonInner({
     <ChatHeaderIconButton
       thread={thread}
       icon={<Share2 size={18} />}
-      label={t("chat.sharing.start")}
+      label={t(($) => {
+        return $.chat.sharing.start;
+      })}
       largeTarget={largeTarget}
       usage={{
         kind: "action",

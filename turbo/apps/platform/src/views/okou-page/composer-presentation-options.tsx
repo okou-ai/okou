@@ -59,8 +59,12 @@ function PresentationFormatSelect({
       value,
       label:
         value === "html"
-          ? t("chat.composer.presentationFormat.html")
-          : t("chat.composer.presentationFormat.pptx"),
+          ? t(($) => {
+              return $.chat.composer.presentationFormat.html;
+            })
+          : t(($) => {
+              return $.chat.composer.presentationFormat.pptx;
+            }),
     };
   });
   return (
@@ -79,7 +83,9 @@ function PresentationFormatSelect({
       }}
     >
       <SelectTrigger
-        aria-label={t("chat.taskChips.visualization.outputFormat")}
+        aria-label={t(($) => {
+          return $.chat.taskChips.visualization.outputFormat;
+        })}
         className={TRIGGER_CLASS}
       >
         <SelectValue />
@@ -92,8 +98,12 @@ function PresentationFormatSelect({
         {items.map(({ value, label }) => {
           const description =
             value === "html"
-              ? t("chat.composer.presentationFormat.htmlDescription")
-              : t("chat.composer.presentationFormat.pptxDescription");
+              ? t(($) => {
+                  return $.chat.composer.presentationFormat.htmlDescription;
+                })
+              : t(($) => {
+                  return $.chat.composer.presentationFormat.pptxDescription;
+                });
           return (
             <SelectItem
               key={value}
@@ -132,10 +142,17 @@ function PresentationSlideCountSelect({
       value,
       label:
         value === "auto"
-          ? t("chat.composer.create.slideCountAuto")
-          : t("chat.composer.create.slideCountRange", {
-              range: value.replace("-", "–"),
-            }),
+          ? t(($) => {
+              return $.chat.composer.create.slideCountAuto;
+            })
+          : t(
+              ($) => {
+                return $.chat.composer.create.slideCountRange;
+              },
+              {
+                range: value.replace("-", "–"),
+              },
+            ),
     };
   });
 
@@ -148,13 +165,18 @@ function PresentationSlideCountSelect({
       }}
     >
       <SelectTrigger
-        aria-label={t("chat.composer.create.slideCount")}
+        aria-label={t(($) => {
+          return $.chat.composer.create.slideCount;
+        })}
         className={TRIGGER_CLASS}
       >
         <SelectValue
-          placeholder={t("chat.composer.create.slideCountRange", {
-            range: "8",
-          })}
+          placeholder={t(
+            ($) => {
+              return $.chat.composer.create.slideCountRange;
+            },
+            { range: "8" },
+          )}
         />
       </SelectTrigger>
       <SelectContent side="top" align="start">

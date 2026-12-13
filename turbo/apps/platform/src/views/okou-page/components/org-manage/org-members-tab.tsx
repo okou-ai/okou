@@ -134,10 +134,28 @@ function MembersTableHeader({ showUsagePack }: { showUsagePack: boolean }) {
         "sticky top-0 z-10 px-5 py-2.5 text-[13px] font-medium text-foreground bg-card",
       )}
     >
-      <div>{t("settings.workspace.members.user")}</div>
-      <div>{t("settings.workspace.members.joined")}</div>
-      {showUsagePack && <div>{t("settings.workspace.members.usagePack")}</div>}
-      <div>{t("settings.workspace.members.role")}</div>
+      <div>
+        {t(($) => {
+          return $.settings.workspace.members.user;
+        })}
+      </div>
+      <div>
+        {t(($) => {
+          return $.settings.workspace.members.joined;
+        })}
+      </div>
+      {showUsagePack && (
+        <div>
+          {t(($) => {
+            return $.settings.workspace.members.usagePack;
+          })}
+        </div>
+      )}
+      <div>
+        {t(($) => {
+          return $.settings.workspace.members.role;
+        })}
+      </div>
       <div />
     </div>
   );
@@ -219,7 +237,9 @@ export function OrgMembersTab() {
           />
           <Input
             type="text"
-            placeholder={t("settings.workspace.members.search")}
+            placeholder={t(($) => {
+              return $.settings.workspace.members.search;
+            })}
             value={search}
             onChange={(e) => {
               return setSearch(e.target.value);
@@ -253,7 +273,9 @@ export function OrgMembersTab() {
               <div className="px-5 pt-3 pb-1">
                 <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground uppercase tracking-wider">
                   <UserPlus size={13} />
-                  {t("settings.workspace.members.joinRequests")}
+                  {t(($) => {
+                    return $.settings.workspace.members.joinRequests;
+                  })}
                 </span>
               </div>
               {membershipRequests.map((req, i) => {
@@ -320,8 +342,12 @@ export function OrgMembersTab() {
             <div className="sticky left-0 flex items-center justify-center py-12">
               <span className="text-sm text-muted-foreground">
                 {search.trim()
-                  ? t("settings.workspace.members.emptySearch")
-                  : t("settings.workspace.members.empty")}
+                  ? t(($) => {
+                      return $.settings.workspace.members.emptySearch;
+                    })
+                  : t(($) => {
+                      return $.settings.workspace.members.empty;
+                    })}
               </span>
             </div>
           )}
@@ -395,11 +421,15 @@ function InviteDialogFields({
   const roleItems = [
     {
       value: "member",
-      label: t("settings.workspace.members.member"),
+      label: t(($) => {
+        return $.settings.workspace.members.member;
+      }),
     },
     {
       value: "admin",
-      label: t("settings.workspace.members.admin"),
+      label: t(($) => {
+        return $.settings.workspace.members.admin;
+      }),
     },
   ];
   const usagePackItems = usagePacks?.map((pack) => {
@@ -415,7 +445,9 @@ function InviteDialogFields({
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-1.5">
         <Input
-          placeholder={t("settings.workspace.members.invite.emailPlaceholder")}
+          placeholder={t(($) => {
+            return $.settings.workspace.members.invite.emailPlaceholder;
+          })}
           type="email"
           value={email}
           disabled={sending}
@@ -429,13 +461,17 @@ function InviteDialogFields({
         />
         {touched && trimmed && !isValid && (
           <p className="text-[13px] text-destructive">
-            {t("settings.workspace.members.invite.invalidEmail")}
+            {t(($) => {
+              return $.settings.workspace.members.invite.invalidEmail;
+            })}
           </p>
         )}
       </div>
       <div className="flex flex-col gap-1.5">
         <label className="text-sm font-medium">
-          {t("settings.workspace.members.invite.roleLabel")}
+          {t(($) => {
+            return $.settings.workspace.members.invite.roleLabel;
+          })}
         </label>
         <Select
           items={roleItems}
@@ -466,7 +502,9 @@ function InviteDialogFields({
       {usagePacks && (
         <div className="flex flex-col gap-1.5">
           <label htmlFor="invite-usage-pack" className="text-sm font-medium">
-            {t("billing.plans.usagePacks.memberPackages")}
+            {t(($) => {
+              return $.billing.plans.usagePacks.memberPackages;
+            })}
           </label>
           <Select
             items={usagePackItems}
@@ -517,11 +555,15 @@ function InviteDialogContent({
       <>
         <DialogHeader>
           <DialogTitle>
-            {t("settings.workspace.members.invite.suspended.title")}
+            {t(($) => {
+              return $.settings.workspace.members.invite.suspended.title;
+            })}
           </DialogTitle>
         </DialogHeader>
         <DialogDescription className="py-2 leading-6">
-          {t("settings.workspace.members.invite.suspended.description")}
+          {t(($) => {
+            return $.settings.workspace.members.invite.suspended.description;
+          })}
         </DialogDescription>
       </>
     );
@@ -531,14 +573,18 @@ function InviteDialogContent({
       <>
         <DialogHeader>
           <DialogTitle>
-            {t("settings.workspace.members.invite.title")}
+            {t(($) => {
+              return $.settings.workspace.members.invite.title;
+            })}
           </DialogTitle>
         </DialogHeader>
         {mode === "loading" ? (
           <div className="h-24 animate-pulse rounded-lg bg-muted/40" />
         ) : (
           <DialogDescription className="py-2 leading-6">
-            {t("billing.plans.loadError")}
+            {t(($) => {
+              return $.billing.plans.loadError;
+            })}
           </DialogDescription>
         )}
       </>
@@ -548,10 +594,14 @@ function InviteDialogContent({
     <>
       <DialogHeader>
         <DialogTitle>
-          {t("settings.workspace.members.invite.title")}
+          {t(($) => {
+            return $.settings.workspace.members.invite.title;
+          })}
         </DialogTitle>
         <DialogDescription>
-          {t("settings.workspace.members.invite.description")}
+          {t(($) => {
+            return $.settings.workspace.members.invite.description;
+          })}
         </DialogDescription>
       </DialogHeader>
       <InviteDialogFields
@@ -573,24 +623,38 @@ function InvitePrimaryActionLabel({
 }) {
   const { t } = useTranslation();
   if (mode === "suspended") {
-    return t("settings.workspace.members.invite.suspended.action");
+    return t(($) => {
+      return $.settings.workspace.members.invite.suspended.action;
+    });
   }
   if (mode === "loading") {
-    return t("billing.common.preparing");
+    return t(($) => {
+      return $.billing.common.preparing;
+    });
   }
   if (mode === "error") {
-    return t("billing.common.unavailable");
+    return t(($) => {
+      return $.billing.common.unavailable;
+    });
   }
   if (sending) {
-    return t("settings.workspace.members.invite.progress");
+    return t(($) => {
+      return $.settings.workspace.members.invite.progress;
+    });
   }
   if (mode === "setup") {
-    return t("billing.plans.usagePacks.configurePackages");
+    return t(($) => {
+      return $.billing.plans.usagePacks.configurePackages;
+    });
   }
   if (mode === "packages" && usagePackUsd !== 0) {
-    return t("chat.actions.continue");
+    return t(($) => {
+      return $.chat.actions.continue;
+    });
   }
-  return t("settings.workspace.members.invite.send");
+  return t(($) => {
+    return $.settings.workspace.members.invite.send;
+  });
 }
 
 function InviteDialogActions({
@@ -617,7 +681,9 @@ function InviteDialogActions({
   return (
     <DialogFooter>
       <Button variant="outline" size="sm" onClick={onCancel} disabled={sending}>
-        {t("settings.shared.cancel")}
+        {t(($) => {
+          return $.settings.shared.cancel;
+        })}
       </Button>
       <Button size="sm" disabled={primaryDisabled} onClick={onPrimary}>
         <InvitePrimaryActionLabel
@@ -716,11 +782,17 @@ function InviteDialog() {
         render={
           <Button size="sm" className="gap-1.5 rounded-lg">
             <Plus size={14} />
-            {t("settings.workspace.members.addMember")}
+            {t(($) => {
+              return $.settings.workspace.members.addMember;
+            })}
           </Button>
         }
       />
-      <DialogContent closeLabel={t("settings.shared.close")}>
+      <DialogContent
+        closeLabel={t(($) => {
+          return $.settings.shared.close;
+        })}
+      >
         <InviteDialogContent
           email={email}
           isValid={isValid}
@@ -764,15 +836,29 @@ function InvitePurchaseConfirmationDialogContent() {
   const confirming = confirmationLoadable.state === "loading";
   const error = confirmationLoadable.state === "hasError";
   const inviteAsSummary = preview
-    ? t("settings.workspace.members.invite.purchase.inviteAsSummary", {
-        role:
-          preview.role === "admin"
-            ? t("settings.workspace.members.admin")
-            : t("settings.workspace.members.member"),
-        credits: t("billing.plans.usagePacks.packCredits", {
-          credits: numberFormat.format(preview.payment.totalCredits),
-        }),
-      })
+    ? t(
+        ($) => {
+          return $.settings.workspace.members.invite.purchase.inviteAsSummary;
+        },
+        {
+          role:
+            preview.role === "admin"
+              ? t(($) => {
+                  return $.settings.workspace.members.admin;
+                })
+              : t(($) => {
+                  return $.settings.workspace.members.member;
+                }),
+          credits: t(
+            ($) => {
+              return $.billing.plans.usagePacks.packCredits;
+            },
+            {
+              credits: numberFormat.format(preview.payment.totalCredits),
+            },
+          ),
+        },
+      )
     : null;
 
   return (
@@ -787,18 +873,24 @@ function InvitePurchaseConfirmationDialogContent() {
       <DialogContent
         maxWidth="26.5rem"
         contentClassName="gap-0"
-        closeLabel={t("settings.shared.close")}
+        closeLabel={t(($) => {
+          return $.settings.shared.close;
+        })}
       >
         <DialogHeader className="pb-4">
           <DialogTitle>
-            {t("settings.workspace.members.invite.purchase.title")}
+            {t(($) => {
+              return $.settings.workspace.members.invite.purchase.title;
+            })}
           </DialogTitle>
         </DialogHeader>
         {preview && (
           <div className="divide-y divide-border/70 border-y border-border/70">
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 py-3 text-sm">
               <span className="text-muted-foreground">
-                {t("settings.workspace.members.invite.purchase.invitee")}
+                {t(($) => {
+                  return $.settings.workspace.members.invite.purchase.invitee;
+                })}
               </span>
               <span className="max-w-64 truncate text-right font-medium text-foreground">
                 {preview.email}
@@ -806,7 +898,9 @@ function InvitePurchaseConfirmationDialogContent() {
             </div>
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 py-3 text-sm">
               <span className="text-muted-foreground">
-                {t("settings.workspace.members.invite.purchase.inviteAs")}
+                {t(($) => {
+                  return $.settings.workspace.members.invite.purchase.inviteAs;
+                })}
               </span>
               <span className="text-right font-medium text-foreground">
                 {inviteAsSummary}
@@ -814,7 +908,9 @@ function InvitePurchaseConfirmationDialogContent() {
             </div>
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 py-3 text-sm">
               <span className="text-muted-foreground">
-                {t("settings.workspace.members.invite.purchase.dueToday")}
+                {t(($) => {
+                  return $.settings.workspace.members.invite.purchase.dueToday;
+                })}
               </span>
               <span className="text-right text-xl font-semibold tabular-nums tracking-tight text-foreground">
                 {usdFormat.format(preview.payment.immediateAmountCents / 100)}
@@ -824,7 +920,9 @@ function InvitePurchaseConfirmationDialogContent() {
         )}
         {error && (
           <p className="mt-3 text-xs text-destructive">
-            {t("settings.workspace.members.invite.purchase.error")}
+            {t(($) => {
+              return $.settings.workspace.members.invite.purchase.error;
+            })}
           </p>
         )}
         <DialogFooter className="pt-4">
@@ -835,7 +933,9 @@ function InvitePurchaseConfirmationDialogContent() {
             disabled={confirming}
             onClick={close}
           >
-            {t("settings.shared.cancel")}
+            {t(($) => {
+              return $.settings.shared.cancel;
+            })}
           </Button>
           <Button
             type="button"
@@ -846,8 +946,13 @@ function InvitePurchaseConfirmationDialogContent() {
             }}
           >
             {confirming
-              ? t("billing.common.updating")
-              : t("settings.workspace.members.invite.purchase.payAndInvite")}
+              ? t(($) => {
+                  return $.billing.common.updating;
+                })
+              : t(($) => {
+                  return $.settings.workspace.members.invite.purchase
+                    .payAndInvite;
+                })}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -881,7 +986,9 @@ function UsagePackCell({
   if (!allocation) {
     return (
       <div className="text-[13px] text-muted-foreground">
-        {t("billing.plans.usagePacks.noPackage")}
+        {t(($) => {
+          return $.billing.plans.usagePacks.noPackage;
+        })}
       </div>
     );
   }
@@ -901,26 +1008,43 @@ function UsagePackCell({
     downgradeTarget === null
       ? null
       : effectiveAt
-        ? t("billing.plans.usagePacks.management.downgradesToDate", {
-            package:
-              downgradeTarget === 0
-                ? t("billing.plans.usagePacks.noPackage")
-                : usdWholeFormat.format(downgradeTarget),
-            date: dateFormat.format(new Date(effectiveAt)),
-          })
-        : t("billing.plans.usagePacks.management.downgradesToPeriod", {
-            package:
-              downgradeTarget === 0
-                ? t("billing.plans.usagePacks.noPackage")
-                : usdWholeFormat.format(downgradeTarget),
-          });
+        ? t(
+            ($) => {
+              return $.billing.plans.usagePacks.management.downgradesToDate;
+            },
+            {
+              package:
+                downgradeTarget === 0
+                  ? t(($) => {
+                      return $.billing.plans.usagePacks.noPackage;
+                    })
+                  : usdWholeFormat.format(downgradeTarget),
+              date: dateFormat.format(new Date(effectiveAt)),
+            },
+          )
+        : t(
+            ($) => {
+              return $.billing.plans.usagePacks.management.downgradesToPeriod;
+            },
+            {
+              package:
+                downgradeTarget === 0
+                  ? t(($) => {
+                      return $.billing.plans.usagePacks.noPackage;
+                    })
+                  : usdWholeFormat.format(downgradeTarget),
+            },
+          );
 
   return (
     <div className="min-w-0 tabular-nums">
       <div className="text-[13px] text-muted-foreground">
-        {t("billing.plans.pricePerMonth", {
-          price: usdWholeFormat.format(allocation.usagePackUsd),
-        })}
+        {t(
+          ($) => {
+            return $.billing.plans.pricePerMonth;
+          },
+          { price: usdWholeFormat.format(allocation.usagePackUsd) },
+        )}
       </div>
       {downgradeSummary && (
         <p className="mt-0.5 text-[11px] font-medium leading-4 text-yellow-700 dark:text-yellow-300">
@@ -977,7 +1101,9 @@ function MemberRow({
                   data-testid="current-user-indicator"
                   className="inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-medium bg-muted text-muted-foreground leading-none"
                 >
-                  {t("settings.workspace.members.you")}
+                  {t(($) => {
+                    return $.settings.workspace.members.you;
+                  })}
                 </span>
               )}
             </span>
@@ -1006,8 +1132,12 @@ function MemberRow({
             }
           />
           {member.role === "admin"
-            ? t("settings.workspace.members.admin")
-            : t("settings.workspace.members.member")}
+            ? t(($) => {
+                return $.settings.workspace.members.admin;
+              })
+            : t(($) => {
+                return $.settings.workspace.members.member;
+              })}
         </Badge>
       </div>
       <div className="flex justify-end">
@@ -1048,7 +1178,9 @@ function AdjustUsagePackMenuItem() {
         );
       }}
     >
-      {t("billing.plans.usagePacks.configurePackages")}
+      {t(($) => {
+        return $.billing.plans.usagePacks.configurePackages;
+      })}
     </DropdownMenuItem>
   );
 }
@@ -1087,9 +1219,14 @@ function SelfDemoteAction({
           render={
             <Button
               showTooltip
-              aria-label={t("settings.workspace.members.actionsFor", {
-                email,
-              })}
+              aria-label={t(
+                ($) => {
+                  return $.settings.workspace.members.actionsFor;
+                },
+                {
+                  email,
+                },
+              )}
               variant="quiet"
               size="icon-xs"
             />
@@ -1109,19 +1246,29 @@ function SelfDemoteAction({
                 setOpen(true);
               }}
             >
-              {t("settings.workspace.members.selfDemote.action")}
+              {t(($) => {
+                return $.settings.workspace.members.selfDemote.action;
+              })}
             </DropdownMenuItem>
           )}
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <DialogContent closeLabel={t("settings.shared.close")}>
+      <DialogContent
+        closeLabel={t(($) => {
+          return $.settings.shared.close;
+        })}
+      >
         <DialogHeader>
           <DialogTitle>
-            {t("settings.workspace.members.selfDemote.title")}
+            {t(($) => {
+              return $.settings.workspace.members.selfDemote.title;
+            })}
           </DialogTitle>
           <DialogDescription>
-            {t("settings.workspace.members.selfDemote.description")}
+            {t(($) => {
+              return $.settings.workspace.members.selfDemote.description;
+            })}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
@@ -1133,7 +1280,9 @@ function SelfDemoteAction({
             }}
             disabled={loading}
           >
-            {t("settings.shared.cancel")}
+            {t(($) => {
+              return $.settings.shared.cancel;
+            })}
           </Button>
           <Button
             variant="destructive"
@@ -1142,8 +1291,12 @@ function SelfDemoteAction({
             onClick={handleConfirm}
           >
             {loading
-              ? t("settings.workspace.members.selfDemote.progress")
-              : t("settings.workspace.members.selfDemote.confirm")}
+              ? t(($) => {
+                  return $.settings.workspace.members.selfDemote.progress;
+                })
+              : t(($) => {
+                  return $.settings.workspace.members.selfDemote.confirm;
+                })}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1193,9 +1346,14 @@ function MemberActions({
           render={
             <Button
               showTooltip
-              aria-label={t("settings.workspace.members.actionsFor", {
-                email: member.email,
-              })}
+              aria-label={t(
+                ($) => {
+                  return $.settings.workspace.members.actionsFor;
+                },
+                {
+                  email: member.email,
+                },
+              )}
               disabled={changingRole}
               variant="quiet"
               size="icon-xs"
@@ -1220,8 +1378,12 @@ function MemberActions({
             }}
           >
             {newRole === "admin"
-              ? t("settings.workspace.members.roleActions.makeAdmin")
-              : t("settings.workspace.members.roleActions.makeMember")}
+              ? t(($) => {
+                  return $.settings.workspace.members.roleActions.makeAdmin;
+                })
+              : t(($) => {
+                  return $.settings.workspace.members.roleActions.makeMember;
+                })}
           </DropdownMenuItem>
           <DropdownMenuItem
             className="text-destructive focus:text-destructive"
@@ -1229,20 +1391,33 @@ function MemberActions({
               setRemoveTarget(member.email);
             }}
           >
-            {t("settings.workspace.members.remove.action")}
+            {t(($) => {
+              return $.settings.workspace.members.remove.action;
+            })}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <DialogContent closeLabel={t("settings.shared.close")}>
+      <DialogContent
+        closeLabel={t(($) => {
+          return $.settings.shared.close;
+        })}
+      >
         <DialogHeader>
           <DialogTitle>
-            {t("settings.workspace.members.remove.title")}
+            {t(($) => {
+              return $.settings.workspace.members.remove.title;
+            })}
           </DialogTitle>
           <DialogDescription>
-            {t("settings.workspace.members.remove.confirmDescription", {
-              email: member.email,
-            })}
+            {t(
+              ($) => {
+                return $.settings.workspace.members.remove.confirmDescription;
+              },
+              {
+                email: member.email,
+              },
+            )}
           </DialogDescription>
         </DialogHeader>
         {hasUsagePack && (
@@ -1250,17 +1425,22 @@ function MemberActions({
             <AlertTriangle size={16} className="mt-0.5 shrink-0" />
             <div className="min-w-0 text-xs leading-relaxed">
               <p className="font-semibold">
-                {t("settings.workspace.members.remove.usagePackImpactTitle")}
+                {t(($) => {
+                  return $.settings.workspace.members.remove
+                    .usagePackImpactTitle;
+                })}
               </p>
               <p className="mt-1">
-                {t(
-                  "settings.workspace.members.remove.usagePackImpactDescription",
-                )}
+                {t(($) => {
+                  return $.settings.workspace.members.remove
+                    .usagePackImpactDescription;
+                })}
               </p>
               <p className="mt-1.5">
-                {t(
-                  "settings.workspace.members.remove.usagePackRefundDescription",
-                )}
+                {t(($) => {
+                  return $.settings.workspace.members.remove
+                    .usagePackRefundDescription;
+                })}
               </p>
             </div>
           </div>
@@ -1274,7 +1454,9 @@ function MemberActions({
             }}
             disabled={removing}
           >
-            {t("settings.shared.cancel")}
+            {t(($) => {
+              return $.settings.shared.cancel;
+            })}
           </Button>
           <Button
             variant="destructive"
@@ -1283,8 +1465,12 @@ function MemberActions({
             onClick={handleRemove}
           >
             {removing
-              ? t("settings.workspace.members.remove.progress")
-              : t("settings.shared.remove")}
+              ? t(($) => {
+                  return $.settings.workspace.members.remove.progress;
+                })
+              : t(($) => {
+                  return $.settings.shared.remove;
+                })}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1333,15 +1519,20 @@ function PendingInvitationRow({
         <div className="text-[13px] text-muted-foreground tabular-nums">
           {invitation.usagePackUsd === undefined
             ? "—"
-            : t("billing.plans.pricePerMonth", {
-                price: usdWholeFormat.format(invitation.usagePackUsd),
-              })}
+            : t(
+                ($) => {
+                  return $.billing.plans.pricePerMonth;
+                },
+                { price: usdWholeFormat.format(invitation.usagePackUsd) },
+              )}
         </div>
       )}
       <div>
         <Badge className="text-xs font-medium text-muted-foreground">
           <Clock className="text-amber-500" />
-          {t("settings.workspace.members.pending")}
+          {t(($) => {
+            return $.settings.workspace.members.pending;
+          })}
         </Badge>
       </div>
       <div className="flex justify-end">
@@ -1359,9 +1550,12 @@ function PendingInvitationRow({
                 render={
                   <Button
                     showTooltip
-                    aria-label={t("settings.workspace.members.actionsFor", {
-                      email: invitation.email,
-                    })}
+                    aria-label={t(
+                      ($) => {
+                        return $.settings.workspace.members.actionsFor;
+                      },
+                      { email: invitation.email },
+                    )}
                     variant="quiet"
                     size="icon-xs"
                   />
@@ -1380,20 +1574,32 @@ function PendingInvitationRow({
                     setRevokeTarget(invitation.id);
                   }}
                 >
-                  {t("settings.workspace.members.revoke.action")}
+                  {t(($) => {
+                    return $.settings.workspace.members.revoke.action;
+                  })}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
 
-            <DialogContent closeLabel={t("settings.shared.close")}>
+            <DialogContent
+              closeLabel={t(($) => {
+                return $.settings.shared.close;
+              })}
+            >
               <DialogHeader>
                 <DialogTitle>
-                  {t("settings.workspace.members.revoke.title")}
+                  {t(($) => {
+                    return $.settings.workspace.members.revoke.title;
+                  })}
                 </DialogTitle>
                 <DialogDescription>
-                  {t("settings.workspace.members.revoke.confirmDescription", {
-                    email: invitation.email,
-                  })}
+                  {t(
+                    ($) => {
+                      return $.settings.workspace.members.revoke
+                        .confirmDescription;
+                    },
+                    { email: invitation.email },
+                  )}
                 </DialogDescription>
               </DialogHeader>
               <DialogFooter>
@@ -1405,7 +1611,9 @@ function PendingInvitationRow({
                   }}
                   disabled={revoking}
                 >
-                  {t("settings.shared.cancel")}
+                  {t(($) => {
+                    return $.settings.shared.cancel;
+                  })}
                 </Button>
                 <Button
                   variant="destructive"
@@ -1414,8 +1622,12 @@ function PendingInvitationRow({
                   onClick={handleRevoke}
                 >
                   {revoking
-                    ? t("settings.workspace.members.revoke.progress")
-                    : t("settings.workspace.members.revoke.button")}
+                    ? t(($) => {
+                        return $.settings.workspace.members.revoke.progress;
+                      })
+                    : t(($) => {
+                        return $.settings.workspace.members.revoke.button;
+                      })}
                 </Button>
               </DialogFooter>
             </DialogContent>
@@ -1483,7 +1695,9 @@ function MembershipRequestRow({
       <div>
         <Badge className="text-xs font-medium text-muted-foreground">
           <UserPlus className="text-blue-500" />
-          {t("settings.workspace.members.membershipRequest.role")}
+          {t(($) => {
+            return $.settings.workspace.members.membershipRequest.role;
+          })}
         </Badge>
       </div>
       <div className="flex justify-end gap-1">
@@ -1491,9 +1705,9 @@ function MembershipRequestRow({
           className="flex h-7 w-7 items-center justify-center rounded-md text-green-600 hover:bg-green-50 dark:hover:bg-green-950/30 transition-colors disabled:opacity-50"
           onClick={handleAccept}
           disabled={loading}
-          aria-label={t(
-            "settings.workspace.members.membershipRequest.acceptTitle",
-          )}
+          aria-label={t(($) => {
+            return $.settings.workspace.members.membershipRequest.acceptTitle;
+          })}
         >
           <Check size={15} />
         </button>
@@ -1501,9 +1715,9 @@ function MembershipRequestRow({
           className="flex h-7 w-7 items-center justify-center rounded-md text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-50"
           onClick={handleReject}
           disabled={loading}
-          aria-label={t(
-            "settings.workspace.members.membershipRequest.rejectTitle",
-          )}
+          aria-label={t(($) => {
+            return $.settings.workspace.members.membershipRequest.rejectTitle;
+          })}
         >
           <X size={15} />
         </button>

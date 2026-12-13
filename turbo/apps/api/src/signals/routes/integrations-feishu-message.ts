@@ -11,7 +11,7 @@ import {
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import {
   FeishuApiError,
@@ -211,10 +211,27 @@ const sendMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const feishuWriteRoute = bindOrgAuth({ requiredCapability: "feishu:write" });
-const larkWriteRoute = bindOrgAuth({ requiredCapability: "lark:write" });
-
 export const integrationsFeishuMessageRoutes: readonly RouteEntry[] = [
-  feishuWriteRoute(integrationsFeishuMessageContract.sendMessage, sendMessage$),
-  larkWriteRoute(integrationsLarkMessageContract.sendMessage, sendMessage$),
+  {
+    route: integrationsFeishuMessageContract.sendMessage,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "feishu:write",
+      },
+      sendMessage$,
+    ),
+  },
+  {
+    route: integrationsLarkMessageContract.sendMessage,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "lark:write",
+      },
+      sendMessage$,
+    ),
+  },
 ];

@@ -51,7 +51,12 @@ export function ResourceAccessCard({
         {email && (
           <div className="border-t border-border/70 px-6 py-4 text-center text-xs leading-5 text-muted-foreground">
             <p className="break-words">
-              {t("artifacts.access.signedInAs", { email })}
+              {t(
+                ($) => {
+                  return $.artifacts.access.signedInAs;
+                },
+                { email },
+              )}
             </p>
           </div>
         )}

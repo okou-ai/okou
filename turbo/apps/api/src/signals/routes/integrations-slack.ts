@@ -12,7 +12,7 @@ import { slackOrgInstallations } from "@okouai/db/schema/slack-org-installation"
 import { and, eq } from "drizzle-orm";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { queryOf } from "../context/request";
 import { request$ } from "../context/hono";
 import { slackOrgStatus } from "../services/slack-data.service";
@@ -526,18 +526,22 @@ const slackReadAuth = {
   missingOrganizationStatus: 401,
 } as const;
 
-const slackDownloadRoute = bindAuth({
+const slackDownloadAuth = {
   ...slackReadAuth,
   requiredCapability: "slack:read",
-});
-
-const slackReadRoute = bindAuth(slackReadAuth);
+} as const;
 
 export const integrationsSlackRoutes: readonly RouteEntry[] = [
-  slackReadRoute(integrationsSlackContract.getStatus, getSlackStatusInner$),
-  slackReadRoute(integrationsSlackContract.disconnect, deleteSlackIntegration$),
-  slackDownloadRoute(
-    integrationsSlackDownloadFileContract.download,
-    getSlackDownloadFileInner$,
-  ),
+  {
+    route: integrationsSlackContract.getStatus,
+    handler: authRoute(slackReadAuth, getSlackStatusInner$),
+  },
+  {
+    route: integrationsSlackContract.disconnect,
+    handler: authRoute(slackReadAuth, deleteSlackIntegration$),
+  },
+  {
+    route: integrationsSlackDownloadFileContract.download,
+    handler: authRoute(slackDownloadAuth, getSlackDownloadFileInner$),
+  },
 ];

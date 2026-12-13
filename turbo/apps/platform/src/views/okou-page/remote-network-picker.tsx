@@ -38,9 +38,15 @@ export function NetworkProviderPicker() {
           <Network size={18} aria-hidden />
         </span>
         <span className="grid min-w-0 flex-1 gap-1">
-          <span className="text-sm font-medium">{t("tailscale.title")}</span>
+          <span className="text-sm font-medium">
+            {t(($) => {
+              return $.tailscale.title;
+            })}
+          </span>
           <span className="text-xs font-normal leading-relaxed text-muted-foreground">
-            {t("remoteControlSetup.networkTailscaleHelp")}
+            {t(($) => {
+              return $.remoteControlSetup.networkTailscaleHelp;
+            })}
           </span>
         </span>
         <ChevronRight
@@ -62,10 +68,14 @@ export function NetworkProviderPicker() {
         </span>
         <span className="grid min-w-0 flex-1 gap-1">
           <span className="text-sm font-medium">
-            {t("cloudflareAccess.title")}
+            {t(($) => {
+              return $.cloudflareAccess.title;
+            })}
           </span>
           <span className="text-xs font-normal leading-relaxed text-muted-foreground">
-            {t("remoteControlSetup.networkCloudflareHelp")}
+            {t(($) => {
+              return $.remoteControlSetup.networkCloudflareHelp;
+            })}
           </span>
         </span>
         <ChevronRight
@@ -76,7 +86,9 @@ export function NetworkProviderPicker() {
       </Button>
       {choosing.state === "hasError" && (
         <p role="alert" className="text-sm text-destructive">
-          {t("remoteControlSetup.failedLoad")}
+          {t(($) => {
+            return $.remoteControlSetup.failedLoad;
+          })}
         </p>
       )}
     </div>
@@ -84,8 +96,12 @@ export function NetworkProviderPicker() {
   return (
     <RemoteEditorFrame
       formLayout
-      title={t("remoteControlSetup.addNetworkInline")}
-      description={t("remoteControlSetup.networkProviderHelp")}
+      title={t(($) => {
+        return $.remoteControlSetup.addNetworkInline;
+      })}
+      description={t(($) => {
+        return $.remoteControlSetup.networkProviderHelp;
+      })}
       busy={choosing.state === "loading"}
       onClose={() => {
         setOpen(false);

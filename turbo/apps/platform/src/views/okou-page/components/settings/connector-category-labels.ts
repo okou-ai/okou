@@ -20,42 +20,62 @@ function aiCategoryTranslation(
   switch (id) {
     case "ai": {
       return {
-        label: i18n.t("connectors.catalog.categories.ai.label"),
-        menuLabel: i18n.t("connectors.catalog.categories.ai.menu"),
+        label: i18n.t(($) => {
+          return $.connectors.catalog.categories.ai.label;
+        }),
+        menuLabel: i18n.t(($) => {
+          return $.connectors.catalog.categories.ai.menu;
+        }),
       };
     }
     case "ai-agent-apps": {
       return {
-        label: i18n.t("connectors.catalog.categories.aiAgentApps.label"),
-        menuLabel: i18n.t("connectors.catalog.categories.aiAgentApps.menu"),
+        label: i18n.t(($) => {
+          return $.connectors.catalog.categories.aiAgentApps.label;
+        }),
+        menuLabel: i18n.t(($) => {
+          return $.connectors.catalog.categories.aiAgentApps.menu;
+        }),
       };
     }
     case "ai-general-models": {
       return {
-        label: i18n.t("connectors.catalog.categories.aiGeneralModels.label"),
-        menuLabel: i18n.t("connectors.catalog.categories.aiGeneralModels.menu"),
+        label: i18n.t(($) => {
+          return $.connectors.catalog.categories.aiGeneralModels.label;
+        }),
+        menuLabel: i18n.t(($) => {
+          return $.connectors.catalog.categories.aiGeneralModels.menu;
+        }),
       };
     }
     case "ai-image-video": {
       return {
-        label: i18n.t("connectors.catalog.categories.aiImageVideo.label"),
-        menuLabel: i18n.t("connectors.catalog.categories.aiImageVideo.menu"),
+        label: i18n.t(($) => {
+          return $.connectors.catalog.categories.aiImageVideo.label;
+        }),
+        menuLabel: i18n.t(($) => {
+          return $.connectors.catalog.categories.aiImageVideo.menu;
+        }),
       };
     }
     case "ai-memory-tracing-eval": {
       return {
-        label: i18n.t(
-          "connectors.catalog.categories.aiMemoryTracingEval.label",
-        ),
-        menuLabel: i18n.t(
-          "connectors.catalog.categories.aiMemoryTracingEval.menu",
-        ),
+        label: i18n.t(($) => {
+          return $.connectors.catalog.categories.aiMemoryTracingEval.label;
+        }),
+        menuLabel: i18n.t(($) => {
+          return $.connectors.catalog.categories.aiMemoryTracingEval.menu;
+        }),
       };
     }
     case "ai-voice-audio": {
       return {
-        label: i18n.t("connectors.catalog.categories.aiVoiceAudio.label"),
-        menuLabel: i18n.t("connectors.catalog.categories.aiVoiceAudio.menu"),
+        label: i18n.t(($) => {
+          return $.connectors.catalog.categories.aiVoiceAudio.label;
+        }),
+        menuLabel: i18n.t(($) => {
+          return $.connectors.catalog.categories.aiVoiceAudio.menu;
+        }),
       };
     }
     default: {
@@ -70,68 +90,78 @@ function businessCategoryTranslation(
   switch (id) {
     case "communication-collaboration": {
       return {
-        label: i18n.t(
-          "connectors.catalog.categories.communicationCollaboration.label",
-        ),
-        menuLabel: i18n.t(
-          "connectors.catalog.categories.communicationCollaboration.menu",
-        ),
+        label: i18n.t(($) => {
+          return $.connectors.catalog.categories.communicationCollaboration
+            .label;
+        }),
+        menuLabel: i18n.t(($) => {
+          return $.connectors.catalog.categories.communicationCollaboration
+            .menu;
+        }),
       };
     }
     case "data-automation-infrastructure": {
       return {
-        label: i18n.t(
-          "connectors.catalog.categories.dataAutomationInfrastructure.label",
-        ),
-        menuLabel: i18n.t(
-          "connectors.catalog.categories.dataAutomationInfrastructure.menu",
-        ),
+        label: i18n.t(($) => {
+          return $.connectors.catalog.categories.dataAutomationInfrastructure
+            .label;
+        }),
+        menuLabel: i18n.t(($) => {
+          return $.connectors.catalog.categories.dataAutomationInfrastructure
+            .menu;
+        }),
       };
     }
     case "docs-files-knowledge": {
       return {
-        label: i18n.t("connectors.catalog.categories.docsFilesKnowledge.label"),
-        menuLabel: i18n.t(
-          "connectors.catalog.categories.docsFilesKnowledge.menu",
-        ),
+        label: i18n.t(($) => {
+          return $.connectors.catalog.categories.docsFilesKnowledge.label;
+        }),
+        menuLabel: i18n.t(($) => {
+          return $.connectors.catalog.categories.docsFilesKnowledge.menu;
+        }),
       };
     }
     case "engineering-team-execution": {
       return {
-        label: i18n.t(
-          "connectors.catalog.categories.engineeringTeamExecution.label",
-        ),
-        menuLabel: i18n.t(
-          "connectors.catalog.categories.engineeringTeamExecution.menu",
-        ),
+        label: i18n.t(($) => {
+          return $.connectors.catalog.categories.engineeringTeamExecution.label;
+        }),
+        menuLabel: i18n.t(($) => {
+          return $.connectors.catalog.categories.engineeringTeamExecution.menu;
+        }),
       };
     }
     case "marketing-content-growth": {
       return {
-        label: i18n.t(
-          "connectors.catalog.categories.marketingContentGrowth.label",
-        ),
-        menuLabel: i18n.t(
-          "connectors.catalog.categories.marketingContentGrowth.menu",
-        ),
+        label: i18n.t(($) => {
+          return $.connectors.catalog.categories.marketingContentGrowth.label;
+        }),
+        menuLabel: i18n.t(($) => {
+          return $.connectors.catalog.categories.marketingContentGrowth.menu;
+        }),
       };
     }
     case "meetings-scheduling": {
       return {
-        label: i18n.t("connectors.catalog.categories.meetingsScheduling.label"),
-        menuLabel: i18n.t(
-          "connectors.catalog.categories.meetingsScheduling.menu",
-        ),
+        label: i18n.t(($) => {
+          return $.connectors.catalog.categories.meetingsScheduling.label;
+        }),
+        menuLabel: i18n.t(($) => {
+          return $.connectors.catalog.categories.meetingsScheduling.menu;
+        }),
       };
     }
     case "sales-crm-business-operations": {
       return {
-        label: i18n.t(
-          "connectors.catalog.categories.salesCrmBusinessOperations.label",
-        ),
-        menuLabel: i18n.t(
-          "connectors.catalog.categories.salesCrmBusinessOperations.menu",
-        ),
+        label: i18n.t(($) => {
+          return $.connectors.catalog.categories.salesCrmBusinessOperations
+            .label;
+        }),
+        menuLabel: i18n.t(($) => {
+          return $.connectors.catalog.categories.salesCrmBusinessOperations
+            .menu;
+        }),
       };
     }
     default: {

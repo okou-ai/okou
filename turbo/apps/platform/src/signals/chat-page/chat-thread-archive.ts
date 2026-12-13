@@ -25,8 +25,12 @@ function archiveToastMessage(
     });
   }
   return muted
-    ? i18n.t("chat.toasts.archivedMuted")
-    : i18n.t("chat.toasts.archived");
+    ? i18n.t(($) => {
+        return $.chat.toasts.archivedMuted;
+      })
+    : i18n.t(($) => {
+        return $.chat.toasts.archived;
+      });
 }
 
 // Every archive entry point offers the inverse action in its confirmation toast.
@@ -72,7 +76,9 @@ export const setChatThreadArchivedWithFeedback$ = command(
     toast.success(message, {
       ...TEXT_TOAST_ACTION,
       action: {
-        label: i18n.t("chat.toasts.undo"),
+        label: i18n.t(($) => {
+          return $.chat.toasts.undo;
+        }),
         onClick: onDomEventFn(async () => {
           await set(
             setChatThreadArchived$,

@@ -120,11 +120,15 @@ function ArtifactDiagramHeader({
   const toggleExpanded = useSet(signals.toggleExpanded$);
   const [downloadState, download] = useLoadableSet(signals.download$);
   const pageSignal = useGet(pageSignal$);
-  const closeLabel = t("artifacts.actions.close");
+  const closeLabel = t(($) => {
+    return $.artifacts.actions.close;
+  });
   const expandLabel = t(($) => {
     return expanded ? $.shared.mermaid.restoreView : $.shared.mermaid.fillView;
   });
-  const downloadLabel = t("artifacts.actions.download");
+  const downloadLabel = t(($) => {
+    return $.artifacts.actions.download;
+  });
 
   return (
     <>
@@ -166,7 +170,9 @@ function ArtifactDiagramHeader({
       </div>
       {downloadState.state === "hasError" && (
         <div role="alert" className="px-4 py-2 text-sm text-destructive">
-          {t("artifacts.toasts.downloadFailed")}
+          {t(($) => {
+            return $.artifacts.toasts.downloadFailed;
+          })}
         </div>
       )}
     </>

@@ -25,25 +25,39 @@ interface StatusBadgeProps {
 function getStatusLabel(status: LogStatus): string {
   switch (status) {
     case "queued": {
-      return i18n.t("activity.statuses.queued");
+      return i18n.t(($) => {
+        return $.activity.statuses.queued;
+      });
     }
     case "pending": {
-      return i18n.t("activity.statuses.pending");
+      return i18n.t(($) => {
+        return $.activity.statuses.pending;
+      });
     }
     case "running": {
-      return i18n.t("activity.statuses.running");
+      return i18n.t(($) => {
+        return $.activity.statuses.running;
+      });
     }
     case "completed": {
-      return i18n.t("activity.statuses.completed");
+      return i18n.t(($) => {
+        return $.activity.statuses.completed;
+      });
     }
     case "failed": {
-      return i18n.t("activity.statuses.failed");
+      return i18n.t(($) => {
+        return $.activity.statuses.failed;
+      });
     }
     case "timeout": {
-      return i18n.t("activity.statuses.timeout");
+      return i18n.t(($) => {
+        return $.activity.statuses.timeout;
+      });
     }
     case "cancelled": {
-      return i18n.t("activity.statuses.cancelled");
+      return i18n.t(($) => {
+        return $.activity.statuses.cancelled;
+      });
     }
   }
 }

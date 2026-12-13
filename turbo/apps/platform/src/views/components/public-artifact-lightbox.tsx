@@ -61,12 +61,16 @@ function PublicArtifactDialog({
   const [downloadState, download] = useLoadableSet(signals.download$);
   let downloadMessage: string | undefined;
   if (downloadState.state === "hasError") {
-    downloadMessage = t("artifacts.toasts.downloadFailed");
+    downloadMessage = t(($) => {
+      return $.artifacts.toasts.downloadFailed;
+    });
   } else if (
     downloadState.state === "hasData" &&
     downloadState.data?.kind === "unavailable"
   ) {
-    downloadMessage = t("artifacts.toasts.attachmentUnavailable");
+    downloadMessage = t(($) => {
+      return $.artifacts.toasts.attachmentUnavailable;
+    });
   }
   const resource = useLoadable(current.preview.resourceUrl$);
   const pageSignal = useGet(pageSignal$);
@@ -177,7 +181,9 @@ function PublicArtifactActions({
           variant="quiet"
           size="icon-sm"
           showTooltip
-          aria-label={t("artifacts.sharing.copyLink")}
+          aria-label={t(($) => {
+            return $.artifacts.sharing.copyLink;
+          })}
           onClick={() => {
             detach(copyLink(pageSignal), Reason.DomCallback);
           }}
@@ -190,7 +196,9 @@ function PublicArtifactActions({
         size="icon-sm"
         showTooltip
         disabled={downloading || !downloadAvailable}
-        aria-label={t("artifacts.actions.download")}
+        aria-label={t(($) => {
+          return $.artifacts.actions.download;
+        })}
         onClick={onDownload}
       >
         {downloading ? (
@@ -218,7 +226,9 @@ function PublicArtifactActions({
         variant="quiet"
         size="icon-sm"
         showTooltip
-        aria-label={t("artifacts.actions.close")}
+        aria-label={t(($) => {
+          return $.artifacts.actions.close;
+        })}
         onClick={close}
       >
         <X size={18} />

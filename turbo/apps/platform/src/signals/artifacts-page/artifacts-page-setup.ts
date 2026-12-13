@@ -71,7 +71,12 @@ export const setupArtifactsPage$ = command(
       createElement(ArtifactCatalogPage, { scrollToArtifactId }),
       "sidebar",
     );
-    set(updateDocumentTitle$, i18n.t("artifacts.title"));
+    set(
+      updateDocumentTitle$,
+      i18n.t(($) => {
+        return $.artifacts.title;
+      }),
+    );
     await set(hideAppSkeleton$, signal);
 
     if (artifactId) {

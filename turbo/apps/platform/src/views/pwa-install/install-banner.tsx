@@ -35,18 +35,24 @@ export function InstallBanner() {
     <div className="shrink-0 flex items-center gap-2 bg-primary/5 border-b border-primary/20 px-3 py-2 text-sm">
       <Download size={16} className="text-brand-text shrink-0" />
       <span className="flex-1 min-w-0 truncate text-foreground">
-        {t("lifecycle.pwaInstall.banner")}
+        {t(($) => {
+          return $.lifecycle.pwaInstall.banner;
+        })}
       </span>
       <Button
         type="button"
         size="xs"
-        aria-label={t("lifecycle.pwaInstall.installApp")}
+        aria-label={t(($) => {
+          return $.lifecycle.pwaInstall.installApp;
+        })}
         onClick={() => {
           detach(trigger(pageSignal), Reason.DomCallback);
         }}
         className="shrink-0 text-xs"
       >
-        {t("lifecycle.pwaInstall.install")}
+        {t(($) => {
+          return $.lifecycle.pwaInstall.install;
+        })}
       </Button>
       <Button
         showTooltip
@@ -57,7 +63,9 @@ export function InstallBanner() {
         variant="quiet"
         size="icon-xs"
         className="shrink-0"
-        aria-label={t("lifecycle.pwaInstall.dismiss")}
+        aria-label={t(($) => {
+          return $.lifecycle.pwaInstall.dismiss;
+        })}
       >
         <X size={14} />
       </Button>
@@ -81,9 +89,15 @@ export function IosInstallModal() {
     >
       <DialogContent maxWidth="sm">
         <DialogHeader>
-          <DialogTitle>{t("lifecycle.pwaInstall.title")}</DialogTitle>
+          <DialogTitle>
+            {t(($) => {
+              return $.lifecycle.pwaInstall.title;
+            })}
+          </DialogTitle>
           <DialogDescription>
-            {t("lifecycle.pwaInstall.description")}
+            {t(($) => {
+              return $.lifecycle.pwaInstall.description;
+            })}
           </DialogDescription>
         </DialogHeader>
         <ol className="space-y-3 text-sm text-foreground">
@@ -93,7 +107,9 @@ export function IosInstallModal() {
             </span>
             <span className="flex-1 flex items-center gap-1.5 flex-wrap">
               <Share2 size={16} className="inline" aria-hidden />
-              {t("lifecycle.pwaInstall.stepOne")}
+              {t(($) => {
+                return $.lifecycle.pwaInstall.stepOne;
+              })}
             </span>
           </li>
           <li className="flex items-start gap-3">
@@ -102,7 +118,9 @@ export function IosInstallModal() {
             </span>
             <span className="flex-1 flex items-center gap-1.5 flex-wrap">
               <SquarePlus size={16} className="inline" aria-hidden />
-              {t("lifecycle.pwaInstall.stepTwo")}
+              {t(($) => {
+                return $.lifecycle.pwaInstall.stepTwo;
+              })}
             </span>
           </li>
           <li className="flex items-start gap-3">
@@ -110,7 +128,9 @@ export function IosInstallModal() {
               3
             </span>
             <span className="flex-1">
-              {t("lifecycle.pwaInstall.stepThree")}
+              {t(($) => {
+                return $.lifecycle.pwaInstall.stepThree;
+              })}
             </span>
           </li>
         </ol>
@@ -120,7 +140,9 @@ export function IosInstallModal() {
               close();
             }}
           >
-            {t("lifecycle.pwaInstall.gotIt")}
+            {t(($) => {
+              return $.lifecycle.pwaInstall.gotIt;
+            })}
           </Button>
         </DialogFooter>
       </DialogContent>

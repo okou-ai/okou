@@ -174,7 +174,9 @@ function createSourcesFirstPageSetup(
 export const setupOnboardingSourcesPage$ = createSourcesFirstPageSetup({
   step: "sources",
   title: () => {
-    return i18n.t("onboarding.sourcesFirst.documentTitles.sources");
+    return i18n.t(($) => {
+      return $.onboarding.sourcesFirst.documentTitles.sources;
+    });
   },
   Page: OnboardingSourcesPage,
 });
@@ -182,7 +184,9 @@ export const setupOnboardingSourcesPage$ = createSourcesFirstPageSetup({
 const setupOnboardingIndustryEntryPage$ = createSourcesFirstPageSetup({
   step: "industry",
   title: () => {
-    return i18n.t("onboarding.sourcesFirst.documentTitles.industry");
+    return i18n.t(($) => {
+      return $.onboarding.sourcesFirst.documentTitles.industry;
+    });
   },
   Page: OnboardingIndustryPage,
 });
@@ -218,7 +222,9 @@ export const setupOnboardingTeamPage$ = command(({ set }) => {
 export const setupOnboardingCapabilitiesPage$ = createSourcesFirstPageSetup({
   step: "capabilities",
   title: () => {
-    return i18n.t("onboarding.sourcesFirst.capabilities.title");
+    return i18n.t(($) => {
+      return $.onboarding.sourcesFirst.capabilities.title;
+    });
   },
   Page: OnboardingCapabilitiesPage,
 });
@@ -226,7 +232,9 @@ export const setupOnboardingCapabilitiesPage$ = createSourcesFirstPageSetup({
 export const setupOnboardingExperiencePage$ = createSourcesFirstPageSetup({
   step: "experience",
   title: () => {
-    return i18n.t("onboarding.sourcesFirst.documentTitles.experience");
+    return i18n.t(($) => {
+      return $.onboarding.sourcesFirst.documentTitles.experience;
+    });
   },
   Page: OnboardingExperiencePage,
 });
@@ -234,7 +242,9 @@ export const setupOnboardingExperiencePage$ = createSourcesFirstPageSetup({
 export const setupOnboardingSkillsPage$ = createSourcesFirstPageSetup({
   step: "skills",
   title: () => {
-    return i18n.t("onboarding.sourcesFirst.documentTitles.skills");
+    return i18n.t(($) => {
+      return $.onboarding.sourcesFirst.documentTitles.skills;
+    });
   },
   Page: OnboardingSkillsPage,
   watch: [watchOnboardingSkillImport$],
@@ -257,7 +267,9 @@ const watchOnboardingTelegram$ = command(
 export const setupOnboardingSlackPage$ = createSourcesFirstPageSetup({
   step: "slack",
   title: () => {
-    return i18n.t("onboarding.sourcesFirst.chatChannels.title");
+    return i18n.t(($) => {
+      return $.onboarding.sourcesFirst.chatChannels.title;
+    });
   },
   Page: OnboardingSlackPage,
   // The install finishes in the provider's own tab, so the step only learns it
@@ -276,7 +288,9 @@ export const setupOnboardingSlackPage$ = createSourcesFirstPageSetup({
 export const setupOnboardingReadyPage$ = createSourcesFirstPageSetup({
   step: "ready",
   title: () => {
-    return i18n.t("onboarding.sourcesFirst.documentTitles.ready");
+    return i18n.t(($) => {
+      return $.onboarding.sourcesFirst.documentTitles.ready;
+    });
   },
   Page: OnboardingReadyPage,
   watch: [watchOnboardingRecommendation$],

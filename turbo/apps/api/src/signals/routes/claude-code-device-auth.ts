@@ -3,7 +3,7 @@ import { command } from "ccstate";
 
 import { badRequestMessage, notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { orgRoute } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import {
@@ -12,6 +12,11 @@ import {
   completeClaudeCodeDeviceAuth$,
   startClaudeCodeDeviceAuth$,
 } from "../services/claude-code-device-auth.service";
+
+const modelProviderWriteAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+} as const;
 
 const startClaudeCodeDeviceAuthBody$ = bodyResultOf(
   claudeCodeDeviceAuthContract.start,
@@ -151,13 +156,22 @@ const cancelClaudeCodeDeviceAuthInner$ = command(
 );
 
 export const claudeCodeDeviceAuthRoutes: readonly RouteEntry[] = [
-  orgRoute(claudeCodeDeviceAuthContract.start, startClaudeCodeDeviceAuthInner$),
-  orgRoute(
-    claudeCodeDeviceAuthContract.complete,
-    completeClaudeCodeDeviceAuthInner$,
-  ),
-  orgRoute(
-    claudeCodeDeviceAuthContract.cancel,
-    cancelClaudeCodeDeviceAuthInner$,
-  ),
+  {
+    route: claudeCodeDeviceAuthContract.start,
+    handler: authRoute(modelProviderWriteAuth, startClaudeCodeDeviceAuthInner$),
+  },
+  {
+    route: claudeCodeDeviceAuthContract.complete,
+    handler: authRoute(
+      modelProviderWriteAuth,
+      completeClaudeCodeDeviceAuthInner$,
+    ),
+  },
+  {
+    route: claudeCodeDeviceAuthContract.cancel,
+    handler: authRoute(
+      modelProviderWriteAuth,
+      cancelClaudeCodeDeviceAuthInner$,
+    ),
+  },
 ];

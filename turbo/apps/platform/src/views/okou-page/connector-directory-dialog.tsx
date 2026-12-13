@@ -106,7 +106,12 @@ function DirectorySection({
             className="ml-auto gap-1.5"
             onClick={onShowAll}
           >
-            {t("chat.connectors.directory.showAll", { count: showAllCount })}
+            {t(
+              ($) => {
+                return $.chat.connectors.directory.showAll;
+              },
+              { count: showAllCount },
+            )}
             <ArrowRight size={14} aria-hidden="true" />
           </Button>
         )}
@@ -192,8 +197,15 @@ function DirectoryNoResults({
   return (
     <DirectoryEmptyState
       icon={<Search size={24} aria-hidden="true" />}
-      title={t("chat.connectors.directory.noResultsTitle", { query })}
-      body={t("chat.connectors.directory.noResultsBody")}
+      title={t(
+        ($) => {
+          return $.chat.connectors.directory.noResultsTitle;
+        },
+        { query },
+      )}
+      body={t(($) => {
+        return $.chat.connectors.directory.noResultsBody;
+      })}
       action={action}
     />
   );
@@ -214,9 +226,14 @@ function CustomConnectorDirectoryCard({
   return (
     <button
       type="button"
-      aria-label={t("connectors.card.connectAria", {
-        connector: connector.displayName,
-      })}
+      aria-label={t(
+        ($) => {
+          return $.connectors.card.connectAria;
+        },
+        {
+          connector: connector.displayName,
+        },
+      )}
       className={cn(
         DIRECTORY_SURFACE,
         "overflow-hidden text-left",
@@ -252,7 +269,9 @@ function CustomConnectorDirectoryCard({
               DIRECTORY_HAIRLINE,
             )}
           >
-            {t("chat.connectors.directory.customBadge")}
+            {t(($) => {
+              return $.chat.connectors.directory.customBadge;
+            })}
           </span>
         </span>
         <span
@@ -265,8 +284,12 @@ function CustomConnectorDirectoryCard({
       <span className="flex min-w-0 items-center gap-1 px-4 pb-3.5 text-xs text-muted-foreground">
         <span className="shrink-0">
           {connector.kind === "mcp"
-            ? t("connectors.custom.mcpType")
-            : t("connectors.custom.create.httpType")}
+            ? t(($) => {
+                return $.connectors.custom.mcpType;
+              })
+            : t(($) => {
+                return $.connectors.custom.create.httpType;
+              })}
         </span>
         <span aria-hidden="true">·</span>
         <span className="min-w-0 truncate font-mono text-muted-foreground/60">
@@ -327,7 +350,9 @@ function DirectoryCategoryChips({
       active ? "bg-state-selected text-foreground" : "text-muted-foreground",
     );
   };
-  const allCategories = t("chat.connectors.directory.allCategories");
+  const allCategories = t(($) => {
+    return $.chat.connectors.directory.allCategories;
+  });
   // This receipt describes what is actually rendered: late catalog/fallback
   // switches, count digit changes and SSH/VNC's Remote Access category all
   // change it. Selection and the rest of the directory do not.
@@ -421,7 +446,9 @@ function DirectoryDiscoverPanel({
           query={search}
           action={
             <Button type="button" variant="outline" onClick={onCreateCustom}>
-              {t("chat.connectors.directory.createCustom")}
+              {t(($) => {
+                return $.chat.connectors.directory.createCustom;
+              })}
             </Button>
           }
         />
@@ -446,7 +473,9 @@ function DirectoryDiscoverPanel({
                 return connector.slug;
               })
               .join(",")}
-            title={t("chat.connectors.directory.connected")}
+            title={t(($) => {
+              return $.chat.connectors.directory.connected;
+            })}
           >
             {model.matchedConnected.map((item) => {
               return renderCard(item, true);
@@ -460,9 +489,14 @@ function DirectoryDiscoverPanel({
                 return connector.slug;
               })
               .join(",")}
-            title={t("chat.connectors.directory.matchCount", {
-              count: model.discover.length,
-            })}
+            title={t(
+              ($) => {
+                return $.chat.connectors.directory.matchCount;
+              },
+              {
+                count: model.discover.length,
+              },
+            )}
           >
             {model.discover.map((item) => {
               return renderCard(item, false);
@@ -513,8 +547,12 @@ function DirectoryCustomPanel({
     return (
       <DirectoryEmptyState
         icon={<Plus size={24} aria-hidden="true" />}
-        title={t("chat.connectors.directory.emptyCustomTitle")}
-        body={t("chat.connectors.directory.emptyCustomBody")}
+        title={t(($) => {
+          return $.chat.connectors.directory.emptyCustomTitle;
+        })}
+        body={t(($) => {
+          return $.chat.connectors.directory.emptyCustomBody;
+        })}
       />
     );
   }
@@ -534,7 +572,11 @@ function DirectoryCustomPanel({
   return (
     <>
       {connectors.length > 0 && (
-        <DirectorySection title={t("chat.connectors.directory.tabCustom")}>
+        <DirectorySection
+          title={t(($) => {
+            return $.chat.connectors.directory.tabCustom;
+          })}
+        >
           {connectors.map(renderCard)}
         </DirectorySection>
       )}
@@ -554,7 +596,9 @@ function DirectorySourceStatus({
     <LoadErrorRow message={message} />
   ) : (
     <LoadingSkeleton
-      label={t("connectors.catalog.directory.loading")}
+      label={t(($) => {
+        return $.connectors.catalog.directory.loading;
+      })}
       variant="cards"
       className="py-4"
     />
@@ -577,7 +621,9 @@ function DirectoryToolbar({
     <>
       <DialogHeader className="shrink-0 px-6 pt-6">
         <DialogTitle className="text-lg">
-          {t("chat.connectors.title")}
+          {t(($) => {
+            return $.chat.connectors.title;
+          })}
         </DialogTitle>
       </DialogHeader>
       <div className="shrink-0 px-6 pt-4">
@@ -586,13 +632,19 @@ function DirectoryToolbar({
           onValueChange={(value: string) => {
             onTabChange(value as ConnectorDirectoryTab);
           }}
-          aria-label={t("chat.connectors.title")}
+          aria-label={t(($) => {
+            return $.chat.connectors.title;
+          })}
         >
           <SegmentControlItem value="discover">
-            {t("chat.connectors.directory.tabDiscover")}
+            {t(($) => {
+              return $.chat.connectors.directory.tabDiscover;
+            })}
           </SegmentControlItem>
           <SegmentControlItem value="custom">
-            {t("chat.connectors.directory.tabCustom")}
+            {t(($) => {
+              return $.chat.connectors.directory.tabCustom;
+            })}
           </SegmentControlItem>
         </SegmentControl>
       </div>
@@ -605,7 +657,9 @@ function DirectoryToolbar({
         <Input
           type="text"
           className="pl-9"
-          placeholder={t("chat.connectors.find")}
+          placeholder={t(($) => {
+            return $.chat.connectors.find;
+          })}
           value={search}
           onChange={(event) => {
             onSearchChange(event.target.value);
@@ -899,14 +953,18 @@ export function ConnectorDirectoryDialog({
     accountsLoadable.state === "hasData" ? null : (
       <DirectorySourceStatus
         state={accountsLoadable.state}
-        message={t("connectors.accounts.accountsUnavailable")}
+        message={t(($) => {
+          return $.connectors.accounts.accountsUnavailable;
+        })}
       />
     );
   const customStatus =
     customConnectorState === "hasData" ? null : (
       <DirectorySourceStatus
         state={customConnectorState}
-        message={t("connectors.catalog.directory.customLoadFailed")}
+        message={t(($) => {
+          return $.connectors.catalog.directory.customLoadFailed;
+        })}
       />
     );
 
@@ -920,9 +978,13 @@ export function ConnectorDirectoryDialog({
     chipCatalog,
     search,
     category,
-    otherCategoryLabel: t("chat.connectors.directory.otherCategory"),
+    otherCategoryLabel: t(($) => {
+      return $.chat.connectors.directory.otherCategory;
+    }),
     categoryCounts,
-    headShelfLabel: t("connectors.catalog.shelf.popular"),
+    headShelfLabel: t(($) => {
+      return $.connectors.catalog.shelf.popular;
+    }),
   });
   const detailConnector = state.directoryDetailSlug
     ? model.bySlug.get(state.directoryDetailSlug)

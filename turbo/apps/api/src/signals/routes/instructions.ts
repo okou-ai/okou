@@ -14,7 +14,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { conflict, resourceUnavailable } from "../../lib/error";
 import { nowDate } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import { db$, writeDb$ } from "../external/db";
@@ -192,16 +192,29 @@ const updateInstructions$ = command(
   },
 );
 
-const readInstructionsRoute = bindOrgAuth({
-  requiredCapability: "instructions:read",
-  accept: ["session", "pat", "agent"],
-});
-const updateInstructionsRoute = bindOrgAuth({
-  requiredCapability: "instructions:write",
-  accept: ["session", "pat", "agent"],
-});
-
 export const instructionsRoutes: readonly RouteEntry[] = [
-  readInstructionsRoute(instructionsContract.get, readInstructions$),
-  updateInstructionsRoute(instructionsContract.update, updateInstructions$),
+  {
+    route: instructionsContract.get,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "instructions:read",
+        accept: ["session", "pat", "agent"],
+      },
+      readInstructions$,
+    ),
+  },
+  {
+    route: instructionsContract.update,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "instructions:write",
+        accept: ["session", "pat", "agent"],
+      },
+      updateInstructions$,
+    ),
+  },
 ];
