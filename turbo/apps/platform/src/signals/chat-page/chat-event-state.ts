@@ -2,18 +2,7 @@ import type { ChatThreadServiceTier } from "@okouai/api-contracts/contracts/chat
 import { isCancelledRunEvent } from "./chat-run-lifecycle.ts";
 import type { ChatEvent } from "./chat-event-types.ts";
 
-import type {
-  SemanticChatEventState,
-  SemanticChatGroups,
-} from "@okouai/api-contracts/contracts/chat-event-semantics";
-
-export function queuedEventsFromSemanticEvents(
-  semanticEvents: readonly SemanticChatEventState[],
-) {
-  return semanticEvents.flatMap(({ event, isQueued }) => {
-    return isQueued && event.eventType === "input.automation" ? [event] : [];
-  });
-}
+import type { SemanticChatGroups } from "@okouai/api-contracts/contracts/chat-event-semantics";
 
 export function lastAssistantCancelledFromGroups(
   groups: SemanticChatGroups,

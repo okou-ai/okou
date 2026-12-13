@@ -1,3 +1,4 @@
+import { createOptimisticEdits } from "../chat-database/optimistic-edits.ts";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import {
   expandProject$,
@@ -61,57 +62,57 @@ const EMPTY_PROJECTS: readonly Project[] = Object.freeze([]);
 const projectState$ = computed((get) => {
   get(authenticatedSessionKey$);
   get(rootVersion$);
+  const events$ = state<zInfer<typeof projectEventQueryResultSchema> | null>(
+    null,
+  );
+  const persistedIds$ = computed((get) => {
+    return new Set(
+      get(events$)?.events.map((event) => {
+        return event.id;
+      }),
+    );
+  });
   return {
-    events$: state<zInfer<typeof projectEventQueryResultSchema> | null>(null),
+    events$,
     initialSync$: state<Promise<void> | null>(null),
     initialSyncSettled$: state(false),
-    optimisticCreates$: state<
-      readonly {
-        readonly eventId: string;
-        readonly project: Project;
-        readonly confirmation: Promise<unknown>;
-        readonly confirmed: boolean;
-      }[]
-    >([]),
-    optimisticRenames$: state<readonly OptimisticProjectRename[]>([]),
-    optimisticArchives$: state<readonly OptimisticProjectArchive[]>([]),
-    optimisticMoves$: state<readonly OptimisticProjectMove[]>([]),
-    optimisticDeletes$: state<readonly OptimisticProjectDelete[]>([]),
+    creates: createOptimisticEdits<{
+      readonly id: string;
+      readonly project: Project;
+      readonly confirmation: Promise<unknown>;
+      readonly confirmed: boolean;
+    }>(persistedIds$, () => {
+      return null;
+    }),
+    renames: createOptimisticEdits<OptimisticProjectRename>(
+      persistedIds$,
+      (edit) => {
+        return edit.projectId;
+      },
+    ),
+    archives: createOptimisticEdits<OptimisticProjectArchive>(
+      persistedIds$,
+      (edit) => {
+        return edit.projectId;
+      },
+    ),
+    // Reorders serialize across the entire list, including compacted predecessors.
+    moves: createOptimisticEdits<OptimisticProjectMove>(persistedIds$, () => {
+      return "order";
+    }),
+    deletes: createOptimisticEdits<OptimisticProjectDelete>(
+      persistedIds$,
+      () => {
+        return null;
+      },
+    ),
   };
 });
-// Each buffer edits one field. A persisted edit also settles earlier local
-// edits of that Project's field, so an unpersisted predecessor cannot win.
-function unsettledProjectEdits<
-  T extends Pick<ProjectEvent, "id" | "projectId">,
->(edits: readonly T[], persistedIds: ReadonlySet<string>) {
-  const settledThrough = new Map<string, number>();
-  for (const [index, edit] of edits.entries()) {
-    if (persistedIds.has(edit.id)) {
-      settledThrough.set(edit.projectId, index);
-    }
-  }
-  return edits.filter((edit, index) => {
-    return index > (settledThrough.get(edit.projectId) ?? -1);
-  });
-}
-// Reorders are serialized across the Project list. Confirming one operation
-// settles its predecessors, including requests absent from a compacted stream.
-function unsettledMoves(
-  moves: readonly OptimisticProjectMove[],
-  persistedIds: ReadonlySet<string>,
-) {
-  let settledThrough = -1;
-  for (const [index, move] of moves.entries()) {
-    if (persistedIds.has(move.id)) {
-      settledThrough = index;
-    }
-  }
-  return moves.slice(settledThrough + 1);
-}
+
 export const projects$ = computed((get) => {
   const owner = get(projectState$);
   const value = get(owner.events$);
-  const optimisticCreates = get(owner.optimisticCreates$);
+  const optimisticCreates = get(owner.creates.pending$);
   if (
     !value?.snapshot?.projects.length &&
     !value?.events.length &&
@@ -119,51 +120,32 @@ export const projects$ = computed((get) => {
   ) {
     return EMPTY_PROJECTS;
   }
-  const persistedIds = new Set(
-    value?.events.map((event) => {
-      return event.id;
+  const creations = optimisticCreates.map((event) => {
+    return event.project;
+  });
+  const pending = new Map(
+    get(owner.renames.pending$).map((event) => {
+      return [event.projectId, event];
     }),
   );
-  const creations = optimisticCreates
-    .filter((event) => {
-      return !persistedIds.has(event.eventId);
-    })
-    .map((event) => {
-      return event.project;
-    });
-  const pending = new Map(
-    unsettledProjectEdits(get(owner.optimisticRenames$), persistedIds).map(
-      (event) => {
-        return [event.projectId, event];
-      },
-    ),
-  );
   const pendingArchives = new Map(
-    unsettledProjectEdits(get(owner.optimisticArchives$), persistedIds).map(
-      (event) => {
-        return [event.projectId, event];
-      },
-    ),
+    get(owner.archives.pending$).map((event) => {
+      return [event.projectId, event];
+    }),
   );
   const pendingOrders = new Map(
-    unsettledMoves(get(owner.optimisticMoves$), persistedIds).flatMap(
-      (move) => {
-        return move.updates.map((update) => {
-          return [update.projectId, update.sortOrder] as const;
-        });
-      },
-    ),
+    get(owner.moves.pending$).flatMap((move) => {
+      return move.updates.map((update) => {
+        return [update.projectId, update.sortOrder] as const;
+      });
+    }),
   );
   const pendingDeletes = new Set(
-    get(owner.optimisticDeletes$)
-      .filter((event) => {
-        return !persistedIds.has(event.id);
-      })
-      .map((event) => {
-        return event.projectId;
-      }),
+    get(owner.deletes.pending$).map((event) => {
+      return event.projectId;
+    }),
   );
-  return replayProjectEvents(
+  const projects = replayProjectEvents(
     [...creations, ...(value?.snapshot?.projects ?? [])],
     value?.events ?? [],
   )
@@ -189,8 +171,9 @@ export const projects$ = computed((get) => {
         : renamed;
       const sortOrder = pendingOrders.get(project.id);
       return sortOrder === undefined ? archived : { ...archived, sortOrder };
-    })
-    .sort(compareProjectSortOrder);
+    });
+  // Replay already orders the list. Only local rank changes can reorder it.
+  return pendingOrders.size ? projects.sort(compareProjectSortOrder) : projects;
 });
 
 /**
@@ -199,15 +182,10 @@ export const projects$ = computed((get) => {
  */
 export const unconfirmedProjectIds$ = computed((get) => {
   const owner = get(projectState$);
-  const persistedIds = new Set(
-    get(owner.events$)?.events.map((event) => {
-      return event.id;
-    }),
-  );
   return new Set(
-    get(owner.optimisticCreates$)
+    get(owner.creates.pending$)
       .filter((event) => {
-        return !event.confirmed && !persistedIds.has(event.eventId);
+        return !event.confirmed;
       })
       .map((event) => {
         return event.project.id;
@@ -227,7 +205,7 @@ export const deletedProjectIds$ = computed((get): ReadonlySet<string> => {
       ids.add(event.projectId);
     }
   }
-  for (const event of get(owner.optimisticDeletes$)) {
+  for (const event of get(owner.deletes.edits$)) {
     ids.add(event.projectId);
   }
   return ids;
@@ -251,30 +229,11 @@ export const syncProjects$ = command(
     if (result.events.length === 0) {
       return;
     }
-    const persistedIds = new Set(
-      result.events.map((event) => {
-        return event.id;
-      }),
-    );
-    set(owner.optimisticCreates$, (events) => {
-      return events.filter((event) => {
-        return !persistedIds.has(event.eventId);
-      });
-    });
-    set(owner.optimisticRenames$, (events) => {
-      return unsettledProjectEdits(events, persistedIds);
-    });
-    set(owner.optimisticArchives$, (events) => {
-      return unsettledProjectEdits(events, persistedIds);
-    });
-    set(owner.optimisticMoves$, (moves) => {
-      return unsettledMoves(moves, persistedIds);
-    });
-    set(owner.optimisticDeletes$, (events) => {
-      return events.filter((event) => {
-        return !persistedIds.has(event.id);
-      });
-    });
+    set(owner.creates.reconcile$);
+    set(owner.renames.reconcile$);
+    set(owner.archives.reconcile$);
+    set(owner.moves.reconcile$);
+    set(owner.deletes.reconcile$);
   },
 );
 const hydrateProjectCache$ = command(
@@ -374,11 +333,9 @@ function operation() {
 }
 export const waitForProjectCreation$ = command(
   async ({ get }, id: string, signal: AbortSignal) => {
-    const creation = get(get(projectState$).optimisticCreates$).find(
-      (event) => {
-        return event.project.id === id;
-      },
-    );
+    const creation = get(get(projectState$).creates.edits$).find((event) => {
+      return event.project.id === id;
+    });
     if (creation) {
       await creation.confirmation;
     }
@@ -417,11 +374,11 @@ export const createProject$ = command(
       [201],
       signal,
     );
-    set(owner.optimisticCreates$, (events) => {
+    set(owner.creates.edits$, (events) => {
       return [
         ...events,
         {
-          eventId,
+          id: eventId,
           project: {
             id: eventId,
             name: name.trim(),
@@ -459,11 +416,9 @@ export const createProject$ = command(
     set(closeProjectDialog$, dialog);
     const result = await confirmation;
     signal.throwIfAborted();
-    set(owner.optimisticCreates$, (events) => {
+    set(owner.creates.edits$, (events) => {
       return events.map((event) => {
-        return event.eventId === eventId
-          ? { ...event, confirmed: true }
-          : event;
+        return event.id === eventId ? { ...event, confirmed: true } : event;
       });
     });
     return result.body;
@@ -525,13 +480,13 @@ export const reorderProject$ = command(
     }
     const owner = get(projectState$);
     const eventId = operation();
-    const previous = get(owner.optimisticMoves$).at(-1)?.confirmation;
+    const previous = get(owner.moves.edits$).at(-1)?.confirmation;
     const confirmation = set(
       persistProjectMove$,
       { projectId, targetId, side, eventId, previous },
       signal,
     );
-    set(owner.optimisticMoves$, (moves) => {
+    set(owner.moves.edits$, (moves) => {
       return [...moves, { id: eventId, updates, confirmation }];
     });
     // Failure or cancellation does not establish whether the server committed.
@@ -545,7 +500,7 @@ export const renameProject$ = command(
     signal.throwIfAborted();
     const owner = get(projectState$);
     const eventId = operation();
-    set(owner.optimisticRenames$, (events) => {
+    set(owner.renames.edits$, (events) => {
       return [
         ...events,
         {
@@ -577,7 +532,7 @@ export const setProjectArchived$ = command(
     const project = get(projects$).find((item) => {
       return item.id === id;
     });
-    set(owner.optimisticArchives$, (events) => {
+    set(owner.archives.edits$, (events) => {
       return [
         ...events,
         {
@@ -605,7 +560,7 @@ export const setProjectArchived$ = command(
 export const markProjectDeletedOptimistically$ = command(
   ({ get, set }, projectId: string, eventId: string) => {
     const owner = get(projectState$);
-    set(owner.optimisticDeletes$, (events) => {
+    set(owner.deletes.edits$, (events) => {
       return [...events, { id: eventId, projectId }];
     });
   },

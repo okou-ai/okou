@@ -9,10 +9,7 @@ import {
   settingsDialogOpen$,
 } from "../okou-page/settings/settings-dialog.ts";
 import { chatEventTreePlan } from "./chat-event-body-blocks.ts";
-import {
-  registerChatEventChangeHandler$,
-  type ChatEventChangeHandler,
-} from "./chat-event-change-registry.ts";
+import { registerChatEventChangeHandler$ } from "./chat-event-change-registry.ts";
 import type { ChatEventSignals } from "./chat-event-signals.ts";
 import type { ChatEvent } from "./chat-event-types.ts";
 
@@ -60,46 +57,40 @@ export function createPresentationPaywallNotification(
     );
   });
 
-  const handleEvents$ = command(
-    async (
-      { get, set },
-      _handler: ChatEventChangeHandler,
-      signal: AbortSignal,
-    ) => {
-      const runId = get(latestRunId$);
-      if (
-        !runId ||
-        get(openedRun$) === runId ||
-        !get(isDisplayed$) ||
-        !get(newResponseRunIds$).has(runId)
-      ) {
-        return;
-      }
+  const handleEvents$ = command(async ({ get, set }, signal: AbortSignal) => {
+    const runId = get(latestRunId$);
+    if (
+      !runId ||
+      get(openedRun$) === runId ||
+      !get(isDisplayed$) ||
+      !get(newResponseRunIds$).has(runId)
+    ) {
+      return;
+    }
 
-      if (
-        !hasPresentationLimitRefusal(get(events$), threadId, runId) ||
-        !(await get(isFreeBillingPlan$))
-      ) {
-        return;
-      }
+    if (
+      !hasPresentationLimitRefusal(get(events$), threadId, runId) ||
+      !(await get(isFreeBillingPlan$))
+    ) {
+      return;
+    }
 
-      signal.throwIfAborted();
-      if (
-        get(latestRunId$) !== runId ||
-        get(openedRun$) === runId ||
-        !get(isDisplayed$) ||
-        get(settingsDialogOpen$)
-      ) {
-        return;
-      }
-      set(openedRun$, runId);
-      await set(
-        openSettingsBillingPlansDialog$,
-        "presentation_prompt_limit",
-        get(pageSignal$),
-      );
-    },
-  );
+    signal.throwIfAborted();
+    if (
+      get(latestRunId$) !== runId ||
+      get(openedRun$) === runId ||
+      !get(isDisplayed$) ||
+      get(settingsDialogOpen$)
+    ) {
+      return;
+    }
+    set(openedRun$, runId);
+    await set(
+      openSettingsBillingPlansDialog$,
+      "presentation_prompt_limit",
+      get(pageSignal$),
+    );
+  });
 
   return command(({ set }, signal: AbortSignal) => {
     set(

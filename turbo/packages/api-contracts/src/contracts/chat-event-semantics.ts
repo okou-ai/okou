@@ -88,7 +88,6 @@ function isHiddenSemanticChatEvent(
   context: {
     readonly interruptedRunIds: ReadonlySet<string>;
     readonly automationInputIds: ReadonlySet<string>;
-    readonly recalledIds: ReadonlySet<string>;
     readonly replacedIds: ReadonlySet<string>;
   },
 ): boolean {
@@ -99,7 +98,6 @@ function isHiddenSemanticChatEvent(
     (event.eventType === "input.rejected" &&
       event.revokesEventId !== undefined &&
       context.automationInputIds.has(event.revokesEventId)) ||
-    context.recalledIds.has(event.id) ||
     context.replacedIds.has(event.id)
   );
 }
@@ -115,21 +113,15 @@ export function semanticChatEventsFromChatEvents(
   events: readonly ChatEvent[],
 ): SemanticChatEventState[] {
   const interruptedRunIds = new Set<string>();
-  const recalledIds = new Set<string>();
   const replacedIds = new Set<string>();
   const automationInputIds = new Set<string>();
-  const inputCreatedAtById = new Map<string, string>();
-  const inputOriginIdById = new Map<string, string>();
+  const origins = new Map<string, ChatEvent>();
   for (const event of events) {
     if (isInterruptControlEvent(event) && event.interruptsRunId) {
       interruptedRunIds.add(event.interruptsRunId);
     }
     if (event.revokesEventId) {
-      if (isRecallControlEvent(event)) {
-        recalledIds.add(event.revokesEventId);
-      } else {
-        replacedIds.add(event.revokesEventId);
-      }
+      replacedIds.add(event.revokesEventId);
     }
     if (event.eventType === "input.automation") {
       automationInputIds.add(event.id);
@@ -139,14 +131,10 @@ export function semanticChatEventsFromChatEvents(
     // Delivery appends a new event, but does not start another user-facing work
     // interval or another user turn.
     if (isChatInputEventType(event.eventType)) {
-      const previousCreatedAt = event.revokesEventId
-        ? inputCreatedAtById.get(event.revokesEventId)
+      const previous = event.revokesEventId
+        ? origins.get(event.revokesEventId)
         : undefined;
-      const previousOriginId = event.revokesEventId
-        ? inputOriginIdById.get(event.revokesEventId)
-        : undefined;
-      inputCreatedAtById.set(event.id, previousCreatedAt ?? event.createdAt);
-      inputOriginIdById.set(event.id, previousOriginId ?? event.id);
+      origins.set(event.id, previous ?? event);
     }
   }
 
@@ -155,7 +143,6 @@ export function semanticChatEventsFromChatEvents(
       isHiddenSemanticChatEvent(event, {
         interruptedRunIds,
         automationInputIds,
-        recalledIds,
         replacedIds,
       })
     ) {
@@ -175,6 +162,7 @@ export function semanticChatEventsFromChatEvents(
 
     // User prompts always stay in the conversation, even before a run picks
     // them up. Only automation events without a run wait in the queue bar.
+    const origin = origins.get(event.id);
     const isQueued =
       event.eventType === "input.automation" &&
       event.runId === undefined &&
@@ -183,8 +171,8 @@ export function semanticChatEventsFromChatEvents(
       {
         event,
         isQueued,
-        inputCreatedAt: inputCreatedAtById.get(event.id),
-        inputOriginId: inputOriginIdById.get(event.id),
+        inputCreatedAt: origin?.createdAt,
+        inputOriginId: origin?.id,
       },
     ];
   });
@@ -193,71 +181,46 @@ export function semanticChatEventsFromChatEvents(
 export function orderSemanticEventsByRunTurn<T extends SemanticChatEventState>(
   events: readonly T[],
 ): T[] {
-  const items: { order: number; events: T[] }[] = [];
-  const itemByRunId = new Map<string, (typeof items)[number]>();
-
-  for (const semanticEvent of events) {
-    const runId = semanticEvent.event.runId;
-    if (runId === undefined) {
-      items.push({ order: items.length, events: [semanticEvent] });
-      continue;
+  const turns: T[][] = [];
+  const byRun = new Map<string, T[]>();
+  for (const item of events) {
+    const runId = item.event.runId;
+    const turn = runId === undefined ? undefined : byRun.get(runId);
+    if (turn) {
+      turn.push(item);
+    } else {
+      const next = [item];
+      turns.push(next);
+      if (runId !== undefined) {
+        byRun.set(runId, next);
+      }
     }
-    const existing = itemByRunId.get(runId);
-    if (existing) {
-      existing.events.push(semanticEvent);
-      continue;
-    }
-    const item = { order: items.length, events: [semanticEvent] };
-    itemByRunId.set(runId, item);
-    items.push(item);
   }
-
-  return items
-    .sort((left, right) => {
-      return left.order - right.order;
-    })
-    .flatMap((item) => {
-      return item.events;
-    });
-}
-
-function shouldMergeSemanticEvent<T extends SemanticChatEventState>(
-  group: SemanticChatEventGroup<T>,
-  semanticEvent: T,
-): boolean {
-  if (
-    group.role !== chatEventCompatibilityRole(semanticEvent.event.eventType)
-  ) {
-    return false;
-  }
-  if (group.role !== "assistant") {
-    return true;
-  }
-  const groupRunId = group.events.find((entry) => {
-    return entry.event.runId !== undefined;
-  })?.event.runId;
-  const eventRunId = semanticEvent.event.runId;
-  return (
-    groupRunId === undefined ||
-    eventRunId === undefined ||
-    groupRunId === eventRunId
-  );
+  return turns.flat();
 }
 
 function groupSemanticEvents<T extends SemanticChatEventState>(
   events: readonly T[],
 ): SemanticChatEventGroup<T>[] {
   const groups: SemanticChatEventGroup<T>[] = [];
-  for (const semanticEvent of events) {
-    const lastGroup = groups.at(-1);
-    if (lastGroup && shouldMergeSemanticEvent(lastGroup, semanticEvent)) {
-      lastGroup.events.push(semanticEvent);
-      continue;
+  let assistantRunId: string | undefined;
+  for (const item of events) {
+    const { runId, eventType } = item.event;
+    const role = chatEventCompatibilityRole(eventType);
+    const current = groups.at(-1);
+    if (
+      current?.role !== role ||
+      (role === "assistant" &&
+        assistantRunId !== undefined &&
+        runId !== undefined &&
+        runId !== assistantRunId)
+    ) {
+      groups.push({ role, events: [item] });
+      assistantRunId = runId;
+    } else {
+      current.events.push(item);
+      assistantRunId ??= runId;
     }
-    groups.push({
-      role: chatEventCompatibilityRole(semanticEvent.event.eventType),
-      events: [semanticEvent],
-    });
   }
   return groups;
 }

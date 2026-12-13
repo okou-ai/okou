@@ -10,7 +10,7 @@ import {
   navigateImageLightbox$,
 } from "../okou-page/attachment-chips.ts";
 import { pageSignal$ } from "../page-signal.ts";
-import type { EventImageGroupProjection } from "./chat-panel-signals.ts";
+import type { ChatEventGroup } from "./chat-event.ts";
 import type { ThreadSidebarSignals } from "./thread-sidebar.ts";
 
 export type EventImageNavigationDirection = "previous" | "next";
@@ -35,7 +35,7 @@ export interface ThreadImageNavigationSignals {
 }
 
 function createEventImageNavigation(
-  groups$: Computed<readonly EventImageGroupProjection[]>,
+  groups$: Computed<readonly ChatEventGroup[]>,
   selection$: Computed<ImageSelection | null>,
   select$: Command<void, [ImageArtifactNavigationItem, string, boolean]>,
 ): EventImageNavigationSignals {
@@ -45,7 +45,7 @@ function createEventImageNavigation(
       return {};
     }
     const group = get(groups$).find((candidate) => {
-      return candidate.id === selection.groupId;
+      return candidate.beginEventId === selection.groupId;
     });
     if (!group) {
       return {};
@@ -96,7 +96,7 @@ function createEventImageNavigation(
 /** Each surface owns its current URL and group. Switching never enumerates thread artifacts. */
 export function createThreadImageNavigationSignals(
   threadId: string,
-  groups$: Computed<readonly EventImageGroupProjection[]>,
+  groups$: Computed<readonly ChatEventGroup[]>,
   sidebar: Pick<ThreadSidebarSignals, "target$" | "openAttachment$">,
 ): ThreadImageNavigationSignals {
   return {
@@ -105,7 +105,7 @@ export function createThreadImageNavigationSignals(
         return group.events.some((event) => {
           return event.id === eventId;
         });
-      })?.id;
+      })?.beginEventId;
     }),
     lightbox: createEventImageNavigation(
       groups$,

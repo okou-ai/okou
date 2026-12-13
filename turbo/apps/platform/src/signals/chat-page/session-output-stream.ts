@@ -1,5 +1,4 @@
 import { command } from "ccstate";
-import type { ClientChatEvent as PersistedChatEvent } from "@okouai/api-contracts/contracts/chat-threads";
 import { sessionOutputDeltaSchema } from "@okouai/api-contracts/validators/realtime";
 import { setAblyPayloadLoop$ } from "../realtime.ts";
 import { logger } from "../log.ts";
@@ -15,7 +14,8 @@ export function createSessionOutputStreamSignals(
   {
     chatEvents$,
     activeRunId$,
-  }: Pick<ChatEventSignals, "chatEvents$" | "activeRunId$">,
+    persistedIds$,
+  }: Pick<ChatEventSignals, "chatEvents$" | "activeRunId$" | "persistedIds$">,
 ) {
   const receive$ = command(
     async (
@@ -32,11 +32,9 @@ export function createSessionOutputStreamSignals(
       ) {
         return false;
       }
-      const events = get(chatEvents$);
-      const persisted = events.filter((event): event is PersistedChatEvent => {
-        return event.seqId !== undefined;
-      });
-      if (set(appendOptimisticSessionOutput$, result.data, persisted)) {
+      if (
+        set(appendOptimisticSessionOutput$, result.data, get(persistedIds$))
+      ) {
         await set(notifyChatEventsChanged$, chatEvents$, signal);
       }
       return false;

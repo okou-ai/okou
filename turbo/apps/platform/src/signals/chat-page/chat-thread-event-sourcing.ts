@@ -1,3 +1,4 @@
+import { createOptimisticEdits } from "../chat-database/optimistic-edits.ts";
 import { activeRoute$ } from "../active-route.ts";
 import { apiClient$ } from "../api-client.ts";
 import { updateDocumentTitle$ } from "../document-title.ts";
@@ -7,7 +8,6 @@ import { queryChatThreadEventDatabase$ } from "../chat-database/signals.ts";
 import { command, computed, state, type Command } from "ccstate";
 import { chatThreadMetadataContract } from "@okouai/api-contracts/client/chat-threads";
 import type {
-  ChatThreadEvent,
   ChatThreadMetadata,
   ChatThreadSnapshotProjection,
   ChatThreadWorkspace,
@@ -39,23 +39,9 @@ import type {
   OptimisticChatThreadEventInput,
 } from "./chat-thread-event-types.ts";
 
-interface ChatThreadEventData {
-  readonly snapshot: readonly ChatThreadSnapshotProjection[];
-  readonly events: readonly ChatThreadEvent[];
-}
-
-interface ChatThreadSnapshotData {
-  readonly chatThreads: readonly ChatThreadSnapshotProjection[];
-  readonly latestEventId: string | null;
+type ChatThreadEventState = ChatThreadEventQueryResult & {
   readonly latestSeqId: number | null;
-}
-
-interface ChatThreadEventState {
-  readonly snapshot: ChatThreadSnapshotData | null;
-  readonly events: readonly ChatThreadEvent[];
-  readonly latestEventId: string | null;
-  readonly latestSeqId: number | null;
-}
+};
 
 export interface ThreadMeta {
   readonly id: string;
@@ -120,15 +106,25 @@ interface ThreadMetadataShortcutResponse {
   >;
 }
 
-const optimisticChatThreadEventsState$ = state<
-  readonly OptimisticChatThreadEvent[]
->([]);
 const chatThreadEventState$ = state<ChatThreadEventState>({
   snapshot: null,
   events: [],
-  latestEventId: null,
   latestSeqId: null,
 });
+const persistedThreads$ = computed((get) => {
+  const { snapshot, events } = get(chatThreadEventState$);
+  return replayChatThreadEvents(snapshot?.chatThreads ?? [], events);
+});
+const threadEdits = createOptimisticEdits<OptimisticChatThreadEvent>(
+  computed((get) => {
+    return new Set(
+      get(chatThreadEventState$).events.map((event) => {
+        return event.id;
+      }),
+    );
+  }),
+  optimisticThreadField,
+);
 const bootstrapThreadMetaState$ = state<
   ReadonlyMap<string, BootstrapThreadMetaEntry>
 >(new Map());
@@ -196,42 +192,11 @@ const initialChatThreadEventCacheHydrated$ = computed((get) => {
 
 const optimisticChatThreadCreateIds$ = computed((get): ReadonlySet<string> => {
   return new Set(
-    get(optimisticChatThreadEventsState$).flatMap((event) => {
+    get(threadEdits.edits$).flatMap((event) => {
       return event.kind === "created" ? [event.chatThreadId] : [];
     }),
   );
 });
-
-function filterUnsettledOptimisticChatThreadEvents(
-  optimistic: readonly OptimisticChatThreadEvent[],
-  persisted: ChatThreadEventData,
-): OptimisticChatThreadEvent[] {
-  if (optimistic.length === 0) {
-    return [];
-  }
-  const persistedEventIds = new Set(
-    persisted.events.map((event) => {
-      return event.id;
-    }),
-  );
-  // A persisted edit also settles earlier local edits of the same thread
-  // field. Replay applies optimistic events last, so one that never persisted
-  // would otherwise override the confirmed value that followed it.
-  const settledThrough = new Map<string, number>();
-  for (const [index, event] of optimistic.entries()) {
-    const field = optimisticThreadField(event);
-    if (field !== null && persistedEventIds.has(event.id)) {
-      settledThrough.set(field, index);
-    }
-  }
-  return optimistic.filter((event, index) => {
-    if (persistedEventIds.has(event.id)) {
-      return false;
-    }
-    const field = optimisticThreadField(event);
-    return field === null || index > (settledThrough.get(field) ?? -1);
-  });
-}
 
 /**
  * The thread field an event sets, keyed by thread. Activity touches, creation
@@ -307,38 +272,20 @@ function replayRetainedBases(
 }
 
 /**
- * The page knows a hidden thread only once it is retained. Hidden rows of a
- * snapshot, which an older API still publishes, and hidden threads the stream
- * merely mentions are left out, so opening one always reads its metadata.
- */
-function replayWithRetainedHiddenThreads(
-  snapshot: readonly ChatThreadSnapshotProjection[],
-  events: readonly ChatThreadEventView[],
-  retained: ReadonlyMap<string, RetainedHiddenThread>,
-): EventDrivenChatThread[] {
-  return replayRetainedBases(snapshot, events, retained).filter((thread) => {
-    return !thread.hidden || retained.has(thread.id);
-  });
-}
-
-/**
  * Folds the persisted state into each retained thread, and retains a thread
  * the page already knew when this state hides it. A replacement snapshot past
  * a base's position folded events that base never received, so it turns stale
  * until its metadata is read again.
  */
 function retainHiddenThreads(
+  threads: readonly EventDrivenChatThread[],
   state: ChatThreadEventState,
   retained: ReadonlyMap<string, RetainedHiddenThread>,
   known: ReadonlyMap<string, unknown>,
 ): ReadonlyMap<string, RetainedHiddenThread> {
   const snapshotSeqId = state.snapshot?.latestSeqId ?? null;
   const next = new Map<string, RetainedHiddenThread>();
-  for (const thread of replayRetainedBases(
-    state.snapshot?.chatThreads ?? [],
-    state.events,
-    retained,
-  )) {
+  for (const thread of threads) {
     const previous = retained.get(thread.id);
     if (!thread.hidden || (previous === undefined && !known.has(thread.id))) {
       continue;
@@ -363,33 +310,27 @@ const applyPersistedChatThreadEventResult$ = command(
     result: ChatThreadEventQueryResult,
     signal: AbortSignal,
   ): void => {
-    const lastEvent = result.events.at(-1);
+    const known = get(canonicalThreadMetaMap$);
+    const retained = get(retainedHiddenThreadsState$);
     const state: ChatThreadEventState = {
-      snapshot:
-        result.snapshot === null
-          ? null
-          : {
-              chatThreads: result.snapshot.chatThreads,
-              latestEventId: result.snapshot.latestEventId,
-              latestSeqId: result.snapshot.latestSeqId,
-            },
-      events: result.events,
-      latestEventId: lastEvent?.id ?? result.snapshot?.latestEventId ?? null,
-      latestSeqId: lastEvent?.seqId ?? result.snapshot?.latestSeqId ?? null,
+      ...result,
+      latestSeqId:
+        result.events.at(-1)?.seqId ?? result.snapshot?.latestSeqId ?? null,
     };
+    set(chatThreadEventState$, state);
+    const threads =
+      retained.size === 0
+        ? get(persistedThreads$)
+        : replayRetainedBases(
+            result.snapshot?.chatThreads ?? [],
+            result.events,
+            retained,
+          );
     set(
       retainedHiddenThreadsState$,
-      retainHiddenThreads(
-        state,
-        get(retainedHiddenThreadsState$),
-        get(canonicalThreadMetaMap$),
-      ),
+      retainHiddenThreads(threads, state, retained, known),
     );
-    set(chatThreadEventState$, state);
-    set(reconcileOptimisticChatThreadEvents$, {
-      snapshot: state.snapshot?.chatThreads ?? [],
-      events: state.events,
-    });
+    set(threadEdits.reconcile$);
     set(syncCurrentChatThreadDocumentTitle$, signal);
   },
 );
@@ -449,40 +390,29 @@ export const initializeChatThreadEventSource$ = command(
   },
 );
 
-const chatThreadsSnapshot$ = computed((get) => {
-  return get(chatThreadEventState$).snapshot?.chatThreads ?? [];
-});
-
-const allChatThreadsEvents$ = computed((get) => {
-  const state = get(chatThreadEventState$);
-  const persistedData: ChatThreadEventData = {
-    snapshot: state.snapshot?.chatThreads ?? [],
-    events: state.events,
-  };
-  const persisted = persistedData.events;
-  const optimistic = filterUnsettledOptimisticChatThreadEvents(
-    get(optimisticChatThreadEventsState$),
-    persistedData,
-  );
-  return [...persisted, ...optimistic] satisfies ChatThreadEventView[];
-});
-
-// Hidden threads remain addressable; visibility only filters list consumers.
+// Unknown hidden threads stay out until their metadata is read. Reuse the
+// persisted projection when there is no retained base or local overlay.
 const allEventDrivenChatThreads$ = computed((get) => {
-  return replayWithRetainedHiddenThreads(
-    get(chatThreadsSnapshot$),
-    get(allChatThreadsEvents$),
-    get(retainedHiddenThreadsState$),
-  );
+  const retained = get(retainedHiddenThreadsState$);
+  const edits = get(threadEdits.pending$);
+  if (!retained.size && !edits.length) {
+    return get(persistedThreads$).filter((thread) => {
+      return !thread.hidden;
+    });
+  }
+  const { snapshot, events } = get(chatThreadEventState$);
+  return replayRetainedBases(
+    snapshot?.chatThreads ?? [],
+    edits.length ? [...events, ...edits] : events,
+    retained,
+  ).filter((thread) => {
+    return !thread.hidden || retained.has(thread.id);
+  });
 });
 
 /** Persisted membership only; optimistic moves cannot invalidate server directories early. */
 export const canonicalProjectChatThreads$ = computed((get) => {
-  const current = get(chatThreadEventState$);
-  return replayChatThreadEvents(
-    current.snapshot?.chatThreads ?? [],
-    current.events,
-  )
+  return get(persistedThreads$)
     .filter((thread) => {
       return !thread.hidden;
     })
@@ -903,7 +833,7 @@ export const registerOptimisticChatThreadEvent$ = command(
       createdAt: nowDate().toISOString(),
       ...input,
     };
-    set(optimisticChatThreadEventsState$, (events) => {
+    set(threadEdits.edits$, (events) => {
       if (
         events.some((existing) => {
           return existing.id === event.id;
@@ -930,14 +860,6 @@ export const touchOptimisticChatThreadSort$ = command(
       kind: "sort_touched",
       chatThreadId: args.threadId,
       createdAt: args.createdAt,
-    });
-  },
-);
-
-const reconcileOptimisticChatThreadEvents$ = command(
-  ({ set }, persisted: ChatThreadEventData) => {
-    set(optimisticChatThreadEventsState$, (events) => {
-      return filterUnsettledOptimisticChatThreadEvents(events, persisted);
     });
   },
 );

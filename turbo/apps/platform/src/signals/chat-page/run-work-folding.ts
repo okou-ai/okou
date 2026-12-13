@@ -33,11 +33,8 @@ export const toggleRunWorkExpanded$ = command(({ set }, key: string) => {
 
 export interface RunWorkSection {
   readonly key: string;
-  readonly runId: string;
-  readonly anchorEventId: string;
-  readonly collapsible: boolean;
   readonly stepCount: number;
-  readonly hiddenGroups: ChatEventGroup[];
+  readonly hiddenEvents: readonly EnrichedChatEvent[];
   readonly remainingArtifactCards: readonly RunWorkArtifactCard[];
   readonly startTime: number;
   readonly endTime?: number;
@@ -51,12 +48,9 @@ type RunWorkArtifactCard = Extract<
 export interface RunWorkFolding {
   readonly visibleGroups: ChatEventGroup[];
   readonly sectionsByAnchorEventId: Map<string, RunWorkSection>;
-  readonly statusTail: RunWorkStatusTail | null;
-}
-
-interface RunWorkStatusTail {
-  readonly anchorEventId: string | undefined;
-  readonly events: readonly EnrichedChatEvent[];
+  readonly statusRowOwnerId: string | null;
+  readonly tailGroup: ChatEventGroup | undefined;
+  readonly tailCount: number;
 }
 
 function isRunWorkAssistantOutput(event: EnrichedChatEvent): boolean {
@@ -183,20 +177,9 @@ function firstRunIdForEvents(
 // response, feedback to the last message of a run with persisted text.
 function markRunActions(
   groups: readonly ChatEventGroup[],
-  sourceEvents: readonly EnrichedChatEvent[],
+  feedback: Set<string>,
   sections: ReadonlyMap<string, RunWorkSection>,
 ): void {
-  const feedback = new Set<string>();
-  for (const event of sourceEvents) {
-    if (
-      event.eventType === "output.message" &&
-      event.runId !== undefined &&
-      event.seqId !== undefined &&
-      event.content
-    ) {
-      feedback.add(event.runId);
-    }
-  }
   const usage = new Set<string>();
   for (let index = groups.length - 1; index >= 0; index--) {
     const group = groups[index]!;
@@ -223,275 +206,181 @@ function markRunActions(
 }
 
 // A run work unit is one run's contiguous events, or one runless event.
-interface RunWorkUnit {
+interface RunPhase {
   readonly runId: string | undefined;
   readonly events: EnrichedChatEvent[];
+  readonly unitStart: number;
+  startTime: number | null;
+  endTime: number | undefined;
 }
 
-function runWorkUnits(events: readonly EnrichedChatEvent[]): RunWorkUnit[] {
-  const units: RunWorkUnit[] = [];
-  for (const event of events) {
-    const runId =
-      event.runId ??
-      (event.eventType === "control.interrupt"
-        ? event.interruptsRunId
-        : undefined);
-    const last = units[units.length - 1];
-    if (runId !== undefined && last?.runId === runId) {
-      last.events.push(event);
-      continue;
-    }
-    units.push({ runId, events: [event] });
-  }
-  return units;
+function eventTime(phase: RunPhase, event: EnrichedChatEvent): number | null {
+  const timestamp = Date.parse(event.inputCreatedAt ?? event.createdAt);
+  return Number.isNaN(timestamp) ? null : Math.max(timestamp, phase.unitStart);
 }
 
-function splitRunWorkEventsAtUsers(
-  events: readonly EnrichedChatEvent[],
-): EnrichedChatEvent[][] {
-  const phases: EnrichedChatEvent[][] = [];
-  let phase: EnrichedChatEvent[] = [];
-  for (const event of events) {
-    if (phase.length > 0 && isChatInputEventType(event.eventType)) {
-      phases.push(phase);
-      phase = [];
+/** Each input starts a phase. Steering keeps the contiguous run's original clock. */
+function runPhases(
+  groups: readonly ChatEventGroup[],
+  feedback: Set<string>,
+): RunPhase[] {
+  const phases: RunPhase[] = [];
+  for (const group of groups) {
+    for (const event of group.events) {
+      const runId =
+        event.runId ??
+        (event.eventType === "control.interrupt"
+          ? event.interruptsRunId
+          : undefined);
+      const last = phases.at(-1);
+      const current =
+        runId !== undefined && last?.runId === runId ? last : undefined;
+      let phase = current;
+      if (!phase || isChatInputEventType(event.eventType)) {
+        phase = {
+          runId,
+          events: [],
+          unitStart: current?.unitStart ?? Date.parse(event.createdAt),
+          startTime: null,
+          endTime: undefined,
+        };
+        phases.push(phase);
+      }
+      phase.events.push(event);
+      phase.startTime ??= eventTime(phase, event);
+      if (
+        event.runId !== undefined &&
+        isChatRunTerminalEventType(event.eventType)
+      ) {
+        phase.endTime = eventTime(phase, event) ?? undefined;
+      }
+      if (
+        event.eventType === "output.message" &&
+        event.runId !== undefined &&
+        event.seqId !== undefined &&
+        event.content
+      ) {
+        feedback.add(event.runId);
+      }
     }
-    phase.push(event);
   }
-  if (phase.length > 0) {
-    phases.push(phase);
-  }
+  boundPhasesByNextInput(phases);
   return phases;
 }
 
-function eventTime(
-  unit: RunWorkUnit,
-  event: EnrichedChatEvent | undefined,
-): number | null {
-  if (event === undefined) {
-    return null;
-  }
-  const timestamp = Date.parse(event.inputCreatedAt ?? event.createdAt);
-  if (Number.isNaN(timestamp)) {
-    return null;
-  }
-  // A steer's submission still bounds its phase, but initial queue waiting
-  // cannot count as work before this Run's first execution-side event.
-  return Math.max(timestamp, Date.parse(unit.events[0]!.createdAt));
-}
-
-function firstEventTime(
-  unit: RunWorkUnit,
-  events: readonly EnrichedChatEvent[],
-): number | null {
-  for (const event of events) {
-    const timestamp = eventTime(unit, event);
-    if (timestamp !== null) {
-      return timestamp;
-    }
-  }
-  return null;
-}
-
-function lastEventMatching(
-  events: readonly EnrichedChatEvent[],
-  predicate: (event: EnrichedChatEvent) => boolean,
-): EnrichedChatEvent | undefined {
-  for (let index = events.length - 1; index >= 0; index--) {
-    const event = events[index]!;
-    if (predicate(event)) {
-      return event;
-    }
-  }
-  return undefined;
-}
-
-interface RunWorkGroupFolding {
-  readonly visibleEvents: readonly EnrichedChatEvent[];
-  readonly section: RunWorkSection | null;
-  readonly statusTail: RunWorkStatusTail;
-}
-
-// A work group is bounded by user inputs, independently of execution: one run
-// can span several groups.
-interface RunWorkGroup {
-  readonly unit: RunWorkUnit;
-  readonly events: readonly EnrichedChatEvent[];
-  readonly endTime: number | undefined;
-}
-
-function foldRunWorkGroup(group: RunWorkGroup): RunWorkGroupFolding {
-  const { unit, events, endTime } = group;
-  const outputMessages = events.filter(isRunWorkMessage);
-  const anchorEvent = outputMessages.at(-1);
-  const anchorIndex =
-    anchorEvent === undefined ? -1 : events.indexOf(anchorEvent);
-  const latestRunId = latestRunIdForEvents(events);
-  const trailingStatusEvents = events.slice(anchorIndex + 1).filter((event) => {
-    return (
-      isRenderableAssistantEvent(event) && Boolean(chatEventDisplayError(event))
-    );
-  });
-  const statusTail = {
-    anchorEventId: anchorEvent?.id,
-    events: trailingStatusEvents.filter((event) => {
-      return event.runId === latestRunId;
-    }),
-  };
-  const startTime = firstEventTime(unit, events);
-  if (
-    unit.runId === undefined ||
-    anchorEvent === undefined ||
-    startTime === null
-  ) {
-    return {
-      visibleEvents: events.filter((event) => {
-        return !trailingStatusEvents.includes(event);
-      }),
-      section: null,
-      statusTail,
-    };
-  }
-  const stepCount = outputMessages.length - 1;
-
-  const hiddenEvents = events
-    .slice(0, anchorIndex)
-    .filter(isRunWorkAssistantOutput);
-  const userEvents = events.filter((event) => {
-    return isChatInputEventType(event.eventType);
-  });
-
-  return {
-    visibleEvents: [...userEvents, anchorEvent],
-    statusTail,
-    section: {
-      key: `${unit.runId}:${events[0]!.id}`,
-      runId: unit.runId,
-      anchorEventId: anchorEvent.id,
-      collapsible: stepCount > 0,
-      stepCount,
-      hiddenGroups: hiddenEvents.length
-        ? [
-            {
-              beginEventId: hiddenEvents[0]!.id,
-              role: "assistant",
-              events: hiddenEvents,
-            },
-          ]
-        : [],
-      remainingArtifactCards: remainingArtifactCards(outputMessages),
-      startTime,
-      ...(endTime === undefined ? {} : { endTime }),
-    },
-  };
-}
-
-function latestRunIdForEvents(
-  events: readonly EnrichedChatEvent[],
-): string | undefined {
-  for (let index = events.length - 1; index >= 0; index--) {
-    const runId = events[index]?.runId;
-    if (runId !== undefined) {
-      return runId;
-    }
-  }
-  return undefined;
-}
-
-function terminalEventForLatestRun(
-  events: readonly EnrichedChatEvent[],
-): EnrichedChatEvent | undefined {
-  const latestRunId = latestRunIdForEvents(events);
-  if (latestRunId === undefined) {
-    return undefined;
-  }
-  return lastEventMatching(events, (event) => {
-    return (
-      event.runId === latestRunId && isChatRunTerminalEventType(event.eventType)
-    );
-  });
-}
-
-function runWorkGroups(events: readonly EnrichedChatEvent[]): RunWorkGroup[] {
-  const groups = runWorkUnits(events).flatMap((unit) => {
-    return splitRunWorkEventsAtUsers(unit.events).map((events) => {
-      return { unit, events };
-    });
-  });
-  const workGroups: RunWorkGroup[] = [];
+function boundPhasesByNextInput(phases: readonly RunPhase[]): void {
+  // A later input bounds the previous work even if a terminal arrives late.
   let nextInputTime: number | undefined;
-  for (let index = groups.length - 1; index >= 0; index--) {
-    const group = groups[index]!;
-    const terminalTime =
-      eventTime(group.unit, terminalEventForLatestRun(group.events)) ??
-      undefined;
-    const endTime =
-      terminalTime === undefined
-        ? nextInputTime
-        : nextInputTime === undefined
-          ? terminalTime
-          : Math.min(terminalTime, nextInputTime);
-    workGroups.push({ ...group, endTime });
-
-    const input = group.events.find((event) => {
-      return isChatInputEventType(event.eventType);
-    });
-    if (input !== undefined) {
-      nextInputTime = eventTime(group.unit, input) ?? undefined;
+  for (let i = phases.length - 1; i >= 0; i--) {
+    const phase = phases[i]!;
+    if (nextInputTime !== undefined) {
+      phase.endTime =
+        phase.endTime === undefined
+          ? nextInputTime
+          : Math.min(phase.endTime, nextInputTime);
+    }
+    const first = phase.events[0]!;
+    if (isChatInputEventType(first.eventType)) {
+      nextInputTime = eventTime(phase, first) ?? undefined;
     }
   }
-  return workGroups.reverse();
+}
+
+function isStatusEvent(event: EnrichedChatEvent): boolean {
+  return (
+    isRenderableAssistantEvent(event) && Boolean(chatEventDisplayError(event))
+  );
+}
+
+function statusRowOwner(
+  groups: readonly ChatEventGroup[],
+  anchorId: string | undefined,
+  sections: ReadonlyMap<string, RunWorkSection>,
+): string | null {
+  if (anchorId !== undefined) {
+    if (sections.has(anchorId)) {
+      return anchorId;
+    }
+    const owner = groups.find((group) => {
+      return group.events.some((event) => {
+        return event.id === anchorId;
+      });
+    });
+    if (owner) {
+      return owner.beginEventId;
+    }
+  }
+  const last = groups.at(-1);
+  return last?.role === "assistant" ? last.beginEventId : null;
 }
 
 export function buildRunWorkFolding(
   groups: readonly ChatEventGroup[],
   includesTail = true,
 ): RunWorkFolding {
-  const events = groups.flatMap((group) => {
-    return group.events;
-  });
+  const feedback = new Set<string>();
   const visibleEvents: EnrichedChatEvent[] = [];
   const sectionsByAnchorEventId = new Map<string, RunWorkSection>();
-  let statusTail: RunWorkStatusTail | null = null;
-
-  for (const group of runWorkGroups(events)) {
-    const folding = foldRunWorkGroup(group);
-    visibleEvents.push(...folding.visibleEvents);
-    // Work groups exist before their first output, so a pending input retires
-    // the previous tail immediately. Bookkeeping alone does not start a group.
-    if (
-      group.events.some((event) => {
-        return (
-          isChatInputEventType(event.eventType) ||
-          isRenderableAssistantEvent(event)
-        );
-      })
-    ) {
-      statusTail = folding.statusTail;
+  let tail: readonly EnrichedChatEvent[] = [];
+  let statusAnchor: string | undefined;
+  for (const { runId, events, startTime, endTime } of runPhases(
+    groups,
+    feedback,
+  )) {
+    const first = events[0]!;
+    const input = isChatInputEventType(first.eventType);
+    const messages = events.filter(isRunWorkMessage);
+    const anchor = messages.at(-1);
+    const anchorIndex = anchor === undefined ? -1 : events.indexOf(anchor);
+    const trailing = events.slice(anchorIndex + 1).filter(isStatusEvent);
+    if (includesTail && (input || events.some(isRenderableAssistantEvent))) {
+      statusAnchor = anchor?.id;
+      tail = trailing;
     }
-    if (folding.section !== null) {
-      sectionsByAnchorEventId.set(
-        folding.section.anchorEventId,
-        folding.section,
-      );
+    if (runId === undefined || !anchor || startTime === null) {
+      for (const event of events) {
+        if (!trailing.includes(event)) {
+          visibleEvents.push(event);
+        }
+      }
+      continue;
     }
+    if (input) {
+      visibleEvents.push(first);
+    }
+    visibleEvents.push(anchor);
+    sectionsByAnchorEventId.set(anchor.id, {
+      key: `${runId}:${first.id}`,
+      stepCount: messages.length - 1,
+      hiddenEvents: events
+        .slice(0, anchorIndex)
+        .filter(isRunWorkAssistantOutput),
+      remainingArtifactCards: remainingArtifactCards(messages),
+      startTime,
+      ...(endTime === undefined ? {} : { endTime }),
+    });
   }
-
-  // Historical errors stay in the source events; only the latest tail is rendered.
-  if (!includesTail) {
-    statusTail = null;
-  }
-  visibleEvents.push(...(statusTail?.events ?? []));
-
+  // A phase has one run (or one runless event). Its errors form a suffix
+  // of one assistant group, just before the optional pending placeholder.
+  visibleEvents.push(...tail);
   const visibleGroups = groupEventsForRunWorkDisplay(
     visibleEvents,
     sectionsByAnchorEventId,
   );
-  markRunActions(visibleGroups, events, sectionsByAnchorEventId);
-  // A trailing turn without events holds the status row until output arrives.
+  markRunActions(visibleGroups, feedback, sectionsByAnchorEventId);
+  const tailGroup = tail.length ? visibleGroups.at(-1) : undefined;
   const pendingGroup = groups.at(-1);
   if (pendingGroup?.events.length === 0) {
     visibleGroups.push(pendingGroup);
   }
-  return { statusTail, visibleGroups, sectionsByAnchorEventId };
+  return {
+    visibleGroups,
+    sectionsByAnchorEventId,
+    tailGroup,
+    tailCount: tail.length,
+    statusRowOwnerId:
+      includesTail && !tailGroup
+        ? statusRowOwner(visibleGroups, statusAnchor, sectionsByAnchorEventId)
+        : null,
+  };
 }
