@@ -23,8 +23,3 @@ export const telegramDeliveryTargetSchema = object({
 export type TelegramDeliveryTarget = zInfer<
   typeof telegramDeliveryTargetSchema
 >;
-
-export const telegramChatCallbackPayloadSchema =
-  telegramDeliveryTargetSchema.extend({
-    chatEventId: uuid(),
-  });

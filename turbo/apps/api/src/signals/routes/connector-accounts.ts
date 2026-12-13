@@ -24,7 +24,6 @@ import {
   connectorAccountsByIds,
   renameConnectorAccount$,
   setDefaultConnectorAccount$,
-  setDefaultGoogleFormsAccount$,
 } from "../services/connector-account-lifecycle.service";
 import { publishConnectorRuntimeSyncWakeups$ } from "../services/connector-runtime-wakeup.service";
 import {
@@ -314,19 +313,7 @@ const setDefaultInner$ = command(
       return notFound("Connector account not found");
     }
     set(writeDb$);
-    const updatedAt =
-      request.target.kind === "builtin" &&
-      request.target.connectorSlug === "google-forms"
-        ? await set(
-            setDefaultGoogleFormsAccount$,
-            {
-              orgId: request.orgId,
-              userId: request.userId,
-              connectionId: request.connectionId,
-            },
-            signal,
-          )
-        : await set(setDefaultConnectorAccount$, request, signal);
+    const updatedAt = await set(setDefaultConnectorAccount$, request, signal);
     if (updatedAt instanceof Date) {
       await set(
         publishConnectorRuntimeSyncWakeups$,

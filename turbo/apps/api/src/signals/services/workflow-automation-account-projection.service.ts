@@ -1,6 +1,6 @@
 import type { ConnectorAccountTarget } from "@okouai/api-contracts/contracts/connector-accounts";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
-import { and, eq, inArray, not, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { notionWorkflowPendingEvents } from "@okouai/db/schema/notion-event";
 
@@ -66,13 +66,15 @@ export function ownerProjectionCondition(
 }
 export function ownerProjectionSelection(
   owner: ProjectionOwner,
-  connectorSlug: "notion" | "google-meet",
+  connectorSlug: ProjectionSlug,
+  nextDefault?: SQL,
 ) {
   const selection = workflowAutomationConnectorSelectionSql({
     orgId: owner.orgId,
     userId: owner.userId,
     workflowId: sql`${workflowAutomations.workflowId}`,
     connectorSlug,
+    nextDefault,
   });
   return sql`(${selection})`;
 }
@@ -108,26 +110,15 @@ export function preparedDefaultAccountProjectionPlan(
 ) {
   const source = sql`jsonb_to_recordset(${JSON.stringify(rows)}::jsonb)
     AS default_projection_input(id uuid, connector_id uuid, replace_config boolean, event_config jsonb)`;
-  const identity = eq(workflowAutomations.id, sql`default_projection_input.id`);
   return {
-    configured: {
+    automations: {
       from: source,
       values: {
         eventConnectorId: sql`default_projection_input.connector_id`,
-        eventConfig: sql`default_projection_input.event_config`,
+        eventConfig: sql`CASE WHEN default_projection_input.replace_config THEN default_projection_input.event_config ELSE ${workflowAutomations.eventConfig} END`,
       },
       where: and(
-        identity,
-        sql`default_projection_input.replace_config`,
-        defaultExists,
-      ),
-    },
-    selected: {
-      from: source,
-      values: { eventConnectorId: sql`default_projection_input.connector_id` },
-      where: and(
-        identity,
-        not(sql`default_projection_input.replace_config`),
+        eq(workflowAutomations.id, sql`default_projection_input.id`),
         defaultExists,
       ),
     },

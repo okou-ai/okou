@@ -1,188 +1,90 @@
 import { formatIntegrationChatMessage$ } from "./integration-run-errors.service";
 import { integrationModelRecoveryForDelivery$ } from "./integration-model-recovery.service";
 import { teamsDeliveryAccess$ } from "./teams-delivery-access.service";
-import { db$ } from "../external/db";
+import { db$, type ReadonlyDb } from "../external/db";
 import { teamsModelRecoveryCard } from "./teams-model-recovery-card";
 import { teamsAccountOwnerCondition } from "./teams-workspace-identity.service";
 import { chatEvents } from "@okouai/db/schema/chat-event";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { teamsChatThreadRoutes } from "@okouai/db/schema/teams-chat-thread-route";
 import { teamsOrgConnections } from "@okouai/db/runtime/teams-org-connection";
 import { teamsOrgInstallations } from "@okouai/db/schema/teams-org-installation";
-import { and, countDistinct, eq, isNotNull } from "drizzle-orm";
+import { and, countDistinct, eq } from "drizzle-orm";
 import { logger } from "../../lib/log";
 import { command } from "ccstate";
-import { recordSandboxOperation } from "../external/sandbox-op-log";
 import {
   deleteTeamsReaction,
   sendTeamsMessageReply,
 } from "../external/teams-bot-client";
-import { now } from "../../lib/time";
-import { settle, settleIncludingAbort } from "../utils";
-import { integrationAgentResponsePresentation } from "./integration-agent-response-presentation.service";
-import { chatEventTypeIn } from "./chat-event-type.service";
+import { settleIncludingAbort } from "../utils";
+import { canonicalChatEventContent } from "./canonical-chat-event-read.service";
 import {
-  canonicalChatEventContent,
-  canonicalChatEventDeliveryContent,
-  canonicalChatEventError,
-  canonicalChatEventRunFailureId,
-} from "./canonical-chat-event-read.service";
-import {
-  teamsChatCallbackPayloadSchema,
-  type TeamsDeliveryTarget,
-} from "./teams-chat-callback-payload";
+  admissionFailureEventCondition,
+  loadChannelChatDeliveryRunAndEvent$,
+  replyToFooter,
+  runChannelChatDeliveryDispatch,
+} from "./channel-chat-delivery.service";
+import type { TeamsDeliveryTarget } from "./teams-chat-callback-payload";
 
 const L = logger("InternalCallbacksTeamsChat");
 const TEAMS_THINKING_REACTION_TYPE = "1f4ad_thoughtballoon";
 
-function recordDelivery(args: {
-  readonly runId: string;
-  readonly startedAt: number;
-  readonly success: boolean;
-  readonly outcome: "delivered" | "failed" | "skipped_revoked";
-}): void {
-  recordSandboxOperation({
-    sandboxType: "chat",
-    actionType: "teams_chat_delivery",
-    durationMs: Math.max(0, now() - args.startedAt),
-    success: args.success,
-    runId: args.runId,
-    dimensions: { outcome: args.outcome },
-  });
-}
-
-interface ClaimedTeamsChatDelivery {
-  readonly runId: string;
-  readonly payload: unknown;
-}
-
-const loadTeamsChatDeliveryContext$ = command(
-  async (
-    { get },
-    args: {
-      readonly callback: ClaimedTeamsChatDelivery;
-    },
-    signal: AbortSignal,
-  ) => {
-    const db = get(db$);
-    const payload = teamsChatCallbackPayloadSchema.parse(args.callback.payload);
-    const [run] = await db
-      .select({
-        orgId: chatEvents.orgId,
-        userId: chatEvents.userId,
-        chatThreadId: chatEvents.chatThreadId,
-      })
-      .from(chatEvents)
-      .innerJoin(
-        chatThreads,
-        and(
-          eq(chatThreads.id, chatEvents.chatThreadId),
-          eq(chatThreads.orgId, chatEvents.orgId),
-          eq(chatThreads.userId, chatEvents.userId),
-        ),
-      )
-      .where(
-        and(
-          eq(chatEvents.id, args.callback.runId),
-          eq(chatEvents.contextType, "teams"),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!run?.chatThreadId) {
-      throw new Error("Teams chat delivery run context is unavailable");
-    }
-
-    const [event] = await db
-      .select({
-        content: canonicalChatEventDeliveryContent(),
-        error: canonicalChatEventError(),
-        runFailureId: canonicalChatEventRunFailureId(),
-      })
-      .from(chatEvents)
-      .where(
-        and(
-          eq(chatEvents.id, payload.chatEventId),
-          eq(chatEvents.runId, args.callback.runId),
-          eq(chatEvents.chatThreadId, run.chatThreadId),
-          chatEventTypeIn([
-            "output.message",
-            "output.error",
-            "run.failed",
-            "run.cancelled",
-          ]),
-          isNotNull(canonicalChatEventDeliveryContent()),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!event?.content) {
-      throw new Error("Teams chat delivery message is unavailable");
-    }
-
-    const [binding] = await db
-      .select({
-        serviceUrl: teamsOrgInstallations.serviceUrl,
-      })
-      .from(teamsChatThreadRoutes)
-      .innerJoin(
-        teamsOrgConnections,
-        eq(teamsOrgConnections.id, teamsChatThreadRoutes.connectionId),
-      )
-      .innerJoin(
-        teamsOrgInstallations,
-        eq(
-          teamsOrgInstallations.teamsTenantId,
-          teamsOrgConnections.teamsTenantId,
-        ),
-      )
-      .where(
-        and(
-          eq(teamsChatThreadRoutes.chatThreadId, run.chatThreadId),
-          eq(teamsChatThreadRoutes.conversationId, payload.conversationId),
-          eq(teamsChatThreadRoutes.threadId, payload.threadId),
-          eq(teamsChatThreadRoutes.userId, run.userId),
-          eq(teamsChatThreadRoutes.connectionId, payload.connectionId),
-          eq(teamsOrgConnections.userId, run.userId),
-          eq(teamsOrgConnections.teamsTenantId, payload.tenantId),
-          teamsAccountOwnerCondition({ orgId: run.orgId, userId: run.userId }),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    return {
-      payload,
-      run,
-      messageContent: event.content,
-      messageError: event.error,
-      runFailureId: event.runFailureId,
-      binding,
-    };
+function teamsBindingQuery(
+  db: ReadonlyDb,
+  args: {
+    readonly orgId: string;
+    readonly userId: string;
+    readonly chatThreadId: string;
+    readonly target: TeamsDeliveryTarget;
   },
-);
+) {
+  return db
+    .select({
+      serviceUrl: teamsOrgInstallations.serviceUrl,
+    })
+    .from(teamsChatThreadRoutes)
+    .innerJoin(
+      teamsOrgConnections,
+      eq(teamsOrgConnections.id, teamsChatThreadRoutes.connectionId),
+    )
+    .innerJoin(
+      teamsOrgInstallations,
+      eq(
+        teamsOrgInstallations.teamsTenantId,
+        teamsOrgConnections.teamsTenantId,
+      ),
+    )
+    .where(
+      and(
+        eq(teamsChatThreadRoutes.chatThreadId, args.chatThreadId),
+        eq(teamsChatThreadRoutes.conversationId, args.target.conversationId),
+        eq(teamsChatThreadRoutes.threadId, args.target.threadId),
+        eq(teamsChatThreadRoutes.userId, args.userId),
+        eq(teamsChatThreadRoutes.connectionId, args.target.connectionId),
+        eq(teamsOrgConnections.userId, args.userId),
+        eq(teamsOrgConnections.teamsTenantId, args.target.tenantId),
+        teamsAccountOwnerCondition({ orgId: args.orgId, userId: args.userId }),
+      ),
+    )
+    .limit(1);
+}
 
 function buildTeamsResponseText(args: {
   readonly mainText: string;
   readonly footerText: string | undefined;
 }): string {
-  return [args.mainText, args.footerText ? `_${args.footerText}_` : undefined]
-    .filter((part): part is string => {
-      return Boolean(part);
-    })
-    .join("\n\n");
+  return args.footerText
+    ? `${args.mainText}\n\n_${args.footerText}_`
+    : args.mainText;
 }
 
 async function clearTeamsThinkingReaction(
   args: {
-    readonly payload: TeamsDeliveryTarget;
+    readonly target: TeamsDeliveryTarget;
     readonly serviceUrl: string;
   },
   signal: AbortSignal,
 ): Promise<void> {
-  if (
-    args.payload.conversationType === "personal" ||
-    !args.payload.activityId
-  ) {
+  if (args.target.conversationType === "personal" || !args.target.activityId) {
     return;
   }
 
@@ -190,122 +92,145 @@ async function clearTeamsThinkingReaction(
     deleteTeamsReaction(
       {
         serviceUrl: args.serviceUrl,
-        conversationId: args.payload.conversationId,
-        activityId: args.payload.activityId,
-        tenantId: args.payload.tenantId,
+        conversationId: args.target.conversationId,
+        activityId: args.target.activityId,
+        tenantId: args.target.tenantId,
         reactionType: TEAMS_THINKING_REACTION_TYPE,
       },
       signal,
     ),
   );
   signal.throwIfAborted();
-  if (!cleared.ok) {
+  const error = !cleared.ok
+    ? cleared.error
+    : cleared.value.kind === "teams-error"
+      ? cleared.value.error
+      : null;
+  if (error !== null) {
     L.warn("Failed to clear canonical Teams thinking reaction", {
-      conversationId: args.payload.conversationId,
-      activityId: args.payload.activityId,
-      error: cleared.error,
-    });
-    return;
-  }
-  if (cleared.value.kind === "teams-error") {
-    L.warn("Failed to clear canonical Teams thinking reaction", {
-      conversationId: args.payload.conversationId,
-      activityId: args.payload.activityId,
-      error: cleared.value.error,
+      conversationId: args.target.conversationId,
+      activityId: args.target.activityId,
+      error,
     });
   }
 }
 
-const readTeamsResponsePresentation$ = command(
-  (
-    _store,
-    args: {
-      readonly orgId: string;
-      readonly runId: string;
-      readonly replyToMention?: string;
-    },
-    signal: AbortSignal,
-  ) => {
-    signal.throwIfAborted();
-    return integrationAgentResponsePresentation({
-      agentLabel: undefined,
-      replyToMention: args.replyToMention,
-    });
-  },
-);
-
-const deliverClaimedTeamsChatCallback$ = command(
+const postTeamsChatReply$ = command(
   async (
     { get, set },
     args: {
-      readonly callback: ClaimedTeamsChatDelivery;
+      readonly orgId: string;
+      readonly userId: string;
+      readonly target: TeamsDeliveryTarget;
+      readonly installationServiceUrl: string | null;
+      readonly content: string;
+      readonly modelRecoveryEventId?: string;
     },
     signal: AbortSignal,
   ): Promise<"delivered" | "skipped_revoked"> => {
-    const db = get(db$);
-    const {
-      payload,
-      run,
-      messageContent,
-      messageError,
-      runFailureId,
-      binding,
-    } = await set(loadTeamsChatDeliveryContext$, args, signal);
-    if (!binding) {
-      return "skipped_revoked";
-    }
-
-    const mentionerCount = await (async () => {
-      const tenantId = payload.tenantId;
-      const conversationId = payload.conversationId;
-      const threadId = payload.threadId;
-      const [row] = await db
-        .select({ count: countDistinct(teamsChatThreadRoutes.connectionId) })
-        .from(teamsChatThreadRoutes)
-        .innerJoin(
-          teamsOrgConnections,
-          eq(teamsOrgConnections.id, teamsChatThreadRoutes.connectionId),
-        )
-        .where(
-          and(
-            eq(teamsOrgConnections.teamsTenantId, tenantId),
-            eq(teamsChatThreadRoutes.conversationId, conversationId),
-            eq(teamsChatThreadRoutes.threadId, threadId),
-          ),
-        );
-      return row?.count ?? 0;
-    })();
-    signal.throwIfAborted();
-    const replyTo =
-      payload.teamsUserDisplayName ??
-      payload.teamsUserPrincipalName ??
-      payload.teamsUserId;
-    const presentation = await set(
-      readTeamsResponsePresentation$,
-      {
-        orgId: run.orgId,
-        runId: args.callback.runId,
-        replyToMention:
-          payload.conversationType !== "personal" && mentionerCount > 1
-            ? replyTo
-            : undefined,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-
     if (
       !(await set(
         teamsDeliveryAccess$,
-        { ...payload, orgId: run.orgId, userId: run.userId },
+        { ...args.target, orgId: args.orgId, userId: args.userId },
         signal,
       ))
     ) {
       return "skipped_revoked";
     }
-    const serviceUrl = payload.serviceUrl.trim() || binding.serviceUrl || "";
+    const [mentionerRow] = await get(db$)
+      .select({ count: countDistinct(teamsChatThreadRoutes.connectionId) })
+      .from(teamsChatThreadRoutes)
+      .innerJoin(
+        teamsOrgConnections,
+        eq(teamsOrgConnections.id, teamsChatThreadRoutes.connectionId),
+      )
+      .where(
+        and(
+          eq(teamsOrgConnections.teamsTenantId, args.target.tenantId),
+          eq(teamsChatThreadRoutes.conversationId, args.target.conversationId),
+          eq(teamsChatThreadRoutes.threadId, args.target.threadId),
+        ),
+      );
+    signal.throwIfAborted();
+    const replyTo =
+      args.target.teamsUserDisplayName ??
+      args.target.teamsUserPrincipalName ??
+      args.target.teamsUserId;
+    const footerText = replyToFooter(
+      args.target.conversationType !== "personal" &&
+        (mentionerRow?.count ?? 0) > 1
+        ? replyTo
+        : undefined,
+    );
+    const serviceUrl =
+      args.target.serviceUrl.trim() || args.installationServiceUrl || "";
     if (!serviceUrl) {
       throw new Error("Microsoft Teams serviceUrl is missing");
+    }
+    const result = await sendTeamsMessageReply(
+      {
+        serviceUrl,
+        conversationId: args.target.conversationId,
+        activityId: args.target.activityId ?? undefined,
+        tenantId: args.target.tenantId,
+        text: buildTeamsResponseText({
+          mainText: args.content,
+          footerText,
+        }),
+        ...(args.modelRecoveryEventId
+          ? {
+              card: teamsModelRecoveryCard(
+                args.content,
+                args.modelRecoveryEventId,
+                footerText,
+              ),
+            }
+          : {}),
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    await clearTeamsThinkingReaction(
+      {
+        target: args.target,
+        serviceUrl,
+      },
+      signal,
+    );
+    if (result.kind === "teams-error") {
+      throw new Error(`Microsoft Teams API error: ${result.error}`);
+    }
+    return "delivered";
+  },
+);
+
+const deliverTeamsChatReply$ = command(
+  async (
+    { get, set },
+    args: {
+      readonly runId: string;
+      readonly chatEventId: string;
+      readonly target: TeamsDeliveryTarget;
+    },
+    signal: AbortSignal,
+  ): Promise<"delivered" | "skipped_revoked"> => {
+    const { run, messageContent, messageError, runFailureId } = await set(
+      loadChannelChatDeliveryRunAndEvent$,
+      {
+        channelLabel: "Teams",
+        contextType: "teams",
+        runId: args.runId,
+        chatEventId: args.chatEventId,
+      },
+      signal,
+    );
+    const [binding] = await teamsBindingQuery(get(db$), {
+      ...run,
+      target: args.target,
+    });
+    signal.throwIfAborted();
+    if (!binding) {
+      return "skipped_revoked";
     }
     const content = await set(
       formatIntegrationChatMessage$,
@@ -322,46 +247,24 @@ const deliverClaimedTeamsChatCallback$ = command(
       integrationModelRecoveryForDelivery$,
       {
         ...run,
-        eventId: payload.chatEventId,
+        eventId: args.chatEventId,
         runFailureId,
         error: messageError,
       },
       signal,
     );
-    const result = await sendTeamsMessageReply(
+    return await set(
+      postTeamsChatReply$,
       {
-        serviceUrl,
-        conversationId: payload.conversationId,
-        activityId: payload.activityId ?? undefined,
-        tenantId: payload.tenantId,
-        text: buildTeamsResponseText({
-          mainText: content,
-          footerText: presentation.footerText,
-        }),
-        ...(recovery
-          ? {
-              card: teamsModelRecoveryCard(
-                content,
-                recovery.eventId,
-                presentation.footerText,
-              ),
-            }
-          : {}),
+        orgId: run.orgId,
+        userId: run.userId,
+        target: args.target,
+        installationServiceUrl: binding.serviceUrl,
+        content,
+        modelRecoveryEventId: recovery?.eventId,
       },
       signal,
     );
-    signal.throwIfAborted();
-    await clearTeamsThinkingReaction(
-      {
-        payload,
-        serviceUrl,
-      },
-      signal,
-    );
-    if (result.kind === "teams-error") {
-      throw new Error(`Microsoft Teams API error: ${result.error}`);
-    }
-    return "delivered";
   },
 );
 
@@ -375,278 +278,64 @@ export const dispatchTeamsChatDeliveryOnce$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    const startedAt = now();
-    const delivery = await settle(
-      set(
-        deliverClaimedTeamsChatCallback$,
-        {
-          callback: {
-            runId: args.runId,
-            payload: { ...args.target, chatEventId: args.chatEventId },
-          },
-        },
-        signal,
-      ),
+    await runChannelChatDeliveryDispatch(
+      {
+        actionType: "teams_chat_delivery",
+        channelName: "Teams",
+        runId: args.runId,
+        chatEventId: args.chatEventId,
+        log: L,
+        logSkippedRevoked: true,
+      },
+      set(deliverTeamsChatReply$, args, signal),
       signal,
     );
-    signal.throwIfAborted();
-    if (!delivery.ok) {
-      recordDelivery({
-        runId: args.runId,
-        startedAt,
-        success: false,
-        outcome: "failed",
-      });
-      L.warn("Canonical Teams delivery failed", {
-        runId: args.runId,
-        chatEventId: args.chatEventId,
-        error: delivery.error,
-      });
-      return;
-    }
-
-    recordDelivery({
-      runId: args.runId,
-      startedAt,
-      success: true,
-      outcome: delivery.value,
-    });
-    if (delivery.value === "skipped_revoked") {
-      L.debug("Skipped canonical Teams delivery after binding revocation", {
-        runId: args.runId,
-        chatEventId: args.chatEventId,
-      });
-    }
   },
 );
 
-interface TeamsChatAdmissionFailureArgs {
-  readonly chatThreadId: string;
-  readonly userId: string;
-  readonly orgId: string;
-  readonly target: TeamsDeliveryTarget;
-  readonly chatEventId: string;
-}
-
-interface TeamsAdmissionFailureContext {
-  readonly messageContent: string;
-  readonly installationServiceUrl: string | null;
-}
-
-const loadTeamsAdmissionFailureContext$ = command(
+export const deliverTeamsChatAdmissionFailure$ = command(
   async (
-    { get },
-    args: TeamsChatAdmissionFailureArgs,
+    { get, set },
+    args: {
+      readonly chatThreadId: string;
+      readonly userId: string;
+      readonly orgId: string;
+      readonly target: TeamsDeliveryTarget;
+      readonly chatEventId: string;
+    },
     signal: AbortSignal,
-  ): Promise<TeamsAdmissionFailureContext | undefined> => {
+  ): Promise<void> => {
     const db = get(db$);
     const [eventRows, bindingRows] = await Promise.all([
       db
         .select({ content: canonicalChatEventContent() })
         .from(chatEvents)
-        .where(
-          and(
-            eq(chatEvents.id, args.chatEventId),
-            eq(chatEvents.chatThreadId, args.chatThreadId),
-            chatEventTypeIn(["output.error"]),
-            isNotNull(canonicalChatEventContent()),
-          ),
-        )
+        .where(admissionFailureEventCondition(args))
         .limit(1),
-      db
-        .select({
-          serviceUrl: teamsOrgInstallations.serviceUrl,
-        })
-        .from(teamsChatThreadRoutes)
-        .innerJoin(
-          teamsOrgConnections,
-          eq(teamsOrgConnections.id, teamsChatThreadRoutes.connectionId),
-        )
-        .innerJoin(
-          teamsOrgInstallations,
-          eq(
-            teamsOrgInstallations.teamsTenantId,
-            teamsOrgConnections.teamsTenantId,
-          ),
-        )
-        .where(
-          and(
-            eq(teamsChatThreadRoutes.chatThreadId, args.chatThreadId),
-            eq(teamsChatThreadRoutes.connectionId, args.target.connectionId),
-            eq(
-              teamsChatThreadRoutes.conversationId,
-              args.target.conversationId,
-            ),
-            eq(teamsChatThreadRoutes.threadId, args.target.threadId),
-            eq(teamsChatThreadRoutes.userId, args.userId),
-            eq(teamsOrgConnections.userId, args.userId),
-            eq(teamsOrgConnections.teamsTenantId, args.target.tenantId),
-            teamsAccountOwnerCondition({
-              orgId: args.orgId,
-              userId: args.userId,
-            }),
-          ),
-        )
-        .limit(1),
+      teamsBindingQuery(db, args),
     ]);
     signal.throwIfAborted();
     const event = eventRows[0];
     const binding = bindingRows[0];
     if (!event?.content || !binding) {
-      return undefined;
-    }
-    return {
-      messageContent: event.content,
-      installationServiceUrl: binding.serviceUrl,
-    };
-  },
-);
-
-interface TeamsAdmissionFailurePresentation {
-  readonly footerText: string | undefined;
-}
-
-const resolveTeamsAdmissionFailurePresentation$ = command(
-  async (
-    { get },
-    args: TeamsChatAdmissionFailureArgs,
-    signal: AbortSignal,
-  ): Promise<TeamsAdmissionFailurePresentation> => {
-    const db = get(db$);
-
-    const tenantId = args.target.tenantId;
-    const conversationId = args.target.conversationId;
-    const threadId = args.target.threadId;
-    const [row] = await db
-      .select({ count: countDistinct(teamsChatThreadRoutes.connectionId) })
-      .from(teamsChatThreadRoutes)
-      .innerJoin(
-        teamsOrgConnections,
-        eq(teamsOrgConnections.id, teamsChatThreadRoutes.connectionId),
-      )
-      .where(
-        and(
-          eq(teamsOrgConnections.teamsTenantId, tenantId),
-          eq(teamsChatThreadRoutes.conversationId, conversationId),
-          eq(teamsChatThreadRoutes.threadId, threadId),
-        ),
-      );
-    signal.throwIfAborted();
-    const mentionerCount = row?.count ?? 0;
-
-    const footerParts: string[] = [];
-
-    if (args.target.conversationType !== "personal" && mentionerCount > 1) {
-      footerParts.push(
-        `Reply to ${
-          args.target.teamsUserDisplayName ??
-          args.target.teamsUserPrincipalName ??
-          args.target.teamsUserId
-        }`,
-      );
-    }
-    return {
-      footerText: footerParts.length > 0 ? footerParts.join(" · ") : undefined,
-    };
-  },
-);
-
-async function clearTeamsAdmissionThinkingReaction(
-  args: {
-    readonly target: TeamsDeliveryTarget;
-    readonly serviceUrl: string;
-  },
-  signal: AbortSignal,
-): Promise<void> {
-  if (args.target.conversationType === "personal" || !args.target.activityId) {
-    return;
-  }
-  const clearResult = await deleteTeamsReaction(
-    {
-      serviceUrl: args.serviceUrl,
-      conversationId: args.target.conversationId,
-      activityId: args.target.activityId,
-      tenantId: args.target.tenantId,
-      reactionType: TEAMS_THINKING_REACTION_TYPE,
-    },
-    signal,
-  );
-  signal.throwIfAborted();
-  if (clearResult.kind === "teams-error") {
-    L.warn("Failed to clear Teams admission thinking reaction", {
-      conversationId: args.target.conversationId,
-      activityId: args.target.activityId,
-      error: clearResult.error,
-    });
-  }
-}
-
-export const deliverTeamsChatAdmissionFailure$ = command(
-  async (
-    { set },
-    args: TeamsChatAdmissionFailureArgs,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const context = await set(loadTeamsAdmissionFailureContext$, args, signal);
-    if (!context) {
       return;
-    }
-    if (
-      !(await set(
-        teamsDeliveryAccess$,
-        { ...args.target, orgId: args.orgId, userId: args.userId },
-        signal,
-      ))
-    ) {
-      return;
-    }
-    const presentation = await set(
-      resolveTeamsAdmissionFailurePresentation$,
-      args,
-      signal,
-    );
-    const serviceUrl =
-      args.target.serviceUrl.trim() || context.installationServiceUrl || "";
-    if (!serviceUrl) {
-      throw new Error("Microsoft Teams serviceUrl is missing");
     }
     const recovery = await set(
       integrationModelRecoveryForDelivery$,
       { ...args, eventId: args.chatEventId, admissionFailure: true },
       signal,
     );
-    const result = await sendTeamsMessageReply(
+    await set(
+      postTeamsChatReply$,
       {
-        serviceUrl,
-        conversationId: args.target.conversationId,
-        activityId: args.target.activityId ?? undefined,
-        tenantId: args.target.tenantId,
-        text: buildTeamsResponseText({
-          mainText: context.messageContent,
-          footerText: presentation.footerText,
-        }),
-        ...(recovery
-          ? {
-              card: teamsModelRecoveryCard(
-                context.messageContent,
-                recovery.eventId,
-                presentation.footerText,
-              ),
-            }
-          : {}),
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    await clearTeamsAdmissionThinkingReaction(
-      {
+        orgId: args.orgId,
+        userId: args.userId,
         target: args.target,
-        serviceUrl,
+        installationServiceUrl: binding.serviceUrl,
+        content: event.content,
+        modelRecoveryEventId: recovery?.eventId,
       },
       signal,
     );
-    if (result.kind === "teams-error") {
-      throw new Error(`Microsoft Teams API error: ${result.error}`);
-    }
   },
 );

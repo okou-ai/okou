@@ -4,7 +4,6 @@ import type { FeishuDisconnectArgs } from "./feishu-disconnect-plan";
 import { feishuDisconnectPublicationSql } from "./feishu-disconnect-publication";
 import { object, uuid } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
-import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 import { connectors } from "@okouai/db/runtime/connector";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { secrets } from "@okouai/db/schema/secret";
@@ -25,9 +24,7 @@ import { db$, writeDb$ } from "../external/db";
 import { nowDate } from "../../lib/time";
 import {
   fetchFeishuBotInfo,
-  FeishuApiError,
-  resolveFeishuRequestCredentials$,
-  feishuTokenUpdateValues,
+  loadFeishuInstallationContext$,
 } from "../external/feishu-client";
 import { tapError } from "../utils";
 import {
@@ -39,12 +36,7 @@ import {
   feishuOAuthAccountFromRows,
   feishuOAuthCredentialReadPlan,
 } from "./feishu-custom-connector.service";
-import {
-  feishuCallbackUrl,
-  feishuOAuthAppCallbackUrl,
-  feishuInstallationAvailabilityReadPlan,
-  feishuInstallationEnabledFromRows,
-} from "./feishu-config";
+import { feishuCallbackUrl, feishuOAuthAppCallbackUrl } from "./feishu-config";
 import { buildFeishuOAuthConnectUrl } from "./feishu-oauth-state";
 
 const L = logger("FeishuConnect");
@@ -466,51 +458,17 @@ function feishuInstallationAgentUpdateCondition(
 }
 
 const readFeishuInstallationBotInfo$ = command(
-  async ({ get, set }, installationId: string, signal: AbortSignal) => {
-    const db = set(writeDb$);
-    const [installation] = await get(db$)
-      .select()
-      .from(feishuOrgInstallations)
-      .where(eq(feishuOrgInstallations.id, installationId))
-      .limit(1);
-    signal.throwIfAborted();
-    if (!installation) {
-      throw new Error("Bot installation not found");
-    }
-    const availability = feishuInstallationAvailabilityReadPlan(installation);
-    const enabled =
-      availability.kind === "resolved"
-        ? availability.enabled
-        : feishuInstallationEnabledFromRows(
-            availability.scope,
-            await db
-              .select(availability.columns)
-              .from(userFeatureSwitches)
-              .where(availability.condition),
-          );
-    signal.throwIfAborted();
-    if (!enabled) {
-      throw new FeishuApiError("Bot integration is not enabled", 403);
-    }
-    const credentials = await set(
-      resolveFeishuRequestCredentials$,
-      installation,
-      signal,
-    );
-    if (credentials.refreshedToken) {
-      await db
-        .update(feishuOrgInstallations)
-        .set(feishuTokenUpdateValues(credentials.refreshedToken))
-        .where(eq(feishuOrgInstallations.id, installationId));
-      signal.throwIfAborted();
-    }
-    return fetchFeishuBotInfo(
+  async ({ set }, installationId: string, signal: AbortSignal) => {
+    const { platform, token } = await set(
+      loadFeishuInstallationContext$,
       {
-        platform: installation.platform,
-        tenantAccessToken: credentials.context.token,
+        installationId,
+        disabledMessage: "Bot integration is not enabled",
+        useWriteDb: true,
       },
       signal,
     );
+    return fetchFeishuBotInfo({ platform, tenantAccessToken: token }, signal);
   },
 );
 

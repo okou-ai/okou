@@ -513,7 +513,7 @@
     "src/signals/services/feishu-run-file-index.ts",
     "src/signals/services/feishu-queued-launch-context.service.ts",
     "src/signals/services/feishu-realtime.service.ts",
-    "src/signals/services/integration-agent-response-presentation.service.ts",
+    "src/signals/services/channel-chat-delivery.service.ts",
     "src/signals/services/integration-chat-thread-publication.ts",
     "src/signals/services/integration-note-prompt.service.ts",
     "src/signals/services/integration-run-errors.service.ts",

@@ -10,7 +10,6 @@ import {
 import { larkOfficialEventsContract } from "@okouai/api-contracts/contracts/lark-official";
 import { larkOfficialAppTickets } from "@okouai/db/schema/lark-official-app-ticket";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
-import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 import { larkOfficialApp } from "../../lib/lark-official-app";
 import {
   decryptFeishuEventPayload,
@@ -24,8 +23,7 @@ import { safeJsonParse, safeSync } from "../utils";
 import { encryptPersistentSecretValue } from "../services/crypto.utils";
 import {
   feishuInstallationConfigFromSecrets,
-  feishuInstallationAvailabilityReadPlan,
-  feishuInstallationEnabledFromRows,
+  isFeishuInstallationEnabled$,
 } from "../services/feishu-config";
 import { handleFeishuEventsForConfig$ } from "../services/feishu-webhooks.service";
 
@@ -184,19 +182,11 @@ const dispatchOfficialEvent$ = command(
     if (!installation?.setupCompletedAt) {
       return json({});
     }
-    const availability = feishuInstallationAvailabilityReadPlan(installation);
-    const enabled =
-      availability.kind === "resolved"
-        ? availability.enabled
-        : feishuInstallationEnabledFromRows(
-            availability.scope,
-            await db
-              .select(availability.columns)
-              .from(userFeatureSwitches)
-              .where(availability.condition),
-          );
-    signal.throwIfAborted();
-    if (!enabled) {
+    if (
+      !(await set(isFeishuInstallationEnabled$, installation, signal, {
+        useWriteDb: true,
+      }))
+    ) {
       return json({});
     }
     return set(
