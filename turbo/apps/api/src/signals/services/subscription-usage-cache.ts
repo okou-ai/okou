@@ -594,6 +594,13 @@ function publishedAt(prior: Date | null, refreshed?: ObservedSubscription) {
   );
 }
 
+// The last attempt and the last measurement can differ across any
+// number of failed or partial refreshes. A new measurement replaces both.
+export function subscriptionUsageReadId(account: AccountRow) {
+  const last = account.subscriptionUsageCache?.lastRead;
+  return last?.outcome === "refreshed" ? last.id : last?.retainedUsageId;
+}
+
 // Only a completed provider attempt writes the cache. A partial response
 // may establish a new tier or credit count without advancing the quota age.
 export function subscriptionCacheUpdate(args: {
@@ -639,6 +646,7 @@ export function subscriptionCacheUpdate(args: {
     // snapshot fresh by removing the window that made it due.
     lastRead: {
       id: args.readId,
+      retainedUsageId: refreshed ? undefined : subscriptionUsageReadId(account),
       outcome: refreshed
         ? "refreshed"
         : freshQuota(stored, nowMs)

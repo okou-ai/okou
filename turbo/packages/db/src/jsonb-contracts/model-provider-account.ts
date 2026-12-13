@@ -31,6 +31,9 @@ export interface ModelProviderSubscriptionUsageCache {
   readonly lastRead?: {
     readonly id: string;
     readonly outcome: "refreshed" | "preserved" | "miss";
+    // A failed attempt can finish while another caller is still waiting
+    // for a sibling. Keep the identity of the measurement it retained.
+    readonly retainedUsageId?: string;
   };
   // Only needed when a forced read advances the public timestamp.
   readonly observedAtMs?: number;

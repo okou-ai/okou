@@ -794,6 +794,96 @@ describe("DB-backed subscription usage cache", () => {
     expect(requests).toStrictEqual([...afterSignIn, second]);
   });
 
+  it.each(["cold", "same timestamp"] as const)(
+    "keeps a joined measurement through later failed refreshes while a sibling loads (%s)",
+    async (scenario) => {
+      const start = Date.UTC(2030, 0, 1);
+      mockNow(start - 1);
+      const actor = createBddApi(context).user();
+      const first = randomUUID();
+      const id = await connectCodexAccount(actor, first);
+      const timestamp = new Date(start).toISOString();
+      if (scenario === "same timestamp") {
+        // Two forced reads advance the public timestamp to the exact
+        // instant when the next ordinary read will refresh the window.
+        const exhausted = {
+          primary_window: { used_percent: 100, reset_at: start / 1000 },
+        };
+        mockCodexRateLimits([exhausted, exhausted]);
+        await firstSubscription(true);
+        await expect(firstSubscription(true)).resolves.toMatchObject({
+          subscriptionUsage: { fiveHour: { remainingPercent: 0 } },
+          subscriptionUsageCachedAt: timestamp,
+        });
+      }
+
+      mockNow(start);
+      const entered = createDeferredPromise<void>(context.signal);
+      const siblingStarted = createDeferredPromise<void>(context.signal);
+      const release = createDeferredPromise<void>(context.signal);
+      const usageUrl = "https://chatgpt.com/backend-api/wham/usage";
+      server.use(
+        http.get(usageUrl, async ({ request }) => {
+          if (request.headers.get("chatgpt-account-id") === first) {
+            entered.resolve();
+            await siblingStarted.promise;
+          }
+          return HttpResponse.json({
+            rate_limit: { primary_window: { used_percent: 25 } },
+          });
+        }),
+      );
+      const winner = firstProvider();
+      await entered.promise;
+      const second = randomUUID();
+      await connectCodexAccount(actor, second);
+      const requests: string[] = [];
+      server.use(
+        http.get(usageUrl, async ({ request }) => {
+          const account = request.headers.get("chatgpt-account-id") ?? "";
+          requests.push(account);
+          if (account === second) {
+            siblingStarted.resolve();
+            await release.promise;
+            return HttpResponse.json({
+              rate_limit: { primary_window: { used_percent: 40 } },
+            });
+          }
+          return new HttpResponse(null, { status: 503 });
+        }),
+      );
+      const joined = firstSubscription();
+      const expected = {
+        id,
+        subscriptionUsage: { fiveHour: { remainingPercent: 75 } },
+        subscriptionUsageCachedAt: timestamp,
+      };
+      const refreshAfterPublication = async () => {
+        await expect(winner).resolves.toMatchObject(expected);
+        // Neither later live read may claim the prior success as its own.
+        for (let i = 0; i < 2; i++) {
+          const detail = await accept(
+            app()(personalSubscriptionsContract).get({
+              headers,
+              params: { id },
+            }),
+            [200],
+          );
+          expect(detail.body).toMatchObject({
+            subscriptionUsage: null,
+            subscriptionUsageCachedAt: null,
+          });
+        }
+      };
+      await refreshAfterPublication().finally(() => {
+        release.resolve();
+      });
+      await expect(joined).resolves.toMatchObject(expected);
+      await expect(firstProvider()).resolves.toMatchObject(expected);
+      expect(requests).toStrictEqual([second, first, first]);
+    },
+  );
+
   it("keeps the weekly quota when a joined five-hour window resets while a sibling loads", async () => {
     const start = Date.UTC(2030, 0, 1);
     mockNow(start);

@@ -16,6 +16,7 @@ import {
   subscriptionCacheUpdate,
   subscriptionResponse,
   subscriptionUsageDue,
+  subscriptionUsageReadId,
 } from "./subscription-usage-cache";
 import {
   invalidateCodexResetCreditExpiry,
@@ -306,9 +307,15 @@ function readInProgress(account: AccountRow, nowMs: number) {
   );
 }
 
-// Live readers need evidence of a successful observation since admission.
-// A failed read leaves the old quota in place for ordinary cache hits.
-// Google sign-in can still seed a snapshot without a completed read ID.
+// Refreshes can publish at the same millisecond. Use the timestamp only
+// for snapshots without a measurement ID, such as Google sign-in.
+function usageVersion(account: AccountRow) {
+  return (
+    subscriptionUsageReadId(account) ??
+    account.subscriptionUsageCachedAt?.getTime()
+  );
+}
+
 function subscriptionReadStatus(
   account: AccountRow,
   previous: AccountRow | undefined,
@@ -320,17 +327,15 @@ function subscriptionReadStatus(
   if (!previous) {
     return "available";
   }
+  // A later failure must not hide a success since this caller's admission
+  // or let the failed caller present an older reading as a live result.
+  const version = usageVersion(account);
+  if (version !== undefined && version !== usageVersion(previous)) {
+    return "available";
+  }
   const last = account.subscriptionUsageCache?.lastRead;
   if (last && last.id !== previous.subscriptionUsageCache?.lastRead?.id) {
-    return last.outcome === "refreshed" ? "available" : "unavailable";
-  }
-  if (
-    !last &&
-    account.subscriptionUsageCachedAt &&
-    account.subscriptionUsageCachedAt.getTime() !==
-      previous.subscriptionUsageCachedAt?.getTime()
-  ) {
-    return "available";
+    return "unavailable";
   }
   return readInProgress(account, nowMs) ? "pending" : "unavailable";
 }
