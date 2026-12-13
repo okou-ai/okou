@@ -1,12 +1,7 @@
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import { command, computed, type Computed } from "ccstate";
-import type {
-  ChatConnectorAccess,
-  ConnectorAccountPolicyChoice,
-} from "@okouai/api-contracts/contracts/chat-connector-access";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
+import type { ConnectorAccountPolicyChoice } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { connectors } from "@okouai/db/runtime/connector";
-import { chatThreadConnectorSelections } from "@okouai/db/schema/chat-thread-connector-selection";
 import { and, asc, eq, or, ne, sql } from "drizzle-orm";
 import { object, uuid } from "zod";
 
@@ -17,9 +12,6 @@ import { db$, writeDb$ } from "../external/db";
 import { settle } from "../utils";
 import {
   approvalExpirySql,
-  approveMemberConnectorAccountSql,
-  connectorAccessSelectionTarget,
-  connectorAccessThreadOwner,
   saveChatConnectorCurrentSql,
   type ChatConnectorAccessOwner,
 } from "./chat-connector-access-sql";
@@ -28,84 +20,7 @@ import {
   type ConnectorAccessOwner,
 } from "./connector-access-owner";
 import { synchronizeChatConnectorAutomationAccounts$ } from "./chat-connector-automation-accounts.service";
-import {
-  memberConnectorAccountAllowedSql,
-  memberConnectorAccountAllowed,
-} from "./member-connector-account-access";
-
-function accountColumns() {
-  return {
-    connectionId: connectors.id,
-    displayName: connectors.displayName,
-    isDefault: connectors.isDefault,
-  };
-}
-
-export function chatConnectorAccess(
-  scope$: Computed<
-    ChatConnectorAccessOwner | null | Promise<ChatConnectorAccessOwner | null>
-  >,
-) {
-  return computed(async (get): Promise<ChatConnectorAccess | null> => {
-    const owner = await get(scope$);
-    if (!owner) {
-      return null;
-    }
-    const db = get(db$);
-    const [thread] = await db
-      .select({ id: chatThreads.id })
-      .from(chatThreads)
-
-      .where(connectorAccessThreadOwner(owner))
-      .limit(1);
-    if (!thread) {
-      return null;
-    }
-    const [accounts, selections] = await Promise.all([
-      db
-        .select({
-          ...accountColumns(),
-          enabled: memberConnectorAccountAllowedSql(),
-        })
-        .from(connectors)
-        .where(connectorAccessAccountOwner(owner))
-        .orderBy(asc(connectors.createdAt), asc(connectors.id)),
-      db
-        .select({ connectionId: chatThreadConnectorSelections.connectorId })
-        .from(chatThreadConnectorSelections)
-        .where(
-          and(
-            eq(chatThreadConnectorSelections.chatThreadId, owner.chatThreadId),
-            connectorAccessSelectionTarget(owner.target),
-          ),
-        )
-        .limit(1),
-    ]);
-    const allowed = accounts.filter((account) => {
-      return account.enabled;
-    });
-    const current =
-      allowed.find((account) => {
-        return account.connectionId === selections[0]?.connectionId;
-      }) ??
-      allowed.find((account) => {
-        return account.isDefault;
-      }) ??
-      allowed[0];
-    return {
-      target: owner.target,
-      accounts: accounts.map((account) => {
-        return {
-          ...account,
-          defaultEnabled: account.enabled,
-          overrideEnabled: null,
-        };
-      }),
-      currentConnectionId: current?.connectionId ?? null,
-      available: allowed.length > 0,
-    };
-  });
-}
+import { memberConnectorAccountAllowed } from "./member-connector-account-access";
 
 function policyColumns() {
   return {
@@ -309,30 +224,6 @@ export const setChatConnectorCurrent$ = command(
       throw saved.error;
     }
     if (saved.value.length === 0) {
-      return false;
-    }
-    await set(synchronizeChatConnectorAutomationAccounts$, owner, signal);
-    return true;
-  },
-);
-
-export const approveMemberConnectorAccount$ = command(
-  async (
-    { set },
-    owner: ChatConnectorAccessOwner,
-    connectionId: string,
-    signal: AbortSignal,
-  ) => {
-    const at = nowDate();
-    const expiresAt = approvalExpiry(at);
-    const selected = parseRawRows(
-      object({ connector_id: uuid() }),
-      await set(writeDb$).execute(
-        approveMemberConnectorAccountSql(owner, connectionId, at, expiresAt),
-      ),
-    );
-    signal.throwIfAborted();
-    if (selected.length === 0) {
       return false;
     }
     await set(synchronizeChatConnectorAutomationAccounts$, owner, signal);

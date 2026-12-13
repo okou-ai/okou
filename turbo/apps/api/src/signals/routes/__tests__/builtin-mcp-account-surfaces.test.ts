@@ -123,16 +123,16 @@ describe("builtin MCP account surfaces", () => {
     expect(inspection.body.results[0]?.kind).toBe("available");
 
     await setOverride(false);
-    const disabledAccess = await accept(
-      app(chatConnectorAccessContract).getThread({
+    const disabledPolicies = await accept(
+      app(chatConnectorAccessContract).accountPolicies({
         headers,
-        params: { threadId },
         query: target,
       }),
       [200],
     );
-    expect(disabledAccess.body.available).toBeFalsy();
-    expect(disabledAccess.body.currentConnectionId).toBeNull();
+    expect(disabledPolicies.body).toStrictEqual([
+      { connectionId, allowed: false, enabled: false, expiresAt: null },
+    ]);
 
     await setOverride(true);
     await select();

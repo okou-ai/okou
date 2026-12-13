@@ -410,7 +410,7 @@ describe("Chat connector execution runs", () => {
         accept(
           runConnectorAccountsApi.list({
             headers: agentHeaders,
-            query: { includeApprovalScope: "true" },
+            query: {},
           }),
           [200],
         ),
@@ -418,7 +418,6 @@ describe("Chat connector execution runs", () => {
       ]);
 
       expect(initialInventory.body.chatThreadId).toBe(threadId);
-      expect(initialInventory.body.approvalScope).toBe("member");
       expect(initialInventory.body.accounts).toContainEqual({
         target: MANUAL_MCP_TARGET,
         connectionId: accountB,
@@ -464,7 +463,7 @@ describe("Chat connector execution runs", () => {
         connectionId: accountA,
       });
 
-      const [syncResponse, firewallAuth, updatedMcp, reauth, chatAccess] =
+      const [syncResponse, firewallAuth, updatedMcp, reauth, updatedInventory] =
         await Promise.all([
           accept(
             runnerSyncApi.sync({
@@ -502,10 +501,9 @@ describe("Chat connector execution runs", () => {
             [200],
           ),
           accept(
-            accessApi.getThread({
-              headers: signIn(actor),
-              params: { threadId },
-              query: MANUAL_MCP_TARGET,
+            runConnectorAccountsApi.list({
+              headers: agentHeaders,
+              query: {},
             }),
             [200],
           ),
@@ -541,7 +539,14 @@ describe("Chat connector execution runs", () => {
           `/reconnect/${accountA}`,
         );
       }
-      expect(chatAccess.body.currentConnectionId).toBe(accountA);
+      expect(updatedInventory.body.accounts).toContainEqual({
+        target: MANUAL_MCP_TARGET,
+        connectionId: accountA,
+        displayName: "A",
+        enabled: true,
+        isCurrent: true,
+        isDefault: true,
+      });
     },
   );
 
@@ -721,18 +726,18 @@ describe("Chat connector execution runs", () => {
           [400],
         ),
         accept(
-          runConnectorAccountsApi.approveMember({
+          accessApi.approveAccount({
             headers: agentHeaders,
-            params: { threadId },
-            body: { target: MANUAL_MCP_TARGET, connectionId: accountB },
+            params: { connectionId: accountB },
+            body: { target: MANUAL_MCP_TARGET },
           }),
           [403],
         ),
         accept(
-          runConnectorAccountsApi.approveMember({
+          accessApi.approveAccount({
             headers: signIn(foreign),
-            params: { threadId },
-            body: { target: MANUAL_MCP_TARGET, connectionId: foreignAccount },
+            params: { connectionId: accountB },
+            body: { target: MANUAL_MCP_TARGET },
           }),
           [404],
         ),
@@ -748,47 +753,69 @@ describe("Chat connector execution runs", () => {
       });
 
       const approved = await accept(
-        runConnectorAccountsApi.approveMember({
+        accessApi.approveAccount({
           headers: signIn(actor),
-          params: { threadId },
+          params: { connectionId: accountB },
+          body: { target: MANUAL_MCP_TARGET },
+        }),
+        [200],
+      );
+      expect(approved.body).toMatchObject({
+        connectionId: accountB,
+        allowed: true,
+        enabled: true,
+      });
+
+      const afterApprovalInventory = await accept(
+        runConnectorAccountsApi.list({
+          headers: agentHeaders,
+          query: {},
+        }),
+        [200],
+      );
+      expect(afterApprovalInventory.body.accounts).toContainEqual({
+        target: MANUAL_MCP_TARGET,
+        connectionId: accountB,
+        displayName: "B",
+        enabled: true,
+        isCurrent: false,
+        isDefault: false,
+      });
+
+      await accept(
+        runConnectorAccountsApi.select({
+          headers: agentHeaders,
           body: { target: MANUAL_MCP_TARGET, connectionId: accountB },
         }),
         [200],
       );
-      expect(approved.body).toStrictEqual({
-        target: MANUAL_MCP_TARGET,
-        connectionId: accountB,
-      });
 
-      const [threadAccess, otherThreadAccess] = await Promise.all([
+      const [afterSwitchInventory, otherThreadSelections] = await Promise.all([
         accept(
-          accessApi.getThread({
-            headers: signIn(actor),
-            params: { threadId },
-            query: MANUAL_MCP_TARGET,
+          runConnectorAccountsApi.list({
+            headers: agentHeaders,
+            query: {},
           }),
           [200],
         ),
         accept(
-          accessApi.getThread({
+          threadConnectorSelectionApi.get({
             headers: signIn(actor),
-            params: { threadId: otherThreadId },
-            query: MANUAL_MCP_TARGET,
+            params: { id: otherThreadId },
           }),
           [200],
         ),
       ]);
 
-      expect(threadAccess.body.currentConnectionId).toBe(accountB);
-      expect(threadAccess.body.accounts).toContainEqual({
+      expect(afterSwitchInventory.body.accounts).toContainEqual({
+        target: MANUAL_MCP_TARGET,
         connectionId: accountB,
         displayName: "B",
-        defaultEnabled: true,
-        overrideEnabled: null,
         enabled: true,
+        isCurrent: true,
         isDefault: false,
       });
-      expect(otherThreadAccess.body.currentConnectionId).toBe(accountA);
+      expect(otherThreadSelections.body.selections).toStrictEqual([]);
     },
   );
 

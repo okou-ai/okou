@@ -286,8 +286,7 @@ async function readAutomationConnectorId(
 
 describe("POST /api/webhooks/notion", () => {
   it("webhooks-notion-021 does not reactivate a denied Notion default when deletion leaves no allowed account", async () => {
-    const { accountIds, threadId, automationId } =
-      await setupNotionChatAutomation(2);
+    const { accountIds, automationId } = await setupNotionChatAutomation(2);
     const [firstAccount, secondAccount] = accountIds;
     if (!firstAccount || !secondAccount) {
       throw new Error("Expected two Notion accounts");
@@ -301,15 +300,31 @@ describe("POST /api/webhooks/notion", () => {
       }),
       [200],
     );
-    const afterDeny = await accept(
-      chatConnectorAccess.getThread({
-        headers,
-        params: { threadId },
-        query: NOTION_TARGET,
-      }),
-      [200],
-    );
-    expect(afterDeny.body.currentConnectionId).toBe(secondAccount);
+    const [policiesAfterDeny, listenerAfterDeny] = await Promise.all([
+      accept(
+        chatConnectorAccess.accountPolicies({
+          headers,
+          query: NOTION_TARGET,
+        }),
+        [200],
+      ),
+      readAutomationConnectorId(automationId),
+    ]);
+    expect(policiesAfterDeny.body).toStrictEqual([
+      {
+        connectionId: firstAccount,
+        allowed: false,
+        enabled: false,
+        expiresAt: null,
+      },
+      {
+        connectionId: secondAccount,
+        allowed: true,
+        enabled: true,
+        expiresAt: null,
+      },
+    ]);
+    expect(listenerAfterDeny).toBe(secondAccount);
 
     await accept(
       connectorAccounts.delete({
@@ -320,11 +335,10 @@ describe("POST /api/webhooks/notion", () => {
       [200],
     );
 
-    const [access] = await Promise.all([
+    const [policiesAfterDelete] = await Promise.all([
       accept(
-        chatConnectorAccess.getThread({
+        chatConnectorAccess.accountPolicies({
           headers,
-          params: { threadId },
           query: NOTION_TARGET,
         }),
         [200],
@@ -337,8 +351,14 @@ describe("POST /api/webhooks/notion", () => {
         [400],
       ),
     ]);
-    expect(access.body.currentConnectionId).toBeNull();
-    expect(access.body.available).toBeFalsy();
+    expect(policiesAfterDelete.body).toStrictEqual([
+      {
+        connectionId: firstAccount,
+        allowed: false,
+        enabled: false,
+        expiresAt: null,
+      },
+    ]);
   });
 
   it("webhooks-notion-009 (1/2) moves the Notion automation to the new default account", async () => {
@@ -570,18 +590,30 @@ describe("POST /api/webhooks/notion", () => {
       [200],
     );
 
-    const [access, listenerConnectorId] = await Promise.all([
+    const [policies, listenerConnectorId] = await Promise.all([
       accept(
-        chatConnectorAccess.getThread({
+        chatConnectorAccess.accountPolicies({
           headers,
-          params: { threadId },
           query: NOTION_TARGET,
         }),
         [200],
       ),
       readAutomationConnectorId(automationId),
     ]);
-    expect(access.body.currentConnectionId).toBe(secondAccount);
+    expect(policies.body).toStrictEqual([
+      {
+        connectionId: firstAccount,
+        allowed: false,
+        enabled: false,
+        expiresAt: null,
+      },
+      {
+        connectionId: secondAccount,
+        allowed: true,
+        enabled: true,
+        expiresAt: null,
+      },
+    ]);
     expect(listenerConnectorId).toBe(secondAccount);
   });
 });

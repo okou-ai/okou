@@ -76,17 +76,15 @@ async function readGrants(actor: ApiTestUser, target: ConnectorAccountTarget) {
   return response.body.grants;
 }
 
-async function readThreadAccess(
+async function readAccountPolicies(
   actor: ApiTestUser,
-  threadId: string,
   target: ConnectorAccountTarget,
 ) {
   const response = await accept(
     setupApp({ context, routes: chatConnectorAccessRoutes })(
       chatConnectorAccessContract,
-    ).getThread({
+    ).accountPolicies({
       headers: sessionHeaders(actor),
-      params: { threadId },
       query: target,
     }),
     [200],
@@ -215,8 +213,14 @@ describe("member connector permissions", () => {
       }),
       [200],
     );
-    const selected = await readThreadAccess(member, thread.id, target);
-    expect(selected.currentConnectionId).toBe(second.connectionId);
+    const selected = await accept(
+      connectorSelections().get({
+        headers: sessionHeaders(member),
+        params: { id: thread.id },
+      }),
+      [200],
+    );
+    expect(selected.body.selections).toStrictEqual([second]);
     await expect(readGrants(member, target)).resolves.toStrictEqual(deny);
 
     await access.setPolicy(member, second, false);
@@ -255,29 +259,29 @@ describe("member connector permissions", () => {
     );
     expect(rejected.status).toBe(400);
     await expect(readGrants(member, target)).resolves.toStrictEqual(allow);
+    const policies = await readAccountPolicies(member, target);
     expect(
-      (await readThreadAccess(member, thread.id, target)).available,
+      policies.some((policy) => {
+        return policy.enabled;
+      }),
     ).toBeFalsy();
   });
 
   it("connector-permissions-002 (1/2) shares the saved Slack rules across Chats while member policy denies the account", async () => {
-    const { owner, firstChat, secondChat, saved } =
-      await slackRulesWithFirstChatDisabled();
+    const { owner, saved } = await slackRulesWithDeniedAccount();
 
     expect(byPermission(saved.grants)).toStrictEqual(INITIAL_SLACK_GRANTS);
-    const [firstAccess, secondAccess] = await Promise.all([
-      readThreadAccess(owner, firstChat.id, slackTarget),
-      readThreadAccess(owner, secondChat.id, slackTarget),
+    const policies = await readAccountPolicies(owner, slackTarget);
+    expect(policies).toStrictEqual([
+      expect.objectContaining({ allowed: false, enabled: false }),
     ]);
-    expect(firstAccess.available).toBeFalsy();
-    expect(secondAccess.available).toBeFalsy();
     expect(byPermission(await readGrants(owner, slackTarget))).toStrictEqual(
       INITIAL_SLACK_GRANTS,
     );
   });
 
   it("connector-permissions-002 (2/2) keeps the read deadline on patch, drops it after expiry and clears every grant", async () => {
-    const { owner } = await slackRulesWithFirstChatDisabled();
+    const { owner } = await slackRulesWithDeniedAccount();
 
     const patched = await patchLaterChatWrite(owner);
     expect(byPermission(patched.grants)).toStrictEqual(
@@ -352,15 +356,11 @@ async function connectSlack(actor: ApiTestUser) {
   return await connectors.readDefaultBuiltinAccount(actor, "slack");
 }
 
-/** A member with two Chats and a Slack account saves rules, then disables it in the first Chat. */
-async function slackRulesWithFirstChatDisabled() {
+/** A member with a Slack account saves rules, then denies the account in member policy. */
+async function slackRulesWithDeniedAccount() {
   mockNow(SLACK_RULES_START);
   const owner = bdd.user();
-  const [account, firstChat, secondChat] = await Promise.all([
-    connectSlack(owner),
-    chats.createThread(owner, { model: null }),
-    chats.createThread(owner, { model: null }),
-  ]);
+  const account = await connectSlack(owner);
   const saved = await access.applyPermissions(owner, {
     target: slackTarget,
     mode: "replace",
@@ -375,7 +375,7 @@ async function slackRulesWithFirstChatDisabled() {
     { target: slackTarget, connectionId: account.id },
     false,
   );
-  return { owner, firstChat, secondChat, saved };
+  return { owner, saved };
 }
 
 async function patchLaterChatWrite(owner: ApiTestUser) {

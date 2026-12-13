@@ -731,10 +731,9 @@ async function deniedFirstAndDeletedSecondGmail() {
     }),
     [200],
   );
-  const overridden = await accept(
-    chatConnectorAccessApi.getThread({
+  const policiesAfterDeny = await accept(
+    chatConnectorAccessApi.accountPolicies({
       headers: admin.authenticate(),
-      params: { threadId: automation.body.chatThreadId },
       query: GMAIL_TARGET,
     }),
     [200],
@@ -754,7 +753,7 @@ async function deniedFirstAndDeletedSecondGmail() {
     secondId: secondConn.id,
     automationId: automation.body.id,
     threadId: automation.body.chatThreadId,
-    overridden: overridden.body,
+    policiesAfterDeny: policiesAfterDeny.body,
   };
 }
 
@@ -1020,24 +1019,35 @@ describe("POST /api/webhooks/gmail", () => {
     });
   });
 
-  it("webhooks-gmail-016 (1/3) switches current account on deny and leaves no available account after deleting the second", async () => {
-    const { admin, secondId, threadId, overridden } =
+  it("webhooks-gmail-016 (1/3) denies the first account while keeping the second enabled and leaves no allowed account after deleting the second", async () => {
+    const { admin, firstId, secondId, policiesAfterDeny } =
       await deniedFirstAndDeletedSecondGmail();
 
-    expect(overridden.currentConnectionId).toBe(secondId);
+    expect(policiesAfterDeny).toStrictEqual([
+      {
+        connectionId: firstId,
+        allowed: false,
+        enabled: false,
+        expiresAt: null,
+      },
+      { connectionId: secondId, allowed: true, enabled: true, expiresAt: null },
+    ]);
 
-    const access = await accept(
-      chatConnectorAccessApi.getThread({
+    const policiesAfterDelete = await accept(
+      chatConnectorAccessApi.accountPolicies({
         headers: admin.authenticate(),
-        params: { threadId },
         query: GMAIL_TARGET,
       }),
       [200],
     );
-    expect(access.body).toMatchObject({
-      currentConnectionId: null,
-      available: false,
-    });
+    expect(policiesAfterDelete.body).toStrictEqual([
+      {
+        connectionId: firstId,
+        allowed: false,
+        enabled: false,
+        expiresAt: null,
+      },
+    ]);
   });
 
   it("webhooks-gmail-016 (2/3) ignores Pub/Sub pushes for the denied Gmail account", async () => {
@@ -1622,34 +1632,34 @@ describe("POST /api/webhooks/gmail", () => {
         { success: true, watchStates: 1, dispatched: 0, duplicates: 1 },
       ]);
 
-      const [events, access, refreshedOne, refreshedTwo] = await Promise.all([
-        readProjectedChatEvents(context, {
-          threadId,
-          headers: admin.authenticate(),
-        }),
-        accept(
-          chatConnectorAccessApi.getThread({
+      const [events, threadSelections, refreshedOne, refreshedTwo] =
+        await Promise.all([
+          readProjectedChatEvents(context, {
+            threadId,
             headers: admin.authenticate(),
-            params: { threadId },
-            query: GMAIL_TARGET,
           }),
-          [200],
-        ),
-        accept(
-          automationsApi.get({
-            headers: admin.authenticate(),
-            params: { id: automationOne.body.id },
-          }),
-          [200],
-        ),
-        accept(
-          automationsApi.get({
-            headers: admin.authenticate(),
-            params: { id: automationTwo.body.id },
-          }),
-          [200],
-        ),
-      ]);
+          accept(
+            chatSelectionsApi.get({
+              headers: admin.authenticate(),
+              params: { id: threadId },
+            }),
+            [200],
+          ),
+          accept(
+            automationsApi.get({
+              headers: admin.authenticate(),
+              params: { id: automationOne.body.id },
+            }),
+            [200],
+          ),
+          accept(
+            automationsApi.get({
+              headers: admin.authenticate(),
+              params: { id: automationTwo.body.id },
+            }),
+            [200],
+          ),
+        ]);
 
       const automationEvents = events.filter((event) => {
         return event.eventType === "input.automation";
@@ -1660,7 +1670,9 @@ describe("POST /api/webhooks/gmail", () => {
       ).toContain(
         'A new email arrived from Customer Example <customer@example.com> with subject "Invoice needs a reply".',
       );
-      expect(access.body.currentConnectionId).toBe(secondConn.id);
+      expect(threadSelections.body.selections).toStrictEqual([
+        { target: GMAIL_TARGET, connectionId: secondConn.id },
+      ]);
       expect(refreshedOne.body.lastRunAt).not.toBeNull();
       expect(refreshedTwo.body.lastRunAt).toBeNull();
 

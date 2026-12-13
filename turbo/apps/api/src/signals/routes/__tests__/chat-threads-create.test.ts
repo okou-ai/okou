@@ -265,16 +265,21 @@ describe("POST /api/chat-threads", () => {
     }
 
     for (const selection of targets) {
-      const access = await accept(
-        connectorAccessApi.getThread({
+      const policies = await accept(
+        connectorAccessApi.accountPolicies({
           headers: authHeaders,
-          params: { threadId },
           query: selection.target,
         }),
         [200],
       );
-      expect(access.body.available).toBeFalsy();
-      expect(access.body.currentConnectionId).toBeNull();
+      expect(policies.body).toStrictEqual([
+        {
+          connectionId: selection.connectionId,
+          allowed: false,
+          enabled: false,
+          expiresAt: null,
+        },
+      ]);
     }
   });
 

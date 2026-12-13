@@ -23,7 +23,7 @@ import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { orgCustomConnectorOauthConfigs } from "@okouai/db/schema/org-custom-connector-oauth-config";
 import { and, eq, exists } from "drizzle-orm";
 
-import { notFound, providerUnavailable } from "../../lib/error";
+import { providerUnavailable } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
@@ -42,10 +42,7 @@ import {
 } from "../services/connector-catalog-slug-source.service";
 import { effectiveCustomConnectorPermissionBundleRef } from "../services/feishu-custom-connector-permissions";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
-import {
-  chatConnectorOverview,
-  memberConnectorOverview,
-} from "../services/chat-connector-overview.service";
+import { memberConnectorOverview } from "../services/chat-connector-overview.service";
 import { settle } from "../utils";
 
 interface ConnectorOwner {
@@ -193,7 +190,6 @@ const ownerAuth = {
   missingOrganizationStatus: 401,
   accept: ["session"],
 } as const;
-const missing = notFound("Chat or connector account not found");
 
 const memberOverviewTargetScope$ = computed((get) => {
   return {
@@ -225,58 +221,16 @@ function memberOverviewHandler(
   });
 }
 
-const overviewScope$ = computed((get) => {
-  return {
-    ...get(owner$),
-    ...get(queryOf(chatConnectorAccessContract.overview)),
-  };
-});
-const overview$ = chatConnectorOverview(
-  overviewScope$,
-  connectedConnectorBriefs(overviewScope$, context$),
-);
-const overviewTargetScope$ = computed((get) => {
-  const { threadId, ...target } = get(
-    queryOf(chatConnectorAccessContract.overviewTarget),
-  );
-  return { ...get(owner$), ...(threadId ? { threadId } : {}), target };
-});
-const overviewTarget$ = chatConnectorOverview(
-  overviewTargetScope$,
-  connectedConnectorBriefs(overviewTargetScope$, context$),
-);
-const overviewHandler$ = command(async ({ get, set }, signal: AbortSignal) => {
+// Surface: old web/app -> API. Frozen iOS 0.73.0 (252) still registers these overview routes.
+// Remove once a replacement iOS build is live and the iOS client floor excludes 0.73.0 (#50170, #56017).
+const overviewHandler$ = command(({ set }) => {
   set(setResHeader$, "Cache-Control", "no-store");
-  const result = await settle(get(overview$));
-  signal.throwIfAborted();
-  if (!result.ok) {
-    if (isConnectorCatalogUnavailableError(result.error)) {
-      return providerUnavailable(
-        "Connector catalog is temporarily unavailable",
-      );
-    }
-    throw result.error;
-  }
-  return result.value ? { status: 200 as const, body: result.value } : missing;
+  return { status: 200 as const, body: [] };
 });
-const overviewTargetHandler$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    set(setResHeader$, "Cache-Control", "no-store");
-    const result = await settle(get(overviewTarget$));
-    signal.throwIfAborted();
-    if (!result.ok) {
-      if (isConnectorCatalogUnavailableError(result.error)) {
-        return providerUnavailable(
-          "Connector catalog is temporarily unavailable",
-        );
-      }
-      throw result.error;
-    }
-    return result.value
-      ? { status: 200 as const, body: { connector: result.value[0] ?? null } }
-      : missing;
-  },
-);
+const overviewTargetHandler$ = command(({ set }) => {
+  set(setResHeader$, "Cache-Control", "no-store");
+  return { status: 200 as const, body: { connector: null } };
+});
 
 export const connectedConnectorsRoutes: readonly RouteEntry[] = [
   {

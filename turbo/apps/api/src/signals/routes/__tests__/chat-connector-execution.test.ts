@@ -14,7 +14,6 @@ import {
   customConnectorValuesContract,
   customConnectorsContract,
 } from "@okouai/api-contracts/contracts/custom-connectors";
-import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -29,7 +28,6 @@ import { builtinConnectorsRoutes } from "../connectors";
 import { customConnectorsRoutes } from "../custom-connectors";
 import { customConnectorsDeleteRoutes } from "../custom-connectors-delete";
 import { customConnectorsValuesSetRoutes } from "../custom-connectors-values-set";
-import { runConnectorAccountRoutes } from "../run-connector-accounts";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { manualHttpCustomConnectorCreateBody } from "./helpers/api-bdd-connectors";
 import { createRouteMocks } from "./helpers/route-test";
@@ -60,7 +58,6 @@ const app = setupApp({
     ...customConnectorsRoutes,
     ...customConnectorsDeleteRoutes,
     ...customConnectorsValuesSetRoutes,
-    ...runConnectorAccountRoutes,
   ],
 });
 const threadsApi = app(chatThreadsContract);
@@ -71,7 +68,6 @@ const builtinManualGrantApi = app(builtinConnectorManualGrantContract);
 const customConnectorsApi = app(customConnectorsContract);
 const customConnectorByIdApi = app(customConnectorByIdContract);
 const customValuesApi = app(customConnectorValuesContract);
-const runConnectorAccountsApi = app(runConnectorAccountsContract);
 
 function signIn(userId: string, orgId: string) {
   createRouteMocks(context).clerk.session(userId, orgId, "org:admin");
@@ -105,11 +101,7 @@ async function setupMcpAccounts(withSibling = true) {
   const ownerId = `user_${randomUUID()}`;
   const ownerHeaders = signIn(ownerId, orgId);
 
-  const [requestingChat, siblingChat, mcpConnector] = await Promise.all([
-    accept(
-      threadsApi.create({ headers: ownerHeaders, body: { model: null } }),
-      [201],
-    ),
+  const [siblingChat, mcpConnector] = await Promise.all([
     withSibling
       ? accept(
           threadsApi.create({ headers: ownerHeaders, body: { model: null } }),
@@ -175,20 +167,15 @@ async function setupMcpAccounts(withSibling = true) {
     orgId,
     ownerId,
     ownerHeaders,
-    requestingChatId: requestingChat.body.id,
     siblingChatId: siblingChat?.body.id ?? "",
     target,
     fallbackConnectionId: fallbackAccount?.body.connectionId ?? "",
     requestedConnectionId: requestedAccount.body.connectionId,
-    requestedSelection: {
-      target,
-      connectionId: requestedAccount.body.connectionId,
-    },
   };
 }
 
 describe("Chat connector execution", () => {
-  it("chat-connector-execution-002 (1/3) rejects approval when switch is off, denies account, and rejects foreign Chat and mismatched target", async () => {
+  it("chat-connector-execution-002 (1/3) denies account and rejects foreign owner and mismatched target approvals", async () => {
     const setup = await setupMcpAccounts(false);
     const otherId = `user_${randomUUID()}`;
     const mismatchedConnector = await accept(
@@ -198,19 +185,12 @@ describe("Chat connector execution", () => {
       }),
       [201],
     );
-    const otherChat = await accept(
-      threadsApi.create({
-        headers: signIn(otherId, setup.orgId),
-        body: { model: null },
-      }),
-      [201],
-    );
 
     const authHeaders = signIn(setup.ownerId, setup.orgId);
 
     const denied = await accept(
       accessApi.updateAccountPolicy({
-        headers: signIn(setup.ownerId, setup.orgId),
+        headers: authHeaders,
         params: { connectionId: setup.requestedConnectionId },
         body: { target: setup.target, policy: "deny" },
       }),
@@ -224,30 +204,29 @@ describe("Chat connector execution", () => {
     });
 
     await accept(
-      runConnectorAccountsApi.approveMember({
-        headers: authHeaders,
-        params: { threadId: otherChat.body.id },
-        body: setup.requestedSelection,
+      accessApi.approveAccount({
+        headers: signIn(otherId, setup.orgId),
+        params: { connectionId: setup.requestedConnectionId },
+        body: { target: setup.target },
       }),
       [404],
     );
     await accept(
-      runConnectorAccountsApi.approveMember({
-        headers: authHeaders,
-        params: { threadId: setup.requestingChatId },
+      accessApi.approveAccount({
+        headers: signIn(setup.ownerId, setup.orgId),
+        params: { connectionId: setup.requestedConnectionId },
         body: {
           target: {
             kind: "custom",
             customConnectorId: mismatchedConnector.body.id,
           },
-          connectionId: setup.requestedConnectionId,
         },
       }),
       [404],
     );
   });
 
-  it("chat-connector-execution-002 (2/3) approves the exact account member-wide with 1h expiry and selects it only in the requesting Chat", async () => {
+  it("chat-connector-execution-002 (2/3) approves the exact account member-wide with 1h expiry without altering sibling Chat selection", async () => {
     const setup = await setupMcpAccounts(true);
     const authHeaders = signIn(setup.ownerId, setup.orgId);
     await accept(
@@ -261,28 +240,33 @@ describe("Chat connector execution", () => {
 
     const beforeApproveMs = now();
     const approved = await accept(
-      runConnectorAccountsApi.approveMember({
+      accessApi.approveAccount({
         headers: authHeaders,
-        params: { threadId: setup.requestingChatId },
-        body: setup.requestedSelection,
+        params: { connectionId: setup.requestedConnectionId },
+        body: { target: setup.target },
       }),
       [200],
     );
-    expect(approved.body).toStrictEqual(setup.requestedSelection);
+    expect(approved.body).toMatchObject({
+      connectionId: setup.requestedConnectionId,
+      allowed: true,
+      enabled: true,
+    });
+    expect(approved.body.expiresAt).toBeTruthy();
 
-    const [requestingOverview, siblingOverview, policiesAfterApprove] =
+    const [memberSummary, siblingSelections, policiesAfterApprove] =
       await Promise.all([
         accept(
-          accessApi.overviewTarget({
+          accessApi.memberOverviewTarget({
             headers: authHeaders,
-            query: { threadId: setup.requestingChatId, ...setup.target },
+            query: setup.target,
           }),
           [200],
         ),
         accept(
-          accessApi.overviewTarget({
+          selectionsApi.get({
             headers: authHeaders,
-            query: { threadId: setup.siblingChatId, ...setup.target },
+            params: { id: setup.siblingChatId },
           }),
           [200],
         ),
@@ -295,18 +279,23 @@ describe("Chat connector execution", () => {
         ),
       ]);
 
-    expect(requestingOverview.body.connector?.currentConnectionId).toBe(
-      setup.requestedConnectionId,
-    );
-    expect(siblingOverview.body.connector?.currentConnectionId).toBe(
-      setup.fallbackConnectionId,
-    );
-    expect(siblingOverview.body.connector?.accounts).toContainEqual(
+    expect(siblingSelections.body.selections).toStrictEqual([
+      {
+        target: setup.target,
+        connectionId: setup.fallbackConnectionId,
+      },
+    ]);
+    expect(memberSummary.body).toStrictEqual([
       expect.objectContaining({
-        connectionId: setup.requestedConnectionId,
-        enabled: true,
+        target: setup.target,
+        accounts: expect.arrayContaining([
+          expect.objectContaining({
+            connectionId: setup.requestedConnectionId,
+            enabled: true,
+          }),
+        ]),
       }),
-    );
+    ]);
 
     const oneHourPolicy = policiesAfterApprove.body.find((entry) => {
       return entry.connectionId === setup.requestedConnectionId;
@@ -335,10 +324,10 @@ describe("Chat connector execution", () => {
       [200],
     );
     await accept(
-      runConnectorAccountsApi.approveMember({
+      accessApi.approveAccount({
         headers: authHeaders,
-        params: { threadId: setup.requestingChatId },
-        body: setup.requestedSelection,
+        params: { connectionId: setup.requestedConnectionId },
+        body: { target: setup.target },
       }),
       [200],
     );
@@ -414,13 +403,6 @@ describe("Chat connector execution", () => {
             headers,
             params: { id: id },
             body: ownAccount,
-          });
-        },
-        (id: string) => {
-          return accessApi.setThreadOverride({
-            headers,
-            params: { threadId: id, connectionId: ownAccount.connectionId },
-            body: { target: ownAccount.target, enabled: false },
           });
         },
       ];
