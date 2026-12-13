@@ -11,25 +11,52 @@ private val continuation = Regex("""[\p{L}\p{N}._~%+-]*'?(?:/(?!>)|[?#&])""")
 private val afterCloser = Regex("""[\p{L}\p{N}/?#&=_%+-]""")
 private val labelTail = Regex("""[^\[\]\r\n]*\]\(""")
 
-internal fun String.hasSnapshotLink(): Boolean {
-    var cursor = 0
+// The publisher can read past the closing ']' into adjacent prose, including
+// across removed files. A new reference or line ends this context.
+private fun List<HistoryBlock>.titleContext(index: Int, title: String): String {
+    val text = StringBuilder(title).append(']')
+    var mayHaveLabel = '[' in title
+    for (i in index + 1 until size) {
+        val next = this[i]
+        if (next.kind == HistoryBlockKind.Attachment) continue
+        if (next.kind != HistoryBlockKind.Text) break
+        // Only a Markdown label can require looking past whitespace.
+        val end =
+            next.text.indexOfFirst {
+                if (it == '[') mayHaveLabel = true
+                it == '\n' || it == '\r' || !mayHaveLabel && it.isWebWhitespace()
+            }
+        if (end >= 0) {
+            text.append(next.text, 0, end)
+            break
+        }
+        text.append(next.text)
+    }
+    return text.toString()
+}
+
+internal fun List<HistoryBlock>.hasSnapshotLinkInTitle(index: Int, title: String): Boolean {
+    // Find starts only in the title. A standalone link in the prose needs no warning.
+    var hit = prefix.find(title) ?: return false
+    val text = titleContext(index, title)
     var labelEnd = 0
-    while (cursor < length) {
-        val hit = prefix.find(this, cursor) ?: break
+    while (true) {
         val start = hit.range.first
         val afterPrefix = hit.range.last + 1
-        val local = this[start] == '/'
-        val before = getOrNull(start - 1) ?: ' '
+        val local = text[start] == '/'
+        val before = text.getOrNull(start - 1) ?: ' '
         val bare = start >= labelEnd && before !in "('\"`<"
         var parentheses = 0
         var brackets = 0
         var labelStart = -1
-        cursor = afterPrefix
-        while (cursor < length) {
-            val char = this[cursor]
+        var cursor = afterPrefix
+        while (cursor < text.length) {
+            val char = text[cursor]
             when {
-                !local && char == '\\' && cursor + 1 < length && this[cursor + 1] in "\\()[]'" ->
-                    cursor++
+                !local &&
+                    char == '\\' &&
+                    cursor + 1 < text.length &&
+                    text[cursor + 1] in "\\()[]'" -> cursor++
                 char == '[' -> {
                     if (bare && brackets == 0 && parentheses == 0) labelStart = cursor
                     brackets++
@@ -37,7 +64,7 @@ internal fun String.hasSnapshotLink(): Boolean {
                 char == ']' && brackets > 0 -> {
                     brackets--
                     if (brackets == 0 && labelStart >= 0) {
-                        if (hasLinkDestination(cursor + 1)) {
+                        if (text.hasLinkDestination(cursor + 1)) {
                             // Rescan for links inside this label, but don't nest labels.
                             labelEnd = cursor + 1
                             cursor = labelStart
@@ -48,9 +75,9 @@ internal fun String.hasSnapshotLink(): Boolean {
                 }
                 !local && char == '(' -> parentheses++
                 !local && char == ')' && parentheses > 0 -> parentheses--
-                endsLink(cursor, local, before, parentheses) -> {
+                text.endsLink(cursor, local, before, parentheses) -> {
                     // Whitespace may be inside an adjacent [multiword label](target).
-                    if (labelStart >= 0 && labelTail.matchesAt(this, cursor)) {
+                    if (labelStart >= 0 && labelTail.matchesAt(text, cursor)) {
                         labelEnd = cursor
                         cursor = labelStart
                     }
@@ -59,9 +86,10 @@ internal fun String.hasSnapshotLink(): Boolean {
             }
             cursor++
         }
-        if (cursor > afterPrefix && substring(start, cursor).isSnapshotLink()) return true
+        if (cursor > afterPrefix && text.substring(start, cursor).isSnapshotLink()) return true
+        if (cursor >= title.length) return false
+        hit = prefix.find(title, cursor) ?: return false
     }
-    return false
 }
 
 private fun String.endsLink(index: Int, local: Boolean, before: Char, parentheses: Int): Boolean =

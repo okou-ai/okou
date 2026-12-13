@@ -143,7 +143,8 @@ internal fun List<ConversationMessage>.sharedAttachmentNames(): Map<String, Stri
 
 internal fun HistoryMessage.hasIncompleteSharePreview(): Boolean = blocks.needsPreviewWarning()
 
-private fun List<HistoryBlock>.needsPreviewWarning(): Boolean = any { block ->
+private fun List<HistoryBlock>.needsPreviewWarning(): Boolean = indices.any { index ->
+    val block = this[index]
     when (block.kind) {
         HistoryBlockKind.Unsupported -> true
         HistoryBlockKind.Attachment -> block.title.isNullOrBlank()
@@ -154,7 +155,7 @@ private fun List<HistoryBlock>.needsPreviewWarning(): Boolean = any { block ->
             when (block.inlineReference) {
                 null -> true
                 HistoryInlineReference.Workspace -> false
-                HistoryInlineReference.Title -> title.hasSnapshotLink()
+                HistoryInlineReference.Title -> hasSnapshotLinkInTitle(index, title)
             }
         }
         else -> false

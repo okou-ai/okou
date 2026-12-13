@@ -390,6 +390,39 @@ class StructuredUserMessageTest {
     }
 
     @Test
+    fun shareFollowsLinksFromTitleIntoAdjacentTextOnly() {
+        val path = "/artifacts/ab12cd34ef.pdf"
+        val app = "https://app.okou.ai/docs"
+        val label = "https://example.org/docs(v2)[$path"
+        val file =
+            """{"type":"file","fileId":"$artifactId","filenameSnapshot":"brief.pdf","contentType":"application/pdf"}"""
+        for ((title, suffix, warning) in
+            listOf(
+                Triple(app, "/..$path", true),
+                Triple(app, " /..$path", false),
+                Triple(app, "($path)", false),
+                Triple(label, "(notes)", true),
+                Triple(label, " (notes)", false),
+            )) {
+            val project =
+                """{"type":"project","projectId":"$projectId","nameSnapshot":${JsonPrimitive(title)}}"""
+            val text = """{"type":"text","text":${JsonPrimitive(suffix)}}"""
+            val note = """{"type":"feedback","quote":"Quote","note":[$project,$text]}"""
+            assertEquals(
+                suffix,
+                warning,
+                message(eventParts(project, text)).hasIncompleteSharePreview(),
+            )
+            assertEquals(
+                suffix,
+                warning,
+                message(eventParts(project, file, text)).hasIncompleteSharePreview(),
+            )
+            assertEquals(suffix, warning, message(eventParts(note)).hasIncompleteSharePreview())
+        }
+    }
+
+    @Test
     fun shareReusesTheFirstSelectedFilenameForEachPhysicalAttachment() {
         val original =
             """{"type":"file","fileId":"original","filenameSnapshot":".photo","contentType":"image/jpeg","annotatedFileId":"marked"}"""

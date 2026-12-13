@@ -934,6 +934,10 @@ In a title, recognize HTTP and HTTPS in any letter case. Keep paired
 parentheses, brackets and apostrophes inside external URLs. An artifact
 path in such a URL does not warrant a warning. A separate managed link
 still does, even when its Markdown label immediately follows the URL.
+For links starting inside the title, include the closing bracket and
+adjacent prose when deciding where the link ends. The publisher removes
+file parts before this check. A link starting in the prose alone does not
+overlap the title.
 
 Keep internal context, run provenance and source identifiers out of the
 preview. Use the public quote content without private source labels. Check
@@ -1020,6 +1024,11 @@ created with the [shared compact panel transition](../shared/components.md#motio
   or `HTTPS://example.org/browse?next=/artifacts/info#` and verify the
   warning clears. Append `[report](/artifacts/ab12cd34ef.pdf)` to the
   external URL and verify the warning returns.
+- Follow a project named `https://app.okou.ai/docs` immediately with
+  `/../artifacts/ab12cd34ef.pdf`. The published URL includes `docs]/../`
+  and resolves to an artifact. Check for the warning, including with an
+  intervening attachment. Insert a space before the suffix and verify
+  the warning clears.
 - With an attachment between a suggestion and its quote, compare the
   preview to the shared suggestion title, rationale and note.
 - Select a prompt with an unknown note or malformed reference next to readable
