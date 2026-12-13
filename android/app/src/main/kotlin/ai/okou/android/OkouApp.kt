@@ -3308,8 +3308,11 @@ internal fun OkouApp(
         )
     val detailViewport =
         IntSize(window.width - (listWidth.takeIf { showList || expandedCode } ?: 0), window.height)
+    @Composable
     fun contextualBackPage(): WorkspaceDetailPage? {
         if (linkedFrom != null) {
+            val source = rememberWorkspaceChatNavigation(listState, linkedFrom.threadId).value
+            if (source.thread == null) return null
             val origin = linkedFrom.navigation
             if (origin.chatResourcesId != null)
                 return WorkspaceDetailPage.Resources(origin.chatResourcesId)

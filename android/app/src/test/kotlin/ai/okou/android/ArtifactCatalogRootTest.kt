@@ -1388,9 +1388,10 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithText(fixture.summary.title).assertDoesNotExist()
     }
 
-    @Test
-    fun relatedChatsDeduplicateAndReturnToTheResourcesList() {
-        val fixture = ArtifactApiFixture(app.fixture)
+    private fun installRelatedChats(
+        fixture: ArtifactApiFixture,
+        communicationStatus: AtomicInteger = AtomicInteger(200),
+    ) {
         fixture.install()
         val respondEvents = app.fixture.events
         app.fixture.events = { request ->
@@ -1407,7 +1408,6 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
             } else respondEvents(request)
         }
         val respond = app.fixture.commandResponse
-        val communicationStatus = AtomicInteger(200)
         app.fixture.commandResponse = { request ->
             when (request.requestUrl?.encodedPath) {
                 "/api/chat-threads/$CHAT_PERSONAL/relations/children" ->
@@ -1424,6 +1424,51 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
                 else -> respond(request)
             }
         }
+    }
+
+    @Test
+    fun backStopsPreviewingResourcesWhenTheSourceChatIsHidden() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        installRelatedChats(fixture)
+        val remote = app.fixture.rowEventTail()
+        app.responseGate.countDown()
+        openChatResources(fixture.sourceTitle)
+        awaitText(fixture.summary.title)
+        awaitText("Handoff conversation")
+        compose.onNodeWithText("Handoff conversation").performClick()
+        val chat = compose.onNodeWithTag("conversation").assertIsDisplayed()
+        val back = PredictiveBackGesture(compose)
+        back.assertShrinks(chat)
+        val resource = compose.onNodeWithText(fixture.summary.title, useUnmergedTree = true)
+        resource.assertExists()
+
+        remote.add(
+            24L to
+                chatEventWire(
+                    UUID.randomUUID().toString(),
+                    24,
+                    kind = "sort_touched",
+                    extra = ",\"hidden\":true",
+                ),
+        )
+        compose.runOnIdle { ready.chats.refresh() }
+        waitUntilMainIdle(5_000) {
+            ready.chats.uiState.value.threads.none { it.id == CHAT_PERSONAL && it.hidden != true }
+        }
+        resource.assertDoesNotExist()
+        back.commit()
+        chat.assertIsDisplayed()
+        back.start()
+        resource.assertDoesNotExist()
+        back.commit()
+        compose.onNodeWithTag("chat_list").assertIsDisplayed()
+    }
+
+    @Test
+    fun relatedChatsDeduplicateAndReturnToTheResourcesList() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        val communicationStatus = AtomicInteger(200)
+        installRelatedChats(fixture, communicationStatus)
         app.responseGate.countDown()
         openChatResources(fixture.sourceTitle)
         awaitText("Handoff conversation")
