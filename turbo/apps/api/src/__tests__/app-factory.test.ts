@@ -1,13 +1,16 @@
 import { createHash, randomUUID } from "node:crypto";
 import { healthContract } from "@okouai/api-contracts/contracts/health";
+import { CONNECTOR_CATALOG_ACTIVE_KEY } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import { describe, expect, it } from "vitest";
 
-import { mockEnv } from "../lib/env";
+import { env, mockEnv, mockOptionalEnv } from "../lib/env";
 import webClientCompatibility from "../lib/web-client-compatibility.json";
+import { flushWaitUntilForTest } from "../signals/context/wait-until";
 import { createRouteMocks } from "../signals/routes/__tests__/helpers/route-test";
 import { chatThreadCreateRoutes } from "../signals/routes/chat-threads-create";
 import { featureSwitchesRoutes } from "../signals/routes/feature-switches";
 import { healthRoutes } from "../signals/routes/health";
+import { createDeferredPromise } from "../signals/utils";
 import { accept, testContext } from "./test-context";
 import { setupApp, setupRawAppRequest } from "./test-helpers";
 
@@ -26,6 +29,33 @@ function requirePreviewBypass(): string {
 }
 
 describe("createApp", () => {
+  it("serves concurrent Vercel requests without waiting for the first Run catalog discovery", async () => {
+    mockOptionalEnv("VERCEL_REGION", "iad1");
+    const release = createDeferredPromise<void>(context.signal);
+    context.mocks.s3.send.mockImplementation(async () => {
+      await release.promise;
+      throw new Error("Catalog storage unavailable");
+    });
+
+    const responses = await Promise.all([checkHealth({}), checkHealth({})]);
+    release.resolve();
+    await flushWaitUntilForTest();
+
+    expect(responses).toMatchObject([
+      { body: { status: "ok" } },
+      { body: { status: "ok" } },
+    ]);
+    expect(context.mocks.s3.send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        input: {
+          Bucket: env("R2_USER_STORAGES_BUCKET_NAME"),
+          Key: CONNECTOR_CATALOG_ACTIVE_KEY,
+        },
+      }),
+      expect.anything(),
+    );
+  });
+
   describe("not found", () => {
     it("app-factory-001 redirects /sign-in?redirect_url=https%3A%2F%2Fwww.okou.ai%2Fconnect to the configured app origin", async () => {
       mockEnv("APP_URL", "https://pr-123-app.vm6.ai");
