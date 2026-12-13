@@ -19,6 +19,7 @@ import { presentationTemplatesRoutes } from "../presentation-templates";
 import { userPreferencesRoutes } from "../user-preferences";
 import { userTemplatesRoutes } from "../user-templates";
 import type { ApiTestUser } from "./helpers/api-bdd";
+import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import {
   createAuthDeviceApiActions,
   mockCodexDeviceAuthProvider,
@@ -426,22 +427,75 @@ test(
   },
 );
 
+function releaseGuidance(palette: string) {
+  return tarGz([
+    { path: "SKILL.md", content: "# Release guidance" },
+    { path: "design-system.md", content: palette },
+  ]);
+}
+
+test("a Run receives both the selected template and a pending attachment verified at send time", async () => {
+  const scene = await guideFixtures("claude-code");
+  const id = await scene.publish(
+    "custom",
+    releaseGuidance("Use green headings."),
+  );
+  const chat = createChatFilesBddApi(context);
+  const filename = "notes.txt";
+  const contentType = "text/plain";
+  const body = Buffer.from("Release notes");
+  const prepared = await chat.prepareUpload(scene.actor, {
+    filename,
+    contentType,
+    size: body.length,
+  });
+  if (!("uploadUrl" in prepared)) {
+    throw new Error("Expected a single-part upload");
+  }
+  // Send before completing the upload so the API must verify the object.
+  scene.store.put(prepared.uploadUrl, body, contentType);
+  const prompt = "Prepare slides from these notes";
+  const message = userMessageWithTemplate(
+    prompt,
+    formatSelection("custom", id),
+  );
+  const { runId } = await scene.owner.sendChatRun(scene.actor, {
+    model: scene.model,
+    prompt,
+    userMessage: {
+      ...message,
+      parts: [
+        ...message.parts,
+        {
+          type: "file",
+          fileId: prepared.id,
+          filenameSnapshot: filename,
+          contentType,
+        },
+      ],
+    },
+  });
+  const execution = await scene.owner.executionInput(runId);
+  expect(execution.prompt).toContain("[Web file] notes.txt (text/plain)");
+  expect(namesAndGuidance(archived(scene.store, execution))).toStrictEqual({
+    "SKILL.md": "# Release guidance",
+    "design-system.md": "Use green headings.",
+  });
+});
+
 test("a queued follow-up resolves its selected template when the thread becomes available", async () => {
   const scene = await guideFixtures("claude-code");
-  function guidance(palette: string) {
-    return tarGz([
-      { path: "SKILL.md", content: "# Release guidance" },
-      { path: "design-system.md", content: palette },
-    ]);
-  }
-  const id = await scene.publish("custom", guidance("Use blue headings."));
+  const id = await scene.publish(
+    "custom",
+    releaseGuidance("Use blue headings."),
+  );
   const waiting = await scene.owner.queueChatRun(scene.actor, {
     model: scene.model,
     prompt: "Prepare slides with the selected template",
     template: formatSelection("custom", id),
   });
 
-  await scene.replace(id, guidance("Use green headings."));
+  await scene.replace(id, releaseGuidance("Use green headings."));
   const { runId } = await waiting.launch();
   const execution = await scene.owner.executionInput(runId);
   expect(namesAndGuidance(archived(scene.store, execution))).toStrictEqual({
