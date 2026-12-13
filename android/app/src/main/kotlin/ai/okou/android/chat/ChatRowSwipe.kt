@@ -84,7 +84,9 @@ internal class ChatArchiveSwipe(
     var offset by mutableFloatStateOf(initialOffset)
         private set
 
-    private var slotFraction by mutableFloatStateOf(1f)
+    var slotFraction by mutableFloatStateOf(1f)
+        private set
+
     private var opacity by mutableFloatStateOf(1f)
 
     fun slotHeight(height: Int): Int = (height * slotFraction).roundToInt()
