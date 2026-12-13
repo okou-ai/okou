@@ -285,17 +285,10 @@ export const byteFormats$ = computed((get) => {
   };
 });
 
-// Relative time and collation.
+// Relative time.
 
 export const relativeTimeFormat$ = computed((get) => {
   return new Intl.RelativeTimeFormat(get(locale$), { numeric: "auto" });
-});
-
-export const nameCollator$ = computed((get) => {
-  return new Intl.Collator(get(locale$), {
-    numeric: true,
-    sensitivity: "base",
-  });
 });
 
 export interface AuditFormatters {
