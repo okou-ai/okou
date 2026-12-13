@@ -322,6 +322,7 @@ describe("Node tunnel grants", () => {
           "node.tunnel.v2",
           "node.delegate.v1",
           "node.resources.v1",
+          "node.terminal.v1",
           "node.webrtc.v1",
         ],
       },
@@ -618,6 +619,7 @@ describe("Node tunnel grants", () => {
     );
     await updateFeatureSwitchesForUser(context, memberIdentity, {
       [FeatureSwitchKey.RemoteServicePermissions]: true,
+      [FeatureSwitchKey.WebTerminal]: true,
     });
     mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
     const request = {
@@ -630,6 +632,20 @@ describe("Node tunnel grants", () => {
         body: { service: "exec", action: "deny" },
       }),
       [204],
+    );
+    const openTerminal = () => {
+      return tunnel.openTerminal({
+        headers: agentHeaders,
+        body: { connectionId: directHost.hostId },
+      });
+    };
+    await accept(openTerminal(), [403]);
+    await accept(
+      tunnel.openTerminal({
+        headers: request.headers,
+        body: { connectionId: directHost.hostId },
+      }),
+      [200],
     );
     await accept(
       tunnel.createTicket({ headers: agentHeaders, body: tunnelTicketBody }),
@@ -649,6 +665,20 @@ describe("Node tunnel grants", () => {
       }),
       [204],
     );
+    const authorizedTerminal = (await accept(openTerminal(), [200])).body;
+    expect(authorizedTerminal.authorization).not.toHaveProperty("threadId");
+    const terminalClaims: unknown = JSON.parse(
+      Buffer.from(
+        authorizedTerminal.authorization.ticket.split(".")[1] ?? "",
+        "base64url",
+      ).toString(),
+    );
+    expect(terminalClaims).toMatchObject({
+      scope: ["svc:terminal"],
+      aud: directHost.hostId,
+      access_exp: expect.any(Number),
+    });
+    expect(terminalClaims).not.toHaveProperty("owner");
     await accept(
       remoteDevices.setServiceAccess({
         ...request,
@@ -705,6 +735,7 @@ describe("Node tunnel grants", () => {
     await updateFeatureSwitchesForUser(context, memberIdentity, {
       [FeatureSwitchKey.NodeOwnerAccess]: true,
       [FeatureSwitchKey.RemoteServicePermissions]: true,
+      [FeatureSwitchKey.WebTerminal]: true,
     });
     mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
     const resources = () => {
@@ -753,5 +784,13 @@ describe("Node tunnel grants", () => {
     ])) {
       expect(offline.body.error.code).toBe("HOST_OFFLINE");
     }
+    await runs.requestCancelRun(member, authorizedLaunch.runId, [200]);
+    await webhooks.requestAgentComplete(
+      { runId: authorizedLaunch.runId, exitCode: 1, error: "Run cancelled" },
+      { authorization: `Bearer ${authorizedExec.sandboxToken}` },
+      [200],
+    );
+    activeRuns.delete(authorizedLaunch.runId);
+    await accept(openTerminal(), [403]);
   });
 });

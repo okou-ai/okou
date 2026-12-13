@@ -418,14 +418,17 @@ async fn serve_stream(
             };
             tokio::io::copy_bidirectional(&mut forward, &mut socket).await?;
         }
-        Target::Service(super::ticket::SCOPE_VNC) => {
+        Target::Service(scope @ (super::ticket::SCOPE_VNC | super::ticket::SCOPE_TERMINAL)) => {
             let remaining = Duration::from_secs(claims.exp.saturating_sub(now_unix()));
             let _ = timeout(remaining, async {
                 let Some(secret) = ctx.desktops.take(&claims.jti).await else {
-                    reject(&mut stream, "unauthorized", "Missing desktop pairing").await;
+                    reject(&mut stream, "unauthorized", "Missing service pairing").await;
                     return Ok::<(), io::Error>(());
                 };
                 write_json(&mut stream, &Control::Opened).await?;
+                if scope == super::ticket::SCOPE_TERMINAL {
+                    return super::terminal::serve(stream, secret, &ctx.terminals).await;
+                }
                 super::desktop::serve(stream, secret, || {
                     forwards
                         .lock()

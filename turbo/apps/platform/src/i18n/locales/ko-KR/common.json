@@ -5249,9 +5249,9 @@
     "watching": "보기 전용"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "변경 사항은 이 기기의 모든 연결에 즉시 적용됩니다.",
+    "accessImmediateHelp": "취소하면 모든 채팅에서 새 접근이 차단됩니다. 기존 WebRTC 연결은 유지될 수 있습니다.",
     "accessOff": "접근 꺼짐",
-    "accessScope": "접근 권한 변경은 모든 채팅에 즉시 적용됩니다.",
+    "accessScope": "취소하면 모든 채팅에서 새 접근이 차단됩니다. 기존 WebRTC 연결은 유지될 수 있습니다.",
     "accessUntil": "{{time}}까지",
     "agentAccess": "에이전트 권한",
     "allowOneHour": "1시간 동안 허용",
@@ -5309,7 +5309,7 @@
     "shared": "공유 중",
     "shareDevice": "컴퓨터 공유",
     "sharedWithMe": "나와 공유됨",
-    "sharingHelp": "멤버는 자신의 에이전트에 명령 실행, 파일 접근 및 이 컴퓨터에서 연결할 수 있는 모든 TCP 포트의 전달을 허용할 수 있습니다. 공유는 나만 관리할 수 있습니다.",
+    "sharingHelp": "멤버는 자신의 에이전트에 명령 실행, 파일 접근 및 이 컴퓨터에서 연결할 수 있는 모든 TCP 포트의 전달을 허용할 수 있습니다. 공유는 나만 관리할 수 있습니다. 멤버는 로컬 셸을 열고 기존 터미널을 보거나 제어하거나 종료할 수 있습니다. 취소하면 모든 채팅에서 새 접근이 차단됩니다. 기존 WebRTC 연결은 유지될 수 있습니다.",
     "slow": "지연 높음",
     "specificMembers": "특정 멤버",
     "title": "원격 기기",
@@ -6218,6 +6218,22 @@
       "thread_one": "{{value}}개 스레드",
       "thread_other": "{{value}}개 스레드"
     }
+  },
+  "webTerminal": {
+    "connecting": "연결 중…",
+    "control": "제어 중",
+    "create": "새 터미널",
+    "denied": "접근이 거부되었습니다.",
+    "disconnected": "연결이 끊겼습니다. 명령을 반복하기 전에 다시 연결해 결과를 확인하세요.",
+    "end": "모두에게 종료",
+    "hint": "터미널을 선택하거나 새로 만드세요. 나가도 셸은 실행됩니다.",
+    "leave": "나가기",
+    "refresh": "새로고침",
+    "retry": "다시 연결",
+    "take": "제어권 가져오기",
+    "title": "터미널",
+    "unavailable": "열 수 없습니다. 새로고침하거나 사용하지 않는 터미널을 종료하세요.",
+    "watching": "보기 전용"
   },
   "workflows": {
     "automations": {

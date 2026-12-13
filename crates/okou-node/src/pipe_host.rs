@@ -14,6 +14,8 @@ pub struct PipeWakeRequest {
     pub pipe_id: String,
     pub host_url: String,
     pub(crate) managed: bool,
+    pub(crate) direct_link: Option<String>,
+    pub(crate) exp: u64,
     pub(crate) delegated: bool,
     pub(crate) web_rtc_token: Option<String>,
     pub(crate) desktop: Option<crate::node::desktop::Pairing>,
@@ -107,12 +109,11 @@ pub fn parse_pipe_wake_payload(data: &serde_json::Value) -> Result<PipeWakeReque
         pairs.append_pair("sig", &raw.host_sig);
     }
     let managed = (17..=127).contains(&raw.port);
-    if managed && raw.web_rtc_token.is_some() {
-        return Err("Managed pipes require the relay".to_string());
-    }
     Ok(PipeWakeRequest {
         pipe_id: raw.pipe_id,
         host_url: url.to_string(),
+        direct_link: managed.then(|| format!("relay:{}:{}", raw.sub, raw.port)),
+        exp: raw.exp,
         managed: managed || raw.port == DELEGATED_PORT,
         delegated: raw.port == DELEGATED_PORT,
         web_rtc_token: raw.web_rtc_token,

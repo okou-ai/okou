@@ -125,6 +125,7 @@ pub(crate) async fn run_woken_tunnel(
                     LinkKind::WebRtc {
                         managed: managed.clone(),
                     },
+                    None,
                 )
                 .await;
             }
@@ -144,7 +145,16 @@ pub(crate) async fn run_woken_tunnel(
     }
     let relay = run_relay_tunnel(host_url, ctx.clone(), cancel.clone());
     if let Some(token) = token {
-        let direct = super::link_webrtc::run(pipe_id, &token, ctx, cancel);
+        let direct = super::link_webrtc::run_on(
+            pipe_id,
+            &token,
+            ctx,
+            cancel,
+            LinkKind::WebRtc {
+                managed: request.direct_link,
+            },
+            request.managed.then_some(request.exp),
+        );
         let (reason, ()) = tokio::join!(relay, direct);
         reason
     } else {

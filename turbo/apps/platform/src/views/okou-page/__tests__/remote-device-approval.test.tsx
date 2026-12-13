@@ -770,6 +770,7 @@ test("a computer row counts allowed services and edits one grant without enablin
         displayName: "Build Mac",
         lastSeenAt: null,
         supportsRemoteDesktop: true,
+        supportsTerminal: true,
         sshDependencyIds: [],
       },
     ],
@@ -785,6 +786,7 @@ test("a computer row counts allowed services and edits one grant without enablin
       enabled: [
         FeatureSwitchKey.RemoteHostStatus,
         FeatureSwitchKey.BrowserRemoteDesktop,
+        FeatureSwitchKey.WebTerminal,
       ],
     });
   });
@@ -815,6 +817,10 @@ test("a computer row counts allowed services and edits one grant without enablin
   );
   await setupPage({ context, path: "/connectors?scope=remote-control" });
   await user.click(await screen.findByText("1/4 allowed"));
+  await expect(screen.findByText("Terminal")).resolves.toHaveAttribute(
+    "href",
+    `/connectors?scope=remote-control&terminal=${deviceId}`,
+  );
   expect(screen.queryByText("View desktop")).not.toBeInTheDocument();
   await user.click(await screen.findByText("Manage permissions"));
   const group = await screen.findByRole("group", { name: "Run commands" });

@@ -5277,9 +5277,9 @@
     "watching": "View only"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "Applies immediately to this connection across all chats.",
+    "accessImmediateHelp": "Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
     "accessOff": "Access off",
-    "accessScope": "Access changes apply immediately across all chats.",
+    "accessScope": "Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
     "accessUntil": "until {{time}}",
     "agentAccess": "Agent permissions",
     "allowOneHour": "Allow for 1 hour",
@@ -5337,7 +5337,7 @@
     "shared": "Shared",
     "shareDevice": "Share computer",
     "sharedWithMe": "Shared with me",
-    "sharingHelp": "Members can authorize their own agents to run commands, access files and forward any TCP port this computer can reach. Only you can manage sharing.",
+    "sharingHelp": "Members can authorize their own agents to run commands, access files and forward any TCP port this computer can reach. Only you can manage sharing. Members can open a local shell and view, take over or end existing terminals. Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
     "slow": "High latency",
     "specificMembers": "Specific members",
     "title": "Remote devices",
@@ -6248,6 +6248,22 @@
       "thread_one": "{{value}} thread",
       "thread_other": "{{value}} threads"
     }
+  },
+  "webTerminal": {
+    "connecting": "Connecting…",
+    "control": "You have control",
+    "create": "New terminal",
+    "denied": "Access denied.",
+    "disconnected": "Disconnected. Reconnect to check the session before repeating a command.",
+    "end": "End for everyone",
+    "hint": "Select a terminal or start a new one. Leaving keeps the shell running.",
+    "leave": "Leave",
+    "refresh": "Refresh",
+    "retry": "Reconnect",
+    "take": "Take control",
+    "title": "Terminal",
+    "unavailable": "Cannot open this terminal. Refresh the list or end an unused session.",
+    "watching": "Watching"
   },
   "workflows": {
     "automations": {

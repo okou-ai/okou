@@ -57,6 +57,7 @@ pub struct NodeContext {
     pub keys: Arc<TicketKeys>,
     pub directories: Arc<DirectoryBrowser>,
     pub fs_index: Arc<WorkspaceFileIndex>,
+    pub(super) terminals: super::terminal::Hub,
     pub(crate) desktops: super::desktop::Pairings,
     shell_env: tokio::sync::OnceCell<Arc<ShellEnv>>,
     state: RwLock<NodeState>,
@@ -87,6 +88,7 @@ impl NodeContext {
             keys: options.keys,
             directories: options.directories,
             fs_index: Arc::new(WorkspaceFileIndex::default()),
+            terminals: Default::default(),
             desktops: Default::default(),
             shell_env: tokio::sync::OnceCell::new(),
             state: RwLock::new(NodeState {
@@ -120,7 +122,11 @@ impl NodeContext {
 
     pub fn update_state(&self, update: impl FnOnce(&mut NodeState)) {
         if let Ok(mut state) = self.state.write() {
+            let before = state.node_id.clone();
             update(&mut state);
+            if before.is_some() && before != state.node_id {
+                self.revoke_all();
+            }
         }
     }
 
@@ -167,6 +173,7 @@ impl NodeContext {
 
     pub fn revoke_all(&self) {
         self.desktops.clear();
+        self.terminals.clear();
         if let Ok(mut token) = self.revoke.lock() {
             token.cancel();
             *token = self.shutdown.child_token();

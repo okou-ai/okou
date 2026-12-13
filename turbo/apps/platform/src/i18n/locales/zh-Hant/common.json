@@ -5249,9 +5249,9 @@
     "watching": "唯讀"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "變更後立即套用於此裝置上的所有連線。",
+    "accessImmediateHelp": "撤銷後，所有聊天都無法建立新連線。現有 WebRTC 直連可能持續。",
     "accessOff": "存取已關閉",
-    "accessScope": "存取權限變更會立即套用至所有聊天。",
+    "accessScope": "撤銷後，所有聊天都無法建立新連線。現有 WebRTC 直連可能持續。",
     "accessUntil": "至 {{time}}",
     "agentAccess": "Agent 存取權限",
     "allowOneHour": "允許 1 小時",
@@ -5309,7 +5309,7 @@
     "shared": "已分享",
     "shareDevice": "分享電腦",
     "sharedWithMe": "分享給我的",
-    "sharingHelp": "成員可自行授權自己的 Agent 在這台電腦上執行命令、存取檔案及轉送這台電腦可連線的任意 TCP 連接埠。只有你能管理分享。",
+    "sharingHelp": "成員可自行授權自己的 Agent 在這台電腦上執行命令、存取檔案及轉送這台電腦可連線的任意 TCP 連接埠。只有你能管理分享。 成員可開啟本機 Shell，查看、接管或結束現有終端機。 撤銷後，所有聊天都無法建立新連線。現有 WebRTC 直連可能持續。",
     "slow": "延遲高",
     "specificMembers": "指定成員",
     "title": "遠端裝置",
@@ -6218,6 +6218,22 @@
       "thread_one": "{{value}} 個會話",
       "thread_other": "{{value}} 個會話"
     }
+  },
+  "webTerminal": {
+    "connecting": "連線中…",
+    "control": "你正在控制",
+    "create": "新增終端機",
+    "denied": "拒絕存取。",
+    "disconnected": "已中斷。請先重新連線確認結果，再決定是否重複指令。",
+    "end": "為所有人結束",
+    "hint": "請選擇或新增終端機。離開後 Shell 仍會執行。",
+    "leave": "離開",
+    "refresh": "重新整理",
+    "retry": "重新連線",
+    "take": "接管",
+    "title": "終端機",
+    "unavailable": "無法開啟終端機，請重新整理或結束閒置工作階段。",
+    "watching": "正在觀看"
   },
   "workflows": {
     "automations": {

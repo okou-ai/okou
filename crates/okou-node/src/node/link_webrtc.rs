@@ -123,28 +123,13 @@ async fn connect(pc: &RTCPeerConnection, pipe_id: &str, token: &str) -> Option<P
     rx.recv().await
 }
 
-pub(super) async fn run(
-    pipe_id: &str,
-    token: &str,
-    ctx: Arc<NodeContext>,
-    cancel: CancellationToken,
-) {
-    run_on(
-        pipe_id,
-        token,
-        ctx,
-        cancel,
-        LinkKind::WebRtc { managed: None },
-    )
-    .await;
-}
-
 pub(super) async fn run_on(
     pipe_id: &str,
     token: &str,
     ctx: Arc<NodeContext>,
     cancel: CancellationToken,
     kind: LinkKind,
+    deadline: Option<u64>,
 ) {
     let Ok(pc) = remote_peer().await else { return };
     let serve = async {
@@ -154,7 +139,18 @@ pub(super) async fn run_on(
         };
         bridge(channel, |io| session::run(io, ctx, kind)).await;
     };
+    let expiry = async {
+        if let Some(end) = deadline {
+            time::sleep(Duration::from_secs(
+                end.saturating_sub(super::ticket::now_unix()),
+            ))
+            .await;
+        } else {
+            std::future::pending::<()>().await;
+        }
+    };
     tokio::select! {
+        () = expiry => {}
         () = cancel.cancelled() => {}
         () = serve => {}
     }

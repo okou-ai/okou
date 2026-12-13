@@ -5249,9 +5249,9 @@
     "watching": "Hanya lihat"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "Langsung berlaku untuk semua koneksi di perangkat ini.",
+    "accessImmediateHelp": "Pencabutan memblokir akses baru di semua obrolan. Koneksi WebRTC yang aktif mungkin tetap terbuka.",
     "accessOff": "Akses nonaktif",
-    "accessScope": "Perubahan akses langsung berlaku untuk semua obrolan.",
+    "accessScope": "Pencabutan memblokir akses baru di semua obrolan. Koneksi WebRTC yang aktif mungkin tetap terbuka.",
     "accessUntil": "hingga {{time}}",
     "agentAccess": "Izin agen",
     "allowOneHour": "Izinkan selama 1 jam",
@@ -5309,7 +5309,7 @@
     "shared": "Dibagikan",
     "shareDevice": "Bagikan komputer",
     "sharedWithMe": "Dibagikan kepada saya",
-    "sharingHelp": "Anggota dapat mengizinkan agen mereka menjalankan perintah, mengakses file, dan meneruskan port TCP apa pun yang dapat dijangkau komputer ini. Hanya Anda yang dapat mengelola berbagi.",
+    "sharingHelp": "Anggota dapat mengizinkan agen mereka menjalankan perintah, mengakses file, dan meneruskan port TCP apa pun yang dapat dijangkau komputer ini. Hanya Anda yang dapat mengelola berbagi. Anggota dapat membuka shell lokal serta melihat, mengambil alih, atau mengakhiri terminal yang ada. Pencabutan memblokir akses baru di semua obrolan. Koneksi WebRTC yang aktif mungkin tetap terbuka.",
     "slow": "Latensi tinggi",
     "specificMembers": "Anggota tertentu",
     "title": "Perangkat jarak jauh",
@@ -6218,6 +6218,22 @@
       "thread_one": "{{value}} utas",
       "thread_other": "{{value}} utas"
     }
+  },
+  "webTerminal": {
+    "connecting": "Menghubungkan…",
+    "control": "Anda memegang kendali",
+    "create": "Terminal baru",
+    "denied": "Akses ditolak.",
+    "disconnected": "Terputus. Periksa hasil sebelum mengulangi perintah.",
+    "end": "Akhiri untuk semua",
+    "hint": "Pilih atau buat terminal. Shell tetap berjalan setelah Anda keluar.",
+    "leave": "Keluar",
+    "refresh": "Muat ulang",
+    "retry": "Hubungkan lagi",
+    "take": "Ambil alih",
+    "title": "Terminal",
+    "unavailable": "Gagal membuka. Muat ulang atau tutup sesi yang tidak digunakan.",
+    "watching": "Menonton"
   },
   "workflows": {
     "automations": {

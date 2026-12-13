@@ -17,6 +17,8 @@ import { apiErrorSchema } from "./errors";
 export const NODE_TUNNEL_CAPABILITY = "node.tunnel.v2";
 
 export const NODE_DELEGATE_CAPABILITY = "node.delegate.v1";
+export const NODE_TERMINAL_CAPABILITY = "node.terminal.v1";
+export const NODE_MANAGED_RTC_CAPABILITY = "node.webrtc.managed.v1";
 export const NODE_WEBRTC_CAPABILITY = "node.webrtc.v1";
 
 export const NODE_RESOURCES_CAPABILITY = "node.resources.v1";
@@ -178,6 +180,22 @@ export const nodeTunnelContract = initContract().router({
     },
     summary:
       "Issue a short-lived node ticket scoped to services on one Desktop or Node host",
+  },
+  openTerminal: {
+    method: "POST",
+    path: "/api/node-tunnel/terminal",
+    headers: authHeadersSchema,
+    body: object({ connectionId: uuid() }).strict(),
+    responses: {
+      200: object({
+        authorization: nodeTunnelTicketSchema,
+        grant: nodeTunnelPipeGrantSchema,
+        pairingKey: pipeTokenSchema,
+      }),
+      ...sandboxErrors,
+      503: apiErrorSchema,
+    },
+    summary: "Pair a terminal view for a member or an exec-authorized run",
   },
   openDesktop: {
     method: "POST",

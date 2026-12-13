@@ -7,6 +7,8 @@ import {
   NODE_DELEGATE_CAPABILITY,
   NODE_RESOURCES_CAPABILITY,
   NODE_WEBRTC_CAPABILITY,
+  NODE_MANAGED_RTC_CAPABILITY,
+  NODE_TERMINAL_CAPABILITY,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
 import {
@@ -890,7 +892,9 @@ function hostTransport(host: ComputerUseHostRow, delegatedOwner = false) {
     ownerId: host.userId,
     managed,
     webRtc:
-      (!managed || delegatedOwner) &&
+      (!managed ||
+        delegatedOwner ||
+        host.supportedCapabilities.includes(NODE_MANAGED_RTC_CAPABILITY)) &&
       host.supportedCapabilities.includes(NODE_WEBRTC_CAPABILITY),
     localPort: managed ? null : host.localPort,
   };
@@ -961,6 +965,7 @@ export const resolveGrantedNodeAccess$ = command(
       readonly targetHostId: string;
       readonly services: readonly RemoteService[];
       readonly requiredCapability: string;
+      readonly terminal?: boolean;
     },
     signal: AbortSignal,
   ): Promise<
@@ -1003,6 +1008,8 @@ export const resolveGrantedNodeAccess$ = command(
     }
     if (
       !host.supportedCapabilities.includes(params.requiredCapability) ||
+      (params.terminal &&
+        !host.supportedCapabilities.includes(NODE_TERMINAL_CAPABILITY)) ||
       (params.services.includes("resources") &&
         !host.supportedCapabilities.includes(NODE_RESOURCES_CAPABILITY))
     ) {
@@ -1105,6 +1112,33 @@ export const resolveLoopbackNodeAccess$ = command(
   },
 );
 
+function supportsBrowserService(
+  host: ComputerUseHostRow,
+  params: {
+    remoteDesktop?: boolean;
+    terminal?: boolean;
+    requiredCapability: string;
+    services: readonly RemoteService[];
+  },
+) {
+  if (
+    params.remoteDesktop &&
+    (!host.sessionId || !supportsScreenSharing(host.sessionId, host.appVersion))
+  ) {
+    return false;
+  }
+  if (
+    !host.supportedCapabilities.includes(params.requiredCapability) ||
+    (params.terminal &&
+      !host.supportedCapabilities.includes(NODE_TERMINAL_CAPABILITY)) ||
+    (params.services.includes("resources") &&
+      !host.supportedCapabilities.includes(NODE_RESOURCES_CAPABILITY))
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export const resolveBrowserNodeAccess$ = command(
   async (
     { get, set },
@@ -1114,6 +1148,7 @@ export const resolveBrowserNodeAccess$ = command(
       readonly targetHostId: string;
       readonly services: readonly RemoteService[];
       readonly requiredCapability: string;
+      readonly terminal?: boolean;
       readonly remoteDesktop?: boolean;
       readonly ownerSession: boolean;
     },
@@ -1184,26 +1219,24 @@ export const resolveBrowserNodeAccess$ = command(
     if (!host) {
       return { status: "host_offline" };
     }
-    if (
-      params.remoteDesktop &&
-      (!host.sessionId ||
-        !supportsScreenSharing(host.sessionId, host.appVersion))
-    ) {
+    if (!supportsBrowserService(host, params)) {
       return { status: "host_unsupported" };
     }
+    // Terminal is a dedicated member action. Never extend this exception to
+    // general browser services, even when they use the same permission.
     if (
-      !host.supportedCapabilities.includes(params.requiredCapability) ||
-      (params.services.includes("resources") &&
-        !host.supportedCapabilities.includes(NODE_RESOURCES_CAPABILITY))
+      params.terminal &&
+      host.userId !== params.userId &&
+      !(await verifyClerkComputerUseMembership(params, signal))
     ) {
-      return { status: "host_unsupported" };
+      return { status: "not_found" };
     }
-    // Only a Clerk session for this host's owner may skip agent grants.
     const ownerSession =
       params.ownerSession &&
-      host.userId === params.userId &&
-      (!hostTransport(host).managed ||
-        host.supportedCapabilities.includes(NODE_RESOURCES_CAPABILITY));
+      (params.terminal === true ||
+        (host.userId === params.userId &&
+          (!hostTransport(host).managed ||
+            host.supportedCapabilities.includes(NODE_RESOURCES_CAPABILITY))));
     const device = ownerSession
       ? { accessExpiresAt: null }
       : await set(serviceDeadline$, params, host.connectionGeneration, signal);
