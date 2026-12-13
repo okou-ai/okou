@@ -8,6 +8,7 @@ import ai.okou.android.ContentReadProgress
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
+import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouMotion
 import ai.okou.android.PackagedBuildCommit
@@ -45,6 +46,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -625,13 +627,10 @@ private fun ModelAccountRow(
 ) {
     val name = accountDisplayName(account, index)
     val isActive = account.isActive == true
-    val (selection, selectionWeight) =
-        when {
-            isActive -> stringResource(R.string.settings_account_current) to FontWeight.SemiBold
-            account.needsReconnect -> stringResource(R.string.settings_account_reconnect) to null
-            switching -> stringResource(R.string.settings_account_switching) to null
-            else -> stringResource(R.string.settings_account_select) to null
-        }
+    val plan =
+        account.planType?.trim()?.takeIf(String::isNotEmpty)?.replaceFirstChar { it.titlecase() }
+    val statusText =
+        if (account.needsReconnect) stringResource(R.string.settings_account_reconnect) else null
     val colors = MaterialTheme.colorScheme
     val selectionEnabled = actionsEnabled && !account.needsReconnect
     val foreground = colors.onSurface
@@ -689,27 +688,43 @@ private fun ModelAccountRow(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(name, color = foreground, style = MaterialTheme.typography.bodyLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    account.planType?.trim()?.takeIf(String::isNotEmpty)?.let {
-                        Text(
-                            it.replaceFirstChar { letter -> letter.titlecase() },
-                            style = selectionStyle,
-                            color = colors.onSurfaceVariant,
-                        )
+                if (plan != null || statusText != null) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        plan?.let {
+                            Text(
+                                it,
+                                style = selectionStyle,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                        statusText?.let {
+                            Text(
+                                it,
+                                color = foreground,
+                                style = selectionStyle,
+                            )
+                        }
                     }
-                    Text(
-                        selection,
-                        color = foreground,
-                        style = selectionStyle,
-                        fontWeight = selectionWeight,
+                }
+            }
+            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                if (switching) {
+                    val switchingDescription = stringResource(R.string.settings_account_switching)
+                    OkouCircularProgressIndicator(
+                        Modifier.size(20.dp).semantics {
+                            contentDescription = switchingDescription
+                            liveRegion = LiveRegionMode.Polite
+                        },
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    RadioButton(
+                        selected = isActive,
+                        onClick = null,
+                        enabled = selectionEnabled && !groupSwitching,
                     )
                 }
             }
-            RadioButton(
-                selected = isActive,
-                onClick = null,
-                enabled = selectionEnabled && !groupSwitching,
-            )
         }
     }
 

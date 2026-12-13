@@ -245,14 +245,21 @@ per-provider `No accounts connected` rows limited to ChatGPT and Claude.
 Each provider has one `SurfaceContainerLow` card with dividers between
 accounts. Headers and details share that surface in every selection state.
 Use `OnSurface` for the email or name and `OnSurfaceVariant` for the plan.
-Place a default Material 3 radio at the end of each header. Give the email
-or name the full text column. Put the plan and localized status on a
-supporting line below the name, with `Currently in use` in semibold. Allow
-the supporting line to wrap for longer labels or large text. Align the
-header text and quota details at the same start inset.
+Place a default Material 3 radio in a 24dp trailing slot at the end of each
+header to communicate active and standby selection without repeating
+`Currently in use` or `Select` labels. Give the email or name the full text
+column. Render the supporting line below the name only when a plan or
+`Reconnect required` is present, allowing it to wrap for longer labels or
+large text; omit it otherwise so single-line headers center cleanly inside
+the 56dp minimum row. Align the header text and quota details at the same
+start inset.
 The full header owns the radio action, ripple, and keyboard focus outline.
-Tap a different header and show `Switching…` immediately with stable order
-and focus and one write per provider group. Show `Reconnect required` with
+Tap a different header and replace its trailing radio in-place with a
+centered 20dp `Primary` progress indicator (announcing localized
+`Switching…` as a polite live region) immediately with stable row geometry,
+order, and focus and one write per provider group. Show `Reconnect required`
+in `OnSurface` regular text whenever reconnection is needed—including on an
+active account—with the radio disabled in its current selection state and
 an independent Web action in the details. The confirmed account owns
 future runs. Existing runs retain launch configuration and any
 server-scheduled continuation follows ordinary recovery.
@@ -697,8 +704,14 @@ installed catalog.
   selectable reconnect-required model in the model panel.
 - In light and dark themes, verify active and standby accounts share the same
   card surface from header to details. Only the confirmed account has a
-  selected radio and `Currently in use`. Verify that the header is the sole
-  selection control and that switching and reconnect states remain distinct.
+  selected radio, without redundant `Currently in use` or `Select` copy, and
+  plan-less steady rows render as cleanly centered single-line headers.
+  Verify that the header is the sole selection control, tapping a selectable
+  standby header swaps its trailing radio in-place for a centered 20dp
+  `Primary` progress indicator without shifting row width or height while
+  announcing `Switching…` and disabling the group, and reconnect-required
+  accounts (both active and standby) show `Reconnect required` with a
+  disabled radio and an enabled `Reconnect on Web` action.
   Check that a typical email fits on one line at standard phone width.
   At 320dp and 200% font scale, verify supporting text can wrap and quota
   windows stack, with credits and reset controls still readable and reachable.

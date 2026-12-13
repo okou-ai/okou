@@ -466,14 +466,13 @@ class ModelAccountResetUiTest {
         }
         for (isDark in listOf(false, true)) {
             compose.runOnIdle { dark.value = isDark }
+            compose.onNodeWithText("Currently in use", useUnmergedTree = true).assertDoesNotExist()
             val email =
                 compose
                     .onNodeWithText("active@example.test", useUnmergedTree = true)
                     .getUnclippedBoundsInRoot()
-            val status =
-                compose
-                    .onNodeWithText("Currently in use", useUnmergedTree = true)
-                    .getUnclippedBoundsInRoot()
+            val plan =
+                compose.onNodeWithText("Pro", useUnmergedTree = true).getUnclippedBoundsInRoot()
             val short = shortQuota.getUnclippedBoundsInRoot()
             val weekly = weeklyQuota.getUnclippedBoundsInRoot()
             val shortLabel = compose.onNodeWithText("5-hour quota").getUnclippedBoundsInRoot()
@@ -488,8 +487,8 @@ class ModelAccountResetUiTest {
                 compose.onNodeWithText("Expires", substring = true).getUnclippedBoundsInRoot()
             val stackedAction =
                 compose.onNodeWithText("Reset usage").assertIsDisplayed().getUnclippedBoundsInRoot()
-            assertTrue(email.bottom <= status.top)
-            assertTrue(status.left >= email.left && status.right <= short.right)
+            assertTrue(email.bottom <= plan.top)
+            assertTrue(plan.left >= email.left && plan.right <= short.right)
             assertEquals(email.left, short.left)
             assertEquals(short.left, weekly.left)
             assertEquals(short.right, weekly.right)

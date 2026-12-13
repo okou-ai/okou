@@ -65,6 +65,8 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -88,6 +90,7 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
@@ -603,17 +606,17 @@ class FormAndChoiceControlsTest {
 
         val activeRow = compose.onNodeWithText(activeEmail)
         val standbyRow = compose.onNodeWithText("other@example.test")
+        compose.onNodeWithText("Currently in use", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("Select", useUnmergedTree = true).assertDoesNotExist()
         activeRow
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
             .assertIsSelected()
-            .assertTextContains("Currently in use")
+            .assertTextContains("Plus")
         standbyRow
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
             .assertIsNotSelected()
-            .assertTextContains("Select")
-        assertStatusStyle("Currently in use", FontWeight.SemiBold)
+            .assertHeightIsEqualTo(56.dp)
         assertStatusStyle("Plus", FontWeight.Normal)
-        assertStatusStyle("Select", FontWeight.Normal)
         val activePixels = activeRow.captureToImage().toPixelMap()
         val standbyPixels = standbyRow.captureToImage().toPixelMap()
         assertTrue(sameColor(activePixels[activePixels.width / 2, 8], colors.surfaceContainerLow))
@@ -621,6 +624,7 @@ class FormAndChoiceControlsTest {
         assertFalse(containsColor(activePixels, colors.secondaryContainer))
         assertContainsColor(activePixels, colors.primary)
         assertContainsColor(standbyPixels, colors.onSurfaceVariant)
+        assertFalse(containsColor(standbyPixels, colors.primary))
         assertEquals(1, textLayout(activeEmail).lineCount)
         val activeEmailBounds =
             compose.onNodeWithText(activeEmail, useUnmergedTree = true).getUnclippedBoundsInRoot()
@@ -638,10 +642,87 @@ class FormAndChoiceControlsTest {
         assertStatusStyle("Reconnect required", FontWeight.Normal)
         compose.onNodeWithText("Reconnect on Web").assertIsEnabled()
 
-        standbyRow.performClick().assertIsNotEnabled().assertTextContains("Switching…")
+        val standbyBoundsBefore = standbyRow.getUnclippedBoundsInRoot()
+        val standbyEmailBefore =
+            compose
+                .onNodeWithText("other@example.test", useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+        standbyRow.performClick().assertIsNotEnabled()
         activeRow.assertIsNotEnabled().assertIsSelected()
-        assertStatusStyle("Switching…", FontWeight.Normal)
-        assertStatusStyle("Currently in use", FontWeight.SemiBold)
+        compose.onNodeWithText("Switching…", useUnmergedTree = true).assertDoesNotExist()
+        compose
+            .onNode(
+                hasContentDescription("Switching…") and
+                    hasAnyAncestor(hasText("other@example.test")),
+            )
+            .assertIsDisplayed()
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.ProgressBarRangeInfo,
+                    ProgressBarRangeInfo.Indeterminate,
+                ),
+            )
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.LiveRegion,
+                    LiveRegionMode.Polite,
+                ),
+            )
+        val standbyBoundsAfter = standbyRow.getUnclippedBoundsInRoot()
+        val standbyEmailAfter =
+            compose
+                .onNodeWithText("other@example.test", useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+        assertEquals(
+            standbyBoundsBefore.bottom - standbyBoundsBefore.top,
+            standbyBoundsAfter.bottom - standbyBoundsAfter.top,
+        )
+        assertEquals(
+            standbyEmailBefore.right - standbyEmailBefore.left,
+            standbyEmailAfter.right - standbyEmailAfter.left,
+        )
+        assertContainsColor(standbyRow.captureToImage().toPixelMap(), colors.primary)
+    }
+
+    @Test
+    fun activeReconnectRequiredModelAccountShowsReconnectStatusAndKeepsSelectedRadio() {
+        val expiredActive =
+            RecoverySubscriptionsSubscriptionsItem(
+                id = "expired-active",
+                isActive = true,
+                type = RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN,
+                framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
+                createdAt = "2026-01-01T00:00:00Z",
+                updatedAt = "2026-01-01T00:00:00Z",
+                accountEmail = "active-expired@example.test",
+                planType = "pro",
+                needsReconnect = true,
+                lastRefreshErrorCode = null,
+            )
+        val state = WorkspaceSettingsState(accounts = SettingsRead(listOf(expiredActive)))
+        compose.setContent {
+            OkouTheme(dark = false) {
+                Column(Modifier.width(360.dp)) {
+                    ModelAccounts(
+                        "Workspace",
+                        state,
+                        600.dp,
+                        activateAccount = {},
+                        openOnWeb = {},
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("Currently in use", useUnmergedTree = true).assertDoesNotExist()
+        compose
+            .onNodeWithText("active-expired@example.test")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+            .assertIsSelected()
+            .assertIsNotEnabled()
+            .assertTextContains("Pro")
+            .assertTextContains("Reconnect required")
+        compose.onNodeWithText("Reconnect on Web").assertIsDisplayed().assertIsEnabled()
     }
 
     @Test

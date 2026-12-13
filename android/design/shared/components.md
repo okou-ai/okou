@@ -54,9 +54,8 @@ Use 600 for the Okou name above replies,
 (artifacts, mail drafts, and Cloud Browser previews), conversation links, and
 Markdown table headers to distinguish them from nearby body copy.
 Use 600 for integration and automation names in their detail sections, the
-account being disconnected, the plain preview failure title, and
-`Currently in use` on active Model account headers. These use their existing
-type role and line height.
+account being disconnected, and the plain preview failure title. These use
+their existing type role and line height.
 
 Deliberate text-size exceptions beyond the 15 default roles include the
 conversation `TopAppBar` title (`18/24sp`, Medium `500`, `0sp` tracking, to
@@ -152,7 +151,7 @@ scopes, borders, and backgrounds when changing these surfaces.
 | Other selected and current rows                                                                               | The current two-pane row and selected composer candidates use `SecondaryContainer` with `OnSecondaryContainer` across the row. Hover on an enabled selected row adds 8% `OnSecondaryContainer`. Preserve selection markers and default control semantics. |
 | [Inline composer mentions](../features/composer.md#at-sign-mention-suggestions)                               | Apply `SecondaryContainer` and `OnSecondaryContainer` to the reference text span with Medium weight.                                                                                                                                                              |
 | [Selected conversation share messages](../features/conversation.md#share-conversation)                        | The selected message row uses `SecondaryContainer` and `OnSecondaryContainer`.                                                                                                                                                                                    |
-| [Model account headers](../features/settings.md#model-accounts-and-quota)                                     | In a provider card group, active and standby headers share `SurfaceContainerLow` with their details. A native trailing Material 3 radio and semibold current status identify selection. |
+| [Model account headers](../features/settings.md#model-accounts-and-quota)                                     | In a provider card group, active and standby headers share `SurfaceContainerLow` with their details. A native trailing Material 3 radio inside a 24dp slot identifies selection, swapping in-place to a centered 20dp `Primary` progress indicator while switching. |
 | [Model account reset credit expiration](../features/settings.md#model-accounts-and-quota)                     | When remaining duration is 24 hours or less, render the expiration text in `Error` with `Medium` weight on `SurfaceContainerLow`; keep `OnSurfaceVariant` regular weight beyond 24 hours. |
 | [For You read-only Send to](../features/for-you.md#directions-and-send-outcomes)                              | The read-only `InputChip` retains the enabled selected colors, including its `SecondaryContainer` background, throughout editing and submission.                                                                                                                  |
 | [App update preparing and downloading action](../features/app-updates.md#action-and-progress-appearance)      | Keep the primary button frame with a `SurfaceContainerHigh` container and `OnSurface` label. Once byte progress is known, show a 2dp line along the bottom with `Primary` fill on a `SecondaryContainer` track.                                                   |
