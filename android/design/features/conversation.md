@@ -73,7 +73,9 @@ keep Find's `SecondaryContainer` highlight above the row treatment.
 
 In interactive replies, put `Table` and a `Copy table` icon button in the
 same fixed header as a [code card](#code-and-diagrams), outside the grid's
-horizontal scroll. Copy only that table, including its header and empty cells,
+horizontal scroll. Keep the action available when a reply arrives before
+the first send is confirmed. Share selection and preview stay read-only.
+Copy only that table, including its header and empty cells,
 with the reply's tab and line separators and permitted image descriptions
 and links. Android 13+ supplies clipboard confirmation. On earlier versions
 show `Table copied`. Show `Couldn’t copy table.` on failure.
@@ -870,6 +872,9 @@ focus to the usage action when the panel closes.
 - Copy a reply with a table and an authorized inline image. Share a persisted
   reply after a steer and verify Preview contains the corresponding prompt
   and reply. Dismiss Preview to the same draft and reading position.
+- Before the first send is confirmed, copy a table from an incoming reply.
+  Verify the clipboard contains only the table. Then copy the whole reply
+  and verify it includes both the surrounding text and the table.
 - Copy a plain-text reply, including in a provisional conversation. Verify
   the complete text, `Reply copied` on Android 12L and earlier, and system
   confirmation on Android 13 and later. If the write is rejected, verify the

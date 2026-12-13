@@ -500,7 +500,6 @@ private fun HistoryMarkdownBlocks(
                 is HistoryMarkdownBlock.Table ->
                     HistoryMarkdownTable(
                         block,
-                        code?.reader?.feedback,
                         blockModifier,
                         blockHighlighted,
                         "$focusPrefix/$index",
@@ -993,7 +992,7 @@ private sealed interface HistoryMarkdownBlock {
 
     data class Table(
         val rows: List<List<HistoryMarkdownCell>>,
-        val source: ReplyMarkdownSource?,
+        val source: ReplyMarkdownSource,
     ) : HistoryMarkdownBlock
 
     data class Code(val source: ConversationCodeSource) : HistoryMarkdownBlock
@@ -1517,8 +1516,12 @@ private fun parseSearchMarkdown(source: String): Node =
     else parseWorkspaceSearchMarkdownDocument(source)
 
 // Keep actions bound to the visible parse while a newer streamed layout is being prepared.
-private class ReplyMarkdownSource(val text: String, val timeFormat: MarkdownTimeFormat?) {
-    val lineEndings by lazy { text.markdownLineEndings() }
+private class ReplyMarkdownSource(
+    val text: String,
+    val timeFormat: MarkdownTimeFormat?,
+    showCode: Boolean,
+) {
+    val lineEndings = if (showCode) lazy { text.markdownLineEndings() } else null
 }
 
 private fun historyMarkdownBlocks(
@@ -1545,7 +1548,7 @@ private fun historyMarkdownBlocks(
             needsCodeSpans -> parseCodeMarkdownDocument(source)
             else -> parseHistoryMarkdownDocument(source)
         }
-    val reply = if (showCode) ReplyMarkdownSource(source, timeFormat) else null
+    val reply = ReplyMarkdownSource(source, timeFormat, showCode)
     val hasImageSyntax = inlineImages && "![" in source
     val seenArtifacts =
         if (!artifactCards) null
@@ -1561,7 +1564,6 @@ private fun historyMarkdownBlocks(
                 requireUrlTerminator,
                 actionContext,
                 readOnlyImageLabel,
-                timeFormat,
             )
         }
         .toList()
@@ -1571,11 +1573,10 @@ private fun Node.historyMarkdownBlock(
     seenArtifacts: MutableSet<String>?,
     interactiveLinks: Boolean,
     inlineImages: Boolean,
-    reply: ReplyMarkdownSource?,
+    reply: ReplyMarkdownSource,
     requireUrlTerminator: Boolean,
     actionContext: ConversationActionContext?,
     readOnlyImageLabel: String?,
-    timeFormat: MarkdownTimeFormat?,
 ): HistoryMarkdownBlock {
     if (this is FencedCodeBlock || this is IndentedCodeBlock) {
         if (this is FencedCodeBlock && isMathFence()) {
@@ -1586,8 +1587,8 @@ private fun Node.historyMarkdownBlock(
             }
             return HistoryMarkdownBlock.Math(MathFormula(fallback, source), fenced = true)
         }
-        if (reply != null) {
-            conversationCodeSource(reply.lineEndings)?.let {
+        if (reply.lineEndings != null) {
+            conversationCodeSource(reply.lineEndings.value)?.let {
                 return HistoryMarkdownBlock.Code(it)
             }
         }
@@ -1606,7 +1607,6 @@ private fun Node.historyMarkdownBlock(
                             requireUrlTerminator,
                             actionContext,
                             readOnlyImageLabel,
-                            timeFormat,
                         )
                     }
                     .toList(),
@@ -1622,7 +1622,7 @@ private fun Node.historyMarkdownBlock(
                     requireUrlTerminator = requireUrlTerminator,
                     actionContext = actionContext,
                     readOnlyImageLabel = readOnlyImageLabel,
-                    timeFormat = timeFormat,
+                    timeFormat = reply.timeFormat,
                 ),
                 reply,
             )
@@ -1651,7 +1651,6 @@ private fun Node.historyMarkdownBlock(
                                         requireUrlTerminator,
                                         actionContext,
                                         readOnlyImageLabel,
-                                        timeFormat,
                                     )
                                 }
                                 .toList(),
@@ -1674,7 +1673,7 @@ private fun Node.historyMarkdownBlock(
                     actionContext = actionContext,
                     actions = actions,
                     readOnlyImageLabel = readOnlyImageLabel,
-                    timeFormat = timeFormat,
+                    timeFormat = reply.timeFormat,
                     paragraphBreak = { "" },
                 )
             val text =
@@ -1929,19 +1928,17 @@ private fun TableCopyHeader(
     source: ReplyMarkdownSource,
     path: String,
     artifacts: ChatArtifactActions?,
-    feedback: (CopyFeedbackNotice) -> Unit,
+    copy: ConversationCopyActions,
     highlighted: Boolean,
 ) {
     val scope = rememberCoroutineScope()
-    val copyJob = rememberConversationCopyJob()
     val clipboard = LocalClipboard.current
     val imageLabel = stringResource(R.string.artifact_image)
-    val currentFeedback by rememberUpdatedState(feedback)
     ConversationBlockHeader(
         stringResource(R.string.conversation_table),
         R.string.conversation_table_copy,
         onCopy = {
-            copyJob.launch(scope) {
+            copy.job.launch(scope) {
                 val text =
                     withCurrentCopyImages(artifacts) { authorized ->
                         val document =
@@ -1955,7 +1952,7 @@ private fun TableCopyHeader(
                         )
                     }
                 if (text == null) {
-                    currentFeedback(
+                    copy.feedback(
                         CopyFeedbackNotice(R.string.conversation_table_copy_failed, isError = true),
                     )
                 } else {
@@ -1965,7 +1962,7 @@ private fun TableCopyHeader(
                             R.string.conversation_table_copied,
                             R.string.conversation_table_copy_failed,
                         )
-                        ?.let(currentFeedback)
+                        ?.let(copy.feedback)
                 }
             }
         },
@@ -1976,7 +1973,6 @@ private fun TableCopyHeader(
 @Composable
 private fun HistoryMarkdownTable(
     table: HistoryMarkdownBlock.Table,
-    feedback: ((CopyFeedbackNotice) -> Unit)?,
     modifier: Modifier,
     highlighted: Boolean,
     focusPrefix: String,
@@ -2004,8 +2000,8 @@ private fun HistoryMarkdownTable(
             border = BorderStroke(1.dp, colors.outlineVariant),
         ) {
             Column {
-                if (feedback != null && table.source != null) {
-                    TableCopyHeader(table.source, path, artifacts, feedback, highlighted)
+                LocalConversationCopy.current?.let { copy ->
+                    TableCopyHeader(table.source, path, artifacts, copy, highlighted)
                 }
                 Column(Modifier.horizontalScroll(rememberScrollState()).width(gridWidth)) {
                     for ((index, row) in rows.withIndex()) {

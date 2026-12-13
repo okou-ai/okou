@@ -8,6 +8,7 @@ import ai.okou.android.TestOkouApplication
 import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -181,18 +182,19 @@ class ConversationMarkdownTableTest {
         artifacts: ChatArtifactActions? = null,
         links: ConversationLinkActions? = null,
     ) {
-        val actions = ConversationCodeActions({ _, _ -> }, null, {}, { notices.add(it) })
+        val copy = ConversationCopyActions { notices.add(it) }
         compose.setContent {
             OkouTheme(false) {
-                HistoryMarkdown(
-                    source,
-                    MaterialTheme.typography.bodyLarge,
-                    artifacts,
-                    "reply",
-                    "turn",
-                    links = links,
-                    code = ConversationCodeBody(actions, "reply", 0, {}),
-                )
+                CompositionLocalProvider(LocalConversationCopy provides copy) {
+                    HistoryMarkdown(
+                        source,
+                        MaterialTheme.typography.bodyLarge,
+                        artifacts,
+                        "reply",
+                        "turn",
+                        links = links,
+                    )
+                }
             }
         }
     }
