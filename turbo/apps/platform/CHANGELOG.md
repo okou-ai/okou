@@ -14,6 +14,23 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1272.1](https://github.com/okou-ai/okou/compare/app-v0.1272.0...app-v0.1272.1) (2026-12-13)
+
+
+### Refactoring
+
+* retire private networks and standalone remote hosts ([#55982](https://github.com/okou-ai/okou/issues/55982)) ([13d3bc8](https://github.com/okou-ai/okou/commit/13d3bc8a62de0d57bd97b02ef3416e0ef69fe314))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.26.2
+    * @okouai/connectors bumped to 3.32.4
+    * @okouai/core bumped to 8.951.1
+    * @okouai/ui bumped to 1.29.4
+
 ## [0.1272.0](https://github.com/okou-ai/okou/compare/app-v0.1271.0...app-v0.1272.0) (2026-12-13)
 
 

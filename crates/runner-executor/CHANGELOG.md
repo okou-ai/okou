@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.32.2](https://github.com/okou-ai/okou/compare/runner-executor-v0.32.1...runner-executor-v0.32.2) (2026-12-13)
+
+
+### Refactoring
+
+* retire private networks and standalone remote hosts ([#55982](https://github.com/okou-ai/okou/issues/55982)) ([13d3bc8](https://github.com/okou-ai/okou/commit/13d3bc8a62de0d57bd97b02ef3416e0ef69fe314))
+
 ## [0.32.1](https://github.com/okou-ai/okou/compare/runner-executor-v0.32.0...runner-executor-v0.32.1) (2026-12-13)
 
 ## [0.32.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.31.0...runner-executor-v0.32.0) (2026-12-13)
