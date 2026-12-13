@@ -4733,6 +4733,13 @@
       "when": 1797149134220,
       "tag": "1754_remote_service_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 1755,
+      "version": "7",
+      "when": 1797153523771,
+      "tag": "1755_drop_legacy_remote_authorization_tables",
+      "breakpoints": true
     }
   ]
 }

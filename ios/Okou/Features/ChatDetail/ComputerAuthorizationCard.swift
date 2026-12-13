@@ -36,7 +36,7 @@ private struct ComputerAuthorizationCardPhase: View {
       ComputerAuthorizationCardContent(
         kind: store.action.kind, request: nil, loading: true, error: nil,
         isWorking: false, needsContinuation: false, hasContinued: false,
-        selectedHostID: .constant(nil), decide: { _ in }, retry: {})
+        decide: { _ in }, retry: {})
     }
   }
 }
@@ -58,13 +58,6 @@ private struct ComputerAuthorizationCardValue: View {
       error: attempt.error ?? value.error.map(ChatRequestFailure.message(for:)),
       isWorking: attempt.isWorking, needsContinuation: attempt.needsContinuation,
       hasContinued: attempt.hasContinued,
-      selectedHostID: Binding(
-        get: {
-          value.data.flatMap {
-            ComputerAuthorizationStore.selectedHost(in: $0, chosen: attempt.chosenHostID)
-          }
-        },
-        set: { store.selectHost($0) }),
       decide: { decision in Task { await store.decide(decision) } },
       retry: { Task { await store.refresh() } })
   }
@@ -79,7 +72,6 @@ struct ComputerAuthorizationCardContent: View {
   let isWorking: Bool
   let needsContinuation: Bool
   let hasContinued: Bool
-  @Binding var selectedHostID: String?
   let decide: (ComputerAuthorizationStore.Decision) -> Void
   let retry: () -> Void
   @State private var showsDetails = false
@@ -112,17 +104,6 @@ struct ComputerAuthorizationCardContent: View {
             if let name = request?.computerName {
               OkouApprovalDetailRow(title: "Computer", value: name)
             }
-            if kind == .computerUse {
-              Picker("Computer", selection: $selectedHostID) {
-                Text("Select computer").tag(nil as String?)
-                ForEach(request?.hosts.filter { $0.status == "online" } ?? []) { host in
-                  Text(verbatim: host.displayName).tag(Optional(host.id))
-                }
-              }
-              .okouValuePicker()
-              .disabled(isWorking || status != .pending)
-              .accessibilityIdentifier("authorization-computer")
-            }
             if status != .approved {
               Text(verbatim: description(status))
                 .font(.okou(.body))
@@ -141,7 +122,6 @@ struct ComputerAuthorizationCardContent: View {
 
   private var title: String {
     switch kind {
-    case .computerUse: String(localized: "Computer Use")
     case .browser: String(localized: "Cloud Browser")
     case .shell: String(localized: "Shell access")
     }
@@ -149,7 +129,6 @@ struct ComputerAuthorizationCardContent: View {
 
   private var icon: String {
     switch kind {
-    case .computerUse: "monitor"
     case .browser: "globe"
     case .shell: "terminal"
     }
@@ -186,11 +165,6 @@ struct ComputerAuthorizationCardContent: View {
       case "run_unavailable": return String(localized: "The run that asked is no longer available.")
       default: break
       }
-      if kind == .computerUse {
-        return request?.hosts.contains { $0.status == "online" } == true
-          ? String(localized: "Choose a computer to use for this chat.")
-          : String(localized: "Open Okou on your computer to bring it online.")
-      }
       if kind == .browser { return String(localized: "Enable Cloud Browser for this chat.") }
       let name = request?.computerName ?? ""
       return request?.reason ?? String(localized: "Run commands on \(name)?")
@@ -203,9 +177,7 @@ struct ComputerAuthorizationCardContent: View {
     } else if status == .pending || (status == .approved && needsContinuation) {
       let primaryTitle =
         status == .approved ? String(localized: "Continue task") : approvalLabel
-      let isDisabled =
-        loading || isWorking || request?.approvalBlockedReason != nil
-        || (kind == .computerUse && status == .pending && selectedHostID == nil)
+      let isDisabled = loading || isWorking || request?.approvalBlockedReason != nil
       if kind == .shell && status == .pending {
         HStack(spacing: OkouSpace.sm) {
           Button("Deny", role: .destructive) { decide(.deny) }

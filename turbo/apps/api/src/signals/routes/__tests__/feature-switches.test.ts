@@ -8,7 +8,7 @@ import {
 } from "@okouai/api-contracts/contracts/client-headers";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
-import { setupApp } from "../../../__tests__/test-helpers";
+import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
 import webClientCompatibility from "../../../lib/web-client-compatibility.json";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
@@ -116,8 +116,8 @@ describe("/api/feature-switches", () => {
       [200],
     );
     expect(enabled.body.enabled).toContain(realAgent);
-    expect(enabled.body.enabled).toContain("nodeTunnel");
-    expect(enabled.body.enabled).toContain("remoteDevices");
+    expect(enabled.body.enabled).not.toContain("nodeTunnel");
+    expect(enabled.body.enabled).not.toContain("remoteDevices");
     const iosEnabled = await accept(
       api().enabled({
         headers,
@@ -127,14 +127,22 @@ describe("/api/feature-switches", () => {
     );
     expect(iosEnabled.body.enabled).toContain("remoteDevices");
     expect(iosEnabled.body.enabled).not.toContain("nodeTunnel");
-    const beforeCutover = await accept(
-      api().enabled({
-        headers,
-        extraHeaders: { ...app, [CLIENT_VERSION_HEADER]: "0.1266.0" },
-      }),
-      [200],
-    );
-    expect(beforeCutover.body.enabled).toContain("nodeTunnel");
+    const rawRequest = setupRawAppRequest({
+      context,
+      routes: featureSwitchesRoutes,
+    });
+    const beforeCutover = await rawRequest("/api/feature-switches/enabled", {
+      method: "GET",
+      headers: {
+        ...headers,
+        ...app,
+        [CLIENT_VERSION_HEADER]: "0.1266.0",
+      },
+    });
+    expect(beforeCutover.status).toBe(426);
+    expect(beforeCutover.body).toStrictEqual({
+      error: "Client update required",
+    });
 
     const updated = await update(
       {

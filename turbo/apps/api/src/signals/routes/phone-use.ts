@@ -564,48 +564,6 @@ const chats$ = command(async ({ get }, signal: AbortSignal) => {
   signal.throwIfAborted();
   return { status: 200 as const, body: { chats: rows } };
 });
-const grantBody$ = bodyResultOf(contract.grant);
-const ownedThread$ = command(
-  async ({ get }, threadId: string, signal: AbortSignal) => {
-    const auth = get(organizationAuthContext$);
-    const [thread] = await get(db$)
-      .select({ id: chatThreads.id })
-      .from(chatThreads)
-      .where(
-        and(
-          eq(chatThreads.id, threadId),
-          eq(chatThreads.userId, auth.userId),
-          eq(chatThreads.orgId, auth.orgId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!thread) {
-      missing();
-    }
-    return thread;
-  },
-);
-// Surface: old web/app -> API. Pre-cutover Web bundles still read chatGrant$ or
-// submit grant$ for Chat-scoped Phone Use access. Keep these phone_use_grants-
-// free responses until the replacement Web app is live and the Web
-// client-version floor excludes pre-cutover bundles (#55971).
-const chatGrant$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const { threadId } = get(pathParamsOf(contract.chatGrant));
-  await set(ownedThread$, threadId, signal);
-  return { status: 200 as const, body: { selection: null } };
-});
-const grant$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const body = await get(grantBody$);
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  if (body.data.allow && !(await set(feature$, signal))) {
-    deny("Phone Use is disabled");
-  }
-  deny("Manage iOS access on its Remote Device");
-});
 const stoppedPhoneRun$ = command(
   async (
     { get },
@@ -1387,8 +1345,6 @@ export const phoneUseRoutes: readonly RouteEntry[] = [
   { route: contract.disconnect, handler: guard(disconnect$, "session", true) },
   { route: contract.realtime, handler: guard(realtime$, "session") },
   { route: contract.chats, handler: guard(chats$, "session") },
-  { route: contract.grant, handler: guard(grant$, "session", true) },
-  { route: contract.chatGrant, handler: guard(chatGrant$, "session", true) },
   { route: contract.create, handler: guard(create$, "agent", true) },
   { route: contract.get, handler: guard(get$, "agent", true) },
   { route: contract.screenshot, handler: guard(screenshot$, "agent") },

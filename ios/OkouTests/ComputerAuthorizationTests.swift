@@ -62,7 +62,7 @@ final class ComputerAuthorizationTests: XCTestCase {
     XCTAssertTrue(server.state.withLock { $0.inputs.isEmpty })
   }
 
-  func testGrantRequiresBothTheAddressedChatAndAnAvailableHost() async throws {
+  func testGrantRequiresTheAddressedChat() async throws {
     for suffix in ["", "&threadId=other-chat"] {
       let server = ComputerAuthorizationFixture(kind: .browser)
       let card = try server.card(callback: true, querySuffix: suffix)
@@ -73,23 +73,11 @@ final class ComputerAuthorizationTests: XCTestCase {
       XCTAssertNotNil(card.error)
       XCTAssertTrue(server.state.withLock { $0.grantWrites == 0 && $0.inputs.isEmpty })
     }
-    let server = ComputerAuthorizationFixture(kind: .computerUse)
-    server.state.withLock { $0.online = false }
-    let card = try server.card(callback: true)
-    defer { card.close() }
-    card.activate()
-    await card.decide(.approve)
-    XCTAssertTrue(server.state.withLock { $0.grantWrites == 0 && $0.inputs.isEmpty })
-    server.state.withLock { $0.online = true }
-    await card.decide(.approve)
-    let granted = try await card.read()
-    XCTAssertEqual(granted.status, .approved)
-    XCTAssertEqual(server.state.withLock { $0.appliedHostID }, ComputerAuthorizationFixture.hostID)
   }
 
   func testLostGrantAndContinuationReceiptsReconcileWithoutRepeatingEitherAction() async throws {
     for lostGrant in [false, true] {
-      let server = ComputerAuthorizationFixture(kind: lostGrant ? .computerUse : .shell)
+      let server = ComputerAuthorizationFixture(kind: lostGrant ? .browser : .shell)
       server.state.withLock {
         $0.loseGrantResponse = lostGrant
         $0.loseInputResponse = !lostGrant
@@ -175,10 +163,23 @@ final class ComputerAuthorizationTests: XCTestCase {
     }
     XCTAssertTrue(error is CancellationError)
   }
+
+  func testRetiredComputerUseAuthorizeLinkIsIgnored() throws {
+    let webURL = try XCTUnwrap(URL(string: "https://app.okou.ai"))
+    let threadID = ComputerAuthorizationFixture.threadID
+    let fullURL =
+      "https://app.okou.ai/computer-use/authorize/preview_token"
+      + "?threadId=\(threadID)&callbackPrompt=Continue"
+    XCTAssertNil(
+      ChatComputerAuthorizationAction.parse(
+        "/computer-use/authorize/preview_token", webURL: webURL, threadID: threadID))
+    XCTAssertNil(
+      ChatComputerAuthorizationAction.parse(fullURL, webURL: webURL, threadID: threadID))
+  }
 }
 
 extension ChatComputerAuthorizationAction.Kind {
-  fileprivate static var allCasesForTesting: [Self] { [.computerUse, .browser, .shell] }
+  fileprivate static var allCasesForTesting: [Self] { [.browser, .shell] }
 }
 
 private final class ComputerAuthorizationFixture: Sendable {
@@ -189,11 +190,9 @@ private final class ComputerAuthorizationFixture: Sendable {
   struct State: Sendable {
     var threadID = ComputerAuthorizationFixture.threadID
     var status = "pending"
-    var online = true
     var expired = false
     var readStatus = 200
     var grantWrites = 0
-    var appliedHostID: String?
     var loseGrantResponse = false
     var loseInputResponse = false
     var inputs: [[String: MessageJSON]] = []
@@ -216,8 +215,6 @@ private final class ComputerAuthorizationFixture: Sendable {
     let state = state
     let authorizationPath: String
     switch kind {
-    case .computerUse:
-      authorizationPath = "/api/computer-use/authorization-requests/preview_token"
     case .browser:
       authorizationPath = "/api/browser/authorization-requests/preview_token"
     case .shell:
@@ -277,7 +274,7 @@ private final class ComputerAuthorizationFixture: Sendable {
             body: "{\"error\":{\"message\":\"Authorization read denied\"}}")
         }
         if isAuthorizationRead || isAuthorizationWrite {
-          return try Self.authorizationResponse(
+          return Self.authorizationResponse(
             request, authorizationPath: authorizationPath, kind: kind,
             isAuthorizationWrite: isAuthorizationWrite, state: &value)
         }
@@ -313,7 +310,7 @@ private final class ComputerAuthorizationFixture: Sendable {
   private static func authorizationResponse(
     _ request: URLRequest, authorizationPath: String, kind: ChatComputerAuthorizationAction.Kind,
     isAuthorizationWrite: Bool, state value: inout State
-  ) throws -> ChatHTTPResponse {
+  ) -> ChatHTTPResponse {
     let path = request.url?.path ?? ""
     let approved = value.status == "approved"
     let expiration = value.expired ? "2020-01-01T00:00:00Z" : "2099-01-01T00:00:00Z"
@@ -325,9 +322,6 @@ private final class ComputerAuthorizationFixture: Sendable {
       } else {
         value.grantWrites += 1
         value.status = "approved"
-        let body = try JSONDecoder().decode(
-          [String: MessageJSON].self, from: chatRequestBody(request))
-        value.appliedHostID = body["computerUseHostId"]?.string
         if value.loseGrantResponse {
           value.loseGrantResponse = false
           return ChatHTTPResponse(
@@ -337,7 +331,7 @@ private final class ComputerAuthorizationFixture: Sendable {
       if kind != .shell { return ChatHTTPResponse(body: "{}") }
     }
     let common = "\"id\":\"\(Self.requestID)\",\"chatThreadId\":\"\(value.threadID)\""
-    let host = "\"computerUseHostId\":\"\(value.appliedHostID ?? Self.hostID)\""
+    let host = "\"computerUseHostId\":\"\(Self.hostID)\""
     if kind == .shell {
       return ChatHTTPResponse(
         body:
@@ -345,15 +339,9 @@ private final class ComputerAuthorizationFixture: Sendable {
       )
     }
     let completion = approved ? "\"2026-11-10T00:00:00Z\"" : "null"
-    if kind == .browser {
-      return ChatHTTPResponse(
-        body:
-          "{\(common),\"expiresAt\":\"\(expiration)\",\"completedAt\":\(completion),\"cloudBrowserEnabled\":\(approved)}"
-      )
-    }
     return ChatHTTPResponse(
       body:
-        "{\(common),\(host),\"source\":\"chat\",\"expiresAt\":\"\(expiration)\",\"completedAt\":\(completion),\"hosts\":[{\"id\":\"\(Self.hostID)\",\"displayName\":\"Preview Mac\",\"status\":\"\(value.online ? "online" : "offline")\"}]}"
+        "{\(common),\"expiresAt\":\"\(expiration)\",\"completedAt\":\(completion),\"cloudBrowserEnabled\":\(approved)}"
     )
   }
 
@@ -376,7 +364,6 @@ private final class ComputerAuthorizationFixture: Sendable {
   ) throws -> ChatComputerAuthorizationAction {
     let path: String
     switch kind {
-    case .computerUse: path = "/computer-use/authorize/\(identifier)"
     case .browser: path = "/browser/authorize/\(identifier)"
     case .shell: path = "/computer-use/shell/authorize/\(Self.requestID)"
     }

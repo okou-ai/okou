@@ -3,7 +3,7 @@ import Foundation
 
 /// A portable access link, bound to the conversation that presents it.
 public struct ChatComputerAuthorizationAction: Hashable, Sendable {
-  public enum Kind: String, Hashable, Sendable { case computerUse, browser, shell }
+  public enum Kind: String, Hashable, Sendable { case browser, shell }
   public let kind: Kind
   public let identifier: String
   public let originalURL: URL
@@ -25,10 +25,8 @@ public struct ChatComputerAuthorizationAction: Hashable, Sendable {
     let path = parts.path.split(separator: "/", omittingEmptySubsequences: false)
     let kind: Kind
     let identifier: String
-    if path.count == 4, path[2] == "authorize",
-      path[1] == "computer-use" || path[1] == "browser"
-    {
-      kind = path[1] == "browser" ? .browser : .computerUse
+    if path.count == 4, path[1] == "browser", path[2] == "authorize" {
+      kind = .browser
       identifier = String(path[3])
     } else if path.count == 5, path[1] == "computer-use", path[2] == "shell",
       path[3] == "authorize"
@@ -58,21 +56,13 @@ public struct ChatComputerAuthorizationAction: Hashable, Sendable {
       isValid: validIdentifier && validCallback && parts.fragment == nil
         && UUID(uuidString: threadID) != nil && Set(query.map(\.name)).count == query.count)
   }
-
 }
 
-/// Confirmed server state shared by the three access controls, not a local grant.
+/// Confirmed server state shared by the browser and shell access controls, not a local grant.
 public struct ChatComputerAuthorizationRequest: Equatable, Sendable {
-  public struct Host: Decodable, Equatable, Identifiable, Sendable {
-    public let id: String
-    public let displayName: String
-    public let status: String
-  }
   public let id: String
   public let status: ChatShellAuthorization.Status
   public let expiresAt: Date
-  public let hosts: [Host]
-  public let computerUseHostID: String?
   public let computerName: String?
   public let reason: String?
   public let approvalBlockedReason: String?
@@ -80,16 +70,6 @@ public struct ChatComputerAuthorizationRequest: Equatable, Sendable {
   public func effectiveStatus(at date: Date) -> ChatShellAuthorization.Status {
     (status == .pending || status == .approved) && expiresAt <= date ? .expired : status
   }
-}
-
-private struct ComputerUseAuthorizationResponse: Decodable, Sendable {
-  let id: String
-  let source: String
-  let chatThreadId: String?
-  let expiresAt: Date
-  let completedAt: Date?
-  let computerUseHostId: String?
-  let hosts: [ChatComputerAuthorizationRequest.Host]
 }
 
 private struct BrowserAuthorizationResponse: Decodable, Sendable {
@@ -108,24 +88,14 @@ extension APIClient {
     let value: ChatComputerAuthorizationRequest
     let threadID: String?
     switch action.kind {
-    case .computerUse:
-      let result: ComputerUseAuthorizationResponse = try await request(
-        "/api/computer-use/authorization-requests/\(action.identifier)")
-      guard result.source == "chat" else { throw APIClientError.invalidResponse }
-      threadID = result.chatThreadId
-      value = ChatComputerAuthorizationRequest(
-        id: result.id, status: result.completedAt == nil ? .pending : .approved,
-        expiresAt: result.expiresAt, hosts: result.hosts,
-        computerUseHostID: result.computerUseHostId, computerName: nil, reason: nil,
-        approvalBlockedReason: nil)
     case .browser:
       let result: BrowserAuthorizationResponse = try await request(
         "/api/browser/authorization-requests/\(action.identifier)")
       threadID = result.chatThreadId
       value = ChatComputerAuthorizationRequest(
         id: result.id, status: result.completedAt == nil ? .pending : .approved,
-        expiresAt: result.expiresAt, hosts: [], computerUseHostID: nil,
-        computerName: nil, reason: nil, approvalBlockedReason: nil)
+        expiresAt: result.expiresAt, computerName: nil, reason: nil,
+        approvalBlockedReason: nil)
     case .shell:
       let result = try await shellAuthorization(id: action.identifier)
       threadID = result.chatThreadId
@@ -133,7 +103,6 @@ extension APIClient {
         id: result.id, status: result.status,
         expiresAt: result.status == .approved
           ? (result.grantExpiresAt ?? .distantPast) : result.requestExpiresAt,
-        hosts: [], computerUseHostID: result.computerUseHostId,
         computerName: result.computerName, reason: result.reason,
         approvalBlockedReason: result.approvalBlockedReason)
     }
@@ -142,16 +111,9 @@ extension APIClient {
     return value
   }
 
-  public func applyComputerAuthorization(
-    _ action: ChatComputerAuthorizationAction, hostID: String?
-  ) async throws {
+  public func applyComputerAuthorization(_ action: ChatComputerAuthorizationAction) async throws {
     guard action.isValid else { throw APIClientError.invalidURL }
     switch action.kind {
-    case .computerUse:
-      guard let hostID, UUID(uuidString: hostID) != nil else { throw APIClientError.invalidURL }
-      try await data(
-        "/api/computer-use/authorization-requests/\(action.identifier)/apply", method: "POST",
-        body: JSONEncoder().encode(["computerUseHostId": hostID]))
     case .browser:
       try await data(
         "/api/browser/authorization-requests/\(action.identifier)/apply", method: "POST",

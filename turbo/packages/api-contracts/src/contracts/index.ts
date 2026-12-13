@@ -1229,7 +1229,6 @@ export {
   computerUseHostSchema,
   computerUseHostsContract,
   type ComputerUseAuthorizationRequestApplyResponse,
-  type ComputerUseAuthorizationRequestCreateResponse,
   type ComputerUseAuthorizationRequestResponse,
   type ComputerUseAuthorizationRequestsContract,
   type ComputerUseAuthorizationSource,

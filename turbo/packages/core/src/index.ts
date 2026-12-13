@@ -402,7 +402,6 @@ export {
   type SlackChannelsContract,
   type SlackChannel,
   type ComputerUseAuthorizationRequestApplyResponse,
-  type ComputerUseAuthorizationRequestCreateResponse,
   type ComputerUseAuthorizationRequestResponse,
   type ComputerUseAuthorizationSource,
   type ComputerUseHost,

@@ -89,6 +89,10 @@ import { validateBrowserOwnerDdlReplay } from "./test-browser-owner-ddl-replay";
 import { validateProactiveSchedulePreparation } from "./test-proactive-schedule-preparation";
 import { validateHostedDomainVerificationInvalidation } from "./test-hosted-domain-verification-invalidation";
 import { validateConnectionGrantRetention } from "./test-connection-grant-retention";
+import {
+  validateLegacyRemoteAuthRetirement,
+  validateRetiredRemoteAuthSchema,
+} from "./test-legacy-remote-auth-retirement";
 import { validateConnectorBindingRetirement } from "./test-connector-binding-retirement";
 import { validateRevokedDesktopHostCleanup } from "./test-revoked-desktop-host-cleanup";
 import { validateEmailIntegrationMigration } from "./test-email-integration-migration";
@@ -2745,6 +2749,10 @@ async function main(): Promise<void> {
       dbUrl1,
       await migrationTimestamp("1753_drop_retired_remote_storage"),
     );
+    await validateLegacyRemoteAuthRetirement(
+      dbUrl1,
+      await migrationTimestamp("1755_drop_legacy_remote_authorization_tables"),
+    );
     await runMigrations(dbUrl1);
     console.log("   ✅ Migrations applied successfully\n");
 
@@ -2782,6 +2790,7 @@ async function main(): Promise<void> {
     await validateUserNotificationStorage(dbUrl1);
     await validateFeedItemStorage(dbUrl1);
     await validateRetiredStorageSchema(dbUrl1);
+    await validateRetiredRemoteAuthSchema(dbUrl1);
     await validatePermanentMemberMetadata(dbUrl1);
     await validatePermanentComputerUseHostStorage(dbUrl1);
     await validateTeamsIdentityRetirement(dbUrl1);
@@ -2835,6 +2844,7 @@ async function main(): Promise<void> {
     await validateUserNotificationStorage(dbUrl2);
     await validateFeedItemStorage(dbUrl2);
     await validateRetiredStorageSchema(dbUrl2);
+    await validateRetiredRemoteAuthSchema(dbUrl2);
     await validatePermanentArtifactThreadCatalog(dbUrl2);
     await validatePermanentMemberMetadata(dbUrl2);
     await validatePermanentComputerUseHostStorage(dbUrl2);

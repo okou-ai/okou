@@ -6,7 +6,6 @@ import {
   number,
   object,
   string,
-  url,
   uuid,
   enum as zEnum,
   type infer as zInfer,
@@ -121,14 +120,6 @@ export const computerUseAuthorizationSourceSchema = zEnum([
   "teams",
 ]);
 
-const computerUseAuthorizationRequestCreateBodySchema = object({});
-
-export const computerUseAuthorizationRequestCreateResponseSchema = object({
-  authorizationUrl: url(),
-  source: computerUseAuthorizationSourceSchema,
-  expiresAt: string(),
-});
-
 export const computerUseAuthorizationRequestResponseSchema = object({
   id: uuid(),
   source: computerUseAuthorizationSourceSchema,
@@ -173,23 +164,6 @@ export const computerUseHostsContract = c.router({
 });
 
 export const computerUseAuthorizationRequestsContract = c.router({
-  create: {
-    method: "POST",
-    path: "/api/computer-use/authorization-requests",
-    headers: authHeadersSchema,
-    body: computerUseAuthorizationRequestCreateBodySchema,
-    responses: {
-      503: apiErrorSchema,
-      200: computerUseAuthorizationRequestCreateResponseSchema,
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-      409: apiErrorSchema,
-    },
-    summary:
-      "Create a short-lived Computer Use authorization request for the current run",
-  },
   get: {
     method: "GET",
     path: "/api/computer-use/authorization-requests/:requestToken",
@@ -227,9 +201,6 @@ export const computerUseAuthorizationRequestsContract = c.router({
 export type ComputerUseHost = zInfer<typeof computerUseHostSchema>;
 export type ComputerUseHostListResponse = zInfer<
   typeof computerUseHostListResponseSchema
->;
-export type ComputerUseAuthorizationRequestCreateResponse = zInfer<
-  typeof computerUseAuthorizationRequestCreateResponseSchema
 >;
 export type ComputerUseAuthorizationRequestResponse = zInfer<
   typeof computerUseAuthorizationRequestResponseSchema

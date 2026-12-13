@@ -5,7 +5,7 @@ import * as workspaceSchema from "./schema/workspace";
 import * as voiceTranscriptionSchema from "./schema/voice-transcription";
 import * as hostedSiteShareRateLimitSchema from "./schema/hosted-site-share-rate-limit";
 import * as larkOfficialAppTicketSchema from "./schema/lark-official-app-ticket";
-import { phoneUseGrants, phoneUseOperations } from "./schema/phone-use";
+import { phoneUseOperations } from "./schema/phone-use";
 import * as marketingContentGrantSchema from "./schema/marketing-content-grant";
 import * as projectSchema from "./schema/project";
 import * as projectEventSchema from "./schema/project-event";
@@ -122,7 +122,6 @@ import * as builtInModelKeySchema from "./schema/built-in-model-key";
 import * as workflowSchema from "./schema/workflow";
 import * as workflowAutomationRuntime from "./runtime/workflow-automation";
 import * as workflowScheduleSkipSchema from "./schema/workflow-schedule-skip";
-import { computerUseAuthorizationRequests } from "./schema/computer-use-host";
 import * as desktopShellAuthorizationSchema from "./schema/desktop-shell-authorization";
 import * as computerUseHostRuntime from "./runtime/computer-use-host";
 import * as userFeatureSwitchesSchema from "./schema/user-feature-switches";
@@ -173,7 +172,6 @@ import * as userTemplateSchema from "./schema/user-template";
 export const schema = {
   ...auditEventSchema,
   ...larkOfficialAppTicketSchema,
-  phoneUseGrants,
   phoneUseOperations,
   ...phoneUseRuntime,
   ...marketingContentGrantSchema,
@@ -293,7 +291,6 @@ export const schema = {
   ...workflowSchema,
   ...workflowAutomationRuntime,
   ...workflowScheduleSkipSchema,
-  computerUseAuthorizationRequests,
   ...workspaceSchema,
   ...desktopShellAuthorizationSchema,
   ...computerUseHostRuntime,
