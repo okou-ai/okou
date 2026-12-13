@@ -315,6 +315,9 @@ describe("node tunnel routes", () => {
     expect(issued.body.ticketExp).toBeGreaterThan(Math.floor(now() / 1000));
 
     // The relay pipe wakes the node in tunnel mode; it opens no node port.
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.NodeWebRtc]: false,
+    });
     const pipe = await accept(
       nodeTunnelApi.createPipe({
         headers,

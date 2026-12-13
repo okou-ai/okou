@@ -103,7 +103,7 @@ derives the same signed member and service binding from the private wake for
 both links. Hello, reauthentication and HTTP bearer checks enforce it. The
 managed direct link ends at the grant deadline. No loopback is available,
 including before a device is shared. For a host
-with this capability and a caller with `nodeWebRtc` enabled (default off),
+with this capability and a caller with `nodeWebRtc` enabled (the default),
 the API includes a different short-lived Ably JWT in each half of the
 authorized pipe grant. Loopback-only authorization cannot obtain a grant.
 Old clients ignore the extra field. Old hosts receive ordinary relay wakes.
