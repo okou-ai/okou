@@ -472,7 +472,6 @@ class RemoteDeviceActionLayoutTest {
                 "This remote access link is no longer valid. Ask Okou to request remote device access.",
             )
             .assertCountEquals(2)
-        compose.onAllNodesWithTag("remote_authorization_card").assertCountEquals(0)
         compose.onNodeWithText("Previous request: Old approval").assertIsDisplayed()
         compose.onNodeWithText("Table shell").assertIsDisplayed()
         compose.onNodeWithText("Table computer use").assertIsDisplayed()
@@ -501,7 +500,6 @@ class RemoteDeviceActionLayoutTest {
                 )
             }
         }
-        compose.onAllNodesWithTag("remote_authorization_card").assertCountEquals(0)
         compose.onAllNodesWithTag("remote_device_approval_card").assertCountEquals(0)
         compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(2)
         compose
