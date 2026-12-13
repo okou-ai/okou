@@ -619,6 +619,9 @@ public actor HostRuntime {
           }
         case .accessChanged:
           requestAccessSync(generation: current, connection: connection)
+        case .agentAccessRevoked:
+          await executor.node.revokeAgentAccess()
+          requestAccessSync(generation: current, connection: connection)
         case .accessRevoked:
           await executor.terminateActivePipes()
           requestAccessSync(generation: current, connection: connection)

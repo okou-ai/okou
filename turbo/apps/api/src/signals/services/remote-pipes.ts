@@ -6,7 +6,7 @@ import { pipeRevocation } from "./pipe-grant";
 import { writeDb$ } from "../external/db";
 import { settle } from "../utils";
 
-export function revocationPending<Status extends 409 | 503>(status: Status) {
+export function revocationPending<Status extends 403 | 409 | 503>(status: Status) {
   return {
     status,
     body: {

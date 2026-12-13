@@ -25,27 +25,19 @@ import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { CSSProperties, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-
 import type {
   MailDraftSignals,
   MailInlineImagePreview,
 } from "../../signals/chat-page/mail-draft.ts";
 import { classifyChatAttachment } from "../../signals/chat-page/parse-body-blocks.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import {
-  openImageLightbox$,
-  openVideoLightbox$,
-} from "../../signals/okou-page/attachment-chips.ts";
+import { openAttachmentLightbox$ } from "../../signals/okou-page/attachment-chips.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   isTextPreviewKind,
   type TextPreviewComputed,
 } from "../../signals/text-preview.ts";
-import {
-  FileAttachmentChip,
-  PreviewableAudioAttachmentChip,
-  PreviewableFileAttachmentChip,
-} from "./attachment-chips.tsx";
+import { FileAttachmentChip } from "./attachment-chips.tsx";
 import { MailDraftStatusBadge } from "./mail-draft-card.tsx";
 import { useMailReconnect } from "./use-mail-reconnect.ts";
 
@@ -516,52 +508,37 @@ function MailAttachmentPreview({
     contentType: attachment.contentType,
     url,
   });
-  let preview: ReactNode;
   if (kind === "image" || kind === "video") {
-    preview = (
+    return (
       <MailMediaAttachmentPreview
         filename={attachment.filename}
         kind={kind}
         url={url}
       />
     );
-  } else if (
-    kind === "markdown" ||
-    kind === "text" ||
-    kind === "json" ||
-    kind === "csv" ||
-    kind === "pdf"
-  ) {
-    preview = (
-      <PreviewableFileAttachmentChip
-        filename={attachment.filename}
-        kind={kind}
-        shareAvailable={false}
-        splitViewAvailable={false}
-        text$={isTextPreviewKind(kind) ? text$ : undefined}
-        url={url}
-      />
-    );
-  } else if (kind === "audio") {
-    preview = (
-      <PreviewableAudioAttachmentChip
-        contentType={attachment.contentType}
-        filename={attachment.filename}
-        shareAvailable={false}
-        splitViewAvailable={false}
-        url={url}
-      />
-    );
-  } else {
-    preview = (
+  }
+  // HTML mail attachments follow the generic file action and never open as a site.
+  if (kind === "html" || kind === "file") {
+    return (
       <FileAttachmentChip
+        kind="file"
         contentType={attachment.contentType}
         filename={attachment.filename}
         url={url}
       />
     );
   }
-  return preview;
+  return (
+    <FileAttachmentChip
+      kind={kind}
+      contentType={attachment.contentType}
+      filename={attachment.filename}
+      url={url}
+      shareAvailable={false}
+      splitViewAvailable={false}
+      text$={isTextPreviewKind(kind) ? text$ : undefined}
+    />
+  );
 }
 
 function MailMediaAttachmentPreview({
@@ -575,28 +552,18 @@ function MailMediaAttachmentPreview({
 }) {
   const pageSignal = useGet(pageSignal$);
   const { t } = useTranslation();
-  const openImageLightbox = useSet(openImageLightbox$);
-  const openVideoLightbox = useSet(openVideoLightbox$);
+  const openPreview = useSet(openAttachmentLightbox$);
   const onPreview = () => {
-    if (kind === "image") {
-      openImageLightbox(
-        {
-          url,
-          filename,
-          shareAvailable: false,
-          splitViewAvailable: false,
-        },
-        pageSignal,
-      );
-      return;
-    }
-    openVideoLightbox(
-      {
-        url,
-        filename,
-        shareAvailable: false,
-        splitViewAvailable: false,
-      },
+    const media = {
+      url,
+      filename,
+      shareAvailable: false,
+      splitViewAvailable: false,
+    };
+    openPreview(
+      kind === "image"
+        ? { ...media, kind: "image" }
+        : { ...media, kind: "video" },
       pageSignal,
     );
   };

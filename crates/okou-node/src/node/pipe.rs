@@ -85,7 +85,7 @@ pub async fn run(id: uuid::Uuid, port: u16, target: String, api_url: &str) -> Re
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
         .await
         .map_err(|e| format!("Cannot bind local port: {e}"))?;
-    let ws = link_relay::pair(url.as_ref(), None)
+    let (ws, _) = link_relay::pair(url.as_ref(), None)
         .await
         .map_err(|_| "Cannot pair relay. Request a fresh ticket")?;
     let pipe = Pipe {

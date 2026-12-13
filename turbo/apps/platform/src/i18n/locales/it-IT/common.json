@@ -2519,7 +2519,8 @@
     "presentationActions": {
       "animation": "Aggiungi animazioni",
       "notes": "Aggiungi note del relatore",
-      "video": "Converti in video"
+      "video": "Converti in video",
+      "videoPrompt": "Trasforma questo PPTX in un video con voce narrante. Usa la lingua che ho indicato per la narrazione o, se non ne ho indicata una, quella usata finora nella conversazione. Cerca un copione adatto nelle note del relatore e in questa chat. Se lo trovi, usalo per la narrazione e sincronizza ogni diapositiva con la voce. Altrimenti chiedimi se voglio che prepari un copione diapositiva per diapositiva e aspetta che lo approvi prima di creare il video."
     },
     "promptDocumentTitle": "Prompt",
     "queue": {
@@ -5355,6 +5356,7 @@
     "accessOff": "Accesso disattivato",
     "accessScope": "Le modifiche di accesso si applicano subito a tutte le chat.",
     "accessUntil": "fino al {{time}}",
+    "agentAccess": "Permessi dell’agente",
     "allowOneHour": "Consenti per 1 ora",
     "alwaysAllowed": "Sempre consentito",
     "approval": "Accesso a un dispositivo remoto",
@@ -5404,7 +5406,8 @@
       "desktop": "Desktop remoto",
       "exec": "Esegui comandi",
       "forward": "Inoltra qualsiasi porta TCP raggiungibile",
-      "fs": "Accedi ai file"
+      "fs": "Accedi ai file",
+      "resources": "Risorse"
     },
     "shared": "Condiviso",
     "shareDevice": "Condividi computer",
@@ -5414,6 +5417,17 @@
     "specificMembers": "Membri specifici",
     "title": "Dispositivi remoti",
     "unavailable": "Questo dispositivo non è disponibile.",
+    "usage": {
+      "cpu": "CPU libera",
+      "disk": "Disco libero",
+      "gpu": "GPU libera",
+      "load": "Carico",
+      "memory": "Memoria disponibile",
+      "node": "okou-node",
+      "processCpu": "CPU {{percent}}%",
+      "traffic": "↑ {{up}}/s · ↓ {{down}}/s",
+      "unavailable": "Risorse non disponibili"
+    },
     "wholeOrganization": "Intera organizzazione"
   },
   "runErrors": {

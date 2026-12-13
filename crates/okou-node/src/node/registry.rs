@@ -2,7 +2,9 @@
 //! Sandbox publications are restricted to separately registered exact targets.
 
 use crate::node::frame::ClientInfo;
-use crate::node::ticket::{SCOPE_EXEC, SCOPE_FS, SCOPE_META, SCOPE_TCP, SCOPE_VNC, TicketClaims};
+use crate::node::ticket::{
+    SCOPE_EXEC, SCOPE_FS, SCOPE_META, SCOPE_RESOURCES, SCOPE_TCP, SCOPE_VNC, TicketClaims,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Target<'a> {
@@ -16,6 +18,10 @@ struct Registration {
 }
 
 const CATALOG: &[Registration] = &[
+    Registration {
+        scope: SCOPE_RESOURCES,
+        browser: true,
+    },
     Registration {
         scope: SCOPE_META,
         browser: true,
@@ -85,10 +91,7 @@ pub(super) fn target_policy(
 ) -> Result<(), String> {
     // Delegation authorizes one node, never a route through it to other hosts.
     if let Target::Tcp { host, .. } = target
-        && claims
-            .managed_link
-            .as_deref()
-            .is_some_and(|link| link.starts_with("relay:delegate:"))
+        && claims.delegated()
         && !host
             .parse::<std::net::IpAddr>()
             .is_ok_and(|ip| ip.is_loopback())

@@ -25,7 +25,6 @@ import { onRef, resetSignal } from "../utils.ts";
 import { createObjectUrlResource } from "../object-url-resource.ts";
 import { createArtifactDiagramPreviewSignals } from "../artifact-diagram-preview.ts";
 import { rootSignal$ } from "../root-signal.ts";
-import type { ChatThreadArtifactGoogleDriveRecovery } from "@okouai/api-contracts/contracts/chat-threads";
 import { createZoomableImageCanvasSignals } from "../zoomable-image-canvas.ts";
 import {
   emptyMessageArtifact$,
@@ -37,29 +36,6 @@ import { selectArtifactPreviewSessions$ } from "../artifact-preview-sessions.ts"
 // Lightbox state — tracks which attachment is open in the global preview UI
 // ---------------------------------------------------------------------------
 
-export type AttachmentArtifactMetadata = {
-  readonly artifactId?: string;
-  readonly title?: string;
-  readonly googleDriveConnectionId?: string;
-  readonly googleDriveAccountReady: boolean;
-  /** Public address of a hosted site; absent while the site is private. */
-  readonly aliasUrl?: string;
-  readonly artifactKind?: "hosted-site" | "presentation-html";
-  readonly contentType: string;
-  readonly createdAt: string;
-  readonly fileId: string;
-  readonly filename: string;
-  readonly googleDriveDisconnected: boolean;
-  readonly googleDriveRecovery:
-    ChatThreadArtifactGoogleDriveRecovery | undefined;
-  readonly googleDriveSynced: boolean;
-  readonly googleDriveMimeType?: string | undefined;
-  readonly googleDriveOriginalUploaded?: boolean | undefined;
-  readonly googleDriveWebViewLink?: string | null | undefined;
-  readonly size: number;
-  readonly threadId: string;
-};
-
 interface AttachmentNamedLightboxBase {
   readonly contentType?: string | undefined;
   readonly artifactKind?: "hosted-site" | "presentation-html" | undefined;
@@ -68,9 +44,7 @@ interface AttachmentNamedLightboxBase {
   readonly filename: string;
   /** Reuse the initiating surface's already resolved credential. */
   readonly preview?: AttachmentPreviewSignals;
-  readonly artifact?: AttachmentArtifactMetadata;
   readonly shareAvailable?: boolean;
-  readonly showSizeInSubtitle?: boolean;
   readonly splitViewAvailable?: boolean;
 }
 
@@ -87,8 +61,12 @@ type AttachmentFileLightboxInput = AttachmentNamedLightboxBase & {
   readonly kind: "file";
 };
 
-type AttachmentDocumentLightboxInput =
-  AttachmentTextDocumentLightboxInput | AttachmentFramedDocumentLightboxInput;
+type AttachmentOpenInput =
+  | AttachmentImageLightboxInput
+  | AttachmentTextDocumentLightboxInput
+  | AttachmentFramedDocumentLightboxInput
+  | AttachmentFileLightboxInput
+  | (AttachmentNamedLightboxBase & { readonly kind: "audio" | "video" });
 
 type AttachmentPreviewSource =
   | { readonly url: string; readonly file?: undefined }
@@ -110,6 +88,7 @@ export interface AttachmentAnnotationTarget {
 }
 
 type AttachmentImageLightboxInput = AttachmentPreviewSource & {
+  readonly kind: "image";
   readonly sourceEventId?: string;
   readonly groupId?: string;
   readonly contentType?: string | undefined;
@@ -124,9 +103,7 @@ type AttachmentImageLightboxInput = AttachmentPreviewSource & {
   readonly annotationTarget?: AttachmentAnnotationTarget;
   readonly filename?: string;
   readonly threadId?: string;
-  readonly artifact?: AttachmentArtifactMetadata;
   readonly shareAvailable?: boolean;
-  readonly showSizeInSubtitle?: boolean;
   readonly splitViewAvailable?: boolean;
 };
 
@@ -143,8 +120,8 @@ type AttachmentDocumentLightboxState =
     })
   | AttachmentFramedDocumentLightboxInput;
 
-function isAttachmentTextDocumentLightboxInput(
-  value: AttachmentDocumentLightboxInput,
+function isTextDocument(
+  value: AttachmentOpenInput,
 ): value is AttachmentTextDocumentLightboxInput {
   return isTextPreviewKind(value.kind);
 }
@@ -240,43 +217,52 @@ export const lightboxUrl$ = computed((get) => {
 
 const lightboxDeletionIdentity$ = computed(async (get) => {
   const preview = get(internalLightboxState$);
-  const id =
-    preview?.artifact?.artifactId ??
-    (await get(preview?.artifactReads?.detail$ ?? emptyMessageArtifact$))?.owner
-      ?.artifactId;
+  const id = (
+    await get(preview?.artifactReads?.detail$ ?? emptyMessageArtifact$)
+  )?.owner?.artifactId;
   return id ? { artifactId: id } : null;
 });
 
-const selectLightboxSessions$ = command(({ get, set }, signal: AbortSignal) => {
-  const preview = get(internalLightboxState$);
-  if (preview) {
+// Register against the viewing thread before publishing: no observer sees
+// an intermediate preview without the selected thread's ownership reads.
+const publishLightbox$ = command(
+  (
+    { get, set },
+    input: AttachmentLightboxInput,
+    preview: AttachmentPreviewSignals,
+    ownerSignal: AbortSignal,
+  ) => {
+    const entry = { ...input, preview, ...preview, ownerSignal };
     const thread = [get(currentLeftThread$), get(currentRightThread$)].find(
       (pane) => {
-        return pane?.threadId === preview.threadId;
+        return pane?.threadId === entry.threadId;
       },
     );
-    if (thread && !preview.artifact) {
-      set(internalLightboxState$, {
-        ...preview,
-        artifactReads: set(
-          thread.sidebar.artifactDetails.register$,
-          preview.url,
-        ),
-      });
-    }
+    set(
+      internalLightboxState$,
+      thread
+        ? {
+            ...entry,
+            artifactReads: set(
+              thread.sidebar.artifactDetails.register$,
+              entry.url,
+            ),
+          }
+        : entry,
+    );
     set(
       selectArtifactPreviewSessions$,
       "dialog",
       {
-        url: preview.url,
-        shareAvailable: preview.shareAvailable,
-        artifactShareIdentity$: preview.artifactShareIdentity$,
+        url: entry.url,
+        shareAvailable: entry.shareAvailable,
+        artifactShareIdentity$: entry.artifactShareIdentity$,
         deletionIdentity: lightboxDeletionIdentity$,
       },
-      signal,
+      ownerSignal,
     );
-  }
-});
+  },
+);
 
 export const lightboxDialogVisible$ = computed((get) => {
   return get(internalLightboxDialogVisible$);
@@ -317,7 +303,6 @@ export const closeLightboxWithDialogExit$ = command(
 type AttachmentSidebarPreviewInput = AttachmentPreviewSource & {
   readonly groupId?: string;
   readonly threadId?: string;
-  readonly artifact?: AttachmentArtifactMetadata;
   readonly filename?: string;
   readonly contentType?: string;
   readonly shareAvailable?: boolean;
@@ -351,29 +336,14 @@ export function attachmentSidebarRef(
   };
 }
 
-const routeToOpenArtifactSidebar$ = command(
-  ({ set }, value: AttachmentSidebarPreviewInput): boolean => {
-    // Composer drafts and standalone previews retain their own preview surface.
-    if (value.splitViewAvailable === false) {
-      return false;
-    }
-    return set(
-      openArtifactSidebar$,
-      attachmentSidebarRef(value),
-      value.threadId ?? value.artifact?.threadId,
-    );
-  },
-);
-
 function imageLightboxState(
   input: AttachmentImageLightboxInput,
   signal: AbortSignal,
 ): AttachmentImageLightboxState {
   if (!input.file) {
-    return { kind: "image", ...input };
+    return input;
   }
   return {
-    kind: "image",
     ...input,
     url: createObjectUrlResource(input.file, signal).url,
     filename: input.filename ?? input.file.name,
@@ -393,39 +363,67 @@ const chatGroupForImageEvent$ = command(
   },
 );
 
-export const openImageLightbox$ = command(
-  (
-    { get, set },
-    value: string | AttachmentImageLightboxInput,
-    signal: AbortSignal,
-  ) => {
-    const source = typeof value === "string" ? { url: value } : value;
-    const input = {
-      ...source,
-      groupId:
-        source.groupId ??
-        (source.sourceEventId && source.threadId
-          ? set(chatGroupForImageEvent$, source.threadId, source.sourceEventId)
-          : undefined),
-    };
+function withTextPreview(
+  value: AttachmentTextDocumentLightboxInput,
+  preview: AttachmentPreviewSignals,
+): AttachmentDocumentLightboxState {
+  const text$ =
+    value.text$ ?? createTextPreviewComputed(value.url, preview.resourceUrl$);
+  if (value.kind !== "markdown") {
+    return { ...value, kind: value.kind, text$ };
+  }
+  return {
+    ...value,
+    kind: "markdown",
+    text$,
+    markdownTree$: createMarkdownPreviewTree(
+      text$,
+      attachmentDiagramPreview.open$,
+      value.threadId,
+      { baseUrl: value.url },
+    ),
+  };
+}
+
+export const openAttachmentLightbox$ = command(
+  ({ get, set }, value: AttachmentOpenInput, signal: AbortSignal) => {
+    const input =
+      value.kind === "image"
+        ? {
+            ...value,
+            groupId:
+              value.groupId ??
+              (value.sourceEventId && value.threadId
+                ? set(
+                    chatGroupForImageEvent$,
+                    value.threadId,
+                    value.sourceEventId,
+                  )
+                : undefined),
+          }
+        : value;
     signal.throwIfAborted();
-    if (set(routeToOpenArtifactSidebar$, input)) {
+    // Drafts and standalone previews can opt out of the thread sidebar.
+    if (
+      input.splitViewAvailable !== false &&
+      set(openArtifactSidebar$, attachmentSidebarRef(input), input.threadId)
+    ) {
       return;
     }
-    set(attachmentLightboxImageCanvasSignals.reset$);
-    const previewSignal = set(resetLightboxPreviewSignal$, get(rootSignal$));
+    if (input.kind === "image") {
+      set(attachmentLightboxImageCanvasSignals.reset$);
+    }
+    const owner = set(resetLightboxPreviewSignal$, get(rootSignal$));
     set(attachmentDiagramPreview.dispose$);
-    const image = imageLightboxState(input, previewSignal);
+    const source =
+      input.kind === "image" ? imageLightboxState(input, owner) : input;
     set(internalLightboxDialogVisible$, true);
     set(internalLightboxDialogFullscreen$, false);
-    const preview = attachmentPreviewSignalsFor(image);
-    set(internalLightboxState$, {
-      ...image,
-      preview,
-      ...preview,
-      ownerSignal: previewSignal,
-    });
-    set(selectLightboxSessions$, previewSignal);
+    const preview = attachmentPreviewSignalsFor(source);
+    const ready = isTextDocument(source)
+      ? withTextPreview(source, preview)
+      : source;
+    set(publishLightbox$, ready, preview, owner);
   },
 );
 
@@ -435,13 +433,17 @@ export const openImageLightbox$ = command(
  */
 export const openDiagramLightbox$ = command(
   ({ set }, file: File, _trigger: HTMLElement, signal: AbortSignal) => {
-    set(openImageLightbox$, { file, shareAvailable: false }, signal);
+    set(
+      openAttachmentLightbox$,
+      { kind: "image", file, shareAvailable: false },
+      signal,
+    );
   },
 );
 
 /**
  * Swap the previewed image without re-opening the dialog. Unlike
- * `openImageLightbox$`, this preserves the current fullscreen state so
+ * `openAttachmentLightbox$`, this preserves the current fullscreen state so
  * keyboard/arrow navigation between images does not collapse fullscreen.
  */
 export const navigateImageLightbox$ = command(
@@ -453,107 +455,21 @@ export const navigateImageLightbox$ = command(
       threadId?: string;
       groupId?: string;
       preview?: AttachmentPreviewSignals;
-      artifact?: AttachmentArtifactMetadata;
       shareAvailable?: boolean;
-      showSizeInSubtitle?: boolean;
       splitViewAvailable?: boolean;
     },
   ) => {
     set(attachmentLightboxImageCanvasSignals.reset$);
     const ownerSignal = set(resetLightboxPreviewSignal$, get(rootSignal$));
     set(attachmentDiagramPreview.dispose$);
-    const preview = attachmentPreviewSignalsFor(value);
-    set(internalLightboxState$, {
+    set(
+      publishLightbox$,
+      { kind: "image", ...value },
+      attachmentPreviewSignalsFor(value),
       ownerSignal,
-      kind: "image",
-      ...value,
-      preview,
-      ...preview,
-    });
-    set(selectLightboxSessions$, ownerSignal);
+    );
   },
 );
-
-export const openDocumentLightbox$ = command(
-  (
-    { get, set },
-    value: AttachmentDocumentLightboxInput,
-    signal: AbortSignal,
-  ) => {
-    signal.throwIfAborted();
-    if (set(routeToOpenArtifactSidebar$, value)) {
-      return;
-    }
-    const ownerSignal = set(resetLightboxPreviewSignal$, get(rootSignal$));
-    set(attachmentDiagramPreview.dispose$);
-    set(internalLightboxDialogVisible$, true);
-    set(internalLightboxDialogFullscreen$, false);
-    const preview = attachmentPreviewSignalsFor(value);
-    if (isAttachmentTextDocumentLightboxInput(value)) {
-      const text$ =
-        value.text$ ??
-        createTextPreviewComputed(value.url, preview.resourceUrl$);
-      if (value.kind === "markdown") {
-        set(internalLightboxState$, {
-          ownerSignal,
-          ...value,
-          kind: "markdown",
-          preview,
-          ...preview,
-          text$,
-          markdownTree$: createMarkdownPreviewTree(
-            text$,
-            attachmentDiagramPreview.open$,
-            value.threadId ?? value.artifact?.threadId,
-            { baseUrl: value.url },
-          ),
-        });
-        set(selectLightboxSessions$, ownerSignal);
-        return;
-      }
-      set(internalLightboxState$, {
-        ownerSignal,
-        ...value,
-        kind: value.kind,
-        text$,
-        preview,
-        ...preview,
-      });
-      set(selectLightboxSessions$, ownerSignal);
-      return;
-    }
-    set(internalLightboxState$, { ...value, preview, ...preview, ownerSignal });
-    set(selectLightboxSessions$, ownerSignal);
-  },
-);
-
-function createSimpleLightboxOpener(kind: "audio" | "file" | "video") {
-  return command(
-    ({ get, set }, value: AttachmentNamedLightboxBase, signal: AbortSignal) => {
-      signal.throwIfAborted();
-      if (set(routeToOpenArtifactSidebar$, value)) {
-        return;
-      }
-      const ownerSignal = set(resetLightboxPreviewSignal$, get(rootSignal$));
-      set(attachmentDiagramPreview.dispose$);
-      set(internalLightboxDialogVisible$, true);
-      set(internalLightboxDialogFullscreen$, false);
-      const preview = attachmentPreviewSignalsFor(value);
-      set(internalLightboxState$, {
-        ownerSignal,
-        kind,
-        ...value,
-        preview,
-        ...preview,
-      });
-      set(selectLightboxSessions$, ownerSignal);
-    },
-  );
-}
-
-export const openFileLightbox$ = createSimpleLightboxOpener("file");
-export const openVideoLightbox$ = createSimpleLightboxOpener("video");
-export const openAudioLightbox$ = createSimpleLightboxOpener("audio");
 
 // ---------------------------------------------------------------------------
 // Global attachment preview mount owner — releases resources on route unmount

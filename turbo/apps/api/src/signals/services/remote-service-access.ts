@@ -48,16 +48,21 @@ export function servicePolicies(
   saved: readonly Grant[],
   legacy: { accessAllowed: boolean; accessExpiresAt: Date | null },
   now: Date,
+  resources = false,
 ): RemoteServicePolicy[] {
   const services: RemoteService[] = ["exec", "fs", "forward"];
   if (desktop) {
     services.push("desktop");
   }
+  if (resources) {
+    services.push("resources");
+  }
   return services.map((service) => {
     const grant = saved.find((item) => {
       return item.service === service;
     });
-    const inherited = saved.length === 0 && legacy.accessAllowed;
+    const inherited =
+      service !== "resources" && saved.length === 0 && legacy.accessAllowed;
     const expiresAt = grant
       ? grant.expiresAt
       : inherited
@@ -159,6 +164,7 @@ export const serviceDeadline$ = command(
       }),
       host,
       nowDate(),
+      true,
     );
     return deadline(policies, params.services);
   },

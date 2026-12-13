@@ -74,7 +74,8 @@ function DeviceDetails({
             </Link>
             {connection.supportsRemoteDesktop &&
               connection.kind === "desktop" &&
-              deviceAccessAllowed(device, now(), "desktop") &&
+              (device.ownerAccess ||
+                deviceAccessAllowed(device, now(), "desktop")) &&
               canView && (
                 <Button
                   size="sm"

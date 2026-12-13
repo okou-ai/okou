@@ -8,6 +8,7 @@ import { isNodeHostSessionId } from "./computer-use-host-auth.service";
 import {
   servicePermissionsEnabled$,
   remoteSharingEnabled$,
+  nodeOwnerAccessEnabled$,
 } from "./remote-service-feature";
 import { remoteServiceGrants } from "@okouai/db/schema/remote-service-grant";
 import { servicePolicies } from "./remote-service-access";
@@ -21,7 +22,10 @@ import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { phoneUseDevices } from "@okouai/db/runtime/phone-use";
 import { and, eq, isNull, type SQL } from "drizzle-orm";
 import { supportsScreenSharing } from "./computer-use.service";
-import { NODE_TUNNEL_CAPABILITY } from "@okouai/api-contracts/contracts/node-tunnel";
+import {
+  NODE_RESOURCES_CAPABILITY,
+  NODE_TUNNEL_CAPABILITY,
+} from "@okouai/api-contracts/contracts/node-tunnel";
 import { nowDate } from "../../lib/time";
 import { command } from "ccstate";
 import { db$ } from "../external/db";
@@ -165,6 +169,21 @@ function screenSharing(sessionId?: string | null, appVersion?: string | null) {
   );
 }
 
+function ownerFeatures(
+  capabilities: readonly string[] | undefined,
+  enabled: boolean,
+) {
+  if (!enabled || !capabilities?.includes(NODE_TUNNEL_CAPABILITY)) {
+    return {};
+  }
+  const supportsResources = capabilities.includes(NODE_RESOURCES_CAPABILITY);
+  // Earlier shareable nodes reject the owner bit on managed relays.
+  if (!supportsResources && capabilities.includes(REMOTE_SHARE_CAPABILITY)) {
+    return {};
+  }
+  return { ownerAccess: true, supportsResources };
+}
+
 function directoryDevice(
   row: Pick<
     typeof computerUseHosts.$inferSelect,
@@ -178,12 +197,14 @@ function directoryDevice(
   kind: RemoteDeviceConnectionKind,
   {
     enabled,
+    ownerAccess,
     sharing,
     runActive,
     saved,
     share,
   }: {
     enabled: boolean;
+    ownerAccess: boolean;
     sharing: boolean;
     runActive: SQL | undefined;
     saved: (typeof remoteServiceGrants.$inferSelect)[] | undefined;
@@ -198,14 +219,22 @@ function directoryDevice(
     isNodeHostSessionId(row.sessionId) &&
     row.capabilities?.includes(REMOTE_SHARE_CAPABILITY);
   const canShare = sharing && managed;
+  const features = ownerFeatures(row.capabilities, ownerAccess);
   const services =
     kind === "desktop" && (enabled || saved || managed)
       ? supported
-        ? servicePolicies(supportsRemoteDesktop, saved ?? [], row, nowDate())
+        ? servicePolicies(
+            supportsRemoteDesktop,
+            saved ?? [],
+            row,
+            nowDate(),
+            features.supportsResources,
+          )
         : []
       : undefined;
   return {
     ...remoteDeviceView(row),
+    ...(!runActive ? features : {}),
     ...(managed ? { managed: true as const } : {}),
     ...(!runActive && (canShare || share)
       ? { sharing: audience(share ?? null) }
@@ -243,6 +272,8 @@ export const readRemoteDeviceDirectory$ = command(
   ): Promise<RemoteDeviceDirectoryItem[]> => {
     const db = get(db$);
     const devices: RemoteDeviceDirectoryItem[] = [];
+    const ownerAccess =
+      kinds.includes("desktop") && (await get(nodeOwnerAccessEnabled$));
     const enabled =
       kinds.includes("desktop") && (await get(servicePermissionsEnabled$));
     signal.throwIfAborted();
@@ -304,6 +335,7 @@ export const readRemoteDeviceDirectory$ = command(
         devices.push(
           directoryDevice(row, lastSeenAt, kind, {
             enabled,
+            ownerAccess,
             sharing,
             runActive,
             saved: byHost.get(row.id),

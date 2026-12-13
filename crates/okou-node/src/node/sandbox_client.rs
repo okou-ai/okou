@@ -20,7 +20,7 @@ pub(super) async fn dial(mut control: UnixStream, relay: &str) -> Result<(), Str
     {
         return Err("Expected client grant".into());
     }
-    let ws = tokio::select! {
+    let (ws, _) = tokio::select! {
         _=control.read_u8()=>return Ok(()),
         result=link_relay::pair(url.as_ref(),None)=>result?,
     };

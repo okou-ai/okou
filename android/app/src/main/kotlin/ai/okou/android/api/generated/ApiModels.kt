@@ -18362,6 +18362,19 @@ data class RemoteDeviceDirectoryDevicesItemServicesItem(
 )
 
 @Serializable
+enum class RemoteDeviceDirectoryDevicesItemResourcePolicyAction {
+    @SerialName("ask") ASK,
+    @SerialName("allow") ALLOW,
+    @SerialName("deny") DENY,
+}
+
+@Serializable
+data class RemoteDeviceDirectoryDevicesItemResourcePolicy(
+    val `action`: RemoteDeviceDirectoryDevicesItemResourcePolicyAction,
+    val `expiresAt`: String?,
+)
+
+@Serializable
 data class RemoteDeviceDirectoryDevicesItem(
     val `id`: String,
     val `displayName`: String,
@@ -18371,7 +18384,10 @@ data class RemoteDeviceDirectoryDevicesItem(
     val `sharing`: RemoteDeviceDirectoryDevicesItemSharing? = null,
     val `sharedWithMe`: Boolean? = null,
     val `managed`: CanonicalTrue? = null,
+    val `ownerAccess`: Boolean? = null,
+    val `supportsResources`: Boolean? = null,
     val `services`: List<RemoteDeviceDirectoryDevicesItemServicesItem>? = null,
+    val `resourcePolicy`: RemoteDeviceDirectoryDevicesItemResourcePolicy? = null,
 )
 
 @Serializable

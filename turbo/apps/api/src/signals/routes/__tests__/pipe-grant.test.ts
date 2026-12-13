@@ -321,6 +321,7 @@ describe("Node tunnel grants", () => {
         supportedCapabilities: [
           "node.tunnel.v2",
           "node.delegate.v1",
+          "node.resources.v1",
           "node.webrtc.v1",
         ],
       },
@@ -701,6 +702,39 @@ describe("Node tunnel grants", () => {
       tunnel.createTicket({ headers: agentHeaders, body: tunnelTicketBody }),
       [403],
     );
+    await updateFeatureSwitchesForUser(context, memberIdentity, {
+      [FeatureSwitchKey.NodeOwnerAccess]: true,
+      [FeatureSwitchKey.RemoteServicePermissions]: true,
+    });
+    mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
+    const resources = () => {
+      return tunnel.createTicket({
+        headers: agentHeaders,
+        body: { connectionId: directHost.hostId, services: ["svc:resources"] },
+      });
+    };
+    // An existing file grant does not include machine data.
+    await accept(resources(), [403]);
+    await accept(
+      remoteDevices.setServiceAccess({
+        ...request,
+        body: { service: "resources", action: "allow", expiresIn: "1h" },
+      }),
+      [204],
+    );
+    await accept(resources(), [200]);
+    await accept(
+      tunnel.createTicket({ headers: agentHeaders, body: tunnelTicketBody }),
+      [403],
+    );
+    await accept(
+      remoteDevices.setServiceAccess({
+        ...request,
+        body: { service: "resources", action: "deny" },
+      }),
+      [204],
+    );
+    await accept(resources(), [403]);
     await hosts.stop(directHost, (fn) => {
       return fn();
     });

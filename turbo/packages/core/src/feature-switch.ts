@@ -90,6 +90,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.NodeOwnerAccess]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Let owners connect to their computers and inspect live resources independently of agent permissions.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.NodeWebRtc]: {
     maintainer: "ethan@okou.ai",
     description:

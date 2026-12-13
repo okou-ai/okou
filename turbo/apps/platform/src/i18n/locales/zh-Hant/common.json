@@ -2449,7 +2449,8 @@
     "presentationActions": {
       "animation": "新增動畫",
       "notes": "新增演講者備忘稿",
-      "video": "轉成影片"
+      "video": "轉成影片",
+      "videoPrompt": "請將這份 PPTX 製作成有旁白解說的簡報影片。請用我指定的語言解說，若未指定，請沿用目前的對話語言。先查看 PPTX 的演講者備忘稿和對話中提供的講稿。若有合適的講稿，請用它作為旁白，讓解說與每頁畫面同步。若沒有，請先問我是否要撰寫逐頁講稿，等我確認講稿後再製作影片。"
     },
     "promptDocumentTitle": "提示詞",
     "queue": {
@@ -5252,6 +5253,7 @@
     "accessOff": "存取已關閉",
     "accessScope": "存取權限變更會立即套用至所有聊天。",
     "accessUntil": "至 {{time}}",
+    "agentAccess": "Agent 存取權限",
     "allowOneHour": "允許 1 小時",
     "alwaysAllowed": "一律允許",
     "approval": "遠端裝置存取",
@@ -5301,7 +5303,8 @@
       "desktop": "遠端桌面",
       "exec": "執行命令",
       "forward": "轉送任意可連線的 TCP 連接埠",
-      "fs": "存取檔案"
+      "fs": "存取檔案",
+      "resources": "資源"
     },
     "shared": "已分享",
     "shareDevice": "分享電腦",
@@ -5311,6 +5314,17 @@
     "specificMembers": "指定成員",
     "title": "遠端裝置",
     "unavailable": "此裝置無法使用。",
+    "usage": {
+      "cpu": "CPU 閒置率",
+      "disk": "可用磁碟",
+      "gpu": "GPU 閒置率",
+      "load": "負載",
+      "memory": "可用記憶體",
+      "node": "okou-node",
+      "processCpu": "CPU {{percent}}%",
+      "traffic": "↑ {{up}}/s · ↓ {{down}}/s",
+      "unavailable": "暫時無法取得資源資訊"
+    },
     "wholeOrganization": "整個組織"
   },
   "runErrors": {

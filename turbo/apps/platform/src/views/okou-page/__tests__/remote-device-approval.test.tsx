@@ -1,4 +1,5 @@
 import { orgMembersContract } from "@okouai/api-contracts/contracts/org-member-routes";
+import { mockLoopbackNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import {
   computerUseHostsContract,
   computerUseHostSchema,
@@ -8,7 +9,7 @@ import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel"
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import {
   remoteDevicesContract,
-  type RemoteDeviceDirectoryItem,
+  type RemoteDeviceWireItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -757,7 +758,7 @@ test("approval card allows re-approving when an earlier temporary grant has expi
 
 test("a computer row counts allowed services and edits one grant without enabling the desktop", async () => {
   const user = userEvent.setup();
-  const device: RemoteDeviceDirectoryItem = {
+  const device: RemoteDeviceWireItem = {
     id: deviceId,
     displayName: "Build Mac",
     accessAllowed: true,
@@ -896,7 +897,7 @@ test("a chat requests only the named service even when file access is already al
 
 test("the owner can select a workspace member without granting any service", async () => {
   const user = userEvent.setup();
-  const device: RemoteDeviceDirectoryItem = {
+  const device: RemoteDeviceWireItem = {
     id: deviceId,
     displayName: "Build Linux",
     accessAllowed: false,
@@ -1011,4 +1012,70 @@ test("a recipient can edit their own permissions without owner controls", async 
   expect(screen.queryByText("Share computer")).not.toBeInTheDocument();
   await user.click(await screen.findByText("Manage permissions"));
   await screen.findByRole("group", { name: "Run commands" });
+});
+
+test("the owner can inspect live resources with all agent permissions denied", async () => {
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Build Mac",
+          ownerAccess: true,
+          supportsResources: true,
+          accessAllowed: false,
+          accessExpiresAt: null,
+          services: [],
+          resourcePolicy: { action: "deny", expiresAt: null },
+          connections: [
+            {
+              id: deviceId,
+              kind: "desktop",
+              displayName: "Build Mac",
+              sshDependencyIds: [],
+              lastSeenAt: null,
+            },
+          ],
+        },
+      ],
+    });
+  });
+  const sample = {
+    host: "office",
+    os: "macOS",
+    cores: 12,
+    link: { transport: "Loopback" },
+    cpuIdle: 50,
+    load: 1,
+    memoryAvailable: 2 ** 30,
+    memoryTotal: 2 ** 33,
+    diskAvailable: null,
+    diskTotal: null,
+    gpu: null,
+    rx: 10,
+    tx: 200,
+    nodeCpu: 1,
+    nodeMemory: 1000,
+  };
+  mockLoopbackNode(context, {
+    nodeId: deviceId,
+    resources: [sample, { ...sample, cpuIdle: 83 }],
+    fs: () => {
+      throw new Error("Unexpected filesystem request");
+    },
+  });
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&remoteDevice=${deviceId}`,
+  });
+  const panel = within(
+    await screen.findByRole("dialog", { name: "Build Mac" }),
+  );
+  await expect(panel.findByText("83%")).resolves.toBeInTheDocument();
+  expect(panel.getByText("↑ 200 B/s · ↓ 10 B/s")).toBeInTheDocument();
+  expect(panel.getByText("1 GiB")).toBeInTheDocument();
+  expect(panel.queryByText("GPU idle")).not.toBeInTheDocument();
+  expect(
+    panel.getByText("Agent permissions", { selector: "button" }),
+  ).toBeInTheDocument();
 });

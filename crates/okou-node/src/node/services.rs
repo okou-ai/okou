@@ -13,7 +13,8 @@ use crate::activity_log::{
 };
 use crate::node::context::{NodeContext, Workspace};
 use crate::node::http::{self, BodyReader, Request};
-use crate::node::ticket::{SCOPE_EXEC, SCOPE_FS, SCOPE_META, TicketClaims};
+use crate::node::session::LinkKind;
+use crate::node::ticket::{SCOPE_EXEC, SCOPE_FS, SCOPE_META, SCOPE_RESOURCES, TicketClaims};
 use crate::node::{exec, link_ws};
 
 const MAX_JSON_BODY_BYTES: usize = 1024 * 1024;
@@ -31,26 +32,25 @@ where
     if path == "/v2/tunnel" {
         return link_ws::accept(io, request, ctx).await;
     }
-    route(io, ctx, None, None, request, rest).await
+    route(io, ctx, None, request, rest).await
 }
 
 pub(super) async fn serve_tunnel(
     io: &mut (impl AsyncRead + AsyncWrite + Unpin + Send),
     ctx: Arc<NodeContext>,
     scope: &'static str,
-    managed_link: Option<&str>,
+    link: &LinkKind,
 ) -> io::Result<()> {
     let Some((request, rest)) = http::read_head(io).await? else {
         return Ok(());
     };
-    route(io, ctx, Some(scope), managed_link, request, rest).await
+    route(io, ctx, Some((scope, link)), request, rest).await
 }
 
 async fn route<S: AsyncRead + AsyncWrite + Unpin + Send>(
     mut io: S,
     ctx: Arc<NodeContext>,
-    target: Option<&str>,
-    managed_link: Option<&str>,
+    target: Option<(&str, &LinkKind)>,
     request: Request,
     rest: Vec<u8>,
 ) -> io::Result<()> {
@@ -59,10 +59,11 @@ async fn route<S: AsyncRead + AsyncWrite + Unpin + Send>(
     let scope = match path.as_str() {
         p if p == "/v1/meta" || p.starts_with("/v1/meta/") => SCOPE_META,
         p if p.starts_with("/v1/fs/") => SCOPE_FS,
+        "/v1/resources" if target.is_some() => SCOPE_RESOURCES,
         "/v1/exec" => SCOPE_EXEC,
         _ => return http::write_error(&mut io, 404, "not_found", "Not found").await,
     };
-    if let Some(target) = target
+    if let Some((target, _)) = target
         && target != scope
     {
         return http::write_error(
@@ -78,6 +79,12 @@ async fn route<S: AsyncRead + AsyncWrite + Unpin + Send>(
         Err((status, code, message)) => {
             return http::write_error(&mut io, status, code, message).await;
         }
+    };
+    let managed_link = match target {
+        Some((_, LinkKind::Relay { managed, .. } | LinkKind::WebRtc { managed })) => {
+            managed.as_deref()
+        }
+        _ => None,
     };
     if claims.managed_link.as_deref() != managed_link {
         return http::write_error(
@@ -98,6 +105,15 @@ async fn route<S: AsyncRead + AsyncWrite + Unpin + Send>(
     }
 
     match (method.as_str(), path.as_str()) {
+        ("GET", "/v1/resources") if let Some((_, link)) = target => {
+            ctx.resources
+                .serve(
+                    &mut io,
+                    link,
+                    request.header("accept") == Some("text/event-stream"),
+                )
+                .await
+        }
         ("GET", "/v1/meta") => meta(&mut io, &ctx).await,
         ("PUT", "/v1/meta/workspaces") => put_workspaces(&mut io, &ctx, &request, rest).await,
         ("GET", "/v1/fs/list") => fs_list(&mut io, &ctx, &request).await,

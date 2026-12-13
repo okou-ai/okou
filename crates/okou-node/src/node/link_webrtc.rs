@@ -129,7 +129,14 @@ pub(super) async fn run(
     ctx: Arc<NodeContext>,
     cancel: CancellationToken,
 ) {
-    run_on(pipe_id, token, ctx, cancel, LinkKind::Relay).await;
+    run_on(
+        pipe_id,
+        token,
+        ctx,
+        cancel,
+        LinkKind::WebRtc { managed: None },
+    )
+    .await;
 }
 
 pub(super) async fn run_on(

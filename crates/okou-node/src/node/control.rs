@@ -45,6 +45,7 @@ enum ControlMessage {
         payload: serde_json::Value,
     },
     AccessRevoked,
+    AgentAccessRevoked,
     Goaway {
         reason: String,
     },
@@ -112,6 +113,9 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
             }
             ControlMessage::PipeWake { payload } => {
                 start_pipe(&ctx, &payload, &mut seen_pipes);
+            }
+            ControlMessage::AgentAccessRevoked => {
+                ctx.revoke_agents();
             }
             ControlMessage::AccessRevoked => {
                 tracing::warn!("Access revoked; closing tunnel sessions and pipes");

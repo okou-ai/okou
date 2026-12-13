@@ -256,9 +256,6 @@ pub async fn run_node(
     // Main event loop: handle Ably `pipeWake`, immediate `accessRevoked`
     // termination, and presence transitions.
     if let Some(mut sub) = ably_sub {
-        // Scoped changes already close the exact delegated pipes at the Worker.
-        // A device-wide revoke must also terminate every delegated session.
-        let mut delegations = node.shutdown_token().child_token();
         loop {
             tokio::select! {
                 _ = runtime_cancel.cancelled() => break,
@@ -272,11 +269,10 @@ pub async fn run_node(
                         }
                         Some(AblyEvent::Message(msg)) => {
                             if msg.name.as_deref() == Some(ACCESS_REVOKED_EVENT) {
-                                tracing::warn!("Access revoked by server; terminating active pipes");
-                                node.revoke_all();
-                                if msg.data.get("exceptDelegations").and_then(serde_json::Value::as_bool) != Some(true) {
-                                    delegations.cancel();
-                                    delegations = node.shutdown_token().child_token();
+                                if msg.data == "agents" {
+                                    node.revoke_agents();
+                                } else {
+                                    node.revoke_all();
                                 }
                             } else if msg.name.as_deref() == Some(PIPE_WAKE_EVENT) {
                                 match parse_pipe_wake_payload(&msg.data) {
@@ -293,11 +289,7 @@ pub async fn run_node(
                                         let pipes_ref = direct_pipes.clone();
                                         let node_ref = node.clone();
                                         let pipe_id = req.pipe_id.clone();
-                                        let session_cancel = if req.delegated {
-                                            delegations.child_token()
-                                        } else {
-                                            node.session_token()
-                                        };
+                                        let session_cancel = node.session_token();
                                         tokio::spawn(async move {
                                             let reason = link_relay::run_woken_tunnel(req, node_ref, session_cancel).await;
                                             tracing::info!(%reason, "Relay tunnel session closed");
@@ -362,6 +354,7 @@ pub fn supported_capabilities() -> Vec<String> {
         NODE_TUNNEL_CAPABILITY.to_string(),
         "node.webrtc.v1".to_string(),
         "node.delegate.v1".to_string(),
+        "node.resources.v1".to_string(),
     ]
 }
 

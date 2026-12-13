@@ -35,9 +35,9 @@ one destination and the listed scopes. It expires within five minutes or at
 the earliest permission deadline. A cannot renew it.
 
 Use `tcp` for loopback IP targets on B, or pass a service name such as
-`svc:meta`, `svc:fs` or `svc:exec` as the target. Service HTTP requests must
+`svc:meta`, `svc:fs`, `svc:resources` or `svc:exec` as the target. Service HTTP requests must
 also carry the same JWT as a bearer token. Meta and file scopes require file
-access, TCP requires forwarding, and exec requires command access. Each scope
+access, TCP requires forwarding, resources requires device usage access, and exec requires command access. Each scope
 is checked independently. Revoking any included permission closes the pipe.
 
 For the owner's delegated connections, WebRTC can carry new streams once

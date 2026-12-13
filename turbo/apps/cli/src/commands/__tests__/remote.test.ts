@@ -108,6 +108,7 @@ it("exposes unified exec, upload, download, and pipe subcommands without shell",
   expect(visibleSubcommands).toEqual([
     "guide",
     "list",
+    "resources",
     "show",
     "rename",
     "delete",

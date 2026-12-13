@@ -1,9 +1,37 @@
+import type { ChatThreadArtifactFile } from "@okouai/api-contracts/contracts/chat-threads";
+import type { ArtifactPreviewKind } from "../../signals/chat-page/thread-sidebar.ts";
+import {
+  byteFormats$,
+  monthDayTimeFormat$,
+} from "../../signals/locale-formatters.ts";
 import { useGet } from "ccstate-react";
 import {
   currentHostedSiteUrl,
   hostedSiteUrlChanges$,
 } from "../../signals/hosted-site-url-changes.ts";
-import { hostedSiteLink, type ArtifactTitleLink } from "./artifact-display.ts";
+import {
+  artifactTitleLink,
+  artifactTitleSubtitle,
+  artifactFallbackSubtitle,
+  hostedSiteLink,
+  type ArtifactTitleLink,
+} from "./artifact-display.ts";
+
+export function useArtifactTitle(
+  kind: ArtifactPreviewKind,
+  filename: string,
+  file?: ChatThreadArtifactFile,
+) {
+  const bytes = useGet(byteFormats$);
+  const generatedTime = useGet(monthDayTimeFormat$);
+  return {
+    title: file?.title ?? filename,
+    subtitle: file
+      ? artifactTitleSubtitle(kind, file, { bytes, generatedTime })
+      : artifactFallbackSubtitle(kind, filename),
+    titleLink: file ? artifactTitleLink(kind, file) : null,
+  };
+}
 
 /**
  * Keep the display title stable while a public site's link follows URL changes.

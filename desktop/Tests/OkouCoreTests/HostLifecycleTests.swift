@@ -41,6 +41,7 @@ private actor NotificationBoundary: CommandNotifications {
     return stream.stream
   }
   func accessChanged() { continuation?.yield(.accessChanged) }
+  func agentAccessRevoked() { continuation?.yield(.agentAccessRevoked) }
   func accessRevoked() { continuation?.yield(.accessRevoked) }
   func pipeWake(_ payload: JSONValue) { continuation?.yield(.pipeWake(payload)) }
   func unavailable() { continuation?.yield(.unavailable("Notification connection unavailable", code: 80003)) }
@@ -1483,6 +1484,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
       .strings([
         NodeProcessManager.nodeTunnelCapability,
         "node.webrtc.v1",
+        "node.resources.v1",
       ]))
     // Tunnel clients compare `welcome.nodeId` with the registered host ID.
     XCTAssertEqual(first.messages.last?["type"].string, "configure")
@@ -1543,6 +1545,8 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     await waitForNode("the forwarded tunnel wake") { node.messageTypes.contains("pipeWake") }
     XCTAssertEqual(node.messages.last, .object(["type": .string("pipeWake"), "payload": wake]))
 
+    await notifications.agentAccessRevoked()
+    await waitForNode("the forwarded agent revocation") { node.messageTypes.last == "agentAccessRevoked" }
     await notifications.accessRevoked()
     await waitForNode("the forwarded revocation") { node.messageTypes.last == "accessRevoked" }
 

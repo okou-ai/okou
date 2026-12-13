@@ -59,7 +59,6 @@ import type {
   ReactElement,
   ReactNode,
 } from "react";
-
 import type { MarkdownCardRef } from "../../signals/chat-page/markdown-card-ref.ts";
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
 import { BrowserSessionCard } from "./browser-session-card.tsx";
@@ -105,21 +104,21 @@ const CHAT_INLINE_MEDIA_THUMBNAIL_PREVIEW_CLASS = cn(
   "aspect-[10/9] w-[50px] max-w-full rounded-lg",
   CHAT_INLINE_MEDIA_PREVIEW_CHROME_CLASS,
 );
-export const CHAT_INLINE_IMAGE_PREVIEW_CLASS = cn(
+const CHAT_INLINE_IMAGE_PREVIEW_CLASS = cn(
   CHAT_INLINE_MEDIA_THUMBNAIL_PREVIEW_CLASS,
   "bg-muted/30",
 );
-export const CHAT_INLINE_VIDEO_ATTACHMENT_PREVIEW_CLASS = cn(
+const CHAT_INLINE_VIDEO_ATTACHMENT_PREVIEW_CLASS = cn(
   CHAT_INLINE_MEDIA_THUMBNAIL_PREVIEW_CLASS,
   "bg-black",
 );
-export const CHAT_INLINE_VIDEO_BODY_PREVIEW_CLASS = cn(
+const CHAT_INLINE_VIDEO_BODY_PREVIEW_CLASS = cn(
   "aspect-[16/10] w-[min(100%,400px)] max-w-full rounded-lg",
   CHAT_INLINE_MEDIA_PREVIEW_CHROME_CLASS,
   "bg-black",
 );
 
-export function ChatImagePreviewLink({
+function ChatImagePreviewLink({
   alt,
   ariaLabel,
   imageClassName,
@@ -202,20 +201,6 @@ export function ChatImagePreviewLink({
   );
 }
 
-type ChatVideoPreviewButtonProps = {
-  resourceUrl$: ArtifactSignals["resourceUrl$"];
-  ariaLabel: string;
-  buttonClassName: string;
-  filename: string;
-  onPreview: () => void;
-  posterClassName: string;
-  posterLoad: ImageLoadSignals;
-  previewImageUrl$: ArtifactSignals["previewImageUrl$"];
-  videoClassName: string;
-  testId?: string;
-  unavailableLabel?: string;
-};
-
 function videoPosterFrameUrl(url: string): string {
   const hashIndex = url.indexOf("#");
   const urlWithoutHash = hashIndex === -1 ? url : url.slice(0, hashIndex);
@@ -223,25 +208,29 @@ function videoPosterFrameUrl(url: string): string {
 }
 
 export function ChatVideoPreviewButton({
-  resourceUrl$,
+  signals,
   ariaLabel,
-  buttonClassName,
   filename,
+  compact,
   onPreview,
-  posterClassName,
-  posterLoad,
-  previewImageUrl$,
-  videoClassName,
   testId,
   unavailableLabel,
-}: ChatVideoPreviewButtonProps) {
-  const previewImageLoadable = useLastLoadable(previewImageUrl$);
+}: {
+  signals: ArtifactSignals;
+  ariaLabel: string;
+  filename: string;
+  compact: boolean;
+  onPreview: () => void;
+  testId?: string;
+  unavailableLabel?: string;
+}) {
+  const previewImageLoadable = useLastLoadable(signals.previewImageUrl$);
   const previewImagePending = previewImageLoadable.state === "loading";
   const previewImageUrl =
     previewImageLoadable.state === "hasData"
       ? previewImageLoadable.data
       : undefined;
-  const videoUrl = useLastResolved(resourceUrl$) ?? null;
+  const videoUrl = useLastResolved(signals.resourceUrl$) ?? null;
   const posterVideoUrl =
     videoUrl === null ? undefined : videoPosterFrameUrl(videoUrl);
   const videoFallback = (
@@ -251,7 +240,7 @@ export function ChatVideoPreviewButton({
       muted
       playsInline
       aria-hidden="true"
-      className={cn("absolute inset-0", videoClassName)}
+      className="absolute inset-0 h-full w-full object-contain"
       data-testid="chat-video-preview-fallback"
     />
   );
@@ -266,12 +255,14 @@ export function ChatVideoPreviewButton({
       aria-description={filename}
       className={cn(
         "group/video-preview relative inline-flex items-center justify-center overflow-hidden",
-        buttonClassName,
+        compact
+          ? CHAT_INLINE_VIDEO_ATTACHMENT_PREVIEW_CLASS
+          : CHAT_INLINE_VIDEO_BODY_PREVIEW_CLASS,
       )}
     >
       <span
         data-testid="chat-video-preview-poster"
-        className={cn("block bg-black", posterClassName)}
+        className="block bg-black h-full w-full"
       />
       {unavailableLabel ? (
         <span
@@ -283,9 +274,9 @@ export function ChatVideoPreviewButton({
       ) : previewImageUrl ? (
         <ArtifactThumbnailImage
           src={previewImageUrl}
-          load={posterLoad}
+          load={signals.previewImageLoad}
           testId="chat-video-preview-thumbnail"
-          className={cn("absolute inset-0", videoClassName)}
+          className="absolute inset-0 h-full w-full object-contain"
           fallback={videoFallback}
         />
       ) : previewImagePending ? null : (
@@ -397,6 +388,54 @@ function renderMarkdownActionCard(
   }
 }
 
+/** The image/video card owns loading and presentation. Its caller owns the click. */
+export function MessageMediaPreview({
+  kind,
+  signals,
+  filename,
+  attachment = false,
+  onPreview,
+}: {
+  kind: "image" | "video";
+  signals: ArtifactSignals;
+  filename: string;
+  attachment?: boolean;
+  onPreview: () => void;
+}) {
+  const { t } = useTranslation();
+  const ariaLabel = t(
+    ($) => {
+      return $.chat.attachments.previewFile;
+    },
+    { filename },
+  );
+  if (kind === "image") {
+    return (
+      <ChatImagePreviewLink
+        alt={filename}
+        ariaLabel={ariaLabel}
+        imageClassName="block h-full w-full object-contain"
+        linkClassName={CHAT_INLINE_IMAGE_PREVIEW_CLASS}
+        onPreview={onPreview}
+        load={signals.previewImageLoad}
+        placeholderClassName="h-full w-full"
+        resourceUrl$={signals.linkUrl$}
+        thumbnailSource$={signals.thumbnailSource$}
+        url={signals.url}
+      />
+    );
+  }
+  return (
+    <ChatVideoPreviewButton
+      signals={signals}
+      ariaLabel={ariaLabel}
+      compact={attachment}
+      filename={filename}
+      onPreview={onPreview}
+    />
+  );
+}
+
 function ArtifactCardView({
   eventId,
   signals,
@@ -409,7 +448,6 @@ function ArtifactCardView({
   label?: string;
 }) {
   const pageSignal = useGet(pageSignal$);
-  const { t } = useTranslation();
   const openArtifact = useSet(openMarkdownArtifact$);
   const openPreview = () => {
     detach(
@@ -428,55 +466,13 @@ function ArtifactCardView({
   const resolvedPreviewSupported =
     useLastResolved(signals.previewSupported$) ?? signals.previewSupported;
   const previewSupported = !directDownloadEnabled || resolvedPreviewSupported;
-  const previewImageLoadable = useLastLoadable(signals.previewImageUrl$);
-  const previewImagePending = previewImageLoadable.state === "loading";
-  const previewImageUrl =
-    previewImageLoadable.state === "hasData"
-      ? previewImageLoadable.data
-      : undefined;
-
-  if (display.kind === "image") {
+  if (display.kind === "image" || display.kind === "video") {
     return (
-      <ChatImagePreviewLink
-        alt={display.filename}
-        ariaLabel={t(
-          ($) => {
-            return $.chat.attachments.previewFile;
-          },
-          {
-            filename: display.filename,
-          },
-        )}
-        imageClassName="block h-full w-full object-contain"
-        linkClassName={CHAT_INLINE_IMAGE_PREVIEW_CLASS}
-        onPreview={openPreview}
-        load={signals.previewImageLoad}
-        placeholderClassName="h-full w-full"
-        resourceUrl$={signals.linkUrl$}
-        thumbnailSource$={signals.thumbnailSource$}
-        url={signals.url}
-      />
-    );
-  }
-  if (display.kind === "video") {
-    return (
-      <ChatVideoPreviewButton
-        resourceUrl$={signals.resourceUrl$}
-        ariaLabel={t(
-          ($) => {
-            return $.chat.attachments.previewFile;
-          },
-          {
-            filename: display.filename,
-          },
-        )}
-        buttonClassName={CHAT_INLINE_VIDEO_BODY_PREVIEW_CLASS}
+      <MessageMediaPreview
+        kind={display.kind}
+        signals={signals}
         filename={display.filename}
         onPreview={openPreview}
-        posterClassName="h-full w-full"
-        posterLoad={signals.previewImageLoad}
-        previewImageUrl$={signals.previewImageUrl$}
-        videoClassName="h-full w-full object-contain"
       />
     );
   }
@@ -489,12 +485,9 @@ function ArtifactCardView({
         url: signals.url,
         contentType:
           display.contentType ?? contentTypeForBodyPreviewKind(display.kind),
-        ...(previewImagePending ? { previewImagePending: true } : {}),
-        ...(previewImageUrl ? { previewImageUrl } : {}),
       }}
       onPreviewFile={openPreview}
       previewSupported={previewSupported}
-      previewImageLoad={signals.previewImageLoad}
       text$={isTextPreviewKind(display.kind) ? signals.text$ : undefined}
     />
   );

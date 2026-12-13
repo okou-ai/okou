@@ -382,7 +382,7 @@ export function publishComputerUseAccessChangedSafely(target: {
 
 /** Notify an online host immediately when its access or credential is revoked. */
 export function publishComputerUseAccessRevokedSafely(target: {
-  readonly exceptDelegations?: boolean;
+  readonly agentsOnly?: boolean;
   readonly userId: string;
   readonly orgId: string;
   readonly hostId: string;
@@ -400,7 +400,7 @@ export function publishComputerUseAccessRevokedSafely(target: {
         .channels.get(channelName)
         .publish(
           computerUseAccessRevokedEvent,
-          target.exceptDelegations ? { exceptDelegations: true } : null,
+          target.agentsOnly ? "agents" : null,
         ),
       (error) => {
         L.warn("Unable to publish computer-use access revocation", {

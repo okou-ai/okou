@@ -1,18 +1,26 @@
+import type { TFunction } from "i18next";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import type { AttachmentPreviewSignals } from "../../signals/attachment-resource-url.ts";
 import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { Download, Eye, FileMusic, Play, Video } from "lucide-react";
-import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
+import {
+  useGet,
+  useLastResolved,
+  useLastLoadable,
+  useLoadable,
+  useSet,
+} from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import type { TextPreviewComputed } from "../../signals/text-preview.ts";
-import type { ImageLoadSignals } from "../../signals/image-load.ts";
+import type { ArtifactSignals } from "../../signals/chat-page/artifact-card-signals.ts";
 import {
   lightboxUrl$,
-  openAudioLightbox$,
-  openDocumentLightbox$,
-  openVideoLightbox$,
+  openAttachmentLightbox$,
 } from "../../signals/okou-page/attachment-chips.ts";
-import { classifyChatAttachment } from "../../signals/chat-page/parse-body-blocks.ts";
+import {
+  classifyChatAttachment,
+  contentTypeForBodyPreviewKind,
+} from "../../signals/chat-page/parse-body-blocks.ts";
 import {
   FilePreviewIcon,
   getFilePreviewAccentClass,
@@ -24,26 +32,68 @@ interface ChatAttachmentDescriptor {
   filename: string;
   url: string;
   contentType?: string;
-  previewImageUrl?: string;
-  previewImagePending?: boolean;
 }
 
 type DocumentPreviewKind = "markdown" | "text" | "json" | "csv" | "pdf";
 
-function contentTypeForDocumentPreviewKind(kind: DocumentPreviewKind): string {
-  if (kind === "markdown") {
-    return "text/markdown";
+type LabeledKind = DocumentPreviewKind | "html" | "audio" | "video";
+
+function attachmentKindLabel(t: TFunction<"common">, kind: LabeledKind) {
+  switch (kind) {
+    case "markdown": {
+      return t(($) => {
+        return $.artifacts.preview.openKinds.markdown;
+      });
+    }
+    case "text": {
+      return t(($) => {
+        return $.artifacts.preview.openKinds.text;
+      });
+    }
+    case "csv": {
+      return t(($) => {
+        return $.artifacts.preview.openKinds.csv;
+      });
+    }
+    case "json": {
+      return t(($) => {
+        return $.artifacts.preview.openKinds.json;
+      });
+    }
+    case "audio": {
+      return t(($) => {
+        return $.artifacts.preview.openKinds.audio;
+      });
+    }
+    case "video": {
+      return t(($) => {
+        return $.artifacts.preview.openKinds.video;
+      });
+    }
+    case "pdf": {
+      return t(($) => {
+        return $.artifacts.preview.openKinds.pdf;
+      });
+    }
+    case "html": {
+      return t(($) => {
+        return $.artifacts.preview.openKinds.html;
+      });
+    }
   }
-  if (kind === "text") {
-    return "text/plain";
-  }
-  if (kind === "json") {
-    return "application/json";
-  }
-  if (kind === "csv") {
-    return "text/csv";
-  }
-  return "application/pdf";
+}
+
+export function attachmentOpenLabel(
+  t: TFunction<"common">,
+  kind: LabeledKind,
+  filename: string,
+) {
+  return t(
+    ($) => {
+      return $.artifacts.preview.openKind;
+    },
+    { kind: attachmentKindLabel(t, kind), filename },
+  );
 }
 
 /**
@@ -141,28 +191,7 @@ function AttachmentAnchorChip({
   const pageSignal = useGet(pageSignal$);
   const { t } = useTranslation();
   const publicUrl = publicAttachmentUrl(url);
-  const openDocument = useSet(openDocumentLightbox$);
-  const kindLabel =
-    kind === "markdown"
-      ? t(($) => {
-          return $.artifacts.preview.openKinds.markdown;
-        })
-      : kind === "text"
-        ? t(($) => {
-            return $.artifacts.preview.openKinds.text;
-          })
-        : kind === "json"
-          ? t(($) => {
-              return $.artifacts.preview.openKinds.json;
-            })
-          : kind === "csv"
-            ? t(($) => {
-                return $.artifacts.preview.openKinds.csv;
-              })
-            : t(($) => {
-                return $.artifacts.preview.openKinds.pdf;
-              });
-
+  const openDocument = useSet(openAttachmentLightbox$);
   return (
     <a
       data-markdown-ui
@@ -186,15 +215,7 @@ function AttachmentAnchorChip({
           pageSignal,
         );
       }}
-      aria-label={t(
-        ($) => {
-          return $.artifacts.preview.openKind;
-        },
-        {
-          kind: kindLabel,
-          filename,
-        },
-      )}
+      aria-label={attachmentOpenLabel(t, kind, filename)}
       className="group/doc-preview inline-flex w-fit self-start align-top text-left no-underline"
     >
       <AttachmentCardArtwork
@@ -203,7 +224,7 @@ function AttachmentAnchorChip({
         actionLabel={t(($) => {
           return $.artifacts.preview.badge;
         })}
-        contentType={contentTypeForDocumentPreviewKind(kind)}
+        contentType={contentTypeForBodyPreviewKind(kind)}
         filename={filename}
         iconTestId={`attachment-preview-${kind}-icon`}
       />
@@ -338,24 +359,18 @@ function SitePreviewPlaceholder({ title }: { readonly title: string }) {
 function HtmlSitePreviewCard({
   preview,
   filename,
-  previewImageLoad,
-  previewImagePending,
-  previewImageUrl,
   threadId,
   url,
 }: {
-  preview: AttachmentPreviewSignals;
+  preview: ArtifactSignals;
   filename: string;
-  previewImageLoad?: ImageLoadSignals;
-  previewImagePending?: boolean;
-  previewImageUrl?: string;
   threadId: string;
   url: string;
 }) {
   const pageSignal = useGet(pageSignal$);
   const { t } = useTranslation();
   const publicUrl = publicAttachmentUrl(url);
-  const openDocument = useSet(openDocumentLightbox$);
+  const openDocument = useSet(openAttachmentLightbox$);
   const title = fallbackHtmlPreviewTitle(filename, url);
 
   return (
@@ -373,61 +388,52 @@ function HtmlSitePreviewCard({
           pageSignal,
         );
       }}
-      ariaLabel={t(
-        ($) => {
-          return $.artifacts.preview.openKind;
-        },
-        {
-          kind: t(($) => {
-            return $.artifacts.preview.openKinds.html;
-          }),
-          filename,
-        },
-      )}
+      ariaLabel={attachmentOpenLabel(t, "html", filename)}
       title={title}
     >
-      <SitePreviewContent
-        resourceUrl$={preview.resourceUrl$}
-        title={title}
-        previewImageLoad={previewImageLoad}
-        previewImagePending={previewImagePending}
-        previewImageUrl={previewImageUrl}
-      />
+      <SitePreviewContent signals={preview} title={title} />
     </SitePreviewCard>
   );
 }
 
 /** Shared visual content; the enclosing surface owns navigation and actions. */
 export function SitePreviewContent({
-  resourceUrl$,
+  signals,
   title,
-  previewImageLoad,
-  previewImagePending,
-  previewImageUrl,
+  unavailable,
 }: {
-  resourceUrl$: AttachmentPreviewSignals["resourceUrl$"];
+  signals: ArtifactSignals;
   title: string;
-  previewImageLoad?: ImageLoadSignals;
-  previewImagePending?: boolean;
-  previewImageUrl?: string;
+  unavailable?: ReactNode;
 }) {
-  return previewImageUrl && previewImageLoad ? (
+  const image = useLastLoadable(signals.previewImageUrl$);
+  if (unavailable) {
+    return unavailable;
+  }
+  if (image.state === "loading") {
+    return (
+      <span
+        className="absolute inset-0 bg-muted/30"
+        data-testid="attachment-preview-thumbnail-pending"
+      />
+    );
+  }
+  const viewport = (
+    <HtmlSitePreviewViewport
+      resourceUrl$={signals.resourceUrl$}
+      title={title}
+    />
+  );
+  return image.state === "hasData" && image.data ? (
     <ArtifactThumbnailImage
-      src={previewImageUrl}
-      load={previewImageLoad}
+      src={image.data}
+      load={signals.previewImageLoad}
       testId="attachment-preview-thumbnail"
       className="absolute inset-0 h-full w-full object-cover"
-      fallback={
-        <HtmlSitePreviewViewport resourceUrl$={resourceUrl$} title={title} />
-      }
-    />
-  ) : previewImagePending ? (
-    <span
-      className="absolute inset-0 bg-muted/30"
-      data-testid="attachment-preview-thumbnail-pending"
+      fallback={viewport}
     />
   ) : (
-    <HtmlSitePreviewViewport resourceUrl$={resourceUrl$} title={title} />
+    viewport
   );
 }
 
@@ -522,7 +528,7 @@ function AudioPreview({
 }) {
   const pageSignal = useGet(pageSignal$);
   const { t } = useTranslation();
-  const openAudioLightbox = useSet(openAudioLightbox$);
+  const openAudioLightbox = useSet(openAttachmentLightbox$);
   const lightboxOpen = useGet(lightboxUrl$) !== null;
   const accentClass = getFilePreviewAccentClass(
     filename,
@@ -535,22 +541,12 @@ function AudioPreview({
       onClick={(event) => {
         event.currentTarget.blur();
         openAudioLightbox(
-          { url, filename, contentType, preview, threadId },
+          { kind: "audio", url, filename, contentType, preview, threadId },
           pageSignal,
         );
       }}
       disabled={lightboxOpen}
-      aria-label={t(
-        ($) => {
-          return $.artifacts.preview.openKind;
-        },
-        {
-          kind: t(($) => {
-            return $.artifacts.preview.openKinds.audio;
-          }),
-          filename,
-        },
-      )}
+      aria-label={attachmentOpenLabel(t, "audio", filename)}
       data-testid="attachment-preview-audio"
       className={`${lightboxOpen ? "" : "group/doc-preview"} inline-flex w-fit self-start align-top text-left disabled:pointer-events-none`}
     >
@@ -583,7 +579,7 @@ function VideoThumbnailPreview({
 }) {
   const pageSignal = useGet(pageSignal$);
   const { t } = useTranslation();
-  const openVideoLightbox = useSet(openVideoLightbox$);
+  const openVideoLightbox = useSet(openAttachmentLightbox$);
   const lightboxOpen = useGet(lightboxUrl$) !== null;
   const videoUrl = useLastResolved(preview.resourceUrl$);
 
@@ -593,22 +589,12 @@ function VideoThumbnailPreview({
       onClick={(event) => {
         event.currentTarget.blur();
         openVideoLightbox(
-          { url, filename, contentType, preview, threadId },
+          { kind: "video", url, filename, contentType, preview, threadId },
           pageSignal,
         );
       }}
       disabled={lightboxOpen}
-      aria-label={t(
-        ($) => {
-          return $.artifacts.preview.openKind;
-        },
-        {
-          kind: t(($) => {
-            return $.artifacts.preview.openKinds.video;
-          }),
-          filename,
-        },
-      )}
+      aria-label={attachmentOpenLabel(t, "video", filename)}
       data-testid="attachment-preview-video"
       className={`${
         lightboxOpen
@@ -661,15 +647,13 @@ export function AttachmentPreview({
   attachment,
   onPreviewFile,
   previewSupported,
-  previewImageLoad,
   text$,
   threadId,
 }: {
-  preview: AttachmentPreviewSignals;
+  preview: ArtifactSignals;
   attachment: ChatAttachmentDescriptor;
   onPreviewFile: () => void;
   previewSupported?: boolean;
-  previewImageLoad?: ImageLoadSignals;
   text$?: TextPreviewComputed;
   threadId: string;
 }) {
@@ -697,9 +681,6 @@ export function AttachmentPreview({
         <HtmlSitePreviewCard
           preview={preview}
           filename={attachment.filename}
-          previewImageLoad={previewImageLoad}
-          previewImagePending={attachment.previewImagePending}
-          previewImageUrl={attachment.previewImageUrl}
           url={attachment.url}
           threadId={threadId}
         />

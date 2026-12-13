@@ -302,6 +302,7 @@ describe("POST /api/welcome-chat-threads", () => {
 
   it("welcome-chat-threads-004 (4/4) accepts a prompt without changing the welcome row", async () => {
     const { member, threadId } = await lapsedProWelcome();
+    const runnerGroup = await runs.configureRunnerGroup();
 
     const sent = await accept(
       signIn(member)(chatEventsContract).send({
@@ -321,6 +322,8 @@ describe("POST /api/welcome-chat-threads", () => {
     );
 
     expect(sent.body.threadId).toBe(threadId);
+    const execution = await runs.nextReceivedExecution(runnerGroup);
+    expect(execution.prompt).toBe("Thanks, what can you do?");
     const [welcome] = await eventRows(member, threadId);
     expect(welcome).toMatchObject({
       eventType: "output.message",

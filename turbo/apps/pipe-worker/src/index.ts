@@ -123,6 +123,26 @@ function parseCloseRequest(message: string): string | null {
     : "Pipe closed";
 }
 
+function edgeHeaders(request: Request, role: Role) {
+  // Only tell the host about its own edge. Never forward IPs or client geography.
+  const headers = new Headers();
+  if (role === "host") {
+    const country = request.cf?.country;
+    const colo = request.cf?.colo;
+    if (
+      typeof country === "string" &&
+      /^[A-Z]{2}$/.test(country) &&
+      country !== "XX"
+    ) {
+      headers.set("X-Okou-Country", country);
+    }
+    if (typeof colo === "string" && /^[A-Z]{3}$/.test(colo)) {
+      headers.set("X-Okou-Colo", colo);
+    }
+  }
+  return headers;
+}
+
 function parseRole(value: string | null): Role | null {
   return value === "client" || value === "host" ? value : null;
 }
@@ -404,7 +424,8 @@ export class PipeRendezvous extends DurableObject<Env> {
       );
     }
 
-    return new Response(null, { status: 101, webSocket: client });
+    const headers = edgeHeaders(request, role);
+    return new Response(null, { status: 101, webSocket: client, headers });
   }
 
   private revoked(): boolean {

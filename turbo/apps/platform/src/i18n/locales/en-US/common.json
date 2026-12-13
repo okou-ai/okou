@@ -2469,7 +2469,8 @@
     "presentationActions": {
       "animation": "Add animations",
       "notes": "Add speaker notes",
-      "video": "Convert to video"
+      "video": "Convert to video",
+      "videoPrompt": "Turn this PPTX into a narrated video. Use the language I specified for narration or, if I didn’t specify one, the language of our conversation so far. Check the speaker notes and this chat for a usable script. If you find one, use it for the narration and sync each slide to it. Otherwise, ask if I want you to write a slide-by-slide script and wait for me to approve it before making the video."
     },
     "promptDocumentTitle": "Prompt",
     "queue": {
@@ -5280,6 +5281,7 @@
     "accessOff": "Access off",
     "accessScope": "Access changes apply immediately across all chats.",
     "accessUntil": "until {{time}}",
+    "agentAccess": "Agent permissions",
     "allowOneHour": "Allow for 1 hour",
     "alwaysAllowed": "Always allowed",
     "approval": "Remote device access",
@@ -5329,7 +5331,8 @@
       "desktop": "Remote desktop",
       "exec": "Run commands",
       "forward": "Forward any reachable TCP port",
-      "fs": "Access files"
+      "fs": "Access files",
+      "resources": "Resources"
     },
     "shared": "Shared",
     "shareDevice": "Share computer",
@@ -5339,6 +5342,17 @@
     "specificMembers": "Specific members",
     "title": "Remote devices",
     "unavailable": "This device is unavailable.",
+    "usage": {
+      "cpu": "CPU idle",
+      "disk": "Free disk",
+      "gpu": "GPU idle",
+      "load": "Load",
+      "memory": "Available memory",
+      "node": "okou-node",
+      "processCpu": "CPU {{percent}}%",
+      "traffic": "↑ {{up}}/s · ↓ {{down}}/s",
+      "unavailable": "Resources unavailable"
+    },
     "wholeOrganization": "Entire organization"
   },
   "runErrors": {
