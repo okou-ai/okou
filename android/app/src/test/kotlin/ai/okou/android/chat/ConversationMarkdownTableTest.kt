@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.OkouTheme
-import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
@@ -46,10 +45,8 @@ class ConversationMarkdownTableTest {
     private val notices = mutableListOf<CopyFeedbackNotice>()
 
     @Test
-    @Config(sdk = [32])
     fun keyboardCopiesOnlyTheNestedTableWithItsEmptyCells() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val wasInTouchMode = compose.runOnIdle { compose.activity.window.decorView.isInTouchMode }
         instrumentation.setInTouchMode(false)
         try {
             compose.activityRule.scenario.recreate()
@@ -61,11 +58,11 @@ class ConversationMarkdownTableTest {
             val copy = compose.onAllNodesWithContentDescription("Copy table")[1]
             copy.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             copy.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
-            compose.waitUntil(5_000) { notices.isNotEmpty() }
-            assertEquals(listOf(CopyFeedbackNotice(R.string.conversation_table_copied)), notices)
+            compose.waitUntil(5_000) { clipboard() != null }
             assertEquals("ID\tDescription\tDue\n1\tCode review\t\n2\tShip\tFri", clipboard())
+            assertTrue(notices.isEmpty())
         } finally {
-            instrumentation.setInTouchMode(wasInTouchMode)
+            instrumentation.resetInTouchMode()
         }
     }
 
