@@ -6,7 +6,6 @@ import {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import { describe, expect, it, onTestFinished } from "vitest";
 
@@ -24,7 +23,6 @@ import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
 import { publicRunOwner } from "./helpers/public-run-owner";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -342,9 +340,6 @@ describe("chat thread workspace routes and prompt injection", () => {
   it("allows deleting a remote device even when a local-folder project references its Desktop connection", async () => {
     const desktops = createComputerUseBddApi(context);
     const owner = member();
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.RemoteDevices]: true,
-    });
     const host = await desktops.startComputerUseHost(owner, {
       hostName: "QingBuMBP",
     });

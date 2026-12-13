@@ -7,13 +7,11 @@ import type {
   RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { phoneUseDevicesChangedEvent } from "@okouai/api-contracts/validators/phone-use";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { command, computed, state } from "ccstate";
 import { uuid } from "zod";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
-import { featureSwitches$ } from "./external/feature-switch.ts";
 import { setAblyInvalidationLoop$ } from "./realtime.ts";
 import { searchParams$, updateSearchParams$ } from "./route.ts";
 import { invalidateNodeTunnels$ } from "./node-tunnel-transport.ts";
@@ -112,10 +110,6 @@ export const mountRemoteDeviceRename$ = onRef(
     );
   }),
 );
-
-export const remoteDevicesEnabled$ = computed(async (get) => {
-  return (await get(featureSwitches$))[FeatureSwitchKey.RemoteDevices];
-});
 
 export function deviceAccessAllowed(
   device: RemoteDeviceDirectoryItem,
@@ -227,10 +221,6 @@ export const remoteDeviceDirectory$ = computed(async (get) => {
   const session = get(authenticatedSessionKey$);
   get(revision$);
   if (!session) {
-    return [];
-  }
-  const features = await get(featureSwitches$);
-  if (!features[FeatureSwitchKey.RemoteDevices]) {
     return [];
   }
   const { body } = await accept(

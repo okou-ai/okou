@@ -51,9 +51,6 @@ export type AgentAuthContext =
       readonly runId: string;
       readonly chatThreadId?: string;
       readonly capabilities: readonly Capability[];
-      readonly phoneUseDeviceId?: string;
-      readonly phoneUseGrantId?: string;
-      readonly computerUseHostId?: string;
       readonly customConnectorSourceIds?: Readonly<Record<string, string>>;
       readonly builtinConnectorSourceIds?: Readonly<Record<string, string>>;
     }
@@ -112,9 +109,6 @@ export interface AgentAuth {
   readonly orgId: string;
   readonly chatThreadId?: string;
   readonly capabilities: readonly Capability[];
-  readonly phoneUseDeviceId?: string;
-  readonly phoneUseGrantId?: string;
-  readonly computerUseHostId?: string;
   readonly cloudBrowserEnabled?: true;
   readonly customConnectorSourceIds?: Readonly<Record<string, string>>;
   readonly builtinConnectorSourceIds?: Readonly<Record<string, string>>;

@@ -261,7 +261,6 @@ function createSharedPromptSources(
   const systemSkills$ = createSystemSkills(
     disabledPaidTools$,
     threadContext.executionPackageSources$,
-    featureSwitches$,
   );
   const packageSources$ = computed(async (get) => {
     const [templates, connectors, systemSkills] = await Promise.all([
@@ -417,11 +416,11 @@ export function createPromptAndPackageSignals(
 
 function createDeviceUsePrompt(
   event$: Parameters<typeof createComputerUsePrompt>[0],
-  features$: Parameters<typeof createComputerUsePrompt>[1],
+  features$: Parameters<typeof createPhoneUsePrompt>[0],
 ) {
-  const computerUsePrompt$ = createComputerUsePrompt(event$, features$);
+  const computerUsePrompt$ = createComputerUsePrompt(event$);
   const threadWorkspacePrompt$ = createThreadWorkspacePrompt(event$);
-  const phoneUsePrompt$ = createPhoneUsePrompt(event$, features$);
+  const phoneUsePrompt$ = createPhoneUsePrompt(features$);
   return computed(async (get) => {
     const parts = await Promise.all([
       get(computerUsePrompt$),

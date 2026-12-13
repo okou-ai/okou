@@ -37,10 +37,6 @@ import {
   type WalletActionDescriptor,
 } from "./wallet-action-block.ts";
 import {
-  parseComputerUseAuthorizationUrl,
-  type ComputerUseAuthorizationDescriptor,
-} from "./computer-use-authorization-block.ts";
-import {
   parseBrowserAuthorizationUrl,
   type BrowserAuthorizationDescriptor,
 } from "./browser-authorization-block.ts";
@@ -149,11 +145,6 @@ export type ParsedBodyBlock =
       descriptor: BrowserAuthorizationDescriptor;
     }
   | {
-      type: "computer-use-authorization";
-      resourceKey: string;
-      descriptor: ComputerUseAuthorizationDescriptor;
-    }
-  | {
       type: "plan-upgrade";
       resourceKey: string;
       descriptor: PlanUpgradeDescriptor;
@@ -220,7 +211,7 @@ const PLATFORM_FILE_CDN_HOSTS = [
   "cdn.vm7.io",
 ] as const;
 const HOSTED_SITE_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u;
-const URL_TOKEN_PATTERN = String.raw`(?:https?:\/\/|\/(?:agents|connectors|elicitation|f|artifacts|browsers|computer-use)\/|\/api\/web\/file-url\?|\/browser\/(?:actions|authorize)\/|\/subscriptions\/|\/mail\/drafts\/|\/\?settings=billing&billingView=)[^\s<>"'()（）【】《》「」『』“”‘’，。；：！？、]+`;
+const URL_TOKEN_PATTERN = String.raw`(?:https?:\/\/|\/(?:agents|connectors|elicitation|f|artifacts|browsers)\/|\/api\/web\/file-url\?|\/browser\/(?:actions|authorize)\/|\/subscriptions\/|\/mail\/drafts\/|\/\?settings=billing&billingView=)[^\s<>"'()（）【】《》「」『』“”‘’，。；：！？、]+`;
 const URL_TOKEN_TYPOGRAPHIC_DELIMITER_PATTERN =
   /^[\p{Pd}\p{Pe}\p{Pf}\p{Pi}\p{Po}\p{Ps}\p{Sm}\p{So}]$/u;
 const URL_TOKEN_EMBEDDING_DELIMITER_PATTERN = /^[-./\\_*;~=&%+@#?]$/u;
@@ -671,15 +662,6 @@ function createComputerAuthorizationBlock(
       type: "browser-authorization",
       resourceKey: browserAuthorization.originalUrl,
       descriptor: browserAuthorization,
-    };
-  }
-
-  const computerUseAuthorization = parseComputerUseAuthorizationUrl(url);
-  if (computerUseAuthorization) {
-    return {
-      type: "computer-use-authorization",
-      resourceKey: computerUseAuthorization.href,
-      descriptor: computerUseAuthorization,
     };
   }
 

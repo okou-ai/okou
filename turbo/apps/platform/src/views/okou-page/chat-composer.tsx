@@ -2,16 +2,9 @@ import { useGoogleDrivePickerMenuItem } from "./google-drive-picker-menu.tsx";
 import { ChatConnectorAccountDialogs } from "./chat-connector-account-dialogs.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import { chatConnectionsSidebarEnabled$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
-import { remoteDevicesEnabled$ } from "../../signals/remote-devices.ts";
 import { ComposerRemoteDevicesMenu } from "./composer-remote-devices.tsx";
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
 import type { BuiltinTemplateCatalog } from "../../signals/external/builtin-template-catalog.ts";
-
-import { ChatConnectorMenu } from "./chat-connector-menu.tsx";
-import {
-  PhoneUseConnectorMenuSection,
-  PhoneUseSetupDialog,
-} from "./phone-use-connector-menu.tsx";
 
 import { formatChatEffort } from "./components/chat-effort-controls.tsx";
 import { ConnectorPermissionsDialog } from "./components/settings/connector-permissions-dialog.tsx";
@@ -2001,10 +1994,6 @@ function ComposerTemplatePreviewSlot({
   return <MountedComposerTemplatePreviewSlot signals={signals} />;
 }
 
-function ComposerRemoteAccessMenu({ signals }: { signals: ComposerSignals }) {
-  return <PhoneUseConnectorMenuSection signals={signals.connector} />;
-}
-
 /**
  * The composer's connector entry. The trigger is a static mark so the composer
  * waits until the popover is open to load the Chat's connector access.
@@ -2018,13 +2007,11 @@ function ConnectorsPopoverButton({
 }) {
   const { t } = useTranslation();
   const sidebar = useLastResolved(chatConnectionsSidebarEnabled$);
-  const deviceMode = useLastResolved(remoteDevicesEnabled$) === true;
   const session = useGet(authenticatedSessionKey$);
   const popoverOpen = useGet(signals.connector.popoverOpen$);
   const setPopoverOpen = useSet(signals.connector.setPopoverOpen$);
   const setTriggerRef = useSet(signals.connector.setTriggerRef$);
   const triggerElement = useGet(signals.connector.triggerElement$);
-  const phoneUseSetupOpen = useGet(signals.connector.phoneUseSetupOpen$);
   const downloadDialogOpen = useGet(
     signals.computer.computerUseDownloadDialogOpen$,
   );
@@ -2079,21 +2066,12 @@ function ConnectorsPopoverButton({
           return $.chat.connectors.title;
         })}
         collisionAvoidance={{ fallbackAxisSide: "none" }}
-        positionerClassName={
-          deviceMode
-            ? "max-sm:inset-x-2! max-sm:top-auto! max-sm:bottom-[max(.5rem,var(--okou-safe-b,0px),var(--okou-keyboard-scroll-reserve,0px))]! max-sm:transform-none!"
-            : undefined
-        }
-        className={cn(
-          "flex max-h-[var(--available-height)] w-72 flex-col overflow-hidden p-0",
-          deviceMode &&
-            "h-96 w-80 max-w-[var(--available-width)] max-sm:max-h-[calc(100dvh-.5rem-max(.5rem,var(--okou-safe-b,0px),var(--okou-keyboard-scroll-reserve,0px)))] max-sm:w-full max-sm:max-w-none",
-        )}
+        positionerClassName="max-sm:inset-x-2! max-sm:top-auto! max-sm:bottom-[max(.5rem,var(--okou-safe-b,0px),var(--okou-keyboard-scroll-reserve,0px))]! max-sm:transform-none!"
+        className="flex h-96 max-h-[var(--available-height)] w-80 max-w-[var(--available-width)] flex-col overflow-hidden p-0 max-sm:max-h-[calc(100dvh-.5rem-max(.5rem,var(--okou-safe-b,0px),var(--okou-keyboard-scroll-reserve,0px)))] max-sm:w-full max-sm:max-w-none"
       >
         {popoverOpen && (
-          <ChatConnectorsPopoverBody
+          <ComposerRemoteDevicesMenu
             key={session}
-            deviceMode={deviceMode}
             signals={signals}
             onOpenAddDialog={onOpenAddDialog}
           />
@@ -2109,34 +2087,7 @@ function ConnectorsPopoverButton({
           }}
         />
       )}
-      {phoneUseSetupOpen && <PhoneUseSetupDialog signals={signals.connector} />}
     </Popover>
-  );
-}
-
-function ChatConnectorsPopoverBody({
-  signals,
-  deviceMode,
-  onOpenAddDialog,
-}: {
-  signals: ComposerSignals;
-  deviceMode: boolean;
-  onOpenAddDialog: () => void;
-}) {
-  if (deviceMode) {
-    return (
-      <ComposerRemoteDevicesMenu
-        signals={signals}
-        onOpenAddDialog={onOpenAddDialog}
-      />
-    );
-  }
-  return (
-    <ChatConnectorMenu
-      signals={signals}
-      onOpenAddDialog={onOpenAddDialog}
-      footer={<ComposerRemoteAccessMenu signals={signals} />}
-    />
   );
 }
 

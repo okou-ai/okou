@@ -18,8 +18,6 @@ import { customConnectors$ } from "./settings/custom-connectors.ts";
 import { resetBuiltinManualGrantForm$ } from "./settings/connectors.ts";
 import { createChatConnectorAccessSignals } from "./chat-connector-access.ts";
 
-import { createPhoneUseAccessSignals } from "./phone-use-access.ts";
-
 export interface ComposerConnectorUiState {
   readonly showAddDialog: boolean;
   readonly selectedConnectorSlug: ConnectorSlug | null;
@@ -30,7 +28,6 @@ export interface ComposerConnectorUiState {
   readonly deviceSearch: string;
   readonly popoverPane: "connectors" | "devices" | "returned";
   readonly popoverOpen: boolean;
-  readonly phoneUseSetupOpen: boolean;
   readonly remoteAccessDialogOpen: boolean;
   readonly remoteAccessScopeId: string;
   readonly remoteAccessFilter: "all" | "allowed";
@@ -50,7 +47,6 @@ export type ConnectorDirectoryTab = "discover" | "custom";
 
 export interface ComposerConnectorSignals {
   readonly resources: ReturnType<typeof createConnectorResourceSignals>;
-  readonly phoneAccess: ReturnType<typeof createPhoneUseAccessSignals>;
   readonly addDialogCatalog$: Computed<
     Promise<PublicConnectorCatalogDiscoveryResponse | null>
   >;
@@ -65,7 +61,6 @@ export interface ComposerConnectorSignals {
   >;
   readonly connectorUiState$: Computed<ComposerConnectorUiState>;
   readonly popoverOpen$: Computed<boolean>;
-  readonly phoneUseSetupOpen$: Computed<boolean>;
   readonly remoteAccessDialogOpen$: Computed<boolean>;
   readonly remoteAccessScopeId$: Computed<string>;
   readonly dialogsOpen$: Computed<boolean>;
@@ -122,7 +117,6 @@ function initialComposerConnectorUiState(): ComposerConnectorUiState {
     deviceSearch: "",
     popoverPane: "connectors",
     popoverOpen: false,
-    phoneUseSetupOpen: false,
     ...remoteAccessDialogState(false),
     remoteAccessScopeId: `remote-access-${crypto.randomUUID()}`,
     popoverSortOrder: null,
@@ -178,7 +172,6 @@ function createConnectorUiSelectors(
 ): Pick<
   ComposerConnectorSignals,
   | "popoverOpen$"
-  | "phoneUseSetupOpen$"
   | "remoteAccessDialogOpen$"
   | "remoteAccessScopeId$"
   | "dialogsOpen$"
@@ -186,9 +179,6 @@ function createConnectorUiSelectors(
   return {
     popoverOpen$: computed((get) => {
       return get(connectorUiState$).popoverOpen;
-    }),
-    phoneUseSetupOpen$: computed((get) => {
-      return get(connectorUiState$).phoneUseSetupOpen;
     }),
     remoteAccessDialogOpen$: computed((get) => {
       return get(connectorUiState$).remoteAccessDialogOpen;
@@ -200,7 +190,6 @@ function createConnectorUiSelectors(
       const uiState = get(connectorUiState$);
       return (
         uiState.showAddDialog ||
-        uiState.phoneUseSetupOpen ||
         uiState.selectedConnector !== null ||
         uiState.selectedCustomConnectorId !== null
       );
@@ -377,11 +366,8 @@ function createConnectorUiSignals(
   };
 }
 
-export function createComposerConnectorSignals(
-  threadId?: string,
-): ComposerConnectorSignals {
-  const resources = createConnectorResourceSignals(threadId);
-  const phoneAccess = createPhoneUseAccessSignals(resources, threadId);
+export function createComposerConnectorSignals(): ComposerConnectorSignals {
+  const resources = createConnectorResourceSignals();
   const chatAccess = createChatConnectorAccessSignals();
   const addDialogSearch = createDebouncedConnectorKeyword();
   const ui = createConnectorUiSignals(resources, chatAccess, addDialogSearch);
@@ -436,7 +422,6 @@ export function createComposerConnectorSignals(
   });
   return {
     resources,
-    phoneAccess,
     addDialogCatalog$,
     addDialogBrowseCatalog$,
     addDialogCatalogItems$,

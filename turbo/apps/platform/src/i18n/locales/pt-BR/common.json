@@ -1047,29 +1047,7 @@
     },
     "callbackFailed": "Acesso ativado, mas não foi possível continuar a conversa. Tente novamente.",
     "computerUse": {
-      "actionFailed": "Não foi possível autorizar este computador. Tente novamente.",
-      "authorize": "Autorizar",
-      "authorized": "Autorizado",
-      "authorizedDescription": "Acesso ao computador ativado para futuras execuções neste chat.",
-      "cardDescription": "Escolha um computador para este chat. Isso desconecta o navegador na nuvem.",
-      "checkingCompatibility": "Verificando compatibilidade",
-      "description": "Escolha um computador online para o {{assistantName}} usar {{source}}.",
-      "downloadMac": "Baixar para macOS",
-      "lastSeen": "Visto pela última vez em {{date}}",
-      "linkExpires": "O link expira em {{date}}.",
-      "macRequirement": "Requer um Mac com Apple silicon e macOS 14 ou mais recente. Macs com Intel não são compatíveis.",
-      "noHostsDescription": "Abra o {{desktopApplicationName}} no seu Mac para conectá-lo.",
-      "noHostsTitle": "Nenhum computador online",
-      "selectComputer": "Selecionar um computador",
-      "sources": {
-        "chat": "nesta conversa",
-        "slack": "nesta conversa do Slack",
-        "teams": "nesta conversa do Teams"
-      },
-      "title": "Autorizar uso do computador",
-      "unavailableDescription": "Este link de autorização do Computer Use é inválido, expirou ou não está disponível para este workspace.",
-      "unavailableTitle": "Link de autorização indisponível",
-      "unsupportedIntelMac": "Requer um Mac com Apple silicon"
+      "authorized": "Autorizado"
     },
     "permission": {
       "confirm": "Confirmar",
@@ -2051,12 +2029,10 @@
       }
     },
     "computerUse": {
-      "authorization": "Autorização do Computer Use",
       "checkingCompatibility": "Verificando compatibilidade",
       "connectMyComputer": "Conectar meu computador",
       "downloadMacos": "Baixar para macOS",
       "macosRequirement": "Requer macOS 14 ou posterior em Apple silicon.",
-      "offline": "Offline",
       "setupSteps": {
         "chatDescription": "Abra Conectores na caixa de mensagem do chat e permita o acesso ao seu computador em Dispositivos remotos.",
         "chatTitle": "Ative no chat",
@@ -2547,21 +2523,6 @@
       "unknown": "Permissão desconhecida",
       "updated": "Permissões atualizadas",
       "updateFailed": "Não foi possível atualizar as permissões"
-    },
-    "phoneUse": {
-      "allowChat": "Ativar seu telefone nesta conversa",
-      "allowChatDescription": "Abra Connectors aqui e ative o botão ao lado do telefone. Desative-o para revogar o acesso.",
-      "connectMyPhone": "Conectar meu telefone",
-      "done": "Concluído",
-      "loadError": "Não foi possível carregar os telefones.",
-      "loading": "Carregando telefones…",
-      "noPhones": "Nenhum telefone online",
-      "openApp": "Abrir Okou iOS Use",
-      "openAppDescription": "Instale a versão de desenvolvimento no iPhone, entre com a mesma conta e espaço de trabalho e selecione Go online.",
-      "setupDescription": "Permita que o Okou use seu iPhone nesta conversa.",
-      "startTask": "Enviar sua próxima tarefa",
-      "startTaskDescription": "Depois de permitir o acesso, envie uma nova mensagem aqui. Mantenha seu iPhone online e desbloqueado.",
-      "yourPhone": "Seu telefone"
     },
     "presentationActions": {
       "animation": "Adicionar animações",
@@ -5425,7 +5386,6 @@
     "deleteTitle": "Excluir {{device}}?",
     "empty": "Ainda não há dispositivos remotos.",
     "find": "Pesquisar dispositivos",
-    "findConnections": "Buscar conexões",
     "ios": "iOS",
     "lastSeen": "Última conexão {{time}}",
     "loadFailed": "Não foi possível carregar os dispositivos remotos.",

@@ -261,31 +261,6 @@ export function installActiveChatBoundaries(
   });
 }
 
-export function onlineComputerUseHost(
-  id: string,
-  displayName = "Studio Mac",
-): ComputerUseHost {
-  return {
-    id,
-    hostName: "studio-mac.local",
-    displayName,
-    appVersion: "1.0.0",
-    osVersion: "15.0",
-    supportedCapabilities: [],
-    permissions: {
-      accessibility: true,
-      screenRecording: true,
-      automation: {
-        chrome: { status: "granted", updatedAt: null, reason: null },
-        safari: { status: "granted", updatedAt: null, reason: null },
-      },
-    },
-    status: "online",
-    lastSeenAt: "2026-08-01T01:00:00.000Z",
-    createdAt: "2026-08-01T00:00:00.000Z",
-  };
-}
-
 export function sidebarThreadLinks(): HTMLAnchorElement[] {
   const chatListColumn = document.querySelector<HTMLElement>(
     '[data-testid="chat-list-column"]',

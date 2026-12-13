@@ -1029,29 +1029,7 @@
     },
     "callbackFailed": "Der Zugriff ist aktiviert, aber die Unterhaltung konnte nicht fortgesetzt werden. Versuche es erneut.",
     "computerUse": {
-      "actionFailed": "Dieser Computer konnte nicht autorisiert werden. Versuche es erneut.",
-      "authorize": "Autorisieren",
-      "authorized": "Autorisiert",
-      "authorizedDescription": "Computerzugriff für zukünftige Ausführungen in diesem Chat aktiviert.",
-      "cardDescription": "Wähle einen Computer für diesen Chat. Dadurch wird der Cloud-Browser getrennt.",
-      "checkingCompatibility": "Kompatibilität prüfen",
-      "description": "Wählen Sie einen Online-Computer aus, den {{assistantName}} in {{source}} verwenden soll.",
-      "downloadMac": "Für macOS herunterladen",
-      "lastSeen": "Zuletzt gesehen {{date}}",
-      "linkExpires": "Link läuft am {{date}} ab.",
-      "macRequirement": "Erfordert einen Apple Silicon Mac mit macOS 14 oder neuer. Intel-Macs werden nicht unterstützt.",
-      "noHostsDescription": "Öffne {{desktopApplicationName}} auf deinem Mac, um ihn online zu bringen.",
-      "noHostsTitle": "Keine Online-Computer",
-      "selectComputer": "Computer auswählen",
-      "sources": {
-        "chat": "dieser Chat-Thread",
-        "slack": "dieser Slack-Thread",
-        "teams": "diesen Teams-Thread"
-      },
-      "title": "Autorisieren Sie die Computernutzung",
-      "unavailableDescription": "Dieser Autorisierungslink für die Computernutzung ist ungültig, abgelaufen oder für diesen Arbeitsbereich nicht verfügbar.",
-      "unavailableTitle": "Autorisierungslink nicht verfügbar",
-      "unsupportedIntelMac": "Erfordert einen Apple Silicon Mac"
+      "authorized": "Autorisiert"
     },
     "permission": {
       "confirm": "Bestätigen",
@@ -2020,12 +1998,10 @@
       }
     },
     "computerUse": {
-      "authorization": "Berechtigung zur Computernutzung",
       "checkingCompatibility": "Kompatibilität prüfen",
       "connectMyComputer": "Meinen Computer verbinden",
       "downloadMacos": "Für macOS herunterladen",
       "macosRequirement": "Erfordert einen Apple Silicon Mac mit macOS 14 oder neuer. Intel-Macs werden nicht unterstützt.",
-      "offline": "Offline",
       "setupSteps": {
         "chatDescription": "Öffne die Integrationen im Chat-Eingabefeld und erlaube unter „Remote-Geräte“ den Zugriff auf deinen Computer.",
         "chatTitle": "Im Chat aktivieren",
@@ -2497,21 +2473,6 @@
       "unknown": "Unbekannte Berechtigung",
       "updated": "Berechtigungen aktualisiert",
       "updateFailed": "Berechtigungen konnten nicht aktualisiert werden"
-    },
-    "phoneUse": {
-      "allowChat": "Dein Smartphone für diesen Chat aktivieren",
-      "allowChatDescription": "Öffne hier Connectors und aktiviere den Schalter neben deinem Smartphone. Schalte ihn aus, um den Zugriff zu widerrufen.",
-      "connectMyPhone": "Mein Smartphone verbinden",
-      "done": "Fertig",
-      "loadError": "Smartphones konnten nicht geladen werden.",
-      "loading": "Smartphones werden geladen…",
-      "noPhones": "Keine Smartphones online",
-      "openApp": "Okou iOS Use öffnen",
-      "openAppDescription": "Installiere den Entwicklungsbuild auf deinem iPhone, melde dich mit demselben Konto und Workspace an und wähle Go online.",
-      "setupDescription": "Erlaube Okou, dein iPhone in diesem Chat zu verwenden.",
-      "startTask": "Deine nächste Aufgabe senden",
-      "startTaskDescription": "Sende nach der Freigabe eine neue Nachricht hier. Halte dein iPhone online und entsperrt.",
-      "yourPhone": "Dein Smartphone"
     },
     "presentationActions": {
       "animation": "Animationen hinzufügen",
@@ -5351,7 +5312,6 @@
     "deleteTitle": "{{device}} löschen?",
     "empty": "Noch keine Remote-Geräte.",
     "find": "Geräte suchen",
-    "findConnections": "Verbindungen suchen",
     "ios": "iOS",
     "lastSeen": "Zuletzt gesehen {{time}}",
     "loadFailed": "Remote-Geräte konnten nicht geladen werden.",

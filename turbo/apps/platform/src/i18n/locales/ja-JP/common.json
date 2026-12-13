@@ -1028,29 +1028,7 @@
     },
     "callbackFailed": "アクセスは有効になりましたが、会話を続行できませんでした。もう一度お試しください。",
     "computerUse": {
-      "actionFailed": "このコンピューターを承認できませんでした。もう一度お試しください。",
-      "authorize": "承認する",
-      "authorized": "認可された",
-      "authorizedDescription": "このチャットの今後の実行でコンピューターへのアクセスが有効になりました。",
-      "cardDescription": "このチャットで使うコンピューターを選択してください。クラウドブラウザーは切断されます。",
-      "checkingCompatibility": "互換性の確認",
-      "description": "{{source}} で使用する {{assistantName}} のオンライン コンピューターを選択します。",
-      "downloadMac": "macOS をダウンロード",
-      "lastSeen": "最後に表示されたのは {{date}}",
-      "linkExpires": "リンクの有効期限が切れます {{date}}。",
-      "macRequirement": "macOS 14 以降を搭載した Apple Silicon Mac が必要です。 Intel Mac はサポートされていません。",
-      "noHostsDescription": "Mac で {{desktopApplicationName}} を開いてオンラインにしてください。",
-      "noHostsTitle": "オンラインコンピュータはありません",
-      "selectComputer": "コンピューターを選択",
-      "sources": {
-        "chat": "このチャットスレッド",
-        "slack": "この Slack スレッド",
-        "teams": "この Teams スレッド"
-      },
-      "title": "コンピュータの使用を許可する",
-      "unavailableDescription": "このコンピュータ使用認証リンクは無効であるか、有効期限が切れているか、このワークスペースでは使用できません。",
-      "unavailableTitle": "認証リンクは使用できません",
-      "unsupportedIntelMac": "AppleシリコンMacが必要です"
+      "authorized": "認可された"
     },
     "permission": {
       "confirm": "確認する",
@@ -2014,12 +1992,10 @@
       }
     },
     "computerUse": {
-      "authorization": "コンピュータの使用許可",
       "checkingCompatibility": "互換性の確認",
       "connectMyComputer": "コンピューターを接続する",
       "downloadMacos": "macOS をダウンロード",
       "macosRequirement": "macOS 14 以降を搭載した Apple Silicon Mac が必要です。 Intel Mac はサポートされていません。",
-      "offline": "オフライン",
       "setupSteps": {
         "chatDescription": "チャット入力欄のコネクターを開き、「リモートデバイス」でコンピューターへのアクセスを許可します。",
         "chatTitle": "チャットで有効にする",
@@ -2477,21 +2453,6 @@
       "unknown": "不明な権限",
       "updated": "権限が更新されました",
       "updateFailed": "権限を更新できませんでした"
-    },
-    "phoneUse": {
-      "allowChat": "このチャットでスマートフォンを有効にする",
-      "allowChatDescription": "ここの Connectors メニューでスマートフォンの横のスイッチをオンにします。オフにするとアクセスを取り消せます。",
-      "connectMyPhone": "スマートフォンを接続",
-      "done": "完了",
-      "loadError": "読み込めませんでした。",
-      "loading": "読み込み中…",
-      "noPhones": "オンラインのスマートフォンはありません",
-      "openApp": "Okou iOS Use を開く",
-      "openAppDescription": "iPhone に開発版をインストールし、同じアカウントとワークスペースでサインインして、Go online を選択してください。",
-      "setupDescription": "このチャットで Okou に iPhone の操作を許可します。",
-      "startTask": "次のタスクを送信",
-      "startTaskDescription": "アクセスを許可したら、ここで新しいメッセージを送信してください。iPhone をオンラインにして、ロックを解除したままにしてください。",
-      "yourPhone": "あなたのスマートフォン"
     },
     "presentationActions": {
       "animation": "アニメーションを追加",
@@ -5321,7 +5282,6 @@
     "deleteTitle": "{{device}} を削除しますか？",
     "empty": "リモートデバイスはまだありません。",
     "find": "デバイスを検索",
-    "findConnections": "接続を検索",
     "ios": "iOS",
     "lastSeen": "最終オンライン {{time}}",
     "loadFailed": "リモートデバイスを読み込めませんでした。",

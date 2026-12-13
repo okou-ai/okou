@@ -9,7 +9,6 @@ import {
 } from "@okouai/api-contracts/contracts/realtime";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
@@ -31,7 +30,6 @@ import { nodeTunnelRoutes } from "../node-tunnel";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { countPublishedTo } from "./helpers/realtime-publications";
 
 const context = testContext();
@@ -477,14 +475,6 @@ describe("Native Computer Use session authentication", () => {
 
   it("pf-149 deletes the Desktop device and registers a fresh device on reconnect", async () => {
     const admin = createBddApi(context).user({ orgRole: "org:admin" });
-    if (!admin.orgId) {
-      throw new Error("Expected an org admin");
-    }
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId: admin.userId, orgId: admin.orgId, orgRole: admin.orgRole },
-      { [FeatureSwitchKey.RemoteDevices]: true },
-    );
     const setup = await registerDesktopHost(admin);
     const remoteDevices = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,
@@ -563,11 +553,6 @@ describe("Native Computer Use session authentication", () => {
     if (!owner.orgId) {
       throw new Error("Expected an org admin");
     }
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId: owner.userId, orgId: owner.orgId, orgRole: owner.orgRole },
-      { [FeatureSwitchKey.RemoteDevices]: true },
-    );
     const remoteDevices = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,
     );

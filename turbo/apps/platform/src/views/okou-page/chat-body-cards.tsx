@@ -68,7 +68,6 @@ import { BrowserSessionCard } from "./browser-session-card.tsx";
 import { BrowserUserActionCard } from "./browser-user-action-card.tsx";
 import { ElicitationActionCard } from "./elicitation-action-card.tsx";
 import { BrowserAuthorizationCard } from "./browser-authorization-card.tsx";
-import { ComputerUseAuthorizationCard } from "./computer-use-authorization-card.tsx";
 import { ChatCard } from "./components/chat-card.tsx";
 import {
   CHAT_NOTICE_CARD_HEIGHT_CLASS,
@@ -338,26 +337,6 @@ export function MarkdownCardView({
   return renderMarkdownActionCard(card);
 }
 
-type AuthorizationActionCardRef = Extract<
-  MarkdownCardRef,
-  {
-    kind: "computer-use-authorization" | "browser-authorization";
-  }
->;
-
-function renderAuthorizationActionCard(
-  card: AuthorizationActionCardRef,
-): ReactElement {
-  switch (card.kind) {
-    case "computer-use-authorization": {
-      return <ComputerUseAuthorizationCard signals={card.signals} />;
-    }
-    case "browser-authorization": {
-      return <BrowserAuthorizationCard signals={card.signals} />;
-    }
-  }
-}
-
 function renderMarkdownActionCard(
   card: Exclude<MarkdownCardRef, { kind: "artifact" | "mail-draft-batch" }>,
 ): ReactElement {
@@ -414,8 +393,8 @@ function renderMarkdownActionCard(
     case "elicitation-action": {
       return <ElicitationActionCard signals={card.signals} />;
     }
-    default: {
-      return renderAuthorizationActionCard(card);
+    case "browser-authorization": {
+      return <BrowserAuthorizationCard signals={card.signals} />;
     }
   }
 }

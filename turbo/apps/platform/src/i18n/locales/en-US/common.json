@@ -1029,29 +1029,7 @@
     },
     "callbackFailed": "Access enabled, but the conversation could not continue. Try again.",
     "computerUse": {
-      "actionFailed": "Could not authorize this computer. Try again.",
-      "authorize": "Authorize",
-      "authorized": "Authorized",
-      "authorizedDescription": "Computer access enabled for future runs in this chat.",
-      "cardDescription": "Choose a computer for this chat. This disconnects the cloud browser.",
-      "checkingCompatibility": "Checking compatibility",
-      "description": "Choose an online computer for {{assistantName}} to use in {{source}}.",
-      "downloadMac": "Download for macOS",
-      "lastSeen": "Last seen {{date}}",
-      "linkExpires": "Link expires {{date}}.",
-      "macRequirement": "Requires an Apple silicon Mac with macOS 14 or newer. Intel Macs aren't supported.",
-      "noHostsDescription": "Open {{desktopApplicationName}} on your Mac to bring it online.",
-      "noHostsTitle": "No online computers",
-      "selectComputer": "Select a computer",
-      "sources": {
-        "chat": "this chat thread",
-        "slack": "this Slack thread",
-        "teams": "this Teams thread"
-      },
-      "title": "Authorize computer use",
-      "unavailableDescription": "This Computer Use authorization link is invalid, expired, or not available for this workspace.",
-      "unavailableTitle": "Authorization link unavailable",
-      "unsupportedIntelMac": "Requires an Apple silicon Mac"
+      "authorized": "Authorized"
     },
     "permission": {
       "confirm": "Confirm",
@@ -2020,12 +1998,10 @@
       }
     },
     "computerUse": {
-      "authorization": "Computer Use authorization",
       "checkingCompatibility": "Checking compatibility",
       "connectMyComputer": "Connect my computer",
       "downloadMacos": "Download for macOS",
       "macosRequirement": "Requires an Apple silicon Mac with macOS 14 or newer. Intel Macs aren't supported.",
-      "offline": "Offline",
       "setupSteps": {
         "chatDescription": "Open Connectors in the chat message box, then allow access to your computer under Remote devices.",
         "chatTitle": "Enable it in chat",
@@ -2497,21 +2473,6 @@
       "unknown": "Unknown permission",
       "updated": "Permissions updated",
       "updateFailed": "Couldn't update permissions"
-    },
-    "phoneUse": {
-      "allowChat": "Enable your phone in this chat",
-      "allowChatDescription": "Open Connectors here and turn on the switch next to your phone. Turn it off to revoke access.",
-      "connectMyPhone": "Connect my phone",
-      "done": "Done",
-      "loadError": "Could not load phones.",
-      "loading": "Loading phones…",
-      "noPhones": "No phones online",
-      "openApp": "Open Okou iOS Use",
-      "openAppDescription": "Install the development build on your iPhone, sign in with the same account and workspace, and select Go online.",
-      "setupDescription": "Allow Okou to use your iPhone from this chat.",
-      "startTask": "Send your next task",
-      "startTaskDescription": "After allowing access, send a new message here. Keep your iPhone online and unlocked.",
-      "yourPhone": "Your phone"
     },
     "presentationActions": {
       "animation": "Add animations",
@@ -5349,7 +5310,6 @@
     "deleteTitle": "Delete {{device}}?",
     "empty": "No remote devices yet.",
     "find": "Search devices",
-    "findConnections": "Find connections",
     "ios": "iOS",
     "lastSeen": "Last seen {{time}}",
     "loadFailed": "Could not load remote devices.",

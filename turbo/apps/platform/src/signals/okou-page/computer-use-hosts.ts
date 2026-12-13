@@ -1,6 +1,4 @@
 import { computed } from "ccstate";
-import type { ComputerUseHost } from "@okouai/api-contracts/contracts/computer-use";
-import { sortRemoteHosts } from "../../lib/remote-resource-order.ts";
 import { resolveApiBaseForNavigation } from "../api-base.ts";
 import { tapError } from "../utils.ts";
 
@@ -86,36 +84,3 @@ export const desktopDownloadSupportStatus$ = computed(
       : "available";
   },
 );
-
-type SelectableComputerUseHost = Pick<
-  ComputerUseHost,
-  "id" | "displayName" | "status"
->;
-
-export function selectedComputerUseHostId(
-  hosts: readonly { readonly id: string }[],
-  selectedHostId: string | null | undefined,
-): string | null {
-  if (!selectedHostId) {
-    return null;
-  }
-  return hosts.some((host) => {
-    return host.id === selectedHostId;
-  })
-    ? selectedHostId
-    : null;
-}
-
-export function visibleComputerUseHosts<Host extends SelectableComputerUseHost>(
-  hosts: readonly Host[],
-  selectedHostId: string | null | undefined,
-  collator: Intl.Collator,
-): Host[] {
-  const selected = selectedComputerUseHostId(hosts, selectedHostId);
-  return sortRemoteHosts(
-    hosts.filter((host) => {
-      return host.status === "online" || host.id === selected;
-    }),
-    collator,
-  );
-}

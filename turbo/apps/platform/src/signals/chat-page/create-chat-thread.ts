@@ -200,7 +200,6 @@ import {
 import { createChatThreadSharingSignals } from "./chat-thread-sharing.ts";
 import { getChatThreadTitleParts } from "./chat-thread-title.ts";
 import { compareCreatedAt } from "./compare-created-at.ts";
-import { createComputerUseAuthorizationCardSignalsRegistry } from "./computer-use-authorization-block.ts";
 import { createBrowserAuthorizationCardSignalsRegistry } from "./browser-authorization-block.ts";
 import { createConnectorAccountActionCardSignalsRegistry } from "./connector-account-action-block.ts";
 import { createRemoteDeviceApprovalRegistry } from "./remote-device-approval-block.ts";
@@ -1179,9 +1178,6 @@ interface EventTreeRegistries {
   readonly elicitationActionCardSignals: ReturnType<
     typeof createElicitationActionCardSignalsRegistry
   >;
-  readonly computerUseAuthorizationCardSignals: ReturnType<
-    typeof createComputerUseAuthorizationCardSignalsRegistry
-  >;
   readonly browserAuthorizationCardSignals: ReturnType<
     typeof createBrowserAuthorizationCardSignalsRegistry
   >;
@@ -1348,15 +1344,6 @@ function createCardRefRegistrar(
         }
         case "unavailable-action": {
           return { kind: descriptor.type };
-        }
-        case "computer-use-authorization": {
-          return {
-            kind: descriptor.type,
-            signals: set(
-              cards.computerUseAuthorizationCardSignals.register$,
-              descriptor.descriptor,
-            ),
-          };
         }
         case "browser-authorization": {
           return {
@@ -1660,7 +1647,6 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       set(registries.connectorAccountActionCardSignals.subscribe$, signal);
       set(registries.remoteDeviceApprovalSignals.subscribe$, signal);
       set(registries.bankingCardSignals.subscribe$, signal);
-      set(registries.computerUseAuthorizationCardSignals.subscribe$, signal);
       set(registries.browserUserActionCardSignals.subscribe$, signal);
       set(registries.browserAuthorizationCardSignals.subscribe$, signal);
       set(registries.walletCardSignals.subscribe$, signal);
@@ -1797,8 +1783,6 @@ function createPagedEventResources({
     createBrowserUserActionCardSignalsRegistry();
   const elicitationActionCardSignals =
     createElicitationActionCardSignalsRegistry(receipts$);
-  const computerUseAuthorizationCardSignals =
-    createComputerUseAuthorizationCardSignalsRegistry(threadId);
   const browserAuthorizationCardSignals =
     createBrowserAuthorizationCardSignalsRegistry(chatActionContext);
   const planUpgradeCardSignals = createPlanUpgradeCardSignalsRegistry();
@@ -1819,7 +1803,6 @@ function createPagedEventResources({
       walletCardSignals,
       browserUserActionCardSignals,
       elicitationActionCardSignals,
-      computerUseAuthorizationCardSignals,
       browserAuthorizationCardSignals,
       planUpgradeCardSignals,
       mailDraftCardSignals,
@@ -3544,7 +3527,7 @@ function createThreadComposerSignalsWithContext(
   draft: DraftSignals,
   persistence: ThreadDraftPersistence,
 ): ComposerSignals {
-  const connector = createComposerConnectorSignals(threadId);
+  const connector = createComposerConnectorSignals();
   const modelSelection = createModelSelection(threadId, context.threadMeta$);
   const modelSelectionForSend$ = createModelSelectionForSend(modelSelection);
   const { queueDraftSync$, cancelDraftSync$, flushDraftClear$, loadDraft$ } =
