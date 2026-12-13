@@ -171,6 +171,7 @@ internal constructor(
 
     private val revokedPreviews = mutableStateMapOf<String, ArtifactProblem>()
     private val replacedPreviewImages = mutableStateSetOf<String>()
+
     private data class CachedCatalog(
         val catalog: ConfirmedArtifactCatalog,
         val cachedAt: TimeMark,

@@ -1405,8 +1405,8 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
                 )
         val label = feedback.getUnclippedBoundsInRoot()
         val area = compose.onNodeWithTag("artifact_read_error_area").getUnclippedBoundsInRoot()
-        assertEquals(12.dp, label.left - area.left)
-        assertEquals(12.dp, area.right - label.right)
+        assertEquals(16.dp, label.left - area.left)
+        assertEquals(16.dp, area.right - label.right)
         assertEquals(24.dp, label.top - area.top)
         val layouts = mutableListOf<TextLayoutResult>()
         feedback.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
@@ -1837,28 +1837,6 @@ internal class ArtifactWorkflowResourcesRootTest : ArtifactCatalogRootTestFixtur
                 )
             }
         }
-    }
-    private fun assertInitialReadFeedback(text: String) {
-        val feedback =
-            compose
-                .onNodeWithText(text)
-                .assertIsDisplayed()
-                .assert(
-                    SemanticsMatcher.expectValue(
-                        SemanticsProperties.LiveRegion,
-                        LiveRegionMode.Polite,
-                    ),
-                )
-        val label = feedback.getUnclippedBoundsInRoot()
-        val area = compose.onNodeWithTag("artifact_read_error_area").getUnclippedBoundsInRoot()
-        assertEquals(16.dp, label.left - area.left)
-        assertEquals(16.dp, area.right - label.right)
-        assertEquals(24.dp, label.top - area.top)
-        val layouts = mutableListOf<TextLayoutResult>()
-        feedback.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-        val style = layouts.single().layoutInput.style
-        assertEquals(14.sp, style.fontSize)
-        assertEquals(20.sp, style.lineHeight)
     }
 }
 
