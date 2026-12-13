@@ -348,7 +348,7 @@ function renderNotionEvent(
   return `${subject} ${stringField(page, "id")} ${action} (latest change ${stringField(payload, "latestEventAt")}).`;
 }
 
-export const TRIGGER_RENDERERS: Readonly<
+const TRIGGER_RENDERERS: Readonly<
   Record<WorkflowAutomationEventType, TriggerRenderer>
 > = {
   "chat-run-finished": (payload) => {
@@ -578,9 +578,6 @@ const DISPLAY_MESSAGE_RENDERERS: Readonly<
   },
 };
 
-const CHAT_RUN_FINISHED_NOTES = [
-  'Not included below: the finished run\'s full transcript, and its final output beyond the excerpt. `okou search "<runId>" --source agent-session` prints the local Claude Code, Codex, and Antigravity session-file locations in this sandbox (without searching files automatically or fetching remote history).',
-] as const;
 const GMAIL_NOTES = [
   "Not included below: the email body. Connected Gmail tools return the message and thread content.",
   "Sending is a user action. This automation prepares drafts; the user sends them.",
@@ -597,9 +594,6 @@ const GITHUB_WORKFLOW_RUN_NOTES = [
 const GOOGLE_CALENDAR_NOTES = [
   "Connected Google Calendar tools return further calendar event detail.",
 ] as const;
-const GOOGLE_FORMS_NOTES = [
-  "Response answers are not included below. Use GET /v1/forms/{formId}/responses/{responseId} for answers, then GET /v1/forms/{formId} to map questionId values to question text.",
-] as const;
 const GOOGLE_MEET_NOTES = [
   "Not included below: the transcript text. Connected Google Meet tools return transcript metadata and entries.",
 ] as const;
@@ -611,10 +605,13 @@ const WEBHOOK_NOTES = [
 ] as const;
 const NO_NOTES = [] as const;
 
-export const EVENT_NOTES: Readonly<
+const AGENT_EVENT_CONTEXT: Readonly<
   Record<WorkflowAutomationEventType, readonly string[]>
 > = {
-  "chat-run-finished": CHAT_RUN_FINISHED_NOTES,
+  "chat-run-finished": [
+    "The finished run's full transcript and final output beyond the excerpt are not included. The run ID identifies its agent-session files in Okou search.",
+    "failureReason carries the public reason recorded for a failed run. A null or missing value means this notification does not supply a failure reason.",
+  ],
   "gmail-new-message": GMAIL_NOTES,
   "gmail-label-applied": GMAIL_NOTES,
   "github-deployment-status-created": GITHUB_WEBHOOK_NOTES,
@@ -626,7 +623,9 @@ export const EVENT_NOTES: Readonly<
   "google-calendar-event-created": GOOGLE_CALENDAR_NOTES,
   "google-calendar-event-updated": GOOGLE_CALENDAR_NOTES,
   "google-calendar-event-cancelled": GOOGLE_CALENDAR_NOTES,
-  "google-forms-response-submitted": GOOGLE_FORMS_NOTES,
+  "google-forms-response-submitted": [
+    "Response answers are not included. The response and form resources identified by formId and responseId contain the answers and question text.",
+  ],
   "google-meet-transcript-generated": GOOGLE_MEET_NOTES,
   "notion-child-page-created": NOTION_NOTES,
   "notion-database-item-created": NOTION_NOTES,
@@ -634,19 +633,6 @@ export const EVENT_NOTES: Readonly<
   "webhook-received": WEBHOOK_NOTES,
   schedule: NO_NOTES,
   manual: NO_NOTES,
-};
-
-const AGENT_EVENT_CONTEXT: Readonly<
-  Record<WorkflowAutomationEventType, readonly string[]>
-> = {
-  ...EVENT_NOTES,
-  "chat-run-finished": [
-    "The finished run's full transcript and final output beyond the excerpt are not included. The run ID identifies its agent-session files in Okou search.",
-    "failureReason carries the public reason recorded for a failed run. A null or missing value means this notification does not supply a failure reason.",
-  ],
-  "google-forms-response-submitted": [
-    "Response answers are not included. The response and form resources identified by formId and responseId contain the answers and question text.",
-  ],
 };
 
 const EVENT_SOURCE_POLICY = {
@@ -709,35 +695,7 @@ export const EVENT_POLICY: Readonly<
 export interface WorkflowAutomationContext {
   readonly workflowName: string;
   readonly eventType: WorkflowAutomationEventType;
-  /**
-   * One line naming what fired this run, including an identifier that is unique
-   * to this firing (delivery id, message id, event id, or fire timestamp).
-   */
-  readonly trigger: string;
-  /** Facts about what the event payload does and does not carry. */
-  readonly notes?: readonly string[];
   readonly event: WorkflowAutomationEventPayload;
-}
-
-export function workflowAutomationTrigger(args: {
-  readonly eventType: WorkflowAutomationEventType;
-  readonly eventPayload: WorkflowAutomationEventPayload;
-}): string {
-  return TRIGGER_RENDERERS[args.eventType](args.eventPayload);
-}
-
-export function storedWorkflowAutomationContext(args: {
-  readonly workflowName: string;
-  readonly eventType: WorkflowAutomationEventType;
-  readonly eventPayload: WorkflowAutomationEventPayload;
-}): WorkflowAutomationContext {
-  return {
-    workflowName: args.workflowName,
-    eventType: args.eventType,
-    trigger: workflowAutomationTrigger(args),
-    notes: EVENT_NOTES[args.eventType],
-    event: args.eventPayload,
-  };
 }
 
 export function workflowAutomationDisplayMessage(
@@ -753,13 +711,14 @@ export function workflowAutomationDisplayMessage(
 export function workflowAutomationAgentPrompt(
   context: WorkflowAutomationContext,
 ): string {
+  const trigger = TRIGGER_RENDERERS[context.eventType](context.event);
   const notes = AGENT_EVENT_CONTEXT[context.eventType];
   return [
     `/${context.workflowName}`,
     "",
     "Automation event",
     `Type: ${context.eventType}`,
-    `Summary: ${context.trigger}`,
+    `Summary: ${trigger}`,
     ...(notes.length === 0
       ? []
       : [

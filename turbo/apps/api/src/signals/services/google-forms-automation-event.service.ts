@@ -374,14 +374,9 @@ function googleFormsTriggerContext(args: {
   readonly previouslyDelivered: boolean;
 }): WorkflowAutomationContext {
   const changeType = googleFormsChangeType(args.response);
-  const respondent = args.response.respondentEmail ?? "an anonymous respondent";
   return {
     workflowName: args.automation.workflowName,
     eventType: "google-forms-response-submitted",
-    trigger: `Google Forms response ${args.response.responseId} from ${respondent} was ${changeType} on ${args.automation.config.form.title}.`,
-    notes: [
-      `Response answers are not included below. Use GET /v1/forms/${args.automation.config.form.id}/responses/${args.response.responseId} for answers, then GET /v1/forms/${args.automation.config.form.id} to map questionId values to question text.`,
-    ],
     event: {
       automationId: args.automation.automation.id,
       formId: args.automation.config.form.id,

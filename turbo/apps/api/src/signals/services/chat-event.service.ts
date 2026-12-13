@@ -836,16 +836,9 @@ export function assistantErrorEventInsertSql(
   );
 }
 
-export function runLifecycleMarkerEventType(
-  event: "completed" | "cancelled",
-): "run.completed" | "run.cancelled" {
-  return event === "completed" ? "run.completed" : "run.cancelled";
-}
-
-export function runLifecycleMarkerInsertSql(
+export function runCompletionMarkerInsertSql(
   input: {
     readonly threadId: string;
-    readonly event: "completed" | "cancelled";
     readonly runId: string;
   },
   markerCreatedAt: Date,
@@ -853,7 +846,7 @@ export function runLifecycleMarkerInsertSql(
   return chatEventInsertSql(
     {
       chatThreadId: input.threadId,
-      eventType: runLifecycleMarkerEventType(input.event),
+      eventType: "run.completed",
       content: null,
       runId: input.runId,
       createdAt: markerCreatedAt,

@@ -86,16 +86,9 @@ export function scheduleTriggerContext(args: {
   readonly firedAt: Date;
 }): WorkflowAutomationContext {
   const firedAt = args.firedAt.toISOString();
-  const recurrence =
-    args.automation.scheduleType === "loop"
-      ? `every ${args.automation.intervalSeconds}s`
-      : args.automation.cronExpression
-        ? `cron "${args.automation.cronExpression}" in ${args.automation.timezone}`
-        : `once in ${args.automation.timezone}`;
   return {
     workflowName: args.workflowName,
     eventType: "schedule",
-    trigger: `schedule fired at ${firedAt} (${recurrence}).`,
     event: {
       automationId: args.automation.id,
       trigger: "schedule",

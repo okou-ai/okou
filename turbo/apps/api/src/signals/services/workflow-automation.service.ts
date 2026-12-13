@@ -125,7 +125,10 @@ import {
   settle,
 } from "../utils";
 import { workflowAutomationColumns } from "./autonomy-budget-schema.service";
-import { parseGithubWebhookAutomationConfig } from "./github-webhook-automation-config";
+import {
+  parseGithubWebhookAutomationConfig,
+  type GithubAutomationEventType,
+} from "./github-webhook-automation-config";
 import {
   gmailSelectedAccountCondition,
   readGmailAutomationConnectorId$,
@@ -203,23 +206,6 @@ class GoogleFormsAccountSelectionChangedError extends Error {
 type GmailAutomationEventType = Extract<
   WorkflowAutomationEventType,
   "gmail-new-message" | "gmail-label-applied"
->;
-type GithubAutomationEventType = Extract<
-  WorkflowAutomationEventType,
-  | "github-deployment-status-created"
-  | "github-issue-comment-created"
-  | "github-pull-request"
-  | "github-pull-request-review-submitted"
-  | "github-workflow-job-completed"
-  | "github-workflow-run-completed"
->;
-type GithubWebhookAutomationEventType = Extract<
-  GithubAutomationEventType,
-  | "github-deployment-status-created"
-  | "github-issue-comment-created"
-  | "github-pull-request"
-  | "github-pull-request-review-submitted"
-  | "github-workflow-job-completed"
 >;
 type GoogleCalendarAutomationEventType = Extract<
   WorkflowAutomationEventType,
@@ -2671,67 +2657,20 @@ const createWebhookEventAutomationForWorkflow$ = command(
   },
 );
 
-const createGithubWorkflowRunEventAutomationForWorkflow$ = command(
-  async (
-    { get, set },
-    args: {
-      readonly context: CreateEventAutomationWorkflowContext;
-      readonly input: Extract<
-        CreateGithubEventAutomationInput,
-        {
-          readonly eventType: "github-workflow-run-completed";
-        }
-      >;
-    },
-    signal: AbortSignal,
-  ): Promise<AutomationResult> => {
-    const db = get(db$);
-    const [installation] = await db
-      .select({ id: githubInstallations.id })
-      .from(githubInstallations)
-      .where(
-        and(
-          eq(githubInstallations.orgId, args.input.orgId),
-          eq(githubInstallations.status, "active"),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!installation) {
-      return {
-        kind: "bad-request",
-        message:
-          "Install GitHub before creating GitHub workflow run automations",
-      };
-    }
-    const eventConfig = githubWorkflowRunCompletedEventConfigSchema.parse(
-      args.input.eventConfig,
-    );
-    const created = await set(insertEventAutomation$, {
-      input: { ...args.input, eventConfig },
-      workflowId: args.context.workflowId,
-      workflowTitle: args.context.workflowTitle,
-      threadPreparation: args.context.threadPreparation,
-      automationId: args.context.automationId,
-      currentTime: nowDate(),
-    });
-    signal.throwIfAborted();
-    const { summary } = requireCreatedEventAutomation(created);
-    return { kind: "ok", summary };
-  },
-);
+function githubInstallationRequiredMessage(
+  eventType: GithubAutomationEventType,
+): string {
+  return eventType === "github-workflow-run-completed"
+    ? "Install GitHub before creating GitHub workflow run automations"
+    : "Install GitHub before creating GitHub webhook automations";
+}
 
 const createGithubWebhookEventAutomationForWorkflow$ = command(
   async (
     { get, set },
     args: {
       readonly context: CreateEventAutomationWorkflowContext;
-      readonly input: Extract<
-        CreateGithubEventAutomationInput,
-        {
-          readonly eventType: GithubWebhookAutomationEventType;
-        }
-      >;
+      readonly input: CreateGithubEventAutomationInput;
     },
     signal: AbortSignal,
   ): Promise<AutomationResult> => {
@@ -2750,20 +2689,10 @@ const createGithubWebhookEventAutomationForWorkflow$ = command(
     if (!installation) {
       return {
         kind: "bad-request",
-        message: "Install GitHub before creating GitHub webhook automations",
+        message: githubInstallationRequiredMessage(args.input.eventType),
       };
     }
-    if (
-      !parseGithubWebhookAutomationConfig(
-        args.input.eventType,
-        args.input.eventConfig,
-      )
-    ) {
-      return {
-        kind: "bad-request",
-        message: "eventConfig must match the GitHub automation type",
-      };
-    }
+    // The create contract has already validated the config for this event type.
     const created = await set(insertEventAutomation$, {
       input: args.input,
       workflowId: args.context.workflowId,
@@ -2777,7 +2706,6 @@ const createGithubWebhookEventAutomationForWorkflow$ = command(
     return { kind: "ok", summary };
   },
 );
-
 function parseGoogleCalendarEventConfig(
   eventType: GoogleCalendarAutomationEventType,
   eventConfig: unknown,
@@ -3382,7 +3310,7 @@ const createByEventType: Readonly<{
   "chat-run-finished": createChatRunFinishedEventAutomationForWorkflow$,
   "webhook-received": createWebhookEventAutomationForWorkflow$,
   "github-workflow-run-completed":
-    createGithubWorkflowRunEventAutomationForWorkflow$,
+    createGithubWebhookEventAutomationForWorkflow$,
   "github-deployment-status-created":
     createGithubWebhookEventAutomationForWorkflow$,
   "github-issue-comment-created":
@@ -3630,31 +3558,6 @@ const updateGithubAutomationEventConfig$ = command(
   },
 );
 
-function parseGithubAutomationEventConfig(
-  eventType: GithubAutomationEventType,
-  eventConfig: unknown,
-): GithubAutomationEventConfig | null {
-  const result =
-    eventType === "github-pull-request"
-      ? githubPullRequestEventConfigSchema.safeParse(eventConfig)
-      : eventType === "github-workflow-run-completed"
-        ? githubWorkflowRunCompletedEventConfigSchema.safeParse(eventConfig)
-        : eventType === "github-workflow-job-completed"
-          ? githubWorkflowJobCompletedEventConfigSchema.safeParse(eventConfig)
-          : eventType === "github-pull-request-review-submitted"
-            ? githubPullRequestReviewSubmittedEventConfigSchema.safeParse(
-                eventConfig,
-              )
-            : eventType === "github-deployment-status-created"
-              ? githubDeploymentStatusCreatedEventConfigSchema.safeParse(
-                  eventConfig,
-                )
-              : githubIssueCommentCreatedEventConfigSchema.safeParse(
-                  eventConfig,
-                );
-  return result.success ? result.data : null;
-}
-
 const prepareGithubAutomationEventConfig$ = command(
   async (
     { get },
@@ -3665,7 +3568,7 @@ const prepareGithubAutomationEventConfig$ = command(
     },
     signal: AbortSignal,
   ) => {
-    const eventConfig = parseGithubAutomationEventConfig(
+    const eventConfig = parseGithubWebhookAutomationConfig(
       args.eventType,
       args.eventConfig,
     );
@@ -3690,10 +3593,7 @@ const prepareGithubAutomationEventConfig$ = command(
     if (!installation) {
       return {
         kind: "bad-request" as const,
-        message:
-          args.eventType === "github-workflow-run-completed"
-            ? "Install GitHub before creating GitHub workflow run automations"
-            : "Install GitHub before creating GitHub webhook automations",
+        message: githubInstallationRequiredMessage(args.eventType),
       };
     }
     return { kind: "ok" as const, eventConfig };

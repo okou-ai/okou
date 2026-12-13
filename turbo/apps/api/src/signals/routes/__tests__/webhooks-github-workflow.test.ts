@@ -1222,6 +1222,69 @@ describe("POST /api/webhooks/github for workflow automations", () => {
     },
   );
 
+  it("dispatches a GitHub job only after a conclusion is available for the same delivery", async () => {
+    const setup = await setupGithubAutomationMember({
+      selectedModel: CLAUDE_MODEL,
+    });
+    const created = await accept(
+      workflowAutomationsApi.create({
+        headers: SESSION_HEADERS,
+        params: { workflowId: setup.workflowId },
+        body: {
+          kind: "event",
+          eventType: "github-workflow-job-completed",
+          eventConfig: {
+            provider: "github",
+            event: "workflow_job_completed",
+            filters: { jobs: ["Test"], runnerLabels: ["linux"] },
+          },
+        },
+      }),
+      [201],
+    );
+    const deliveryId = randomUUID();
+    const deliver = async (conclusion: "success" | null) => {
+      const delivery = await setup.deliverGithubEvent({
+        event: "workflow_job",
+        deliveryId,
+        payload: {
+          action: "completed",
+          repository: { id: 17, full_name: "okou-ai/okou" },
+          installation: { id: setup.installationId },
+          sender: { id: 18, login: "user", type: "User" },
+          workflow_job: {
+            id: 200,
+            run_id: 201,
+            workflow_name: "CI",
+            head_branch: "main",
+            head_sha: "abc123",
+            run_url: "https://github.com/okou-ai/okou/actions/runs/201",
+            run_attempt: 1,
+            name: "Test",
+            status: "completed",
+            conclusion,
+            html_url:
+              "https://github.com/okou-ai/okou/actions/runs/201/job/200",
+            labels: ["Linux"],
+          },
+        },
+      });
+      expect(delivery.response.status).toBe(200);
+      await flushWaitUntilForTest();
+    };
+    await deliver(null);
+    expect(setup.runner.acceptedOrder).toHaveLength(0);
+    await deliver("success");
+    const { activeRuns } = await setup.readActiveRunsAndThreadEvents(
+      created.body.chatThreadId,
+    );
+    expect(activeRuns).toHaveLength(1);
+    const execution = setup.runner.acceptedByRunId.get(activeRuns[0]?.id ?? "");
+    expect(execution?.prompt).toContain(
+      `the GitHub Actions job "Test" completed with conclusion "success" (GitHub webhook delivery ${deliveryId}).`,
+    );
+  });
+
   it(
     "webhooks-github-workflow-014 dispatches completed workflow runs matching all GitHub filters",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

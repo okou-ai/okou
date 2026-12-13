@@ -16,24 +16,11 @@ import {
   object,
   string,
   type infer as zInfer,
-  type ZodType,
 } from "zod";
 
 import { logger } from "../../lib/log";
 import { db$, writeDb$ } from "../external/db";
 import { publishUserSignal } from "../external/realtime";
-import {
-  dispatchGithubWebhookAutomations$,
-  type GithubDeploymentStatusEventPayload,
-  type GithubIssueCommentEventPayload,
-  type GithubPullRequestEventPayload,
-  type GithubPullRequestReviewEventPayload,
-  type GithubWorkflowJobEventPayload,
-} from "./github-webhook-automation-event.service";
-import {
-  dispatchGithubWorkflowRunAutomations$,
-  type GithubWorkflowRunEventPayload,
-} from "./github-workflow-run-event.service";
 
 const L = logger("WebhookGithub");
 
@@ -93,56 +80,54 @@ export const gitHubWebhookActionSchema = object({
   action: string(),
 });
 
-export const gitHubWorkflowJobEventSchema: ZodType<GithubWorkflowJobEventPayload> =
-  object({
-    action: literal("completed"),
-    workflow_job: object({
-      id: number(),
-      run_id: number(),
-      workflow_name: string().nullable(),
-      head_branch: string().nullable(),
-      head_sha: string(),
-      run_url: string(),
-      run_attempt: number(),
-      name: string(),
-      status: string(),
-      conclusion: githubWorkflowRunConclusionSchema.nullable(),
-      html_url: string(),
-      labels: array(string()),
-      runner_id: number().nullable().default(null),
-      runner_name: string().nullable().default(null),
-      runner_group_id: number().nullable().default(null),
-      runner_group_name: string().nullable().default(null),
-    }),
-    repository: gitHubRepositorySchema,
-    installation: gitHubInstallationRefSchema,
-    sender: gitHubUserSchema,
-  });
+export const gitHubWorkflowJobEventSchema = object({
+  action: literal("completed"),
+  workflow_job: object({
+    id: number(),
+    run_id: number(),
+    workflow_name: string().nullable(),
+    head_branch: string().nullable(),
+    head_sha: string(),
+    run_url: string(),
+    run_attempt: number(),
+    name: string(),
+    status: string(),
+    conclusion: githubWorkflowRunConclusionSchema.nullable(),
+    html_url: string(),
+    labels: array(string()),
+    runner_id: number().nullable().default(null),
+    runner_name: string().nullable().default(null),
+    runner_group_id: number().nullable().default(null),
+    runner_group_name: string().nullable().default(null),
+  }),
+  repository: gitHubRepositorySchema,
+  installation: gitHubInstallationRefSchema,
+  sender: gitHubUserSchema,
+});
 
-export const gitHubPullRequestReviewEventSchema: ZodType<GithubPullRequestReviewEventPayload> =
-  object({
-    action: literal("submitted"),
-    review: object({
-      id: number(),
-      user: gitHubUserSchema,
-      state: githubPullRequestReviewStateSchema,
-      html_url: string(),
-      commit_id: string(),
-      submitted_at: string().nullable().default(null),
-      author_association: string(),
-    }),
-    pull_request: object({
-      number: number(),
-      title: string(),
-      html_url: string(),
-      draft: boolean(),
-      base: object({ ref: string() }),
-      head: object({ ref: string() }),
-    }),
-    repository: gitHubRepositorySchema,
-    installation: gitHubInstallationRefSchema,
-    sender: gitHubUserSchema,
-  });
+export const gitHubPullRequestReviewEventSchema = object({
+  action: literal("submitted"),
+  review: object({
+    id: number(),
+    user: gitHubUserSchema,
+    state: githubPullRequestReviewStateSchema,
+    html_url: string(),
+    commit_id: string(),
+    submitted_at: string().nullable().default(null),
+    author_association: string(),
+  }),
+  pull_request: object({
+    number: number(),
+    title: string(),
+    html_url: string(),
+    draft: boolean(),
+    base: object({ ref: string() }),
+    head: object({ ref: string() }),
+  }),
+  repository: gitHubRepositorySchema,
+  installation: gitHubInstallationRefSchema,
+  sender: gitHubUserSchema,
+});
 
 const gitHubAppReferenceSchema = object({
   id: number(),
@@ -150,97 +135,86 @@ const gitHubAppReferenceSchema = object({
   name: string().nullable(),
 });
 
-export const gitHubDeploymentStatusEventSchema: ZodType<GithubDeploymentStatusEventPayload> =
-  object({
-    action: string(),
-    deployment_status: object({
-      id: number(),
-      state: githubDeploymentStateSchema,
-      environment: string().nullable().default(null),
-      environment_url: string().nullable().default(null),
-      log_url: string().nullable().default(null),
-      creator: gitHubUserSchema.nullable().default(null),
-    }),
-    deployment: object({
-      id: number(),
-      ref: string(),
-      sha: string(),
-      task: string(),
-      environment: string(),
-      production_environment: boolean(),
-      transient_environment: boolean(),
-      creator: gitHubUserSchema.nullable().default(null),
-      performed_via_github_app: gitHubAppReferenceSchema
-        .nullable()
-        .default(null),
-    }),
-    repository: gitHubRepositorySchema,
-    installation: gitHubInstallationRefSchema,
-    sender: gitHubUserSchema,
-  });
+export const gitHubDeploymentStatusEventSchema = object({
+  action: string(),
+  deployment_status: object({
+    id: number(),
+    state: githubDeploymentStateSchema,
+    environment: string().nullable().default(null),
+    environment_url: string().nullable().default(null),
+    log_url: string().nullable().default(null),
+    creator: gitHubUserSchema.nullable().default(null),
+  }),
+  deployment: object({
+    id: number(),
+    ref: string(),
+    sha: string(),
+    task: string(),
+    environment: string(),
+    production_environment: boolean(),
+    transient_environment: boolean(),
+    creator: gitHubUserSchema.nullable().default(null),
+    performed_via_github_app: gitHubAppReferenceSchema.nullable().default(null),
+  }),
+  repository: gitHubRepositorySchema,
+  installation: gitHubInstallationRefSchema,
+  sender: gitHubUserSchema,
+});
 
-export const gitHubPullRequestEventSchema: ZodType<GithubPullRequestEventPayload> =
-  object({
-    action: string(),
-    pull_request: object({
-      number: number(),
-      title: string(),
-      html_url: string(),
-      draft: boolean(),
-      merged: boolean().nullable().default(null),
-      merged_at: string().nullable().default(null),
-      merge_commit_sha: string().nullable().default(null),
-      merged_by: gitHubUserSchema.nullable().default(null),
-      user: gitHubUserSchema,
-      base: object({ ref: string() }),
-      head: object({ ref: string(), sha: string() }),
-      labels: array(gitHubLabelSchema),
-    }),
-    label: gitHubLabelSchema.optional(),
-    repository: gitHubRepositorySchema,
-    installation: gitHubInstallationRefSchema,
-    sender: gitHubUserSchema,
-  });
+export const gitHubPullRequestEventSchema = object({
+  action: string(),
+  pull_request: object({
+    number: number(),
+    title: string(),
+    html_url: string(),
+    draft: boolean(),
+    merged: boolean().nullable().default(null),
+    merged_at: string().nullable().default(null),
+    merge_commit_sha: string().nullable().default(null),
+    merged_by: gitHubUserSchema.nullable().default(null),
+    user: gitHubUserSchema,
+    base: object({ ref: string() }),
+    head: object({ ref: string(), sha: string() }),
+    labels: array(gitHubLabelSchema),
+  }),
+  label: gitHubLabelSchema.optional(),
+  repository: gitHubRepositorySchema,
+  installation: gitHubInstallationRefSchema,
+  sender: gitHubUserSchema,
+});
 
-export const gitHubWorkflowRunEventSchema: ZodType<GithubWorkflowRunEventPayload> =
-  object({
-    action: string(),
-    workflow_run: object({
-      id: number(),
-      workflow_id: number(),
-      name: string().nullable(),
-      path: string(),
-      run_number: number(),
-      run_attempt: number(),
-      status: string(),
-      conclusion: githubWorkflowRunConclusionSchema.nullable(),
-      head_branch: string().nullable(),
-      head_sha: string(),
-      event: string(),
-      html_url: string(),
-      actor: gitHubUserSchema.nullable(),
-      triggering_actor: gitHubUserSchema.nullable(),
-      pull_requests: array(object({ number: number() })),
-    }),
-    repository: object({
-      id: number(),
-      full_name: string(),
-    }),
-    installation: gitHubInstallationRefSchema,
-    sender: gitHubUserSchema,
-  });
-
-const gitHubInstallationAccountSchema = object({
-  id: number(),
-  login: string(),
-  type: string(),
+export const gitHubWorkflowRunEventSchema = object({
+  action: string(),
+  workflow_run: object({
+    id: number(),
+    workflow_id: number(),
+    name: string().nullable(),
+    path: string(),
+    run_number: number(),
+    run_attempt: number(),
+    status: string(),
+    conclusion: githubWorkflowRunConclusionSchema.nullable(),
+    head_branch: string().nullable(),
+    head_sha: string(),
+    event: string(),
+    html_url: string(),
+    actor: gitHubUserSchema.nullable(),
+    triggering_actor: gitHubUserSchema.nullable(),
+    pull_requests: array(object({ number: number() })),
+  }),
+  repository: object({
+    id: number(),
+    full_name: string(),
+  }),
+  installation: gitHubInstallationRefSchema,
+  sender: gitHubUserSchema,
 });
 
 export const gitHubInstallationEventSchema = object({
   action: string(),
   installation: object({
     id: number(),
-    account: gitHubInstallationAccountSchema,
+    account: gitHubUserSchema,
   }),
   sender: object({
     id: number(),
@@ -248,173 +222,25 @@ export const gitHubInstallationEventSchema = object({
   }).optional(),
 });
 
-type GitHubIssueCommentEvent = zInfer<typeof gitHubIssueCommentEventSchema>;
 type GitHubInstallationEvent = zInfer<typeof gitHubInstallationEventSchema>;
-
-export const handleGithubPullRequestEvent$ = command(
-  async (
-    { set },
-    args: {
-      readonly payload: GithubPullRequestEventPayload;
-      readonly deliveryId: string;
-      readonly apiStartTime: number;
-      readonly backgroundScheduledAt: number;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    await set(
-      dispatchGithubWebhookAutomations$,
-      {
-        deliveryId: args.deliveryId,
-        event: {
-          eventType: "github-pull-request",
-          webhookEvent: "pull_request",
-          payload: args.payload,
-        },
-        apiStartTime: args.apiStartTime,
-        backgroundScheduledAt: args.backgroundScheduledAt,
-      },
-      signal,
-    );
-  },
-);
-
-export const handleGithubWorkflowRunEvent$ = command(
-  async (
-    { set },
-    args: {
-      readonly payload: GithubWorkflowRunEventPayload;
-      readonly deliveryId: string;
-      readonly apiStartTime: number;
-      readonly backgroundScheduledAt: number;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    await set(
-      dispatchGithubWorkflowRunAutomations$,
-      {
-        deliveryId: args.deliveryId,
-        payload: args.payload,
-        apiStartTime: args.apiStartTime,
-        backgroundScheduledAt: args.backgroundScheduledAt,
-      },
-      signal,
-    );
-  },
-);
-
-export const handleGithubWorkflowJobEvent$ = command(
-  async (
-    { set },
-    args: {
-      readonly payload: GithubWorkflowJobEventPayload;
-      readonly deliveryId: string;
-      readonly apiStartTime: number;
-      readonly backgroundScheduledAt: number;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    await set(
-      dispatchGithubWebhookAutomations$,
-      {
-        deliveryId: args.deliveryId,
-        event: {
-          eventType: "github-workflow-job-completed",
-          webhookEvent: "workflow_job",
-          payload: args.payload,
-        },
-        apiStartTime: args.apiStartTime,
-        backgroundScheduledAt: args.backgroundScheduledAt,
-      },
-      signal,
-    );
-  },
-);
-
-export const handleGithubPullRequestReviewEvent$ = command(
-  async (
-    { set },
-    args: {
-      readonly payload: GithubPullRequestReviewEventPayload;
-      readonly deliveryId: string;
-      readonly apiStartTime: number;
-      readonly backgroundScheduledAt: number;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    await set(
-      dispatchGithubWebhookAutomations$,
-      {
-        deliveryId: args.deliveryId,
-        event: {
-          eventType: "github-pull-request-review-submitted",
-          webhookEvent: "pull_request_review",
-          payload: args.payload,
-        },
-        apiStartTime: args.apiStartTime,
-        backgroundScheduledAt: args.backgroundScheduledAt,
-      },
-      signal,
-    );
-  },
-);
-
-export const handleGithubDeploymentStatusEvent$ = command(
-  async (
-    { set },
-    args: {
-      readonly payload: GithubDeploymentStatusEventPayload;
-      readonly deliveryId: string;
-      readonly apiStartTime: number;
-      readonly backgroundScheduledAt: number;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    await set(
-      dispatchGithubWebhookAutomations$,
-      {
-        deliveryId: args.deliveryId,
-        event: {
-          eventType: "github-deployment-status-created",
-          webhookEvent: "deployment_status",
-          payload: args.payload,
-        },
-        apiStartTime: args.apiStartTime,
-        backgroundScheduledAt: args.backgroundScheduledAt,
-      },
-      signal,
-    );
-  },
-);
-
-export const handleGithubIssueCommentEvent$ = command(
-  async (
-    { set },
-    args: {
-      readonly payload: GitHubIssueCommentEvent;
-      readonly deliveryId: string;
-      readonly apiStartTime: number;
-      readonly backgroundScheduledAt: number;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const { payload } = args;
-    await set(
-      dispatchGithubWebhookAutomations$,
-      {
-        deliveryId: args.deliveryId,
-        event: {
-          eventType: "github-issue-comment-created",
-          webhookEvent: "issue_comment",
-          payload: payload as GithubIssueCommentEventPayload,
-        },
-        apiStartTime: args.apiStartTime,
-        backgroundScheduledAt: args.backgroundScheduledAt,
-      },
-      signal,
-    );
-  },
-);
+export type GithubWorkflowJobEventPayload = zInfer<
+  typeof gitHubWorkflowJobEventSchema
+>;
+export type GithubWorkflowRunEventPayload = zInfer<
+  typeof gitHubWorkflowRunEventSchema
+>;
+export type GithubPullRequestEventPayload = zInfer<
+  typeof gitHubPullRequestEventSchema
+>;
+export type GithubPullRequestReviewEventPayload = zInfer<
+  typeof gitHubPullRequestReviewEventSchema
+>;
+export type GithubDeploymentStatusEventPayload = zInfer<
+  typeof gitHubDeploymentStatusEventSchema
+>;
+export type GithubIssueCommentEventPayload = zInfer<
+  typeof gitHubIssueCommentEventSchema
+>;
 
 const loadGithubChangedUserIds$ = command(
   async (
