@@ -5,6 +5,8 @@ import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
+import ai.okou.android.LivePageHost
+import ai.okou.android.LivePredictiveBackSpec
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
@@ -14,8 +16,7 @@ import ai.okou.android.WorkspaceDetailEmptyPlaceholder
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspacePageDirection
-import ai.okou.android.WorkspacePageHost
-import ai.okou.android.WorkspacePredictiveBackSpec
+import ai.okou.android.WorkspacePageTransition
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
@@ -25,6 +26,7 @@ import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.restoreDirectoryFocus
+import ai.okou.android.retainLivePageContent
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.state.rememberConnectorPermissionsOpen
 import ai.okou.android.updateFocusOutline
@@ -338,27 +340,28 @@ internal fun ConnectorDetailHost(
                     restorePermissionsFocus = false
                 }
             }
-            WorkspacePageHost(
+            LivePageHost(
                 target = showPermissions,
                 viewport = viewport,
                 modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
                 enabled = !initialPermissions,
-                retainBackPreviews = !initialPermissions,
-                captureBackPreview = !showPermissions,
                 predictiveBack =
                     if (showPermissions && !initialPermissions && !guardedBack) {
-                        WorkspacePredictiveBackSpec(false, ::closePermissions)
+                        LivePredictiveBackSpec(false, ::closePermissions)
                     } else null,
-                direction = { _, opening ->
-                    if (opening) WorkspacePageDirection.Push else WorkspacePageDirection.Pop
+                transition = { _, opening ->
+                    WorkspacePageTransition(
+                        if (opening) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
+                    )
                 },
-            ) {
-                if (showPermissions) {
+            ) { permissions ->
+                if (permissions) {
+                    val displayedTime = retainLivePageContent(showPermissions, now)
                     ConnectorPermissionsScreen(
                         model,
                         current,
                         actionsEnabled,
-                        now = checkNotNull(now),
+                        now = checkNotNull(displayedTime),
                         canApply = canApply,
                         onClose = ::closePermissions,
                         pendingExit = pendingPermissionExit,

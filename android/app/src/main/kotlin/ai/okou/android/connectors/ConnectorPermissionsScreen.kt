@@ -3,6 +3,7 @@ package ai.okou.android.connectors
 import ai.okou.android.CommittedSearchInput
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentIllustrationLayout
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.ObserveCommittedSearchInput
@@ -103,7 +104,7 @@ internal fun ConnectorPermissionsScreen(
     val canReset = editable && draft.canReset(catalog, state.confirmedPermissionGrants, now)
     var confirmDiscard by remember { mutableStateOf(false) }
     LaunchedEffect(canApply) { if (!canApply) confirmDiscard = false }
-    LaunchedEffect(pendingExit, catalog, canApply) {
+    LaunchedWhenInteractive(pendingExit, catalog, canApply) {
         if (pendingExit != null && (catalog == null || !canApply)) onDismissPendingExit()
     }
     val announcements = remember(model) { PaneReadAnnouncements() }
@@ -215,7 +216,11 @@ internal fun ConnectorPermissionsScreen(
             }
         }
     }
-    if ((confirmDiscard || pendingExit != null) && catalog != null) {
+    if (
+        LocalDestinationInteractive.current &&
+            (confirmDiscard || pendingExit != null) &&
+            catalog != null
+    ) {
         OkouConfirmationDialog(
             title = stringResource(R.string.workflow_discard_title),
             confirm = stringResource(R.string.workflow_discard),

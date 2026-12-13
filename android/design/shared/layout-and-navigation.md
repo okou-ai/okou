@@ -163,22 +163,22 @@ pane stationary. Closing expanded Full Code finishes its exit across the
 window as the split layout returns. Wide For You and search detail deselection
 keep their existing Back behavior on release.
 
-The primary workspace, its phone and expanded-code panes, and the Settings
-and direct tool destinations reveal the live source during predictive Back.
+The workspace, its detail and expanded-code panes, Settings, tool subpages
+and artifact viewers reveal the live source during predictive Back.
 Keep the revealed page out of input, keyboard navigation and accessibility.
 Only the current page can handle Back. Show available content during the
 gesture, but wait until it commits to load a hosted presentation, prepare
 media, or fetch a mail batch for the revealed page.
 
-Within secondary detail transitions, the preview is a visual snapshot.
-Use the themed background when its source has yet to be drawn, including
-after reopening or following a deep link, or when window size, density,
-font scale, theme or language has changed. Use the same background for
-conversations, editors and previews whose live native views or redraw cost
-prevent recording. Use the themed background behind a document image visit
-in a mixed gallery because adjacent pages can contain native surfaces. Keep
-the current page interactive until the gesture completes. On release, finish
-from the current position.
+Follow a link from chat A to chat B and drag Back. Show A's available
+messages from the current workspace cache, or the normal conversation
+frame if they have been evicted. Keep B selected. Cancelling must not
+refresh A or mark it read. Commit to resume A and its normal refresh.
+From a document image, reveal the document at its reading position, even
+in a mixed gallery. Pause video when the drag starts and keep its surface
+inside the moving pane. Only a resumed, interactive page may activate
+hosted web content. Keep the current page interactive until the gesture
+completes. On release, finish from the current position.
 On cancellation, return to the original position with the same content,
 focus and scroll state. Retire the gesture and its rewind when either route
 changes or the active page is covered. A page revealed again handles a fresh

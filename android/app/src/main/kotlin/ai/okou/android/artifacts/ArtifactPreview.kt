@@ -104,6 +104,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.repeatOnLifecycle
 import java.io.File
 import kotlinx.coroutines.currentCoroutineContext
@@ -571,7 +572,12 @@ private fun HostedPreviewContent(
                             siteScroll,
                             pendingProblem = problem,
                             showLoading = showLoading,
-                            active = active,
+                            active =
+                                active &&
+                                    LocalLifecycleOwner.current.lifecycle
+                                        .currentStateAsState()
+                                        .value
+                                        .isAtLeast(Lifecycle.State.RESUMED),
                             onScroll = { siteScroll = it },
                             onVisibilityChanged = onDocumentVisibilityChanged,
                         )
@@ -664,8 +670,7 @@ private fun HostedArtifactPreview(
         }
     }
     key(attempt) {
-        // A live destination can prepare adjacent slides, but a Back preview must not load URLs.
-        val canMountDocument = rememberDestinationActivated()
+        val canMountDocument = rememberDestinationActivated(enabled = active)
         val failure = attempt.failure
         val retryDelay =
             if (failure?.problem == ArtifactProblem.Temporary) {
@@ -715,6 +720,7 @@ private fun HostedArtifactPreview(
                         it.destroy()
                     },
                     update = { view ->
+                        if (active) view.onResume() else view.onPause()
                         view.importantForAccessibility =
                             if (active) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
                             else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS

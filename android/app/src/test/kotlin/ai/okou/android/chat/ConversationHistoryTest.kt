@@ -972,7 +972,16 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             for (id in listOf(CHAT_PERSONAL, CHAT_IN_PROJECT, "third", "fourth", "fifth")) {
                 model.open(thread(id))
                 model.uiState.first { it.phase == HistoryPhase.Ready }
+                if (id == "fourth") {
+                    val preview = checkNotNull(model.peekCachedConversation(CHAT_PERSONAL))
+                    assertEquals(CHAT_PERSONAL, preview.thread?.id)
+                    assertNotNull(preview.transcript)
+                    assertNull(preview.confirmation)
+                    assertNull(preview.cachedConfirmation)
+                    assertEquals("fourth", model.uiState.value.thread?.id)
+                }
             }
+            assertNull(model.peekCachedConversation(CHAT_PERSONAL))
             model.open(thread())
             assertNull(model.uiState.value.transcript)
             model.uiState.first { it.phase == HistoryPhase.Ready }
@@ -983,6 +992,7 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             model.uiState.first { it.phase == HistoryPhase.Ready }
             model.denyWarmRead(lease.warmBaselineFor(CHAT_PERSONAL))
             assertNull(model.restoreReadingAnchor(CHAT_PERSONAL))
+            assertNull(model.peekCachedConversation(CHAT_PERSONAL))
             model.open(thread())
             assertNull(model.uiState.value.transcript)
             model.uiState.first { it.phase == HistoryPhase.Ready }

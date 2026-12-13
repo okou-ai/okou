@@ -201,7 +201,11 @@ internal fun ConversationRoute(
         if (interactive) Lifecycle.State.RESUMED else Lifecycle.State.STARTED,
     ) {
         CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
-            val state = model.uiState.collectAsStateWithLifecycle().value
+            val selected = model.uiState.collectAsStateWithLifecycle().value
+            val state =
+                if (!interactive && historyAvailable && selected.thread?.id != threadId)
+                    model.peekCachedConversation(threadId) ?: ConversationUiState()
+                else selected
             val mailModel = LocalMailDrafts.current.takeIf { historyAvailable }
             val mailSwitches = mailModel?.switches?.collectAsStateWithLifecycle()?.value
             val showMailCards = mailModel != null || LocalConversationCardModelsPending.current
@@ -243,14 +247,16 @@ internal fun ConversationRoute(
             val firstReadFailed = !hasContent && thread != null && state.initialReadFailed
             val waitingForHistory = historyAvailable && !hasContent && !firstReadFailed && !missing
             val visit =
-                (readVisit
-                        ?: rememberConversationReadVisit(
-                            model,
-                            threadId,
-                            state.generation,
-                            interactive && historyAvailable,
-                        ))
-                    .value
+                if (!interactive) null
+                else
+                    (readVisit
+                            ?: rememberConversationReadVisit(
+                                model,
+                                threadId,
+                                state.generation,
+                                interactive && historyAvailable,
+                            ))
+                        .value
             val activeRun = if (controls == null) transcript?.activeRunId else controls.currentRunId
             val execution =
                 when {

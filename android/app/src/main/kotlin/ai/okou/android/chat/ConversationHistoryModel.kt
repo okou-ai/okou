@@ -132,8 +132,26 @@ class ConversationHistoryModel(
     )
 
     private var confirmed: ConfirmedTimeline? = null
+
     // The active timeline is kept separately. Only inactive visits count toward this limit.
-    private val recent = linkedMapOf<String, ConfirmedTimeline>()
+    private data class RecentConversation(
+        val thread: ConfirmedChat,
+        val timeline: ConfirmedTimeline,
+    )
+
+    private val recent = linkedMapOf<String, RecentConversation>()
+
+    /** A Back preview neither consumes the entry nor provides a read confirmation. */
+    internal fun peekCachedConversation(threadId: String): ConversationUiState? {
+        if (!current(generation) || threadId in accessEvictions) return null
+        val cached = recent[threadId] ?: return null
+        return ConversationUiState(
+            thread = cached.thread,
+            transcript = cached.timeline.transcript,
+            source = ChatListSource.Cache,
+        )
+    }
+
     private val reading = linkedMapOf<String, ConversationAnchor?>()
     private var readingWrite: Job? = null
 
@@ -269,13 +287,18 @@ class ConversationHistoryModel(
         visit?.close()
         visit = null
         output.visible(false)
-        val restored = recent.remove(thread.id)
-        confirmed
-            ?.takeIf { it.retentionCost <= recentTimelineBudget }
-            ?.let {
-                recent[it.history.checkpoint.threadId] = it
-            }
-        while (recent.size > 3 || recent.values.sumOf { it.retentionCost } > recentTimelineBudget) {
+        val restored = recent.remove(thread.id)?.timeline
+        val previous = mutable.value.thread
+        val timeline = confirmed
+        if (
+            previous != null && timeline != null && timeline.retentionCost <= recentTimelineBudget
+        ) {
+            recent[previous.id] = RecentConversation(previous, timeline)
+        }
+        while (
+            recent.size > 3 ||
+                recent.values.sumOf { it.timeline.retentionCost } > recentTimelineBudget
+        ) {
             recent.remove(recent.keys.first())
         }
         confirmed = restored

@@ -1432,6 +1432,8 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithTag("chat_artifact_resources").assertDoesNotExist()
         val back = PredictiveBackGesture(compose)
         back.assertShrinks(compose.onNodeWithTag("conversation"))
+        compose.onNodeWithTag("chat_artifact_resources", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("chat_artifact_resources").assertDoesNotExist()
         back.commit()
         awaitText("Related chats")
         compose.onNodeWithText("Handoff conversation").assertIsDisplayed()

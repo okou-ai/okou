@@ -238,6 +238,7 @@ internal fun WorkspaceTwoPaneLayout(
         predictiveBack = back,
         // Keep the pane mounted when switching chats, but retire the previous chat's Back gesture.
         backVisitKey = composerKey,
+        pauseOnDrag = hubDetail,
         transition = { from, to ->
             when {
                 listWidth == null -> workspacePhoneTransition(from, to)

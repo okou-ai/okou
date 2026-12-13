@@ -1,7 +1,9 @@
 package ai.okou.android
 
+import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.artifactPreviewTransition
-import ai.okou.android.chat.ConversationCodeTarget
+import ai.okou.android.chat.ConversationCodeVisit
+import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.state.WorkspaceTarget
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -16,18 +18,20 @@ internal sealed interface WorkspaceDetailPage {
 
     data class Main(val target: WorkspaceTarget, val composerKey: String?) : WorkspaceDetailPage
 
-    data class Find(val threadId: String) : WorkspaceDetailPage
+    data class Find(val visit: ConversationFindVisit) : WorkspaceDetailPage
 
     data class Resources(val threadId: String) : WorkspaceDetailPage
 
     data class InlineArtifact(
         val stateKey: String,
         val ownerKey: Any,
+        val link: String,
+        val threadId: String? = null,
+        val visit: ArtifactPreviewVisit? = null,
         val opensImage: Boolean = false,
     ) : WorkspaceDetailPage
 
-    data class FullCode(val threadId: String, val target: ConversationCodeTarget) :
-        WorkspaceDetailPage
+    data class FullCode(val visit: ConversationCodeVisit) : WorkspaceDetailPage
 }
 
 internal sealed interface WorkspaceDetailOrigin {
@@ -61,26 +65,25 @@ internal fun workspaceDetailContent(
     route: WorkspaceDetailRoute,
     viewport: IntSize,
     animate: Boolean,
-    captureBackPreview: Boolean,
-    predictiveBack: WorkspacePredictiveBackSpec?,
-    content: @Composable ColumnScope.() -> Unit,
+    predictiveBack: LivePredictiveBackSpec<WorkspaceDetailRoute>?,
+    content: @Composable ColumnScope.(WorkspaceDetailPage) -> Unit,
 ): @Composable (Modifier) -> Unit = { modifier ->
-    WorkspacePageHost(
+    LivePageHost(
         route,
         viewport,
         modifier,
         transition = ::workspaceDetailTransition,
         contentKey = WorkspaceDetailRoute::key,
         enabled = animate,
-        retainBackPreviews = true,
-        captureBackPreview = captureBackPreview,
+        pauseOnDrag = route.page is WorkspaceDetailPage.InlineArtifact,
         predictiveBack = predictiveBack,
-    ) {
+    ) { entry ->
         Column(
             Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            content = content,
-        )
+        ) {
+            content(entry.page)
+        }
     }
 }
 
@@ -123,10 +126,10 @@ internal fun workspaceDetailTransition(
 private fun isFindPair(source: WorkspaceDetailPage, destination: WorkspaceDetailPage): Boolean =
     (source is WorkspaceDetailPage.Main &&
         destination is WorkspaceDetailPage.Find &&
-        source.target == WorkspaceTarget.Chat(destination.threadId)) ||
+        source.target == WorkspaceTarget.Chat(destination.visit.threadId)) ||
         (source is WorkspaceDetailPage.Find &&
             destination is WorkspaceDetailPage.Main &&
-            destination.target == WorkspaceTarget.Chat(source.threadId))
+            destination.target == WorkspaceTarget.Chat(source.visit.threadId))
 
 private fun isConversationSubpage(
     source: WorkspaceDetailPage,
@@ -136,7 +139,7 @@ private fun isConversationSubpage(
     val threadId = (main.target as? WorkspaceTarget.Chat)?.id
     return when (destination) {
         is WorkspaceDetailPage.Resources -> threadId == destination.threadId
-        is WorkspaceDetailPage.FullCode -> threadId == destination.threadId
+        is WorkspaceDetailPage.FullCode -> threadId == destination.visit.threadId
         is WorkspaceDetailPage.InlineArtifact -> main.key == destination.ownerKey
         else -> false
     }

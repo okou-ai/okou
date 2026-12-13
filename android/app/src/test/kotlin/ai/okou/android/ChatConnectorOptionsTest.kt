@@ -1229,6 +1229,8 @@ class DirectConnectorMotionTest : ChatConnectorOptionsTestFixture() {
         waitTag("connector-detail")
         val back = PredictiveBackGesture(compose)
         back.assertShrinks(compose.onNodeWithTag("connector-detail"))
+        compose.onNodeWithTag("connector-directory", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("connector-directory").assertDoesNotExist()
         back.commit()
         query.assertTextContains("Calendar")
         filter.assert(selectedFilters)

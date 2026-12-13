@@ -1,6 +1,8 @@
 package ai.okou.android
 
 import ai.okou.android.chat.ConversationCodeTarget
+import ai.okou.android.chat.ConversationCodeVisit
+import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.state.WorkspaceTarget
 import android.graphics.Insets
 import android.view.WindowInsets
@@ -178,7 +180,13 @@ internal class SecondaryPageDirectionTest {
         val chat = main(original)
         val image =
             chat.copy(
-                page = WorkspaceDetailPage.InlineArtifact("preview", chat.key, opensImage = true),
+                page =
+                    WorkspaceDetailPage.InlineArtifact(
+                        "preview",
+                        chat.key,
+                        link = "image",
+                        opensImage = true,
+                    ),
             )
         assertEquals(
             WorkspacePageTransition(WorkspacePageDirection.Push, WorkspacePageMotion.ImageViewer),
@@ -194,7 +202,19 @@ internal class SecondaryPageDirectionTest {
     @Test
     fun conversationUsesFadeThroughForFindAndSharedAxisForResources() {
         val conversation = main(original)
-        val find = conversation.copy(page = WorkspaceDetailPage.Find(original.id))
+        val find =
+            conversation.copy(
+                page =
+                    WorkspaceDetailPage.Find(
+                        ConversationFindVisit(
+                            null,
+                            emptyList(),
+                            false,
+                            false,
+                            threadId = original.id,
+                        ),
+                    ),
+            )
         val resources = conversation.copy(page = WorkspaceDetailPage.Resources(original.id))
         assertEquals(
             WorkspacePageTransition(WorkspacePageDirection.Push, WorkspacePageMotion.FadeThrough),
@@ -223,6 +243,7 @@ internal class SecondaryPageDirectionTest {
                     WorkspaceDetailPage.InlineArtifact(
                         "chat-artifact-link:artifact-1",
                         ownerKey = "composer:original",
+                        link = "artifact-1",
                     ),
             )
         assertEquals(
@@ -259,6 +280,7 @@ internal class SecondaryPageDirectionTest {
                     WorkspaceDetailPage.InlineArtifact(
                         "chat-artifact-link:attachment-1",
                         ownerKey = "composer:draft",
+                        link = "attachment-1",
                     ),
             )
         val promoted = main(original, composerKey = "composer:draft")
@@ -278,6 +300,7 @@ internal class SecondaryPageDirectionTest {
                     WorkspaceDetailPage.InlineArtifact(
                         "chat-artifact-link:attachment-2",
                         ownerKey = forYou.page,
+                        link = "attachment-2",
                     ),
             )
         assertEquals(
@@ -303,8 +326,12 @@ internal class SecondaryPageDirectionTest {
             chat.copy(
                 page =
                     WorkspaceDetailPage.FullCode(
-                        original.id,
-                        ConversationCodeTarget("msg-1", 0, "0"),
+                        ConversationCodeVisit(
+                            original.id,
+                            ConversationCodeTarget("msg-1", 0, "0"),
+                            null,
+                            0,
+                        ),
                     ),
             )
         assertEquals(

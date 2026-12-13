@@ -44,6 +44,7 @@ internal class ArtifactMarkdownRootTest : ArtifactCatalogRootTestFixture() {
 
         val back = PredictiveBackGesture(compose)
         back.assertShrinks(compose.onNodeWithContentDescription("Back to artifact preview"))
+        compose.onNode(image, useUnmergedTree = true).assertExists()
         compose.onNode(image).assertDoesNotExist()
         back.commit()
         compose.waitUntilExactlyOneExists(image and isFocused(), 10_000)

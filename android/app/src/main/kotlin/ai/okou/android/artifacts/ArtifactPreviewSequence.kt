@@ -4,11 +4,13 @@ import ai.okou.android.InteractiveLifecycleStartEffect
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LiveDestinationBackHandler
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ChatDiagramViewer
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.MermaidDiagramVisit
+import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ArtifactPreviewPageHistory
 import ai.okou.android.state.rememberArtifactPageState
@@ -235,7 +237,12 @@ internal fun ArtifactPreviewSequence(
     val selectedEntry = visit.entries[settledPage]
     val selected = selectedEntry.source
     val restoreSourceFocus = page.restoreSourceArtifactId == selected
-    val state by model.state.collectAsStateWithLifecycle()
+    val catalog by model.state.collectAsStateWithLifecycle()
+    val state =
+        retainLivePageContent(
+            LocalDestinationInteractive.current || model.previewVisit === visit,
+            catalog,
+        )
     val current = state.preview?.takeIf { it.id == selected }
     val revoked = model.previewVisitProblem(selected)
     val image = current?.item?.kind?.let { it == ArtifactKind.Image } ?: selectedEntry.isImage
@@ -490,8 +497,6 @@ internal fun ArtifactPreviewSequence(
             wide,
             expanded.value,
             export.leavePreview,
-            // Mixed galleries can keep a neighbor's WebView or video surface composed.
-            captureDocumentPreview = visit.entries.size == 1,
             content = reading,
         )
 }

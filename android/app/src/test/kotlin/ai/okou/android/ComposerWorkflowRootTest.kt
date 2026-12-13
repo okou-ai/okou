@@ -85,6 +85,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         val back = PredictiveBackGesture(compose)
         back.start()
         assertEquals(bounds, conversation.getUnclippedBoundsInRoot())
+        compose.onNodeWithTag("chat_list", useUnmergedTree = true).assertDoesNotExist()
         popup.assertIsDisplayed()
         back.commit()
         popup.assertDoesNotExist()
