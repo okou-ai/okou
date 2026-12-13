@@ -1,10 +1,10 @@
 import { phoneUseDevices } from "@okouai/db/runtime/phone-use";
 import {
-  readRemoteDeviceDirectory,
+  readRemoteDeviceDirectory$,
   remoteDeviceView,
   connectionFields,
   ownedConnection,
-  resolveTarget,
+  resolveTarget$,
   type Connection,
 } from "../services/remote-device-directory";
 import {
@@ -97,12 +97,14 @@ const discoveryCapabilities = [
 const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "no-store");
   const owner = get(organizationAuthContext$);
-  const devices = await readRemoteDeviceDirectory(
-    get(db$),
+  const devices = await set(
+    readRemoteDeviceDirectory$,
     owner,
     discoveryCapabilities.map(([kind]) => {
       return kind;
     }),
+    undefined,
+    signal,
   );
   signal.throwIfAborted();
   return { status: 200 as const, body: { devices } };
@@ -135,7 +137,13 @@ const listForRun$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!run?.chatThreadId) {
     return notFound("Remote device discovery is unavailable for this Run");
   }
-  const devices = await readRemoteDeviceDirectory(db, auth, kinds, active);
+  const devices = await set(
+    readRemoteDeviceDirectory$,
+    auth,
+    kinds,
+    active,
+    signal,
+  );
   signal.throwIfAborted();
   return {
     status: 200 as const,
@@ -170,7 +178,7 @@ const renameDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const remoteDevices = await resolveTarget(get(db$), owner, deviceId);
+  const remoteDevices = await set(resolveTarget$, owner, deviceId, signal);
   signal.throwIfAborted();
   const remoteDeviceFields = connectionFields(remoteDevices);
   const [row] = await set(writeDb$)
@@ -241,7 +249,7 @@ const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const remoteDevices = await resolveTarget(get(db$), owner, deviceId);
+  const remoteDevices = await set(resolveTarget$, owner, deviceId, signal);
   signal.throwIfAborted();
   const remoteDeviceFields = connectionFields(remoteDevices);
   const expiresAt =
@@ -331,7 +339,7 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(organizationAuthContext$);
   const { deviceId } = get(pathParamsOf(remoteDevicesContract.delete));
   const db = set(writeDb$);
-  const table = await resolveTarget(db, owner, deviceId);
+  const table = await set(resolveTarget$, owner, deviceId, signal);
   signal.throwIfAborted();
   const [deleted] = await db
     .delete(table)
@@ -378,10 +386,11 @@ const approve$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const remoteDevices = await resolveTarget(
-    get(db$),
+  const remoteDevices = await set(
+    resolveTarget$,
     owner,
     body.data.deviceId,
+    signal,
   );
   signal.throwIfAborted();
   const remoteDeviceFields = connectionFields(remoteDevices);
