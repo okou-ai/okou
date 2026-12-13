@@ -42,7 +42,13 @@ export function createCardSignalsRegistry<Descriptor, Signals>(
     if (!subscription) {
       return;
     }
-    for (const [key, signals] of get(internalSignalsByKey$)) {
+    const registered = get(internalSignalsByKey$);
+    // Keys only accumulate. Every subscribed key belongs to this map, so a
+    // window update can skip all cards when no owner has released a key.
+    if (get(internalSubscribedKeys$).size === registered.size) {
+      return;
+    }
+    for (const [key, signals] of registered) {
       if (get(internalSubscribedKeys$).has(key)) {
         continue;
       }

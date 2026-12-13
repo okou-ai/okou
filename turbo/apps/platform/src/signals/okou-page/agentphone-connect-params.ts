@@ -1,4 +1,3 @@
-import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 import { i18n } from "../../i18n/index.ts";
 
 interface AgentPhoneConnectParams {
@@ -9,76 +8,19 @@ interface AgentPhoneConnectParams {
   channel?: string;
 }
 
-interface AgentPhoneConnectParamError {
-  code: "incomplete" | "invalid_signature" | "invalid_timestamp";
-  title: string;
-  message: string;
-}
-
-type SearchParamValue = string | string[] | undefined;
-type SearchParams = URLSearchParams | Record<string, SearchParamValue>;
-
 type ParsedAgentPhoneConnectParams =
   | {
       ok: true;
       params: AgentPhoneConnectParams;
       channel: string | null;
-      returnPath: string;
     }
-  | { ok: false; error: AgentPhoneConnectParamError; returnPath: string };
-
-function firstParam(
-  searchParams: SearchParams,
-  key: string,
-): string | undefined {
-  if (searchParams instanceof URLSearchParams) {
-    return searchParams.get(key) ?? undefined;
-  }
-  const value = searchParams[key];
-  return Array.isArray(value) ? value[0] : value;
-}
+  | { ok: false; error: { message: string } };
 
 export function isUnreliableAgentPhoneConnectChannel(
   channel: string | null | undefined,
 ): boolean {
   const normalized = channel?.trim().toLowerCase();
   return normalized === "sms" || normalized === "mms";
-}
-
-function encodeReturnPath(
-  params: AgentPhoneConnectParams,
-  channel: string | null,
-  pathname: string,
-): string {
-  const search = new URLSearchParams({
-    handle: params.phoneHandle,
-    agent: params.agentphoneAgentId,
-    ts: String(params.timestamp),
-    sig: params.signature,
-  });
-  const effectiveChannel = channel ?? params.channel ?? null;
-  if (effectiveChannel) {
-    search.set("channel", effectiveChannel);
-  }
-  return `${pathname}?${search.toString()}`;
-}
-
-function invalidParams(
-  code: "invalid_signature" | "invalid_timestamp",
-  message: string,
-  pathname: string,
-): ParsedAgentPhoneConnectParams {
-  return {
-    ok: false,
-    returnPath: pathname,
-    error: {
-      code,
-      title: i18n.t(($) => {
-        return $.connectors.providerConnect.agentphone.invalidTitle;
-      }),
-      message,
-    },
-  };
 }
 
 function isValidSignature(value: string): boolean {
@@ -96,24 +38,18 @@ function parseTimestamp(value: string): number | undefined {
 }
 
 export function parseAgentPhoneConnectParams(
-  searchParams: SearchParams,
-  pathname: string = INTEGRATION_SETTINGS_PATHS.agentphone,
+  searchParams: URLSearchParams,
 ): ParsedAgentPhoneConnectParams {
-  const phoneHandle = firstParam(searchParams, "handle")?.trim();
-  const agentphoneAgentId = firstParam(searchParams, "agent")?.trim();
-  const tsRaw = firstParam(searchParams, "ts")?.trim();
-  const signature = firstParam(searchParams, "sig")?.trim();
-  const channel = firstParam(searchParams, "channel")?.trim().toLowerCase();
+  const phoneHandle = searchParams.get("handle")?.trim();
+  const agentphoneAgentId = searchParams.get("agent")?.trim();
+  const tsRaw = searchParams.get("ts")?.trim();
+  const signature = searchParams.get("sig")?.trim();
+  const channel = searchParams.get("channel")?.trim().toLowerCase();
 
   if (!phoneHandle || !agentphoneAgentId || !tsRaw || !signature) {
     return {
       ok: false,
-      returnPath: pathname,
       error: {
-        code: "incomplete",
-        title: i18n.t(($) => {
-          return $.connectors.providerConnect.agentphone.incompleteTitle;
-        }),
         message: i18n.t(($) => {
           return $.connectors.providerConnect.agentphone.incompleteDescription;
         }),
@@ -123,23 +59,25 @@ export function parseAgentPhoneConnectParams(
 
   const timestamp = parseTimestamp(tsRaw);
   if (timestamp === undefined) {
-    return invalidParams(
-      "invalid_timestamp",
-      i18n.t(($) => {
-        return $.connectors.providerConnect.agentphone.invalidTimestamp;
-      }),
-      pathname,
-    );
+    return {
+      ok: false,
+      error: {
+        message: i18n.t(($) => {
+          return $.connectors.providerConnect.agentphone.invalidTimestamp;
+        }),
+      },
+    };
   }
 
   if (!isValidSignature(signature)) {
-    return invalidParams(
-      "invalid_signature",
-      i18n.t(($) => {
-        return $.connectors.providerConnect.agentphone.invalidSignature;
-      }),
-      pathname,
-    );
+    return {
+      ok: false,
+      error: {
+        message: i18n.t(($) => {
+          return $.connectors.providerConnect.agentphone.invalidSignature;
+        }),
+      },
+    };
   }
 
   const params: AgentPhoneConnectParams = {
@@ -154,6 +92,5 @@ export function parseAgentPhoneConnectParams(
     ok: true,
     params,
     channel: channel || null,
-    returnPath: encodeReturnPath(params, channel || null, pathname),
   };
 }

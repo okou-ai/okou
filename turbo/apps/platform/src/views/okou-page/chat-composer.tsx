@@ -267,67 +267,31 @@ type TemplatePreviewImageSize = Parameters<typeof r2ImageTransformUrl>[1];
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
-// Queued messages strip — separate card stacked behind the composer with a
+// Pending automations — separate card stacked behind the composer with a
 // vertical-only stagger. The composer card sits on top (z-10) and covers the
 // strip's bottom edge so it reads as one tucked-behind queue layer.
 // ---------------------------------------------------------------------------
 
-// The three-bar "queue" mark leads each queued message row.
-function ComposerQueueGlyph() {
-  return (
-    <span
-      className="inline-flex h-4 w-4 items-center justify-center gap-[2px]"
-      aria-hidden="true"
-    >
-      <span className="h-3 w-[3px] rounded-sm bg-emerald-800" />
-      <span className="h-3 w-[3px] rounded-sm bg-emerald-800/60" />
-      <span className="h-3 w-[3px] rounded-sm bg-emerald-800/30" />
-    </span>
-  );
-}
-
-// Queued messages and automation events share a pending-item layout.
 function ComposerStripRow({
-  kind,
   text,
   onRemove,
-  removeAriaLabel,
 }: {
-  kind: "queued" | "automation-event";
   text: string;
-  onRemove?: () => void;
-  removeAriaLabel: string;
+  onRemove: () => void;
 }) {
   const { t } = useTranslation();
-  const isAutomationEvent = kind === "automation-event";
-  const itemAriaLabel = isAutomationEvent
-    ? t(($) => {
-        return $.chat.queue.pendingAutomationEvent;
-      })
-    : t(($) => {
-        return $.chat.queue.queuedMessage;
-      });
-  const aboutAriaLabel = isAutomationEvent
-    ? t(($) => {
-        return $.chat.queue.aboutAutomationEvent;
-      })
-    : t(($) => {
-        return $.chat.queue.aboutQueuedMessage;
-      });
-  const itemTitle = isAutomationEvent
-    ? t(($) => {
-        return $.chat.queue.automationEvent;
-      })
-    : t(($) => {
-        return $.chat.queue.queuedMessage;
-      });
-  const itemDescription = isAutomationEvent
-    ? t(($) => {
-        return $.chat.queue.automationEventDescription;
-      })
-    : t(($) => {
-        return $.chat.queue.queuedMessageDescription;
-      });
+  const itemAriaLabel = t(($) => {
+    return $.chat.queue.pendingAutomationEvent;
+  });
+  const aboutAriaLabel = t(($) => {
+    return $.chat.queue.aboutAutomationEvent;
+  });
+  const itemTitle = t(($) => {
+    return $.chat.queue.automationEvent;
+  });
+  const itemDescription = t(($) => {
+    return $.chat.queue.automationEventDescription;
+  });
   return (
     <div
       role="listitem"
@@ -342,11 +306,7 @@ function ComposerStripRow({
               className="shrink-0 rounded-md p-1 text-emerald-800 transition-colors hover:bg-state-selected-hover focus-visible:bg-state-selected-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               aria-label={aboutAriaLabel}
             >
-              {isAutomationEvent ? (
-                <Bolt size={16} aria-hidden="true" />
-              ) : (
-                <ComposerQueueGlyph />
-              )}
+              <Bolt size={16} aria-hidden="true" />
             </button>
           }
         />
@@ -368,10 +328,10 @@ function ComposerStripRow({
       <IconTooltipButton
         type="button"
         className="shrink-0 rounded-lg p-1.5 text-muted-foreground/45 transition-colors hover:bg-state-selected-hover hover:text-sidebar-foreground focus-visible:bg-state-selected-hover focus-visible:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        onClick={() => {
-          onRemove?.();
-        }}
-        aria-label={removeAriaLabel}
+        onClick={onRemove}
+        aria-label={t(($) => {
+          return $.chat.queue.skipAutomationEvent;
+        })}
       >
         <X size={16} />
       </IconTooltipButton>
@@ -384,54 +344,25 @@ function PendingItemsStrip({ signals }: { signals: ComposerSignals }) {
   const pendingEvents =
     useLastResolved(signals.queue.pendingEvents$) ??
     ([] satisfies readonly ComposerPendingEvent[]);
-  const removeQueuedMessage = useSet(signals.queue.removeQueuedMessage$);
   const removeAutomationEvent = useSet(signals.queue.removeAutomationEvent$);
   const pageSignal = useGet(pageSignal$);
-  const queued = pendingEvents.filter((event) => {
-    return event.kind === "message";
-  });
-  const events = pendingEvents.filter((event) => {
-    return event.kind === "automation";
-  });
-  const count = queued.length + events.length;
-  const messageLabel = t(
-    ($) => {
-      return $.chat.queue.message;
-    },
-    {
-      count: queued.length,
-    },
-  );
+  if (pendingEvents.length === 0) {
+    return null;
+  }
   const eventLabel = t(
     ($) => {
       return $.chat.queue.event;
     },
     {
-      count: events.length,
+      count: pendingEvents.length,
     },
   );
-  const label =
-    queued.length > 0 && events.length > 0
-      ? t(
-          ($) => {
-            return $.chat.queue.itemsWaitingTogether;
-          },
-          {
-            messages: messageLabel,
-            events: eventLabel,
-          },
-        )
-      : t(
-          ($) => {
-            return $.chat.queue.itemsWaiting;
-          },
-          {
-            items: queued.length > 0 ? messageLabel : eventLabel,
-          },
-        );
-  if (count === 0) {
-    return null;
-  }
+  const label = t(
+    ($) => {
+      return $.chat.queue.itemsWaiting;
+    },
+    { items: eventLabel },
+  );
   return (
     <div className="relative z-0 mx-5 -mb-6 overflow-hidden rounded-xl bg-gray-50 dark:bg-gray-100">
       <div className="px-5 pt-3 pb-2">
@@ -439,25 +370,9 @@ function PendingItemsStrip({ signals }: { signals: ComposerSignals }) {
       </div>
       <div className="max-h-[200px] overflow-y-auto px-2 pb-7 pt-1" role="list">
         {pendingEvents.map((item) => {
-          return item.kind === "message" ? (
+          return (
             <ComposerStripRow
               key={item.id}
-              kind="queued"
-              text={item.text}
-              onRemove={() => {
-                detach(
-                  removeQueuedMessage(item.id, pageSignal),
-                  Reason.DomCallback,
-                );
-              }}
-              removeAriaLabel={t(($) => {
-                return $.chat.queue.removeQueuedMessage;
-              })}
-            />
-          ) : (
-            <ComposerStripRow
-              key={item.id}
-              kind="automation-event"
               text={
                 item.text ||
                 t(($) => {
@@ -470,9 +385,6 @@ function PendingItemsStrip({ signals }: { signals: ComposerSignals }) {
                   Reason.DomCallback,
                 );
               }}
-              removeAriaLabel={t(($) => {
-                return $.chat.queue.skipAutomationEvent;
-              })}
             />
           );
         })}

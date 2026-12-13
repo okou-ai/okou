@@ -25,7 +25,6 @@ import {
 import {
   buildRunWorkFolding,
   runWorkExpandedKeys$,
-  runWorkSectionForGroup,
   type RunWorkFolding,
   type RunWorkSection,
 } from "./run-work-folding.ts";
@@ -73,54 +72,6 @@ export const idleThinkingIndicatorsShown$ = computed((): Promise<boolean> => {
 export const idleRunFinished$ = computed((): Promise<boolean> => {
   return Promise.resolve(false);
 });
-
-export function splitQueuedEventsForThinkingIndicator(
-  groups: readonly ChatEventGroup[],
-): {
-  activeGroups: ChatEventGroup[];
-  queuedGroups: ChatEventGroup[];
-} {
-  const activeGroups: ChatEventGroup[] = [];
-  const queuedEvents: EnrichedChatEvent[] = [];
-
-  for (const group of groups) {
-    if (group.role !== "user") {
-      activeGroups.push(group);
-      continue;
-    }
-
-    const activeEvents: EnrichedChatEvent[] = [];
-    for (const event of group.events) {
-      if (event.isQueued) {
-        queuedEvents.push(event);
-      } else {
-        activeEvents.push(event);
-      }
-    }
-
-    if (activeEvents.length > 0) {
-      activeGroups.push({
-        ...group,
-        beginEventId: activeEvents[0]!.id,
-        events: activeEvents,
-      });
-    }
-  }
-
-  return {
-    activeGroups,
-    queuedGroups:
-      queuedEvents.length > 0
-        ? [
-            {
-              beginEventId: queuedEvents[0]!.id,
-              role: "user",
-              events: queuedEvents,
-            },
-          ]
-        : [],
-  };
-}
 
 // An assistant group whose events are all bookkeeping — a run's terminal event,
 // usage — puts nothing on screen, so it must not break a stack of user
@@ -170,25 +121,24 @@ function statusRowGroupId(
 }
 
 function buildChatThreadRowDrafts(
-  renderedGroups: readonly ChatEventGroup[],
+  activeGroups: readonly ChatEventGroup[],
   dateDividerFormats: ChatDateDividerFormats,
   includesTail: boolean,
   hasLaterReply: boolean,
 ): ChatThreadRowDraft[] {
-  const { activeGroups } =
-    splitQueuedEventsForThinkingIndicator(renderedGroups);
   const modelChanges = modelChangesByEventId(activeGroups);
   const runWorkFolding = buildRunWorkFolding(activeGroups, includesTail);
   const groups = runWorkFolding.visibleGroups;
-  const sections = groups.map((group) => {
-    return runWorkSectionForGroup(runWorkFolding, group);
-  });
+  const { sectionsByAnchorEventId } = runWorkFolding;
   const statusRowOwnerId = includesTail
     ? statusRowGroupId(groups, runWorkFolding)
     : null;
   let latestAssistant: ChatEventGroup | undefined;
-  const timelineEvents = groups.flatMap((group, index) => {
-    const rendersContent = groupRendersContent(group, sections[index] ?? null);
+  const timelineEvents = groups.flatMap((group) => {
+    const rendersContent = groupRendersContent(
+      group,
+      sectionsByAnchorEventId.get(group.beginEventId) ?? null,
+    );
     if (
       !hasLaterReply &&
       group.role === "assistant" &&
@@ -217,7 +167,8 @@ function buildChatThreadRowDrafts(
   // keeps the stack from springing open the moment a run finishes.
   let previousVisibleGroup: ChatEventGroup | undefined;
   return groups.map((group, index) => {
-    const runWorkSection = sections[index] ?? null;
+    const runWorkSection =
+      sectionsByAnchorEventId.get(group.beginEventId) ?? null;
     const stackFirstOnPrevious =
       previousVisibleGroup !== undefined &&
       previousVisibleGroup.role === "user" &&

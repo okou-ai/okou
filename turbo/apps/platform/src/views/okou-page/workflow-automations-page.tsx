@@ -66,7 +66,8 @@ import {
   formatWorkflowIntervalSeconds,
   githubAutomationFilterValueLabel,
   gmailAutomationSummary,
-  gmailAutomationTitle,
+  workflowEventTitle,
+  isGithubWorkflowAutomation,
   workflowTitle,
 } from "../workflows-page/workflow-shared.tsx";
 import {
@@ -493,7 +494,7 @@ export function humanReadableAutomationRuleLabel(
       return $.workflows.automations.rules.inboundWebhook;
     });
   }
-  return gmailAutomationTitle(automation);
+  return workflowEventTitle(automation.eventType);
 }
 
 function googleAutomationTypeLabel(
@@ -542,14 +543,7 @@ export function automationTypeLabel(
       return $.workflows.automations.types.gmail;
     });
   }
-  if (
-    automation.eventType === "github-pull-request" ||
-    automation.eventType === "github-deployment-status-created" ||
-    automation.eventType === "github-issue-comment-created" ||
-    automation.eventType === "github-pull-request-review-submitted" ||
-    automation.eventType === "github-workflow-job-completed" ||
-    automation.eventType === "github-workflow-run-completed"
-  ) {
+  if (isGithubWorkflowAutomation(automation)) {
     return i18n.t(($) => {
       return $.workflows.automations.types.github;
     });
@@ -602,14 +596,7 @@ export function AutomationListIcon({
     if (automation.eventType === "webhook-received") {
       return Link;
     }
-    if (
-      automation.eventType === "github-pull-request" ||
-      automation.eventType === "github-deployment-status-created" ||
-      automation.eventType === "github-issue-comment-created" ||
-      automation.eventType === "github-pull-request-review-submitted" ||
-      automation.eventType === "github-workflow-job-completed" ||
-      automation.eventType === "github-workflow-run-completed"
-    ) {
+    if (isGithubWorkflowAutomation(automation)) {
       return BrandGithub;
     }
     if (automation.eventType === "google-meet-transcript-generated") {
