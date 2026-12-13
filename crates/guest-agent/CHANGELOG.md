@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.124.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.124.0...guest-agent-v0.124.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **api:** trim injected prompts and fix stale agent guidance ([#55981](https://github.com/okou-ai/okou/issues/55981)) ([5bc1fb2](https://github.com/okou-ai/okou/commit/5bc1fb204a2af84ea686ab4eb3a7de4052ebf5f8))
+
+
+### Performance Improvements
+
+* **runner:** reuse unchanged skills across framework switches ([#55975](https://github.com/okou-ai/okou/issues/55975)) ([87432f1](https://github.com/okou-ai/okou/commit/87432f1f49591f7dcd540a794e711f2302a1220b))
+
 ## [0.124.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.123.0...guest-agent-v0.124.0) (2026-12-13)
 
 

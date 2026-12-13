@@ -17,6 +17,25 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.951.0](https://github.com/okou-ai/okou/compare/core-v8.950.1...core-v8.951.0) (2026-12-13)
+
+
+### Features
+
+* **core:** roll out browser remote desktop, codex ultrafast and live agent context to beta ([#55968](https://github.com/okou-ai/okou/issues/55968)) ([71d5a34](https://github.com/okou-ai/okou/commit/71d5a34ccd80e5c79f923a3e3e6e386884cb87fe))
+
+
+### Bug Fixes
+
+* **api:** trim injected prompts and fix stale agent guidance ([#55981](https://github.com/okou-ai/okou/issues/55981)) ([5bc1fb2](https://github.com/okou-ai/okou/commit/5bc1fb204a2af84ea686ab4eb3a7de4052ebf5f8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.26.1
+
 ## [8.950.1](https://github.com/okou-ai/okou/compare/core-v8.950.0...core-v8.950.1) (2026-12-13)
 
 

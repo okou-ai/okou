@@ -14,6 +14,32 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1272.0](https://github.com/okou-ai/okou/compare/app-v0.1271.0...app-v0.1272.0) (2026-12-13)
+
+
+### Features
+
+* **core:** roll out browser remote desktop, codex ultrafast and live agent context to beta ([#55968](https://github.com/okou-ai/okou/issues/55968)) ([71d5a34](https://github.com/okou-ai/okou/commit/71d5a34ccd80e5c79f923a3e3e6e386884cb87fe))
+
+
+### Performance Improvements
+
+* load get started details only when the menu opens ([#55957](https://github.com/okou-ai/okou/issues/55957)) ([82e8360](https://github.com/okou-ai/okou/commit/82e8360f9aab327a67170672ddc366ce6cb764dd))
+
+
+### Reverts
+
+* restore app translation selectors and explicit api route policies ([#55964](https://github.com/okou-ai/okou/issues/55964)) ([219a686](https://github.com/okou-ai/okou/commit/219a686b9813f5c68de20ad110678ed034fdf9bf))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.26.1
+    * @okouai/core bumped to 8.951.0
+    * @okouai/ui bumped to 1.29.3
+
 ## [0.1271.0](https://github.com/okou-ai/okou/compare/app-v0.1270.0...app-v0.1271.0) (2026-12-13)
 
 

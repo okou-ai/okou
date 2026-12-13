@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.1](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.0...runner-provider-v0.28.1) (2026-12-13)
+
+
+### Performance Improvements
+
+* **runner:** reuse unchanged skills across framework switches ([#55975](https://github.com/okou-ai/okou/issues/55975)) ([87432f1](https://github.com/okou-ai/okou/commit/87432f1f49591f7dcd540a794e711f2302a1220b))
+
 ## [0.28.0](https://github.com/okou-ai/okou/compare/runner-provider-v0.27.14...runner-provider-v0.28.0) (2026-12-13)
 
 
