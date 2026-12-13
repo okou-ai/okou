@@ -186,6 +186,30 @@ describe("Phone Use CLI", () => {
       expect.stringContaining('"status": "succeeded"'),
     );
   });
+  it("validates --connection-id as a UUID and rejects the retired --channel-id alias", async () => {
+    const observe = phoneUseCommand.commands.find((command) => {
+      return command.name() === "observe";
+    });
+    expect(observe).toBeDefined();
+    observe?.exitOverride().configureOutput({ writeErr: () => {} });
+    const program = () => {
+      return new Command()
+        .exitOverride()
+        .configureOutput({ writeErr: () => {} })
+        .addCommand(phoneUseCommand);
+    };
+    await expect(
+      program().parseAsync(["phone-use", "observe", "--connection-id", "bad"], {
+        from: "user",
+      }),
+    ).rejects.toThrow("Expected a UUID for the iOS connection");
+    await expect(
+      program().parseAsync(
+        ["phone-use", "observe", "--channel-id", randomUUID()],
+        { from: "user" },
+      ),
+    ).rejects.toThrow("unknown option '--channel-id'");
+  });
   it("reads a completed receipt from an older caller without resubmitting input", async () => {
     const id = randomUUID();
     const operation = {
