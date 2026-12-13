@@ -787,71 +787,84 @@ internal class ChatListInterruptedSwipeTest : ChatListInteractionFixture() {
             pin.assertDoesNotExist()
         }
     }
+}
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h320dp", application = TestOkouApplication::class)
+internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
     @Test
-    @Config(qualifiers = "en-rUS-w400dp-h320dp")
     fun rollbackRestoresAPartiallyVisibleChat() {
         assertClippedRollback(ChatListFilter.Inbox, scrollFromTop = 18.dp)
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w400dp-h320dp")
     fun rollbackRestoresTheVisiblePartOfThePinSeparator() {
         assertClippedRollback(ChatListFilter.Inbox, scrollFromTop = (-4).dp)
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w400dp-h320dp")
     fun rollbackRestoresTheVisiblePartOfTheArchivedHeader() {
         assertClippedRollback(ChatListFilter.Archived, scrollFromTop = (-24).dp)
     }
 
-    private fun assertClippedRollback(filter: ChatListFilter, scrollFromTop: Dp) {
-        val state = showProjectPair(chat(MENU_CHAT_C, "Pin", MENU_TEST_DATE), filter)
+    @Test
+    fun rollbackRestoresTheClippedDividerAfterTheListReachesTheEnd() {
+        assertClippedRollback(ChatListFilter.Inbox, (-4).dp, nearEnd = true)
+    }
+
+    @Test
+    fun rollbackRestoresTheClippedProjectHeaderAfterTheListReachesTheEnd() {
+        assertClippedRollback(ChatListFilter.Archived, (-4).dp, nearEnd = true)
+    }
+
+    @Test
+    fun rollbackTracksTheClippedDividerWhenSyncAddsAPinAtTheEnd() {
+        assertClippedRollback(ChatListFilter.Inbox, (-4).dp, nearEnd = true, addPin = true)
+    }
+
+    private fun assertClippedRollback(
+        filter: ChatListFilter,
+        scrollFromTop: Dp,
+        nearEnd: Boolean = false,
+        addPin: Boolean = false,
+    ) {
+        val state =
+            showProjectPair(
+                chat(MENU_CHAT_C, "Pin", MENU_TEST_DATE),
+                filter,
+                extraRows = if (nearEnd) 3 else 8,
+            )
         val initial = state.value
         scrollFromChatTop(MENU_CHAT_A, scrollFromTop)
         val row = compose.onNodeWithTag("chat_$MENU_CHAT_A")
         val original = row.getUnclippedBoundsInRoot()
         // Reverse near the end, when the visible height can already round to zero.
         val positions =
-            swipeAndTrackNextRow(interruptAt = 13) {
+            swipeAndTrackNextRow(interruptAt = 13) { advance ->
                 compose.runOnIdle { state.value = initial }
+                if (addPin) {
+                    // Change the divider's index as the list scrolls back to it.
+                    advance(3)
+                    compose.runOnIdle {
+                        val pin =
+                            chat("new-pin", "New pin", MENU_TEST_DATE)
+                                .copy(projectId = MENU_PROJECT)
+                        state.value = initial.copy(threads = listOf(pin) + initial.threads)
+                    }
+                }
             }
-        assertTrue("Expected a reversal: $positions", positions.min() < original.bottom)
+        val lowest = positions.min()
+        assertTrue("Expected a reversal: $positions", lowest < original.bottom)
+        if (nearEnd) {
+            assertTrue("Expected the list to reach its end: $positions", lowest > original.top)
+            val returning = positions.drop(positions.indexOf(lowest))
+            assertTrue(
+                "Unexpected reversal: $positions",
+                returning.zipWithNext().all { (a, b) -> a <= b },
+            )
+        }
         assertEquals(original.bottom, positions.last())
         assertEquals(original, row.assertIsDisplayed().getUnclippedBoundsInRoot())
-    }
-
-    private fun showProjectPair(
-        upper: ConfirmedChat,
-        filter: ChatListFilter = ChatListFilter.Inbox,
-    ): MutableState<ChatListUiState> {
-        val archived = filter == ChatListFilter.Archived
-        val initial =
-            projectList(
-                    upper.copy(projectId = MENU_PROJECT),
-                    chat(MENU_CHAT_A, "Child").copy(projectId = MENU_PROJECT, archived = archived),
-                    chat(MENU_CHAT_B, "Next").copy(archived = archived),
-                    *Array(8) { chat("next-$it", "Next $it").copy(archived = archived) },
-                )
-                .copy(filter = filter)
-        val state = mutableStateOf(initial)
-        setChatListContent(
-            state,
-            expandProjects = setOf(MENU_PROJECT),
-            performRowAction = { id, action ->
-                state.value =
-                    state.value.copy(
-                        threads =
-                            state.value.threads.map {
-                                if (it.id == id) it.copy(archived = action == ChatRowAction.Archive)
-                                else it
-                            },
-                    )
-                true
-            },
-        )
-        return state
     }
 }
 
@@ -2042,6 +2055,39 @@ internal abstract class ChatListInteractionFixture {
                     hasArchiveMetadata = true,
                 ),
         )
+
+    protected fun showProjectPair(
+        upper: ConfirmedChat,
+        filter: ChatListFilter = ChatListFilter.Inbox,
+        extraRows: Int = 8,
+    ): MutableState<ChatListUiState> {
+        val archived = filter == ChatListFilter.Archived
+        val initial =
+            projectList(
+                    upper.copy(projectId = MENU_PROJECT),
+                    chat(MENU_CHAT_A, "Child").copy(projectId = MENU_PROJECT, archived = archived),
+                    chat(MENU_CHAT_B, "Next").copy(archived = archived),
+                    *Array(extraRows) { chat("next-$it", "Next $it").copy(archived = archived) },
+                )
+                .copy(filter = filter)
+        val state = mutableStateOf(initial)
+        setChatListContent(
+            state,
+            expandProjects = setOf(MENU_PROJECT),
+            performRowAction = { id, action ->
+                state.value =
+                    state.value.copy(
+                        threads =
+                            state.value.threads.map {
+                                if (it.id == id) it.copy(archived = action == ChatRowAction.Archive)
+                                else it
+                            },
+                    )
+                true
+            },
+        )
+        return state
+    }
 
     protected fun scrollFromChatTop(id: String, distance: Dp) {
         val list = compose.onNodeWithTag("chat_list").performScrollToKey(id)

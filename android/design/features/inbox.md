@@ -225,10 +225,12 @@ row must settle without bouncing, including in a group with no visible
 header or separator.
 
 If closing the row brings the list to its end, reverse the automatic
-scroll as the row returns. Track the first remaining visible row if
-sync adds or removes chats above it, even when the original top chat
-disappears. Keep the last row above the floating action when already
-at the end. Leave the user's own scrolling in control.
+scroll as the row returns. If a separator or Project header was partly
+above the viewport, restore the same visible portion as it expands.
+Track the first remaining visible row if sync adds or removes chats
+above it, even when the original top chat disappears. Keep the last
+row above the floating action when already at the end. Leave the user's
+own scrolling in control.
 At zero animation scale update directly. Keep system-edge gestures, list
 anchoring, and confirmed Undo. Menu actions and background list updates do
 not initiate swipe completion motion.
@@ -705,7 +707,10 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   below a pin and reverse the write while the separator is closing. Verify
   that the following row stays at the same height above the floating action
   throughout. Repeat just short of the end and verify the original offset
-  returns. During rollback, sync a new pin above the viewport or remove
+  returns. Leave only the bottom 4dp of the separator visible at the top.
+  Reverse the swipe after the list reaches its end and check that the same
+  4dp remain visible. Repeat with a Project header in Archived.
+  During rollback, sync a new pin above the viewport or remove
   one there. Remove the partially visible top pin as well. Verify the
   remaining chats return to their original positions. Repeat with the
   chat partially above the screen while the list is at its end. Scroll
