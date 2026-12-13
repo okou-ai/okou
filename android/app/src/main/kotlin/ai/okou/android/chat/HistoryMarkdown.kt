@@ -730,18 +730,11 @@ private fun HistoryMarkdownContent(
                         is ConversationActionBlock.Unavailable ->
                             ConversationUnavailableActionCard(
                                 Modifier.conversationFrame(),
-                                retiredShell = insert.block.retiredShell,
+                                retiredRemoteAccess = insert.block.retiredRemoteAccess,
                             )
                         is ConversationActionBlock.RemoteDevice ->
                             RemoteDeviceApprovalCard(
                                 insert.block.request,
-                                Modifier.conversationFrame(),
-                            )
-                        is ConversationActionBlock.RemoteAuthorization ->
-                            RemoteAuthorizationCard(
-                                insert.block,
-                                links,
-                                "$focusPrefix/${insert.start}",
                                 Modifier.conversationFrame(),
                             )
                         is ConversationActionBlock.Connector ->
@@ -2512,11 +2505,11 @@ private fun renderHistoryMarkdownNode(
                         if (length == start) append(readOnlyArtifact.defaultTitle)
                         return
                     }
-                    // A retired Shell link still has a valid label in the share preview.
+                    // Retired remote-access links still keep a readable label in the share preview.
                     if (
                         conversationLink(node.destination) != null ||
                             TrustedPlatformUrls.parseTrustedPlatformUrl(node.destination)
-                                ?.let(::isRetiredShellAuthorizationUrl) == true
+                                ?.let(::isRetiredRemoteAuthorizationUrl) == true
                     ) {
                         if (length == start) append(node.destination)
                         return

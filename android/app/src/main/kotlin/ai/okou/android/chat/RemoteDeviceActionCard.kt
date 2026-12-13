@@ -137,27 +137,3 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
         }
     }
 }
-
-@Composable
-internal fun RemoteAuthorizationCard(
-    action: ConversationActionBlock.RemoteAuthorization,
-    links: ConversationLinkActions?,
-    focusKey: String,
-    modifier: Modifier = Modifier,
-) {
-    val link = conversationLink(action.originalUrl) as? ConversationLink.Web
-    FailureFeedbackCard(
-        R.string.chat_remote_access,
-        modifier,
-        testTag = "remote_authorization_card",
-    ) {
-        ConversationActionText(stringResource(R.string.chat_remote_browser_handoff, "Computer Use"))
-        if (link != null && links?.canOpen(link) == true) {
-            ConversationActionButtons {
-                Button(onClick = { links.open(link, focusKey) }) {
-                    Text(stringResource(R.string.chat_continue_authorization))
-                }
-            }
-        }
-    }
-}
