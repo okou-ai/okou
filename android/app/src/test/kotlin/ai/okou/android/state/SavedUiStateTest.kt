@@ -871,11 +871,7 @@ class SavedUiStateTest {
             val editing = rememberJournalEditor(text, "thread")
             OkouTheme(false) {
                 OutlinedTextField(
-                    value = editing.value,
-                    onValueChange = {
-                        editing.edit(it)
-                        text = it.text
-                    },
+                    state = editing.state,
                     enabled = text != null,
                     modifier = Modifier.testTag("journal_editor"),
                 )

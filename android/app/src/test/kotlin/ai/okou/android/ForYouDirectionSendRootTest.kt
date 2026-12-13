@@ -428,7 +428,7 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
         val ready =
             label(
                 R.string.chat_attachment_type_size,
-                label(R.string.chat_attachment_type_file),
+                label(R.string.chat_attachment_type_text),
                 size,
             )
         compose.waitUntil(10_000) {

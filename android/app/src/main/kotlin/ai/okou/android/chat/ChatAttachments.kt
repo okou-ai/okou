@@ -4,8 +4,10 @@ import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant9
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant9Type
 import android.content.ContentResolver
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -88,13 +90,137 @@ internal class AttachmentSourceUnavailable(cause: Exception? = null) :
 
 internal class AttachmentTooLarge : IOException("The selected attachment exceeds 512 MiB")
 
-internal fun ContentResolver.attachmentMetadata(uri: Uri): DraftChatAttachment {
+private const val FallbackAttachmentMimeType = "application/octet-stream"
+private const val MaxAttachmentFilenameLength = 255
+private const val MaxAttachmentMimeLength = 200
+
+private val SupplementalMimeExtensions =
+    mapOf(
+        "image/avif" to "avif",
+        "image/heic" to "heic",
+        "image/heif" to "heif",
+        "image/webp" to "webp",
+        "text/markdown" to "md",
+    )
+
+private val SupplementalExtensionMimes =
+    SupplementalMimeExtensions.entries.associate { (mime, ext) -> ext to mime }
+
+internal fun String?.isCursorMimeType(): Boolean {
+    val normalized = this?.substringBefore(';')?.trim()?.lowercase(Locale.US) ?: return false
+    return normalized.startsWith("vnd.android.cursor.item/") ||
+        normalized.startsWith("vnd.android.cursor.dir/")
+}
+
+internal fun String?.toConcreteMimeType(): String? {
+    val normalized =
+        this?.substringBefore(';')?.trim()?.lowercase(Locale.US)?.takeIf {
+            it.isNotEmpty() && it.length <= MaxAttachmentMimeLength
+        } ?: return null
+    val slash = normalized.indexOf('/')
+    if (slash <= 0 || slash == normalized.lastIndex || normalized.indexOf('/', slash + 1) >= 0) {
+        return null
+    }
+    val type = normalized.substring(0, slash)
+    val subtype = normalized.substring(slash + 1)
+    if (type == "*" || subtype == "*" || subtype.contains('*')) return null
+    if (normalized.isCursorMimeType()) return null
+    return normalized
+}
+
+internal fun String?.toSpecificMimeType(): String? =
+    toConcreteMimeType()?.takeUnless { it == FallbackAttachmentMimeType }
+
+internal fun mimeTypeFromFilename(filename: String?): String? {
+    val name = filename?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val dot = name.lastIndexOf('.')
+    if (dot < 0 || dot == name.lastIndex) return null
+    val ext = name.substring(dot + 1).lowercase(Locale.US)
+    if (ext.isEmpty() || ext.any { !it.isLetterOrDigit() }) return null
+    return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext).toSpecificMimeType()
+        ?: SupplementalExtensionMimes[ext]
+}
+
+internal fun extensionForMimeType(mimeType: String): String? {
+    val specific = mimeType.toSpecificMimeType() ?: return null
+    return MimeTypeMap.getSingleton()
+        .getExtensionFromMimeType(specific)
+        ?.lowercase(Locale.US)
+        ?.takeIf { it.isNotBlank() } ?: SupplementalMimeExtensions[specific]
+}
+
+internal fun normalizeAttachmentFilename(rawName: String?, resolvedMime: String): String {
+    val base =
+        rawName?.trim()?.takeIf { it.isNotEmpty() }?.take(MaxAttachmentFilenameLength)
+            ?: "attachment"
+    val derivedExt = extensionForMimeType(resolvedMime) ?: return base
+    val dot = base.lastIndexOf('.')
+    val currentExt =
+        if (dot > 0 && dot < base.lastIndex) base.substring(dot + 1).lowercase(Locale.US) else null
+    if (currentExt != null) {
+        if (currentExt == derivedExt) return base
+        val currentMime =
+            MimeTypeMap.getSingleton().getMimeTypeFromExtension(currentExt).toSpecificMimeType()
+                ?: SupplementalExtensionMimes[currentExt]
+        if (currentMime.equals(resolvedMime, ignoreCase = true)) return base
+        if (
+            resolvedMime.equals("text/plain", ignoreCase = true) &&
+                currentExt.length <= 8 &&
+                currentExt.all { it.isLetterOrDigit() }
+        ) {
+            return base
+        }
+    }
+    val suffix = ".$derivedExt"
+    val stemMax = (MaxAttachmentFilenameLength - suffix.length).coerceAtLeast(1)
+    return base.take(stemMax) + suffix
+}
+
+internal fun sniffStagedImageMimeType(file: File): String? =
+    try {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, options)
+        options.outMimeType.toSpecificMimeType()
+    } catch (_: Throwable) {
+        null
+    }
+
+internal fun finalizeStagedAttachment(
+    attachment: DraftChatAttachment,
+    file: File,
+    size: Long,
+): DraftChatAttachment {
+    val currentMime = attachment.contentType.toSpecificMimeType()
+    val resolvedMime =
+        if (currentMime != null) currentMime
+        else sniffStagedImageMimeType(file) ?: FallbackAttachmentMimeType
+    val resolvedFilename =
+        if (resolvedMime == attachment.contentType) attachment.filename
+        else normalizeAttachmentFilename(attachment.filename, resolvedMime)
+    return attachment.copy(
+        staged = true,
+        size = size,
+        contentType = resolvedMime,
+        filename = resolvedFilename,
+    )
+}
+
+internal fun ContentResolver.attachmentMetadata(
+    uri: Uri,
+    clipMimeHint: String? = null,
+): DraftChatAttachment {
     var filename = uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
     var size: Long? = null
-    var type: String? = null
+    var rawType: String? = null
+    var resolvedType: String? = null
     var failure: AttachmentFailure? = null
     try {
-        type = getType(uri)
+        rawType = getType(uri)
+        resolvedType = rawType.toSpecificMimeType()
+        if (resolvedType == null) {
+            resolvedType =
+                getStreamTypes(uri, "*/*")?.firstNotNullOfOrNull { it.toSpecificMimeType() }
+        }
         query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
             ?.use { cursor ->
                 if (cursor.moveToFirst()) {
@@ -110,10 +236,19 @@ internal fun ContentResolver.attachmentMetadata(uri: Uri): DraftChatAttachment {
     } catch (_: IllegalArgumentException) {
         failure = AttachmentFailure.SourceUnavailable
     }
+    val wildcardImage = rawType?.substringBefore(';')?.trim().equals("image/*", ignoreCase = true)
+    val extensionMime =
+        mimeTypeFromFilename(filename)?.takeUnless { wildcardImage && !it.isAttachmentImage }
+    val contentType =
+        resolvedType
+            ?: clipMimeHint.toSpecificMimeType()
+            ?: extensionMime
+            ?: FallbackAttachmentMimeType
+    val normalizedName = normalizeAttachmentFilename(filename, contentType)
     return DraftChatAttachment(
         UUID.randomUUID().toString(),
-        filename?.takeIf { it.isNotBlank() }?.take(255) ?: "attachment",
-        type?.takeIf { it.isNotBlank() && it.length <= 200 } ?: "application/octet-stream",
+        normalizedName,
+        contentType,
         size,
         failure = if ((size ?: 0) > MaxChatAttachmentBytes) AttachmentFailure.TooLarge else failure,
     )
