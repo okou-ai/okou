@@ -3415,8 +3415,8 @@ function PresentationSuggestions({
           eventId={eventId}
           actions={actions}
           labels={labels}
-          onSelect={(label) => {
-            selectOrAppendComposerText(label, { landed: true });
+          onSelect={(prompt) => {
+            selectOrAppendComposerText(prompt, { landed: true });
           }}
         />
       ) : null}
@@ -3435,11 +3435,17 @@ function PresentationSuggestionChips({
   readonly eventId: string;
   readonly actions: readonly PresentationDeliveryAction[];
   readonly labels: Readonly<Record<PresentationDeliveryAction, string>>;
-  readonly onSelect: (label: string) => void;
+  readonly onSelect: (prompt: string) => void;
 }) {
   const { t } = useTranslation();
+  const prompts = {
+    ...labels,
+    video: t(($) => {
+      return $.chat.presentationActions.videoPrompt;
+    }),
+  };
   const followups = actions.map((action): ChatRecommendedFollowup => {
-    return { kind: "talk", prompt: labels[action] };
+    return { kind: "talk", prompt: prompts[action] };
   });
   return (
     <div
@@ -3476,7 +3482,7 @@ function PresentationSuggestionChips({
                 followup: { kind: "talk" },
                 presentationAction: action,
               });
-              onSelect(labels[action]);
+              onSelect(prompts[action]);
             }}
           >
             <Icon aria-hidden />
