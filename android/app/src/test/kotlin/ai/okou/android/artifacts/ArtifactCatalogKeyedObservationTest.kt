@@ -1,0 +1,531 @@
+package ai.okou.android.artifacts
+
+import ai.okou.android.CHAT_IN_PROJECT
+import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.ChatListApiFixture
+import ai.okou.android.TestOkouApplication
+import ai.okou.android.jsonResponse
+import androidx.lifecycle.ViewModelStore
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import okhttp3.mockwebserver.MockResponse
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
+class ArtifactCatalogKeyedObservationTest {
+    @Test
+    fun concurrentObserversRetainInactiveResourcesAndDoNotMutateLruOrder() =
+        runTest(timeout = 15.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val owners = ViewModelStore()
+            try {
+                ChatListApiFixture().use { api ->
+                    val catalogRequests = CopyOnWriteArrayList<String>()
+                    val detailRequests = CopyOnWriteArrayList<String>()
+                    api.commandResponse = { request ->
+                        val url = checkNotNull(request.requestUrl)
+                        val path = url.encodedPath
+                        when {
+                            path == "/api/artifacts/catalog" -> {
+                                val threadId = url.queryParameter("chatThreadId") ?: "workspace"
+                                catalogRequests += threadId
+                                jsonResponse(singleCatalog("art-$threadId"))
+                            }
+                            path.startsWith("/api/artifacts/catalog/") -> {
+                                val id = path.removePrefix("/api/artifacts/catalog/")
+                                detailRequests += id
+                                val bodyUrl = api.server.url("/artifact-bytes/$id").toString()
+                                jsonResponse(
+                                    fileDetail(
+                                        id = id,
+                                        title = "Doc $id",
+                                        sourceChatId = CHAT_PERSONAL,
+                                        fileUrl = bodyUrl,
+                                    ),
+                                )
+                            }
+                            path.startsWith("/artifact-bytes/") -> {
+                                val id = path.removePrefix("/artifact-bytes/")
+                                MockResponse().setBody("Body for $id")
+                            }
+                            path.endsWith("/relations/children") -> jsonResponse("""{"items":[]}""")
+                            path.endsWith("/relations/communications") ->
+                                jsonResponse(
+                                    """{"items":[{"threadId":"$CHAT_IN_PROJECT","title":"Related to $path","status":"idle","sentCount":1,"receivedCount":1,"lastMessageAt":"2026-01-02T00:00:00Z"}]}""",
+                                )
+                            else -> null
+                        }
+                    }
+
+                    val model =
+                        ArtifactCatalogModel(api.service.artifacts) {
+                            throw AssertionError("Unexpected session failure", it)
+                        }
+                    owners.put("catalog", model)
+
+                    // 1. Load 8 chat catalogs (fills the 8-entry LRU), then passively observe
+                    // chat 1 without mutating LRU order, then load chat 9 so chat 1 is evicted.
+                    val threadIds =
+                        (1..9).map { "10000000-1000-4000-8000-" + it.toString().padStart(12, '0') }
+                    val queries = threadIds.map { ArtifactQuery(chatThreadId = it) }
+                    model.setActive(true, queries.first())
+                    model.observeCatalog(queries.first()).first {
+                        it.page != null && it.reading == null
+                    }
+                    for (index in 1..7) {
+                        model.query(queries[index], debounce = false)
+                        model.observeCatalog(queries[index]).first {
+                            it.page != null && it.reading == null
+                        }
+                    }
+                    val requestsBeforePassiveCatalog = catalogRequests.size
+                    assertEquals(
+                        listOf("art-${threadIds.first()}"),
+                        model.observeCatalog(queries[0]).value.page?.items?.map { it.id },
+                    )
+                    val passiveCatalogCollector =
+                        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                            model.observeCatalog(queries[0]).collect {}
+                        }
+                    runCurrent()
+                    passiveCatalogCollector.cancel()
+                    assertEquals(requestsBeforePassiveCatalog, catalogRequests.size)
+
+                    model.query(queries[8], debounce = false)
+                    model.observeCatalog(queries[8]).first {
+                        it.page != null && it.reading == null
+                    }
+                    assertNull(model.observeCatalog(queries[0]).value.catalog)
+                    assertNotNull(model.observeCatalog(queries[1]).value.catalog)
+
+                    // 2. Load 3 document previews (fills the 3-document LRU), passively observe
+                    // doc-1 without refreshing LRU order, then load doc-4 so doc-1 is evicted.
+                    for (id in listOf("doc-1", "doc-2", "doc-3")) {
+                        model.select(id)
+                        model.observePreview(id).first { it?.content is ArtifactContent.Text }
+                    }
+                    val requestsBeforePassivePreview = detailRequests.size
+                    assertNotNull(model.observePreview("doc-1").value?.content)
+                    val passivePreviewCollector =
+                        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                            model.observePreview("doc-1").collect {}
+                        }
+                    runCurrent()
+                    passivePreviewCollector.cancel()
+                    assertEquals(requestsBeforePassivePreview, detailRequests.size)
+
+                    model.select("doc-4")
+                    model.observePreview("doc-4").first { it?.content is ArtifactContent.Text }
+                    assertNull(model.observePreview("doc-1").value)
+                    assertNotNull(model.observePreview("doc-2").value?.content)
+                    assertNotNull(model.observePreview("doc-3").value?.content)
+                    assertNotNull(model.observePreview("doc-4").value?.content)
+
+                    // 3. Concurrent active + inactive catalog observers keep confirmed artifacts,
+                    // related chats, and workflows for inactive Chat A while Chat B is active.
+                    val queryA = ArtifactQuery(chatThreadId = CHAT_PERSONAL)
+                    val queryB = ArtifactQuery(chatThreadId = CHAT_IN_PROJECT)
+                    model.relatedWorkflowIds(CHAT_PERSONAL, setOf("referenced-workflow"))
+                    model.query(queryA, debounce = false)
+                    model.observeCatalog(queryA).first {
+                        it.page != null &&
+                            it.reading == null &&
+                            it.relatedChats.confirmed != null &&
+                            !it.relatedChats.checking &&
+                            it.workflows.confirmed != null &&
+                            !it.workflows.checking
+                    }
+
+                    val observedA = mutableListOf<ArtifactCatalogState>()
+                    val collectorA =
+                        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                            model.observeCatalog(queryA).collect { observedA += it }
+                        }
+                    try {
+                        val requestsBeforeSwitch = catalogRequests.size
+                        model.query(queryB, debounce = false)
+                        model.observeCatalog(queryB).first {
+                            it.page != null && it.reading == null
+                        }
+                        runCurrent()
+
+                        val inactiveA = observedA.last()
+                        assertEquals(queryA, inactiveA.query)
+                        assertEquals(
+                            listOf("art-$CHAT_PERSONAL"),
+                            inactiveA.page?.items?.map { it.id },
+                        )
+                        assertNotNull(inactiveA.relatedChats.confirmed)
+                        assertNotNull(inactiveA.workflows.confirmed)
+                        assertNull(inactiveA.reading)
+                        assertEquals(
+                            requestsBeforeSwitch + 1,
+                            catalogRequests.size,
+                        )
+
+                        // Clearing workflow references for inactive Chat A drops cached workflows.
+                        model.relatedWorkflowIds(CHAT_PERSONAL, emptySet())
+                        runCurrent()
+                        assertNull(observedA.last().workflows.confirmed)
+                        assertNull(model.observeCatalog(queryA).value.workflows.confirmed)
+                    } finally {
+                        collectorA.cancel()
+                    }
+                    model.setActive(false)
+                }
+            } finally {
+                owners.clear()
+                Dispatchers.resetMain()
+            }
+        }
+
+    @Test
+    fun inactiveChatRevocationEvictsAffectedCatalogAndPreviewsWhileRetainingOtherChats() =
+        runTest(timeout = 15.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val owners = ViewModelStore()
+            val loadingStarted = CountDownLatch(1)
+            val releaseLoading = CountDownLatch(1)
+            try {
+                ChatListApiFixture().use { api ->
+                    api.commandResponse = { request ->
+                        val url = checkNotNull(request.requestUrl)
+                        val path = url.encodedPath
+                        when {
+                            path == "/api/artifacts/catalog" -> {
+                                val threadId = checkNotNull(url.queryParameter("chatThreadId"))
+                                jsonResponse(singleCatalog("art-$threadId"))
+                            }
+                            path == "/api/artifacts/catalog/art-a" ->
+                                jsonResponse(
+                                    fileDetail(
+                                        id = "art-a",
+                                        title = "Chat A note",
+                                        sourceChatId = CHAT_PERSONAL,
+                                        fileUrl =
+                                            api.server.url("/artifact-bytes/art-a").toString(),
+                                    ),
+                                )
+                            path == "/api/artifacts/catalog/art-unknown" ->
+                                jsonResponse(
+                                    fileDetail(
+                                        id = "art-unknown",
+                                        title = "Unknown source note",
+                                        sourceChatId = null,
+                                        fileUrl =
+                                            api.server
+                                                .url("/artifact-bytes/art-unknown")
+                                                .toString(),
+                                    ),
+                                )
+                            path == "/api/artifacts/catalog/art-b" ->
+                                jsonResponse(
+                                    fileDetail(
+                                        id = "art-b",
+                                        title = "Chat B note",
+                                        sourceChatId = CHAT_IN_PROJECT,
+                                        fileUrl =
+                                            api.server.url("/artifact-bytes/art-b").toString(),
+                                    ),
+                                )
+                            path == "/api/artifacts/catalog/art-b-loading" -> {
+                                loadingStarted.countDown()
+                                check(releaseLoading.await(8, TimeUnit.SECONDS))
+                                jsonResponse(
+                                    fileDetail(
+                                        id = "art-b-loading",
+                                        title = "Chat B loading note",
+                                        sourceChatId = CHAT_IN_PROJECT,
+                                        fileUrl =
+                                            api.server
+                                                .url("/artifact-bytes/art-b-loading")
+                                                .toString(),
+                                    ),
+                                )
+                            }
+                            path.startsWith("/artifact-bytes/") -> {
+                                val id = path.removePrefix("/artifact-bytes/")
+                                MockResponse().setBody("Body $id")
+                            }
+                            path.endsWith("/relations/children") -> jsonResponse("""{"items":[]}""")
+                            path.endsWith("/relations/communications") ->
+                                jsonResponse("""{"items":[]}""")
+                            else -> null
+                        }
+                    }
+
+                    val unavailable = MutableStateFlow<Set<String>>(emptySet())
+                    val model =
+                        ArtifactCatalogModel(
+                            api.service.artifacts,
+                            unavailableThreads = unavailable,
+                        ) {
+                            throw AssertionError("Unexpected session failure", it)
+                        }
+                    owners.put("catalog", model)
+
+                    val queryA = ArtifactQuery(chatThreadId = CHAT_PERSONAL)
+                    val queryB = ArtifactQuery(chatThreadId = CHAT_IN_PROJECT)
+
+                    // Populate Chat A catalog + art-a + unknown-source preview, then switch to Chat
+                    // B
+                    // and art-b.
+                    model.setActive(true, queryA)
+                    model.observeCatalog(queryA).first { it.page != null && it.reading == null }
+                    model.select("art-a", sourceChatId = CHAT_PERSONAL)
+                    model.observePreview("art-a").first { it?.content is ArtifactContent.Text }
+                    model.select("art-unknown")
+                    model.observePreview("art-unknown").first {
+                        it?.content is ArtifactContent.Text
+                    }
+
+                    model.query(queryB, debounce = false)
+                    model.observeCatalog(queryB).first { it.page != null && it.reading == null }
+                    model.select("art-b", sourceChatId = CHAT_IN_PROJECT)
+                    model.observePreview("art-b").first { it?.content is ArtifactContent.Text }
+
+                    val catalogA = mutableListOf<ArtifactCatalogState>()
+                    val catalogB = mutableListOf<ArtifactCatalogState>()
+                    val previewA = mutableListOf<ArtifactPreviewState?>()
+                    val previewUnknown = mutableListOf<ArtifactPreviewState?>()
+                    val previewB = mutableListOf<ArtifactPreviewState?>()
+                    val previewUnloaded = mutableListOf<ArtifactPreviewState?>()
+                    val jobs =
+                        listOf(
+                            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                                model.observeCatalog(queryA).collect { catalogA += it }
+                            },
+                            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                                model.observeCatalog(queryB).collect { catalogB += it }
+                            },
+                            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                                model.observePreview("art-a").collect { previewA += it }
+                            },
+                            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                                model.observePreview("art-unknown").collect { previewUnknown += it }
+                            },
+                            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                                model.observePreview("art-b").collect { previewB += it }
+                            },
+                            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                                model.observePreview("unloaded-other").collect {
+                                    previewUnloaded += it
+                                }
+                            },
+                        )
+                    try {
+                        // Revoke inactive Chat A while Chat B catalog & preview are active.
+                        unavailable.value = setOf(CHAT_PERSONAL)
+                        runCurrent()
+
+                        assertEquals(
+                            ArtifactCatalogFailure.ChatUnavailable,
+                            catalogA.last().failedRead,
+                        )
+                        assertNull(catalogA.last().catalog)
+                        assertNull(catalogA.last().relatedChats.confirmed)
+                        assertNull(catalogA.last().workflows.confirmed)
+
+                        assertEquals(ArtifactProblem.Missing, previewA.last()?.problem)
+                        assertNull(previewA.last()?.content)
+                        assertEquals(ArtifactProblem.Missing, previewUnknown.last()?.problem)
+                        assertNull(previewUnknown.last()?.content)
+                        assertNull(previewUnloaded.last())
+
+                        // Chat B catalog and confirmed Chat B preview remain completely intact.
+                        assertNull(catalogB.last().failedRead)
+                        assertEquals(
+                            listOf("art-$CHAT_IN_PROJECT"),
+                            catalogB.last().page?.items?.map { it.id },
+                        )
+                        assertNull(previewB.last()?.problem)
+                        assertEquals(
+                            "Body art-b",
+                            (previewB.last()?.content as? ArtifactContent.Text)?.rendered?.text,
+                        )
+
+                        // An active loading preview in Chat B (info == null) must NOT be killed
+                        // when an unrelated Chat C becomes unavailable.
+                        model.select("art-b-loading", sourceChatId = CHAT_IN_PROJECT)
+                        runCurrent()
+                        check(loadingStarted.await(8, TimeUnit.SECONDS))
+                        unavailable.value = setOf(CHAT_PERSONAL, "chat-c")
+                        runCurrent()
+                        assertNull(model.observePreview("art-b-loading").value?.problem)
+                        releaseLoading.countDown()
+                        val loaded =
+                            model.observePreview("art-b-loading").first {
+                                it?.content is ArtifactContent.Text
+                            }
+                        assertEquals(
+                            "Body art-b-loading",
+                            (loaded?.content as? ArtifactContent.Text)?.rendered?.text,
+                        )
+
+                        // Recovery removes Chat A from unavailableThreads and allows reopening.
+                        unavailable.value = emptySet()
+                        runCurrent()
+                        assertNull(catalogA.last().failedRead)
+                        model.query(queryA, debounce = false)
+                        val reopened =
+                            model.observeCatalog(queryA).first {
+                                it.page != null && it.reading == null
+                            }
+                        assertEquals(
+                            listOf("art-$CHAT_PERSONAL"),
+                            reopened.page?.items?.map { it.id },
+                        )
+                    } finally {
+                        jobs.forEach { it.cancel() }
+                    }
+                    model.setActive(false)
+                }
+            } finally {
+                releaseLoading.countDown()
+                owners.clear()
+                Dispatchers.resetMain()
+            }
+        }
+
+    @Test
+    fun workspaceDenialNotifiesAllMountedAndResubscribedObserversAndClearResets() =
+        runTest(timeout = 15.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val owners = ViewModelStore()
+            try {
+                ChatListApiFixture().use { api ->
+                    api.commandResponse = { request ->
+                        val url = checkNotNull(request.requestUrl)
+                        val path = url.encodedPath
+                        when {
+                            path == "/api/artifacts/catalog" -> {
+                                val kind = url.queryParameter("kind") ?: "all"
+                                jsonResponse(singleCatalog("art-$kind"))
+                            }
+                            path.startsWith("/api/artifacts/catalog/") -> {
+                                val id = path.removePrefix("/api/artifacts/catalog/")
+                                jsonResponse(
+                                    fileDetail(
+                                        id = id,
+                                        title = "Title $id",
+                                        sourceChatId = null,
+                                        fileUrl = api.server.url("/artifact-bytes/$id").toString(),
+                                    ),
+                                )
+                            }
+                            path.startsWith("/artifact-bytes/") -> MockResponse().setBody("content")
+                            else -> null
+                        }
+                    }
+                    val model =
+                        ArtifactCatalogModel(api.service.artifacts) {
+                            throw AssertionError("Unexpected session failure", it)
+                        }
+                    owners.put("catalog", model)
+
+                    val all = ArtifactQuery(ArtifactFilter.All)
+                    val files = ArtifactQuery(ArtifactFilter.Files)
+                    val images = ArtifactQuery(ArtifactFilter.Images)
+                    model.setActive(true, all)
+                    model.observeCatalog(all).first { it.page != null && it.reading == null }
+                    model.select("art-all")
+                    model.observePreview("art-all").first { it?.content is ArtifactContent.Text }
+                    model.query(files, debounce = false)
+                    model.observeCatalog(files).first { it.page != null && it.reading == null }
+                    model.select("art-file")
+                    model.observePreview("art-file").first { it?.content is ArtifactContent.Text }
+
+                    val allCatalog = mutableListOf<ArtifactCatalogState>()
+                    val filesCatalog = mutableListOf<ArtifactCatalogState>()
+                    val allPreview = mutableListOf<ArtifactPreviewState?>()
+                    val filePreview = mutableListOf<ArtifactPreviewState?>()
+                    val jobs =
+                        listOf(
+                            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                                model.observeCatalog(all).collect { allCatalog += it }
+                            },
+                            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                                model.observeCatalog(files).collect { filesCatalog += it }
+                            },
+                            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                                model.observePreview("art-all").collect { allPreview += it }
+                            },
+                            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                                model.observePreview("art-file").collect { filePreview += it }
+                            },
+                        )
+                    try {
+                        model.evictDeniedCatalogs()
+                        runCurrent()
+
+                        assertEquals(ArtifactCatalogFailure.Denied, allCatalog.last().failedRead)
+                        assertNull(allCatalog.last().catalog)
+                        assertEquals(ArtifactCatalogFailure.Denied, filesCatalog.last().failedRead)
+                        assertNull(filesCatalog.last().catalog)
+                        assertEquals(ArtifactProblem.Denied, allPreview.last()?.problem)
+                        assertNull(allPreview.last()?.content)
+                        assertEquals(ArtifactProblem.Denied, filePreview.last()?.problem)
+                        assertNull(filePreview.last()?.content)
+
+                        // Unmounted queries subscribed after denial also observe Denied
+                        // immediately.
+                        assertEquals(
+                            ArtifactCatalogFailure.Denied,
+                            model.observeCatalog(images).value.failedRead,
+                        )
+                        assertEquals(
+                            ArtifactProblem.Denied,
+                            model.observePreview("unmounted-art").value?.problem,
+                        )
+
+                        // Clearing the ViewModel resets mounted observers cleanly.
+                        owners.clear()
+                        runCurrent()
+                        assertNull(allCatalog.last().failedRead)
+                        assertNull(allCatalog.last().catalog)
+                        assertNull(allPreview.last())
+                        assertNull(filePreview.last())
+                    } finally {
+                        jobs.forEach { it.cancel() }
+                    }
+                }
+            } finally {
+                owners.clear()
+                Dispatchers.resetMain()
+            }
+        }
+
+    private fun singleCatalog(id: String): String =
+        """{"artifacts":[{"id":"$id","title":"Artifact $id","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null}],"nextCursor":null}"""
+
+    private fun fileDetail(
+        id: String,
+        title: String,
+        sourceChatId: String?,
+        fileUrl: String,
+    ): String {
+        val source = sourceChatId?.let { """"$it"""" } ?: "null"
+        return """{"id":"$id","title":"$title","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null,"sourceChatThreadId":$source,"file":{"id":"$id","filename":"$id.md","contentType":"text/markdown","size":40,"url":"$fileUrl","previewImageUrl":null}}"""
+    }
+}

@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancelChildren
@@ -77,7 +78,6 @@ internal fun ArtifactVisibilityLifecycle(model: ArtifactCatalogModel?) {
 @Composable
 internal fun ArtifactDetailPane(
     model: ArtifactCatalogModel?,
-    state: ArtifactCatalogState,
     page: ArtifactPageState,
     selectedId: String?,
     fromAllSearch: Boolean,
@@ -97,7 +97,12 @@ internal fun ArtifactDetailPane(
     val startupBackFocus =
         if (previewStartedDuringStartup) remember(selectedId) { ArtifactPreviewBackFocus() }
         else null
-    val currentPreview = state.preview?.takeIf { it.id == selectedId }
+    val currentPreview =
+        if (model != null && selectedId != null) {
+            remember(model, selectedId) { model.observePreview(selectedId) }
+                .collectAsStateWithLifecycle()
+                .value
+        } else null
     val previewRecovery = startupRecovery.takeIf {
         selectedId != null && currentPreview?.hasReadResult != true
     }
@@ -150,7 +155,6 @@ internal fun ArtifactDetailPane(
             if (model != null && saveLauncher != null && previewRecovery == null) {
                 ArtifactSelectionPreview(
                     model,
-                    state,
                     page,
                     selectedId,
                     wide,
@@ -249,7 +253,6 @@ internal fun rememberArtifactSaveLauncher(
 @Composable
 internal fun ArtifactSelectionPreview(
     model: ArtifactCatalogModel,
-    state: ArtifactCatalogState,
     page: ArtifactPageState,
     selectedId: String,
     wide: Boolean,
@@ -292,15 +295,12 @@ internal fun ArtifactSelectionPreview(
         val id = selectedId
         val restoreSourceFocus = page.restoreSourceArtifactId == id
         val preview =
-            retainLivePageContent(interactive || state.preview?.id == id, state.preview)?.takeIf {
-                it.id == id
-            }
+            remember(model, id) { model.observePreview(id) }.collectAsStateWithLifecycle().value
         val original = preview?.access?.save.takeUnless { preview?.problem.isImageUnavailable }
         val imagePreview = preview ?: ArtifactPreviewState(id, null)
         val export =
             rememberArtifactExportControls(
                 model,
-                state,
                 page,
                 id,
                 saveLauncher,
@@ -500,7 +500,6 @@ internal data class ArtifactExportControls(
 @Composable
 internal fun rememberArtifactExportControls(
     model: ArtifactCatalogModel,
-    state: ArtifactCatalogState,
     page: ArtifactPageState,
     id: String,
     saveLauncher: ActivityResultLauncher<Intent>,
@@ -514,7 +513,9 @@ internal fun rememberArtifactExportControls(
         var pickerFailed by remember { mutableStateOf(false) }
         val actionFailures = remember { mutableStateListOf<FeedbackReceipt<Int>>() }
         var copyResult by remember { mutableStateOf<FeedbackReceipt<Int>?>(null) }
-        val saveResult = state.saveResult?.takeIf { it.first == id }
+        val activeSaveResult by model.saveResult.collectAsStateWithLifecycle()
+        val saveResult = activeSaveResult?.takeIf { it.first == id }
+        val saving = activeSaveResult?.second == ArtifactSaveResult.Saving
         ArtifactExportFeedback(
             snackbar,
             actionFailures.firstOrNull(),
@@ -526,14 +527,14 @@ internal fun rememberArtifactExportControls(
         )
         fun reportFailure(@StringRes message: Int) {
             copyResult = null
-            model.state.value.saveResult
+            model.saveResult.value
                 ?.takeIf { it.first == id && it.second == ArtifactSaveResult.Saved }
                 ?.let(model::dismissSaveSuccess)
             actionFailures.add(FeedbackReceipt(message))
         }
         fun beginExport(): Boolean {
-            val current = model.state.value
-            if (sharing || page.pickerArtifactId != null || current.saving) return false
+            val savingNow = model.saveResult.value?.second == ArtifactSaveResult.Saving
+            if (sharing || page.pickerArtifactId != null || savingNow) return false
             model.clearSaveConfirmation()
             return true
         }
@@ -566,7 +567,7 @@ internal fun rememberArtifactExportControls(
             }
         }
         ArtifactExportControls(
-            enabled = !state.saving && page.pickerArtifactId == null && !sharing,
+            enabled = !saving && page.pickerArtifactId == null && !sharing,
             sharing = sharing,
             snackbar = snackbar,
             result = if (pickerFailed) ArtifactSaveResult.Failed else saveResult?.second,

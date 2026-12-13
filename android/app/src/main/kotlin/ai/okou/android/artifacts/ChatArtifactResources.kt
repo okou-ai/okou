@@ -9,7 +9,6 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LivePageHost
 import ai.okou.android.LivePredictiveBackSpec
-import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
@@ -29,7 +28,6 @@ import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.restoreDirectoryFocus
-import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.DirectoryOpeningRow
@@ -68,14 +66,13 @@ internal fun ChatArtifactLinkPreview(
     onSource: ((ConfirmedChat) -> Unit)? = null,
     handleSystemBack: Boolean = true,
 ) {
-    val state by model.state.collectAsStateWithLifecycle()
     val initialKind = remember(model, link, threadId) { model.knownArtifactKind(link, threadId) }
     val page = rememberArtifactPageState { id ->
-        model.state.value.preview(id)?.info?.item?.kind
+        model.observePreview(id).value?.info?.item?.kind
     }
     val saveLauncher = rememberArtifactSaveLauncher(model, page)
-    InteractiveLifecycleStartEffect(model, link) {
-        model.select(link)
+    InteractiveLifecycleStartEffect(model, link, threadId) {
+        model.select(link, sourceChatId = threadId)
         model.setActive(true, showCatalog = false)
         onStopOrDispose { model.setActive(false) }
     }
@@ -83,13 +80,12 @@ internal fun ChatArtifactLinkPreview(
     Column(Modifier.fillMaxSize()) {
         ArtifactSelectionPreview(
             model,
-            state,
-            page,
-            link,
-            wide,
-            saveLauncher,
-            onClose,
-            R.string.back,
+            page = page,
+            selectedId = link,
+            wide = wide,
+            saveLauncher = saveLauncher,
+            onBack = onClose,
+            backLabel = R.string.back,
             threads = threads,
             onSource = onSource,
             openingIsImage = initialKind == ArtifactKind.Image,
@@ -116,15 +112,11 @@ internal fun ChatArtifactResources(
     viewport: IntSize = currentWindowSizeDp(),
     handleRootBack: Boolean = true,
 ) {
-    val current by model.state.collectAsStateWithLifecycle()
     val query = remember(threadId) { ArtifactQuery(chatThreadId = threadId) }
-    val state =
-        retainLivePageContent(
-            LocalDestinationInteractive.current || current.query == query,
-            current,
-        )
+    val state by
+        remember(model, query) { model.observeCatalog(query) }.collectAsStateWithLifecycle()
     val page = rememberArtifactPageState { id ->
-        model.state.value.preview(id)?.info?.item?.kind
+        model.observePreview(id).value?.info?.item?.kind
     }
     val focusReturn = remember(model, threadId) { DirectoryReturnFocus() }
     val inputMode = LocalInputModeManager.current
@@ -158,8 +150,8 @@ internal fun ChatArtifactResources(
         model.setActive(true, query)
         onStopOrDispose { model.setActive(false) }
     }
-    LaunchedWhenInteractive(model, selected, gallery) {
-        if (gallery == null) model.select(selected)
+    LaunchedWhenInteractive(model, selected, gallery, threadId) {
+        if (gallery == null) model.select(selected, sourceChatId = threadId)
     }
     LaunchedWhenInteractive(model, threadId, workflowIds) {
         model.relatedWorkflowIds(threadId, workflowIds)
@@ -244,13 +236,12 @@ internal fun ChatArtifactResources(
             is ResourcesPage.Preview ->
                 ArtifactSelectionPreview(
                     model,
-                    state,
-                    page,
-                    entry.id,
-                    wide,
-                    saveLauncher,
-                    ::back,
-                    R.string.chat_resources_back,
+                    page = page,
+                    selectedId = entry.id,
+                    wide = wide,
+                    saveLauncher = saveLauncher,
+                    onBack = ::back,
+                    backLabel = R.string.chat_resources_back,
                     threads = threads,
                     onSource = onSource,
                     scopeTitle = stringResource(R.string.chat_resources),
@@ -478,12 +469,19 @@ private fun ChatResourcesList(
                         val stillPresent =
                             when {
                                 key.startsWith("workflow:") ->
-                                    model.state.value.workflows.confirmed?.items?.any { item ->
-                                        item.id in workflowIds && "workflow:${item.id}" == key
-                                    } == true
+                                    model
+                                        .observeCatalog(query)
+                                        .value
+                                        .workflows
+                                        .confirmed
+                                        ?.items
+                                        ?.any { item ->
+                                            item.id in workflowIds && "workflow:${item.id}" == key
+                                        } == true
                                 key.startsWith("related:") -> {
                                     val relatedId = key.substringAfter(':')
-                                    val latestRelated = model.state.value.relatedChats
+                                    val latestRelated =
+                                        model.observeCatalog(query).value.relatedChats
                                     val forwardedStillPresent =
                                         forwarded?.threadId == relatedId &&
                                             relatedId in availableRelatedChats &&
@@ -656,7 +654,7 @@ private fun ChatResourcesList(
                             )
                         page.selectedId = item.id
                         page.restoreSourceArtifactId = null
-                        model.select(item.id, item)
+                        model.select(item.id, item, sourceChatId = threadId)
                     }
                 }
                 if (failure == ArtifactCatalogFailure.More || reading == ArtifactCatalogRead.More) {
