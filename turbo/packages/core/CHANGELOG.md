@@ -17,6 +17,20 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.956.0](https://github.com/okou-ai/okou/compare/core-v8.955.0...core-v8.956.0) (2026-12-13)
+
+
+### Features
+
+* separate owner tunnels from agent grants and stream node resources ([#56069](https://github.com/okou-ai/okou/issues/56069)) ([e6f5e05](https://github.com/okou-ai/okou/commit/e6f5e05318c30c060e8d73069726f1e6b0fd10b0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.32.0
+
 ## [8.955.0](https://github.com/okou-ai/okou/compare/core-v8.954.0...core-v8.955.0) (2026-12-13)
 
 

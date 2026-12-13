@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.136.0](https://github.com/okou-ai/okou/compare/android-v0.135.0...android-v0.136.0) (2026-12-13)
+
+
+### Features
+
+* separate owner tunnels from agent grants and stream node resources ([#56069](https://github.com/okou-ai/okou/issues/56069)) ([e6f5e05](https://github.com/okou-ai/okou/commit/e6f5e05318c30c060e8d73069726f1e6b0fd10b0))
+
 ## [0.135.0](https://github.com/okou-ai/okou/compare/android-v0.134.0...android-v0.135.0) (2026-12-13)
 
 

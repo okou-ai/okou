@@ -2900,7 +2900,7 @@ dependencies = [
 
 [[package]]
 name = "okou-node"
-version = "1.13.0"
+version = "1.14.0"
 dependencies = [
  "ably-subscriber",
  "aws-lc-rs",
@@ -3723,7 +3723,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.269.0"
+version = "0.269.1"
 dependencies = [
  "api-contracts",
  "async-trait",
