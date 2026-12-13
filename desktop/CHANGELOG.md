@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.16.0](https://github.com/okou-ai/okou/compare/desktop-v1.15.0...desktop-v1.16.0) (2026-12-13)
+
+
+### Features
+
+* add shared web terminals and direct node tunnels ([#56095](https://github.com/okou-ai/okou/issues/56095)) ([db12e6e](https://github.com/okou-ai/okou/commit/db12e6e25526725623acc09a1d9fed33a8e7960d))
+* unify agent access on mac desktop across chats and device settings ([#56098](https://github.com/okou-ai/okou/issues/56098)) ([228e2fa](https://github.com/okou-ai/okou/commit/228e2fa8e485ec794a726713b30bea7d373abb33))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.15.0](https://github.com/okou-ai/okou/compare/desktop-v1.14.0...desktop-v1.15.0) (2026-12-13)
 
 

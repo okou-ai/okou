@@ -11,6 +11,32 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.37.0](https://github.com/okou-ai/okou/compare/api-v3.36.0...api-v3.37.0) (2026-12-13)
+
+
+### Features
+
+* add shared web terminals and direct node tunnels ([#56095](https://github.com/okou-ai/okou/issues/56095)) ([db12e6e](https://github.com/okou-ai/okou/commit/db12e6e25526725623acc09a1d9fed33a8e7960d))
+* **cli:** show remote host status, latency and sharing details ([#56102](https://github.com/okou-ai/okou/issues/56102)) ([fbcf2bb](https://github.com/okou-ai/okou/commit/fbcf2bb53b06dfd44f0a04ede12f155ff5ed24d0))
+* delegate revocable service-scoped node pipes and enable webrtc in beta ([#56085](https://github.com/okou-ai/okou/issues/56085)) ([26cf15b](https://github.com/okou-ai/okou/commit/26cf15bf054c2ea904d8734c84633cf69b219382))
+* unify agent access on mac desktop across chats and device settings ([#56098](https://github.com/okou-ai/okou/issues/56098)) ([228e2fa](https://github.com/okou-ai/okou/commit/228e2fa8e485ec794a726713b30bea7d373abb33))
+
+
+### Refactoring
+
+* **api:** simplify workflow event activation and delivery ([#56101](https://github.com/okou-ai/okou/issues/56101)) ([2cab51c](https://github.com/okou-ai/okou/commit/2cab51c923ee83fe3de26892ab6ae4b00f5ccc3f))
+* **api:** streamline workflow sharing, copying and connector account updates ([#56111](https://github.com/okou-ai/okou/issues/56111)) ([ce8f7cf](https://github.com/okou-ai/okou/commit/ce8f7cf4967680875b58a30377b6d66330aacb5f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.33.0
+    * @okouai/core bumped to 8.957.0
+    * @okouai/db bumped to 3.17.1
+    * @okouai/pi-agent-runtime bumped to 1.55.12
+
 ## [3.36.0](https://github.com/okou-ai/okou/compare/api-v3.35.0...api-v3.36.0) (2026-12-13)
 
 
