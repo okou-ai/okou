@@ -14,6 +14,23 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1279.1](https://github.com/okou-ai/okou/compare/app-v0.1279.0...app-v0.1279.1) (2026-12-13)
+
+
+### Refactoring
+
+* make 17 chat, model and remote features permanent ([#56097](https://github.com/okou-ai/okou/issues/56097)) ([759a6a7](https://github.com/okou-ai/okou/commit/759a6a74f5960e8663214832346cce9d9b83b458))
+* remove expired deployment compatibility ([#56146](https://github.com/okou-ai/okou/issues/56146)) ([d05d19f](https://github.com/okou-ai/okou/commit/d05d19f420b854cef3db8d0b7f3bef2b66f84bb0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.33.1
+    * @okouai/core bumped to 8.957.1
+    * @okouai/ui bumped to 1.29.13
+
 ## [0.1279.0](https://github.com/okou-ai/okou/compare/app-v0.1278.0...app-v0.1279.0) (2026-12-13)
 
 

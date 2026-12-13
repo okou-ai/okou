@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.21.1](https://github.com/okou-ai/okou/compare/cli-v11.21.0...cli-v11.21.1) (2026-12-13)
+
+
+### Refactoring
+
+* remove expired deployment compatibility ([#56146](https://github.com/okou-ai/okou/issues/56146)) ([d05d19f](https://github.com/okou-ai/okou/commit/d05d19f420b854cef3db8d0b7f3bef2b66f84bb0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.33.1
+    * @okouai/core bumped to 8.957.1
+    * @okouai/pi-agent-runtime bumped to 1.55.13
+
 ## [11.21.0](https://github.com/okou-ai/okou/compare/cli-v11.20.0...cli-v11.21.0) (2026-12-13)
 
 

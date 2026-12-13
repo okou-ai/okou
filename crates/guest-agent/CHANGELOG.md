@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.126.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.126.0...guest-agent-v0.126.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **guest-agent:** classify antigravity stream error notices ([#56116](https://github.com/okou-ai/okou/issues/56116)) ([6558ae5](https://github.com/okou-ai/okou/commit/6558ae555eaebfbf6f9d9a21d8cd812cceec4556))
+
 ## [0.126.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.125.0...guest-agent-v0.126.0) (2026-12-13)
 
 

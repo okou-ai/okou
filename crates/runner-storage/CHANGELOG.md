@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.33](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.32...runner-storage-v0.13.33) (2026-12-13)
+
+
+### Bug Fixes
+
+* **runner-storage:** probe cached archive under shared lock before background fill ([#56131](https://github.com/okou-ai/okou/issues/56131)) ([b3b0a25](https://github.com/okou-ai/okou/commit/b3b0a252d244787f56ef876b6de718192e60fb13))
+
 ## [0.13.32](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.31...runner-storage-v0.13.32) (2026-12-13)
 
 ## [0.13.31](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.30...runner-storage-v0.13.31) (2026-12-13)
