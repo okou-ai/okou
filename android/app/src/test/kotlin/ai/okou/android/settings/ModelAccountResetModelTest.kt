@@ -16,6 +16,9 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -531,6 +534,21 @@ class ModelAccountResetModelTest {
         } finally {
             closeOwners(store)
         }
+    }
+
+    @Test
+    fun resetCreditExpiringSoonUses24HourDurationThreshold() {
+        val now = 1_700_000_000_000L // 2023-11-14T22:13:20Z
+        val nowInstant = Instant.fromEpochMilliseconds(now)
+        assertFalse((nowInstant - 1.milliseconds).isResetCreditExpiringSoon(now))
+        assertFalse(nowInstant.isResetCreditExpiringSoon(now))
+        assertTrue((nowInstant + 1.milliseconds).isResetCreditExpiringSoon(now))
+        // Cross-midnight UTC (22:13:20Z -> 00:00:00Z next day) is within 24 hours.
+        assertTrue(Instant.parse("2023-11-15T00:00:00Z").isResetCreditExpiringSoon(now))
+        assertTrue((nowInstant + 24.hours).isResetCreditExpiringSoon(now))
+        assertFalse((nowInstant + 24.hours + 1.milliseconds).isResetCreditExpiringSoon(now))
+        assertFalse(Instant.DISTANT_PAST.isResetCreditExpiringSoon(now))
+        assertFalse(Instant.DISTANT_FUTURE.isResetCreditExpiringSoon(now))
     }
 
     private suspend fun closeOwners(vararg stores: ViewModelStore) {
