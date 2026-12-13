@@ -75,7 +75,7 @@ import { integrationCompletionFallbackEventIdForRun } from "./assistant-event-id
 import { loadCompletedRunOutput$ } from "./chat-event-row-read.service";
 import {
   assistantErrorEventInsertSql,
-  runLifecycleMarkerInsertSql,
+  runCompletionMarkerInsertSql,
   integrationCompletionFallbackInsertSql,
 } from "./chat-event.service";
 import type { ChatQueueHeadContext } from "./chat-queue-run-assembly";
@@ -171,11 +171,7 @@ function isExternalDeliveryContextType(
 
 function requiresIntegrationCompletionFallback(
   contextType: TerminalChatRunInputContextType,
-  event: "completed" | "cancelled",
 ): boolean {
-  if (event !== "completed") {
-    return false;
-  }
   switch (contextType) {
     case "teams":
     case "discord":
@@ -232,7 +228,7 @@ const publishAssistantErrorEventSignals$ = command(
   },
 );
 
-const publishRunLifecycleMarkerSignals$ = command(
+const publishRunCompletionMarkerSignals$ = command(
   async (
     { set },
     args: {
@@ -381,7 +377,7 @@ const insertAssistantErrorEvent$ = command(
   },
 );
 
-interface RunLifecycleMarkerArgs {
+interface RunCompletionMarkerArgs {
   readonly runId: string;
   readonly threadId: string;
   readonly userId: string;
@@ -390,12 +386,11 @@ interface RunLifecycleMarkerArgs {
   readonly threadProjectId: string | null;
   readonly threadMuted: boolean;
   readonly threadHidden: boolean;
-  readonly event: "completed" | "cancelled";
   readonly inputContextType: TerminalChatRunInputContextType;
 }
 
-function runLifecycleMarkerTouchOptions(
-  args: RunLifecycleMarkerArgs,
+function runCompletionMarkerTouchOptions(
+  args: RunCompletionMarkerArgs,
   markerCreatedAt: Date,
 ) {
   const externalChannel = isExternalDeliveryContextType(args.inputContextType);
@@ -403,8 +398,8 @@ function runLifecycleMarkerTouchOptions(
     touchedAt: markerCreatedAt,
     terminalAt: markerCreatedAt,
     orgId: args.orgId,
-    unarchive: args.event === "completed" && !externalChannel,
-    markRead: args.event === "completed" && externalChannel,
+    unarchive: !externalChannel,
+    markRead: externalChannel,
     threadSnapshot: {
       id: args.threadId,
       userId: args.userId,
@@ -414,10 +409,10 @@ function runLifecycleMarkerTouchOptions(
   };
 }
 
-const insertRunLifecycleMarker$ = command(
+const insertRunCompletionMarker$ = command(
   async (
     { set },
-    args: RunLifecycleMarkerArgs,
+    args: RunCompletionMarkerArgs,
     signal: AbortSignal,
   ): Promise<
     | DuplicateTerminalCallback
@@ -429,16 +424,15 @@ const insertRunLifecycleMarker$ = command(
     signal.throwIfAborted();
     const markerCreatedAt = nowDate();
     const tx = set(writeDb$);
-    const input = { ...args };
     const inserted = await (async () => {
       const canonicalReadEnabled = isExternalDeliveryContextType(
-        input.inputContextType,
+        args.inputContextType,
       );
       let deliveryEvent = await (async () => {
         if (!canonicalReadEnabled) {
           return undefined;
         }
-        const plan = canonicalDeliveryEventReadPlan(input.runId);
+        const plan = canonicalDeliveryEventReadPlan(args.runId);
         const [event] = await tx
           .select(plan.columns)
           .from(chatEvents)
@@ -449,19 +443,16 @@ const insertRunLifecycleMarker$ = command(
       })();
       if (
         !deliveryEvent &&
-        requiresIntegrationCompletionFallback(
-          input.inputContextType,
-          input.event,
-        )
+        requiresIntegrationCompletionFallback(args.inputContextType)
       ) {
-        const eventId = integrationCompletionFallbackEventIdForRun(input.runId);
+        const eventId = integrationCompletionFallbackEventIdForRun(args.runId);
         const insertedFallback =
           parseRawRows(
             chatEventCommandResultSchema,
             await tx.execute(
               integrationCompletionFallbackInsertSql(eventId, {
-                runId: input.runId,
-                threadId: input.threadId,
+                runId: args.runId,
+                threadId: args.threadId,
                 createdAt: markerCreatedAt,
               }),
             ),
@@ -486,7 +477,7 @@ const insertRunLifecycleMarker$ = command(
       const marker =
         parseRawRows(
           chatEventCommandResultSchema,
-          await tx.execute(runLifecycleMarkerInsertSql(input, markerCreatedAt)),
+          await tx.execute(runCompletionMarkerInsertSql(args, markerCreatedAt)),
         )[0] ?? null;
       if (!marker) {
         return null;
@@ -504,14 +495,14 @@ const insertRunLifecycleMarker$ = command(
     await set(
       touchChatThreadLastMessageAtIndependently$,
       args.threadId,
-      runLifecycleMarkerTouchOptions(args, markerCreatedAt),
+      runCompletionMarkerTouchOptions(args, markerCreatedAt),
       signal,
     );
     if (shouldDispatchProjectRecall(args)) {
       await set(dispatchProjectRecall$, args, inserted.markerCreatedAt, signal);
     }
     await set(
-      publishRunLifecycleMarkerSignals$,
+      publishRunCompletionMarkerSignals$,
       { ...args, syncThroughSeqId: inserted.markerSeqId },
       signal,
     );
@@ -554,7 +545,7 @@ const handleCompletedChatCallback$ = command(
     );
 
     const inserted = await set(
-      insertRunLifecycleMarker$,
+      insertRunCompletionMarker$,
       {
         runId: args.runId,
         threadId: args.chatThread.chatThreadId,
@@ -564,7 +555,6 @@ const handleCompletedChatCallback$ = command(
         threadProjectId: args.chatThread.projectId,
         threadMuted: args.chatThread.muted,
         threadHidden: args.chatThread.hidden,
-        event: "completed",
         inputContextType: args.inputContextType,
       },
       signal,
