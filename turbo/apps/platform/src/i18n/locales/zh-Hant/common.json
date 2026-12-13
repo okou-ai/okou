@@ -321,7 +321,6 @@
     "inputTokens": "{{input}} tokens",
     "instructions": "指令",
     "output": "輸出",
-    "partial": "統計不完整，顯示的是已記錄的 token 數。",
     "rate": "{{rate}} t/s",
     "read": "快取讀取",
     "results": "工具結果",

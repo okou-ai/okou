@@ -321,7 +321,6 @@
     "inputTokens": "{{input}} टोकन",
     "instructions": "निर्देश",
     "output": "आउटपुट",
-    "partial": "केवल कुछ उपयोग दर्ज हुआ है।",
     "rate": "{{rate}} t/s",
     "read": "कैश रीड",
     "results": "टूल के परिणाम",

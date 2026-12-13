@@ -321,7 +321,6 @@
     "inputTokens": "{{input}} tokens",
     "instructions": "Instructions",
     "output": "Output",
-    "partial": "Usage is incomplete. Token counts are lower bounds.",
     "rate": "{{rate}} t/s",
     "read": "Cache read",
     "results": "Tool results",
