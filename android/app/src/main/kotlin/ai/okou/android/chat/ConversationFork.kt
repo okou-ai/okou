@@ -5,6 +5,7 @@ import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetScroll
 import ai.okou.android.SettingsSheetSidePadding
+import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.settings.DefaultModelSettings
 import androidx.compose.foundation.layout.Arrangement
@@ -84,11 +85,16 @@ internal fun ConversationForkHost(
             )
         }
     val forkSnackbar = remember(target.key) { SnackbarHostState() }
+    var feedbackInOptions by remember(target.key) { mutableStateOf(false) }
+    WorkspaceFeedbackTimeout(forkSnackbar)
     SettingsSheet(
         title = stringResource(R.string.conversation_fork_title),
         onDismiss = { model.closeFork(target) },
         contentKey = target.key,
-        feedback = SettingsSheetFeedback(forkSnackbar),
+        feedback =
+            forkSnackbar
+                .takeIf { !feedbackInOptions }
+                ?.let { SettingsSheetFeedback(it, manageTimeout = false) },
         scroll = SettingsSheetScroll.None,
         contentHandlesHorizontalPadding = true,
     ) {
@@ -143,6 +149,7 @@ internal fun ConversationForkHost(
             attachmentPicker = picker,
             attachmentImages = images,
             conversationSnackbar = forkSnackbar,
+            onOptionsFeedbackInOverlay = { feedbackInOptions = it },
             defaultModel = defaultModel,
             modelPicker = rememberChatModelPicker(defaultModel, null, target, state),
             sendDestination = destination,

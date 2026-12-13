@@ -65,6 +65,7 @@ import androidx.test.core.app.ApplicationProvider
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -506,9 +507,78 @@ class ChatCameraAttachmentRootTest {
                         captureDirCount(forkApp) == 0
                 }
                 compose.onNodeWithText(unavailable).assertIsDisplayed()
+                // Reopening Chat Options while the notice is visible hands off the single Snackbar.
+                compose.onNode(hasTestTag("chat-options-button") and dialog).performClick()
+                compose.onNodeWithTag("chat-options-camera").assertIsDisplayed()
+                assertEquals(
+                    1,
+                    compose.onAllNodes(hasText(unavailable)).fetchSemanticsNodes().size,
+                )
             } finally {
                 shadowApp.checkActivities(false)
             }
+        }
+    }
+
+    @Test
+    fun provisionalNewChatShowsCameraUnavailableSnackbarBeforeListSync() {
+        setCameraHardware(true)
+        val listRequested = CountDownLatch(1)
+        val releaseList = CountDownLatch(1)
+        app.fixture.beforeListReturn = { containsCreatedChat ->
+            if (containsCreatedChat) {
+                listRequested.countDown()
+                releaseList.await()
+            }
+        }
+        app.contextGate.countDown()
+        app.sendGate.countDown()
+
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                openNewChat()
+                val input = compose.onNodeWithTag("message_input")
+                input.performClick().performTextInput("First message")
+                compose.onNodeWithContentDescription("Send").performClick()
+                waitUntilIdle {
+                    var created = false
+                    scenario.onActivity { activity ->
+                        val composer =
+                            ViewModelProvider(activity)[SessionModel::class.java]
+                                .uiState
+                                .value
+                                .ready
+                                ?.composer
+                        created =
+                            listRequested.count == 0L &&
+                                composer
+                                    ?.uiState
+                                    ?.value
+                                    ?.entry(ComposerTarget())
+                                    ?.createdThreadId != null
+                    }
+                    created
+                }
+
+                compose.onNodeWithTag("chat-options-button").performClick()
+                val shadowApp = shadowOf(app)
+                shadowApp.checkActivities(true)
+                try {
+                    compose.onNodeWithTag("chat-options-camera").performClick()
+                    val unavailable = app.getString(R.string.chat_attachment_camera_unavailable)
+                    waitUntilIdle {
+                        compose
+                            .onAllNodes(hasText(unavailable))
+                            .fetchSemanticsNodes()
+                            .isNotEmpty() && captureDirCount() == 0
+                    }
+                    compose.onNodeWithText(unavailable).assertIsDisplayed()
+                } finally {
+                    shadowApp.checkActivities(false)
+                }
+            }
+        } finally {
+            releaseList.countDown()
         }
     }
 

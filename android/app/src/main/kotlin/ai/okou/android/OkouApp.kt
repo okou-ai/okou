@@ -4952,9 +4952,10 @@ internal fun OkouApp(
                                                 conversationSnackbar.takeIf {
                                                     currentMain &&
                                                         (firstSendFeedbackTarget != null ||
-                                                            chatTarget != null &&
+                                                            visibleConversationId != null &&
                                                                 visibleConversationId ==
-                                                                    chatTarget.id)
+                                                                    (chatTarget?.id
+                                                                        ?: provisionalId))
                                                 },
                                             onOptionsFeedbackInOverlay = {
                                                 conversationFeedbackInOptions = it
