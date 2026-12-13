@@ -364,8 +364,18 @@ Use standard `IconButton` and `DropdownMenu` entries. Share link and Manage
 access follow the shared
 [visibility scope and confirmed link](../shared/components.md#visibility-scope-and-confirmed-link)
 contract used for [conversation sharing](conversation.md#share-conversation).
-Read visibility when opening the link controls and resume a failed access read
-when the panel returns to the foreground. Current access and the Android
+Prefetch link visibility when an interactive artifact preview becomes active
+(excluding adjacent pager pages and non-interactive underlays), and retain
+confirmed link access in memory for the current workspace session (cleared on
+workspace exit, access revocation, or resource replacement). Reopening link
+controls while confirmed access is available shows the confirmed actions
+immediately without replacing them with `Checking access…` while revalidating
+in the background; transient background failures keep confirmed actions usable,
+revocation or a reassigned site identity clears stale access immediately, and
+an active draft edit is preserved across background revalidation. Show
+`Checking access…` while waiting only when access has not yet been confirmed or
+after an unconfirmed save, and resume a failed access read when the panel
+returns to the foreground. Current access and the Android
 share title describe the confirmed audience. For workspace and public links,
 include the confirmed member or link role when available. Invited people
 includes the owner and individual invitees. Workspace access includes both
@@ -491,6 +501,12 @@ cancelling system UI restores item, zoom, scroll and focus.
 - Compare a role-less owner response, a legacy read-only deployment, and a
   private conversation. Check available actions, absence of guessed roles,
   and the owner-only conversation default.
+- Open an artifact preview, wait for link prefetch to complete, open the
+  overflow menu, dismiss it, reopen it, and leave and return to the same
+  preview. Verify `Copy link` / `Share link` / `Manage access` appear
+  immediately without `Checking access…` while subsequent opens revalidate in
+  the background, that revocation or a reassigned site identity clears stale
+  access immediately, and that non-interactive underlays do not prefetch.
 - Lose a visibility response. Verify the selected draft remains editable,
   the old scope is no longer labeled current, and reopening reads visibility
   before offering link actions.

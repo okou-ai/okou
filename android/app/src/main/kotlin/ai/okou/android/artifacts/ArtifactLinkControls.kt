@@ -74,13 +74,20 @@ internal fun ArtifactLinkControls(
     onLinkCopyFeedback: (CopyFeedbackNotice) -> Unit,
     content: @Composable (ArtifactLinkActions?) -> Unit,
 ) {
-    val editor = remember(model, previewId, source) { source?.let(model::linkEditor) }
+    val editor = remember(model, source) { source?.let(model::linkEditor) }
     val state = editor?.state?.collectAsStateWithLifecycle()?.value
-    var panel by remember(editor) { mutableStateOf<LinkPanel?>(null) }
-    val scope = key(editor) { rememberCoroutineScope() }
-    val copyJob = remember(editor) { LatestCopyJob() }
+    var panel by remember(previewId, editor) { mutableStateOf<LinkPanel?>(null) }
+    val scope = key(previewId, editor) { rememberCoroutineScope() }
+    val copyJob = remember(previewId, editor) { LatestCopyJob() }
+    var visitPrefetchConsumed by remember(previewId, editor) { mutableStateOf(false) }
     val clipboard = LocalClipboard.current
     val reportCopyFeedback by rememberUpdatedState(onLinkCopyFeedback)
+    if (editor != null) {
+        LaunchedWhenInteractive(previewId, editor) {
+            visitPrefetchConsumed = false
+            editor.refresh()
+        }
+    }
     fun copy(link: ArtifactLink) {
         copyJob.launch(scope) {
             val notice = clipboard.copyArtifactLink(link)
@@ -95,7 +102,14 @@ internal fun ArtifactLinkControls(
             ArtifactLinkActions(
                 state,
                 panelOpen = panel != null,
-                refresh = editor::refresh,
+                refresh = {
+                    if (!visitPrefetchConsumed && editor.state.value.usable != null) {
+                        visitPrefetchConsumed = true
+                    } else {
+                        visitPrefetchConsumed = true
+                        editor.refresh()
+                    }
+                },
                 copy = { editor.state.value.usable?.let(::copy) },
                 share = {
                     copyJob.cancel()
@@ -103,6 +117,7 @@ internal fun ArtifactLinkControls(
                 },
                 manage = {
                     copyJob.cancel()
+                    editor.resetDraft()
                     panel = LinkPanel.Manage
                 },
                 openWebsiteLink =
@@ -110,7 +125,7 @@ internal fun ArtifactLinkControls(
                     else {
                         {
                             copyJob.cancel()
-                            editor.refresh()
+                            if (editor.state.value.usable == null) editor.refresh()
                             panel = LinkPanel.Share
                         }
                     },
@@ -118,11 +133,11 @@ internal fun ArtifactLinkControls(
     )
     val activePanel = panel
     if (activePanel != null && editor != null && state != null) {
-        LifecycleResumeEffect(editor, activePanel) {
+        LifecycleResumeEffect(previewId, editor, activePanel) {
             if (editor.state.value.phase == ArtifactLinkPhase.ReadFailed) editor.refresh()
             onPauseOrDispose {}
         }
-        key(editor, activePanel) {
+        key(previewId, editor, activePanel) {
             ArtifactLinkPanel(
                 activePanel,
                 title,
@@ -131,7 +146,10 @@ internal fun ArtifactLinkControls(
                 selectRole = editor::selectRole,
                 save = editor::save,
                 onLinkCopyFeedback = { reportCopyFeedback(it) },
-                dismiss = { panel = null },
+                dismiss = {
+                    if (activePanel == LinkPanel.Manage) editor.resetDraft()
+                    panel = null
+                },
             )
         }
     }
