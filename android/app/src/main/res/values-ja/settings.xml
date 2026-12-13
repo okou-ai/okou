@@ -163,7 +163,6 @@
     <string name="settings_push_diagnostics_play_services">Google Play 開発者サービス</string>
     <string name="settings_push_diagnostics_app_permission">アプリの通知</string>
     <string name="settings_push_diagnostics_channel">チャット実行の通知チャンネル</string>
-    <string name="settings_push_diagnostics_not_applicable">対象外</string>
     <string name="settings_push_diagnostics_channel_missing">未作成</string>
     <string name="settings_push_diagnostics_no_event">記録なし</string>
     <string name="settings_push_diagnostics_registered">登録済み</string>

@@ -228,7 +228,7 @@ size of a saved value and the number of retained presentation targets.
 
 Measure the complete app-owned Activity state after the superclass save returns;
 ComponentActivity writes Jetpack providers after the ordinary lifecycle callback.
-The platform post-save callback requires API 29, while this app supports API 24.
+The platform post-save callback requires API 29, while this app supports API 28.
 The shared budget is checked on every Debug save, including CI. An excess fails
 with byte counts only; it must never clear the Bundle, truncate input or spill
 arbitrary Parcel bytes to disk. Release does not add a second serialization pass.

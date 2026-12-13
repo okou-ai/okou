@@ -738,8 +738,8 @@ visible label or parent semantics.
 Use the Okou mark in `#FFA500` on `#FAF5F3`. Adaptive foreground and
 background layers are 108 × 108dp. Center the mark at 54dp high and about
 53.8dp wide inside the 66 × 66dp safe zone. Let the launcher own mask and
-motion. Use adaptive layers from Android 8, a dedicated monochrome layer
-from Android 13, and density-specific launcher PNGs on Android 7.0/7.1.
+motion. Use adaptive layers across supported Android releases (`minSdk` 28) and
+a dedicated monochrome layer from Android 13.
 Verify circle, squircle, rounded square, and square masks and monochrome
 theming on a compatible launcher.
 

@@ -68,12 +68,10 @@ internal class GeistVariableFont(@FontRes val resId: Int, override val weight: F
 private object GeistTypefaceLoader : AndroidFont.TypefaceLoader {
     override fun loadBlocking(context: Context, font: AndroidFont): Typeface {
         require(font is GeistVariableFont) { "Unsupported font: $font" }
-        return when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
-                loadVariableGeistApi29(context, font.resId, font.weight.weight)
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ->
-                loadWeightedGeistApi28(context, font.resId, font.weight.weight)
-            else -> loadLegacyGeist(context, font.resId)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            loadVariableGeistApi29(context, font.resId, font.weight.weight)
+        } else {
+            loadWeightedGeistApi28(context, font.resId, font.weight.weight)
         }
     }
 
@@ -102,7 +100,6 @@ private object GeistTypefaceLoader : AndroidFont.TypefaceLoader {
             .build()
     }
 
-    @RequiresApi(Build.VERSION_CODES.P)
     private fun loadWeightedGeistApi28(
         context: Context,
         @FontRes resId: Int,
@@ -112,17 +109,10 @@ private object GeistTypefaceLoader : AndroidFont.TypefaceLoader {
             checkNotNull(ResourcesCompat.getFont(context, resId)) { "Missing font resource $resId" }
         return Typeface.create(base, weight, false)
     }
-
-    private fun loadLegacyGeist(context: Context, @FontRes resId: Int): Typeface =
-        checkNotNull(ResourcesCompat.getFont(context, resId)) { "Missing font resource $resId" }
 }
 
 internal val GeistFontFamily =
-    FontFamily(
-        (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) GeistRegisteredWeights
-            else listOf(FontWeight.Normal))
-            .map { weight -> GeistVariableFont(R.font.geist, weight) },
-    )
+    FontFamily(GeistRegisteredWeights.map { weight -> GeistVariableFont(R.font.geist, weight) })
 
 internal val OkouTypography = Typography(fontFamily = GeistFontFamily)
 

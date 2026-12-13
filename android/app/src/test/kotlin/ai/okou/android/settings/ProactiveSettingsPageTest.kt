@@ -446,7 +446,7 @@ class ProactiveSettingsPageTest {
     }
 
     @Test
-    @Config(sdk = [24, 35])
+    @Config(sdk = [28, 35])
     fun savedIanaAliasUsesTheLocalizedNameOfItsCanonicalZone() {
         val saved = "Asia/Kathmandu"
         val canonical = TimeZone.getCanonicalID(saved)

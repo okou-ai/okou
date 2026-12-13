@@ -163,7 +163,6 @@
     <string name="settings_push_diagnostics_play_services">Layanan Google Play</string>
     <string name="settings_push_diagnostics_app_permission">Notifikasi aplikasi</string>
     <string name="settings_push_diagnostics_channel">Saluran proses chat</string>
-    <string name="settings_push_diagnostics_not_applicable">Tidak berlaku</string>
     <string name="settings_push_diagnostics_channel_missing">Belum dibuat</string>
     <string name="settings_push_diagnostics_no_event">Belum ada catatan</string>
     <string name="settings_push_diagnostics_registered">Terdaftar</string>

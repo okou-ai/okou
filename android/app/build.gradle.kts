@@ -107,7 +107,7 @@ android {
     buildToolsVersion = "37.0.0"
     defaultConfig {
         applicationId = "ai.okou.android"
-        minSdk = 24
+        minSdk = 28
         targetSdk = 37
         versionName = appVersion
         testInstrumentationRunner = "ai.okou.android.OkouTestRunner"

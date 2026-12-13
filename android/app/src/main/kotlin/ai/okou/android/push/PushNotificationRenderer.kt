@@ -31,7 +31,6 @@ object PushNotificationRenderer {
     const val EXTRA_NOTIFICATION_ID = "ai.okou.android.push.NOTIFICATION_ID"
 
     fun ensureChatRunsChannel(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val channel =
             NotificationChannel(
@@ -60,14 +59,12 @@ object PushNotificationRenderer {
             return false
         }
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel =
-                context
-                    .getSystemService(NotificationManager::class.java)
-                    ?.getNotificationChannel(CHANNEL_ID_CHAT_RUNS)
-            if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) {
-                return false
-            }
+        val channel =
+            context
+                .getSystemService(NotificationManager::class.java)
+                ?.getNotificationChannel(CHANNEL_ID_CHAT_RUNS)
+        if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) {
+            return false
         }
         return true
     }
