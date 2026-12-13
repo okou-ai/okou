@@ -1358,11 +1358,11 @@ private fun WorkflowDetailHeader(detail: WorkflowDetail) {
             Text(
                 "/${detail.name}",
                 Modifier.background(
-                        colors.tertiaryContainer,
+                        colors.surfaceContainerHigh,
                         RoundedCornerShape(8.dp),
                     )
                     .padding(horizontal = 8.dp, vertical = 4.dp),
-                color = colors.onTertiaryContainer,
+                color = colors.onSurface,
                 style = MaterialTheme.typography.bodySmall,
             )
             WorkflowSecondary(

@@ -44,7 +44,8 @@ for Morning Brief, `lightbulb` for suggestions, `notifications` for device
 notifications, and `code` for the Developer options entry. Build commit has no
 leading icon and retains its trailing `open_in_new` icon. Account and Security's
 Web management row uses the same external-link marker. The title identifies each setting.
-Palette swatches are 24dp with 8dp gaps and use one column when constrained.
+Each 24dp circular swatch shows its palette's solid `Primary` color in the
+current display mode. Keep 8dp gaps and use one column when constrained.
 Use the [shared switch and choice layouts](../shared/components.md#switches-and-single-choices)
 with system Back and motion. Keep setting row size and focus during changes.
 Full-page settings move with their own toolbar. Overview and Developer Options
@@ -596,6 +597,9 @@ installed catalog.
 
 ## Acceptance scenarios
 
+- In light and dark modes, compare all eight swatches with their palettes'
+  primary actions. Select a different palette and reopen the picker. Check
+  that the row highlight and checkmark move while each swatch keeps its color.
 - Open About during workspace startup and after startup read failure with
   the device offline. Read an embedded notice and its license. Confirm that
   cold start and Overview do not open the bundled catalog. Search by library,

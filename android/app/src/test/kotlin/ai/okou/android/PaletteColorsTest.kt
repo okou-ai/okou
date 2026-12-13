@@ -41,12 +41,17 @@ class PaletteColorsTest {
                     check("error container", colors.onErrorContainer, colors.errorContainer, 4.5f)
                     check("Snackbar text", colors.inverseOnSurface, colors.inverseSurface, 4.5f)
                     check("Snackbar action", colors.inversePrimary, colors.inverseSurface, 4.5f)
-                    check(
-                        "workflow command tag",
-                        colors.onTertiaryContainer,
-                        colors.tertiaryContainer,
-                        4.5f,
-                    )
+                    for (candidate in UserPreferencesColorTheme.entries) {
+                        val background =
+                            if (candidate == palette) colors.secondaryContainer
+                            else colors.surfaceContainerLow
+                        check(
+                            "palette swatch $candidate",
+                            resolvePalette(candidate, dark).primary,
+                            background,
+                            3f,
+                        )
+                    }
                     check("refresh indicator", colors.primary, colors.secondaryContainer, 3f)
                     check("unchecked switch", colors.outline, colors.surfaceContainerHighest, 3f)
                     check("checked switch", colors.primary, colors.surfaceContainerLow, 3f)
