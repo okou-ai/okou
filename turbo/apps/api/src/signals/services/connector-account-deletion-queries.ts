@@ -15,7 +15,7 @@ import {
   workflowAutomationOwnerProjectionReadPlan,
   type ProjectedAutomation,
 } from "./workflow-automation-account-projection.service";
-import { gmailAutomationProjectionConfig } from "./gmail-automation-account.service";
+import { gmailLabelWithoutResolution } from "./gmail-automation-account.service";
 import { notionConfigWithConnectorId } from "./notion-automation-account.service";
 
 export interface BuiltinConnectorDeletionContext {
@@ -55,17 +55,20 @@ export function deletionPreparedProjections(
       if (!("eventType" in automation)) {
         throw new Error("Expected connector configuration projection");
       }
-      const template =
+      const label =
         automation.eventType === "gmail-label-applied"
           ? gmailLabelAppliedEventConfigSchema.safeParse(automation.eventConfig)
-              .success
-            ? gmailAutomationProjectionConfig(automation)
-            : null
-          : notionConfigWithConnectorId(
+          : null;
+      const template =
+        label === null
+          ? notionConfigWithConnectorId(
               automation.eventType,
               automation.eventConfig,
               connectionId,
-            );
+            )
+          : label.success
+            ? gmailLabelWithoutResolution(label.data)
+            : null;
       return [
         automation.id,
         {

@@ -1,3 +1,4 @@
+import { workflowAutomationProjectionValues } from "../services/workflow-automation-account-projection.service";
 import { randomUUID } from "node:crypto";
 import { boolean, object } from "zod";
 import { explicitModelSettings } from "@okouai/core/auto-run-model";
@@ -17,10 +18,11 @@ import {
 import { consumeWorkflowAttachmentCandidateSql } from "../services/workflow-attachment-cleanup.service";
 import { workflowAutomationAccountConnectorSlug } from "../services/workflow-automation-account-classification.service";
 import {
-  copyPublicationPlans,
+  workflowCopyRowValues,
+  workflowCopySlugQuery,
+  workflowCopyThreadPlan,
+  workflowCopyThreadBindingValues,
   copyAutomationPlan,
-  copyProjectionValues,
-  copyNeedsThread,
   type WorkflowCopyPublicationArgs,
 } from "./workflow-copy-publication-plans";
 import {
@@ -61,17 +63,9 @@ function copiedAutomationClauses(
       throw new Error("Workflow copy account observation is missing");
     }
     const projected = account
-      ? copyProjectionValues(
-          {
-            automation: {
-              id,
-              workflowId: args.targetWorkflowId,
-              eventType: source.eventType,
-              eventConfig: source.eventConfig,
-              eventConnectorId: null,
-            },
-            connectorId: account.connectorId,
-          },
+      ? workflowAutomationProjectionValues(
+          { ...source, eventConnectorId: null },
+          account.connectorId,
           account.slug,
         )
       : null;
@@ -109,11 +103,10 @@ function copiedThreadClauses(
   args: WorkflowCopyPublicationArgs,
   beforeEvent: SQL,
 ) {
-  if (!copyNeedsThread(args.source)) {
+  if (args.threadPreparation === null) {
     return { clauses: [], checks: [] };
   }
-  const plan = copyPublicationPlans(args);
-  const thread = plan.thread;
+  const thread = workflowCopyThreadPlan(args, args.threadPreparation);
   const id = randomUUID();
   const creation = copyInsertSql(
     chatThreads,
@@ -123,7 +116,7 @@ function copiedThreadClauses(
   );
   const binding = copyInsertSql(
     workflowUserAutomationThreads,
-    { ...plan.bindingValues, chatThreadId: id },
+    { ...workflowCopyThreadBindingValues(args), chatThreadId: id },
     exists(sql`(SELECT 1 FROM copied_thread)`),
     workflowUserAutomationThreads.id,
   );
@@ -168,18 +161,24 @@ export function workflowCopyPublicationSql(
   args: WorkflowCopyPublicationArgs,
   accounts: readonly CopyAccountSnapshot[],
 ): SQL {
-  const plan = copyPublicationPlans(args);
   const accountReads = copyAccountReadClauses(args, accounts);
   const sourceValid = exists(sql`(SELECT 1 FROM copy_source_valid)`);
-  const slug = new QueryBuilder().select().from(plan.slug);
-  const admitted = sql`${sourceValid} AND NOT EXISTS (${slug}) AND (${sql.join(accountReads.checks.length ? accountReads.checks : [sql`true`], sql` AND `)})`;
+  const slug = new QueryBuilder().select().from(
+    workflowCopySlugQuery({
+      orgId: args.orgId,
+      userId: args.userId,
+      name: args.source.sourceWorkflow.name,
+    }),
+  );
+  const admission = sql`SELECT (${sourceValid} AND (${sql.join(accountReads.checks.length ? accountReads.checks : [sql`true`], sql` AND `)})) AS source_valid, EXISTS (${slug}) AS slug_taken`;
+  const admitted = sql`(SELECT source_valid AND NOT slug_taken FROM copy_admission)`;
   const consume =
     args.cleanupJobId === null
       ? sql`SELECT true AS consumed WHERE ${admitted}`
       : consumeWorkflowAttachmentCandidateSql(args.cleanupJobId, admitted);
   const workflow = copyInsertSql(
     workflows,
-    plan.workflow,
+    workflowCopyRowValues(args),
     exists(sql`(SELECT 1 FROM consumed_copy_candidate)`),
     workflows.id,
   );
@@ -193,13 +192,13 @@ export function workflowCopyPublicationSql(
   const thread = copiedThreadClauses(args, beforeEvent);
   return sql`WITH ${sql.join(copySourcePublicationClauses(args), sql`,\n`)},
     ${accountReads.clauses.length ? sql`${sql.join(accountReads.clauses, sql`,\n`)},` : sql.empty()}
+    copy_admission AS MATERIALIZED (${admission}),
     consumed_copy_candidate AS (${consume}), copied_workflow AS (${workflow})
     ${[...automations.clauses, ...projections.clauses, ...thread.clauses].length ? sql`, ${sql.join([...automations.clauses, ...projections.clauses, ...thread.clauses], sql`,\n`)}` : sql.empty()}
-    SELECT (${sourceValid} AND (${sql.join(accountReads.checks.length ? accountReads.checks : [sql`true`], sql` AND `)})) AS source_valid,
-      EXISTS (${slug}) AS slug_taken,
+    SELECT source_valid,slug_taken,
       EXISTS (SELECT 1 FROM consumed_copy_candidate) AS candidate_consumed,
       1 / CASE WHEN NOT EXISTS (SELECT 1 FROM consumed_copy_candidate) OR (
         (SELECT ${count()} FROM copied_workflow) = 1 AND (${beforeEvent})
         AND (${sql.join(thread.checks.length ? thread.checks : [sql`true`], sql` AND `)})
-      ) THEN 1 ELSE 0 END AS complete`;
+      ) THEN 1 ELSE 0 END AS complete FROM copy_admission`;
 }

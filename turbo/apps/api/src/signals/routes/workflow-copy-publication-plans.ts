@@ -1,12 +1,11 @@
 import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
-import { gmailLabelAppliedEventConfigSchema } from "@okouai/api-contracts/contracts/workflows";
 import {
   workflows,
   workflowWebhookAutomations,
   workflowUserAutomationThreads,
 } from "@okouai/db/schema/workflow";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 
 import { connectors } from "@okouai/db/runtime/connector";
 import { chatThreadConnectorSelections } from "@okouai/db/schema/chat-thread-connector-selection";
@@ -14,13 +13,11 @@ import {
   pgTextDecoder,
   nullableDriverValueDecoder,
 } from "../../lib/db-structured-result";
-import { nowDate } from "../../lib/time";
 import { QueryBuilder, alias } from "drizzle-orm/pg-core";
 import {
-  notionConfigConnectorId,
-  notionConfigWithConnectorId,
-} from "../services/notion-automation-account.service";
-import { GOOGLE_CALENDAR_EVENT_TYPES } from "../services/google-calendar-automation-account.service";
+  configuredProjectionColumns,
+  ownerProjectionCondition,
+} from "../services/workflow-automation-account-projection.service";
 import {
   workflowAutomationAccountConnectorSlug,
   type WorkflowAutomationAccountConnectorSlug,
@@ -53,7 +50,7 @@ export interface WorkflowCopyPublicationArgs {
   readonly attachments: WorkflowAttachments;
   readonly contentBundle: ContentBundle;
   readonly targetWorkflowId: string;
-  readonly threadPreparation: WorkflowThreadPreparation;
+  readonly threadPreparation: WorkflowThreadPreparation | null;
   readonly currentTime: Date;
   readonly inheritedAutonomyBudget: number | undefined;
   readonly source: WorkflowCopySource;
@@ -77,7 +74,7 @@ export function copyConnectorSlugs(
   ].sort();
 }
 
-function workflowCopyRowValues(
+export function workflowCopyRowValues(
   args: WorkflowCopyPublicationArgs,
 ): typeof workflows.$inferInsert {
   const { sourceWorkflow } = args.source;
@@ -149,80 +146,16 @@ export function workflowCopySlugQuery(args: {
 export function copySlugConflict(name: string) {
   return `You already have a private workflow named "/${name}". Rename the existing workflow or choose a different name.`;
 }
-const copyProjectionEventTypes = {
-  gmail: ["gmail-new-message", "gmail-label-applied"],
-  "google-calendar": [...GOOGLE_CALENDAR_EVENT_TYPES],
-  "google-meet": ["google-meet-transcript-generated"],
-  notion: [
-    "notion-child-page-created",
-    "notion-database-item-created",
-    "notion-page-content-updated",
-  ],
-  "google-forms": [],
-} as const;
-type CopyProjectionRow = Pick<
-  typeof workflowAutomations.$inferSelect,
-  "id" | "workflowId" | "eventType" | "eventConfig" | "eventConnectorId"
->;
-
-export function copyProjectionValues(
-  loaded: {
-    readonly automation: CopyProjectionRow;
-    readonly connectorId: string | null;
-  },
-  slug: WorkflowAutomationAccountConnectorSlug,
+export function workflowCopyThreadPlan(
+  args: WorkflowCopyPublicationArgs,
+  preparation: WorkflowThreadPreparation,
 ) {
-  const { automation: row, connectorId } = loaded;
-  if (slug === "notion") {
-    if (
-      row.eventConnectorId === connectorId &&
-      (connectorId === null ||
-        notionConfigConnectorId(row.eventType, row.eventConfig) === connectorId)
-    ) {
-      return null;
-    }
-    const eventConfig =
-      connectorId === null
-        ? row.eventConfig
-        : notionConfigWithConnectorId(
-            row.eventType,
-            row.eventConfig,
-            connectorId,
-          );
-    return {
-      eventConnectorId: connectorId,
-      ...(eventConfig === null ? {} : { eventConfig }),
-    };
-  }
-  if (row.eventConnectorId === connectorId) {
-    return null;
-  }
-  if (slug === "gmail") {
-    const config =
-      row.eventType === "gmail-label-applied"
-        ? gmailLabelAppliedEventConfigSchema.parse(row.eventConfig)
-        : null;
-    return {
-      eventConnectorId: connectorId,
-      eventConfig: config
-        ? {
-            provider: config.provider,
-            event: config.event,
-            labelName: config.labelName,
-          }
-        : row.eventConfig,
-    };
-  }
-  return { eventConnectorId: connectorId };
-}
-
-export function workflowCopyThreadPlan(args: WorkflowCopyPublicationArgs) {
-  const pin = args.threadPreparation.initialModel;
+  const pin = preparation.initialModel;
   return prepareChatThreadInsert({
     orgId: args.orgId,
     userId: args.userId,
-    title: args.threadPreparation.title,
-    modelSettings: args.threadPreparation.modelSettings,
+    title: preparation.title,
+    modelSettings: preparation.modelSettings,
     selectedModel: pin.selectedModel,
     codexServiceTier: pin.serviceTier === "priority" ? "fast" : null,
     lastMessageAt: args.currentTime,
@@ -239,18 +172,6 @@ export function workflowCopyThreadBindingValues(
     workflowId: args.targetWorkflowId,
     createdAt: args.currentTime,
     updatedAt: args.currentTime,
-  };
-}
-export function copyPublicationPlans(args: WorkflowCopyPublicationArgs) {
-  return {
-    slug: workflowCopySlugQuery({
-      orgId: args.orgId,
-      userId: args.userId,
-      name: args.source.sourceWorkflow.name,
-    }),
-    workflow: workflowCopyRowValues(args),
-    thread: workflowCopyThreadPlan(args),
-    bindingValues: workflowCopyThreadBindingValues(args),
   };
 }
 export function copyAutomationPlan(
@@ -271,12 +192,6 @@ export function copyAutomationPlan(
       : null,
   };
 }
-export function copyNeedsThread(source: WorkflowCopySource) {
-  return source.sourceAutomations.some((row) => {
-    return row.kind === "event";
-  });
-}
-
 /** One statement captures each provider's owner-wide selected accounts. */
 export function copyAccountReadPlan(
   args: WorkflowCopyPublicationArgs,
@@ -287,11 +202,7 @@ export function copyAccountReadPlan(
     THEN ${chatThreadConnectorSelections.connectorId} ELSE ${defaults.id} END`;
   const source = new QueryBuilder()
     .select({
-      id: workflowAutomations.id,
-      workflowId: workflowAutomations.workflowId,
-      eventType: workflowAutomations.eventType,
-      eventConfig: workflowAutomations.eventConfig,
-      eventConnectorId: workflowAutomations.eventConnectorId,
+      ...configuredProjectionColumns(),
       observedXmin: sql`${workflowAutomations}.xmin::text`
         .mapWith(pgTextDecoder)
         .as("observed_xmin"),
@@ -333,16 +244,7 @@ export function copyAccountReadPlan(
         eq(defaults.isDefault, true),
       ),
     )
-    .where(
-      and(
-        eq(workflowAutomations.orgId, args.orgId),
-        eq(workflowAutomations.ownerUserId, args.userId),
-        eq(workflowAutomations.kind, "event"),
-        inArray(workflowAutomations.eventType, [
-          ...copyProjectionEventTypes[slug],
-        ]),
-      ),
-    )
+    .where(ownerProjectionCondition(args, slug))
     .as("projection_selection");
   return {
     source,
@@ -357,16 +259,5 @@ export function copyAccountReadPlan(
         eventConnectorId: source.eventConnectorId,
       },
     },
-  };
-}
-
-export function copyNotionInvalidationValues() {
-  const currentTime = nowDate();
-  return {
-    status: "skipped" as const,
-    skipReason:
-      "Notion account selection changed before the event was processed",
-    processedAt: currentTime,
-    updatedAt: currentTime,
   };
 }

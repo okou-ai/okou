@@ -1,3 +1,4 @@
+import type { infer as zInfer } from "zod";
 import { command, computed } from "ccstate";
 import { and, eq } from "drizzle-orm";
 import {
@@ -35,6 +36,7 @@ import {
 import {
   readConnectorResolver$,
   type ConnectorActionMethodResolution,
+  type ResolvedConnectorActionMethod,
 } from "../services/connector-action-resolver.service";
 import { isConnectorCatalogUnavailableError } from "../services/connector-catalog-reader.service";
 import type { RouteEntry } from "../route-entry";
@@ -321,60 +323,6 @@ const connectNoAuthBuiltinConnectorInner$ = command(
   },
 );
 
-const builtinOauthStartParams$ = pathParamsOf(
-  builtinConnectorOauthStartContract.start,
-);
-const builtinOauthStartBodyResult$ = bodyResultOf(
-  builtinConnectorOauthStartContract.start,
-);
-
-const builtinOauthStartAccountSelection$ = computed(async (get) => {
-  const bodyResult = await get(builtinOauthStartBodyResult$);
-  if (!bodyResult.ok) {
-    return bodyResult;
-  }
-  const auth = get(organizationAuthContext$);
-  const { connectorSlug } = get(builtinOauthStartParams$);
-  const account = bodyResult.data.account;
-  const db = get(db$);
-  const selected =
-    account.intent === "reconnect"
-      ? await db
-          .select({ id: connectors.id })
-          .from(connectors)
-          .where(
-            and(
-              eq(connectors.id, account.connectionId),
-              eq(connectors.orgId, auth.orgId),
-              eq(connectors.userId, auth.userId),
-              eq(connectors.connectorSlug, connectorSlug),
-            ),
-          )
-          .limit(1)
-      : await db
-          .select({ id: connectors.id })
-          .from(connectors)
-          .where(
-            and(
-              eq(connectors.orgId, auth.orgId),
-              eq(connectors.userId, auth.userId),
-              eq(connectors.connectorSlug, connectorSlug),
-            ),
-          )
-          .orderBy(connectors.id)
-          .limit(2);
-  return {
-    ok: true as const,
-    selectedCount: selected.length,
-    selectionCardinality:
-      selected.length === 0
-        ? "zero"
-        : selected.length === 1
-          ? "one"
-          : "multiple",
-  };
-});
-
 const accountMutationLog = logger("api:connector-account-mutation");
 
 function logBuiltinAccountMutation(
@@ -390,236 +338,24 @@ function logBuiltinAccountMutation(
   });
 }
 
-const startBuiltinConnectorOauthInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const { connectorSlug } = get(builtinOauthStartParams$);
-    const bodyResult = await get(builtinOauthStartBodyResult$);
-    signal.throwIfAborted();
-    if (!bodyResult.ok) {
-      return bodyResult.response;
-    }
-    const auth = get(authContext$);
-    if (!auth.orgId) {
-      return badRequestMessage(
-        "Explicit org context required — ensure active org in session",
-      );
-    }
+type StartGrant = "auth-code" | "openid-auth";
 
-    const resolver = await set(readConnectorResolver$, [connectorSlug]);
-    signal.throwIfAborted();
-    const resolved = await resolver.resolveNewActionMethod({
-      connectorSlug,
-      authMethodId: bodyResult.data.authMethod,
-      expectedGrantKind: "auth-code",
-    });
-    signal.throwIfAborted();
-    if (!resolved.ok) {
-      return connectorMethodResolutionError(resolved, {
-        connectorSlug,
-        authMethodId: bodyResult.data.authMethod,
-        expectedGrantKind: "auth-code",
-        expectedGrantLabel: "an auth-code grant",
-        missingGrantWhenAbsent: true,
-      });
-    }
-
-    const method = resolved.method;
-    if (method.grant.kind !== "auth-code") {
-      return internalServerError("Connector execution is not configured");
-    }
-
-    const redirectUri = getBuiltinConnectorOAuthCallbackUrlForMethod({
-      request: get(request$).raw,
-      method,
-      connectorSlug: resolved.connectorSlug,
-      callbackTarget: bodyResult.data.callbackTarget,
-    });
-    const prepared = prepareBuiltinConnectorAuthCodeStartWithMethod({
-      method,
-      redirectUri,
-      readEnv: optionalEnv,
-    });
-    if (!prepared.ok) {
-      return internalServerError(`${connectorSlug} auth client not configured`);
-    }
-    const state = connectorHttpsReturnState({
-      state: prepared.state,
-      nativeCallback: bodyResult.data.nativeCallback,
-    });
-    const authorization = await buildBuiltinConnectorAuthCodeAuthUrlWithMethod({
-      connectorSlug: resolved.connectorSlug,
-      authMethodId: resolved.authMethodId,
-      method,
-      authClient: prepared.authClient,
-      redirectUri: prepared.redirectUri,
-      state,
-    });
-    signal.throwIfAborted();
-    const authResult = connectorNativeAppAuthorization({
-      authorization,
-      platform: bodyResult.data.nativeAppAuthorization,
-      callbackTarget: bodyResult.data.callbackTarget,
-      connectorSlug: resolved.connectorSlug,
-      authMethodId: resolved.authMethodId,
-      nativeAppClientId: bodyResult.data.nativeAppClientId,
-    });
-
-    const storedState = authResult.state ?? state;
-    const selection = await get(builtinOauthStartAccountSelection$);
-    signal.throwIfAborted();
-    if (!selection.ok) {
-      return selection.response;
-    }
-    const missing =
-      bodyResult.data.account.intent === "reconnect" &&
-      selection.selectedCount === 0;
-    logBuiltinAccountMutation(
-      bodyResult.data.account.intent,
-      selection.selectionCardinality,
-      missing,
-    );
-    if (missing) {
-      return connectorAccountMutationFailureResponse("missing");
-    }
-
-    const writeDb = set(writeDb$);
-    const [oauthState] = await writeDb
-      .insert(connectorOauthStates)
-      .values({
-        state: storedState,
-        connectorSlug: resolved.connectorSlug,
-        authMethod: resolved.authMethodId,
-        userId: auth.userId,
-        orgId: auth.orgId,
-        redirectUri: authResult.redirectUri ?? prepared.redirectUri,
-        authorizationUrl: authResult.url,
-        oauthRequestedScopes: requestedScopeSnapshot(resolved.method.grant),
-        codeVerifier: authResult.codeVerifier,
-        oauthContext: authResult.oauthContext,
-        accountMutation: bodyResult.data.account,
-        expiresAt: connectorOAuthStateExpiresAt(),
-      })
-      .returning({ id: connectorOauthStates.id });
-    signal.throwIfAborted();
-    if (!oauthState) {
-      throw new Error("Failed to create connector OAuth state");
-    }
-
-    return {
-      status: 200 as const,
-      body: {
-        authorizationUrl: authResult.url,
-        nativeCallbackUrl: connectorHttpsCallbackUrl(
-          storedState,
-          oauthState.id,
-        ),
-        nativeAppAuthorization: authResult.nativeAppAuthorization,
-        connectionId:
-          bodyResult.data.account.intent === "add" ? oauthState.id : undefined,
-        oauthAttemptId: oauthState.id,
-      },
-    };
-  },
-);
-
-const builtinOpenIdStartParams$ = pathParamsOf(
-  builtinConnectorOpenIdStartContract.start,
-);
-const builtinOpenIdStartBodyResult$ = bodyResultOf(
-  builtinConnectorOpenIdStartContract.start,
-);
-
-const builtinOpenIdStartAccountSelection$ = computed(async (get) => {
-  const bodyResult = await get(builtinOpenIdStartBodyResult$);
-  if (!bodyResult.ok) {
-    return bodyResult;
+async function prepareAuthorization(
+  request: Request,
+  resolved: ResolvedConnectorActionMethod,
+  body: zInfer<typeof builtinConnectorOauthStartContract.start.body>,
+  expectedGrantKind: StartGrant,
+  signal: AbortSignal,
+) {
+  const { method } = resolved;
+  if (method.grant.kind !== expectedGrantKind) {
+    return internalServerError("Connector execution is not configured");
   }
-  const auth = get(organizationAuthContext$);
-  const { connectorSlug } = get(builtinOpenIdStartParams$);
-  const account = bodyResult.data.account;
-  const db = get(db$);
-  const selected =
-    account.intent === "reconnect"
-      ? await db
-          .select({ id: connectors.id })
-          .from(connectors)
-          .where(
-            and(
-              eq(connectors.id, account.connectionId),
-              eq(connectors.orgId, auth.orgId),
-              eq(connectors.userId, auth.userId),
-              eq(connectors.connectorSlug, connectorSlug),
-            ),
-          )
-          .limit(1)
-      : await db
-          .select({ id: connectors.id })
-          .from(connectors)
-          .where(
-            and(
-              eq(connectors.orgId, auth.orgId),
-              eq(connectors.userId, auth.userId),
-              eq(connectors.connectorSlug, connectorSlug),
-            ),
-          )
-          .orderBy(connectors.id)
-          .limit(2);
-  return {
-    ok: true as const,
-    selectedCount: selected.length,
-    selectionCardinality:
-      selected.length === 0
-        ? "zero"
-        : selected.length === 1
-          ? "one"
-          : "multiple",
-  };
-});
-
-const startBuiltinConnectorOpenIdInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const params = get(builtinOpenIdStartParams$);
-    const bodyResult = await get(builtinOpenIdStartBodyResult$);
-    signal.throwIfAborted();
-    if (!bodyResult.ok) {
-      return bodyResult.response;
-    }
-    const request = get(request$).raw;
-    const auth = get(authContext$);
-    const connectorSlug = params.connectorSlug;
-
-    if (!auth.orgId) {
-      return badRequestMessage(
-        "Explicit org context required — ensure active org in session",
-      );
-    }
-
-    const resolver = await set(readConnectorResolver$, [connectorSlug]);
-    signal.throwIfAborted();
-    const resolved = await resolver.resolveNewActionMethod({
-      connectorSlug,
-      authMethodId: bodyResult.data.authMethod,
-      expectedGrantKind: "openid-auth",
-    });
-    signal.throwIfAborted();
-    if (!resolved.ok) {
-      return connectorMethodResolutionError(resolved, {
-        connectorSlug,
-        authMethodId: bodyResult.data.authMethod,
-        expectedGrantKind: "openid-auth",
-        expectedGrantLabel: "an OpenID auth grant",
-        missingGrantWhenAbsent: true,
-      });
-    }
-
-    if (resolved.method.grant.kind !== "openid-auth") {
-      return internalServerError("Connector execution is not configured");
-    }
-
+  if (method.grant.kind === "openid-auth") {
     const prepared = prepareBuiltinConnectorOpenIdAuthStartWithMethod({
       connectorSlug: resolved.connectorSlug,
       method: resolved.method,
-      nativeCallback: bodyResult.data.nativeCallback,
+      nativeCallback: body.nativeCallback,
       origin: getBuiltinConnectorOpenIdCallbackOriginForMethod({
         request,
         method: resolved.method,
@@ -635,37 +371,158 @@ const startBuiltinConnectorOpenIdInner$ = command(
     });
     signal.throwIfAborted();
 
-    const selection = await get(builtinOpenIdStartAccountSelection$);
+    return {
+      url: authResult.url,
+      nativeAppAuthorization: undefined,
+      stored: {
+        state: prepared.state,
+        redirectUri: prepared.expectedReturnTo,
+        codeVerifier: authResult.codeVerifier,
+        oauthContext: JSON.stringify({ realm: prepared.realm }),
+      },
+    };
+  }
+  const redirectUri = getBuiltinConnectorOAuthCallbackUrlForMethod({
+    request: request,
+    method,
+    connectorSlug: resolved.connectorSlug,
+    callbackTarget: body.callbackTarget,
+  });
+  const prepared = prepareBuiltinConnectorAuthCodeStartWithMethod({
+    method,
+    redirectUri,
+    readEnv: optionalEnv,
+  });
+  if (!prepared.ok) {
+    return internalServerError(
+      `${resolved.connectorSlug} auth client not configured`,
+    );
+  }
+  const state = connectorHttpsReturnState({
+    state: prepared.state,
+    nativeCallback: body.nativeCallback,
+  });
+  const authorization = await buildBuiltinConnectorAuthCodeAuthUrlWithMethod({
+    connectorSlug: resolved.connectorSlug,
+    authMethodId: resolved.authMethodId,
+    method,
+    authClient: prepared.authClient,
+    redirectUri: prepared.redirectUri,
+    state,
+  });
+  signal.throwIfAborted();
+  const authResult = connectorNativeAppAuthorization({
+    authorization,
+    platform: body.nativeAppAuthorization,
+    callbackTarget: body.callbackTarget,
+    connectorSlug: resolved.connectorSlug,
+    authMethodId: resolved.authMethodId,
+    nativeAppClientId: body.nativeAppClientId,
+  });
+
+  return {
+    url: authResult.url,
+    nativeAppAuthorization: authResult.nativeAppAuthorization,
+    stored: {
+      state: authResult.state ?? state,
+      redirectUri: authResult.redirectUri ?? prepared.redirectUri,
+      authorizationUrl: authResult.url,
+      codeVerifier: authResult.codeVerifier,
+      oauthContext: authResult.oauthContext,
+    },
+  };
+}
+
+function startBuiltinConnectorAuthorization(expectedGrantKind: StartGrant) {
+  const route =
+    expectedGrantKind === "auth-code"
+      ? builtinConnectorOauthStartContract.start
+      : builtinConnectorOpenIdStartContract.start;
+  const params$ = pathParamsOf(route);
+  const body$ = bodyResultOf(route);
+  return command(async ({ get, set }, signal: AbortSignal) => {
+    const { connectorSlug } = get(params$);
+    const bodyResult = await get(body$);
     signal.throwIfAborted();
-    if (!selection.ok) {
-      return selection.response;
+    if (!bodyResult.ok) {
+      return bodyResult.response;
     }
-    const missing =
-      bodyResult.data.account.intent === "reconnect" &&
-      selection.selectedCount === 0;
+    const auth = get(authContext$);
+    if (!auth.orgId) {
+      return badRequestMessage(
+        "Explicit org context required — ensure active org in session",
+      );
+    }
+    const resolver = await set(readConnectorResolver$, [connectorSlug]);
+    signal.throwIfAborted();
+    const { authMethod, account } = bodyResult.data;
+    const selection = {
+      connectorSlug,
+      authMethodId: authMethod,
+      expectedGrantKind,
+    };
+    const resolved = await resolver.resolveNewActionMethod(selection);
+    signal.throwIfAborted();
+    if (!resolved.ok) {
+      return connectorMethodResolutionError(resolved, {
+        ...selection,
+        expectedGrantLabel:
+          expectedGrantKind === "auth-code"
+            ? "an auth-code grant"
+            : "an OpenID auth grant",
+        missingGrantWhenAbsent: true,
+      });
+    }
+    const attempt = await prepareAuthorization(
+      get(request$).raw,
+      resolved,
+      bodyResult.data,
+      expectedGrantKind,
+      signal,
+    );
+    signal.throwIfAborted();
+    if ("status" in attempt) {
+      return attempt;
+    }
+    // Reconnect selects the exact account. Add only reports sibling cardinality.
+    const selected = await get(db$)
+      .select({ id: connectors.id })
+      .from(connectors)
+      .where(
+        and(
+          eq(connectors.orgId, auth.orgId),
+          eq(connectors.userId, auth.userId),
+          eq(connectors.connectorSlug, connectorSlug),
+          account.intent === "reconnect"
+            ? eq(connectors.id, account.connectionId)
+            : undefined,
+        ),
+      )
+      .limit(2);
+    signal.throwIfAborted();
+    const missing = account.intent === "reconnect" && selected.length === 0;
     logBuiltinAccountMutation(
-      bodyResult.data.account.intent,
-      selection.selectionCardinality,
+      account.intent,
+      selected.length === 0
+        ? "zero"
+        : selected.length === 1
+          ? "one"
+          : "multiple",
       missing,
     );
     if (missing) {
       return connectorAccountMutationFailureResponse("missing");
     }
-
-    const writeDb = set(writeDb$);
-    const [oauthState] = await writeDb
+    const [oauthState] = await set(writeDb$)
       .insert(connectorOauthStates)
       .values({
-        state: prepared.state,
+        ...attempt.stored,
         connectorSlug: resolved.connectorSlug,
         authMethod: resolved.authMethodId,
         userId: auth.userId,
         orgId: auth.orgId,
-        redirectUri: prepared.expectedReturnTo,
         oauthRequestedScopes: requestedScopeSnapshot(resolved.method.grant),
-        codeVerifier: authResult.codeVerifier,
-        oauthContext: JSON.stringify({ realm: prepared.realm }),
-        accountMutation: bodyResult.data.account,
+        accountMutation: account,
         expiresAt: connectorOAuthStateExpiresAt(),
       })
       .returning({ id: connectorOauthStates.id });
@@ -673,22 +530,25 @@ const startBuiltinConnectorOpenIdInner$ = command(
     if (!oauthState) {
       throw new Error("Failed to create connector OAuth state");
     }
-
     return {
       status: 200 as const,
       body: {
-        authorizationUrl: authResult.url,
+        authorizationUrl: attempt.url,
         nativeCallbackUrl: connectorHttpsCallbackUrl(
-          prepared.state,
+          attempt.stored.state,
           oauthState.id,
         ),
-        connectionId:
-          bodyResult.data.account.intent === "add" ? oauthState.id : undefined,
+        nativeAppAuthorization: attempt.nativeAppAuthorization,
+        connectionId: account.intent === "add" ? oauthState.id : undefined,
         oauthAttemptId: oauthState.id,
       },
     };
-  },
-);
+  });
+}
+const startBuiltinConnectorOauthInner$ =
+  startBuiltinConnectorAuthorization("auth-code");
+const startBuiltinConnectorOpenIdInner$ =
+  startBuiltinConnectorAuthorization("openid-auth");
 
 export const builtinConnectorsRoutes: readonly RouteEntry[] = [
   {

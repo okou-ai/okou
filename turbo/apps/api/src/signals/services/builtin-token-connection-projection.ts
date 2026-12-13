@@ -24,8 +24,7 @@ import { googleFormsAutomationCursors } from "@okouai/db/schema/google-forms-eve
 import { workflowUserAutomationThreads } from "@okouai/db/schema/workflow";
 import { chatThreadConnectorSelections } from "@okouai/db/schema/chat-thread-connector-selection";
 import {
-  notionConfigConnectorId,
-  notionConfigWithConnectorId,
+  parsedNotionConfig,
   notionPendingEventsReconnectScope,
   notionPendingEventsSkipWrite,
   NOTION_ACCOUNT_CHANGED_SKIP_REASON,
@@ -66,26 +65,21 @@ function tokenProjectionInput(
 ) {
   const { automation } = input;
   const source = "eventType" in automation ? automation : null;
-  const notion = args.connectorSlug === "notion" && source !== null;
+  const notion =
+    args.connectorSlug === "notion" && source !== null
+      ? parsedNotionConfig(source.eventType, source.eventConfig)
+      : undefined;
   const config =
-    source === null
-      ? null
-      : notion
-        ? notionConfigWithConnectorId(
-            source.eventType,
-            source.eventConfig,
-            "00000000-0000-4000-8000-000000000000",
-          )
-        : gmailAutomationProjectionConfig(source);
+    source === null || args.connectorSlug === "notion"
+      ? (notion ?? null)
+      : gmailAutomationProjectionConfig(source);
   return {
     id: automation.id,
     workflow_id: automation.workflowId,
     revision: input.revision,
     previous_connector_id: automation.eventConnectorId,
     config,
-    configured_connector_id: notion
-      ? notionConfigConnectorId(source.eventType, source.eventConfig)
-      : null,
+    configured_connector_id: notion?.connectorId ?? null,
     invalidate_gmail:
       args.principalChanged &&
       automation.eventConnectorId === args.previousId &&
