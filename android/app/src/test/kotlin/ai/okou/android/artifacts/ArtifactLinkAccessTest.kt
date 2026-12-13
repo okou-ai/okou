@@ -403,7 +403,21 @@ class ArtifactLinkAccessTest {
                     assertEquals(ArtifactLinkPhase.Loading, first.state.value.phase)
 
                     val kept = ArtifactLinkSource.File("10000000-1000-4000-8000-000000000001")
+                    val previousHandler = api.commandResponse
+                    api.commandResponse = { request ->
+                        if (request.path == "/api/artifacts/${kept.id}/visibility")
+                            filePolicy(kept.id, "public")
+                        else previousHandler(request)
+                    }
                     val keptEditor = model.linkEditor(kept)
+                    keptEditor.refresh()
+                    assertEquals(
+                        ArtifactAudience.PUBLIC,
+                        keptEditor.state
+                            .first { it.phase == ArtifactLinkPhase.Ready }
+                            .usable
+                            ?.audience,
+                    )
                     for (index in 2..MaxCachedLinkEditors) {
                         model.linkEditor(
                             ArtifactLinkSource.File(
@@ -418,14 +432,16 @@ class ArtifactLinkAccessTest {
                     assertSame(keptEditor, model.linkEditor(kept))
                     assertNotSame(first, model.linkEditor(evictedSource))
 
+                    // Denial invalidation clears confirmed access even on an already-held editor.
                     model.evictDeniedCatalogs()
+                    assertEquals(ArtifactLinkPhase.Idle, keptEditor.state.value.phase)
+                    assertNull(keptEditor.state.value.usable)
                     assertNotSame(keptEditor, model.linkEditor(kept))
                 } finally {
                     releaseRead.countDown()
                 }
             }
         } finally {
-            releaseRead.countDown()
             owners.clear()
             Dispatchers.resetMain()
         }

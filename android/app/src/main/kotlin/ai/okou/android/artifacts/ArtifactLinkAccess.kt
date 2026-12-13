@@ -407,6 +407,14 @@ internal class ArtifactLinkEditor(
         }
     }
 
+    fun invalidate() {
+        val active = readJob
+        readJob = null
+        generation++
+        active?.cancel()
+        if (!mutable.value.busy) mutable.value = ArtifactLinkState()
+    }
+
     fun resetDraft() {
         val current = mutable.value
         val confirmed = current.confirmed ?: return

@@ -1854,11 +1854,11 @@ internal constructor(
 
     private fun evictLinkEditor(source: ArtifactLinkSource?) {
         if (source == null) return
-        linkEditors.remove(source)?.cancelRead()
+        linkEditors.remove(source)?.invalidate()
     }
 
     private fun clearLinkEditors() {
-        linkEditors.values.forEach(ArtifactLinkEditor::cancelRead)
+        linkEditors.values.forEach(ArtifactLinkEditor::invalidate)
         linkEditors.clear()
     }
 }
