@@ -1039,6 +1039,7 @@ describe("runner reuse preference contract", () => {
       heldSandboxStates: [],
       heldHomeStates: [],
       activeReuseProducers: [],
+      ingressServiceActive: false,
       mode: "running",
     } as const;
 
@@ -1106,6 +1107,7 @@ describe("runner reuse preference contract", () => {
       heldSandboxStates: [],
       heldHomeStates: [],
       activeReuseProducers: [],
+      ingressServiceActive: false,
       mode: "running",
     } as const;
 
@@ -1182,6 +1184,7 @@ describe("runner reuse preference contract", () => {
       heldSandboxStates: [],
       heldHomeStates: [],
       activeReuseProducers: [],
+      ingressServiceActive: false,
       mode: "running",
     } as const;
     const homeCaches = Array.from({ length: 8 }, (_, index) => {

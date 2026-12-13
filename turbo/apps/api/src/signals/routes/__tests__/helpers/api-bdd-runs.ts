@@ -231,7 +231,7 @@ function runnerHeartbeatBody(
     heldHomeStates: args.heldHomeStates ?? [],
     activeReuseProducers: args.activeReuseProducers ?? [],
     mode: args.mode ?? "running",
-    ingressServiceActive: args.ingressServiceActive,
+    ingressServiceActive: args.ingressServiceActive ?? false,
   };
 }
 

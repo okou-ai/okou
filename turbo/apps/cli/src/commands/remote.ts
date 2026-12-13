@@ -47,54 +47,47 @@ async function readDirectory(inspect?: string) {
   }
   const { chatThreadId, devices } =
     remoteDevicesContract.listForRun.responses[200].parse(result.body);
-  // Only connection-scoped responses can carry a grant. A draining API can
-  // still return a legacy group containing one or more unrelated hosts.
-  const connections = devices
-    .map(readDirectoryItem)
-    .flatMap(
-      ({
-        id,
-        accessAllowed,
-        accessExpiresAt,
-        services,
-        unifiedAccess,
-        connections,
-        managed,
-        sharedWithMe,
-        sharing,
-        status,
-        ablyLatencyMs,
-      }) => {
-        const [connection] = connections;
-        if (
-          connections.length !== 1 ||
-          !connection ||
-          connection.id !== id ||
-          (connection.kind !== "desktop" && connection.kind !== "ios")
-        ) {
-          return [];
-        }
-        return [
-          {
-            id,
-            kind: connection.kind,
-            displayName: connection.displayName,
-            lastSeenAt: connection.lastSeenAt,
-            status,
-            ...(status === "online" && ablyLatencyMs !== undefined
-              ? { ablyLatencyMs, networkQuality: networkQuality(ablyLatencyMs) }
-              : {}),
-            sharing,
-            accessAllowed,
-            accessExpiresAt,
-            services,
-            ...(unifiedAccess ? { unifiedAccess } : {}),
-            ...(managed ? { managed } : {}),
-            ...(sharedWithMe ? { sharedWithMe } : {}),
-          },
-        ];
-      },
-    );
+  const connections = devices.map((item) => {
+    const [connection] = item.connections;
+    if (
+      item.connections.length !== 1 ||
+      !connection ||
+      connection.id !== item.id
+    ) {
+      throw new Error(
+        "Remote device directory returned an invalid connection identity",
+      );
+    }
+    const {
+      id,
+      accessAllowed,
+      accessExpiresAt,
+      services,
+      unifiedAccess,
+      managed,
+      sharedWithMe,
+      sharing,
+      status,
+      ablyLatencyMs,
+    } = readDirectoryItem(item);
+    return {
+      id,
+      kind: connection.kind,
+      displayName: connection.displayName,
+      lastSeenAt: connection.lastSeenAt,
+      status,
+      ...(status === "online" && ablyLatencyMs !== undefined
+        ? { ablyLatencyMs, networkQuality: networkQuality(ablyLatencyMs) }
+        : {}),
+      sharing,
+      accessAllowed,
+      accessExpiresAt,
+      services,
+      ...(unifiedAccess ? { unifiedAccess } : {}),
+      ...(managed ? { managed } : {}),
+      ...(sharedWithMe ? { sharedWithMe } : {}),
+    };
+  });
   return { chatThreadId, connections };
 }
 
