@@ -498,7 +498,7 @@ internal fun ConversationActivity(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else if (runningFrame != null) {
-                ChatRunningWave(runningFrame, row = 0)
+                ConversationRunningMark(runningFrame)
             } else {
                 Box(Modifier.size(8.dp).background(color, CircleShape))
             }
