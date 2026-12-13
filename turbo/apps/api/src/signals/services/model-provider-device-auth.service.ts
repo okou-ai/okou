@@ -1,7 +1,9 @@
 import { randomBytes } from "node:crypto";
 
+import { isOAuthProviderHttpError } from "@okouai/connectors/auth-providers/oauth/error";
 import { command } from "ccstate";
 
+import { badRequestMessage } from "../../lib/error";
 import { nowDate } from "../../lib/time";
 import { detach, Mechanism, safeSync, settle } from "../utils";
 import {
@@ -350,6 +352,16 @@ const importDeviceAccount$ = command(
     const tokens = await settle(exchangeGrant(grant, signal), signal);
     signal.throwIfAborted();
     if (!tokens.ok) {
+      if (
+        grant.provider === "claude-code" &&
+        isOAuthProviderHttpError(tokens.error) &&
+        tokens.error.status === 400 &&
+        tokens.error.oauthError === "invalid_grant"
+      ) {
+        return badRequestMessage(
+          "The Claude Code authorization code is invalid or expired. Start sign-in again.",
+        );
+      }
       return {
         message: errorMessage(
           tokens.error,
