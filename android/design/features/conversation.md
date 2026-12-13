@@ -926,8 +926,10 @@ incomplete-preview warning.
 The snapshot encloses chat, project, artifact and template titles in brackets
 and can rewrite links inside them. Keep native titles unadorned and check
 each title separately. Warn when a title contains a possible managed file
-link. For absolute links, check the normalized path and host. An ordinary
-URL with an artifact path only in a query parameter needs no warning.
+link. For absolute links, check the normalized path and host. An R2 storage
+host warrants a warning with or without an explicit port, including port
+zero. An ordinary URL with an artifact path only in a query parameter
+needs no warning.
 
 Keep internal context, run provenance and source identifiers out of the
 preview. Use the public quote content without private source labels. Check
@@ -1004,9 +1006,10 @@ created with the [shared compact panel transition](../shared/components.md#motio
   note. Include a separate artifact link and verify the copy explanation.
 - Place a project named `Reports/artifacts/ab12cd34ef.pdf` next to a workspace
   label. Check for a warning in both the prompt and a quoted note. Repeat
-  with an upload URL containing `/./` and a storage URL with port 443 as
-  titles. An ordinary title URL ending in `?next=/artifacts/info#` or a
-  project named `Reports/artifacts` followed by a skill must stay clear.
+  with an upload URL containing `/./` and an R2 URL with no port, `:443`
+  or `:0`. An unrelated host with port zero, an ordinary title URL ending
+  in `?next=/artifacts/info#` or a project named `Reports/artifacts` followed
+  by a skill must stay clear.
 - With an attachment between a suggestion and its quote, compare the
   preview to the shared suggestion title, rationale and note.
 - Select a prompt with an unknown note or malformed reference next to readable

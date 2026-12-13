@@ -326,6 +326,8 @@ class StructuredUserMessageTest {
 
     @Test
     fun shareChecksManagedLinksInsideEachBracketedTitleIndependently() {
+        val storage = "https://account.r2.cloudflarestorage.com"
+        val path = "/bucket/private-artifacts/$artifactId/brief.pdf"
         val file =
             """{"type":"workspace_file","workspaceId":"$projectId","path":"Reports/artifacts/ab12cd34ef.pdf","entryKind":"file"}"""
         val skill =
@@ -334,8 +336,13 @@ class StructuredUserMessageTest {
             listOf(
                 "Reports/artifacts/ab12cd34ef.pdf" to true,
                 "https://api.example.test/api/web/./file-url?file_id=$artifactId" to true,
-                "https://account.r2.cloudflarestorage.com:443/bucket/private-artifacts/$artifactId/brief.pdf" to
-                    true,
+                "$storage$path" to true,
+                "$storage:443$path" to true,
+                "$storage:0$path" to true,
+                "$storage:000$path" to true,
+                "$storage:65536$path" to false,
+                "https://example.org:0/?next=$storage:0" to false,
+                "https://example.org:0/api/web/file-url?file_id=$artifactId" to false,
                 "https://example.org/docs" to false,
                 "https://example.org/browse?next=/artifacts/info#" to false,
                 "Reports/artifacts" to false,
