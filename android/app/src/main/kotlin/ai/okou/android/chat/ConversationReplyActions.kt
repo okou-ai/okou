@@ -64,7 +64,6 @@ import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -264,12 +263,13 @@ internal fun ConversationReplyActions(
             }
             if (copy != null) {
                 val scope = rememberCoroutineScope()
+                val copyJob = rememberConversationCopyJob()
                 val clipboard = LocalClipboard.current
                 val imageLabel = stringResource(R.string.artifact_image)
                 val timeFormat = LocalMarkdownTimeFormat.current
                 val currentOnCopyFeedback by rememberUpdatedState(onCopyFeedback)
                 ReplyIconButton(R.drawable.ic_content_copy, R.string.conversation_copy_reply) {
-                    scope.launch {
+                    copyJob.launch(scope) {
                         val text = copy.copyText(imageLabel, artifacts, timeFormat)
                         clipboard
                             .copyPlainTextWithFeedback(

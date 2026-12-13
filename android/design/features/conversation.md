@@ -794,7 +794,9 @@ reports browser launch failure in the conversation Snackbar.
 Show Copy reply when there is copyable text, including during streaming. Copy
 reads paragraphs, lists and table rows and columns in order. Insert an image
 description and stable permitted link where the image occurred. A linked image
-copies the outer destination. Copy the full rendered text. Android 13 and later
+copies the outer destination. Copy the full rendered text. In the conversation,
+starting Copy reply, Copy table or Copy code cancels any pending copy from
+those actions. Keep the most recent choice on the clipboard. Android 13 and later
 supply system feedback after a successful write. Earlier releases use
 `Reply copied` once in a Snackbar. If the clipboard rejects the write, show
 `Couldn’t copy reply.` in the conversation Snackbar on all supported releases.
@@ -2451,7 +2453,8 @@ are reached through Find.
 - At 320dp with 200% text and in a wide pane, compare a short key and long
   value column, image cells and alternating rows with Find active. Scroll
   sideways and use the keyboard to copy one of two tables. Verify the
-  accessible action name and the exact pasted text.
+  accessible action name and the exact pasted text. Start Copy reply and
+  Copy table, then Copy code before they finish. Paste only the code.
 - Zoom a wide diagram, save and share it, then open the resulting PNGs.
   Check dimensions and labels, cancellation, an unavailable destination,
   a failed share, and Back to the original preview.

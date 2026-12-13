@@ -670,9 +670,10 @@ private fun copyConversationCode(
 ): () -> Unit {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
+    val copyJob = rememberConversationCopyJob()
     val currentFeedback by rememberUpdatedState(feedback)
     return {
-        scope.launch {
+        copyJob.launch(scope) {
             clipboard
                 .copyPlainTextWithFeedback(
                     source,

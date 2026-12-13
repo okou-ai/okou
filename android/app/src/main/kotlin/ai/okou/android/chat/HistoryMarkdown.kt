@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
 import ai.okou.android.CopyFeedbackNotice
-import ai.okou.android.LatestCopyJob
 import ai.okou.android.OkouTypography
 import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactItem
@@ -1914,7 +1913,7 @@ private fun TableCopyHeader(
     highlighted: Boolean,
 ) {
     val scope = rememberCoroutineScope()
-    val job = remember { LatestCopyJob() }
+    val copyJob = rememberConversationCopyJob()
     val clipboard = LocalClipboard.current
     val imageLabel = stringResource(R.string.artifact_image)
     val currentFeedback by rememberUpdatedState(feedback)
@@ -1922,7 +1921,7 @@ private fun TableCopyHeader(
         stringResource(R.string.conversation_table),
         R.string.conversation_table_copy,
         onCopy = {
-            job.launch(scope) {
+            copyJob.launch(scope) {
                 val text =
                     withCurrentCopyImages(artifacts) { authorized ->
                         val document =
