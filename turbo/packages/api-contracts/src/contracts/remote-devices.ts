@@ -81,8 +81,6 @@ const remoteAudience = discriminatedUnion("scope", [
 export type RemoteAudience = Infer<typeof remoteAudience>;
 const directoryDevice = device.extend({
   connections: array(connection),
-  status: computerUseHostStatusSchema.optional(),
-  ablyLatencyMs: number().int().nonnegative().optional(),
   sharing: remoteAudience.optional(),
   sharedWithMe: boolean().optional(),
   managed: literal(true).optional(),
@@ -100,7 +98,12 @@ const wireDevice = directoryDevice.extend({
   ).optional(),
   resourcePolicy: servicePolicy.omit({ service: true }).optional(),
 });
-export type RemoteDeviceWireItem = Infer<typeof wireDevice>;
+const inspection = object({
+  status: computerUseHostStatusSchema.optional(),
+  ablyLatencyMs: number().int().nonnegative().optional(),
+});
+const runWireDevice = wireDevice.extend(inspection.shape);
+export type RemoteDeviceWireItem = Infer<typeof runWireDevice>;
 const directory = object({ devices: array(wireDevice) });
 // Installed iOS clients decode this field. Retire the original routes once
 // those clients have aged out (see #52033).
@@ -133,7 +136,10 @@ export const remoteDevicesContract = c.router({
     path: "/api/run/remote-devices/directory",
     query: object({ inspect: union([literal("all"), uuid()]).optional() }),
     headers: authHeadersSchema,
-    responses: { ...errors, 200: directory.extend({ chatThreadId: uuid() }) },
+    responses: {
+      ...errors,
+      200: object({ devices: array(runWireDevice), chatThreadId: uuid() }),
+    },
   },
   legacyList: {
     method: "GET",
@@ -235,5 +241,6 @@ export type RemoteDeviceConnection = Infer<typeof connection>;
 export type RemoteDeviceConnectionKind = Infer<
   typeof remoteDeviceConnectionKindSchema
 >;
-export type RemoteDeviceDirectoryItem = Infer<typeof directoryDevice>;
+export type RemoteDeviceDirectoryItem = Infer<typeof directoryDevice> &
+  Infer<typeof inspection>;
 export type RemoteDeviceAccess = Infer<typeof access>;

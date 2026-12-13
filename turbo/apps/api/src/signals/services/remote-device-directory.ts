@@ -24,7 +24,7 @@ import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { phoneUseDevices } from "@okouai/db/runtime/phone-use";
 import { and, eq, isNull, type SQL } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
-import { joinAll, settle } from "../utils";
+import { settle } from "../utils";
 import {
   computerUseHostAvailability$,
   hostAvailabilityFields,
@@ -277,6 +277,51 @@ function directoryDevice(
   };
 }
 
+const inspectHost$ = command(
+  async (
+    { set },
+    host: Pick<
+      typeof computerUseHosts.$inferSelect,
+      keyof typeof hostAvailabilityFields
+    >,
+    signal: AbortSignal,
+  ): Promise<Pick<RemoteDeviceDirectoryItem, "status" | "ablyLatencyMs">> => {
+    const result = await settle(
+      set(computerUseHostAvailability$, host, nowDate(), signal),
+      signal,
+    );
+    if (!result.ok) {
+      // An unavailable presence provider must not make a host look offline.
+      if (
+        result.error instanceof HTTPException &&
+        result.error.status === 503
+      ) {
+        return {};
+      }
+      throw result.error;
+    }
+    return {
+      status: result.value.online ? "online" : "offline",
+      ablyLatencyMs: result.value.ablyLatencyMs,
+    };
+  },
+);
+
+function directoryFields(table: Connection, includeStatus: boolean) {
+  return {
+    ...connectionFields(table),
+    lastSeenAt: table.lastSeenAt,
+    ...(table === computerUseHosts
+      ? {
+          sessionId: table.sessionId,
+          appVersion: table.appVersion,
+          capabilities: table.supportedCapabilities,
+          ...(includeStatus ? { host: hostAvailabilityFields } : {}),
+        }
+      : {}),
+  };
+}
+
 // Keep the installed clients' directory envelope until their compatibility floors advance.
 export const readRemoteDeviceDirectory$ = command(
   async (
@@ -286,8 +331,7 @@ export const readRemoteDeviceDirectory$ = command(
     run: { active: SQL; inspect?: string } | undefined,
     signal: AbortSignal,
   ): Promise<RemoteDeviceDirectoryItem[]> => {
-    const runActive = run?.active;
-    const inspect = run?.inspect;
+    const { active: runActive, inspect } = run ?? {};
     const db = get(db$);
     const devices: RemoteDeviceDirectoryItem[] = [];
     const ownerAccess =
@@ -332,66 +376,36 @@ export const readRemoteDeviceDirectory$ = command(
       entries.push(grant);
       byHost.set(grant.connectionId, entries);
     }
+    const includeStatus =
+      inspect !== undefined && (await get(remoteHostStatusEnabled$));
+    signal.throwIfAborted();
     for (const kind of kinds) {
       const table = kind === "desktop" ? computerUseHosts : phoneUseDevices;
-      const includeStatus =
-        table === computerUseHosts &&
-        inspect &&
-        (await get(remoteHostStatusEnabled$));
       const rows = await db
-        .select({
-          ...connectionFields(table),
-          ...(includeStatus ? { host: hostAvailabilityFields } : {}),
-          lastSeenAt: table.lastSeenAt,
-          ...(table === computerUseHosts
-            ? {
-                sessionId: computerUseHosts.sessionId,
-                appVersion: computerUseHosts.appVersion,
-                capabilities: computerUseHosts.supportedCapabilities,
-              }
-            : {}),
-        })
+        .select(directoryFields(table, includeStatus))
         .from(table)
         .where(and(ownedConnection(table, owner), runActive));
       signal.throwIfAborted();
-      const now = nowDate();
-      const owned = await joinAll(
-        rows.map(async ({ lastSeenAt, host, ...row }) => {
-          const requested = inspect === "all" || inspect === row.id;
-          const device = directoryDevice(row, lastSeenAt, kind, {
-            enabled,
-            ownerAccess,
-            sharing,
-            runActive,
-            includeSharing:
-              !run || (requested && sharing && kind === "desktop"),
-            saved: byHost.get(row.id),
-            share: audiences.get(row.id),
-          });
-          if (!requested || !host) {
-            return device;
-          }
-          const result = await settle(
-            set(computerUseHostAvailability$, host, now, signal),
-            signal,
-          );
-          if (!result.ok) {
-            // An unavailable presence provider must not make a host look offline.
-            if (
-              result.error instanceof HTTPException &&
-              result.error.status === 503
-            ) {
-              return device;
-            }
-            throw result.error;
-          }
-          device.status = result.value.online ? "online" : "offline";
-          device.ablyLatencyMs = result.value.ablyLatencyMs;
-          return device;
-        }),
-      );
-      signal.throwIfAborted();
-      devices.push(...owned);
+      for (const { lastSeenAt, host, ...row } of rows) {
+        const requested = inspect === "all" || inspect === row.id;
+        const device = directoryDevice(row, lastSeenAt, kind, {
+          enabled,
+          ownerAccess,
+          sharing,
+          runActive,
+          includeSharing: !run || (requested && sharing && kind === "desktop"),
+          saved: byHost.get(row.id),
+          share: audiences.get(row.id),
+        });
+        // Each availability check revalidates host authority through the database.
+        if (requested && host) {
+          const status = await set(inspectHost$, host, signal);
+          signal.throwIfAborted();
+          devices.push({ ...device, ...status });
+        } else {
+          devices.push(device);
+        }
+      }
     }
     if (sharing) {
       devices.push(...(await set(sharedDevices$, owner, runActive, signal)));

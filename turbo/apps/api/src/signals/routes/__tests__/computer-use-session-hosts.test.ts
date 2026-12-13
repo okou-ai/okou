@@ -1,3 +1,5 @@
+import { createRunsApi } from "./helpers/api-bdd-runs";
+import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -781,10 +783,18 @@ describe("Native Computer Use session authentication", () => {
         }),
         [204],
       );
-      const run = await chat.sendChatRun(owner, { prompt: "Inspect my node" });
-      const token = (await chat.executionInput(run.runId)).platformEnvironment
-        .OKOU_TOKEN;
-      const headers = { authorization: "Bearer " + token };
+      await chat.requestSendEvent(
+        owner,
+        { prompt: "Inspect my node", model: null, clientEventId: randomUUID() },
+        [201],
+      );
+      const execution = await createRunsApi(context).nextReceivedExecution(
+        chat.runnerGroup,
+      );
+      chat.rememberExecution(execution.runId, execution.sandboxToken);
+      const headers = {
+        authorization: "Bearer " + okouTokenFromExecution(execution),
+      };
       signInDesktop(owner);
       const read = async (inspect?: string) => {
         const response = await accept(
