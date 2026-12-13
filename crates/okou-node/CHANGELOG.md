@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.0](https://github.com/okou-ai/okou/compare/okou-node-v1.11.0...okou-node-v1.12.0) (2026-12-13)
+
+
+### Features
+
+* report and display ably latency for remote computers ([#56009](https://github.com/okou-ai/okou/issues/56009)) ([fa90631](https://github.com/okou-ai/okou/commit/fa906317da0b2c1695bbc3355e44946b5fbc917b))
+
 ## [1.11.0](https://github.com/okou-ai/okou/compare/okou-node-v1.10.0...okou-node-v1.11.0) (2026-12-13)
 
 

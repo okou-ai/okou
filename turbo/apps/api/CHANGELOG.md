@@ -11,6 +11,33 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.33.0](https://github.com/okou-ai/okou/compare/api-v3.32.0...api-v3.33.0) (2026-12-13)
+
+
+### Features
+
+* report and display ably latency for remote computers ([#56009](https://github.com/okou-ai/okou/issues/56009)) ([fa90631](https://github.com/okou-ai/okou/commit/fa906317da0b2c1695bbc3355e44946b5fbc917b))
+
+
+### Bug Fixes
+
+* **api:** return 400 for invalid claude code authorization grants ([#56010](https://github.com/okou-ai/okou/issues/56010)) ([1e16fbc](https://github.com/okou-ai/okou/commit/1e16fbca98148d9aa1e443f094af810d9a6316aa))
+
+
+### Performance Improvements
+
+* **api:** warm the run connector catalog after the first successful vercel response ([#56004](https://github.com/okou-ai/okou/issues/56004)) ([a49d19e](https://github.com/okou-ai/okou/commit/a49d19ef9eaac112110fc7f4d04f0de44207cac3))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.28.0
+    * @okouai/core bumped to 8.953.0
+    * @okouai/db bumped to 3.14.1
+    * @okouai/pi-agent-runtime bumped to 1.55.7
+
 ## [3.32.0](https://github.com/okou-ai/okou/compare/api-v3.31.2...api-v3.32.0) (2026-12-13)
 
 

@@ -14,6 +14,27 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1274.0](https://github.com/okou-ai/okou/compare/app-v0.1273.0...app-v0.1274.0) (2026-12-13)
+
+
+### Features
+
+* report and display ably latency for remote computers ([#56009](https://github.com/okou-ai/okou/issues/56009)) ([fa90631](https://github.com/okou-ai/okou/commit/fa906317da0b2c1695bbc3355e44946b5fbc917b))
+
+
+### Refactoring
+
+* **app:** simplify sign-in sessions and connector completion ([#56007](https://github.com/okou-ai/okou/issues/56007)) ([b859b0c](https://github.com/okou-ai/okou/commit/b859b0c4a9c0464c8bc354e884f106f8f53313cf))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.28.0
+    * @okouai/core bumped to 8.953.0
+    * @okouai/ui bumped to 1.29.7
+
 ## [0.1273.0](https://github.com/okou-ai/okou/compare/app-v0.1272.2...app-v0.1273.0) (2026-12-13)
 
 

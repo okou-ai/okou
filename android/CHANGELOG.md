@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.133.6](https://github.com/okou-ai/okou/compare/android-v0.133.5...android-v0.133.6) (2026-12-13)
+
+
+### Bug Fixes
+
+* **android:** use dual ripples for chat list running indicator ([#56003](https://github.com/okou-ai/okou/issues/56003)) ([2cdc418](https://github.com/okou-ai/okou/commit/2cdc4180f6c16e37bc71f56192a19ee4aa3c3290))
+
 ## [0.133.5](https://github.com/okou-ai/okou/compare/android-v0.133.4...android-v0.133.5) (2026-12-13)
 
 
