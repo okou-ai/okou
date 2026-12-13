@@ -378,6 +378,9 @@ class StructuredUserMessageTest {
                 "https://api.okou.ai/docs)\u1C89/..$uploadPath" to true,
                 "'https://api.okou.ai/docs'\u1C89/..$uploadPath" to true,
                 "https://api.okou.ai/files[1](v2)\u1C89/..$uploadPath" to true,
+                // The new symbol ends the first URL. The new letter continues the second.
+                "https://example.org/)\u2427https://api.okou.ai/docs)\u1C89/..$uploadPath" to true,
+                "https://example.org/)\u2427https://example.org/docs)\u1C89/info" to false,
                 "https://example.org/docs)\u1C89/info" to false,
                 "https://api.okou.ai/docs)😀/..$uploadPath" to false,
                 "https://example.org/docs]𝟚/info" to false,

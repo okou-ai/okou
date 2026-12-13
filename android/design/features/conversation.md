@@ -946,9 +946,11 @@ rewrite a file reference.
 
 The publisher may recognize a letter or digit that the device's Unicode
 version does not yet classify. Check whether continuing the URL through
-that character would also identify a managed file. This can give an extra
-warning if the publisher also treats it as a separator. An unknown
-character alone does not warrant a warning.
+that character would also identify a managed file. A new symbol can end
+one URL while a new letter continues the next, so also check the separate
+URLs recognized by the device. If only one interpretation identifies a
+possible file, the preview can give an extra warning. An unknown character
+alone does not warrant a warning.
 
 Keep internal context, run provenance and source identifiers out of the
 preview. Use the public quote content without private source labels. Check
@@ -1048,7 +1050,8 @@ created with the [shared compact panel transition](../shared/components.md#motio
   managed Markdown link immediately after it still warns.
 - On a device with older Unicode data, repeat the upload check with
   `docs)Ᲊ/../` (U+1C89). Verify that the warning appears and that
-  `https://example.org/docs)Ᲊ/info` stays clear.
+  `https://example.org/docs)Ᲊ/info` stays clear. Repeat both checks with
+  `https://example.org/)␧` (U+2427) immediately before the URL.
 - With an attachment between a suggestion and its quote, compare the
   preview to the shared suggestion title, rationale and note.
 - Select a prompt with an unknown note or malformed reference next to readable

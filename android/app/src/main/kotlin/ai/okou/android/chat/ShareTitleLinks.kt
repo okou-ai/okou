@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.generated.ApiHeaders
+import java.util.BitSet
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 // Follow artifact-text-references.ts in the publisher. A title starts after a space in
@@ -47,17 +48,29 @@ internal fun List<HistoryBlock>.hasSnapshotLinkInTitle(index: Int, title: String
     val first = prefix.find(title) ?: return false
     val text = titleContext(index, title)
 
-    fun warns(boundaries: UrlBoundaries): Boolean {
-        if (hasSnapshotLink(title, text, first, boundaries, singleUnit = false)) return true
-        // Remove once pre-#55959 APIs are out of service and rollback scope (#55973).
-        return text.indices.any { it > 0 && text[it].isHighSurrogate() && text[it - 1] in ")]" } &&
-            hasSnapshotLink(title, text, first, boundaries, singleUnit = true)
+    val hasUnknown = unassignedCodePoint.containsMatchIn(text)
+
+    fun warns(singleUnit: Boolean): Boolean {
+        val starts = if (hasUnknown) BitSet() else null
+        if (
+            hasSnapshotLink(title, text, first, deviceBoundaries, singleUnit, recordStarts = starts)
+        ) {
+            return true
+        }
+        if (starts == null) return false
+
+        // A newer publisher may classify an unassigned code point as a letter or digit.
+        if (hasSnapshotLink(title, text, first, possibleBoundaries, singleUnit)) return true
+        // A new symbol can end one URL while a new letter continues the next. Keep
+        // those starts separate in one pass instead of rescanning each suffix.
+        return starts.cardinality() > 1 &&
+            hasSnapshotLink(title, text, first, possibleBoundaries, singleUnit, stopAt = starts)
     }
 
-    // A newer publisher may classify an unassigned code point as a letter or digit.
-    // Test both boundaries without changing the URL passed to OkHttp.
-    return warns(deviceBoundaries) ||
-        unassignedCodePoint.containsMatchIn(text) && warns(possibleBoundaries)
+    if (warns(singleUnit = false)) return true
+    // Remove once pre-#55959 APIs are out of service and rollback scope (#55973).
+    return text.indices.any { it > 0 && text[it].isHighSurrogate() && text[it - 1] in ")]" } &&
+        warns(singleUnit = true)
 }
 
 private fun hasSnapshotLink(
@@ -66,6 +79,8 @@ private fun hasSnapshotLink(
     first: MatchResult,
     boundaries: UrlBoundaries,
     singleUnit: Boolean,
+    recordStarts: BitSet? = null,
+    stopAt: BitSet? = null,
 ): Boolean {
     var hit = first
     var labelEnd = 0
@@ -73,13 +88,14 @@ private fun hasSnapshotLink(
         val start = hit.range.first
         val afterPrefix = hit.range.last + 1
         val local = text[start] == '/'
+        if (!local) recordStarts?.set(start)
         val before = text.getOrNull(start - 1) ?: ' '
         val bare = start >= labelEnd && before !in "('\"`<"
         var parentheses = 0
         var brackets = 0
         var labelStart = -1
         var cursor = afterPrefix
-        while (cursor < text.length) {
+        while (cursor < text.length && stopAt?.get(cursor) != true) {
             val char = text[cursor]
             when {
                 !local &&
