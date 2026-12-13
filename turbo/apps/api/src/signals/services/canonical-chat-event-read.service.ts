@@ -88,23 +88,19 @@ export function canonicalChatEventRunFailureId() {
   );
 }
 
-/** Canonical payload leaves projected from an archived raw row. */
-export function canonicalArchivedChatEventContent(
-  row: ChatEventRow,
-): string | null {
+/** Canonical payload leaves projected from a decoded event row. */
+export function canonicalChatEventRowContent(row: ChatEventRow): string | null {
   return projectRunFailureRow(row).payload?.content ?? null;
 }
 
-export function canonicalArchivedChatEventUserMessage(row: ChatEventRow) {
+export function canonicalChatEventRowUserMessage(row: ChatEventRow) {
   const userMessage = row.payload?.userMessage;
   return userMessage === undefined
     ? null
     : chatEventUserMessageDecoder.mapFromDriverValue(userMessage);
 }
 
-export function canonicalArchivedChatEventError(
-  row: ChatEventRow,
-): string | null {
+export function canonicalChatEventRowError(row: ChatEventRow): string | null {
   if (row.eventType === "run.failed" || row.eventType === "run.cancelled") {
     return null;
   }
