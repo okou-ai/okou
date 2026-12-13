@@ -2,6 +2,8 @@ package ai.okou.android
 
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.artifacts.ArtifactCatalogFailure
+import ai.okou.android.artifacts.ArtifactCatalogSearchDebounceMillis
+import ai.okou.android.artifacts.ArtifactCatalogState
 import ai.okou.android.artifacts.ArtifactContent
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
@@ -2093,9 +2095,23 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         action.performClick()
     }
 
+    private fun awaitDebouncedCatalogSearch(
+        keyword: String,
+        conditionDescription: String,
+        condition: (ArtifactCatalogState) -> Boolean,
+    ) {
+        waitUntilMainIdle("catalog starts $keyword search", 10_000) {
+            artifactModel.state.value.query.keyword == keyword
+        }
+        if (artifactModel.state.value.reading != null) {
+            shadowOf(Looper.getMainLooper())
+                .idleFor(ArtifactCatalogSearchDebounceMillis, TimeUnit.MILLISECONDS)
+        }
+        waitUntilMainIdle(conditionDescription, 10_000) { condition(artifactModel.state.value) }
+    }
+
     @Test
     @Config(qualifiers = "en-rUS-w840dp-h820dp")
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun wideCatalogRevealsKeyboardFiltersAndKeepsFocusOnTheActivatedResult() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val originalScale = RuntimeEnvironment.getFontScale()
@@ -2116,11 +2132,13 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
             query.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             query.performTextReplacement("launch")
             query.assertTextContains("launch")
-            waitUntilMainIdle("catalog shows the committed presentation search", 10_000) {
-                artifactModel.state.value.let {
-                    it.query.keyword == "launch" &&
-                        it.page?.items?.singleOrNull()?.id == fixture.slides.id
-                }
+            awaitDebouncedCatalogSearch(
+                "launch",
+                "catalog shows the committed presentation search",
+            ) {
+                it.query.keyword == "launch" &&
+                    it.page?.items?.singleOrNull()?.id == fixture.slides.id &&
+                    it.reading == null
             }
 
             val row = compose.onNode(hasText(fixture.slides.title) and hasClickAction())
@@ -2137,10 +2155,8 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
             repeat(8) { index ->
                 val keyword = "other query $index"
                 query.performTextReplacement(keyword)
-                waitUntilMainIdle("changed search is confirmed", 10_000) {
-                    artifactModel.state.value.let {
-                        it.query.keyword == keyword && it.page != null && it.reading == null
-                    }
+                awaitDebouncedCatalogSearch(keyword, "changed search is confirmed") {
+                    it.query.keyword == keyword && it.page != null && it.reading == null
                 }
             }
             val refresh = CountDownLatch(1)
