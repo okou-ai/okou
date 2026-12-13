@@ -2089,6 +2089,15 @@ function normalSendPublicationQuery(
   };
 }
 
+// Only a send can speculate on its own template. A pick already knows the
+// FIFO head and loads that input's template through its input resources.
+const preloadNormalSendContext$ = command(
+  ({ get, set }, context: AgentRunContextSignals, signal: AbortSignal) => {
+    set(preloadAgentRunContext$, context, signal);
+    waitUntil(settle(get(context.requestTemplateSources$)));
+  },
+);
+
 const executeNormalSendPublication$ = command(
   async (
     { set },
@@ -2120,7 +2129,7 @@ const executeNormalSendPublication$ = command(
           return;
         }
         args.enqueueTiming?.setPublicationAdmitPrefetchStart("on_acquire");
-        set(preloadAgentRunContext$, args.context, signal);
+        set(preloadNormalSendContext$, args.context, signal);
       };
     }
     const executePublication = async () => {
@@ -2831,7 +2840,7 @@ const startSpareIdleAdmitPrefetches$ = command(
     let preloaded =
       existingThread === undefined && initialSpare >= remainingReads();
     if (preloaded) {
-      set(preloadAgentRunContext$, context, signal);
+      set(preloadNormalSendContext$, context, signal);
     } else {
       waitUntil(
         settle(
@@ -2847,7 +2856,7 @@ const startSpareIdleAdmitPrefetches$ = command(
             // appendNormalSendInput$.
             const spare = availableIdleDbConnections() - 1;
             if (spare >= remainingReads()) {
-              set(preloadAgentRunContext$, context, signal);
+              set(preloadNormalSendContext$, context, signal);
               preloaded = true;
             } else if (spare >= 1) {
               // Both reads remain. Start only the shared environment.

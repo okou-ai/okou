@@ -9,7 +9,8 @@ import {
   pgTextDecoder,
 } from "../../lib/db-structured-result";
 import { now } from "../../lib/time";
-import { db$ } from "../external/db";
+import { availableIdleDbConnections, db$ } from "../external/db";
+import type { AgentRunContextSignals } from "./agent-run-context.signals";
 
 interface TemplateSourceInput {
   readonly userId: string;
@@ -25,14 +26,26 @@ const templateKind = sql`${userTemplates.manifest}->>'kind'`.mapWith(
 /** Acquire authorized rows independently of guidance/model preparation. */
 export function createRunTemplateSources(
   input$: Computed<Promise<TemplateSourceInput | null>>,
+  context?: Pick<
+    AgentRunContextSignals,
+    "requestTemplateInputId$" | "executionPackageSources$"
+  >,
 ) {
   return computed(async (get) => {
+    // Sample before yielding so an eager send keeps its budgeted spare.
+    const noSpare = context && availableIdleDbConnections() === 0;
     const input = await get(input$);
     if (
       !input ||
       (!input.presentationIds.length && !input.userTemplateIds.length)
     ) {
       return { presentations: [], mounted: [], query: null };
+    }
+    // At pickup the environment has already requested its client. Only a
+    // normal send shares that read with execution packages, even when the
+    // FIFO head is older than the send that triggered the pick.
+    if (noSpare && (await get(context.requestTemplateInputId$)) !== undefined) {
+      await get(context.executionPackageSources$);
     }
     const db = get(db$);
     const presentations = db
