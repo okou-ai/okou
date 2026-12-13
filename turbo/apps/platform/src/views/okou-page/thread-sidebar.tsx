@@ -577,7 +577,10 @@ function ThreadConnections({ thread }: { readonly thread: ChatPanelSignals }) {
     return $.remoteDevices.connections;
   });
   return (
-    <aside aria-label={title} className="flex h-full min-h-0 flex-col bg-card">
+    <aside
+      aria-label={title}
+      className="flex h-full w-full min-h-0 min-w-0 flex-col bg-card"
+    >
       <ThreadSidebarHeader title={title} onClose={close} />
       <ConnectionsPanel key={session} thread={thread} />
     </aside>

@@ -1,3 +1,4 @@
+import { Collapsible } from "@base-ui/react/collapsible";
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import type { ReactNode } from "react";
 import type { MemberConnectorOverviewEntry } from "@okouai/api-contracts/contracts/chat-connector-access";
@@ -222,25 +223,26 @@ function ConnectorOverviewRow({
   );
   if (inline) {
     return (
-      <div
-        className={
-          open
-            ? "rounded-surface border border-divider bg-gray-50 p-1"
-            : undefined
-        }
+      <Collapsible.Root
+        open={open}
+        onOpenChange={(nextOpen) => {
+          if (nextOpen) {
+            openTarget(entry, undefined, signal);
+          } else {
+            closeTarget();
+          }
+        }}
       >
-        <button
-          type="button"
+        <Collapsible.Trigger
           ref={open ? openRowRef : undefined}
-          aria-expanded={open}
-          className="flex w-full items-center gap-2.5 rounded-xl px-2 py-2.5 text-left hover:bg-state-hover"
-          onClick={() => {
-            if (open) {
-              closeTarget();
-            } else {
-              openTarget(entry, undefined, signal);
-            }
-          }}
+          render={
+            <Button
+              variant="quiet"
+              size="lg"
+              highlightWhenOpen
+              className="w-full px-2 text-left font-normal text-foreground"
+            />
+          }
         >
           {summary}
           {entry.target.kind === "builtin" && entry.hasPermissions && (
@@ -257,11 +259,11 @@ function ConnectorOverviewRow({
           ) : (
             <ChevronRight aria-hidden size={14} />
           )}
-        </button>
-        {open && (
+        </Collapsible.Trigger>
+        <Collapsible.Panel>
           <ChatConnectorAccountPanel inline signals={signals} entry={entry} />
-        )}
-      </div>
+        </Collapsible.Panel>
+      </Collapsible.Root>
     );
   }
   return (

@@ -1,13 +1,14 @@
 import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
-import { Button, Input, Skeleton, cn } from "@okouai/ui";
+import { Button, Card, Input, Skeleton, buttonVariants, cn } from "@okouai/ui";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
-import { ChevronRight, Monitor, Plus, Search, Settings2 } from "lucide-react";
+import { ChevronRight, Monitor, Plus, Settings2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import { openThreadDesktop$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { desktopEnabled$ } from "../../signals/remote-desktop.ts";
 import { deviceAccessAllowed } from "../../signals/remote-devices.ts";
 import { remoteResourceSearchParams } from "../../signals/remote-resource-detail.ts";
+import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import { Link } from "../router/link.tsx";
 import { SidebarConnectors } from "./chat-connector-menu.tsx";
 import { useComposerDevices } from "./composer-remote-devices.tsx";
@@ -34,11 +35,11 @@ function DeviceDetails({
   const openDesktop = useSet(openThreadDesktop$);
   const canView = useLastResolved(desktopEnabled$);
   return (
-    <div className="col-span-full rounded-surface border border-divider p-3">
+    <Card className="col-span-full p-3">
       <Link
         pathname="/connectors"
         options={deviceLink(device.id)}
-        className="block break-words px-2 py-1 text-sm font-medium hover:underline"
+        className="block wrap-anywhere px-2 py-1 text-sm font-medium hover:underline"
       >
         {device.displayName}
       </Link>
@@ -55,7 +56,10 @@ function DeviceDetails({
                   connection.id,
                 ),
               }}
-              className="flex min-w-0 flex-1 items-center gap-2 rounded-lg p-2 text-sm hover:bg-state-hover"
+              className={cn(
+                buttonVariants({ variant: "quiet", size: "sm" }),
+                "min-w-0 flex-1 px-2 text-left font-normal text-foreground",
+              )}
             >
               <Icon size={16} className="shrink-0" aria-hidden />
               <span className="min-w-0 flex-1 truncate">
@@ -94,7 +98,7 @@ function DeviceDetails({
           })}
         </p>
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -120,22 +124,17 @@ function DeviceCard({
   const Icon = connectionIcons[kinds[0] ?? "desktop"];
 
   return (
-    <button
-      type="button"
+    <Button
+      variant="outline"
+      highlightWhenOpen
       aria-expanded={expanded}
-      className={cn(
-        "flex min-w-0 flex-col items-start gap-1 rounded-surface border border-divider p-3 text-left hover:bg-state-hover",
-        expanded && "border-primary bg-gray-50",
-      )}
+      className="h-auto min-w-0 flex-col items-start gap-1 whitespace-normal p-3 text-left font-normal"
       onClick={() => {
         toggle(device.id);
       }}
     >
-      <Icon size={18} aria-hidden />
-      <span
-        className="w-full truncate text-sm font-medium"
-        title={device.displayName}
-      >
+      <Icon aria-hidden />
+      <span className="w-full truncate text-sm font-medium">
         {device.displayName}
       </span>
       <span className="text-xs text-muted-foreground">
@@ -154,7 +153,7 @@ function DeviceCard({
               return $.remoteDevices.off;
             })}
       </span>
-    </button>
+    </Button>
   );
 }
 
@@ -232,7 +231,7 @@ function DeviceCards({
           aria-label={t(($) => {
             return $.remoteDevices.manage;
           })}
-          className="rounded-lg p-2 text-muted-foreground hover:bg-state-hover"
+          className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
         >
           <Settings2 size={16} />
         </Link>
@@ -258,7 +257,7 @@ function DeviceCards({
                 setup: "add",
               }),
             }}
-            className="block rounded-lg p-2 text-sm text-muted-foreground hover:bg-state-hover"
+            className={buttonVariants({ variant: "quiet", size: "sm" })}
           >
             {t(($) => {
               return $.remoteDevices.add;
@@ -296,24 +295,18 @@ export function ConnectionsPanel({
   });
   return (
     <div ref={mount} className="flex min-h-0 flex-1 flex-col">
-      <div className="relative mx-4 my-3">
-        <Search
-          size={16}
-          aria-hidden
-          className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
-        />
+      <div className="mx-4 my-3">
         <Input
           type="search"
           value={search}
           aria-label={label}
           placeholder={label}
-          className="pl-8"
           onChange={(event) => {
             change(event.currentTarget.value);
           }}
         />
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-3">
+      <PageScrollArea className="overscroll-contain px-4 pb-3">
         <DeviceCards thread={thread} search={search} />
         <h3 className="mt-4 border-t border-divider pt-4 text-sm font-medium">
           {t(($) => {
@@ -321,7 +314,7 @@ export function ConnectionsPanel({
           })}
         </h3>
         <SidebarConnectors signals={signals} search={search} />
-      </div>
+      </PageScrollArea>
       <footer className="flex shrink-0 flex-wrap gap-1 border-t border-divider p-2">
         <Button ref={trigger} variant="quiet" size="sm" onClick={add}>
           <Plus size={16} />
