@@ -218,8 +218,21 @@ function usageWindow(
   };
 }
 
-// Reject a report about an earlier cycle before using its duration to
-// decide whether the provider has replaced the current window.
+// A reset can predate the latest metadata but still end the cycle in
+// which the percentage was measured. It can only shorten that reading.
+function boundAmount(
+  amount: Amount | undefined,
+  resetAt: string | null | undefined,
+) {
+  if (!amount || !resetAt) {
+    return amount;
+  }
+  const resetMs = Date.parse(resetAt);
+  return resetMs >= amount.observedAtMs && resetMs <= amountDeadline(amount)
+    ? { ...amount, resetAt }
+    : amount;
+}
+
 function matchWindow(previous: WindowState, incoming: UsageWindow | null) {
   const update =
     incoming?.resetAt &&
@@ -227,16 +240,20 @@ function matchWindow(previous: WindowState, incoming: UsageWindow | null) {
     Date.parse(incoming.resetAt) < previous.reportedAtMs
       ? null
       : incoming;
-  const replaced =
+  const differentDuration =
     previous.windowSeconds !== null &&
-    update !== null &&
-    update.windowSeconds !== null &&
-    previous.windowSeconds !== update.windowSeconds;
+    incoming !== null &&
+    incoming.windowSeconds !== null &&
+    previous.windowSeconds !== incoming.windowSeconds;
+  const replaced = update !== null && differentDuration;
+  const matchingReset = differentDuration ? null : incoming?.resetAt;
   return {
     update,
     windowSeconds: update?.windowSeconds ?? previous.windowSeconds,
     resetAt: update?.resetAt ?? (replaced ? null : previous.resetAt),
-    amount: replaced ? undefined : previous.amount,
+    priorAmount: replaced
+      ? undefined
+      : boundAmount(previous.amount, matchingReset),
     replacedResetAt: replaced ? previous.resetAt : null,
   };
 }
@@ -246,16 +263,9 @@ function observeWindow(
   incoming: UsageWindow | null,
   startedAtMs: number,
 ) {
-  const { update, windowSeconds, resetAt, amount, replacedResetAt } =
+  const { update, windowSeconds, resetAt, priorAmount, replacedResetAt } =
     matchWindow(previous, incoming);
   const elapsed = resetAt !== null && Date.parse(resetAt) <= startedAtMs;
-  // A reset alone can shorten a measurement's life, never extend it.
-  const priorAmount =
-    amount &&
-    update?.resetAt &&
-    Date.parse(update.resetAt) <= amountDeadline(amount)
-      ? { ...amount, resetAt: update.resetAt }
-      : amount;
   return {
     windowSeconds,
     resetAt,
@@ -279,7 +289,7 @@ type ObservedWindow = ReturnType<typeof observeWindow>;
 
 function storeWindow(
   window: ObservedWindow,
-  refreshed: boolean,
+  refreshed: ObservedSubscription | undefined,
   previousCachedAtMs: number | undefined,
 ): CachedWindow | null {
   if (window.measured) {
@@ -292,7 +302,11 @@ function storeWindow(
   // A partial success replaces the quota snapshot. Only a still-exhausted
   // sibling can carry forward. A failed refresh leaves ordinary hits intact.
   const amount =
-    !refreshed || priorAmount?.remainingPercent === 0 ? priorAmount : undefined;
+    !refreshed ||
+    (priorAmount?.remainingPercent === 0 &&
+      amountDeadline(priorAmount) > refreshed.startedAtMs)
+      ? priorAmount
+      : undefined;
   if (!amount && !resetAt && windowSeconds === null) {
     return null;
   }
@@ -423,13 +437,13 @@ function mergeUsage(
     usage.weekly,
     startedAtMs,
   );
-  const measured = Boolean(short.measured || long.measured);
+  const refreshed = short.measured || long.measured ? observation : undefined;
   return {
-    refreshed: measured ? observation : undefined,
+    refreshed,
     reset: subscriptionResetFields(stored.account, nowMs, short, long),
     subscriptionUsage: {
-      fiveHour: storeWindow(short, measured, stored.cachedAtMs),
-      weekly: storeWindow(long, measured, stored.cachedAtMs),
+      fiveHour: storeWindow(short, refreshed, stored.cachedAtMs),
+      weekly: storeWindow(long, refreshed, stored.cachedAtMs),
     },
   };
 }

@@ -1351,6 +1351,98 @@ describe("DB-backed subscription usage cache", () => {
     expect(reads()).toBe(4);
   });
 
+  it.each([
+    { used: 100, nextReset: true },
+    { used: 50, nextReset: true },
+    { used: 100, nextReset: false },
+    { used: 50, nextReset: false },
+  ])(
+    "expires an older reading without replacing newer window metadata (used=$used, next reset=$nextReset)",
+    async ({ used, nextReset }) => {
+      const start = Date.UTC(2030, 0, 1);
+      mockNow(start);
+      await connectCodexAccount(createBddApi(context).user(), randomUUID());
+      const deadline = start + 120_000;
+      const resetAt = nextReset ? new Date(deadline).toISOString() : null;
+      const reads = mockCodexRateLimits([
+        {
+          primary_window: { used_percent: used, limit_window_seconds: 18_000 },
+        },
+        {
+          primary_window: {
+            limit_window_seconds: 18_000,
+            reset_at: nextReset ? deadline / 1000 : null,
+          },
+        },
+        { primary_window: { reset_at: start / 1000 + 30 } },
+        { primary_window: { used_percent: 10 } },
+      ]);
+      const initial = await firstProvider();
+      expect(initial?.subscriptionUsage?.fiveHour?.remainingPercent).toBe(
+        100 - used,
+      );
+      mockNow(start + 60_000);
+      const updated = await firstSubscription(true);
+      expect(updated?.subscriptionNextResetAt).toBe(resetAt);
+
+      // The reset happened after the measurement but before the metadata update.
+      mockNow(start + 65_000);
+      await expect(firstSubscription(true)).resolves.toMatchObject({
+        subscriptionUsage: null,
+        subscriptionUsageCachedAt: null,
+        subscriptionNextResetAt: resetAt,
+      });
+      const current = await firstProvider();
+      expect(current?.subscriptionUsage?.fiveHour).toMatchObject({
+        remainingPercent: 90,
+        windowSeconds: 18_000,
+        resetAt,
+      });
+      await expect(firstSubscription()).resolves.toStrictEqual(current);
+      expect(reads()).toBe(4);
+    },
+  );
+
+  it.each([
+    { duration: 18_000, remaining: null },
+    { duration: 3600, remaining: 0 },
+  ])(
+    "checks a delayed reset against the exhausted window when weekly usage refreshes (duration=$duration)",
+    async ({ duration, remaining }) => {
+      const start = Date.UTC(2030, 0, 1);
+      mockNow(start);
+      await connectCodexAccount(createBddApi(context).user(), randomUUID());
+      const reads = mockCodexRateLimits([
+        {
+          primary_window: { used_percent: 100, limit_window_seconds: 18_000 },
+        },
+        { primary_window: { reset_at: start / 1000 + 120 } },
+        {
+          primary_window: {
+            limit_window_seconds: duration,
+            reset_at: start / 1000 + 30,
+          },
+          secondary_window: { used_percent: 20, limit_window_seconds: 604_800 },
+        },
+      ]);
+      await firstProvider();
+      mockNow(start + 60_000);
+      await firstSubscription(true);
+      mockNow(start + 65_000);
+      const current = await firstSubscription(true);
+      expect(current?.subscriptionUsage).toMatchObject({
+        fiveHour: {
+          remainingPercent: remaining,
+          windowSeconds: 18_000,
+          resetAt: new Date(start + 120_000).toISOString(),
+        },
+        weekly: { remainingPercent: 80 },
+      });
+      await expect(firstProvider()).resolves.toStrictEqual(current);
+      expect(reads()).toBe(3);
+    },
+  );
+
   it("retries after a reset when the provider only updates the other deadline", async () => {
     const start = Date.UTC(2030, 0, 1);
     mockNow(start);
