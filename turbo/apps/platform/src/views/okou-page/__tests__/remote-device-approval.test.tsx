@@ -15,7 +15,12 @@ import {
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
+import {
+  click,
+  fill,
+  queryAllByRoleFast,
+  setupPage,
+} from "../../../__tests__/page-helper.ts";
 import { formatLocalDateTime } from "../../../i18n/format.ts";
 import { mockNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -745,6 +750,76 @@ test("approval card allows re-approving when an earlier temporary grant has expi
   ).resolves.toBeEnabled();
   expect(within(card).queryByText("Device access granted")).toBeNull();
 });
+
+test.each([
+  { desktop: true, terminal: true, links: ["View desktop", "Terminal"] },
+  { desktop: true, terminal: false, links: ["View desktop"] },
+  { desktop: false, terminal: true, links: ["Terminal"] },
+  { desktop: false, terminal: false, links: [] },
+])(
+  "device menu prioritizes available links (desktop=$desktop, terminal=$terminal)",
+  async ({ desktop, terminal, links }) => {
+    const user = userEvent.setup();
+    context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+      return respond(200, {
+        enabled: [FeatureSwitchKey.WebTerminal],
+      });
+    });
+    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+      return respond(200, {
+        devices: [
+          {
+            id: deviceId,
+            displayName: "Build Mac",
+            ownerAccess: true,
+            accessAllowed: false,
+            accessExpiresAt: null,
+            sharing: { scope: "private" },
+            services: [{ service: "exec", action: "ask", expiresAt: null }],
+            connections: [
+              {
+                id: deviceId,
+                kind: "desktop",
+                displayName: "Build Mac",
+                lastSeenAt: null,
+                supportsRemoteDesktop: desktop,
+                supportsTerminal: terminal,
+                sshDependencyIds: [],
+              },
+            ],
+          },
+        ],
+      });
+    });
+    await setupPage({ context, path: "/connectors?scope=remote-control" });
+    const trigger = await screen.findByLabelText("More options for Build Mac");
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    const menu = await screen.findByRole("menu");
+    const items = queryAllByRoleFast("menuitem", menu);
+    const labels = [
+      ...links,
+      "Agent permissions 0/1 allowed",
+      "Share computer Only me",
+      "Rename",
+      "Delete device",
+    ];
+    expect(items).toHaveLength(labels.length);
+    for (const [index, label] of labels.entries()) {
+      expect(items[index]).toHaveAccessibleName(label);
+    }
+    expect(within(menu).getAllByRole("separator")).toHaveLength(
+      links.length ? 3 : 2,
+    );
+    await waitFor(() => {
+      expect(items[0]).toHaveFocus();
+    });
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(trigger).toHaveFocus();
+    });
+  },
+);
 
 test("a computer row counts allowed services and edits one grant without enabling the desktop", async () => {
   const user = userEvent.setup();

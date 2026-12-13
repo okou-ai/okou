@@ -46,3 +46,13 @@ export function workflowAutomationAccountConnectorSlug(
     ? null
     : (accountConnectorByInput[eventType] ?? null);
 }
+
+export function automationAccountEventTypes(
+  slug: WorkflowAutomationAccountConnectorSlug,
+) {
+  return Object.keys(accountConnectorByEventType).filter(
+    (event): event is WorkflowAutomationEventType => {
+      return accountConnectorByInput[event] === slug;
+    },
+  );
+}

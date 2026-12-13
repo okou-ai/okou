@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { grant, pipeId, setupRelay } from "./relay";
+import { grant, pipeId, useRelay } from "./relay";
+
+const relay = useRelay();
 
 describe("tunnel relay", () => {
   it("reports the host edge only on its own upgrade", async (context) => {
-    const { upgradeHeaders } = await setupRelay(context);
+    const { upgradeHeaders } = relay.session(context);
     const host = await upgradeHeaders("host");
     const client = await upgradeHeaders("client");
     expect(host.get("x-okou-country")).toBe("JP");
@@ -12,8 +14,8 @@ describe("tunnel relay", () => {
     expect(client.has("x-okou-colo")).toBe(false);
   });
   it("pairs both peers before forwarding binary frames in order and unchanged", async (context) => {
-    const relay = await setupRelay(context);
-    const { client, host } = await relay.pair();
+    const { pair } = relay.session(context);
+    const { client, host } = await pair();
     const first = new Uint8Array([0, 255, 1]);
     const second = new Uint8Array([2, 3]);
     const reply = new Uint8Array([4, 5]);
@@ -26,7 +28,7 @@ describe("tunnel relay", () => {
   });
 
   it("keeps simultaneous tunnels for the same user separate", async (context) => {
-    const { pair } = await setupRelay(context);
+    const { pair } = relay.session(context);
     const first = await pair();
     const second = await pair(pipeId());
     const a = new Uint8Array([1]);
@@ -38,14 +40,14 @@ describe("tunnel relay", () => {
   });
 
   it("answers pings while waiting for the other peer", async (context) => {
-    const { connect, ticket } = await setupRelay(context);
+    const { connect, ticket } = relay.session(context);
     const client = await connect(ticket.url("client"));
     client.socket.send("ping");
     expect(await client.next()).toBe("pong");
   });
 
   it("rejects a second client without displacing the waiting client", async (context) => {
-    const { connect, ticket, request } = await setupRelay(context);
+    const { connect, ticket, request } = relay.session(context);
     const client = await connect(ticket.url("client"));
     expect((await request(ticket.url("client"))).status).toBe(409);
     const host = await connect(ticket.url("host"));
@@ -56,7 +58,7 @@ describe("tunnel relay", () => {
   });
 
   it("keeps an established tunnel usable when a second host attempts to join", async (context) => {
-    const { pair, ticket, request } = await setupRelay(context);
+    const { pair, ticket, request } = relay.session(context);
     const { client, host } = await pair();
     expect((await request(ticket.url("host"))).status).toBe(409);
     client.socket.send(new Uint8Array([7]));
@@ -64,7 +66,7 @@ describe("tunnel relay", () => {
   });
 
   it("delivers the full close notice to both peers before a UTF-8 safe close frame", async (context) => {
-    const { pair } = await setupRelay(context);
+    const { pair } = relay.session(context);
     const { client, host } = await pair();
     // Exercise the close handshake on an active tunnel. An idle peer may
     // receive the notice well before the transport finishes closing.
@@ -83,7 +85,7 @@ describe("tunnel relay", () => {
   it.for(["host", "client"] as const)(
     "notifies the idle peer when the %s drops",
     async (role, context) => {
-      const { pair } = await setupRelay(context);
+      const { pair } = relay.session(context);
       const peers = await pair();
       peers[role].socket.close(1000, "lost");
       const survivor = peers[role === "host" ? "client" : "host"];
@@ -91,14 +93,18 @@ describe("tunnel relay", () => {
       expect(await survivor.control()).toEqual({ type: "closed", reason });
     },
   );
+});
+
+describe("signed grant expiry", () => {
+  // The grant expires after the pairing window but before the one-hour cap.
+  const ticket = grant(600);
+  const expiring = useRelay({
+    secret: ticket.secret,
+    advanceTo: ticket.expires * 1000,
+  });
 
   it("notifies both peers when the signed grant expires", async (context) => {
-    // The grant expires after the pairing window but before the one-hour cap.
-    const ticket = grant(600);
-    const { pair } = await setupRelay(context, {
-      ticket,
-      advanceTo: ticket.expires * 1000,
-    });
+    const { pair } = expiring.session(context, { ticket });
     const { client, host } = await pair();
     const notice = { type: "closed", reason: "Pipe expired" };
     expect(await client.control()).toEqual(notice);
@@ -108,8 +114,7 @@ describe("tunnel relay", () => {
 
 describe("managed access", () => {
   it("consumes both role grants when a managed tunnel closes normally", async (context) => {
-    const ticket = grant(3600, pipeId(), true);
-    const { pair, request } = await setupRelay(context, { ticket });
+    const { ticket, pair, request } = relay.session(context, { managed: true });
     const { client, host } = await pair();
     client.socket.send(JSON.stringify({ type: "close", reason: "Done" }));
     await host.control();
@@ -117,8 +122,9 @@ describe("managed access", () => {
     expect((await request(ticket.url("host"))).status).toBe(403);
   });
   it("disconnects both ends without disturbing another service and refuses replay", async (context) => {
-    const ticket = grant(3600, pipeId(), true);
-    const { pair, request, revoke } = await setupRelay(context, { ticket });
+    const { ticket, pair, request, revoke } = relay.session(context, {
+      managed: true,
+    });
     const denied = await pair();
     const retained = await pair(pipeId());
     expect(await revoke(ticket.id, grant().secret)).toBe(401);
@@ -137,7 +143,7 @@ describe("managed access", () => {
     expect(await retained.client.next()).toEqual(new Uint8Array([2]).buffer);
   });
   it("refuses late and unpaired sockets when permission is removed", async (context) => {
-    const { ticket, connect, request, revoke } = await setupRelay(context);
+    const { ticket, connect, request, revoke } = relay.session(context);
     const host = await connect(ticket.url("host"));
     expect(await revoke()).toBe(204);
     expect(await host.control()).toEqual({

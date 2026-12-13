@@ -1,3 +1,12 @@
+import {
+  ownerProjectionCondition,
+  projectionColumns,
+  ownerProjectionSelection,
+} from "./workflow-automation-account-projection.service";
+import {
+  nullableDriverValueDecoder,
+  pgTextDecoder,
+} from "../../lib/db-structured-result";
 import { connectors } from "@okouai/db/runtime/connector";
 import { googleWorkspaceEventSubscriptionStates } from "@okouai/db/schema/google-workspace-event";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
@@ -11,7 +20,7 @@ import { isForeignKeyViolation } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
 import { googleWatchResponse } from "./google-watch-http.service";
 import { resolveGoogleMeetAccess$ } from "./automation-connector-access.service";
-import { db$, rawSqlReadDb$, writeDb$ } from "../external/db";
+import { db$, writeDb$ } from "../external/db";
 import { bestEffort, settle, settleIncludingAbort } from "../utils";
 
 import { workflowAutomationConnectorSelectionSql } from "./workflow-automation-account.service";
@@ -1006,104 +1015,44 @@ const loadGoogleMeetConnectorInventory$ = command(
   },
 );
 
-const loadGoogleMeetAccountProjectionAutomations$ = command(
-  async (
-    { get },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-    },
-    signal: AbortSignal,
-  ) => {
-    const db = get(db$);
-    const automations = await db
-      .select({
-        id: workflowAutomations.id,
-        workflowId: workflowAutomations.workflowId,
-        eventConnectorId: workflowAutomations.eventConnectorId,
-      })
-      .from(workflowAutomations)
-      .where(
-        and(
-          eq(workflowAutomations.orgId, args.orgId),
-          eq(workflowAutomations.ownerUserId, args.userId),
-          eq(workflowAutomations.kind, "event"),
-          eq(
-            workflowAutomations.eventType,
-            GOOGLE_MEET_TRANSCRIPT_GENERATED_EVENT_TYPE,
-          ),
-        ),
-      );
-    signal.throwIfAborted();
-    return automations;
-  },
-);
-
-const publishGoogleMeetAutomationProjection$ = command(
-  async (
-    { get, set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly automation: {
-        readonly id: string;
-        readonly workflowId: string;
-        readonly eventConnectorId: string | null;
-      };
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    // No row locks: read the automation and its selected account plainly,
-    // then retarget with a conditional UPDATE that applies only while the
-    // observed target and the selection are unchanged. A concurrent change
-    // makes it a no-op and is converged by that change's own repair.
-    const { automation } = args;
-    const selectionSql = workflowAutomationConnectorSelectionSql({
-      orgId: args.orgId,
-      userId: args.userId,
-      workflowId: sql`${automation.workflowId}`,
-      connectorSlug: "google-meet",
-    });
-    const [selected] = parseRawRows(
-      object({ connectorId: string().nullable() }),
-      await get(rawSqlReadDb$).execute(selectionSql),
-    );
-    signal.throwIfAborted();
-    const eventConnectorId = selected?.connectorId ?? null;
-    if (eventConnectorId === automation.eventConnectorId) {
-      return;
-    }
-    await set(writeDb$)
-      .update(workflowAutomations)
-      .set({ eventConnectorId })
-      .where(
-        and(
-          eq(workflowAutomations.id, automation.id),
-          sql`${workflowAutomations.eventConnectorId} IS NOT DISTINCT FROM ${automation.eventConnectorId}::uuid`,
-          sql`(${selectionSql}) IS NOT DISTINCT FROM ${eventConnectorId}::uuid`,
-        ),
-      );
-    signal.throwIfAborted();
-  },
-);
-
 export const repairGoogleMeetAutomationAccountProjectionsForOwner$ = command(
   async (
-    { set },
-    args: { readonly orgId: string; readonly userId: string },
+    { get, set },
+    owner: { readonly orgId: string; readonly userId: string },
     signal: AbortSignal,
   ): Promise<void> => {
-    const automations = await set(
-      loadGoogleMeetAccountProjectionAutomations$,
-      args,
-      signal,
-    );
+    const automations = await get(db$)
+      .select({
+        ...projectionColumns(),
+        selectedConnectorId: ownerProjectionSelection(
+          owner,
+          "google-meet",
+        ).mapWith(nullableDriverValueDecoder(pgTextDecoder)),
+      })
+      .from(workflowAutomations)
+      .where(ownerProjectionCondition(owner, "google-meet"));
+    signal.throwIfAborted();
     for (const automation of automations) {
-      await set(
-        publishGoogleMeetAutomationProjection$,
-        { ...args, automation },
-        signal,
-      );
+      const eventConnectorId = automation.selectedConnectorId;
+      if (eventConnectorId === automation.eventConnectorId) {
+        continue;
+      }
+      const selectionSql = workflowAutomationConnectorSelectionSql({
+        ...owner,
+        workflowId: sql`${automation.workflowId}`,
+        connectorSlug: "google-meet",
+      });
+      await set(writeDb$)
+        .update(workflowAutomations)
+        .set({ eventConnectorId })
+        .where(
+          and(
+            eq(workflowAutomations.id, automation.id),
+            sql`${workflowAutomations.eventConnectorId} IS NOT DISTINCT FROM ${automation.eventConnectorId}::uuid`,
+            sql`(${selectionSql}) IS NOT DISTINCT FROM ${eventConnectorId}::uuid`,
+          ),
+        );
+      signal.throwIfAborted();
     }
   },
 );

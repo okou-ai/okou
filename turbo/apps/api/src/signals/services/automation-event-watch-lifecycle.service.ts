@@ -1,3 +1,4 @@
+import { bestEffort } from "../utils";
 import { command } from "ccstate";
 import {
   googleCalendarEventCancelledEventConfigSchema,
@@ -207,5 +208,50 @@ export const reconcileAutomationEventWatches$ = command(
       succeeded &&= reconciled;
     }
     return succeeded;
+  },
+);
+
+/** Reconcile an owner's full inventory after local account changes have committed. */
+export const reconcileAccountBoundAutomationWatches$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly connectorSlug: string;
+    },
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const owner = { orgId: args.orgId, userId: args.userId };
+    switch (args.connectorSlug) {
+      case "gmail": {
+        await bestEffort(
+          set(reconcileGmailWatchesForUser$, owner, signal),
+          signal,
+        );
+        return;
+      }
+      case "google-calendar": {
+        await bestEffort(
+          set(reconcileGoogleCalendarWatchesForUser$, owner, signal),
+          signal,
+        );
+        return;
+      }
+      case "google-forms": {
+        await bestEffort(
+          set(reconcileGoogleFormsWatchesForUser$, owner, signal),
+          signal,
+        );
+        return;
+      }
+      case "google-meet": {
+        await bestEffort(
+          set(reconcileGoogleMeetSubscriptionsForUser$, owner, signal),
+          signal,
+        );
+        return;
+      }
+    }
   },
 );

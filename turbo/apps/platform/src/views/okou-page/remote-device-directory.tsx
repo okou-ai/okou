@@ -51,6 +51,7 @@ import {
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
+  type LucideIcon,
   CheckCircle2,
   Info,
   MoreHorizontal,
@@ -59,6 +60,7 @@ import {
   LockKeyhole,
   LockKeyholeOpen,
   Monitor,
+  ShieldCheck,
   SquareTerminal,
   Pencil,
   Users,
@@ -488,16 +490,21 @@ function RenameRemoteDevice({
   );
 }
 
-function DeviceActions({
+interface DeviceRow {
+  readonly allowed: boolean;
+  readonly summary: string;
+}
+
+function DevicePermissions({
   pending,
   device,
-  allowed,
+  row,
   onChange,
 }: {
   readonly pending: boolean;
   readonly onChange: (choice: ConnectorAccountPolicyChoice) => void;
   readonly device: RemoteDeviceDirectoryItem;
-  readonly allowed: boolean;
+  readonly row: DeviceRow;
 }) {
   const { t } = useTranslation();
   const edit = useSet(editServices$);
@@ -507,67 +514,56 @@ function DeviceActions({
   });
   if (device.services) {
     return (
-      <>
-        <DropdownMenuItem
-          disabled={!device.services.length}
-          onClick={() => {
-            edit(device.id);
-          }}
-        >
-          {t(($) => {
-            return device.ownerAccess || device.unifiedAccess
-              ? $.remoteDevices.agentAccess
-              : $.connectors.card.managePermissions;
-          })}
-        </DropdownMenuItem>
-        <TerminalLink device={device} menu />
-        {!device.sharedWithMe && (
-          <>
-            <ViewDesktopLink device={device} menu />
-            <DropdownMenuSeparator />
-          </>
-        )}
-      </>
+      <DropdownMenuItem
+        disabled={!device.services.length}
+        onClick={() => {
+          edit(device.id);
+        }}
+      >
+        <ShieldCheck aria-hidden />
+        {t(($) => {
+          return device.ownerAccess || device.unifiedAccess
+            ? $.remoteDevices.agentAccess
+            : $.connectors.card.managePermissions;
+        })}
+        <span className="ml-auto pl-2 text-right text-xs tabular-nums text-muted-foreground">
+          {row.summary}
+        </span>
+      </DropdownMenuItem>
     );
   }
-  const selected = !allowed
+  const selected = !row.allowed
     ? "deny"
     : device.accessExpiresAt
       ? null
       : "allow-always";
   return (
-    <>
-      <DropdownMenuRadioGroup value={selected} onValueChange={onChange}>
-        <DropdownMenuRadioItem disabled={pending} value="deny" closeOnClick>
-          {t(($) => {
-            return $.remoteDevices.off;
-          })}
-          <DropdownMenuRadioItemIndicator />
-        </DropdownMenuRadioItem>
-        {options.map(([value, text]) => {
-          return (
-            <DropdownMenuRadioItem
-              key={value}
-              disabled={pending}
-              value={value}
-              closeOnClick
-            >
-              {text}
-              <DropdownMenuRadioItemIndicator />
-            </DropdownMenuRadioItem>
-          );
+    <DropdownMenuRadioGroup value={selected} onValueChange={onChange}>
+      <DropdownMenuRadioItem disabled={pending} value="deny" closeOnClick>
+        {t(($) => {
+          return $.remoteDevices.off;
         })}
-      </DropdownMenuRadioGroup>
-      <DropdownMenuSeparator />
-      <TerminalLink device={device} menu />
-      <ViewDesktopLink device={device} menu />
-    </>
+        <DropdownMenuRadioItemIndicator />
+      </DropdownMenuRadioItem>
+      {options.map(([value, text]) => {
+        return (
+          <DropdownMenuRadioItem
+            key={value}
+            disabled={pending}
+            value={value}
+            closeOnClick
+          >
+            {text}
+            <DropdownMenuRadioItemIndicator />
+          </DropdownMenuRadioItem>
+        );
+      })}
+    </DropdownMenuRadioGroup>
   );
 }
 
 interface DeviceOptionsProps {
-  readonly allowed: boolean;
-  readonly summary: string;
+  readonly row: DeviceRow;
   readonly device: RemoteDeviceDirectoryItem;
 }
 function DeviceMenuTrigger({
@@ -599,12 +595,47 @@ function DeviceMenuTrigger({
   );
 }
 
-function DeviceOptions({ device, allowed, summary }: DeviceOptionsProps) {
+function ShareDeviceMenuItem({
+  device,
+}: {
+  readonly device: RemoteDeviceDirectoryItem;
+}) {
+  const { t } = useTranslation();
+  const share = useSet(editSharing$);
+  if (!device.sharing) {
+    return null;
+  }
+  const { scope } = device.sharing;
+  return (
+    <DropdownMenuItem
+      onClick={() => {
+        share(device);
+      }}
+    >
+      <Users size={14} aria-hidden />
+      {t(($) => {
+        return $.remoteDevices.shareDevice;
+      })}
+      <span className="ml-auto pl-2 text-right text-xs text-muted-foreground">
+        {t(($) => {
+          return scope === "private"
+            ? $.remoteDevices.onlyMe
+            : scope === "organization"
+              ? $.remoteDevices.wholeOrganization
+              : $.remoteDevices.specificMembers;
+        })}
+      </span>
+    </DropdownMenuItem>
+  );
+}
+
+function DeviceOptions({ device, row }: DeviceOptionsProps) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
   const policy = useDevicePolicy(device);
+  // Resolve terminal availability before the popup mounts so Base UI focuses the first visible action.
+  const linkFlags = useDeviceLinkFlags();
   const openRename = useSet(openRemoteDeviceRename$);
-  const share = useSet(editSharing$);
   const [deleting, remove] = useLoadableSet(deleteRemoteDevice$);
   const pending = deleting.state === "loading";
   const label = t(($) => {
@@ -620,34 +651,24 @@ function DeviceOptions({ device, allowed, summary }: DeviceOptionsProps) {
     >
       <DropdownMenu>
         <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-3 py-3 @md:flex @md:gap-3 @md:px-4">
-          <DeviceRowContent
-            device={device}
-            allowed={allowed}
-            summary={summary}
-          />
+          <DeviceRowContent device={device} {...row} />
           <DeviceMenuTrigger device={device} />
         </div>
-        <DropdownMenuContent align="end" className="min-w-48">
-          <DeviceActions
+        <DropdownMenuContent
+          align="end"
+          className="min-w-48 max-w-[var(--available-width)]"
+        >
+          <DeviceLinks device={device} menu {...linkFlags} />
+          <DevicePermissions
             pending={policy.pending}
             device={device}
-            allowed={allowed}
+            row={row}
             onChange={policy.onChange}
           />
-          {device.sharing && (
-            <DropdownMenuItem
-              onClick={() => {
-                share(device);
-              }}
-            >
-              <Users size={14} aria-hidden />
-              {t(($) => {
-                return $.remoteDevices.shareDevice;
-              })}
-            </DropdownMenuItem>
-          )}
+          <ShareDeviceMenuItem device={device} />
           {!device.sharedWithMe && (
             <>
+              <DropdownMenuSeparator />
               <DropdownMenuItem
                 onClick={() => {
                   openRename(device.id);
@@ -864,32 +885,22 @@ function DeleteDeviceButton({
   );
 }
 
-function TerminalLink({
-  device,
-  menu = false,
+function DeviceLink({
+  href,
+  label,
+  icon: Icon,
+  menu,
 }: {
-  readonly device: RemoteDeviceDirectoryItem;
-  readonly menu?: boolean;
+  readonly href: string;
+  readonly label: string;
+  readonly icon: LucideIcon;
+  readonly menu: boolean;
 }) {
-  const { t } = useTranslation();
-  const enabled = useLastResolved(terminalEnabled$);
-  const connection = device.connections.find((item) => {
-    return item.kind === "desktop" && item.supportsTerminal;
-  });
-  if (!enabled || !connection) {
-    return null;
-  }
-  const href =
-    "/connectors?scope=remote-control&terminal=" +
-    encodeURIComponent(connection.id);
-  const label = t(($) => {
-    return $.webTerminal.title;
-  });
   return menu ? (
     <DropdownMenuItem
       render={<a href={href} target="_blank" rel="noopener noreferrer" />}
     >
-      <SquareTerminal aria-hidden />
+      <Icon aria-hidden />
       {label}
     </DropdownMenuItem>
   ) : (
@@ -904,43 +915,65 @@ function TerminalLink({
   );
 }
 
-function ViewDesktopLink({
+function useDeviceLinkFlags() {
+  const terminalEnabled = useLastResolved(terminalEnabled$);
+  return { terminalEnabled };
+}
+
+function DeviceLinks({
   device,
   menu = false,
+  terminalEnabled,
 }: {
-  readonly menu?: boolean;
   readonly device: RemoteDeviceDirectoryItem;
-}) {
+  readonly menu?: boolean;
+} & ReturnType<typeof useDeviceLinkFlags>) {
   const { t } = useTranslation();
-  const desktop = device.connections.find((c) => {
-    return c.kind === "desktop" && c.supportsRemoteDesktop;
+  const desktop = device.connections.find((item) => {
+    return item.kind === "desktop" && item.supportsRemoteDesktop;
   });
-  if (
-    !desktop ||
-    (!device.ownerAccess && !deviceAccessAllowed(device, now(), "desktop"))
-  ) {
+  const terminal = device.connections.find((item) => {
+    return item.kind === "desktop" && item.supportsTerminal;
+  });
+  const desktopLink = desktop &&
+    !(menu && device.services && device.sharedWithMe) &&
+    (device.ownerAccess || deviceAccessAllowed(device, now(), "desktop")) && (
+      <DeviceLink
+        menu={menu}
+        href={desktopHref(desktop.id)}
+        icon={Monitor}
+        label={t(($) => {
+          return $.remoteDesktop.view;
+        })}
+      />
+    );
+  const terminalLink = terminalEnabled && terminal && (
+    <DeviceLink
+      menu={menu}
+      href={
+        "/connectors?scope=remote-control&terminal=" +
+        encodeURIComponent(terminal.id)
+      }
+      icon={SquareTerminal}
+      label={t(($) => {
+        return $.webTerminal.title;
+      })}
+    />
+  );
+  if (!desktopLink && !terminalLink) {
     return null;
   }
-  const href = desktopHref(desktop.id);
-  const label = t(($) => {
-    return $.remoteDesktop.view;
-  });
   return menu ? (
-    <DropdownMenuItem
-      render={<a href={href} target="_blank" rel="noopener noreferrer" />}
-    >
-      <Monitor aria-hidden />
-      {label}
-    </DropdownMenuItem>
+    <>
+      {desktopLink}
+      {terminalLink}
+      <DropdownMenuSeparator />
+    </>
   ) : (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className={buttonVariants({ variant: "outline", size: "sm" })}
-    >
-      {label}
-    </a>
+    <>
+      {terminalLink}
+      {desktopLink}
+    </>
   );
 }
 
@@ -953,6 +986,7 @@ function RemoteDeviceDetails({
 }) {
   const { t } = useTranslation();
   const close = useSet(closeDeviceDetails$);
+  const linkFlags = useDeviceLinkFlags();
 
   const lastAdded = useGet(lastAddedDeviceConnection$);
   const allowed = deviceAccessAllowed(device, time);
@@ -1003,8 +1037,7 @@ function RemoteDeviceDetails({
               })}
             </p>
           </div>
-          <TerminalLink device={device} />
-          <ViewDesktopLink device={device} />
+          <DeviceLinks device={device} {...linkFlags} />
           {addedHere && !allowed && (
             <div
               role="status"
@@ -1308,7 +1341,7 @@ function DeviceEntry({
       : t(($) => {
           return $.remoteDevices.off;
         });
-  return <DeviceOptions device={device} allowed={allowed} summary={summary} />;
+  return <DeviceOptions device={device} row={{ allowed, summary }} />;
 }
 
 export function useDeviceExpiry(

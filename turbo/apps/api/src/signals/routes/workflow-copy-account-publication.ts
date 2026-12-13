@@ -13,13 +13,21 @@ import { googleFormsAccountProjectionUpdate } from "../services/google-forms-aut
 import type { WorkflowAutomationAccountConnectorSlug } from "../services/workflow-automation-account-classification.service";
 import {
   copyAccountReadPlan,
-  copyProjectionValues,
-  copyNotionInvalidationValues,
   type WorkflowCopyPublicationArgs,
 } from "./workflow-copy-publication-plans";
 import { copyUpdateSql } from "./workflow-copy-write-sql";
 
-type ProjectionRow = Parameters<typeof copyProjectionValues>[0] & {
+import { workflowAutomationProjectionValues } from "../services/workflow-automation-account-projection.service";
+import {
+  notionPendingEventsSkipWrite,
+  NOTION_ACCOUNT_CHANGED_SKIP_REASON,
+} from "../services/notion-automation-account.service";
+type ProjectionRow = {
+  readonly automation: Pick<
+    typeof workflowAutomations.$inferSelect,
+    "id" | "workflowId" | "eventType" | "eventConfig" | "eventConnectorId"
+  >;
+  readonly connectorId: string | null;
   readonly observedXmin: string;
 };
 export interface CopyAccountSnapshot {
@@ -44,7 +52,11 @@ export function copiedAccountSelection(
 
 function projectionChanges(snapshot: CopyAccountSnapshot) {
   return snapshot.rows.flatMap((row) => {
-    const values = copyProjectionValues(row, snapshot.slug);
+    const values = workflowAutomationProjectionValues(
+      row.automation,
+      row.connectorId,
+      snapshot.slug,
+    );
     if (!values) {
       return [];
     }
@@ -169,18 +181,18 @@ export function copyAccountWriteClauses(
     checks.push(sql`(SELECT ${count()} FROM ${name}) = ${changes.length}`);
     previous = "copy_projected_" + index;
     if (snapshot.slug === "notion") {
-      const invalidation = copyNotionInvalidationValues();
+      const invalidation = notionPendingEventsSkipWrite(
+        inArray(
+          notionWorkflowPendingEvents.automationId,
+          sql`(SELECT id FROM ${name})`,
+        ),
+        NOTION_ACCOUNT_CHANGED_SKIP_REASON,
+      );
       clauses.push(
         sql`${sql.identifier("copy_notion_invalidated_" + index)} AS (${copyUpdateSql(
-          notionWorkflowPendingEvents,
-          invalidation,
-          and(
-            inArray(
-              notionWorkflowPendingEvents.automationId,
-              sql`(SELECT id FROM ${name})`,
-            ),
-            inArray(notionWorkflowPendingEvents.status, ["pending", "running"]),
-          ),
+          invalidation.table,
+          invalidation.values,
+          invalidation.where,
           notionWorkflowPendingEvents.id,
         )})`,
       );

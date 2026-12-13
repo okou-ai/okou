@@ -1,6 +1,5 @@
 import { useTranslation } from "react-i18next";
 import type { CatalogArtifact } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
-import { ArtifactLibraryPage } from "./artifact-library-page.tsx";
 import { emptyArtifactImg } from "../okou-page/platform-assets.ts";
 import {
   ArtifactCatalogCover,
@@ -137,12 +136,4 @@ export function ArtifactCatalogEmpty() {
       </p>
     </div>
   );
-}
-
-export function ArtifactCatalogPage({
-  scrollToArtifactId,
-}: {
-  readonly scrollToArtifactId: string | null;
-}) {
-  return <ArtifactLibraryPage scrollTargetId={scrollToArtifactId} />;
 }

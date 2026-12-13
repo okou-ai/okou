@@ -79,7 +79,7 @@ const internalSetupChatPage$ = command(
       throw new Error("threadId is required to load chat page");
     }
 
-    set(updatePage$, createElement(ChatThreadPage), "sidebar");
+    set(updatePage$, createElement(ChatThreadPage), "chat");
 
     const sidebarThreadId = get(searchParams$).get(SIDEBAR_PARAM);
     const initialEventId = chatEventIdFromHash(get(hash$));

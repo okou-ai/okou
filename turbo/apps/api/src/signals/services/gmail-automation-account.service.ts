@@ -1,14 +1,12 @@
 import { gmailLabelAppliedEventConfigSchema } from "@okouai/api-contracts/contracts/workflows";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { command } from "ccstate";
 import {
   readWorkflowAutomationConnectorAccount$,
   workflowAutomationConnectorSelectionSql,
 } from "./workflow-automation-account.service";
-
-const GMAIL_EVENT_TYPES = ["gmail-new-message", "gmail-label-applied"] as const;
 
 export function gmailAutomationResolvedLabelInvalidationWrite(
   connectorId: string,
@@ -25,26 +23,14 @@ export function gmailAutomationResolvedLabelInvalidationWrite(
   };
 }
 
-export function gmailAutomationProjectionColumns() {
+export function gmailLabelWithoutResolution(
+  config: ReturnType<typeof gmailLabelAppliedEventConfigSchema.parse>,
+) {
   return {
-    id: workflowAutomations.id,
-    workflowId: workflowAutomations.workflowId,
-    eventType: workflowAutomations.eventType,
-    eventConfig: workflowAutomations.eventConfig,
-    eventConnectorId: workflowAutomations.eventConnectorId,
+    provider: config.provider,
+    event: config.event,
+    labelName: config.labelName,
   };
-}
-
-export function gmailAutomationProjectionCondition(args: {
-  readonly orgId: string;
-  readonly userId: string;
-}) {
-  return and(
-    eq(workflowAutomations.orgId, args.orgId),
-    eq(workflowAutomations.ownerUserId, args.userId),
-    eq(workflowAutomations.kind, "event"),
-    inArray(workflowAutomations.eventType, [...GMAIL_EVENT_TYPES]),
-  );
 }
 
 export function gmailAutomationProjectionConfig(
@@ -53,18 +39,11 @@ export function gmailAutomationProjectionConfig(
     "eventType" | "eventConfig"
   >,
 ) {
-  let eventConfig = automation.eventConfig;
-  if (automation.eventType === "gmail-label-applied") {
-    const config = gmailLabelAppliedEventConfigSchema.parse(
-      automation.eventConfig,
-    );
-    eventConfig = {
-      provider: config.provider,
-      event: config.event,
-      labelName: config.labelName,
-    };
-  }
-  return eventConfig;
+  return automation.eventType === "gmail-label-applied"
+    ? gmailLabelWithoutResolution(
+        gmailLabelAppliedEventConfigSchema.parse(automation.eventConfig),
+      )
+    : automation.eventConfig;
 }
 
 export const readGmailAutomationConnectorId$ = command(

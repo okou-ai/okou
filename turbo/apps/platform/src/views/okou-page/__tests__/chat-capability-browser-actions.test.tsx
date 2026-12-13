@@ -8,6 +8,7 @@ import { arrangeNativePage } from "../../browser-session/__tests__/browser-nativ
 import { browserUserActionsContract } from "@okouai/api-contracts/contracts/browser-user-actions";
 import { HttpResponse } from "msw";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import {
   click,
@@ -340,14 +341,12 @@ test("chat-capability-browser-actions-022 browser history leaves the request and
   await openConversation([loginFields()[1]!], [path], {
     startPath: "/connectors",
   });
-  const conversation = await waitFor(() => {
-    const link = queryAllByRoleFast("link").find((el) => {
-      return el.getAttribute("href") === chatPath;
-    });
-    expect(link).toBeDefined();
-    return link!;
-  });
-  click(conversation);
+  await userEvent.keyboard("{Control>}{Shift>}f{/Shift}{/Control}");
+  const search = within(
+    await screen.findByRole("dialog", { name: "Search workspace..." }),
+  );
+  await fill(search.getByRole("combobox"), "Run conversation");
+  click(await search.findByText("Run conversation"));
   const form = await openForm();
   const dialog = within(form);
   await fill(dialog.getByLabelText("Billing password"), "local-only draft");

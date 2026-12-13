@@ -1,3 +1,9 @@
+import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
+import {
+  artifact,
+  findArtifactAction,
+} from "../../artifacts-page/__tests__/artifact-catalog-test-helpers.ts";
+import { fileArtifactDetail } from "./chat-navigation-artifact-test-helpers.ts";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { test, expect, vi } from "vitest";
@@ -276,4 +282,50 @@ test("unified-chat-workspace-006 Cancellation and window blur release both divid
   const next = await workspace(1440);
   expect(next.list).toHaveAttribute("aria-valuenow", "340");
   expect(next.share()).toContain("600px");
+});
+
+test("Widening a catalog preview leaves the conversation list at its original width on return", async () => {
+  const summary = artifact({ title: "launch-plan.zip" });
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [summary], nextCursor: null });
+  });
+  context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
+    return respond(
+      200,
+      fileArtifactDetail(summary, {
+        filename: summary.title,
+        contentType: "application/zip",
+        fileId: "a0000000-0000-4000-a000-000000000e99",
+        url: "https://files.example.test/launch-plan.zip",
+      }),
+    );
+  });
+  await setupPage({ context, path: "/" });
+  const list = { name: "Resize chat list" };
+  const original = (await screen.findByRole("separator", list)).getAttribute(
+    "aria-valuenow",
+  );
+  const user = userEvent.setup({ delay: null });
+  await user.click(await findFastControl("link", "Artifacts"));
+  await user.click(await findArtifactAction(summary.title));
+  const panel = await screen.findByRole("separator", {
+    name: "Resize sidebar",
+  });
+  expect(screen.queryByRole("separator", list)).toBeNull();
+  expect(screen.queryByLabelText("Hide chat list")).toBeNull();
+  vi.spyOn(panel.parentElement!, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 1200, 900),
+  );
+  capture(panel);
+  pointer(panel, "pointerdown", 720);
+  pointer(panel, "pointermove", 250);
+  pointer(panel, "pointerup", 250);
+  await waitFor(() => {
+    expect(panel).toHaveAttribute("aria-valuenow", "780");
+  });
+  await user.click(await findFastControl("link", "Okou"));
+  await expect(screen.findByRole("separator", list)).resolves.toHaveAttribute(
+    "aria-valuenow",
+    original,
+  );
 });

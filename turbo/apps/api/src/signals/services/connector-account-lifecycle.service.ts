@@ -11,10 +11,6 @@ import {
   type ConnectorSlug,
 } from "@okouai/api-contracts/contracts/connector-identity";
 import {
-  connectorCredentialReconnectReasonSchema,
-  type ConnectorCredentialReconnectReason,
-} from "@okouai/api-contracts/contracts/connector-schemas";
-import {
   INTEGRATION_MANAGED_CUSTOM_CONNECTOR_PROVIDER_ADAPTERS,
   isIntegrationManagedCustomConnectorProviderAdapter,
 } from "@okouai/api-contracts/contracts/custom-connectors";
@@ -30,12 +26,12 @@ import { orgCustomConnectorOauthConfigs } from "@okouai/db/schema/org-custom-con
 import { secrets } from "@okouai/db/schema/secret";
 import { variables } from "@okouai/db/schema/variable";
 import {
-  connectorAccountSetup,
+  builtinAccountStatus,
+  customAccountSetup,
+  parseReconnectReason,
   connectorAccountStatus,
-  connectorAccountFieldMarkerKeys,
-  connectorAccountSetupMarkerKey,
 } from "./connector-account-setup";
-import { alias, QueryBuilder } from "drizzle-orm/pg-core";
+import { QueryBuilder } from "drizzle-orm/pg-core";
 import {
   and,
   count,
@@ -59,6 +55,8 @@ import {
 import { array, object, string, uuid } from "zod";
 
 import {
+  nullableDriverValueDecoder,
+  zodDriverValueDecoder,
   pgIntegerDecoder,
   pgTextDecoder,
 } from "../../lib/db-structured-result";
@@ -79,20 +77,9 @@ import {
   notionPendingEventsSkipWrite,
   NOTION_ACCOUNT_CHANGED_SKIP_REASON,
 } from "./notion-automation-account.service";
-import {
-  builtinConnectorCredentialStorageIsCompatible,
-  resolveStoredBuiltinConnectorRuntimeMethod,
-} from "./builtin-connector-credential-access.service";
-import {
-  customConnectorAccountAuthMethodIsCompatible,
-  customConnectorAccountHasRequiredCredentialMaterial,
-  customConnectorAccountStorageIsCompatible,
-} from "./custom-connector-credential-access.service";
-import {
-  builtinConnectorCredentialReconnectReasonWithMethod,
-  connectorCredentialStatusForAccess,
-  builtinConnectorCredentialStatusWithMethod,
-} from "./connector-credential-status.service";
+import { resolveStoredBuiltinConnectorRuntimeMethod } from "./builtin-connector-credential-access.service";
+import { customConnectorAccountHasRequiredCredentialMaterial } from "./custom-connector-credential-access.service";
+import { connectorCredentialStatusForAccess } from "./connector-credential-status.service";
 import {
   materializeConnectorRuntimeAuthLookup,
   type ConnectorRuntimeAuthLookup,
@@ -111,8 +98,6 @@ import {
   materializeConnectorCatalogCompatibilityRow,
 } from "./connector-catalog-columns";
 
-const accessTokenSecret = alias(secrets, "connector_account_access_token");
-const refreshTokenSecret = alias(secrets, "connector_account_refresh_token");
 const oauthScopesSchema = array(string());
 // The cursor carries created_at at full microsecond precision. Accounts
 // created concurrently commonly share a millisecond, so a JavaScript Date
@@ -129,60 +114,105 @@ interface ConnectorAccountCursor {
   readonly id: string;
 }
 
-function accountSelection() {
-  return {
-    id: connectors.id,
-    connectorSlug: connectors.connectorSlug,
-    customConnectorId: connectors.customConnectorId,
-    displayName: connectors.displayName,
-    isDefault: connectors.isDefault,
-    authMethod: connectors.authMethod,
-    automaticAuthType: connectors.automaticAuthType,
-    storageVersion: connectors.storageVersion,
-    externalId: connectors.externalId,
-    externalUsername: connectors.externalUsername,
-    externalEmail: connectors.externalEmail,
-    oauthScopes: connectors.oauthScopes,
-    oauthGrantedScopes: connectors.oauthGrantedScopes,
-    tokenExpiresAt: connectors.tokenExpiresAt,
-    needsReconnect: connectors.needsReconnect,
-    reconnectReason: connectors.reconnectReason,
-    createdAt: connectors.createdAt,
-    createdAtCursor:
-      sql`to_char(${connectors.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`.mapWith(
-        pgTextDecoder,
+// Keep field presence and the contract that interprets it in one snapshot.
+// Qualify the outer id even for single-table Drizzle selections.
+export function connectorAccountFieldKeys(owner: ConnectorAccountOwnerScope) {
+  const id = sql`${connectors}.${sql.identifier(connectors.id.name)}`;
+  return sql`to_jsonb(ARRAY(
+ SELECT 'secret:' || ${secrets.name} FROM ${secrets}
+ WHERE ${and(eq(secrets.connectorId, id), eq(secrets.orgId, owner.orgId), eq(secrets.userId, owner.userId), eq(secrets.type, "connector"))}
+ UNION ALL
+ SELECT 'variable:' || ${variables.name} FROM ${variables}
+ WHERE ${and(eq(variables.connectorId, id), eq(variables.orgId, owner.orgId), eq(variables.userId, owner.userId), eq(variables.type, "connector"))}
+ ))`
+    .mapWith(zodDriverValueDecoder(array(string())))
+    .as("field_keys");
+}
+function accountSource(
+  owner: ConnectorAccountOwnerScope,
+  condition: SQL | undefined,
+) {
+  return new QueryBuilder()
+    .select({
+      fieldKeys: connectorAccountFieldKeys(owner),
+      id: connectors.id,
+      connectorSlug: connectors.connectorSlug,
+      customConnectorId: connectors.customConnectorId,
+      displayName: connectors.displayName,
+      isDefault: connectors.isDefault,
+      authMethod: connectors.authMethod,
+      automaticAuthType: connectors.automaticAuthType,
+      storageVersion: connectors.storageVersion,
+      externalId: connectors.externalId,
+      externalUsername: connectors.externalUsername,
+      externalEmail: connectors.externalEmail,
+      oauthScopes: connectors.oauthScopes,
+      oauthGrantedScopes: connectors.oauthGrantedScopes,
+      tokenExpiresAt: connectors.tokenExpiresAt,
+      needsReconnect: connectors.needsReconnect,
+      reconnectReason: connectors.reconnectReason,
+      createdAt: connectors.createdAt,
+      createdAtCursor:
+        sql`to_char(${connectors.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`
+          .mapWith(pgTextDecoder)
+          .as("created_at_cursor"),
+      updatedAt: connectors.updatedAt,
+      definitionAuthMode: orgCustomConnectors.authMode,
+      definitionMcpTransport: orgCustomConnectors.mcpTransport,
+      definitionStorageVersion: sql`${orgCustomConnectors.storageVersion}`
+        .mapWith(nullableDriverValueDecoder(orgCustomConnectors.storageVersion))
+        .as("definition_storage_version"),
+      definitionFields: orgCustomConnectors.fields,
+      providerAdapter: orgCustomConnectorOauthConfigs.providerAdapter,
+      automaticOAuthBindingId:
+        customConnectorAccountOauthBindings.connectorAccountId,
+    })
+    .from(connectors)
+    .leftJoin(
+      orgCustomConnectors,
+      and(
+        eq(orgCustomConnectors.id, connectors.customConnectorId),
+        eq(orgCustomConnectors.orgId, connectors.orgId),
       ),
-    updatedAt: connectors.updatedAt,
-    definitionAuthMode: orgCustomConnectors.authMode,
-    definitionMcpTransport: orgCustomConnectors.mcpTransport,
-    definitionStorageVersion: orgCustomConnectors.storageVersion,
-    definitionFields: orgCustomConnectors.fields,
-    providerAdapter: orgCustomConnectorOauthConfigs.providerAdapter,
-    accessTokenId: accessTokenSecret.id,
-    refreshTokenId: refreshTokenSecret.id,
-    automaticOAuthBindingId:
-      customConnectorAccountOauthBindings.connectorAccountId,
-  };
+    )
+    .leftJoin(
+      orgCustomConnectorOauthConfigs,
+      and(
+        eq(orgCustomConnectorOauthConfigs.connectorId, orgCustomConnectors.id),
+        eq(orgCustomConnectorOauthConfigs.orgId, orgCustomConnectors.orgId),
+      ),
+    )
+    .leftJoin(
+      customConnectorAccountOauthBindings,
+      and(
+        eq(
+          customConnectorAccountOauthBindings.connectorAccountId,
+          connectors.id,
+        ),
+        eq(
+          customConnectorAccountOauthBindings.customConnectorId,
+          orgCustomConnectors.id,
+        ),
+      ),
+    )
+    .where(
+      and(
+        eq(connectors.orgId, owner.orgId),
+        eq(connectors.userId, owner.userId),
+        condition,
+      ),
+    )
+    .as("account");
 }
 
 type ConnectorAccountRow = Awaited<
-  ReturnType<ReturnType<typeof connectorAccountDetailRows>["read"]>
+  ReturnType<ReturnType<typeof connectorAccountBatchRows>["read"]>
 >[number];
 
 function targetCondition(target: ConnectorAccountTarget): SQL {
   return target.kind === "builtin"
     ? eq(connectors.connectorSlug, target.connectorSlug)
     : eq(connectors.customConnectorId, target.customConnectorId);
-}
-
-function parseReconnectReason(
-  value: string | null,
-): ConnectorCredentialReconnectReason | null {
-  if (value === null) {
-    return null;
-  }
-  const parsed = connectorCredentialReconnectReasonSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
 }
 
 function parseOauthScopes(value: string | null): string[] | null {
@@ -211,153 +241,30 @@ interface ConnectorAccountBatchScope {
   readonly connectionIds: readonly string[];
 }
 
-function fieldMarkerContractSelection() {
-  return {
-    id: connectors.id,
-    authMethod: connectors.authMethod,
-    automaticAuthType: connectors.automaticAuthType,
-    storageVersion: connectors.storageVersion,
-    definitionStorageVersion: orgCustomConnectors.storageVersion,
-  };
-}
-
-export function connectorAccountFieldMarkers(
-  scope$: Computed<
-    | ConnectorAccountBatchScope
-    | null
-    | Promise<ConnectorAccountBatchScope | null>
-  >,
+function accountBatchSource(
+  args: ConnectorAccountBatchScope | ConnectorAccountScope,
 ) {
-  return computed(async (get) => {
-    const args = await get(scope$);
-    if (!args || args.connectionIds.length === 0) {
-      return new Map<string, ReadonlySet<string>>();
-    }
-    const db = get(db$);
-    const ids = [...new Set(args.connectionIds)];
-    const [secretRows, variableRows] = await Promise.all([
-      db
-        .select({ ...fieldMarkerContractSelection(), name: secrets.name })
-        .from(secrets)
-        .innerJoin(connectors, eq(connectors.id, secrets.connectorId))
-        .leftJoin(
-          orgCustomConnectors,
-          and(
-            eq(orgCustomConnectors.id, connectors.customConnectorId),
-            eq(orgCustomConnectors.orgId, connectors.orgId),
-          ),
-        )
-        .where(
-          and(
-            eq(secrets.orgId, args.orgId),
-            eq(secrets.userId, args.userId),
-            eq(secrets.type, "connector"),
-            inArray(secrets.connectorId, ids),
-          ),
-        ),
-      db
-        .select({ ...fieldMarkerContractSelection(), name: variables.name })
-        .from(variables)
-        .innerJoin(connectors, eq(connectors.id, variables.connectorId))
-        .leftJoin(
-          orgCustomConnectors,
-          and(
-            eq(orgCustomConnectors.id, connectors.customConnectorId),
-            eq(orgCustomConnectors.orgId, connectors.orgId),
-          ),
-        )
-        .where(
-          and(
-            eq(variables.orgId, args.orgId),
-            eq(variables.userId, args.userId),
-            eq(variables.type, "connector"),
-            inArray(variables.connectorId, ids),
-          ),
-        ),
-    ]);
-    return connectorAccountFieldMarkerKeys([
-      ...secretRows.map((row) => {
-        return { ...row, kind: "secret" as const };
-      }),
-      ...variableRows.map((row) => {
-        return { ...row, kind: "variable" as const };
-      }),
-    ]);
-  });
+  return accountSource(
+    args,
+    "connectionIds" in args
+      ? inArray(connectors.id, [...new Set(args.connectionIds)])
+      : and(targetCondition(args.target), eq(connectors.id, args.connectionId)),
+  );
 }
-
+type AccountRequest = ConnectorAccountBatchScope | ConnectorAccountScope | null;
 function connectorAccountBatchRows(
-  scope$: Computed<
-    | ConnectorAccountBatchScope
-    | null
-    | Promise<ConnectorAccountBatchScope | null>
-  >,
+  scope$: Computed<AccountRequest | Promise<AccountRequest>>,
 ) {
   return computed(async (get) => {
     const args = await get(scope$);
-    if (!args) {
+    if (!args || ("connectionIds" in args && args.connectionIds.length === 0)) {
       return [];
     }
-    const connectionIds = [...new Set(args.connectionIds)];
-    if (connectionIds.length === 0) {
-      return [];
-    }
-    const db = get(db$);
-    return await db
-      .select(accountSelection())
-      .from(connectors)
-      .leftJoin(
-        orgCustomConnectors,
-        and(
-          eq(orgCustomConnectors.id, connectors.customConnectorId),
-          eq(orgCustomConnectors.orgId, connectors.orgId),
-        ),
-      )
-      .leftJoin(
-        orgCustomConnectorOauthConfigs,
-        and(
-          eq(
-            orgCustomConnectorOauthConfigs.connectorId,
-            orgCustomConnectors.id,
-          ),
-          eq(orgCustomConnectorOauthConfigs.orgId, orgCustomConnectors.orgId),
-        ),
-      )
-      .leftJoin(
-        accessTokenSecret,
-        and(
-          eq(accessTokenSecret.connectorId, connectors.id),
-          eq(accessTokenSecret.name, "access_token"),
-        ),
-      )
-      .leftJoin(
-        refreshTokenSecret,
-        and(
-          eq(refreshTokenSecret.connectorId, connectors.id),
-          eq(refreshTokenSecret.name, "refresh_token"),
-        ),
-      )
-      .leftJoin(
-        customConnectorAccountOauthBindings,
-        and(
-          eq(
-            customConnectorAccountOauthBindings.connectorAccountId,
-            connectors.id,
-          ),
-          eq(
-            customConnectorAccountOauthBindings.customConnectorId,
-            orgCustomConnectors.id,
-          ),
-        ),
-      )
-      .where(
-        and(
-          eq(connectors.orgId, args.orgId),
-          eq(connectors.userId, args.userId),
-          inArray(connectors.id, connectionIds),
-        ),
-      )
-      .orderBy(desc(connectors.createdAt), desc(connectors.id))
+    const account = accountBatchSource(args);
+    return await get(db$)
+      .select()
+      .from(account)
+      .orderBy(desc(account.createdAt), desc(account.id))
       .limit(2_147_483_647);
   });
 }
@@ -367,10 +274,7 @@ function builtinConnection(
   snapshot: ConnectorRuntimeAuthLookup | null,
   now: Date,
   includeScopeMismatch = false,
-): Omit<
-  ConnectorAccountConnection,
-  "missingRequiredFields" | "configuredFieldKeys"
-> {
+): ConnectorAccountConnection {
   const parsedSlug = connectorSlugSchema.safeParse(row.connectorSlug);
   if (!parsedSlug.success) {
     throw new Error("Stored connector account has an invalid builtin identity");
@@ -390,26 +294,6 @@ function builtinConnection(
       connectorSlug: parsedSlug.data,
     },
   });
-  const storageCompatible =
-    runtimeMethod !== undefined &&
-    builtinConnectorCredentialStorageIsCompatible({
-      runtimeMethod,
-      automaticAuthType: row.automaticAuthType,
-      storageVersion: row.storageVersion,
-    });
-  const credentialStatus = runtimeMethod
-    ? builtinConnectorCredentialStatusWithMethod({
-        method: runtimeMethod.method,
-        automaticAuthType: row.automaticAuthType,
-        storedNeedsReconnect: row.needsReconnect,
-        tokenExpiresAt: row.tokenExpiresAt,
-        now,
-      })
-    : "reconnect-required";
-  const connectionStatus =
-    storageCompatible && credentialStatus === "available"
-      ? "connected"
-      : "reconnect-required";
   return {
     id: row.id,
     target,
@@ -428,20 +312,7 @@ function builtinConnection(
           ),
         }
       : {}),
-    connectionStatus,
-    reconnectReason:
-      !runtimeMethod || !storageCompatible
-        ? null
-        : connectionStatus === "reconnect-required"
-          ? (parseReconnectReason(row.reconnectReason) ??
-            builtinConnectorCredentialReconnectReasonWithMethod({
-              method: runtimeMethod.method,
-              automaticAuthType: row.automaticAuthType,
-              storedNeedsReconnect: row.needsReconnect,
-              tokenExpiresAt: row.tokenExpiresAt,
-              now,
-            }))
-          : null,
+    ...builtinAccountStatus(row, runtimeMethod, now, new Set(row.fieldKeys)),
     tokenExpiresAt: row.tokenExpiresAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -450,6 +321,7 @@ function builtinConnection(
 
 function customConnection(
   row: ConnectorAccountRow,
+  markers: ReadonlySet<string>,
   now: Date,
 ): Omit<
   ConnectorAccountConnection,
@@ -463,17 +335,6 @@ function customConnection(
   ) {
     return null;
   }
-  const contractCurrent =
-    customConnectorAccountAuthMethodIsCompatible(
-      row.definitionAuthMode,
-      row.authMethod,
-    ) &&
-    customConnectorAccountStorageIsCompatible({
-      authMethod: row.authMethod,
-      mcpTransport: row.definitionMcpTransport,
-      storageVersion: row.storageVersion,
-      definitionStorageVersion: row.definitionStorageVersion,
-    });
   const credentialStatus =
     row.authMethod === "none"
       ? "available"
@@ -482,19 +343,17 @@ function customConnection(
           tokenExpiresAt:
             row.authMethod === "oauth" ? row.tokenExpiresAt : null,
           now,
-          isRefreshable: row.refreshTokenId !== null,
+          isRefreshable: markers.has("secret:refresh_token"),
         });
   const hasRequiredCredentialMaterial =
     customConnectorAccountHasRequiredCredentialMaterial({
       definitionAuthMode: row.definitionAuthMode,
       storedAuthMethod: row.authMethod,
-      hasAccessToken: row.accessTokenId !== null,
+      hasAccessToken: markers.has("secret:access_token"),
       hasAutomaticOAuthBinding: row.automaticOAuthBindingId !== null,
     });
   const connectionStatus =
-    contractCurrent &&
-    credentialStatus === "available" &&
-    hasRequiredCredentialMaterial
+    credentialStatus === "available" && hasRequiredCredentialMaterial
       ? "connected"
       : "reconnect-required";
   return {
@@ -516,7 +375,7 @@ function customConnection(
         ? (parseReconnectReason(row.reconnectReason) ??
           (row.tokenExpiresAt &&
           row.tokenExpiresAt.getTime() <= now.getTime() &&
-          row.refreshTokenId === null
+          !markers.has("secret:refresh_token")
             ? "credential_expired"
             : null))
         : null,
@@ -531,19 +390,13 @@ function projectConnection(
   snapshot: ConnectorRuntimeAuthLookup | null,
   now: Date,
   includeBuiltinScopeMismatch = false,
-  markers: ReadonlySet<string> = new Set(),
 ): ConnectorAccountConnection | null {
-  const setup = connectorAccountSetup(row, snapshot, markers);
   if (row.connectorSlug !== null) {
-    const connection = builtinConnection(
-      row,
-      snapshot,
-      now,
-      includeBuiltinScopeMismatch,
-    );
-    return { ...connection, ...connectorAccountStatus(connection, setup) };
+    return builtinConnection(row, snapshot, now, includeBuiltinScopeMismatch);
   }
-  const connection = customConnection(row, now);
+  const markers = new Set(row.fieldKeys);
+  const setup = customAccountSetup(row, markers);
+  const connection = customConnection(row, markers, now);
   return connection
     ? { ...connection, ...connectorAccountStatus(connection, setup) }
     : null;
@@ -573,6 +426,28 @@ function accountAuthLookupFromCatalogRows(
   return materializeConnectorRuntimeAuthLookup(source);
 }
 
+function accountCatalogPlan(
+  rows: readonly { readonly connectorSlug: string | null }[],
+) {
+  const connectorSlugs = rows.flatMap((row) => {
+    const slug = connectorSlugSchema.safeParse(row.connectorSlug);
+    return slug.success ? [slug.data] : [];
+  });
+  if (!connectorSlugs.length) {
+    return null;
+  }
+  return {
+    connectorSlugs,
+    columns: {
+      current: {
+        schemaVersion: connectorCatalog.schemaVersion,
+        hash: connectorCatalog.hash,
+      },
+      entry: connectorCatalogCompatibilityColumns,
+    },
+    join: connectorCatalogSlugJoin(connectorSlugs),
+  };
+}
 function connectorAccountAuthLookup(
   rows$: Computed<
     | readonly { readonly connectorSlug: string | null }[]
@@ -580,30 +455,16 @@ function connectorAccountAuthLookup(
   >,
 ): Computed<Promise<ConnectorRuntimeAuthLookup | null>> {
   return computed(async (get) => {
-    const rows = await get(rows$);
-    const db = get(db$);
-    const connectorSlugs = rows.flatMap((row) => {
-      const slug = connectorSlugSchema.safeParse(row.connectorSlug);
-      return slug.success ? [slug.data] : [];
-    });
-    if (connectorSlugs.length === 0) {
+    const plan = accountCatalogPlan(await get(rows$));
+    if (!plan) {
       return null;
     }
-    const catalogRows = await db
-      .select({
-        current: {
-          schemaVersion: connectorCatalog.schemaVersion,
-          hash: connectorCatalog.hash,
-        },
-        entry: connectorCatalogCompatibilityColumns,
-      })
+    const rows = await get(db$)
+      .select(plan.columns)
       .from(connectorCatalog)
-      .leftJoin(
-        connectorCatalogEntries,
-        connectorCatalogSlugJoin(connectorSlugs),
-      )
+      .leftJoin(connectorCatalogEntries, plan.join)
       .where(connectorCatalogCurrentWhere());
-    return accountAuthLookupFromCatalogRows(catalogRows, connectorSlugs);
+    return accountAuthLookupFromCatalogRows(rows, plan.connectorSlugs);
   });
 }
 
@@ -694,64 +555,19 @@ function connectorAccountTargetRows(
             ilike(connectors.externalUsername, searchPattern),
             ilike(connectors.externalId, searchPattern),
           );
+    const account = accountSource(
+      args,
+      and(
+        targetCondition(args.target),
+        args.defaultOnly ? eq(connectors.isDefault, true) : undefined,
+        cursorCondition,
+        searchCondition,
+      ),
+    );
     return await db
-      .select(accountSelection())
-      .from(connectors)
-      .leftJoin(
-        orgCustomConnectors,
-        and(
-          eq(orgCustomConnectors.id, connectors.customConnectorId),
-          eq(orgCustomConnectors.orgId, connectors.orgId),
-        ),
-      )
-      .leftJoin(
-        orgCustomConnectorOauthConfigs,
-        and(
-          eq(
-            orgCustomConnectorOauthConfigs.connectorId,
-            orgCustomConnectors.id,
-          ),
-          eq(orgCustomConnectorOauthConfigs.orgId, orgCustomConnectors.orgId),
-        ),
-      )
-      .leftJoin(
-        accessTokenSecret,
-        and(
-          eq(accessTokenSecret.connectorId, connectors.id),
-          eq(accessTokenSecret.name, "access_token"),
-        ),
-      )
-      .leftJoin(
-        refreshTokenSecret,
-        and(
-          eq(refreshTokenSecret.connectorId, connectors.id),
-          eq(refreshTokenSecret.name, "refresh_token"),
-        ),
-      )
-      .leftJoin(
-        customConnectorAccountOauthBindings,
-        and(
-          eq(
-            customConnectorAccountOauthBindings.connectorAccountId,
-            connectors.id,
-          ),
-          eq(
-            customConnectorAccountOauthBindings.customConnectorId,
-            orgCustomConnectors.id,
-          ),
-        ),
-      )
-      .where(
-        and(
-          eq(connectors.orgId, args.orgId),
-          eq(connectors.userId, args.userId),
-          targetCondition(args.target),
-          args.defaultOnly ? eq(connectors.isDefault, true) : undefined,
-          cursorCondition,
-          searchCondition,
-        ),
-      )
-      .orderBy(desc(connectors.createdAt), desc(connectors.id))
+      .select()
+      .from(account)
+      .orderBy(desc(account.createdAt), desc(account.id))
       .limit(args.limit);
   });
 }
@@ -830,23 +646,6 @@ export function connectorAccountsForTarget(
     };
   });
   const defaultRows$ = connectorAccountTargetRows(defaultScope$);
-  const markerScope$ = computed(async (get) => {
-    const args = get(scope$);
-    const rows = await get(rows$);
-    const defaults = !rows.some((row) => {
-      return row.isDefault;
-    })
-      ? await get(defaultRows$)
-      : [];
-    return {
-      ...args,
-      connectionIds: [...rows, ...defaults].map((row) => {
-        return row.id;
-      }),
-    };
-  });
-  const markers$ = connectorAccountFieldMarkers(markerScope$);
-
   return computed(async (get): Promise<ConnectorAccountListResult> => {
     const args = get(scope$);
     const cursor = get(cursor$);
@@ -864,31 +663,27 @@ export function connectorAccountsForTarget(
       return { kind: "missing" };
     }
     const rows = await get(rows$);
-    const markers = await get(markers$);
     const now = nowDate();
-    const projected = rows.flatMap((row) => {
-      const connection = projectConnection(
+    function project(row: ConnectorAccountRow) {
+      return projectConnection(
         row,
         snapshot,
         now,
         args.includeScopeMismatch === true,
-        markers.get(connectorAccountSetupMarkerKey(row)),
       );
-      return connection ? [connection] : [];
+    }
+    const page = rows.map(project);
+    const defaultIndex = rows.findIndex((row) => {
+      return row.isDefault;
     });
-    const defaultRow =
-      rows.find((row) => {
-        return row.isDefault;
-      }) ?? (await get(defaultRows$))[0];
-    const defaultConnection = defaultRow
-      ? projectConnection(
-          defaultRow,
-          snapshot,
-          now,
-          args.includeScopeMismatch === true,
-          markers.get(connectorAccountSetupMarkerKey(defaultRow)),
-        )
-      : null;
+    const offPageDefault =
+      defaultIndex === -1 ? (await get(defaultRows$))[0] : undefined;
+    const defaultConnection = offPageDefault
+      ? project(offPageDefault)
+      : (page[defaultIndex] ?? null);
+    const projected = page.filter((connection) => {
+      return connection !== null;
+    });
     if (
       args.target.kind === "custom" &&
       rows.length > 0 &&
@@ -913,109 +708,31 @@ interface ConnectorAccountScope {
   readonly connectionId: string;
 }
 
-function connectorAccountDetailRows(
-  scope$: Computed<
-    ConnectorAccountScope | null | Promise<ConnectorAccountScope | null>
-  >,
-) {
-  return computed(async (get) => {
-    const args = await get(scope$);
-    if (!args) {
-      return [];
-    }
-    const db = get(db$);
-    return await db
-      .select(accountSelection())
-      .from(connectors)
-      .leftJoin(
-        orgCustomConnectors,
-        and(
-          eq(orgCustomConnectors.id, connectors.customConnectorId),
-          eq(orgCustomConnectors.orgId, connectors.orgId),
-        ),
-      )
-      .leftJoin(
-        orgCustomConnectorOauthConfigs,
-        and(
-          eq(
-            orgCustomConnectorOauthConfigs.connectorId,
-            orgCustomConnectors.id,
-          ),
-          eq(orgCustomConnectorOauthConfigs.orgId, orgCustomConnectors.orgId),
-        ),
-      )
-      .leftJoin(
-        accessTokenSecret,
-        and(
-          eq(accessTokenSecret.connectorId, connectors.id),
-          eq(accessTokenSecret.name, "access_token"),
-        ),
-      )
-      .leftJoin(
-        refreshTokenSecret,
-        and(
-          eq(refreshTokenSecret.connectorId, connectors.id),
-          eq(refreshTokenSecret.name, "refresh_token"),
-        ),
-      )
-      .leftJoin(
-        customConnectorAccountOauthBindings,
-        and(
-          eq(
-            customConnectorAccountOauthBindings.connectorAccountId,
-            connectors.id,
-          ),
-          eq(
-            customConnectorAccountOauthBindings.customConnectorId,
-            orgCustomConnectors.id,
-          ),
-        ),
-      )
-      .where(
-        and(
-          eq(connectors.orgId, args.orgId),
-          eq(connectors.userId, args.userId),
-          targetCondition(args.target),
-          eq(connectors.id, args.connectionId),
-        ),
-      )
-      .orderBy(desc(connectors.createdAt), desc(connectors.id))
-      .limit(2_147_483_647);
-  });
-}
-
 export function connectorAccount(
   scope$: Computed<
     ConnectorAccountScope | null | Promise<ConnectorAccountScope | null>
   >,
 ): Computed<Promise<ConnectorAccountConnection | null>> {
-  const rows$ = connectorAccountDetailRows(scope$);
-  const authRows$ = computed(async (get) => {
-    const [row] = await get(rows$);
-    return row ? [row] : [];
-  });
-  const authLookup$ = connectorAccountAuthLookup(authRows$);
-  const markerScope$ = computed(async (get) => {
-    const args = await get(scope$);
-    return args ? { ...args, connectionIds: [args.connectionId] } : null;
-  });
-  const markers$ = connectorAccountFieldMarkers(markerScope$);
+  const rows$ = connectorAccountBatchRows(scope$);
+  const authLookup$ = connectorAccountAuthLookup(rows$);
   return computed(async (get) => {
     const [row] = await get(rows$);
-    if (!row) {
-      return null;
-    }
-    const snapshot = await get(authLookup$);
-    return projectConnection(
-      row,
-      snapshot,
-      nowDate(),
-      false,
-      (await get(markers$)).get(connectorAccountSetupMarkerKey(row)),
-    );
+    return row
+      ? projectConnection(row, await get(authLookup$), nowDate())
+      : null;
   });
 }
 
+function projectAccounts(
+  rows: readonly ConnectorAccountRow[],
+  snapshot: ConnectorRuntimeAuthLookup | null,
+) {
+  const now = nowDate();
+  return rows.flatMap((row) => {
+    const connection = projectConnection(row, snapshot, now);
+    return connection ? [connection] : [];
+  });
+}
 export function connectorAccountsByIds(
   scope$: Computed<
     | ConnectorAccountBatchScope
@@ -1025,194 +742,43 @@ export function connectorAccountsByIds(
 ): Computed<Promise<readonly ConnectorAccountConnection[]>> {
   const rows$ = connectorAccountBatchRows(scope$);
   const authLookup$ = connectorAccountAuthLookup(rows$);
-  const markers$ = connectorAccountFieldMarkers(scope$);
   return computed(async (get) => {
-    const args = await get(scope$);
-    if (!args || args.connectionIds.length === 0) {
-      return [];
-    }
-    const rows = await get(rows$);
-    const snapshot = await get(authLookup$);
-    const now = nowDate();
-    const markers = await get(markers$);
-    return rows.flatMap((row) => {
-      const connection = projectConnection(
-        row,
-        snapshot,
-        now,
-        false,
-        markers.get(connectorAccountSetupMarkerKey(row)),
-      );
-      return connection ? [connection] : [];
-    });
+    return projectAccounts(await get(rows$), await get(authLookup$));
   });
 }
 
-const readConnectorAccountSetupMarkers$ = command(
-  async ({ get }, args: ConnectorAccountBatchScope) => {
-    const db = get(db$);
-    const connectionIds = [...new Set(args.connectionIds)];
-    const [secretRows, variableRows] = await Promise.all([
-      db
-        .select({ ...fieldMarkerContractSelection(), name: secrets.name })
-        .from(secrets)
-        .innerJoin(connectors, eq(connectors.id, secrets.connectorId))
-        .leftJoin(
-          orgCustomConnectors,
-          and(
-            eq(orgCustomConnectors.id, connectors.customConnectorId),
-            eq(orgCustomConnectors.orgId, connectors.orgId),
-          ),
-        )
-        .where(
-          and(
-            eq(secrets.orgId, args.orgId),
-            eq(secrets.userId, args.userId),
-            eq(secrets.type, "connector"),
-            inArray(secrets.connectorId, connectionIds),
-          ),
-        ),
-      db
-        .select({ ...fieldMarkerContractSelection(), name: variables.name })
-        .from(variables)
-        .innerJoin(connectors, eq(connectors.id, variables.connectorId))
-        .leftJoin(
-          orgCustomConnectors,
-          and(
-            eq(orgCustomConnectors.id, connectors.customConnectorId),
-            eq(orgCustomConnectors.orgId, connectors.orgId),
-          ),
-        )
-        .where(
-          and(
-            eq(variables.orgId, args.orgId),
-            eq(variables.userId, args.userId),
-            eq(variables.type, "connector"),
-            inArray(variables.connectorId, connectionIds),
-          ),
-        ),
-    ]);
-    return connectorAccountFieldMarkerKeys([
-      ...secretRows.map((row) => {
-        return { ...row, kind: "secret" as const };
-      }),
-      ...variableRows.map((row) => {
-        return { ...row, kind: "variable" as const };
-      }),
-    ]);
-  },
-);
-
 export const readConnectorAccountsByIds$ = command(
   async (
-    { get, set },
+    { get },
     args: ConnectorAccountBatchScope,
     signal: AbortSignal,
   ): Promise<readonly ConnectorAccountConnection[]> => {
-    // Keep the legacy batch's row/catalog projection and clock before its
-    // caller-owned cancellation boundary; no step here mutates account state.
-    const connections = await (async () => {
-      const connectionIds = [...new Set(args.connectionIds)];
-      if (connectionIds.length === 0) {
-        return [];
-      }
-      const db = get(db$);
-      const rows = await db
-        .select(accountSelection())
-        .from(connectors)
-        .leftJoin(
-          orgCustomConnectors,
-          and(
-            eq(orgCustomConnectors.id, connectors.customConnectorId),
-            eq(orgCustomConnectors.orgId, connectors.orgId),
-          ),
-        )
-        .leftJoin(
-          orgCustomConnectorOauthConfigs,
-          and(
-            eq(
-              orgCustomConnectorOauthConfigs.connectorId,
-              orgCustomConnectors.id,
-            ),
-            eq(orgCustomConnectorOauthConfigs.orgId, orgCustomConnectors.orgId),
-          ),
-        )
-        .leftJoin(
-          accessTokenSecret,
-          and(
-            eq(accessTokenSecret.connectorId, connectors.id),
-            eq(accessTokenSecret.name, "access_token"),
-          ),
-        )
-        .leftJoin(
-          refreshTokenSecret,
-          and(
-            eq(refreshTokenSecret.connectorId, connectors.id),
-            eq(refreshTokenSecret.name, "refresh_token"),
-          ),
-        )
-        .leftJoin(
-          customConnectorAccountOauthBindings,
-          and(
-            eq(
-              customConnectorAccountOauthBindings.connectorAccountId,
-              connectors.id,
-            ),
-            eq(
-              customConnectorAccountOauthBindings.customConnectorId,
-              orgCustomConnectors.id,
-            ),
-          ),
-        )
-        .where(
-          and(
-            eq(connectors.orgId, args.orgId),
-            eq(connectors.userId, args.userId),
-            inArray(connectors.id, connectionIds),
-          ),
-        )
-        .orderBy(desc(connectors.createdAt), desc(connectors.id))
-        .limit(2_147_483_647);
-      const snapshot =
-        await (async (): Promise<ConnectorRuntimeAuthLookup | null> => {
-          const connectorSlugs = rows.flatMap((row) => {
-            const slug = connectorSlugSchema.safeParse(row.connectorSlug);
-            return slug.success ? [slug.data] : [];
-          });
-          if (connectorSlugs.length === 0) {
-            return null;
-          }
-          const catalogRows = await db
-            .select({
-              current: {
-                schemaVersion: connectorCatalog.schemaVersion,
-                hash: connectorCatalog.hash,
-              },
-              entry: connectorCatalogCompatibilityColumns,
-            })
-            .from(connectorCatalog)
-            .leftJoin(
-              connectorCatalogEntries,
-              connectorCatalogSlugJoin(connectorSlugs),
-            )
-            .where(connectorCatalogCurrentWhere());
-          return accountAuthLookupFromCatalogRows(catalogRows, connectorSlugs);
-        })();
-      const markers = await set(readConnectorAccountSetupMarkers$, args);
-      const now = nowDate();
-      return rows.flatMap((row) => {
-        const connection = projectConnection(
-          row,
-          snapshot,
-          now,
-          false,
-          markers.get(connectorAccountSetupMarkerKey(row)),
-        );
-        return connection ? [connection] : [];
-      });
-    })();
+    if (args.connectionIds.length === 0) {
+      signal.throwIfAborted();
+      return [];
+    }
+    const db = get(db$);
+    const account = accountBatchSource(args);
+    const rows = await db
+      .select()
+      .from(account)
+      .orderBy(desc(account.createdAt), desc(account.id))
+      .limit(2_147_483_647);
     signal.throwIfAborted();
-    return connections;
+    const plan = accountCatalogPlan(rows);
+    if (!plan) {
+      return projectAccounts(rows, null);
+    }
+    const catalogRows = await db
+      .select(plan.columns)
+      .from(connectorCatalog)
+      .leftJoin(connectorCatalogEntries, plan.join)
+      .where(connectorCatalogCurrentWhere());
+    signal.throwIfAborted();
+    return projectAccounts(
+      rows,
+      accountAuthLookupFromCatalogRows(catalogRows, plan.connectorSlugs),
+    );
   },
 );
 

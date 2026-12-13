@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
+import { LOOPBACK_HOST_RESOLVER_RULE, ownedChromiumArgs } from "./chromium.mjs";
 
 let server;
 let origin;
@@ -91,6 +92,7 @@ async function browser() {
         "--no-sandbox",
         "--disable-dev-shm-usage",
         "--enable-unsafe-extension-debugging",
+        LOOPBACK_HOST_RESOLVER_RULE,
         `--disable-extensions-except=${extensions}`,
         `--load-extension=${extensions}`,
       ],
@@ -702,19 +704,10 @@ test("consolidates website creation with the driver disconnected, then reconnect
   const extensions = await installExtensions(profile);
   const owner = spawn(
     process.env.CHROMIUM_EXECUTABLE ?? chromium.executablePath(),
-    [
-      "--headless=new",
-      "--no-sandbox",
-      "--disable-dev-shm-usage",
-      "--disable-popup-blocking",
-      "--enable-unsafe-extension-debugging",
-      "--disable-component-extensions-with-background-pages",
-      "--remote-debugging-port=0",
-      `--user-data-dir=${profile}`,
+    ownedChromiumArgs(profile, [
       `--disable-extensions-except=${extensions}`,
       `--load-extension=${extensions}`,
-      "about:blank",
-    ],
+    ]),
     { stdio: ["ignore", "ignore", "pipe"] },
   );
   let driver;
