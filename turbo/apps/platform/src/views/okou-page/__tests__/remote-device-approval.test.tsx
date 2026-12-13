@@ -808,9 +808,9 @@ test.each([
       });
     });
     await setupPage({ context, path: "/connectors?scope=remote-control" });
-    await user.click(
-      await screen.findByLabelText("More options for Build Mac"),
-    );
+    const trigger = await screen.findByLabelText("More options for Build Mac");
+    trigger.focus();
+    await user.keyboard("{Enter}");
     const menu = await screen.findByRole("menu");
     const items = queryAllByRoleFast("menuitem", menu);
     const labels = [
@@ -827,6 +827,13 @@ test.each([
     expect(within(menu).getAllByRole("separator")).toHaveLength(
       links.length ? 3 : 2,
     );
+    await waitFor(() => {
+      expect(items[0]).toHaveFocus();
+    });
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(trigger).toHaveFocus();
+    });
   },
 );
 

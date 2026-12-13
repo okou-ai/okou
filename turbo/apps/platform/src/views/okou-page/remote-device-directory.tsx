@@ -632,6 +632,8 @@ function DeviceOptions({ device, row }: DeviceOptionsProps) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
   const policy = useDevicePolicy(device);
+  // Resolve switches before the popup mounts so Base UI focuses the first visible action.
+  const linkFlags = useDeviceLinkFlags();
   const openRename = useSet(openRemoteDeviceRename$);
   const [deleting, remove] = useLoadableSet(deleteRemoteDevice$);
   const pending = deleting.state === "loading";
@@ -663,7 +665,7 @@ function DeviceOptions({ device, row }: DeviceOptionsProps) {
         >
           {row && (
             <>
-              <DeviceLinks device={device} menu />
+              <DeviceLinks device={device} menu {...linkFlags} />
               <DevicePermissions
                 pending={policy.pending}
                 device={device}
@@ -922,16 +924,22 @@ function DeviceLink({
   );
 }
 
+function useDeviceLinkFlags() {
+  const desktopEnabled = useLastResolved(desktopEnabled$);
+  const terminalEnabled = useLastResolved(terminalEnabled$);
+  return { desktopEnabled, terminalEnabled };
+}
+
 function DeviceLinks({
   device,
   menu = false,
+  desktopEnabled,
+  terminalEnabled,
 }: {
   readonly device: RemoteDeviceDirectoryItem;
   readonly menu?: boolean;
-}) {
+} & ReturnType<typeof useDeviceLinkFlags>) {
   const { t } = useTranslation();
-  const desktopEnabled = useLastResolved(desktopEnabled$);
-  const terminalEnabled = useLastResolved(terminalEnabled$);
   const desktop = device.connections.find((item) => {
     return item.kind === "desktop" && item.supportsRemoteDesktop;
   });
@@ -995,6 +1003,7 @@ function RemoteDeviceDetails({
 }) {
   const { t } = useTranslation();
   const close = useSet(closeDeviceDetails$);
+  const linkFlags = useDeviceLinkFlags();
 
   const lastAdded = useGet(lastAddedDeviceConnection$);
   const allowed = deviceAccessAllowed(device, time);
@@ -1046,7 +1055,7 @@ function RemoteDeviceDetails({
               })}
             </p>
           </div>
-          <DeviceLinks device={device} />
+          <DeviceLinks device={device} {...linkFlags} />
           {addedHere && !allowed && (
             <div
               role="status"
