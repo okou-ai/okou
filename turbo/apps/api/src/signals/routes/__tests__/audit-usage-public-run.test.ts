@@ -72,7 +72,7 @@ test("keeps real-run activity in telemetry while auditing account creation and e
     devices.setServiceAccess({
       headers,
       params: { deviceId },
-      body: { service: "fs", action: "allow", expiresIn: "always" },
+      body: { service: "mac", action: "allow", expiresIn: "always" },
     }),
     [204],
   );
