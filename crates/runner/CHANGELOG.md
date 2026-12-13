@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.269.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.268.1...runner-rs-v0.269.0) (2026-12-13)
+
+
+### Features
+
+* share remote nodes with scoped relay access and run-owned sandbox nodes ([#56055](https://github.com/okou-ai/okou/issues/56055)) ([ba2669a](https://github.com/okou-ai/okou/commit/ba2669a9b1089778fa76cb57c244370e584d07f2))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.268.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.268.0...runner-rs-v0.268.1) (2026-12-13)
 
 ### Release Dependencies

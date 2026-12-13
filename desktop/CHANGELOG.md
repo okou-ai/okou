@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.14.0](https://github.com/okou-ai/okou/compare/desktop-v1.13.0...desktop-v1.14.0) (2026-12-13)
+
+
+### Features
+
+* race direct webrtc node tunnels with pipe fallback ([#56059](https://github.com/okou-ai/okou/issues/56059)) ([fc92397](https://github.com/okou-ai/okou/commit/fc92397e6083c8d6df2def2ad299cdeb46b6d9e6))
+* share remote nodes with scoped relay access and run-owned sandbox nodes ([#56055](https://github.com/okou-ai/okou/issues/56055)) ([ba2669a](https://github.com/okou-ai/okou/commit/ba2669a9b1089778fa76cb57c244370e584d07f2))
+
+
+### Bug Fixes
+
+* **desktop:** manage remote access by service ([#56061](https://github.com/okou-ai/okou/issues/56061)) ([1e514a1](https://github.com/okou-ai/okou/commit/1e514a10e89c0b04d17252407ce808596b818660))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.13.0](https://github.com/okou-ai/okou/compare/desktop-v1.12.0...desktop-v1.13.0) (2026-12-13)
 
 

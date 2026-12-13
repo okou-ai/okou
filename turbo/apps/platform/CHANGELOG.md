@@ -14,6 +14,40 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1277.0](https://github.com/okou-ai/okou/compare/app-v0.1276.0...app-v0.1277.0) (2026-12-13)
+
+
+### Features
+
+* share remote nodes with scoped relay access and run-owned sandbox nodes ([#56055](https://github.com/okou-ai/okou/issues/56055)) ([ba2669a](https://github.com/okou-ai/okou/commit/ba2669a9b1089778fa76cb57c244370e584d07f2))
+
+
+### Bug Fixes
+
+* **android:** align built-in tool settings with web ([#56024](https://github.com/okou-ai/okou/issues/56024)) ([c06a789](https://github.com/okou-ai/okou/commit/c06a789eec889c71662313acc66f44dead371e80))
+* **app:** open usage from the full thinking row and align it to the left ([#56057](https://github.com/okou-ai/okou/issues/56057)) ([9ff55f9](https://github.com/okou-ai/okou/commit/9ff55f91c65d268677f815aa4c85db7338b8b42f))
+* **app:** show only live speed beside the thinking label ([#56052](https://github.com/okou-ai/okou/issues/56052)) ([feed2f2](https://github.com/okou-ai/okou/commit/feed2f2b64a85b677082ad99e82c991eefaa6378))
+
+
+### Refactoring
+
+* **app:** share chat event projections and optimistic edit settlement ([#56063](https://github.com/okou-ai/okou/issues/56063)) ([3f14275](https://github.com/okou-ai/okou/commit/3f1427561bf3f3d546bbd0dda08c8b3d12f83055))
+* **app:** unify workflow trigger forms and remove unreachable directory choices ([#56056](https://github.com/okou-ai/okou/issues/56056)) ([1f8106d](https://github.com/okou-ai/okou/commit/1f8106dc22a8cbee762cbf04ee5383af2230a856))
+
+
+### Performance Improvements
+
+* **app:** scope get started subscriptions to visible content ([#56058](https://github.com/okou-ai/okou/issues/56058)) ([9dfbd5c](https://github.com/okou-ai/okou/commit/9dfbd5c511750158cb16f4cf3c73e2f8aaeaa5eb))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.31.0
+    * @okouai/core bumped to 8.955.0
+    * @okouai/ui bumped to 1.29.10
+
 ## [0.1276.0](https://github.com/okou-ai/okou/compare/app-v0.1275.0...app-v0.1276.0) (2026-12-13)
 
 

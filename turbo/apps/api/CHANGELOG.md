@@ -11,6 +11,36 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.35.0](https://github.com/okou-ai/okou/compare/api-v3.34.0...api-v3.35.0) (2026-12-13)
+
+
+### Features
+
+* **api:** coordinate subscription usage refreshes per account ([#55815](https://github.com/okou-ai/okou/issues/55815)) ([442801a](https://github.com/okou-ai/okou/commit/442801a9d3979ecff41cca7eb6ef509fb358694f))
+* race direct webrtc node tunnels with pipe fallback ([#56059](https://github.com/okou-ai/okou/issues/56059)) ([fc92397](https://github.com/okou-ai/okou/commit/fc92397e6083c8d6df2def2ad299cdeb46b6d9e6))
+* share remote nodes with scoped relay access and run-owned sandbox nodes ([#56055](https://github.com/okou-ai/okou/issues/56055)) ([ba2669a](https://github.com/okou-ai/okou/commit/ba2669a9b1089778fa76cb57c244370e584d07f2))
+
+
+### Bug Fixes
+
+* **android:** align built-in tool settings with web ([#56024](https://github.com/okou-ai/okou/issues/56024)) ([c06a789](https://github.com/okou-ai/okou/commit/c06a789eec889c71662313acc66f44dead371e80))
+* **api:** require official runner auth on all runner endpoints ([#56053](https://github.com/okou-ai/okou/issues/56053)) ([e73e59b](https://github.com/okou-ai/okou/commit/e73e59b08b757a8cbf9ca8587f30a28ff118813f))
+
+
+### Refactoring
+
+* **api:** retire legacy chat connector access compatibility ([#56027](https://github.com/okou-ai/okou/issues/56027)) ([1719958](https://github.com/okou-ai/okou/commit/1719958719f6ff1d9da821c8f70b943ad9249a7b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.31.0
+    * @okouai/core bumped to 8.955.0
+    * @okouai/db bumped to 3.16.0
+    * @okouai/pi-agent-runtime bumped to 1.55.10
+
 ## [3.34.0](https://github.com/okou-ai/okou/compare/api-v3.33.1...api-v3.34.0) (2026-12-13)
 
 
