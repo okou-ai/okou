@@ -13,9 +13,9 @@ use guest_contracts::exec_terminal::EXEC_OUTPUT_DRAIN_DEADLINE;
 use guest_control_proto::{
     self, DecodeWithError, MSG_EXEC_CANCEL, MSG_EXEC_CONTROL, MSG_EXEC_START,
     MSG_GUEST_DNS_READINESS, MSG_GUEST_STATE_RESTORE, MSG_GUEST_STORAGE_MANIFEST,
-    MSG_GUEST_STORAGE_MANIFEST_NEXT, MSG_HOME_DRIVE_MOUNT, MSG_MEMORY_SNAPSHOT,
-    MSG_QUIESCE_OPERATIONS, MSG_READY, MSG_RESUME_OPERATIONS, MSG_WRITE_FILE, MSG_WRITE_FILES,
-    MSG_WRITE_PRIVATE_FILES,
+    MSG_GUEST_STORAGE_MANIFEST_CONCURRENT, MSG_GUEST_STORAGE_MANIFEST_NEXT, MSG_HOME_DRIVE_MOUNT,
+    MSG_MEMORY_SNAPSHOT, MSG_QUIESCE_OPERATIONS, MSG_READY, MSG_RESUME_OPERATIONS, MSG_WRITE_FILE,
+    MSG_WRITE_FILES, MSG_WRITE_PRIVATE_FILES,
 };
 
 use self::dispatcher::{ConnectionDispatcher, DispatchOutcome};
@@ -128,6 +128,7 @@ fn is_real_host_work_message(msg_type: u8) -> bool {
             | MSG_GUEST_STATE_RESTORE
             | MSG_GUEST_STORAGE_MANIFEST
             | MSG_GUEST_STORAGE_MANIFEST_NEXT
+            | MSG_GUEST_STORAGE_MANIFEST_CONCURRENT
             | guest_control_proto::MSG_GUEST_AGENT_INSTRUCTIONS
             | MSG_HOME_DRIVE_MOUNT
             | MSG_QUIESCE_OPERATIONS
@@ -587,6 +588,14 @@ fn handle_connection_with_outcome(
                         large_frame::STREAMED_STORAGE_PAYLOAD_BYTES,
                     )
                     .map(|frame| (MSG_GUEST_STORAGE_MANIFEST_NEXT, frame))
+            })
+            .or_else(|| {
+                decoder
+                    .take_incomplete_frame(
+                        MSG_GUEST_STORAGE_MANIFEST_CONCURRENT,
+                        large_frame::STREAMED_STORAGE_PAYLOAD_BYTES,
+                    )
+                    .map(|frame| (MSG_GUEST_STORAGE_MANIFEST_CONCURRENT, frame))
             })
         {
             let Some((payload, retained)) =

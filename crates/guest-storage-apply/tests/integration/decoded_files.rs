@@ -579,3 +579,78 @@ fn failed_artifact_write_does_not_retry_its_archive() {
     );
     assert!(!target.join("archive-only").exists());
 }
+
+#[test]
+fn single_compacted_decoded_batch_repairs_dangling_symlink_ancestor_and_fails_if_unrepaired() {
+    use std::os::unix::fs::symlink;
+
+    // 1. Earlier mount in the same compacted batch creates the directory target of a
+    //    dangling symlink needed by a later mount.
+    {
+        let root = tempfile::tempdir().unwrap();
+        let bundle = root.path().join("bundle");
+        fs::create_dir_all(&bundle).unwrap();
+        symlink("generated/nested", bundle.join("published")).unwrap();
+        let first = bundle.join("generated");
+        let second = bundle.join("published/documents");
+        let manifest = serde_json::to_vec(&json!({"storageMounts": [
+            {"mountPath": first, "archiveUrl": storage_files::PACKED_BATCH_START_URL},
+            {"mountPath": second, "archiveUrl": storage_files::PACKED_BATCH_FILE_URL}
+        ]}))
+        .unwrap();
+        let entries = [StorageFile {
+            path: "nested/index.txt".into(),
+            mode: 0o644,
+            mtime: 1,
+            content: b"repaired".to_vec(),
+        }];
+        let data = storage_files::encode_input(
+            &manifest,
+            &[
+                (first.to_str().unwrap(), entries.as_slice()),
+                (second.to_str().unwrap(), entries.as_slice()),
+            ],
+        )
+        .unwrap();
+        assert!(guest_storage_apply::run_storage_files_bytes(&data));
+        assert_eq!(
+            fs::read(first.join("nested/index.txt")).unwrap(),
+            b"repaired"
+        );
+        assert_eq!(
+            fs::read(second.join("nested/index.txt")).unwrap(),
+            b"repaired"
+        );
+    }
+
+    // 2. Persistently broken dangling symlink (not repaired by earlier mount) fails cleanly.
+    {
+        let root = tempfile::tempdir().unwrap();
+        let bundle = root.path().join("bundle");
+        fs::create_dir_all(&bundle).unwrap();
+        symlink("missing/target", bundle.join("broken")).unwrap();
+        let first = bundle.join("unrelated");
+        let second = bundle.join("broken/documents");
+        let manifest = serde_json::to_vec(&json!({"storageMounts": [
+            {"mountPath": first, "archiveUrl": storage_files::PACKED_BATCH_START_URL},
+            {"mountPath": second, "archiveUrl": storage_files::PACKED_BATCH_FILE_URL}
+        ]}))
+        .unwrap();
+        let entries = [StorageFile {
+            path: "a.txt".into(),
+            mode: 0o644,
+            mtime: 1,
+            content: b"ok".to_vec(),
+        }];
+        let data = storage_files::encode_input(
+            &manifest,
+            &[
+                (first.to_str().unwrap(), entries.as_slice()),
+                (second.to_str().unwrap(), entries.as_slice()),
+            ],
+        )
+        .unwrap();
+        assert!(!guest_storage_apply::run_storage_files_bytes(&data));
+        assert_eq!(fs::read(first.join("a.txt")).unwrap(), b"ok");
+    }
+}

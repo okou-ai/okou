@@ -697,3 +697,110 @@ fn vectored_encoders_match_contiguous_bytes_across_all_formats_and_high_slice_co
         .is_none()
     );
 }
+
+#[test]
+fn decoded_mount_paths_scans_mounts_without_copying_and_rejects_malformed_payloads() {
+    let first = [StorageFile {
+        path: "a/file.txt".into(),
+        mode: 0o644,
+        mtime: 10,
+        content: vec![0xAA; 1024],
+    }];
+    let second = [
+        StorageFile {
+            path: "b/one".into(),
+            mode: 0o600,
+            mtime: 20,
+            content: Vec::new(),
+        },
+        StorageFile {
+            path: "b/two".into(),
+            mode: 0o755,
+            mtime: 30,
+            content: b"payload".to_vec(),
+        },
+    ];
+    let payload = encode(&[
+        ("/home/user/first", first.as_slice()),
+        ("/home/user/second", second.as_slice()),
+    ])
+    .unwrap();
+    let mounts = decoded_mount_paths(&payload).unwrap();
+    assert_eq!(mounts, vec!["/home/user/first", "/home/user/second"]);
+    // Returned mount strings borrow directly from the payload buffer.
+    let base = payload.as_ptr() as usize;
+    let end = base + payload.len();
+    for mount in &mounts {
+        let ptr = mount.as_ptr() as usize;
+        assert!(ptr >= base && ptr + mount.len() <= end);
+    }
+
+    // Zero groups rejected.
+    assert!(decoded_mount_paths(&0u32.to_be_bytes()).is_err());
+
+    // Truncated payloads rejected at every prefix length.
+    for cut in [0, 3, 4, 8, payload.len() - 1] {
+        assert!(decoded_mount_paths(&payload[..cut]).is_err(), "cut={cut}");
+    }
+
+    // Trailing bytes rejected.
+    let mut trailing = payload.clone();
+    trailing.push(0);
+    assert!(decoded_mount_paths(&trailing).is_err());
+
+    // Duplicate mounts rejected.
+    let mut duplicate = Vec::new();
+    encode_groups_into(
+        &mut duplicate,
+        &[
+            ("/home/user/dup", first.as_slice()),
+            ("/home/user/dup", second.as_slice()),
+        ],
+    );
+    assert!(decoded_mount_paths(&duplicate).is_err());
+
+    // Relative mount rejected.
+    let mut relative = Vec::new();
+    encode_groups_into(&mut relative, &[("relative/mount", first.as_slice())]);
+    assert!(decoded_mount_paths(&relative).is_err());
+
+    // Non-UTF-8 mount rejected.
+    let mut invalid_utf8 = payload.clone();
+    // [4B group_count=2][4B mount_len=16]["/home/user/first"...]
+    invalid_utf8[8] = 0xFF;
+    assert!(decoded_mount_paths(&invalid_utf8).is_err());
+
+    // Group with zero files rejected.
+    let mut zero_files = Vec::new();
+    zero_files.extend_from_slice(&1u32.to_be_bytes());
+    put_bytes(&mut zero_files, b"/home/user/empty");
+    zero_files.extend_from_slice(&0u32.to_be_bytes());
+    assert!(decoded_mount_paths(&zero_files).is_err());
+
+    // Group exceeding MAX_STORAGE_BYTES rejected.
+    let mut oversized_files: Vec<_> = (0..MAX_STORAGE_BYTES / MAX_FILE_BYTES)
+        .map(|index| StorageFile {
+            path: format!("f-{index}"),
+            mode: 0o644,
+            mtime: 1,
+            content: vec![0; MAX_FILE_BYTES],
+        })
+        .collect();
+    oversized_files.push(StorageFile {
+        path: "overflow".into(),
+        mode: 0o644,
+        mtime: 1,
+        content: vec![0],
+    });
+    let mut oversized = Vec::new();
+    encode_groups_into(&mut oversized, &[("/mount", &oversized_files)]);
+    assert!(oversized.len() < MAX_PAYLOAD_BYTES);
+    assert!(decoded_mount_paths(&oversized).is_err());
+
+    // Archive/mixed/ordered payloads fail closed.
+    let archive_path = format!("{STAGED_ARCHIVE_DIR}/a.tar.gz");
+    let archive_input =
+        inline_archives::encode_input(b"{}", &[(&archive_path, b"archive")]).unwrap();
+    let (_, archive_payload) = split_input(&archive_input).unwrap();
+    assert!(decoded_mount_paths(archive_payload).is_err());
+}

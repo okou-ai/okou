@@ -1900,6 +1900,7 @@ dependencies = [
  "guest-contracts",
  "guest-control-proto",
  "libc",
+ "linux-mountinfo",
  "nix 0.32.0",
  "process-control-ipc",
  "process-launch",
