@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_built_in_tools">Outils intégrés</string>
-    <string name="settings_tool_scope">S’applique dans « %1$s ». Ces outils consomment des crédits.</string>
+    <string name="settings_tool_scope">S’applique dans «\u00A0%1$s\u00A0». Ces outils consomment des crédits.</string>
     <string name="settings_tool_web_search_detail">Utilisez la recherche intégrée à Okou pour explorer le Web.</string>
     <string name="settings_tool_image_generation_detail">Créez des images avec les modèles intégrés.</string>
     <string name="settings_tool_paid_plan_required">Abonnement payant requis</string>

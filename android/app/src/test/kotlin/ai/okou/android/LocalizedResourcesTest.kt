@@ -331,6 +331,10 @@ class LocalizedResourcesTest {
                 connectorScope.isNotBlank() && connectorScope != englishConnectorScope,
             )
         }
+        assertEquals(
+            "S’applique dans «\u00A0Acme\u00A0». Ces outils consomment des crédits.",
+            resourcesFor("fr-FR").getString(R.string.settings_tool_scope, workspace),
+        )
     }
 
     private fun resourcesFor(tag: String): Resources {

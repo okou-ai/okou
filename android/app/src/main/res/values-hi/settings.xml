@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_built_in_tools">बिल्ट-इन टूल</string>
-    <string name="settings_tool_scope">“%1$s” में लागू होता है। ये टूल क्रेडिट इस्तेमाल करते हैं।</string>
+    <string name="settings_tool_scope">“%1$s” में लागू। ये टूल क्रेडिट इस्तेमाल करते हैं।</string>
     <string name="settings_tool_web_search_detail">Okou की बिल्ट-इन खोज से वेब पर जानकारी ढूँढें।</string>
     <string name="settings_tool_image_generation_detail">अंतर्निहित मॉडल से इमेज बनाएँ।</string>
     <string name="settings_tool_paid_plan_required">सशुल्क प्लान ज़रूरी है</string>

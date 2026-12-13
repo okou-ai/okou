@@ -997,20 +997,19 @@ contract. Preserve the remaining selection when an event becomes unavailable.
 Preview, Link created, and Manage access follow the shared
 [visibility scope and confirmed link](../shared/components.md#visibility-scope-and-confirmed-link)
 contract used for [artifact sharing and access](artifacts-and-sharing.md#sharing-and-access).
-Preview places Who can view first, followed by the snapshot explanation and
-the selected messages in their conversation order, with sender and readable
-attachment labels. Default to Only me, which allows the snapshot
+Preview places Who can view first, followed by a concise snapshot summary
+(selected messages, attachments, and linked artifacts; new messages are not
+included) and the selected messages in their conversation order, with sender
+and readable attachment labels. Default to Only me, which allows the snapshot
 owner to open the link. Workspace members refers to the source workspace.
 Anyone with the link allows viewing without signing in. Create link publishes
 only the selected content. Future messages never join it.
 
-In Share conversation and Share reply, explain that workspace mentions
-contribute path and skill name text without uploading workspace files.
-Viewers get copies of attachments and eligible artifact files linked anywhere
-in the shared text. Other links stay links. In prompts and feedback notes,
-keep workspace paths and skill names literal. A link inside a workspace
-label or formed by joining the label to adjacent text does not trigger the
-incomplete-preview warning.
+In Share conversation and Share reply, keep workspace paths and skill names
+literal in prompts and feedback notes (workspace files are not uploaded), and
+copy eligible attachments and linked artifact files while keeping other links
+as links. A link inside a workspace label or formed by joining the label to
+adjacent text does not trigger the incomplete-preview warning.
 
 The snapshot encloses chat, project, artifact and template titles in brackets
 and can rewrite links inside them. Keep native titles unadorned and check
