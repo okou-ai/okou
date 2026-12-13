@@ -1846,8 +1846,8 @@ if ! git merge-base --is-ancestor "$feishu_active_installation_api" "$TARGET_COM
   fail "Rollback API target predates the Feishu account-owned connection writer: ${feishu_active_installation_api}."
 fi
 
-# Android share previews rely on #55896 keeping external URLs intact. Older
-# publishers can copy an artifact from a URL suffix without a preview warning.
+# Android share previews rely on #55959 (including #55896) reading whole Unicode
+# code points so external URLs stay intact without copying a detached suffix.
 if ! artifact_url_scanner_floor=$(git show origin/main:.github/rollback-floors/artifact-url-scanner-api); then
   fail "Cannot read the artifact URL scanner rollback floor from main."
 fi
