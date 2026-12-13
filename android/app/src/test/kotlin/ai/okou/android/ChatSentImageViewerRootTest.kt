@@ -54,7 +54,7 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithContentDescription(fixture.second).performClick()
         awaitImage(fixture.second)
         compose.onNodeWithTag("artifact_preview_scope_title").assertDoesNotExist()
-        compose.waitUntil(10_000) { fixture.originalReads.contains(fixture.second) }
+        waitUntilMainIdle(10_000) { fixture.originalReads.contains(fixture.second) }
         assertEquals(listOf(fixture.second), fixture.originalReads.toList())
 
         compose.activityRule.scenario.recreate()
@@ -363,7 +363,7 @@ internal class ChatPendingImageViewerRootTest : ArtifactCatalogRootTestFixture()
             awaitText(gallery.draftText)
             val sendLabel = app.getString(R.string.composer_send)
             compose.onNodeWithContentDescription(sendLabel).assertIsEnabled().performClick()
-            compose.waitUntil(10_000) { pendingApp.pending.count == 0L }
+            waitUntilMainIdle(10_000) { pendingApp.pending.count == 0L }
             val tapped =
                 hasContentDescription(gallery.second) and
                     hasAnyAncestor(hasTestTag("chat-message-attachments"))
