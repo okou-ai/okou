@@ -1,3 +1,4 @@
+import * as phoneUseRuntime from "./runtime/phone-use";
 import * as auditEventSchema from "./schema/audit-event";
 import * as fileSchema from "./schema/file";
 import * as workspaceSchema from "./schema/workspace";
@@ -185,6 +186,7 @@ export const schema = {
   ...auditEventSchema,
   ...larkOfficialAppTicketSchema,
   ...phoneUseSchema,
+  ...phoneUseRuntime,
   ...remoteDeviceSchema,
   ...marketingContentGrantSchema,
   ...projectSchema,

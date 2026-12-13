@@ -2543,38 +2543,8 @@
       "untitled": "未命名"
     },
     "remoteAccess": {
-      "all": "全部",
-      "allowed": "已允許",
-      "autoSave": "變更自動儲存，僅用於此對話",
-      "connections": "連線",
-      "default": "預設",
       "defaultEnabled": "聊天預設啟用",
-      "draft": "傳送第一則訊息時套用",
-      "enabledCount_other": "已啟用 {{count}} 個",
-      "enableInChat": "在此對話開啟",
-      "enableSsh": "在此對話開啟 SSH {{name}}",
-      "filterHint": "修改過的連線會保留到切換篩選時",
-      "fromChat": "此對話",
-      "loadFailed": "無法載入遠端存取權限。",
-      "loading": "正在載入遠端存取…",
-      "manage": "管理連線",
-      "needsReload": "重新載入以確認權限",
-      "noConnections": "尚未設定 SSH 或 VNC 連線",
-      "noneAllowed": "此對話尚未允許任何連線",
-      "notAllowed": "未允許",
-      "off": "關閉",
-      "on": "開啟",
-      "reload": "重新載入",
-      "requiresSsh": "需要 SSH：{{name}}",
-      "saved": "已儲存，僅用於此對話",
-      "saveUnconfirmed": "無法確認變更是否已儲存，請重新載入權限後再修改。",
-      "saving": "正在儲存…",
-      "scope": "選擇 Okou 可在此對話中使用的連線",
-      "showAll": "查看全部連線",
-      "sshDisabled": "需開啟 SSH：{{name}}",
-      "sshEnabled": "已開啟 SSH：{{name}}",
-      "title": "遠端存取",
-      "unavailableSsh": "無法使用的 SSH 主機"
+      "loadFailed": "無法載入遠端存取權限。"
     },
     "resources": {
       "close": "關閉成果和聊天",
@@ -3374,7 +3344,6 @@
       "otherCategory": "其他",
       "remoteAccess": "遠端訪問",
       "remoteControl": {
-        "credentials": "憑證",
         "type": "類型"
       },
       "scope": {
@@ -4072,7 +4041,6 @@
     }
   },
   "hostAuthorization": {
-    "allow": "允許目前聊天存取",
     "blocked": {
       "chat_busy": "目前聊天正在執行，結束後即可核准。",
       "host_changed": "主機設定已變更，請重新申請。",
@@ -4081,19 +4049,10 @@
       "run_unavailable": "發起申請的執行已無法使用，請在聊天中重新申請。",
       "ssh_access_required": "請先批准所需的 SSH 主機。"
     },
-    "continue": "繼續任務",
-    "dependencies": "依賴的 SSH 主機（需單獨批准）",
-    "details": "存取詳細資訊",
     "effect": {
       "ssh": "允許以此遠端使用者執行命令和傳輸檔案，直到關閉存取。",
       "vnc": "允許檢視和控制此桌面，直到存取權限被關閉。依賴的 SSH 主機需單獨批准。"
     },
-    "failed": "操作未完成，請重試以檢查權限並繼續。",
-    "loading": "正在載入授權…",
-    "reasonTitle": "申請用途",
-    "retry": "重試",
-    "revoke": "撤銷",
-    "scope": "僅此主機 · 僅目前聊天",
     "status": {
       "approved": "已允許 {{protocol}} 存取",
       "denied": "已拒絕 {{protocol}} 存取",
@@ -4101,8 +4060,7 @@
       "pending": "{{protocol}} 存取",
       "revoked": "已撤銷 {{protocol}} 存取",
       "stale": "{{protocol}} 申請已變更"
-    },
-    "unavailable": "此申請無法使用，請重新申請。"
+    }
   },
   "ideation": {
     "all": "全部",
@@ -5404,7 +5362,6 @@
   },
   "remoteAccessDirectory": {
     "devices": "裝置",
-    "noCredentials": "尚未儲存任何憑證。",
     "noMatchingCredentials": "沒有相符的憑證",
     "searchCredentials": "搜尋憑證"
   },
@@ -5412,22 +5369,13 @@
     "bannerTitle": "如何使用遠端存取"
   },
   "remoteComputerSetup": {
-    "addNetwork": "設定 Tailscale",
-    "commands": "執行指令（SSH）",
-    "continue": "使用此網路繼續",
     "macScreenReady": "先在 Mac 上開啟螢幕共享，並允許要使用的帳號存取。能否連線取決於該服務支援的登入協定。",
-    "networkDescription": "選擇電腦使用的 Tailscale 網路，或設定新的網路。",
-    "networkEmptyDescription": "先設定 Tailscale，讓 Okou 連接你的電腦。",
-    "networkStep": "第一步 · 準備連線",
     "otherScreenService": "其他 VNC 軟體",
-    "screen": "操作螢幕（VNC）",
     "screenService": "螢幕共享服務",
     "screenServiceDescription": "選擇電腦上已安裝的螢幕共享服務。",
     "screenServiceTitle": "準備螢幕共享",
-    "selectNetwork": "選擇電腦使用的網路",
     "selectScreenService": "選擇電腦上使用的服務",
     "sshReady": "先在電腦上開啟遠端登入（SSH），再填寫電腦的 Tailscale 位址和登入資訊。",
-    "title": "連接我的電腦",
     "usingNetwork": "使用網路：{{name}} · Tailscale"
   },
   "remoteConnectionHelp": {
@@ -5502,7 +5450,6 @@
     "companyGroup": "QEMU 或企業驗證",
     "compatibleLoginOnly": "這裡只顯示適用於目前連線的已儲存憑證。",
     "computerUse": "Computer use",
-    "computerUseDescription": "透過桌面用戶端操作電腦上的瀏覽器和應用程式。",
     "connectionDetails": "連線詳細資料",
     "connectionMethod": "連線方式",
     "connectionSettings": "連線設定",
@@ -5515,9 +5462,6 @@
     "directTitle": "連線電腦或伺服器",
     "editConnection": "編輯連線",
     "editNetwork": "編輯網路",
-    "emptyTitle": "尚未新增裝置",
-    "entryDescription": "選擇 Okou 與裝置互動的方式。",
-    "entryTitle": "新增遠端連線",
     "failedLoad": "無法載入此步驟。",
     "hideSecret": "隱藏輸入的值",
     "keepSavedLoginHelp": "欄位留白即可保留已儲存的登入資訊。更換帳戶或憑證時，請提供完整的新資料，包括憑證的私鑰。",
@@ -5550,8 +5494,6 @@
     "passwordPlaceholder": "輸入裝置帳戶密碼",
     "resourceUnavailable": "此設定無法使用，或你已失去存取權限。",
     "rsaGroup": "RSA-AES",
-    "saved": "已新增連線",
-    "savedHelp": "你可以在「設定」中檢視或編輯連線詳細資料。",
     "securelySaved": "已安全儲存",
     "securityAndPermissions": "伺服器身分與聊天權限",
     "sharedLoginConfirm": "確認更新",
@@ -5562,9 +5504,7 @@
     "sshDescription": "在裝置上執行指令。",
     "sshLoginMethod": "登入方式",
     "sshPrivateKeyHelp": "貼上或匯入完整的 SSH 私密金鑰，請勿使用 .pub 公開金鑰檔案。",
-    "sshSetup": "設定 SSH 連線",
     "tailscaleDescription": "輸入裝置的 Tailscale 位址。",
-    "title": "遠端連線",
     "trustHelp": "核對裝置位址和登入方式。如需填寫下方憑證或金鑰，請向裝置管理員取得。",
     "trustTitle": "確認並儲存",
     "usePassword": "帳戶密碼",
@@ -5574,7 +5514,6 @@
     "usernameWindows": "Windows 帳戶必須具有 SSH 或 VNC 存取權限。公司帳戶可能需要包含網域。",
     "useSavedLogin": "選擇現有登入資訊",
     "useSshKey": "SSH 金鑰",
-    "viewConnection": "檢視連線",
     "vncConnectionDescription": "選擇裝置已設定的連線方式，並輸入裝置位址。",
     "vncConnectionTitle": "連線裝置",
     "vncDescription": "使用滑鼠和鍵盤操作裝置螢幕。",
@@ -5582,17 +5521,11 @@
     "vncLoginMethod": "登入方式",
     "vncProfileConfirm": "若不確定，請洽裝置管理員確認 VNC 服務類型和登入方式。",
     "vncProfileDescription": "使用 VNC 軟體中的設定，或裝置管理員提供的設定。",
-    "vncProfileTitle": "選擇 VNC 登入方式",
-    "vncSetup": "設定 VNC 連線"
+    "vncProfileTitle": "選擇 VNC 登入方式"
   },
   "remoteCredentials": {
     "changeLogin": "更換登入資訊",
-    "delete": "刪除憑證",
-    "edit": "編輯憑證",
-    "inUseHelp": "此憑證仍在使用。請先為相關連線更換憑證，再刪除此憑證。",
-    "keepLogin": "未勾選時，保留已儲存的登入資訊。",
-    "unused": "尚無連線使用此憑證",
-    "usedBy": "使用此憑證的連線"
+    "keepLogin": "未勾選時，保留已儲存的登入資訊。"
   },
   "remoteDesktop": {
     "connect": "連線",
@@ -5633,10 +5566,6 @@
   "remoteDevices": {
     "accessImmediateHelp": "變更後立即套用於此裝置上的所有連線。",
     "accessUntil": "至 {{time}}",
-    "add": "新增裝置",
-    "addConnection": "新增連線",
-    "addConnectionTo": "為 {{device}} 新增連線",
-    "addDescription": "建立個人裝置。之後可以新增連線。",
     "allowOneHour": "允許 1 小時",
     "approval": "遠端裝置存取",
     "approvalTitle": "允許存取 {{device}} 嗎？",
@@ -5645,8 +5574,6 @@
     "cancel": "取消",
     "connectionAddedAccessNudge": "已儲存 {{connection}}。需要讓 Okou 使用此裝置時，請在上方更改存取權限。",
     "connectionAddedBadge": "已新增",
-    "connectionCount_one": "{{count}} 個連線",
-    "connectionCount_other": "{{count}} 個連線",
     "connections": "連線",
     "continuationFailed": "已授權存取裝置。任務未能繼續。",
     "continueTask": "繼續任務",
@@ -5665,7 +5592,6 @@
     "noConnections": "沒有連線",
     "noConnectionsHelp": "新增連線即可存取此裝置。",
     "noMatches": "沒有符合的裝置",
-    "noMatchingConnections": "沒有符合的連線",
     "off": "關閉",
     "policy": "{{device}} 的存取權限，{{status}}",
     "rename": "重新命名",

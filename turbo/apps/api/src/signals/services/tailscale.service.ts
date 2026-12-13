@@ -18,7 +18,6 @@ import type {
   ConvertTailscaleRequest,
 } from "@okouai/api-contracts/contracts/tailscale";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
-import type { CreateSshConnectionRequest } from "@okouai/api-contracts/contracts/ssh-connections";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { encryptStoredSecretValue } from "./crypto.utils";
@@ -81,37 +80,6 @@ export async function prepareTailscaleConfig(
     tags: body.tags,
     ...(await encryptCredentials(body.credentials, context)),
   };
-}
-export function selectedSshTailscaleConnection(
-  transport: CreateSshConnectionRequest["transport"],
-) {
-  return transport?.type === "tailscale" || transport?.type === "tailscale_ssh"
-    ? transport
-    : undefined;
-}
-export function requestedTailscaleId(
-  transport: CreateSshConnectionRequest["transport"],
-  current: string | null = null,
-): string | null {
-  if (transport === undefined) {
-    return current;
-  }
-  if (transport.type !== "tailscale" && transport.type !== "tailscale_ssh") {
-    return null;
-  }
-  return "configId" in transport ? transport.configId : null;
-}
-export async function prepareInlineTailscaleConfig(
-  transport: CreateSshConnectionRequest["transport"],
-  context: FeatureSwitchContext,
-) {
-  if (
-    (transport?.type !== "tailscale" && transport?.type !== "tailscale_ssh") ||
-    !("create" in transport)
-  ) {
-    return undefined;
-  }
-  return await prepareTailscaleConfig(transport.create, context);
 }
 export function createTailscaleConfigList(owner$: Computed<Owner>) {
   return computed(async (get): Promise<TailscaleConfig[]> => {
@@ -208,7 +176,7 @@ export const createTailscaleConfig$ = command(
 
 const publishUpdateInvalidation$ = command(
   async (
-    { set },
+    _ctx,
     args: {
       readonly owner: Owner;
       readonly scope: "personal" | "organization";

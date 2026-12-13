@@ -280,9 +280,13 @@ describe("standalone Computer Use host directory", () => {
       }),
       [404],
     );
-    expect(await findDesktopDevice(context, owner, first.hostId)).toMatchObject(
-      { id: first.hostId, accessAllowed: false, accessExpiresAt: null },
-    );
+    await expect(
+      findDesktopDevice(context, owner, first.hostId),
+    ).resolves.toMatchObject({
+      id: first.hostId,
+      accessAllowed: false,
+      accessExpiresAt: null,
+    });
     await accept(
       client.rename({
         headers,
@@ -297,11 +301,15 @@ describe("standalone Computer Use host directory", () => {
       hostName: "Studio",
     });
     expect(again.hostId).toBe(first.hostId);
-    expect(await findDesktopDevice(context, owner, again.hostId)).toMatchObject(
-      { id: first.hostId, displayName: "Recording room", accessAllowed: true },
-    );
-    expect(
-      await findDesktopDevice(context, owner, second.hostId),
-    ).toMatchObject({ id: second.hostId, accessAllowed: false });
+    await expect(
+      findDesktopDevice(context, owner, again.hostId),
+    ).resolves.toMatchObject({
+      id: first.hostId,
+      displayName: "Recording room",
+      accessAllowed: true,
+    });
+    await expect(
+      findDesktopDevice(context, owner, second.hostId),
+    ).resolves.toMatchObject({ id: second.hostId, accessAllowed: false });
   });
 });

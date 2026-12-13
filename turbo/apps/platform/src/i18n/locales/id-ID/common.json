@@ -2543,38 +2543,8 @@
       "untitled": "Tanpa judul"
     },
     "remoteAccess": {
-      "all": "Semua",
-      "allowed": "Diizinkan",
-      "autoSave": "Perubahan disimpan otomatis untuk chat ini",
-      "connections": "Koneksi",
-      "default": "Default",
       "defaultEnabled": "Aktif secara default untuk chat",
-      "draft": "Diterapkan saat mengirim pesan pertama",
-      "enabledCount_other": "{{count}} aktif",
-      "enableInChat": "Aktifkan di chat ini",
-      "enableSsh": "Aktifkan SSH {{name}} di chat ini",
-      "filterHint": "Koneksi yang diubah tetap terlihat hingga filter diganti",
-      "fromChat": "Chat ini",
-      "loadFailed": "Gagal memuat akses jarak jauh.",
-      "loading": "Memuat akses jarak jauh…",
-      "manage": "Kelola koneksi",
-      "needsReload": "Muat ulang untuk memastikan izin",
-      "noConnections": "Belum ada koneksi SSH atau VNC yang dikonfigurasi",
-      "noneAllowed": "Belum ada koneksi yang diizinkan di chat ini",
-      "notAllowed": "Tidak diizinkan",
-      "off": "Nonaktif",
-      "on": "Aktif",
-      "reload": "Muat ulang",
-      "requiresSsh": "Memerlukan SSH: {{name}}",
-      "saved": "Tersimpan untuk chat ini",
-      "saveUnconfirmed": "Belum dapat memastikan perubahan tersimpan. Muat ulang izin sebelum mengubah lagi.",
-      "saving": "Menyimpan…",
-      "scope": "Pilih koneksi yang dapat digunakan Okou di chat ini",
-      "showAll": "Tampilkan semua koneksi",
-      "sshDisabled": "Aktifkan SSH: {{name}}",
-      "sshEnabled": "SSH aktif: {{name}}",
-      "title": "Akses jarak jauh",
-      "unavailableSsh": "host SSH tidak tersedia"
+      "loadFailed": "Gagal memuat akses jarak jauh."
     },
     "resources": {
       "close": "Tutup artefak dan obrolan",
@@ -3374,7 +3344,6 @@
       "otherCategory": "Lainnya",
       "remoteAccess": "Akses jarak jauh",
       "remoteControl": {
-        "credentials": "Kredensial",
         "type": "Jenis"
       },
       "scope": {
@@ -4072,7 +4041,6 @@
     }
   },
   "hostAuthorization": {
-    "allow": "Izinkan di chat ini",
     "blocked": {
       "chat_busy": "Tunggu Run yang sedang berjalan di chat ini selesai sebelum menyetujui.",
       "host_changed": "Konfigurasi host berubah. Minta persetujuan baru.",
@@ -4081,19 +4049,10 @@
       "run_unavailable": "Run yang mengajukan permintaan tidak tersedia. Minta permintaan baru di chat ini.",
       "ssh_access_required": "Setujui host SSH yang diperlukan terlebih dahulu."
     },
-    "continue": "Lanjutkan tugas",
-    "dependencies": "Host SSH yang diperlukan (disetujui terpisah)",
-    "details": "Detail akses",
     "effect": {
       "ssh": "Mengizinkan perintah dan transfer file sebagai pengguna jarak jauh ini hingga akses dinonaktifkan.",
       "vnc": "Mengizinkan melihat dan mengendalikan desktop ini hingga akses dinonaktifkan. Host SSH memerlukan persetujuan terpisah."
     },
-    "failed": "Tindakan tidak dapat diselesaikan. Coba lagi untuk memeriksa akses dan melanjutkan.",
-    "loading": "Memuat otorisasi…",
-    "reasonTitle": "Alasan akses",
-    "retry": "Coba lagi",
-    "revoke": "Cabut",
-    "scope": "Host ini · Hanya chat ini",
     "status": {
       "approved": "Akses {{protocol}} diizinkan",
       "denied": "Akses {{protocol}} ditolak",
@@ -4101,8 +4060,7 @@
       "pending": "Akses {{protocol}}",
       "revoked": "Akses {{protocol}} dicabut",
       "stale": "Permintaan {{protocol}} berubah"
-    },
-    "unavailable": "Permintaan ini tidak tersedia. Minta permintaan baru."
+    }
   },
   "ideation": {
     "all": "Semua",
@@ -5404,7 +5362,6 @@
   },
   "remoteAccessDirectory": {
     "devices": "Perangkat",
-    "noCredentials": "Belum ada kredensial tersimpan.",
     "noMatchingCredentials": "Tidak ada kredensial yang cocok",
     "searchCredentials": "Cari kredensial"
   },
@@ -5412,22 +5369,13 @@
     "bannerTitle": "Cara menggunakan akses jarak jauh"
   },
   "remoteComputerSetup": {
-    "addNetwork": "Siapkan Tailscale",
-    "commands": "Jalankan perintah (SSH)",
-    "continue": "Lanjutkan dengan jaringan ini",
     "macScreenReady": "Aktifkan Berbagi Layar di Mac dan izinkan akses untuk akun yang digunakan. Kompatibilitas bergantung pada protokol login layanan.",
-    "networkDescription": "Pilih jaringan Tailscale komputer Anda atau siapkan yang baru.",
-    "networkEmptyDescription": "Siapkan Tailscale agar Okou dapat terhubung ke komputer Anda.",
-    "networkStep": "Langkah 1 · Siapkan koneksi",
     "otherScreenService": "Perangkat lunak VNC lainnya",
-    "screen": "Kendalikan layar (VNC)",
     "screenService": "Layanan berbagi layar",
     "screenServiceDescription": "Pilih layanan berbagi layar yang terpasang di komputer Anda.",
     "screenServiceTitle": "Siapkan berbagi layar",
-    "selectNetwork": "Pilih jaringan komputer Anda",
     "selectScreenService": "Pilih layanan di komputer Anda",
     "sshReady": "Aktifkan login jarak jauh (SSH) di komputer Anda, lalu masukkan alamat Tailscale dan informasi login.",
-    "title": "Hubungkan komputer saya",
     "usingNetwork": "Jaringan: {{name}} · Tailscale"
   },
   "remoteConnectionHelp": {
@@ -5502,7 +5450,6 @@
     "companyGroup": "QEMU atau autentikasi perusahaan",
     "compatibleLoginOnly": "Hanya detail login tersimpan yang sesuai dengan koneksi ini yang ditampilkan.",
     "computerUse": "Computer use",
-    "computerUseDescription": "Gunakan aplikasi desktop untuk bekerja di browser dan aplikasi Anda.",
     "connectionDetails": "Detail koneksi",
     "connectionMethod": "Metode koneksi",
     "connectionSettings": "Pengaturan koneksi",
@@ -5515,9 +5462,6 @@
     "directTitle": "Hubungkan komputer atau server",
     "editConnection": "Edit koneksi",
     "editNetwork": "Edit jaringan",
-    "emptyTitle": "Belum ada perangkat yang ditambahkan",
-    "entryDescription": "Pilih cara Okou berinteraksi dengan perangkat.",
-    "entryTitle": "Tambahkan koneksi jarak jauh",
     "failedLoad": "Langkah ini tidak dapat dimuat. Isian Anda tersimpan di formulir.",
     "hideSecret": "Sembunyikan nilai yang dimasukkan",
     "keepSavedLoginHelp": "Biarkan kolom kosong untuk tetap menggunakan informasi login yang tersimpan. Saat mengganti akun atau sertifikat, masukkan detail baru selengkapnya, termasuk kunci privat sertifikat.",
@@ -5550,8 +5494,6 @@
     "passwordPlaceholder": "Masukkan kata sandi akun perangkat",
     "resourceUnavailable": "Konfigurasi ini tidak tersedia atau Anda tidak lagi memiliki akses.",
     "rsaGroup": "RSA-AES",
-    "saved": "Koneksi ditambahkan",
-    "savedHelp": "Anda dapat melihat atau mengedit detail koneksi di Pengaturan.",
     "securelySaved": "Tersimpan dengan aman",
     "securityAndPermissions": "Identitas server dan izin chat",
     "sharedLoginConfirm": "Konfirmasi pembaruan",
@@ -5562,9 +5504,7 @@
     "sshDescription": "Jalankan perintah di perangkat.",
     "sshLoginMethod": "Metode login",
     "sshPrivateKeyHelp": "Tempel atau impor kunci privat SSH lengkap, bukan file kunci publik .pub.",
-    "sshSetup": "Siapkan koneksi SSH",
     "tailscaleDescription": "Masukkan alamat Tailscale perangkat.",
-    "title": "Koneksi jarak jauh",
     "trustHelp": "Periksa alamat dan metode login. Jika sertifikat atau kunci diperlukan di bawah, mintalah kepada administrator perangkat.",
     "trustTitle": "Periksa dan simpan",
     "usePassword": "Kata sandi akun",
@@ -5574,7 +5514,6 @@
     "usernameWindows": "Akun Windows harus memiliki akses SSH atau VNC. Akun perusahaan mungkin perlu mencantumkan domain.",
     "useSavedLogin": "Pilih data login tersimpan",
     "useSshKey": "Kunci SSH",
-    "viewConnection": "Lihat koneksi",
     "vncConnectionDescription": "Pilih metode koneksi yang dikonfigurasi di perangkat, lalu masukkan alamatnya.",
     "vncConnectionTitle": "Hubungkan perangkat",
     "vncDescription": "Kendalikan layar perangkat dengan mouse dan keyboard.",
@@ -5582,17 +5521,11 @@
     "vncLoginMethod": "Metode login",
     "vncProfileConfirm": "Jika tidak yakin, minta administrator perangkat memastikan jenis layanan VNC dan metode loginnya.",
     "vncProfileDescription": "Gunakan pengaturan di perangkat lunak VNC atau konfigurasi dari administrator perangkat.",
-    "vncProfileTitle": "Pilih metode login VNC",
-    "vncSetup": "Siapkan koneksi VNC"
+    "vncProfileTitle": "Pilih metode login VNC"
   },
   "remoteCredentials": {
     "changeLogin": "Ubah informasi login",
-    "delete": "Hapus kredensial",
-    "edit": "Edit kredensial",
-    "inUseHelp": "Kredensial ini masih digunakan. Pilih kredensial lain untuk koneksi ini sebelum menghapusnya.",
-    "keepLogin": "Biarkan opsi ini nonaktif untuk mempertahankan informasi login yang tersimpan.",
-    "unused": "Tidak digunakan oleh koneksi mana pun",
-    "usedBy": "Koneksi yang menggunakan kredensial ini"
+    "keepLogin": "Biarkan opsi ini nonaktif untuk mempertahankan informasi login yang tersimpan."
   },
   "remoteDesktop": {
     "connect": "Hubungkan",
@@ -5633,10 +5566,6 @@
   "remoteDevices": {
     "accessImmediateHelp": "Langsung berlaku untuk semua koneksi di perangkat ini.",
     "accessUntil": "hingga {{time}}",
-    "add": "Tambahkan perangkat",
-    "addConnection": "Tambahkan koneksi",
-    "addConnectionTo": "Tambahkan koneksi ke {{device}}",
-    "addDescription": "Buat perangkat pribadi. Anda dapat menambahkan koneksi nanti.",
     "allowOneHour": "Izinkan selama 1 jam",
     "approval": "Akses perangkat jarak jauh",
     "approvalTitle": "Izinkan akses ke {{device}}?",
@@ -5645,8 +5574,6 @@
     "cancel": "Batal",
     "connectionAddedAccessNudge": "{{connection}} tersimpan. Ubah akses di atas saat Anda ingin Okou menggunakan perangkat ini.",
     "connectionAddedBadge": "Ditambahkan",
-    "connectionCount_one": "{{count}} koneksi",
-    "connectionCount_other": "{{count}} koneksi",
     "connections": "Koneksi",
     "continuationFailed": "Akses perangkat telah diberikan. Tugas tidak dapat dilanjutkan.",
     "continueTask": "Lanjutkan tugas",
@@ -5665,7 +5592,6 @@
     "noConnections": "Tidak ada koneksi",
     "noConnectionsHelp": "Tambahkan koneksi untuk menjangkau perangkat ini.",
     "noMatches": "Tidak ada perangkat yang cocok",
-    "noMatchingConnections": "Tidak ada koneksi yang cocok",
     "off": "Nonaktif",
     "policy": "Akses untuk {{device}}, {{status}}",
     "rename": "Ganti nama",

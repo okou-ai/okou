@@ -77,7 +77,9 @@ export async function readRemoteDeviceDirectory(
 ): Promise<RemoteDeviceDirectoryItem[]> {
   const devices: RemoteDeviceDirectoryItem[] = [];
   for (const kind of kinds) {
-    if (kind !== "desktop" && kind !== "ios") continue;
+    if (kind !== "desktop" && kind !== "ios") {
+      continue;
+    }
     const table = kind === "desktop" ? computerUseHosts : phoneUseDevices;
     const rows = await db
       .select({ ...connectionFields(table), lastSeenAt: table.lastSeenAt })
@@ -98,8 +100,9 @@ export async function readRemoteDeviceDirectory(
       });
     }
   }
-  return devices.sort(
-    (a, b) =>
-      a.displayName.localeCompare(b.displayName) || a.id.localeCompare(b.id),
-  );
+  return devices.sort((a, b) => {
+    return (
+      a.displayName.localeCompare(b.displayName) || a.id.localeCompare(b.id)
+    );
+  });
 }

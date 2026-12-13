@@ -296,7 +296,3 @@ export async function runDesktopRemoteExec(
     });
   });
 }
-
-function posixSingleQuote(value: string): string {
-  return `'${value.replaceAll("'", "'\\''")}'`;
-}

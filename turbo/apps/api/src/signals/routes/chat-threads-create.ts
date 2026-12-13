@@ -176,8 +176,9 @@ const createInner$ = command(
 
     const initialRemoteAccessOverrides =
       body.data.initialRemoteAccessOverrides ?? [];
-    if (initialRemoteAccessOverrides.length)
+    if (initialRemoteAccessOverrides.length) {
       return badRequestMessage("Standalone remote access is unavailable");
+    }
     const catalog = await get(modelCatalog$);
     signal.throwIfAborted();
     const { selectedModel, codexServiceTier } = await set(

@@ -3,6 +3,8 @@ import { QueryBuilder } from "drizzle-orm/pg-core";
 import { enum as zEnum } from "zod";
 import {
   pgBooleanDecoder,
+  pgTextDecoder,
+  pgIntegerDecoder,
   zodEnumDriverValueDecoder,
 } from "../../lib/db-structured-result";
 import {
@@ -19,10 +21,14 @@ export function networkReferencesQuery() {
   return new QueryBuilder()
     .select({
       protocol: sql`NULL::text`.mapWith(protocolDecoder).as("ref_protocol"),
-      id: sql`NULL::uuid`.mapWith(String).as("ref_id"),
-      userId: sql`NULL::text`.mapWith(String).as("ref_user_id"),
-      displayName: sql`NULL::text`.mapWith(String).as("ref_display_name"),
-      generation: sql`NULL::integer`.mapWith(Number).as("ref_generation"),
+      id: sql`NULL::uuid`.mapWith(pgTextDecoder).as("ref_id"),
+      userId: sql`NULL::text`.mapWith(pgTextDecoder).as("ref_user_id"),
+      displayName: sql`NULL::text`
+        .mapWith(pgTextDecoder)
+        .as("ref_display_name"),
+      generation: sql`NULL::integer`
+        .mapWith(pgIntegerDecoder)
+        .as("ref_generation"),
       rfb: sql`false`.mapWith(pgBooleanDecoder).as("ref_rfb"),
       kdc: sql`false`.mapWith(pgBooleanDecoder).as("ref_kdc"),
     })

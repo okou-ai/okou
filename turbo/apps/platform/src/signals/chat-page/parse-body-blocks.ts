@@ -44,7 +44,6 @@ import {
   parseBrowserAuthorizationUrl,
   type BrowserAuthorizationDescriptor,
 } from "./browser-authorization-block.ts";
-import { type HostAuthorizationDescriptor } from "./host-authorization-block.ts";
 import {
   parsePlanUpgradeUrl,
   type PlanUpgradeDescriptor,
@@ -153,11 +152,6 @@ export type ParsedBodyBlock =
       type: "computer-use-authorization";
       resourceKey: string;
       descriptor: ComputerUseAuthorizationDescriptor;
-    }
-  | {
-      type: "ssh-authorization" | "vnc-authorization";
-      resourceKey: string;
-      descriptor: HostAuthorizationDescriptor;
     }
   | {
       type: "plan-upgrade";

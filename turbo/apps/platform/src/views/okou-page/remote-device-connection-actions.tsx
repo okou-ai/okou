@@ -1,103 +1,16 @@
-import type { RemoteDeviceConnection } from "@okouai/api-contracts/contracts/remote-devices";
-import { Button, DropdownMenuItem, DropdownMenuSeparator } from "@okouai/ui";
-import { useGet, useLoadable, useSet } from "ccstate-react";
-import { Pencil, Trash2 } from "lucide-react";
+import { Button } from "@okouai/ui";
+import { useGet, useSet } from "ccstate-react";
+import { Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   RemoteActionsMenu,
   RemoteDeleteMenuItem,
 } from "./remote-actions-menu.tsx";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import {
-  openDeviceConnectionAction$,
-  sshCloudflareConfigId,
-  type RemoteConnectionEditor,
-} from "../../signals/remote-resource-detail.ts";
-import { openSshDialog$, sshConnections$ } from "../../signals/ssh.ts";
-import { openVncDialog$, vncConnections$ } from "../../signals/vnc.ts";
-import { cloudflareAccessConfigs$ } from "../../signals/cloudflare-access.ts";
+import type { RemoteConnectionEditor } from "../../signals/remote-resource-detail.ts";
+import { openSshDialog$ } from "../../signals/ssh.ts";
+import { openVncDialog$ } from "../../signals/vnc.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-
-function DeviceConnectionMenuItems({
-  connectionId,
-  kind,
-}: {
-  readonly connectionId: string;
-  readonly kind: "ssh" | "vnc";
-}) {
-  const { t } = useTranslation();
-  const ssh = useLoadable(sshConnections$);
-  const vnc = useLoadable(vncConnections$);
-  const configs = useLoadable(cloudflareAccessConfigs$);
-  const open = useSet(openDeviceConnectionAction$);
-  const sshHost =
-    kind === "ssh" && ssh.state === "hasData"
-      ? ssh.data?.find((c) => {
-          return c.id === connectionId;
-        })
-      : null;
-  const vncHost =
-    kind === "vnc" && vnc.state === "hasData"
-      ? vnc.data?.find((c) => {
-          return c.id === connectionId;
-        })
-      : null;
-  const resource: RemoteConnectionEditor | null = sshHost
-    ? { kind: "ssh", connection: sshHost }
-    : vncHost
-      ? { kind: "vnc", connection: vncHost }
-      : null;
-  const unavailable =
-    !resource ||
-    (sshHost &&
-      sshCloudflareConfigId(sshHost) &&
-      (configs.state !== "hasData" || configs.data === null));
-  return (
-    <>
-      <DropdownMenuItem
-        aria-label={t("remoteControlSetup.editConnection")}
-        disabled={!!unavailable}
-        onClick={() => {
-          if (resource) {
-            open(resource, "edit");
-          }
-        }}
-      >
-        <Pencil size={14} aria-hidden />
-        {t("connectors.actions.edit")}
-      </DropdownMenuItem>
-      <DropdownMenuSeparator />
-      <RemoteDeleteMenuItem
-        disabled={!!unavailable}
-        label={t("remoteControlSetup.deleteConnection")}
-        onClick={() => {
-          if (resource) {
-            open(resource, "delete");
-          }
-        }}
-      />
-    </>
-  );
-}
-
-export function RemoteDeviceConnectionActions({
-  connection,
-}: {
-  readonly connection: RemoteDeviceConnection;
-}) {
-  const { kind, id, displayName } = connection;
-  if (kind !== "ssh" && kind !== "vnc") {
-    return null;
-  }
-  return (
-    <RemoteActionsMenu
-      name={displayName}
-      id={`remote-connection-options-${kind}-${id}`}
-    >
-      <DeviceConnectionMenuItems connectionId={id} kind={kind} />
-    </RemoteActionsMenu>
-  );
-}
 
 export function RemoteConnectionFooterActions({
   resource,

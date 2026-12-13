@@ -19,8 +19,6 @@ const ONBOARDING_GUARDED_PATHS = [
   ROUTES.browserUserAction,
   ROUTES.chat,
   ROUTES.computerUseAuthorize,
-  ROUTES.sshAuthorize,
-  ROUTES.vncAuthorize,
   ROUTES.connectors,
   ROUTES.directedAuthorize,
   ROUTES.directedConnect,

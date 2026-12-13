@@ -76,33 +76,6 @@ const pendingDeviceConnectionAction$ = state<{
   readonly sessionKey: string;
 } | null>(null);
 
-export const openDeviceConnectionAction$ = command(
-  (
-    { get, set },
-    resource: RemoteConnectionEditor,
-    action: "edit" | "delete",
-  ) => {
-    const sessionKey = get(authenticatedSessionKey$);
-    if (!sessionKey) {
-      return;
-    }
-    set(
-      updateSearchParams$,
-      remoteResourceSearchParams(
-        get(searchParams$),
-        resource.kind,
-        resource.connection.id,
-      ),
-    );
-    set(pendingDeviceConnectionAction$, {
-      resource,
-      action,
-      location: get(searchParams$),
-      sessionKey,
-    });
-  },
-);
-
 // The destination dialog owns credential loading. Closing it cancels the
 // request even when the user stays on the same /connectors page.
 export const mountDeviceConnectionAction$ = onRef(

@@ -157,7 +157,7 @@ export function buildAgentToolsPrompt(args: AgentToolsPromptInputs): string {
     ...(args.remoteDevicesEnabled
       ? [
           '- Use `okou remote list --json` and `okou remote show <connection-id>` for Gateway and phone access. If access is off, use `okou remote request-access <connection-id> --reason "<purpose>"` and share its exact URL. Only the owner can approve. Use --callback-prompt only for a single approval.',
-          '- Remote Device operations: for an approved Gateway use `okou remote exec`, `upload`, `download` or `pipe` with --connection-id <id> and --reason "<purpose>". Use rename and delete only when requested.',
+          '- Remote Device operations: for an approved Gateway use `okou remote exec`, `okou remote upload`, `okou remote download` or `okou remote pipe` with --connection-id <id> and --reason "<purpose>". Use `--stdin` for multiline commands. Use `okou remote rename` and `okou remote delete` only when requested.',
         ]
       : []),
     "- Current Run usage: use `okou run usage --json` to inspect observed provider-token usage for the currently assigned Run.",

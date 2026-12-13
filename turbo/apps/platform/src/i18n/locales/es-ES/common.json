@@ -2615,40 +2615,8 @@
       "untitled": "Sin título"
     },
     "remoteAccess": {
-      "all": "Todas",
-      "allowed": "Permitidas",
-      "autoSave": "Los cambios se guardan automáticamente para este chat",
-      "connections": "Conexiones",
-      "default": "Predeterminado",
       "defaultEnabled": "Habilitado de forma predeterminada para chats",
-      "draft": "Se aplica al enviar el primer mensaje",
-      "enabledCount_one": "{{count}} activo",
-      "enabledCount_many": "{{count}} activos",
-      "enabledCount_other": "{{count}} activos",
-      "enableInChat": "Activar en este chat",
-      "enableSsh": "Activar SSH {{name}} en este chat",
-      "filterHint": "Las conexiones modificadas se muestran hasta que cambies de filtro",
-      "fromChat": "Este chat",
-      "loadFailed": "No se pudo cargar el acceso remoto.",
-      "loading": "Cargando acceso remoto…",
-      "manage": "Gestionar conexiones",
-      "needsReload": "Recarga para confirmar los permisos",
-      "noConnections": "No hay conexiones SSH o VNC configuradas",
-      "noneAllowed": "No hay conexiones permitidas en este chat",
-      "notAllowed": "No permitida",
-      "off": "Desactivado",
-      "on": "Activado",
-      "reload": "Recargar",
-      "requiresSsh": "Requiere SSH: {{name}}",
-      "saved": "Guardado para este chat",
-      "saveUnconfirmed": "No se pudo confirmar si el cambio se guardó. Recarga los permisos antes de modificarlos.",
-      "saving": "Guardando…",
-      "scope": "Elige las conexiones que Okou puede usar en este chat",
-      "showAll": "Ver todas las conexiones",
-      "sshDisabled": "Activa SSH: {{name}}",
-      "sshEnabled": "SSH activado: {{name}}",
-      "title": "Acceso remoto",
-      "unavailableSsh": "host SSH no disponible"
+      "loadFailed": "No se pudo cargar el acceso remoto."
     },
     "resources": {
       "close": "Cerrar artefactos y chats",
@@ -3466,7 +3434,6 @@
       "otherCategory": "Otro",
       "remoteAccess": "Acceso remoto",
       "remoteControl": {
-        "credentials": "Credenciales",
         "type": "Tipo"
       },
       "scope": {
@@ -4169,7 +4136,6 @@
     }
   },
   "hostAuthorization": {
-    "allow": "Permitir en este chat",
     "blocked": {
       "chat_busy": "Espera a que termine el Run actual de este chat antes de aprobar.",
       "host_changed": "La configuración del host ha cambiado. Solicita una nueva aprobación.",
@@ -4178,19 +4144,10 @@
       "run_unavailable": "El Run que hizo la solicitud no está disponible. Pide una nueva solicitud en este chat.",
       "ssh_access_required": "Aprueba primero los hosts SSH necesarios."
     },
-    "continue": "Continuar tarea",
-    "dependencies": "Hosts SSH necesarios (aprobación independiente)",
-    "details": "Detalles del acceso",
     "effect": {
       "ssh": "Permite comandos y transferencias de archivos como este usuario remoto hasta que se desactive el acceso.",
       "vnc": "Permite ver y controlar este escritorio hasta que se desactive el acceso. Los hosts SSH requieren una aprobación independiente."
     },
-    "failed": "No se pudo completar la acción. Reintenta para comprobar el acceso y continuar.",
-    "loading": "Cargando autorización…",
-    "reasonTitle": "Motivo del acceso",
-    "retry": "Reintentar",
-    "revoke": "Revocar",
-    "scope": "Este host · Solo este chat",
     "status": {
       "approved": "Acceso {{protocol}} permitido",
       "denied": "Acceso {{protocol}} denegado",
@@ -4198,8 +4155,7 @@
       "pending": "Acceso {{protocol}}",
       "revoked": "Acceso {{protocol}} revocado",
       "stale": "Solicitud {{protocol}} modificada"
-    },
-    "unavailable": "Esta solicitud no está disponible. Solicita una nueva."
+    }
   },
   "ideation": {
     "all": "Todos",
@@ -5514,7 +5470,6 @@
   },
   "remoteAccessDirectory": {
     "devices": "Dispositivos",
-    "noCredentials": "Aún no hay credenciales guardadas.",
     "noMatchingCredentials": "No se encontraron credenciales coincidentes",
     "searchCredentials": "Buscar credenciales"
   },
@@ -5522,22 +5477,13 @@
     "bannerTitle": "Cómo usar el acceso remoto"
   },
   "remoteComputerSetup": {
-    "addNetwork": "Configurar Tailscale",
-    "commands": "Ejecutar comandos (SSH)",
-    "continue": "Continuar con esta red",
     "macScreenReady": "Activa Compartir pantalla en el Mac y permite el acceso a la cuenta que usarás. La compatibilidad depende del protocolo de inicio de sesión del servicio.",
-    "networkDescription": "Elige la red Tailscale de tu ordenador o configura una nueva.",
-    "networkEmptyDescription": "Configura Tailscale para que Okou pueda conectarse a tu ordenador.",
-    "networkStep": "Paso 1 · Preparar la conexión",
     "otherScreenService": "Otro software VNC",
-    "screen": "Controlar la pantalla (VNC)",
     "screenService": "Servicio de pantalla compartida",
     "screenServiceDescription": "Elige el servicio de pantalla compartida instalado en tu ordenador.",
     "screenServiceTitle": "Preparar la pantalla compartida",
-    "selectNetwork": "Elige la red de tu ordenador",
     "selectScreenService": "Elige el servicio de tu ordenador",
     "sshReady": "Activa el inicio de sesión remoto (SSH) en tu ordenador e introduce su dirección Tailscale y los datos de acceso.",
-    "title": "Conectar mi ordenador",
     "usingNetwork": "Red: {{name}} · Tailscale"
   },
   "remoteConnectionHelp": {
@@ -5612,7 +5558,6 @@
     "companyGroup": "Autenticación QEMU o empresarial",
     "compatibleLoginOnly": "Solo se muestran las credenciales guardadas compatibles con esta conexión.",
     "computerUse": "Computer use",
-    "computerUseDescription": "Usa la aplicación de escritorio para trabajar en tu navegador y aplicaciones.",
     "connectionDetails": "Detalles de la conexión",
     "connectionMethod": "Método de conexión",
     "connectionSettings": "Ajustes de conexión",
@@ -5625,9 +5570,6 @@
     "directTitle": "Conectar un ordenador o servidor",
     "editConnection": "Editar conexión",
     "editNetwork": "Editar red",
-    "emptyTitle": "Aún no has añadido dispositivos",
-    "entryDescription": "Elige cómo interactuará Okou con el dispositivo.",
-    "entryTitle": "Añadir conexión remota",
     "failedLoad": "No se ha podido cargar este paso. Los datos introducidos se han guardado en el formulario.",
     "hideSecret": "Ocultar el valor introducido",
     "keepSavedLoginHelp": "Deja los campos en blanco para conservar los datos de inicio de sesión guardados. Si cambias de cuenta o de certificado, introduce todos los datos nuevos, incluida la clave privada del certificado.",
@@ -5660,8 +5602,6 @@
     "passwordPlaceholder": "Introduce la contraseña de la cuenta del dispositivo",
     "resourceUnavailable": "Esta configuración no está disponible o ya no tienes acceso a ella.",
     "rsaGroup": "RSA-AES",
-    "saved": "Conexión añadida",
-    "savedHelp": "Puedes ver o editar los detalles de la conexión en Ajustes.",
     "securelySaved": "Guardado de forma segura",
     "securityAndPermissions": "Identidad del servidor y permisos del chat",
     "sharedLoginConfirm": "Confirmar actualización",
@@ -5672,9 +5612,7 @@
     "sshDescription": "Ejecuta comandos en el dispositivo.",
     "sshLoginMethod": "Método de inicio de sesión",
     "sshPrivateKeyHelp": "Pega o importa la clave privada SSH completa, no el archivo de clave pública .pub.",
-    "sshSetup": "Configurar conexión SSH",
     "tailscaleDescription": "Introduce la dirección Tailscale del dispositivo.",
-    "title": "Conexiones remotas",
     "trustHelp": "Revisa la dirección y el método de inicio de sesión. Si se requieren certificados o claves, solicítalos al administrador del dispositivo.",
     "trustTitle": "Revisar y guardar",
     "usePassword": "Contraseña",
@@ -5684,7 +5622,6 @@
     "usernameWindows": "La cuenta de Windows debe tener acceso SSH o VNC. Las cuentas de empresa pueden necesitar el dominio.",
     "useSavedLogin": "Elegir datos de acceso guardados",
     "useSshKey": "Clave SSH",
-    "viewConnection": "Ver conexión",
     "vncConnectionDescription": "Elige el método de conexión configurado para el dispositivo e introduce su dirección.",
     "vncConnectionTitle": "Conectar un dispositivo",
     "vncDescription": "Controla la pantalla del dispositivo con el ratón y el teclado.",
@@ -5692,17 +5629,11 @@
     "vncLoginMethod": "Método de inicio de sesión",
     "vncProfileConfirm": "Si no lo tienes claro, pide al administrador del dispositivo que confirme el tipo de servicio VNC y el método de inicio de sesión.",
     "vncProfileDescription": "Usa los ajustes del software VNC o los que te haya proporcionado el administrador del dispositivo.",
-    "vncProfileTitle": "Elige un método de inicio de sesión VNC",
-    "vncSetup": "Configurar conexión VNC"
+    "vncProfileTitle": "Elige un método de inicio de sesión VNC"
   },
   "remoteCredentials": {
     "changeLogin": "Cambiar datos de inicio de sesión",
-    "delete": "Eliminar credencial",
-    "edit": "Editar credencial",
-    "inUseHelp": "Esta credencial sigue en uso. Selecciona otra credencial para estas conexiones antes de eliminarla.",
-    "keepLogin": "Deja esta opción desactivada para conservar los datos de inicio de sesión guardados.",
-    "unused": "Ninguna conexión la utiliza",
-    "usedBy": "Conexiones que utilizan esta credencial"
+    "keepLogin": "Deja esta opción desactivada para conservar los datos de inicio de sesión guardados."
   },
   "remoteDesktop": {
     "connect": "Conectar",
@@ -5743,10 +5674,6 @@
   "remoteDevices": {
     "accessImmediateHelp": "Se aplica de inmediato a todas las conexiones de este dispositivo.",
     "accessUntil": "hasta {{time}}",
-    "add": "Añadir dispositivo",
-    "addConnection": "Añadir conexión",
-    "addConnectionTo": "Añadir una conexión a {{device}}",
-    "addDescription": "Crea un dispositivo personal. Puedes añadir conexiones más adelante.",
     "allowOneHour": "Permitir durante 1 hora",
     "approval": "Acceso a un dispositivo remoto",
     "approvalTitle": "¿Permitir el acceso a {{device}}?",
@@ -5755,9 +5682,6 @@
     "cancel": "Cancelar",
     "connectionAddedAccessNudge": "{{connection}} guardado. Cambia el acceso arriba cuando quieras que Okou use este dispositivo.",
     "connectionAddedBadge": "Añadido",
-    "connectionCount_one": "{{count}} conexión",
-    "connectionCount_many": "{{count}} conexiones",
-    "connectionCount_other": "{{count}} conexiones",
     "connections": "Conexiones",
     "continuationFailed": "Se concedió acceso al dispositivo. La tarea no pudo continuar.",
     "continueTask": "Continuar tarea",
@@ -5776,7 +5700,6 @@
     "noConnections": "Sin conexiones",
     "noConnectionsHelp": "Añade una conexión para acceder a este dispositivo.",
     "noMatches": "No hay dispositivos que coincidan",
-    "noMatchingConnections": "No hay conexiones que coincidan",
     "off": "Desactivado",
     "policy": "Acceso a {{device}}, {{status}}",
     "rename": "Cambiar nombre",

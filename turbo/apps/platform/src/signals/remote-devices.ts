@@ -13,7 +13,6 @@ import { uuid } from "zod";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
-import { createComputerUseGuideSignals } from "./computer-use-setup.ts";
 import { featureSwitches$ } from "./external/feature-switch.ts";
 import { setAblyInvalidationLoop$ } from "./realtime.ts";
 import { searchParams$, updateSearchParams$ } from "./route.ts";
@@ -147,12 +146,6 @@ export const lastAddedDeviceConnection$ = computed((get) => {
   return get(lastAddedConnection$);
 });
 
-export const setLastAddedDeviceConnection$ = command(
-  ({ set }, added: LastAddedDeviceConnection | null) => {
-    set(lastAddedConnection$, added);
-  },
-);
-
 const inlineRenameDraft$ = state<{
   readonly deviceId: string;
   readonly name: string;
@@ -167,12 +160,6 @@ export const updateInlineDeviceRename$ = command(
     set(inlineRenameDraft$, { deviceId, name });
   },
 );
-
-const deviceComputerUseGuide = createComputerUseGuideSignals("remote-device");
-export const remoteDeviceComputerUseGuideOpen$ =
-  deviceComputerUseGuide.computerUseDownloadDialogOpen$;
-export const setRemoteDeviceComputerUseGuideOpen$ =
-  deviceComputerUseGuide.setComputerUseDownloadDialogOpen$;
 
 export const closeDeviceDetails$ = command(({ get, set }) => {
   set(lastAddedConnection$, null);

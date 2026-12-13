@@ -2543,38 +2543,8 @@
       "untitled": "제목 없음"
     },
     "remoteAccess": {
-      "all": "전체",
-      "allowed": "허용됨",
-      "autoSave": "변경 사항은 이 채팅에 자동 저장됩니다",
-      "connections": "연결",
-      "default": "기본값",
       "defaultEnabled": "채팅에서 기본적으로 사용",
-      "draft": "첫 메시지를 보낼 때 적용됩니다",
-      "enabledCount_other": "{{count}}개 사용 중",
-      "enableInChat": "이 채팅에서 활성화",
-      "enableSsh": "이 채팅에서 SSH {{name}} 활성화",
-      "filterHint": "변경한 연결은 필터를 전환할 때까지 표시됩니다",
-      "fromChat": "이 채팅",
-      "loadFailed": "원격 액세스를 불러올 수 없습니다.",
-      "loading": "원격 액세스 로드 중…",
-      "manage": "연결 관리",
-      "needsReload": "권한을 확인하려면 다시 불러오세요",
-      "noConnections": "설정된 SSH 또는 VNC 연결이 없습니다",
-      "noneAllowed": "이 채팅에서 허용된 연결이 없습니다",
-      "notAllowed": "허용되지 않음",
-      "off": "끄기",
-      "on": "켜기",
-      "reload": "다시 불러오기",
-      "requiresSsh": "SSH 필요: {{name}}",
-      "saved": "이 채팅에 저장됨",
-      "saveUnconfirmed": "변경 사항이 저장되었는지 확인할 수 없습니다. 권한을 다시 불러온 후 변경하세요.",
-      "saving": "저장 중…",
-      "scope": "이 채팅에서 Okou가 사용할 수 있는 연결을 선택하세요",
-      "showAll": "모든 연결 보기",
-      "sshDisabled": "SSH 켜기: {{name}}",
-      "sshEnabled": "SSH 켜짐: {{name}}",
-      "title": "원격 액세스",
-      "unavailableSsh": "사용할 수 없는 SSH 호스트"
+      "loadFailed": "원격 액세스를 불러올 수 없습니다."
     },
     "resources": {
       "close": "아티팩트 및 채팅 닫기",
@@ -3374,7 +3344,6 @@
       "otherCategory": "기타",
       "remoteAccess": "원격 액세스",
       "remoteControl": {
-        "credentials": "자격 증명",
         "type": "유형"
       },
       "scope": {
@@ -4072,7 +4041,6 @@
     }
   },
   "hostAuthorization": {
-    "allow": "이 채팅에서 허용",
     "blocked": {
       "chat_busy": "이 채팅에서 실행 중인 Run이 끝난 후 승인하세요.",
       "host_changed": "호스트 설정이 변경되었습니다. 새로 요청하세요.",
@@ -4081,19 +4049,10 @@
       "run_unavailable": "요청을 보낸 Run을 사용할 수 없습니다. 이 채팅에서 새 요청을 부탁하세요.",
       "ssh_access_required": "먼저 필요한 SSH 호스트를 승인하세요."
     },
-    "continue": "작업 계속",
-    "dependencies": "필요한 SSH 호스트(별도 승인)",
-    "details": "접근 권한 상세",
     "effect": {
       "ssh": "액세스를 비활성화할 때까지 이 원격 사용자로 명령 실행 및 파일 전송을 허용합니다.",
       "vnc": "접근이 비활성화될 때까지 이 데스크톱의 화면 보기와 제어를 허용합니다. SSH 호스트는 별도 승인이 필요합니다."
     },
-    "failed": "작업을 완료하지 못했습니다. 다시 시도하여 권한을 확인하고 계속하세요.",
-    "loading": "권한을 불러오는 중…",
-    "reasonTitle": "접근 목적",
-    "retry": "다시 시도",
-    "revoke": "취소",
-    "scope": "이 호스트 · 이 채팅만",
     "status": {
       "approved": "{{protocol}} 액세스 허용됨",
       "denied": "{{protocol}} 액세스 거부됨",
@@ -4101,8 +4060,7 @@
       "pending": "{{protocol}} 액세스",
       "revoked": "{{protocol}} 액세스 취소됨",
       "stale": "{{protocol}} 요청 변경됨"
-    },
-    "unavailable": "이 요청을 사용할 수 없습니다. 새로 요청하세요."
+    }
   },
   "ideation": {
     "all": "전체",
@@ -5404,7 +5362,6 @@
   },
   "remoteAccessDirectory": {
     "devices": "기기",
-    "noCredentials": "아직 저장된 자격 증명이 없습니다.",
     "noMatchingCredentials": "일치하는 자격 증명이 없습니다",
     "searchCredentials": "자격 증명 검색"
   },
@@ -5412,22 +5369,13 @@
     "bannerTitle": "원격 액세스 사용 방법"
   },
   "remoteComputerSetup": {
-    "addNetwork": "Tailscale 설정",
-    "commands": "명령 실행(SSH)",
-    "continue": "이 네트워크로 계속",
     "macScreenReady": "Mac에서 화면 공유를 켜고 사용할 계정의 접근을 허용하세요. 연결 가능 여부는 서비스의 로그인 프로토콜에 따라 달라집니다.",
-    "networkDescription": "컴퓨터에서 사용하는 Tailscale 네트워크를 선택하거나 새로 설정하세요.",
-    "networkEmptyDescription": "Okou가 컴퓨터에 연결할 수 있도록 Tailscale을 설정하세요.",
-    "networkStep": "1단계 · 연결 준비",
     "otherScreenService": "기타 VNC 소프트웨어",
-    "screen": "화면 조작(VNC)",
     "screenService": "화면 공유 서비스",
     "screenServiceDescription": "컴퓨터에 설치된 화면 공유 서비스를 선택하세요.",
     "screenServiceTitle": "화면 공유 준비",
-    "selectNetwork": "컴퓨터가 사용하는 네트워크 선택",
     "selectScreenService": "컴퓨터에서 사용하는 서비스 선택",
     "sshReady": "컴퓨터에서 원격 로그인(SSH)을 켠 후 Tailscale 주소와 로그인 정보를 입력하세요.",
-    "title": "내 컴퓨터 연결",
     "usingNetwork": "네트워크: {{name}} · Tailscale"
   },
   "remoteConnectionHelp": {
@@ -5502,7 +5450,6 @@
     "companyGroup": "QEMU 또는 기업 인증",
     "compatibleLoginOnly": "이 연결에서 사용할 수 있는 저장된 로그인 정보만 표시됩니다.",
     "computerUse": "Computer use",
-    "computerUseDescription": "데스크톱 앱으로 브라우저와 앱을 조작하세요.",
     "connectionDetails": "연결 세부 정보",
     "connectionMethod": "연결 방법",
     "connectionSettings": "연결 설정",
@@ -5515,9 +5462,6 @@
     "directTitle": "컴퓨터 또는 서버 연결",
     "editConnection": "연결 편집",
     "editNetwork": "네트워크 편집",
-    "emptyTitle": "아직 추가된 기기가 없습니다",
-    "entryDescription": "Okou가 기기와 상호작용할 방법을 선택하세요.",
-    "entryTitle": "원격 연결 추가",
     "failedLoad": "이 단계를 불러올 수 없습니다. 입력 내용은 양식에 저장되어 있습니다.",
     "hideSecret": "입력한 값 숨기기",
     "keepSavedLoginHelp": "저장된 로그인 정보를 유지하려면 입력란을 비워 두세요. 계정이나 인증서를 변경할 때는 인증서의 개인 키를 포함해 새 정보를 모두 입력하세요.",
@@ -5550,8 +5494,6 @@
     "passwordPlaceholder": "기기 계정 비밀번호 입력",
     "resourceUnavailable": "이 설정을 사용할 수 없거나 더 이상 접근 권한이 없습니다.",
     "rsaGroup": "RSA-AES",
-    "saved": "연결 추가 완료",
-    "savedHelp": "설정에서 연결 정보를 확인하거나 편집할 수 있습니다.",
     "securelySaved": "안전하게 저장됨",
     "securityAndPermissions": "서버 신원 및 채팅 권한",
     "sharedLoginConfirm": "업데이트 확인",
@@ -5562,9 +5504,7 @@
     "sshDescription": "기기에서 명령을 실행하세요.",
     "sshLoginMethod": "로그인 방식",
     "sshPrivateKeyHelp": "SSH 개인 키 전체를 붙여넣거나 가져오세요. .pub 공개 키 파일은 사용하지 마세요.",
-    "sshSetup": "SSH 연결 설정",
     "tailscaleDescription": "기기의 Tailscale 주소를 입력하세요.",
-    "title": "원격 연결",
     "trustHelp": "주소와 로그인 방식을 확인하세요. 아래에 인증서나 키가 필요하면 기기 관리자에게 요청하세요.",
     "trustTitle": "확인 후 저장",
     "usePassword": "계정 비밀번호",
@@ -5574,7 +5514,6 @@
     "usernameWindows": "Windows 계정에는 SSH 또는 VNC 접근 권한이 있어야 합니다. 회사 계정에는 도메인을 포함해야 할 수 있습니다.",
     "useSavedLogin": "저장된 로그인 정보 선택",
     "useSshKey": "SSH 키",
-    "viewConnection": "연결 보기",
     "vncConnectionDescription": "기기에 설정된 연결 방법을 선택하고 주소를 입력하세요.",
     "vncConnectionTitle": "기기 연결",
     "vncDescription": "마우스와 키보드로 기기 화면을 제어하세요.",
@@ -5582,17 +5521,11 @@
     "vncLoginMethod": "로그인 방법",
     "vncProfileConfirm": "잘 모르겠다면 기기 관리자에게 VNC 서비스 유형과 로그인 방법을 확인하세요.",
     "vncProfileDescription": "VNC 소프트웨어 설정 또는 기기 관리자가 제공한 설정을 사용하세요.",
-    "vncProfileTitle": "VNC 로그인 방법 선택",
-    "vncSetup": "VNC 연결 설정"
+    "vncProfileTitle": "VNC 로그인 방법 선택"
   },
   "remoteCredentials": {
     "changeLogin": "로그인 정보 변경",
-    "delete": "자격 증명 삭제",
-    "edit": "자격 증명 편집",
-    "inUseHelp": "이 자격 증명은 아직 사용 중입니다. 삭제하기 전에 해당 연결에서 다른 자격 증명을 선택하세요.",
-    "keepLogin": "저장된 로그인 정보를 유지하려면 이 옵션을 끈 상태로 두세요.",
-    "unused": "사용 중인 연결 없음",
-    "usedBy": "이 자격 증명을 사용하는 연결"
+    "keepLogin": "저장된 로그인 정보를 유지하려면 이 옵션을 끈 상태로 두세요."
   },
   "remoteDesktop": {
     "connect": "연결",
@@ -5633,10 +5566,6 @@
   "remoteDevices": {
     "accessImmediateHelp": "변경 사항은 이 기기의 모든 연결에 즉시 적용됩니다.",
     "accessUntil": "{{time}}까지",
-    "add": "기기 추가",
-    "addConnection": "연결 추가",
-    "addConnectionTo": "{{device}}에 연결 추가",
-    "addDescription": "개인 기기를 만드세요. 연결은 나중에 추가할 수 있습니다.",
     "allowOneHour": "1시간 동안 허용",
     "approval": "원격 기기 액세스",
     "approvalTitle": "{{device}}에 대한 액세스를 허용할까요?",
@@ -5645,8 +5574,6 @@
     "cancel": "취소",
     "connectionAddedAccessNudge": "{{connection}}이(가) 저장되었습니다. Okou가 이 기기를 사용하도록 하려면 위에서 액세스 권한을 변경하세요.",
     "connectionAddedBadge": "추가됨",
-    "connectionCount_one": "연결 {{count}}개",
-    "connectionCount_other": "연결 {{count}}개",
     "connections": "연결",
     "continuationFailed": "기기 액세스가 허용되었습니다. 작업을 계속할 수 없습니다.",
     "continueTask": "작업 계속",
@@ -5665,7 +5592,6 @@
     "noConnections": "연결 없음",
     "noConnectionsHelp": "이 기기에 연결하려면 연결을 추가하세요.",
     "noMatches": "일치하는 기기가 없습니다",
-    "noMatchingConnections": "일치하는 연결이 없습니다",
     "off": "꺼짐",
     "policy": "{{device}} 액세스, {{status}}",
     "rename": "이름 변경",

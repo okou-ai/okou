@@ -880,11 +880,6 @@ export const closeVncDialog$ = command(({ set }) => {
     replace: false,
   });
 });
-export const closeVncCredentialDialog$ = command(({ get, set }) => {
-  if (get(dialog$)?.kind.endsWith("-credential")) {
-    set(closeVncDialog$);
-  }
-});
 export const mountVncForm$ = onRef(
   command(({ get, set }, form: HTMLFormElement, signal: AbortSignal) => {
     const mountedDialog = get(dialog$);

@@ -695,7 +695,8 @@ async fn run_start_observed(
         None
     };
     let (usage_flush_tx, usage_flush_rx) = mpsc::channel(1);
-    let usage = browser.is_some()
+    let usage = browser
+        .is_some()
         .then(|| crate::run_usage::Runtime::new(crate::MitmUsageHandle::from(&mitm)));
     let debug_events = if local_group_dir.is_none() {
         runner_remote::debug_events::Sink::from_env()

@@ -455,11 +455,6 @@ export const closeSshDialog$ = command(({ set }) => {
   set(conflict$, null);
   return set(dialog$, null);
 });
-export const closeSshCredentialDialog$ = command(({ get, set }) => {
-  if (get(dialog$)?.kind.endsWith("-credential")) {
-    set(closeSshDialog$);
-  }
-});
 export const sshObservationsSnapshot$ = computed(async (get) => {
   get(reload$);
   const identity = await get(sshIdentity$);
@@ -660,37 +655,6 @@ export const openSshDialog$ = command(
       Reason.Daemon,
       "ssh selections",
     );
-  },
-);
-
-export const openSshCredentialDialog$ = command(
-  async (
-    { get, set },
-    kind: "create-credential" | "edit-credential" | "delete-credential",
-    credential: SshCredentialResponse | null,
-    signal: AbortSignal,
-  ) => {
-    const identity = await get(sshIdentity$);
-    signal.throwIfAborted();
-    if (!identity) {
-      return;
-    }
-    set(resetRemoteLogin$);
-    set(conflict$, null);
-    set(cancelSshPrivateKeyFile$);
-    set(credentialEditor$, {
-      selection: "new",
-      method: credential?.authMethod ?? "private_key",
-      replace: false,
-    });
-    set(dialog$, {
-      instanceId: crypto.randomUUID(),
-      identity,
-      sessionKey: get(authenticatedSessionKey$),
-      kind,
-      connection: null,
-      credential,
-    });
   },
 );
 

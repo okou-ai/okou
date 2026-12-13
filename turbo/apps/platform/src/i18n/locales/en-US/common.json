@@ -2563,39 +2563,8 @@
       "untitled": "Untitled"
     },
     "remoteAccess": {
-      "all": "All",
-      "allowed": "Allowed",
-      "autoSave": "Changes save automatically for this chat",
-      "connections": "Connections",
-      "default": "Default",
       "defaultEnabled": "Enabled by default for chats",
-      "draft": "Applied when you send the first message",
-      "enabledCount_one": "{{count}} enabled",
-      "enabledCount_other": "{{count}} enabled",
-      "enableInChat": "Enable in this chat",
-      "enableSsh": "Enable SSH {{name}} in this chat",
-      "filterHint": "Changed connections stay visible until you switch filters",
-      "fromChat": "This chat",
-      "loadFailed": "Couldn't load remote access.",
-      "loading": "Loading remote access…",
-      "manage": "Manage connections",
-      "needsReload": "Reload to confirm permissions",
-      "noConnections": "No SSH or VNC connections configured",
-      "noneAllowed": "No connections are allowed in this chat",
-      "notAllowed": "Not allowed",
-      "off": "Off",
-      "on": "On",
-      "reload": "Reload",
-      "requiresSsh": "Requires SSH: {{name}}",
-      "saved": "Saved for this chat",
-      "saveUnconfirmed": "Couldn't confirm whether your change was saved. Reload permissions before making another change.",
-      "saving": "Saving…",
-      "scope": "Choose connections Okou can use in this chat",
-      "showAll": "Show all connections",
-      "sshDisabled": "Enable SSH: {{name}}",
-      "sshEnabled": "SSH enabled: {{name}}",
-      "title": "Remote access",
-      "unavailableSsh": "unavailable SSH host"
+      "loadFailed": "Couldn't load remote access."
     },
     "resources": {
       "close": "Close artifacts and chats",
@@ -3400,7 +3369,6 @@
       "otherCategory": "Other",
       "remoteAccess": "Remote access",
       "remoteControl": {
-        "credentials": "Credentials",
         "type": "Type"
       },
       "scope": {
@@ -4098,7 +4066,6 @@
     }
   },
   "hostAuthorization": {
-    "allow": "Allow in this chat",
     "blocked": {
       "chat_busy": "Wait for the current Run in this chat to finish before approving.",
       "host_changed": "The host configuration changed. Ask for a new request.",
@@ -4107,19 +4074,10 @@
       "run_unavailable": "The requesting Run is unavailable. Ask for a new request in this chat.",
       "ssh_access_required": "Approve the required SSH hosts first."
     },
-    "continue": "Continue task",
-    "dependencies": "Required SSH hosts (approved separately)",
-    "details": "Access details",
     "effect": {
       "ssh": "Allows commands and file transfers as this remote user until access is disabled.",
       "vnc": "Allows viewing and controlling this desktop until access is disabled. SSH hosts require separate approval."
     },
-    "failed": "Could not complete the action. Retry to check access and continue.",
-    "loading": "Loading authorization…",
-    "reasonTitle": "Reason for access",
-    "retry": "Retry",
-    "revoke": "Revoke",
-    "scope": "This host · This chat only",
     "status": {
       "approved": "{{protocol}} access allowed",
       "denied": "{{protocol}} access denied",
@@ -4127,8 +4085,7 @@
       "pending": "{{protocol}} access",
       "revoked": "{{protocol}} access revoked",
       "stale": "{{protocol}} request changed"
-    },
-    "unavailable": "This request is unavailable. Ask for a new request."
+    }
   },
   "ideation": {
     "all": "All",
@@ -5435,7 +5392,6 @@
   },
   "remoteAccessDirectory": {
     "devices": "Devices",
-    "noCredentials": "No saved credentials yet.",
     "noMatchingCredentials": "No matching credentials",
     "searchCredentials": "Search credentials"
   },
@@ -5443,22 +5399,13 @@
     "bannerTitle": "How to use remote access"
   },
   "remoteComputerSetup": {
-    "addNetwork": "Set up Tailscale",
-    "commands": "Run commands (SSH)",
-    "continue": "Continue with this network",
     "macScreenReady": "Enable Screen Sharing on the Mac and allow access for the account you will use. Compatibility depends on the service’s login protocol.",
-    "networkDescription": "Choose the Tailscale network your computer uses, or set up a new one.",
-    "networkEmptyDescription": "Set up Tailscale so Okou can connect to your computer.",
-    "networkStep": "Step 1 · Prepare the connection",
     "otherScreenService": "Other VNC software",
-    "screen": "Control the screen (VNC)",
     "screenService": "Screen-sharing service",
     "screenServiceDescription": "Choose the screen-sharing service installed on your computer.",
     "screenServiceTitle": "Prepare screen sharing",
-    "selectNetwork": "Choose your computer’s network",
     "selectScreenService": "Choose the service on your computer",
     "sshReady": "Enable remote login (SSH) on your computer, then enter its Tailscale address and login details.",
-    "title": "Connect my computer",
     "usingNetwork": "Network: {{name}} · Tailscale"
   },
   "remoteConnectionHelp": {
@@ -5533,7 +5480,6 @@
     "companyGroup": "QEMU or enterprise authentication",
     "compatibleLoginOnly": "Only saved logins compatible with this connection are shown.",
     "computerUse": "Computer use",
-    "computerUseDescription": "Use the desktop app to work in your browser and apps.",
     "connectionDetails": "Connection details",
     "connectionMethod": "Connection method",
     "connectionSettings": "Connection settings",
@@ -5546,9 +5492,6 @@
     "directTitle": "Connect a computer or server",
     "editConnection": "Edit connection",
     "editNetwork": "Edit network",
-    "emptyTitle": "No devices added yet",
-    "entryDescription": "Choose how Okou will interact with the device.",
-    "entryTitle": "Add remote connection",
     "failedLoad": "Unable to load this step. Your entries are saved in the form.",
     "hideSecret": "Hide entered value",
     "keepSavedLoginHelp": "Leave fields blank to keep the saved login information. When changing an account or certificate, provide the complete new details, including the certificate’s private key.",
@@ -5581,8 +5524,6 @@
     "passwordPlaceholder": "Enter the device account password",
     "resourceUnavailable": "This configuration is unavailable or you no longer have access.",
     "rsaGroup": "RSA-AES",
-    "saved": "Connection added",
-    "savedHelp": "You can view or edit connection details in Settings.",
     "securelySaved": "Securely saved",
     "securityAndPermissions": "Server identity and chat permissions",
     "sharedLoginConfirm": "Confirm update",
@@ -5593,9 +5534,7 @@
     "sshDescription": "Run commands on the device.",
     "sshLoginMethod": "Login method",
     "sshPrivateKeyHelp": "Paste or import the complete SSH private key, not the .pub public-key file.",
-    "sshSetup": "Set up SSH connection",
     "tailscaleDescription": "Enter the device’s Tailscale address.",
-    "title": "Remote connections",
     "trustHelp": "Check the address and login method. If certificates or keys are required below, get them from your device administrator.",
     "trustTitle": "Review and save",
     "usePassword": "Account password",
@@ -5605,7 +5544,6 @@
     "usernameWindows": "The Windows account must have SSH or VNC access. Company accounts may need to include the domain.",
     "useSavedLogin": "Choose saved login details",
     "useSshKey": "SSH key",
-    "viewConnection": "View connection",
     "vncConnectionDescription": "Choose the connection method configured for the device and enter its address.",
     "vncConnectionTitle": "Connect a device",
     "vncDescription": "Control the device’s screen with a mouse and keyboard.",
@@ -5613,17 +5551,11 @@
     "vncLoginMethod": "Login method",
     "vncProfileConfirm": "If you’re unsure, ask the device administrator to confirm the VNC service type and login method.",
     "vncProfileDescription": "Use the settings in your VNC software or those provided by the device administrator.",
-    "vncProfileTitle": "Choose a VNC login method",
-    "vncSetup": "Set up VNC connection"
+    "vncProfileTitle": "Choose a VNC login method"
   },
   "remoteCredentials": {
     "changeLogin": "Change login details",
-    "delete": "Delete credential",
-    "edit": "Edit credential",
-    "inUseHelp": "This credential is still in use. Choose another credential for these connections before deleting it.",
-    "keepLogin": "Leave this off to keep the saved login details.",
-    "unused": "Not used by any connections",
-    "usedBy": "Connections using this credential"
+    "keepLogin": "Leave this off to keep the saved login details."
   },
   "remoteDesktop": {
     "connect": "Connect",
@@ -5664,10 +5596,6 @@
   "remoteDevices": {
     "accessImmediateHelp": "Applies immediately to every connection on this device.",
     "accessUntil": "until {{time}}",
-    "add": "Add device",
-    "addConnection": "Add connection",
-    "addConnectionTo": "Add a connection to {{device}}",
-    "addDescription": "Create a personal device. You can add connections to it later.",
     "allowOneHour": "Allow for 1 hour",
     "approval": "Remote device access",
     "approvalTitle": "Allow access to {{device}}?",
@@ -5676,8 +5604,6 @@
     "cancel": "Cancel",
     "connectionAddedAccessNudge": "{{connection}} saved. Change access above when you want Okou to use this device.",
     "connectionAddedBadge": "Added",
-    "connectionCount_one": "{{count}} connection",
-    "connectionCount_other": "{{count}} connections",
     "connections": "Connections",
     "continuationFailed": "Device access was granted. The task could not continue.",
     "continueTask": "Continue task",
@@ -5696,7 +5622,6 @@
     "noConnections": "No connections",
     "noConnectionsHelp": "Add a connection to reach this device.",
     "noMatches": "No matching devices",
-    "noMatchingConnections": "No matching connections",
     "off": "Off",
     "policy": "Access for {{device}}, {{status}}",
     "rename": "Rename",

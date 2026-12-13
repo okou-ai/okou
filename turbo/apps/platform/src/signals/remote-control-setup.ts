@@ -1,17 +1,10 @@
 import { openRemoteNetworkGuide$ } from "./remote-network-guide.ts";
 import {
-  remoteDevicesEnabled$,
-  selectedRemoteDeviceId$,
-  setLastAddedDeviceConnection$,
-} from "./remote-devices.ts";
-import {
   openRemoteNetworkEditor$,
   closeRemoteNetworkEditor$,
 } from "./remote-network-location.ts";
 import { command, computed, state } from "ccstate";
-import { SSH_DISPLAY_NAME_MAX_LENGTH } from "@okouai/api-contracts/validators/ssh-credentials";
 import type { SshConnectionMode } from "@okouai/api-contracts/contracts/ssh-connections";
-import { VNC_DISPLAY_NAME_MAX_LENGTH } from "@okouai/api-contracts/validators/vnc-credentials";
 import { authenticatedSessionKey$ } from "./auth.ts";
 import {
   searchParams$,
@@ -33,7 +26,6 @@ import {
   chooseSshAccessConfig$,
   closeSshDialog$,
   openSshDialog$,
-  saveSshForDevice$,
   sshDialog$,
   sshConnections$,
 } from "./ssh.ts";
@@ -41,7 +33,6 @@ import {
   clearVncSaveMessage$,
   closeVncDialog$,
   openVncDialog$,
-  saveVncForDevice$,
   vncDialog$,
   chooseVncTransport$,
   chooseVncNetworkConfig$,
@@ -49,7 +40,6 @@ import {
   vncEditor$,
   vncTransport$,
   chooseVncSshConnection$,
-  vncConnections$,
 } from "./vnc.ts";
 import {
   closeTailscaleDialog$,
@@ -224,27 +214,6 @@ export const remoteSetupFromComputer$ = computed((get) => {
 });
 export const remoteVncSetupStep$ = computed((get) => {
   return get(remoteSetup$)?.vncStep;
-});
-
-export const remoteSetupSavedName$ = computed(async (get) => {
-  const setup = get(remoteSetup$);
-  if (!setup || setup.step !== "saved") {
-    return null;
-  }
-  if (setup.savedName) {
-    return setup.savedName;
-  }
-  const connections = await (setup.protocol === "ssh"
-    ? get(sshConnections$)
-    : get(vncConnections$));
-  if (!connections) {
-    throw new Error("Saved connections are unavailable");
-  }
-  return (
-    connections.find((connection) => {
-      return connection.id === setup.savedId;
-    })?.displayName ?? null
-  );
 });
 
 export function clearRemoteSetupParams(params: URLSearchParams) {
@@ -436,26 +405,6 @@ export const enterRemoteSetup$ = command(
     );
   },
 );
-export const openDeviceConnectionSetup$ = command(
-  async ({ set }, kind: "ssh" | "vnc", signal: AbortSignal) => {
-    set(enterRemoteSetup$, kind);
-    await set(openRemoteLogin$, signal);
-  },
-);
-
-export const chooseRemoteProtocol$ = command(
-  ({ get, set }, protocol: "ssh" | "vnc") => {
-    const current = get(remoteSetup$);
-    if (current && current.protocol !== protocol) {
-      set(
-        enterRemoteSetup$,
-        protocol,
-        current.sourceNetwork,
-        current.fromComputer,
-      );
-    }
-  },
-);
 export const startComputerSetup$ = command(({ get, set }) => {
   if (!get(authenticatedSessionKey$)) {
     return;
@@ -467,13 +416,6 @@ export const startComputerSetup$ = command(({ get, set }) => {
   params.set("setup", "computer");
   params.delete("remoteResource");
   params.delete("networkConnections");
-  set(updateSearchParams$, params);
-});
-
-export const closeRemoteComputerUseSetup$ = command(({ get, set }) => {
-  const params = new URLSearchParams(get(searchParams$));
-  params.set("setup", "add");
-  params.delete("computerUseStep");
   set(updateSearchParams$, params);
 });
 export const updateRemoteSetup$ = command(
@@ -640,122 +582,6 @@ export const openRemoteLogin$ = command(
     }
   },
 );
-function connectionName(form: HTMLFormElement, defaultName?: string) {
-  const field = form.elements.namedItem("displayName");
-  if (!(field instanceof HTMLInputElement)) {
-    throw new Error("Missing connection name field");
-  }
-  // An uncertain save locks controls; FormData omits those disabled inputs.
-  if (defaultName !== undefined) {
-    const label = form.elements.namedItem("connectionLabel");
-    if (!(label instanceof HTMLInputElement)) {
-      throw new Error("Missing optional connection name field");
-    }
-    // Keep the editable label empty so a changed address gets a fresh default.
-    field.value = label.value.trim() || defaultName;
-  }
-  return field.value.trim();
-}
-
-function nameRemoteCredential(form: HTMLFormElement, name: string) {
-  const field = form.elements.namedItem("credentialName");
-  if (field instanceof HTMLInputElement && field.type === "hidden") {
-    field.value = name;
-  }
-}
-
-export const saveRemoteSsh$ = command(
-  async ({ get, set }, form: HTMLFormElement, signal: AbortSignal) => {
-    const current = get(remoteSetup$);
-    if (!current) {
-      return;
-    }
-    const name = connectionName(
-      form,
-      current.address.trim().slice(0, SSH_DISPLAY_NAME_MAX_LENGTH),
-    );
-    nameRemoteCredential(form, name);
-    const selected = get(selectedRemoteDeviceId$);
-    const deviceId =
-      selected && (await get(remoteDevicesEnabled$)) ? selected : undefined;
-    signal.throwIfAborted();
-    const savedId = await set(saveSshForDevice$, form, deviceId, signal);
-    signal.throwIfAborted();
-    if (
-      !(await get(sshDialog$)) &&
-      get(remoteSetup$)?.sessionKey === current.sessionKey &&
-      get(remoteSetup$)?.flowId === current.flowId
-    ) {
-      if (deviceId && get(selectedRemoteDeviceId$) === deviceId) {
-        if (savedId) {
-          set(setLastAddedDeviceConnection$, {
-            deviceId,
-            kind: "ssh",
-            id: savedId,
-            displayName: name,
-          });
-        }
-        set(leaveRemoteSetup$);
-        return savedId;
-      }
-      set(updateRemoteSetup$, {
-        step: "saved",
-        formStarted: false,
-        savedName: name,
-        savedId: savedId ?? "",
-      });
-    }
-    return savedId;
-  },
-);
-export const saveRemoteVnc$ = command(
-  async ({ get, set }, form: HTMLFormElement, signal: AbortSignal) => {
-    const current = get(remoteSetup$);
-    if (!current) {
-      return;
-    }
-    const name = connectionName(
-      form,
-      current.fromComputer
-        ? get(vncEditor$)
-            .destinationHost.trim()
-            .slice(0, VNC_DISPLAY_NAME_MAX_LENGTH)
-        : undefined,
-    );
-    nameRemoteCredential(form, name);
-    const selected = get(selectedRemoteDeviceId$);
-    const deviceId =
-      selected && (await get(remoteDevicesEnabled$)) ? selected : undefined;
-    signal.throwIfAborted();
-    const savedId = await set(saveVncForDevice$, form, deviceId, signal);
-    signal.throwIfAborted();
-    if (
-      !(await get(vncDialog$)) &&
-      get(remoteSetup$)?.sessionKey === current.sessionKey &&
-      get(remoteSetup$)?.flowId === current.flowId
-    ) {
-      if (deviceId && get(selectedRemoteDeviceId$) === deviceId) {
-        if (savedId) {
-          set(setLastAddedDeviceConnection$, {
-            deviceId,
-            kind: "vnc",
-            id: savedId,
-            displayName: name,
-          });
-        }
-        set(leaveRemoteSetup$);
-        return savedId;
-      }
-      set(updateRemoteSetup$, {
-        step: "saved",
-        formStarted: false,
-        savedName: name,
-        savedId: savedId ?? "",
-      });
-    }
-    return savedId;
-  },
-);
 
 export const setRemoteNetworkPicker$ = command(
   ({ get, set }, open: boolean) => {
@@ -798,25 +624,6 @@ export const chooseRemoteNetworkProvider$ = command(
       kind === "tailscale" ? tags : "",
       true,
     );
-  },
-);
-export const addComputerNetwork$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    if (get(remoteSetup$)?.step !== "computer-network") {
-      return;
-    }
-    await set(chooseRemoteNetworkProvider$, "tailscale", "tag:okou", signal);
-    signal.throwIfAborted();
-    const dialog = await get(tailscaleDialog$);
-    signal.throwIfAborted();
-    if (dialog?.kind !== "create") {
-      throw new Error("Tailscale settings are unavailable");
-    }
-    const params = new URLSearchParams(get(searchParams$));
-    params.set("scope", "private-network");
-    params.set("setup", "computer");
-    params.set("network", "tailscale");
-    set(updateSearchParams$, params);
   },
 );
 

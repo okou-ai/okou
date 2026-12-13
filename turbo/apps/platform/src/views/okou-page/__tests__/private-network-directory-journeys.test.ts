@@ -21,7 +21,6 @@ import {
   queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
 import {
-  sshHost,
   mockRemoteInventory,
   REMOTE_TIMESTAMP,
   remoteId,
@@ -96,9 +95,9 @@ test("remote-control-guided-setup-022 Closing a saved network's connection dialo
   ).toBeVisible();
 });
 test("remote-control-guided-setup-023 The device section opens the empty directory from private networks", async () => {
-  await visit({}, "&setup=ssh");
-  click(await findFastControl("link", /^Connections/));
-  await screen.findByText("No devices added yet");
+  await visit({});
+  click(await findFastControl("link", /^Devices/));
+  await screen.findByText("No remote devices yet.");
   expect(
     screen.queryByRole("heading", { name: "Add remote connection" }),
   ).toBeNull();
@@ -267,15 +266,13 @@ test("remote-control-guided-setup-131 Engineering members see personal ownership
   ).toBeVisible();
 });
 
-test("network search preserves its query when following a linked host and returning", async () => {
+test("network search preserves its query when returning from settings", async () => {
   member();
-  const host = sshHost(19, "Build login");
   const shared = {
     ...station(),
     scope: "organization" as const,
-    sshHosts: [{ id: host.id, displayName: host.displayName }],
   };
-  await visit({ ssh: [host], tailscale: [shared], cloudflare: [gateway()] });
+  await visit({ tailscale: [shared], cloudflare: [gateway()] });
   const search = await screen.findByRole("textbox", {
     name: "Find private networks",
   });
@@ -289,14 +286,7 @@ test("network search preserves its query when following a linked host and return
   const settings = await screen.findByRole("dialog", {
     name: "Private network settings",
   });
-  click(await findFastControl("link", /Build login/, settings));
-  const connection = await screen.findByRole("dialog", {
-    name: host.displayName,
-  });
-  click(await findFastControl("button", "Close", connection));
-  const returned = await screen.findByRole("dialog", {
-    name: "Private network settings",
-  });
+  const returned = settings;
   expect(queryFastControl("button", "Edit network", returned)).toBeNull();
   expect(
     queryFastControl("button", "More options for " + shared.name, returned),

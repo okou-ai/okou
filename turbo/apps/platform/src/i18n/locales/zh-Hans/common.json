@@ -2543,38 +2543,8 @@
       "untitled": "未命名"
     },
     "remoteAccess": {
-      "all": "全部",
-      "allowed": "已允许",
-      "autoSave": "更改自动保存，仅用于此对话",
-      "connections": "连接",
-      "default": "默认",
       "defaultEnabled": "聊天默认启用",
-      "draft": "发送第一条消息时应用",
-      "enabledCount_other": "已启用 {{count}} 个",
-      "enableInChat": "在此对话开启",
-      "enableSsh": "在此对话开启 SSH {{name}}",
-      "filterHint": "修改过的连接会保留到切换筛选时",
-      "fromChat": "此对话",
-      "loadFailed": "无法加载远程访问权限。",
-      "loading": "正在加载远程访问…",
-      "manage": "管理连接",
-      "needsReload": "重新加载以确认权限",
-      "noConnections": "尚未配置 SSH 或 VNC 连接",
-      "noneAllowed": "此对话尚未允许任何连接",
-      "notAllowed": "未允许",
-      "off": "关闭",
-      "on": "开启",
-      "reload": "重新加载",
-      "requiresSsh": "需要 SSH：{{name}}",
-      "saved": "已保存，仅用于此对话",
-      "saveUnconfirmed": "未能确认更改是否已保存，请重新加载权限后再修改。",
-      "saving": "正在保存…",
-      "scope": "选择 Okou 可在此对话中使用的连接",
-      "showAll": "查看全部连接",
-      "sshDisabled": "需开启 SSH：{{name}}",
-      "sshEnabled": "已开启 SSH：{{name}}",
-      "title": "远程访问",
-      "unavailableSsh": "不可用的 SSH 主机"
+      "loadFailed": "无法加载远程访问权限。"
     },
     "resources": {
       "close": "关闭成果和聊天",
@@ -3374,7 +3344,6 @@
       "otherCategory": "其他",
       "remoteAccess": "远程访问",
       "remoteControl": {
-        "credentials": "凭据",
         "type": "类型"
       },
       "scope": {
@@ -4072,7 +4041,6 @@
     }
   },
   "hostAuthorization": {
-    "allow": "允许当前聊天访问",
     "blocked": {
       "chat_busy": "当前聊天正在运行，结束后即可批准。",
       "host_changed": "主机配置已变更，请重新申请。",
@@ -4081,19 +4049,10 @@
       "run_unavailable": "发起申请的运行已不可用，请在聊天中重新申请。",
       "ssh_access_required": "请先批准所需的 SSH 主机。"
     },
-    "continue": "继续任务",
-    "dependencies": "依赖的 SSH 主机（需单独批准）",
-    "details": "访问详情",
     "effect": {
       "ssh": "允许以此远程用户执行命令和传输文件，直到关闭访问。",
       "vnc": "允许查看和控制此桌面，直到访问权限被关闭。依赖的 SSH 主机需单独批准。"
     },
-    "failed": "操作未完成，请重试以检查权限并继续。",
-    "loading": "正在加载授权…",
-    "reasonTitle": "申请用途",
-    "retry": "重试",
-    "revoke": "撤销",
-    "scope": "仅此主机 · 仅当前聊天",
     "status": {
       "approved": "已允许 {{protocol}} 访问",
       "denied": "已拒绝 {{protocol}} 访问",
@@ -4101,8 +4060,7 @@
       "pending": "{{protocol}} 访问",
       "revoked": "已撤销 {{protocol}} 访问",
       "stale": "{{protocol}} 申请已变更"
-    },
-    "unavailable": "此申请不可用，请重新申请。"
+    }
   },
   "ideation": {
     "all": "全部",
@@ -5404,7 +5362,6 @@
   },
   "remoteAccessDirectory": {
     "devices": "设备",
-    "noCredentials": "还没有保存的凭据。",
     "noMatchingCredentials": "没有匹配的凭据",
     "searchCredentials": "搜索凭据"
   },
@@ -5412,22 +5369,13 @@
     "bannerTitle": "如何使用远程访问"
   },
   "remoteComputerSetup": {
-    "addNetwork": "设置 Tailscale",
-    "commands": "运行命令（SSH）",
-    "continue": "使用此网络继续",
     "macScreenReady": "先在 Mac 上开启屏幕共享，并允许要使用的账户访问。能否连接取决于该服务支持的登录协议。",
-    "networkDescription": "选择电脑使用的 Tailscale 网络，或设置新的网络。",
-    "networkEmptyDescription": "先设置 Tailscale，让 Okou 连接你的电脑。",
-    "networkStep": "第一步 · 准备连接",
     "otherScreenService": "其他 VNC 软件",
-    "screen": "操作屏幕（VNC）",
     "screenService": "屏幕共享服务",
     "screenServiceDescription": "选择电脑上已安装的屏幕共享服务。",
     "screenServiceTitle": "准备屏幕共享",
-    "selectNetwork": "选择电脑使用的网络",
     "selectScreenService": "选择电脑上使用的服务",
     "sshReady": "先在电脑上开启远程登录（SSH），再填写电脑的 Tailscale 地址和登录信息。",
-    "title": "连接我的电脑",
     "usingNetwork": "使用网络：{{name}} · Tailscale"
   },
   "remoteConnectionHelp": {
@@ -5502,7 +5450,6 @@
     "companyGroup": "QEMU 或企业认证",
     "compatibleLoginOnly": "这里只显示适用于当前连接的已保存凭据。",
     "computerUse": "Computer use",
-    "computerUseDescription": "通过桌面客户端操作电脑上的浏览器和应用。",
     "connectionDetails": "连接详情",
     "connectionMethod": "连接方式",
     "connectionSettings": "连接设置",
@@ -5515,9 +5462,6 @@
     "directTitle": "连接电脑或服务器",
     "editConnection": "编辑连接",
     "editNetwork": "编辑网络",
-    "emptyTitle": "还没有添加设备",
-    "entryDescription": "选择 Okou 操作设备的方式。",
-    "entryTitle": "添加远程连接",
     "failedLoad": "暂时无法加载此步骤。你填写的内容仍保留在表单中。",
     "hideSecret": "隐藏输入内容",
     "keepSavedLoginHelp": "留空可保留已保存的登录信息。更换账户或证书时，请填写完整的新登录信息，包括证书对应的私钥。",
@@ -5550,8 +5494,6 @@
     "passwordPlaceholder": "输入设备账户密码",
     "resourceUnavailable": "此配置已不可用，或你没有访问权限。",
     "rsaGroup": "RSA-AES",
-    "saved": "连接已添加",
-    "savedHelp": "可在设置中查看或修改连接信息。",
     "securelySaved": "已安全保存",
     "securityAndPermissions": "服务器身份与聊天权限",
     "sharedLoginConfirm": "确认更新",
@@ -5562,9 +5504,7 @@
     "sshDescription": "通过命令行操作设备。",
     "sshLoginMethod": "登录方式",
     "sshPrivateKeyHelp": "粘贴或导入完整的 SSH 私钥，不要使用 .pub 公钥文件。",
-    "sshSetup": "设置 SSH 连接",
     "tailscaleDescription": "填写设备的 Tailscale 地址。",
-    "title": "远程连接",
     "trustHelp": "核对设备地址和登录方式。如需填写下方证书或密钥，请向设备管理员获取。",
     "trustTitle": "确认并保存",
     "usePassword": "账户密码",
@@ -5574,7 +5514,6 @@
     "usernameWindows": "Windows 账户需具有 SSH 或 VNC 访问权限。企业账户可能需要包含域名。",
     "useSavedLogin": "选择已有登录信息",
     "useSshKey": "SSH 密钥",
-    "viewConnection": "查看连接",
     "vncConnectionDescription": "选择设备已配置的连接方式，并填写对应地址。",
     "vncConnectionTitle": "连接设备",
     "vncDescription": "通过鼠标和键盘操作设备屏幕。",
@@ -5582,17 +5521,11 @@
     "vncLoginMethod": "登录方式",
     "vncProfileConfirm": "不确定时，可向设备管理员确认 VNC 服务类型和登录方式。",
     "vncProfileDescription": "使用 VNC 软件中的设置，或设备管理员提供的配置。",
-    "vncProfileTitle": "选择 VNC 登录方式",
-    "vncSetup": "设置 VNC 连接"
+    "vncProfileTitle": "选择 VNC 登录方式"
   },
   "remoteCredentials": {
     "changeLogin": "更换登录信息",
-    "delete": "删除凭据",
-    "edit": "编辑凭据",
-    "inUseHelp": "此凭据仍在使用。请先为相关连接更换凭据，再删除此凭据。",
-    "keepLogin": "未勾选时，保留已保存的登录信息。",
-    "unused": "暂无连接使用此凭据",
-    "usedBy": "使用此凭据的连接"
+    "keepLogin": "未勾选时，保留已保存的登录信息。"
   },
   "remoteDesktop": {
     "connect": "连接",
@@ -5633,10 +5566,6 @@
   "remoteDevices": {
     "accessImmediateHelp": "更改后立即应用于此设备上的所有连接。",
     "accessUntil": "至 {{time}}",
-    "add": "添加设备",
-    "addConnection": "添加连接",
-    "addConnectionTo": "向 {{device}} 添加连接",
-    "addDescription": "创建个人设备。之后可以添加连接。",
     "allowOneHour": "允许 1 小时",
     "approval": "远程设备访问",
     "approvalTitle": "允许访问 {{device}} 吗？",
@@ -5645,8 +5574,6 @@
     "cancel": "取消",
     "connectionAddedAccessNudge": "已保存 {{connection}}。需要让 Okou 使用此设备时，在上方更改访问权限即可。",
     "connectionAddedBadge": "已添加",
-    "connectionCount_one": "{{count}} 个连接",
-    "connectionCount_other": "{{count}} 个连接",
     "connections": "连接",
     "continuationFailed": "已授权访问设备。任务未能继续。",
     "continueTask": "继续任务",
@@ -5665,7 +5592,6 @@
     "noConnections": "暂无连接",
     "noConnectionsHelp": "添加一个连接即可访问此设备。",
     "noMatches": "没有匹配的设备",
-    "noMatchingConnections": "没有匹配的连接",
     "off": "关闭",
     "policy": "{{device}} 的访问权限，{{status}}",
     "rename": "重命名",

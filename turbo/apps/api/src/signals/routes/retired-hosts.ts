@@ -14,9 +14,9 @@ import { sshCredentialsContract } from "@okouai/api-contracts/contracts/ssh-cred
 import { sshAuthorizationContract } from "@okouai/api-contracts/contracts/ssh-authorization";
 
 // Installed clients and pinned guests still address these paths. Remove after their drain.
-const unavailable = command(() =>
-  notFound("Standalone remote host support has ended"),
-);
+const unavailable = command(() => {
+  return notFound("Standalone remote host support has ended");
+});
 export const retiredHostRoutes: readonly RouteEntry[] = [
   ...Object.values(runnerSshContract),
   ...Object.values(runnerVncContract),

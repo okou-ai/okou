@@ -1,5 +1,7 @@
 import { phoneUseDevices } from "@okouai/db/runtime/phone-use";
 import {
+  readRemoteDeviceDirectory,
+  remoteDeviceView,
   connectionFields,
   ownedConnection,
   resolveTarget,
@@ -43,10 +45,6 @@ import {
   remoteDeviceStatementTime,
   type RemoteDeviceOwner,
 } from "../services/remote-device-access";
-import {
-  readRemoteDeviceDirectory,
-  remoteDeviceView,
-} from "../services/remote-device-directory";
 import type { Capability } from "@okouai/api-contracts/contracts/capabilities";
 
 function deviceAudit(
@@ -160,7 +158,9 @@ const legacyList$ = command(async ({ set }, signal: AbortSignal) => {
   };
 });
 
-const retired$ = command(() => missing);
+const retired$ = command(() => {
+  return missing;
+});
 const renameDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(organizationAuthContext$);
   const { deviceId } = get(pathParamsOf(remoteDevicesContract.rename));
@@ -325,7 +325,9 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
       ).as("audit_event_id"),
     });
   signal.throwIfAborted();
-  if (!deleted) return missing;
+  if (!deleted) {
+    return missing;
+  }
   if (table === computerUseHosts) {
     publishComputerUseAccessRevokedSafely({
       orgId: owner.orgId,
