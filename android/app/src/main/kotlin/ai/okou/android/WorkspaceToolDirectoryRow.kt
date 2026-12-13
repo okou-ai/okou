@@ -171,6 +171,7 @@ internal fun WorkspaceToolDirectoryRowSkeleton(
     segmented: SegmentedRowPosition? = null,
     topOffset: Dp = 0.dp,
     supportingContent: (@Composable () -> Unit)? = null,
+    trailingContent: (@Composable () -> Unit)? = { Spacer(Modifier.size(trailingSize)) },
     content: @Composable () -> Unit,
 ) {
     val leadingPlaceholder: @Composable () -> Unit = {
@@ -185,7 +186,7 @@ internal fun WorkspaceToolDirectoryRowSkeleton(
                     .then(modifier),
             colors = workspaceSegmentedListItemColors(),
             leadingContent = leadingPlaceholder,
-            trailingContent = { Spacer(Modifier.size(trailingSize)) },
+            trailingContent = trailingContent,
             supportingContent = supportingContent,
             content = content,
         )
@@ -195,7 +196,7 @@ internal fun WorkspaceToolDirectoryRowSkeleton(
         modifier = modifier.fillMaxWidth(),
         colors = ListItemDefaults.colors(containerColor = containerColor),
         leadingContent = leadingPlaceholder,
-        trailingContent = { Spacer(Modifier.size(trailingSize)) },
+        trailingContent = trailingContent,
         supportingContent = supportingContent,
         content = content,
     )

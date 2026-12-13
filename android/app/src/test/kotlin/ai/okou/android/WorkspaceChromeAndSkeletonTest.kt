@@ -2,10 +2,14 @@ package ai.okou.android
 
 import ai.okou.android.api.generated.ComposerWorkflows
 import ai.okou.android.api.generated.ComposerWorkflowsItem
+import ai.okou.android.api.generated.LabFeatureSwitches
+import ai.okou.android.api.generated.LabFeatureSwitchesItemsItem
+import ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.artifacts.ArtifactCatalogBody
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.ArtifactCatalogState
+import ai.okou.android.artifacts.ArtifactDetailPane
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPage
@@ -33,7 +37,13 @@ import ai.okou.android.chat.rememberComposerSuggestionPickerState
 import ai.okou.android.connectors.ConnectorDetails
 import ai.okou.android.connectors.ConnectorSkeleton
 import ai.okou.android.connectors.ConnectorUiState
+import ai.okou.android.settings.FeatureSwitchContent
+import ai.okou.android.settings.FeatureSwitchSettings
+import ai.okou.android.settings.FeatureSwitchState
+import ai.okou.android.settings.FeatureSwitchToolbar
 import ai.okou.android.settings.ProactiveSettingsPage
+import ai.okou.android.settings.SettingsRead
+import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.rememberChatSearchHost
 import ai.okou.android.workflows.WorkflowDirectorySkeleton
@@ -1011,6 +1021,175 @@ class WorkspaceChromeAndSkeletonTest {
         assertTrue(
             "ImageViewerButton should draw a keyboard focus outline",
             hasAddedColorPixels(viewerUnfocused, viewerFocused, colors.onSurface.toArgb()),
+        )
+    }
+
+    @Test
+    fun featureSwitchControlsDrawKeyboardFocusOutline() {
+        val keyboard =
+            object : InputModeManager {
+                override val inputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
+            }
+        val catalog =
+            LabFeatureSwitches(
+                listOf(
+                    LabFeatureSwitchesItemsItem(
+                        key = "futureFeature",
+                        enabled = false,
+                        maintainer = "owner@example.test",
+                        description = "A test feature",
+                        rolloutStage = LabFeatureSwitchesItemsItemRolloutStage.BETA,
+                    ),
+                ),
+            )
+        ChatListApiFixture().use { api ->
+            val scope = CoroutineScope(Dispatchers.Main)
+            try {
+                val model = FeatureSwitchSettings(scope, api.service, { true }, {}, {}, {})
+                compose.setContent {
+                    CompositionLocalProvider(LocalInputModeManager provides keyboard) {
+                        OkouTheme(false) {
+                            Column(Modifier.background(MaterialTheme.colorScheme.background)) {
+                                Box(Modifier.testTag("feature_toolbar_host")) {
+                                    FeatureSwitchToolbar(
+                                        model,
+                                        workspace = "Personal",
+                                        enabled = true,
+                                    )
+                                }
+                                Column(Modifier.testTag("feature_content_host")) {
+                                    FeatureSwitchContent(
+                                        state = FeatureSwitchState(SettingsRead(catalog)),
+                                        actionsEnabled = true,
+                                        viewportHeight = 400.dp,
+                                        toggle = { _, _ -> },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+                val toolbarHost = compose.onNodeWithTag("feature_toolbar_host")
+                val toolbarUnfocused = toolbarHost.captureToImage().toPixelMap()
+                val more =
+                    compose.onNodeWithContentDescription(
+                        compose.activity.getString(R.string.chat_more_actions),
+                    )
+                more.performSemanticsAction(SemanticsActions.RequestFocus)
+                more.assertIsFocused()
+                val toolbarFocused = toolbarHost.captureToImage().toPixelMap()
+                assertTrue(
+                    "FeatureSwitchToolbar overflow button should draw a keyboard focus outline",
+                    hasAddedColorPixels(
+                        toolbarUnfocused,
+                        toolbarFocused,
+                        colors.onSurface.toArgb(),
+                    ),
+                )
+
+                val contentHost = compose.onNodeWithTag("feature_content_host")
+                val chipUnfocused = contentHost.captureToImage().toPixelMap()
+                val chip = compose.onNodeWithText("Maintainer: All maintainers")
+                chip.performSemanticsAction(SemanticsActions.RequestFocus)
+                chip.assertIsFocused()
+                val chipFocused = contentHost.captureToImage().toPixelMap()
+                assertTrue(
+                    "FeatureSwitchContent FilterChip should draw a keyboard focus outline",
+                    hasAddedColorPixels(chipUnfocused, chipFocused, colors.onSurface.toArgb()),
+                )
+            } finally {
+                scope.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun fullScreenMediaStartupFallbackUsesSurfaceAndNonMediaStaysTransparent() {
+        compose.setContent {
+            OkouTheme(false) {
+                Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    Box(Modifier.fillMaxWidth().height(120.dp).testTag("image_startup_host")) {
+                        ArtifactDetailPane(
+                            model = null,
+                            state = ArtifactCatalogState(),
+                            page = remember { ArtifactPageState() },
+                            selectedId = "img-1",
+                            fromAllSearch = false,
+                            openingIsImage = true,
+                            openingIsVideo = false,
+                            wide = false,
+                            saveLauncher = null,
+                            threads = emptyList(),
+                            onBack = {},
+                            onSource = {},
+                            startupRecovery = {},
+                        )
+                    }
+                    Box(Modifier.fillMaxWidth().height(120.dp).testTag("video_startup_host")) {
+                        ArtifactDetailPane(
+                            model = null,
+                            state = ArtifactCatalogState(),
+                            page = remember { ArtifactPageState() },
+                            selectedId = "vid-1",
+                            fromAllSearch = false,
+                            openingIsImage = false,
+                            openingIsVideo = true,
+                            wide = false,
+                            saveLauncher = null,
+                            threads = emptyList(),
+                            onBack = {},
+                            onSource = {},
+                            startupRecovery = {},
+                        )
+                    }
+                    Box(Modifier.fillMaxWidth().height(120.dp).testTag("doc_startup_host")) {
+                        ArtifactDetailPane(
+                            model = null,
+                            state = ArtifactCatalogState(),
+                            page = remember { ArtifactPageState() },
+                            selectedId = "doc-1",
+                            fromAllSearch = false,
+                            openingIsImage = false,
+                            openingIsVideo = false,
+                            wide = false,
+                            saveLauncher = null,
+                            threads = emptyList(),
+                            onBack = {},
+                            onSource = {},
+                            startupRecovery = {},
+                        )
+                    }
+                }
+            }
+        }
+
+        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        assertNotEquals(colors.surface.toArgb(), colors.surfaceContainerLow.toArgb())
+
+        val imagePixels = compose.onNodeWithTag("image_startup_host").captureToImage().toPixelMap()
+        assertEquals(
+            colors.surface.toArgb(),
+            imagePixels[imagePixels.width - 4, 4].toArgb(),
+        )
+        assertEquals(
+            colors.surface.toArgb(),
+            imagePixels[imagePixels.width / 2, imagePixels.height - 4].toArgb(),
+        )
+
+        val videoPixels = compose.onNodeWithTag("video_startup_host").captureToImage().toPixelMap()
+        assertEquals(
+            colors.surface.toArgb(),
+            videoPixels[videoPixels.width / 2, videoPixels.height - 4].toArgb(),
+        )
+
+        val docPixels = compose.onNodeWithTag("doc_startup_host").captureToImage().toPixelMap()
+        assertEquals(
+            colors.surfaceContainerLow.toArgb(),
+            docPixels[docPixels.width / 2, docPixels.height - 4].toArgb(),
         )
     }
 

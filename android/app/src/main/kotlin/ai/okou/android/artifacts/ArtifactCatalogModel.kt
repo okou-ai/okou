@@ -1141,7 +1141,7 @@ internal constructor(
                         query,
                         CachedCatalog(base, snapshotClock.markNow()),
                         8,
-                        retain = previewVisit?.query,
+                        retain = ::isPreviewRetainedQuery,
                     )
                     mutable.update {
                         it.copy(
@@ -1177,7 +1177,7 @@ internal constructor(
                     query,
                     CachedCatalog(snapshot, cachedAt),
                     8,
-                    retain = previewVisit?.query,
+                    retain = ::isPreviewRetainedQuery,
                 )
                 mutable.update {
                     it.copy(
@@ -1908,8 +1908,8 @@ private fun <K, V> LinkedHashMap<K, V>.remember(
     key: K,
     value: V,
     capacity: Int,
-    retain: K? = null,
+    retain: (K) -> Boolean = { false },
 ) {
     this[key] = value
-    if (size > capacity) remove(keys.first { it != retain })
+    if (size > capacity) remove(keys.firstOrNull { !retain(it) } ?: keys.first())
 }
