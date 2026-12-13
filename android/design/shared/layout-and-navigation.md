@@ -172,8 +172,10 @@ media, or fetch a mail batch for the revealed page.
 
 Follow a link from chat A to chat B and drag Back. Show A's available
 messages from the current workspace cache, or the normal conversation
-frame if they have been evicted. Keep B selected. Cancelling must not
-refresh A or mark it read. Commit to resume A and its normal refresh.
+frame if they have been evicted. If a background check removes A's history
+during the gesture, clear its messages immediately, even if A is still
+listed. Keep B selected. Cancelling must not refresh A or mark it read.
+Commit to resume A and its normal refresh.
 If A is hidden or removed while dragging Back from B, dismiss the preview
 of A, including its resources or inline artifact. Keep B selected when the
 gesture ends. A fresh Back handles the unavailable chat on release.

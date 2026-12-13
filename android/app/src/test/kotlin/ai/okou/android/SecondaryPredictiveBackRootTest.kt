@@ -25,6 +25,8 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -511,6 +513,38 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         waitUntilMainIdle(8_000) { images.thumbnail(CHAT_PERSONAL, imageSource) != null }
         assertTrue(image.references.size > beforeImages.size)
         assertEquals(startBounds, list.getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    fun linkedChatPreviewDropsTheTranscriptWhenHistoryAccessIsLost() {
+        app.fixture.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                historyEventWire(
+                    payload = """{"content":"[Project update](/chats/$CHAT_IN_PROJECT)"}""",
+                ),
+            ),
+        )
+        openChat()
+        awaitText("Project update", partial = true)
+        compose.onNodeWithText("Project update", substring = true).performFirstLinkClick()
+        awaitText("Native history", partial = true)
+        val back = PredictiveBackGesture(compose)
+        back.assertShrinks(compose.onNodeWithTag("conversation"))
+        val source =
+            compose.onNodeWithText("Project update", substring = true, useUnmergedTree = true)
+        source.assertExists()
+
+        val chats = ready.chats
+        app.fixture.historyCatchUp = {
+            jsonResponse("""{"events":{},"notFoundThreads":["$CHAT_PERSONAL"]}""")
+        }
+        app.fixture.historySnapshot = { MockResponse().setResponseCode(403) }
+        runBlocking { chats.warming.warmThread(CHAT_PERSONAL) }
+        waitUntilMainIdle(10_000) { chats.history.peekCachedConversation(CHAT_PERSONAL) == null }
+        source.assertDoesNotExist()
+        back.cancel()
+        compose.onNodeWithText("Native history", substring = true).assertIsDisplayed()
     }
 
     @Test

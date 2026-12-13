@@ -11,6 +11,9 @@ import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.markContentReadStart
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -139,7 +142,8 @@ class ConversationHistoryModel(
         val timeline: ConfirmedTimeline,
     )
 
-    private val recent = linkedMapOf<String, RecentConversation>()
+    // A background eviction must update an open Back preview even when selection is unchanged.
+    private var recent by mutableStateOf<Map<String, RecentConversation>>(emptyMap())
 
     /** A Back preview neither consumes the entry nor provides a read confirmation. */
     internal fun peekCachedConversation(threadId: String): ConversationUiState? {
@@ -287,20 +291,22 @@ class ConversationHistoryModel(
         visit?.close()
         visit = null
         output.visible(false)
-        val restored = recent.remove(thread.id)?.timeline
+        val retained = recent.toMutableMap()
+        val restored = retained.remove(thread.id)?.timeline
         val previous = mutable.value.thread
         val timeline = confirmed
         if (
             previous != null && timeline != null && timeline.retentionCost <= recentTimelineBudget
         ) {
-            recent[previous.id] = RecentConversation(previous, timeline)
+            retained[previous.id] = RecentConversation(previous, timeline)
         }
         while (
-            recent.size > 3 ||
-                recent.values.sumOf { it.timeline.retentionCost } > recentTimelineBudget
+            retained.size > 3 ||
+                retained.values.sumOf { it.timeline.retentionCost } > recentTimelineBudget
         ) {
-            recent.remove(recent.keys.first())
+            retained.remove(retained.keys.first())
         }
+        recent = retained
         confirmed = restored
         publish(
             ConversationUiState(
@@ -944,7 +950,7 @@ class ConversationHistoryModel(
         readQueues.clear()
         followups.clear()
         confirmed = null
-        recent.clear()
+        recent = emptyMap()
         dirty.clear()
         missingThreads.clear()
         mutable.value = ConversationUiState(generation = generation)
