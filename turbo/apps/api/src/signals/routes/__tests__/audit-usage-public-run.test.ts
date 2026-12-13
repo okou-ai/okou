@@ -69,12 +69,12 @@ test("keeps real-run activity in telemetry while auditing account creation and e
   });
   const execution = await owner.executionInput(run.runId);
   await accept(
-    devices.setAccess({
+    devices.setServiceAccess({
       headers,
       params: { deviceId },
-      body: { mode: "always" },
+      body: { service: "mac", action: "allow", expiresIn: "always" },
     }),
-    [200],
+    [204],
   );
   const timestamp = nowDate().toISOString();
   const telemetry = setupApp({

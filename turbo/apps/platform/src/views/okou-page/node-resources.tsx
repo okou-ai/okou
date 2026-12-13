@@ -1,11 +1,5 @@
 import { Meter } from "@base-ui/react/meter";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-  Skeleton,
-  cn,
-} from "@okouai/ui";
+import { Popover, PopoverContent, PopoverTrigger, Skeleton } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import {
   Cpu,
@@ -167,41 +161,6 @@ function ResourceDetails({ data }: { readonly data: ResourceSample }) {
   );
 }
 
-function CardMeter({
-  label,
-  value,
-  detail,
-  used,
-}: {
-  readonly label: string;
-  readonly value: string;
-  readonly detail: string;
-  readonly used: number;
-}) {
-  return (
-    <div className="grid min-w-0 content-start gap-1">
-      <span className="text-base font-semibold">{value}</span>
-      <div className="flex gap-0.5" aria-hidden>
-        {Array.from({ length: 10 }, (_, i) => {
-          return (
-            <span
-              key={i}
-              className={cn(
-                "h-2 flex-1 rounded-xs",
-                i < Math.round(10 * used)
-                  ? "bg-emerald-500"
-                  : "bg-muted-foreground/20",
-              )}
-            />
-          );
-        })}
-      </div>
-      <span className="font-medium">{label}</span>
-      <span className="break-words text-muted-foreground">{detail}</span>
-    </div>
-  );
-}
-
 export function ResourcePreview({
   id,
   name,
@@ -280,12 +239,12 @@ export function ResourcePreview({
   );
 }
 
-export function NodeResources({
+function NodeResources({
   id,
   name,
 }: {
   readonly id: string;
-  readonly name?: string;
+  readonly name: string;
 }) {
   const { t } = useTranslation();
   const mount = useSet(mountResources$);
@@ -294,19 +253,10 @@ export function NodeResources({
   return (
     <section
       ref={mount}
-      data-preview={name !== undefined}
       data-connection-id={id}
-      className={cn(
-        "@container grid grid-cols-1 gap-3 text-xs tabular-nums",
-        name === undefined && "rounded-xl border border-border bg-card p-4",
-      )}
+      className="@container grid grid-cols-1 gap-3 text-xs tabular-nums"
     >
-      <h3 className="break-words text-sm font-medium">
-        {name ??
-          t(($) => {
-            return $.remoteDevices.serviceLabels.resources;
-          })}
-      </h3>
+      <h3 className="break-words text-sm font-medium">{name}</h3>
       {data === undefined ? (
         <Skeleton className="h-24" />
       ) : data === null ? (
@@ -315,116 +265,9 @@ export function NodeResources({
             return $.remoteDevices.usage.unavailable;
           })}
         </p>
-      ) : name !== undefined ? (
-        <ResourceDetails data={data} />
       ) : (
-        <>
-          <p className="break-words text-muted-foreground">
-            {[data.os, data.host].filter(Boolean).join(" · ")}
-          </p>
-          <div className="grid grid-cols-2 gap-3 @md:grid-cols-4">
-            <CardMeter
-              label={t(($) => {
-                return $.remoteDevices.usage.cpu;
-              })}
-              value={`${data.cpuIdle}%`}
-              used={1 - data.cpuIdle / 100}
-              detail={`${data.cores} × CPU · ${t(($) => {
-                return $.remoteDevices.usage.load;
-              })} ${data.load.toFixed(1)}`}
-            />
-            <CardMeter
-              label={t(($) => {
-                return $.remoteDevices.usage.memory;
-              })}
-              value={size(data.memoryAvailable)}
-              used={
-                data.memoryTotal > 0
-                  ? 1 - data.memoryAvailable / data.memoryTotal
-                  : 0
-              }
-              detail={`/ ${size(data.memoryTotal)}`}
-            />
-            {data.diskAvailable !== null &&
-              data.diskTotal !== null &&
-              data.diskTotal > 0 && (
-                <CardMeter
-                  label={t(($) => {
-                    return $.remoteDevices.usage.disk;
-                  })}
-                  value={size(data.diskAvailable)}
-                  used={1 - data.diskAvailable / data.diskTotal}
-                  detail={`/ ${size(data.diskTotal)}`}
-                />
-              )}
-            {data.gpu && (
-              <CardMeter
-                label={t(($) => {
-                  return $.remoteDevices.usage.gpu;
-                })}
-                value={`${data.gpu.idle}%`}
-                used={1 - data.gpu.idle / 100}
-                detail={data.gpu.name}
-              />
-            )}
-          </div>
-          <ResourceConnection data={data} />
-        </>
+        <ResourceDetails data={data} />
       )}
     </section>
-  );
-}
-
-function ResourceConnection({ data }: { readonly data: ResourceSample }) {
-  const { t } = useTranslation();
-  return (
-    <>
-      <div className="flex flex-wrap justify-between gap-2 border-t border-border pt-2">
-        <span>
-          {[data.link.transport, data.link.colo, data.link.country]
-            .filter(Boolean)
-            .join(" · ")}
-        </span>
-        {data.latency !== null && (
-          <span>
-            {t(($) => {
-              return $.remoteDesktop.latency;
-            })}{" "}
-            {t(
-              ($) => {
-                return $.remoteDevices.latencyMs;
-              },
-              { ms: data.latency },
-            )}
-          </span>
-        )}
-        <span>
-          {t(
-            ($) => {
-              return $.remoteDevices.usage.traffic;
-            },
-            { up: size(data.tx), down: size(data.rx) },
-          )}
-        </span>
-      </div>
-      <div className="flex flex-wrap gap-3">
-        <span className="text-muted-foreground">
-          {t(($) => {
-            return $.remoteDevices.usage.node;
-          })}
-        </span>
-        {data.nodeCpu !== null && (
-          <span>
-            {t(
-              ($) => {
-                return $.remoteDevices.usage.processCpu;
-              },
-              { percent: data.nodeCpu },
-            )}
-          </span>
-        )}
-        {data.nodeMemory !== null && <span>{size(data.nodeMemory)}</span>}
-      </div>
-    </>
   );
 }

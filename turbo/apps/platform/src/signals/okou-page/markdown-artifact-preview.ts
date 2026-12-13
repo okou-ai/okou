@@ -1,9 +1,7 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { command } from "ccstate";
 import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
 import { captureArtifactAction } from "../../lib/posthog.ts";
 import { downloadAttachment$ } from "../attachment-download.ts";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import { isTextPreviewKind } from "../text-preview.ts";
 import type { MarkdownCardRef } from "../chat-page/markdown-card-ref.ts";
 import { openAttachmentLightbox$ } from "./attachment-chips.ts";
@@ -30,22 +28,18 @@ export const openMarkdownArtifact$ = command(
     current.throwIfAborted();
     const { kind, filename, contentType } = display;
     if (!previewSupported) {
-      const features = await get(featureSwitches$);
       signal.throwIfAborted();
-      current.throwIfAborted();
-      if (features[FeatureSwitchKey.ChatDirectDownloadUnsupportedFiles]) {
-        captureArtifactAction({
-          action: "download",
-          surface: "attachment_chip",
-          artifact_type: artifactDownloadType({
-            filename,
-            contentType,
-            previewKind: kind,
-          }),
-        });
-        await set(downloadAttachment$, { filename, url }, signal);
-        return;
-      }
+      captureArtifactAction({
+        action: "download",
+        surface: "attachment_chip",
+        artifact_type: artifactDownloadType({
+          filename,
+          contentType,
+          previewKind: kind,
+        }),
+      });
+      await set(downloadAttachment$, { filename, url }, signal);
+      return;
     }
     const input = {
       threadId,

@@ -67,8 +67,6 @@ describe("node tunnel routes", () => {
       });
     };
     await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.NodeOwnerAccess]: true,
-      [FeatureSwitchKey.RemoteServicePermissions]: true,
       [FeatureSwitchKey.NodeWebRtc]: false,
     });
     await accept(delegate("tcp"), [404]);
@@ -140,10 +138,6 @@ describe("node tunnel routes", () => {
       { ...member(), orgId: owner.orgId },
       { supportedCapabilities: capabilities },
     );
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.NodeOwnerAccess]: true,
-      [FeatureSwitchKey.RemoteServicePermissions]: true,
-    });
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     await accept(
       remoteDevicesApi.setServiceAccess({
@@ -210,7 +204,7 @@ describe("node tunnel routes", () => {
       [404],
     );
   });
-  it("issues Ed25519 node tickets, loopback-only until the device is approved, and tunnel pipes only for approved hosts", async () => {
+  it("issues signed owner tickets and wakes the owned host for tunnel and desktop sessions", async () => {
     const desktops = createComputerUseBddApi(context);
     const owner = member();
     const nodeHost = await desktops.startComputerUseHost(owner, {
@@ -223,11 +217,6 @@ describe("node tunnel routes", () => {
       supportedCapabilities: [],
       localPort: 43_128,
     });
-    const remoteHost = await desktops.startComputerUseHost(owner, {
-      hostName: "Headless Linux",
-      supportedCapabilities: ["node.tunnel.v2"],
-    });
-
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     const ticketBody: {
       readonly connectionId: string;
@@ -237,49 +226,6 @@ describe("node tunnel routes", () => {
       services: ["svc:meta", "svc:fs"],
     };
 
-    // Without Remote Device approval, the browser may still reach its own
-    // host on the same machine: the ticket is valid on the loopback link only.
-    const loopback = await accept(
-      nodeTunnelApi.createTicket({ headers, body: { ...ticketBody } }),
-      [200],
-    );
-    expect(loopback.body).toMatchObject({
-      nodeId: nodeHost.hostId,
-      localPort: 43_127,
-    });
-    expect(decodeSegment(loopback.body.ticket.split(".")[1])).toMatchObject({
-      aud: nodeHost.hostId,
-      link: "loopback",
-    });
-    // Reaching it over the network still needs approval.
-    await accept(
-      nodeTunnelApi.openDesktop({
-        headers,
-        body: { connectionId: nodeHost.hostId },
-      }),
-      [403],
-    );
-    const unapprovedPipe = await accept(
-      nodeTunnelApi.createPipe({
-        headers,
-        body: { connectionId: nodeHost.hostId },
-      }),
-      [403],
-    );
-    expect(unapprovedPipe.body.error.code).toBe(
-      "REMOTE_DEVICE_ACCESS_REQUIRED",
-    );
-    // A host without a loopback port can only be reached over the network.
-    const unapprovedRemote = await accept(
-      nodeTunnelApi.createTicket({
-        headers,
-        body: { ...ticketBody, connectionId: remoteHost.hostId },
-      }),
-      [403],
-    );
-    expect(unapprovedRemote.body.error.code).toBe(
-      "REMOTE_DEVICE_ACCESS_REQUIRED",
-    );
     const directory = await accept(remoteDevicesApi.list({ headers }), [200]);
     const channels = directory.body.devices.flatMap((device) => {
       return device.connections;
@@ -296,19 +242,6 @@ describe("node tunnel routes", () => {
         supportsRemoteDesktop: false,
       }),
     );
-    await Promise.all(
-      directory.body.devices.map((device) => {
-        return accept(
-          remoteDevicesApi.setAccess({
-            headers,
-            params: { deviceId: device.id },
-            body: { mode: "always" },
-          }),
-          [200],
-        );
-      }),
-    );
-
     const unsupported = await accept(
       nodeTunnelApi.createTicket({
         headers,
@@ -369,7 +302,8 @@ describe("node tunnel routes", () => {
     expect(claims).toStrictEqual({
       iss: "okou-api",
       aud: nodeHost.hostId,
-      sub: `${owner.orgId}:${owner.userId}`,
+      sub: `${owner.orgId}:${owner.userId}:owner`,
+      owner: true,
       scope: ["svc:meta", "svc:fs"],
       iat: expect.any(Number),
       exp: issued.body.ticketExp,
@@ -471,7 +405,7 @@ describe("node tunnel routes", () => {
     expect(unavailable.body.error.code).toBe("DESKTOP_WAKE_FAILED");
   });
 
-  it("hides connections the caller does not own, never outlives a time-limited approval, and reports a stopped host as offline", async () => {
+  it("hides foreign connections and reports a stopped host as offline", async () => {
     const desktops = createComputerUseBddApi(context);
     const owner = member();
     const teammate = { ...member(), orgId: owner.orgId };
@@ -515,49 +449,6 @@ describe("node tunnel routes", () => {
     expect(foreign.ticket.body).toStrictEqual(missing.ticket.body);
     expect(foreign.pipe.body).toStrictEqual(missing.pipe.body);
 
-    // An approval that ends in two minutes caps the five-minute ticket and
-    // the fifteen-minute browser pipe.
-    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-    const directory = await accept(remoteDevicesApi.list({ headers }), [200]);
-    const device = directory.body.devices.find((candidate) => {
-      return candidate.connections.some((connection) => {
-        return connection.id === host.hostId;
-      });
-    });
-    if (!device) {
-      throw new Error("Expected the owner's Remote Device");
-    }
-    const approvedAt = now();
-    await accept(
-      remoteDevicesApi.setAccess({
-        headers,
-        params: { deviceId: device.id },
-        body: {
-          mode: "until",
-          expiresAt: new Date(approvedAt + 120_000).toISOString(),
-        },
-      }),
-      [200],
-    );
-    const capped = await withMockNowForTest(approvedAt, () => {
-      return requestBoth(host.hostId, 200);
-    });
-    for (const ticket of [
-      capped.ticket.body.ticket,
-      capped.desktop.body.authorization.ticket,
-    ]) {
-      expect(decodeSegment(ticket.split(".")[1])).toMatchObject({
-        access_exp: Math.floor(approvedAt / 1000) + 120,
-      });
-    }
-    expect(capped.ticket.body.ticketExp).toBe(
-      Math.floor(approvedAt / 1000) + 120,
-    );
-    expect(capped.desktop.body.authorization.ticketExp).toBe(
-      Math.floor(approvedAt / 1000) + 120,
-    );
-    expect(capped.pipe.body.exp).toBe(Math.floor(approvedAt / 1000) + 120);
-
     // A stopped host is offline, not missing.
     await desktops.stopComputerUseHost(host.connection);
     const offline = await requestBoth(host.hostId, 409);
@@ -570,9 +461,6 @@ describe("node tunnel routes", () => {
     const { hostId: connectionId } = await createComputerUseBddApi(
       context,
     ).startComputerUseHost(owner, { localPort: 43_127 });
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.RemoteServicePermissions]: true,
-    });
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     const params = { deviceId: connectionId };
     const policies = async () => {
@@ -605,11 +493,6 @@ describe("node tunnel routes", () => {
         body: { connectionId, services: ["svc:meta", "svc:fs"] },
       });
     };
-    await accept(fileTicket(), [403]);
-    await accept(
-      nodeTunnelApi.openDesktop({ headers, body: { connectionId } }),
-      [403],
-    );
     await accept(
       remoteDevicesApi.setServiceAccess({
         headers,
@@ -617,6 +500,19 @@ describe("node tunnel routes", () => {
         body: { service: "mac", action: "allow", expiresIn: "1h" },
       }),
       [204],
+    );
+    const allowed = await policies();
+    expect(allowed?.accessAllowed).toBeTruthy();
+    expect(allowed?.accessExpiresAt).toStrictEqual(expect.any(String));
+    expect(allowed?.services).toStrictEqual(
+      expect.arrayContaining([
+        { service: "fs", action: "allow", expiresAt: allowed?.accessExpiresAt },
+        {
+          service: "desktop",
+          action: "allow",
+          expiresAt: allowed?.accessExpiresAt,
+        },
+      ]),
     );
     const file = await accept(fileTicket(), [200]);
     const renewed = await accept(fileTicket(), [200]);
@@ -640,7 +536,6 @@ describe("node tunnel routes", () => {
       scope: ["svc:meta", "svc:fs"],
     });
     await withMockNowForTest(now() + 3_601_000, async () => {
-      await accept(fileTicket(), [403]);
       expect((await policies())?.services).toStrictEqual(
         expect.arrayContaining([
           { service: "fs", action: "ask", expiresAt: null },
@@ -656,10 +551,11 @@ describe("node tunnel routes", () => {
       }),
       [204],
     );
-    await accept(fileTicket(), [403]);
-    await accept(
-      nodeTunnelApi.openDesktop({ headers, body: { connectionId } }),
-      [403],
+    expect((await policies())?.services).toStrictEqual(
+      expect.arrayContaining([
+        { service: "fs", action: "deny", expiresAt: null },
+        { service: "desktop", action: "deny", expiresAt: null },
+      ]),
     );
   });
 });

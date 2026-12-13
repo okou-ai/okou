@@ -179,18 +179,18 @@ test("sidebar-controls-014 A double-click opens and renames a chat while a later
   );
   await title("Incident notes");
 });
-test("sidebar-chat-history-009 Archived skips the right pane's existing conversation when choosing the next chat", async () => {
+test("sidebar-chat-history-009 All keeps the active chat alongside the right pane", async () => {
   const threads = await conversations(0, true);
   await title("Release plan");
   expect(new URLSearchParams(location.search).get("sidebar")).toBe(
     threads[7]!.id,
   );
   openChatListMenu();
-  click(await within(await screen.findByRole("menu")).findByText("Archived"));
-  await title("Waiting for review");
-  expect(location.pathname).toBe("/chats/" + threads[6]!.id);
+  click(await within(await screen.findByRole("menu")).findByText("All"));
+  await title("Release plan");
+  expect(location.pathname).toBe("/chats/" + threads[0]!.id);
 });
-test("sidebar-chat-history-026 The list header opens and dismisses project creation and switches the leading New chat page to Archived", async () => {
+test("sidebar-chat-history-026 The list header opens and dismisses project creation and switches the leading New chat page to All", async () => {
   await conversations();
   const list = screen.getByTestId("chat-list-column");
   for (const name of [
@@ -229,6 +229,6 @@ test("sidebar-chat-history-026 The list header opens and dismisses project creat
     return expect(screen.queryByRole("dialog")).toBeNull();
   });
   openChatListMenu();
-  click(await within(await screen.findByRole("menu")).findByText("Archived"));
+  click(await within(await screen.findByRole("menu")).findByText("All"));
   await within(list).findByText("Waiting for review");
 });

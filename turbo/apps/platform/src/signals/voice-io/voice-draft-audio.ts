@@ -24,7 +24,6 @@ async function recordingSamples(
 export function nextVoiceDraftSegment(
   sampleCount: number,
   previousEndSample: number,
-  finished: boolean,
 ): VoiceDraftSegment | null {
   if (sampleCount <= previousEndSample) {
     return null;
@@ -35,14 +34,11 @@ export function nextVoiceDraftSegment(
   );
   const fullEndSample =
     startSample + SEGMENT_SECONDS * VOICE_DRAFT_PCM_SAMPLE_RATE;
-  if (!finished && sampleCount < fullEndSample) {
-    return null;
-  }
   const endSample = Math.min(sampleCount, fullEndSample);
   return {
     startSample,
     endSample,
-    final: finished && endSample === sampleCount,
+    final: endSample === sampleCount,
   };
 }
 

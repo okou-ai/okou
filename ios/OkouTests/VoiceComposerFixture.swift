@@ -64,7 +64,6 @@ final class VoiceComposerState: Sendable {
     var remote = ComposerDraft()
     var quotaError: URLError?
     var quotaGate: VoiceResponseGate?
-    var recordAsMessage = false
     var quotaAllowed = true
     var quotaApproved = false
     var audioUploads = 0
@@ -98,11 +97,6 @@ final class VoiceComposerFixture: Sendable {
       case ("GET", "/api/chat-drafts/composer", nil):
         let data = try JSONEncoder().encode(state.value.withLock { $0.remote })
         return ChatHTTPResponse(body: String(data: data, encoding: .utf8)!)
-      case ("GET", "/api/feature-switches/enabled", nil):
-        let enabled = state.value.withLock { $0.recordAsMessage }
-        return try ChatHTTPResponse(json: [
-          "enabled": enabled ? ["composerVoiceMessages"] : []
-        ])
       case ("POST", "/api/uploads/prepare/private", nil):
         let uploadURL = try XCTUnwrap(
           URL(string: "/voice-object", relativeTo: request.url)?.absoluteURL)
@@ -175,7 +169,7 @@ final class VoiceComposerFixture: Sendable {
 
   @MainActor func composer(
     root: URL, capture: VoiceCaptureFixture, target: ChatDraftTarget = .workspace,
-    syncDrafts: Bool = false,
+    syncDrafts: Bool = false, allowsVoiceMessages: Bool = false,
     didFail: @escaping @MainActor (Error) -> Void = { XCTFail($0.localizedDescription) }
   )
     -> ComposerDraftStore
@@ -190,7 +184,8 @@ final class VoiceComposerFixture: Sendable {
       commands: ChatCommands(client: client, sync: ChatSync(client: client)),
       graph: makeTestWorkspaceGraph(),
       repository: syncDrafts ? ChatDraftRepository(client: client) : nil,
-      storage: storage, didFail: didFail, voiceCapture: capture)
+      storage: storage, allowsVoiceMessages: allowsVoiceMessages,
+      didFail: didFail, voiceCapture: capture)
   }
 }
 

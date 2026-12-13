@@ -273,7 +273,6 @@ internal fun SessionRoot(
                             }
                         },
                         debugRunLinksEnabled = switches?.debug == true,
-                        replyForkEnabled = switches?.fork == true,
                         conversationDebugVisibility = { visible ->
                             ConversationDebugVisibility(settingsModel, visible)
                         },

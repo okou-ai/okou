@@ -5,12 +5,6 @@ import {
 } from "@okouai/db/schema/remote-sharing";
 import { audience, mayUseSharedHost$ } from "./remote-sharing";
 import { isNodeHostSessionId } from "./computer-use-host-auth.service";
-import {
-  servicePermissionsEnabled$,
-  remoteSharingEnabled$,
-  remoteHostStatusEnabled$,
-  nodeOwnerAccessEnabled$,
-} from "./remote-service-feature";
 import { remoteServiceGrants } from "@okouai/db/schema/remote-service-grant";
 import { servicePolicies } from "./remote-service-access";
 import {
@@ -191,11 +185,8 @@ function terminalFeatures(
     : {};
 }
 
-function ownerFeatures(
-  capabilities: readonly string[] | undefined,
-  enabled: boolean,
-) {
-  if (!enabled || !capabilities?.includes(NODE_TUNNEL_CAPABILITY)) {
+function ownerFeatures(capabilities: readonly string[] | undefined) {
+  if (!capabilities?.includes(NODE_TUNNEL_CAPABILITY)) {
     return {};
   }
   const supportsResources = capabilities.includes(NODE_RESOURCES_CAPABILITY);
@@ -236,17 +227,11 @@ function directoryDevice(
   lastSeenAt: Date,
   kind: RemoteDeviceConnectionKind,
   {
-    enabled,
-    ownerAccess,
-    sharing,
     runActive,
     includeSharing,
     saved,
     share,
   }: {
-    enabled: boolean;
-    ownerAccess: boolean;
-    sharing: boolean;
     runActive: SQL | undefined;
     includeSharing: boolean;
     saved: (typeof remoteServiceGrants.$inferSelect)[] | undefined;
@@ -258,11 +243,10 @@ function directoryDevice(
     supported === true && screenSharing(row.sessionId, row.appVersion);
   const node = row.sessionId && isNodeHostSessionId(row.sessionId);
   const managed = node && row.capabilities?.includes(REMOTE_SHARE_CAPABILITY);
-  const canShare = sharing && managed;
-  const features = ownerFeatures(row.capabilities, ownerAccess);
+  const features = ownerFeatures(row.capabilities);
   const unified = node === false;
   const services =
-    kind === "desktop" && (enabled || saved || managed)
+    kind === "desktop"
       ? supported
         ? servicePolicies(supportsRemoteDesktop, saved ?? [], row, nowDate(), {
             resources: features.supportsResources,
@@ -274,7 +258,7 @@ function directoryDevice(
     ...remoteDeviceView(row),
     ...(!runActive ? features : {}),
     ...(managed ? { managed: true as const } : {}),
-    ...(includeSharing && (canShare || share)
+    ...(includeSharing && (managed || share)
       ? { sharing: audience(share ?? null) }
       : {}),
     ...directoryAccess(services, unified),
@@ -349,14 +333,9 @@ export const readRemoteDeviceDirectory$ = command(
     const { active: runActive, inspect } = run ?? {};
     const db = get(db$);
     const devices: RemoteDeviceDirectoryItem[] = [];
-    const ownerAccess =
-      kinds.includes("desktop") && (await get(nodeOwnerAccessEnabled$));
-    const enabled =
-      kinds.includes("desktop") && (await get(servicePermissionsEnabled$));
     signal.throwIfAborted();
-    const sharing =
-      kinds.includes("desktop") && (await get(remoteSharingEnabled$));
-    const ownedShares = kinds.includes("desktop")
+    const includeComputers = kinds.includes("desktop");
+    const ownedShares = includeComputers
       ? await db
           .select({ share: remoteShares })
           .from(remoteShares)
@@ -371,7 +350,7 @@ export const readRemoteDeviceDirectory$ = command(
         return [share.connectionId, share];
       }),
     );
-    const grants = kinds.includes("desktop")
+    const grants = includeComputers
       ? await db
           .select({ grant: remoteServiceGrants })
           .from(remoteServiceGrants)
@@ -391,9 +370,7 @@ export const readRemoteDeviceDirectory$ = command(
       entries.push(grant);
       byHost.set(grant.connectionId, entries);
     }
-    const includeStatus =
-      inspect !== undefined && (await get(remoteHostStatusEnabled$));
-    signal.throwIfAborted();
+    const includeStatus = inspect !== undefined;
     for (const kind of kinds) {
       const table = kind === "desktop" ? computerUseHosts : phoneUseDevices;
       const rows = await db
@@ -404,11 +381,8 @@ export const readRemoteDeviceDirectory$ = command(
       for (const { lastSeenAt, host, ...row } of rows) {
         const requested = inspect === "all" || inspect === row.id;
         const device = directoryDevice(row, lastSeenAt, kind, {
-          enabled,
-          ownerAccess,
-          sharing,
           runActive,
-          includeSharing: !run || (requested && sharing && kind === "desktop"),
+          includeSharing: !run || (requested && kind === "desktop"),
           saved: byHost.get(row.id),
           share: audiences.get(row.id),
         });
@@ -422,7 +396,7 @@ export const readRemoteDeviceDirectory$ = command(
         }
       }
     }
-    if (sharing) {
+    if (includeComputers) {
       devices.push(...(await set(sharedDevices$, owner, runActive, signal)));
       signal.throwIfAborted();
     }

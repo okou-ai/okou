@@ -21,8 +21,6 @@ import { invalidateNodeTunnels$ } from "./node-tunnel-transport.ts";
 import { subscribeProjectSkillsRealtime$ } from "./projects/project-skills.ts";
 import { onRef, setLoop, onDomEventFn } from "./utils.ts";
 import { computerUseHostsContract } from "@okouai/api-contracts/client/computer-use";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "./external/feature-switch.ts";
 
 const revision$ = state(0);
 // Browsers cannot schedule a single timeout beyond this delay. The open
@@ -291,10 +289,6 @@ export const mountRemoteHostStatus$ = onRef(
     );
   }),
 );
-
-export const remoteHostStatusEnabled$ = computed(async (get) => {
-  return (await get(featureSwitches$))[FeatureSwitchKey.RemoteHostStatus];
-});
 
 export const remoteHostStatus$ = computed(async (get) => {
   if (!get(authenticatedSessionKey$) || get(hostRefresh$) === null) {

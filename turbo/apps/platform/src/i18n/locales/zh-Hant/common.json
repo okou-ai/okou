@@ -2579,21 +2579,17 @@
     "sidebar": {
       "all": "全部",
       "archive": "歸檔",
-      "archived": "已歸檔",
       "chatThreads": "聊天會話",
       "deleteDescription": "這將永久刪除該聊天。聊天中正在執行的任務會立即停止，關聯的自動化會被暫停。此操作無法撤銷。",
       "deleteTitle": "刪除聊天？",
       "draft": "草稿",
       "empty": "發起對話後，會顯示在這裡",
       "filter": "篩選",
-      "inbox": "收件匣",
-      "inboxEmpty": "收件匣是空的",
       "markUnread": "標為未讀",
       "movePinDown": "下移",
       "movePinUp": "上移",
       "mute": "靜音",
       "muted": "已靜音",
-      "noArchived": "沒有已歸檔的聊天",
       "noMuted": "沒有已靜音的聊天",
       "noUnarchived": "沒有未歸檔的聊天",
       "noUnread": "沒有未讀聊天",
@@ -2604,7 +2600,6 @@
       "rename": "重新命名聊天",
       "renameDescription": "為這個聊天會話輸入新名稱。",
       "showAllChats": "顯示全部聊天",
-      "showArchivedChats": "顯示已歸檔的聊天",
       "titlePlaceholder": "聊天標題",
       "unarchive": "取消歸檔",
       "unarchived": "未歸檔",
@@ -2879,13 +2874,11 @@
       "copied": "已複製",
       "deleted": "聊天已刪除",
       "muted": "聊天已靜音，有新回覆也不會顯示未讀或傳送推播通知",
-      "unarchived": "聊天已移回收件匣",
       "undo": "復原",
       "unmuted": "已取消靜音"
     },
     "voice": {
       "cleanupFailed": "文字已新增，但儲存的錄音沒能刪除。",
-      "confirmRecording": "完成",
       "createRecordingFailed": "無法建立語音草稿。",
       "detectionFailed": "語音偵測暫時無法使用。",
       "discarding": "正在刪除語音草稿…",
@@ -2907,14 +2900,12 @@
       "restoreFailed": "無法載入你的語音草稿。",
       "starting": "正在啟動語音輸入",
       "startRecordingFailed": "無法開始錄音。",
-      "stopRecording": "停止錄音",
       "storageFailed": "音訊未能儲存。只能使用已儲存在此裝置上的音訊。",
       "textOption": "轉成文字",
       "timeLeft": "剩餘 {{time}}",
       "transcribeToText": "轉成可編輯的文字",
       "transcribing": "正在轉寫",
       "uploadingRecording": "正在上傳錄音…",
-      "useRecording": "使用錄音",
       "voiceOption": "附上語音"
     },
     "walletAction": {
@@ -5192,9 +5183,6 @@
       "teamDescription": "升級 Team，支援更多任務並行。"
     }
   },
-  "remoteAccessDirectory": {
-    "devices": "裝置"
-  },
   "remoteAccessGuide": {
     "bannerTitle": "如何使用遠端存取"
   },
@@ -5309,21 +5297,14 @@
     "title": "遠端裝置",
     "unavailable": "此裝置無法使用。",
     "usage": {
-      "cpu": "CPU 閒置率",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
-      "disk": "可用磁碟",
       "diskUsed": "已用磁碟",
       "download": "↓ 下載",
-      "gpu": "GPU 閒置率",
       "load": "負載",
-      "memory": "可用記憶體",
       "memoryUsage": "記憶體使用率",
       "memoryUsed": "已用記憶體",
       "network": "網路",
-      "node": "okou-node",
-      "processCpu": "CPU {{percent}}%",
-      "traffic": "↑ {{up}}/s · ↓ {{down}}/s",
       "unavailable": "暫時無法取得資源資訊",
       "upload": "↑ 上傳"
     },

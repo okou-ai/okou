@@ -332,7 +332,6 @@ internal fun OkouApp(
     settingsActions: @Composable (SettingsDestination) -> Unit = {},
     settingsVisibility: @Composable (SettingsDestination?) -> Unit = {},
     debugRunLinksEnabled: Boolean = false,
-    replyForkEnabled: Boolean = false,
     conversationDebugVisibility: @Composable (Boolean) -> Unit = {},
     cachedStartupChats: ChatListModel? = null,
     forYou: ForYouModel? = null,
@@ -2504,7 +2503,7 @@ internal fun OkouApp(
         }
     // A Back preview draws the reply actions, but only the visible chat can host the sheet.
     val forkSource = actionableThread?.takeIf {
-        replyForkEnabled && workspaceReady && draftsLoaded && activeShare == null
+        workspaceReady && draftsLoaded && activeShare == null
     }
     if (composer != null) {
         ConversationForkHost(

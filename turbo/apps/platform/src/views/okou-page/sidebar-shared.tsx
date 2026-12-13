@@ -1,11 +1,10 @@
-import { useLastResolved, useResolved } from "ccstate-react";
+import { useLastResolved } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { BellOff, Pencil } from "lucide-react";
 import { DEFAULT_AGENT_AVATAR_URL } from "@okouai/core/agent-avatar";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { OkouAvatar, RunningIndicator } from "@okouai/ui";
 import { cn } from "@okouai/ui/lib/utils";
-import { archiveListFilter$ } from "../../signals/okou-page/chat-thread-filter.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import type { SidebarChatThreadIndicatorState } from "../../signals/chat-page/sidebar-chat-thread-item.ts";
 import { resolveAvatarUrl, resolveAvatarSvgConfig } from "./avatar-utils.ts";
@@ -13,30 +12,21 @@ import { AvatarSvgPreview } from "./avatar-svg-preview.tsx";
 
 export function useChatListFilterOptions() {
   const { t } = useTranslation();
-  const all = useResolved(archiveListFilter$) === "all";
   const showAllChats = t(($) => {
     return $.chat.sidebar.showAllChats;
   });
   return {
     unarchivedLabel: t(($) => {
-      return all ? $.chat.sidebar.unarchived : $.chat.sidebar.inbox;
+      return $.chat.sidebar.unarchived;
     }),
-    withArchivedLabel: t(($) => {
-      return all ? $.chat.sidebar.all : $.chat.sidebar.archived;
+    allLabel: t(($) => {
+      return $.chat.sidebar.all;
     }),
     emptyUnarchivedLabel: t(($) => {
-      return all ? $.chat.sidebar.noUnarchived : $.chat.sidebar.inboxEmpty;
+      return $.chat.sidebar.noUnarchived;
     }),
-    showWithArchived: {
-      filter: "withArchived",
-      label: all
-        ? showAllChats
-        : t(($) => {
-            return $.chat.sidebar.showArchivedChats;
-          }),
-    },
     showAll: {
-      filter: all ? "withArchived" : "unarchived",
+      filter: "all",
       label: showAllChats,
     },
   } as const;

@@ -240,10 +240,7 @@ final class WorkspaceStore {
     self.measurementScope = measurementScope
     self.voiceCapture = voiceCapture
     draftRepository = draftStorage.map { _ in ChatDraftRepository(client: client) }
-    let commands = ChatCommands(
-      client: client, sync: sync,
-      voiceInput: VoiceInputClient(
-        client: client, featureSwitches: resources.availableFeatureSwitches))
+    let commands = ChatCommands(client: client, sync: sync)
     self.commands = commands
     self.webURL = webURL
     self.messageMarkdown = MessageMarkdownCache(baseURL: webURL)

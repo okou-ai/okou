@@ -159,7 +159,7 @@ test("sidebar-chat-history-022 Undo restores an archived muted chat after its di
   click(await findFastControl("button", "Undo"));
   await titles("Release plan", "Quiet task");
 });
-test("sidebar-chat-history-021 The advertised archive shortcut toggles the current conversation out of and back into Inbox", async () => {
+test("sidebar-chat-history-021 The advertised archive shortcut toggles the current conversation out of and back into Unarchived", async () => {
   await workspace([release], route(release.id));
   openThreadMenu("Release plan");
   const archive = await menuChoice("Archive");
@@ -177,15 +177,15 @@ test("sidebar-chat-history-021 The advertised archive shortcut toggles the curre
     });
   };
   archiveKey();
-  await screen.findByText("Your inbox is empty");
+  await screen.findByText("No unarchived chats");
   await screen.findByText("Chat archived.");
   await titles();
   archiveKey();
-  await screen.findByText("Chat moved to Inbox");
+  await screen.findByText("Chat unarchived");
   await titles("Release plan");
-  expect(screen.queryByText("Your inbox is empty")).toBeNull();
+  expect(screen.queryByText("No unarchived chats")).toBeNull();
 });
-test("sidebar-chat-history-008 Unread and Archived filters navigate among genuinely archived and unread conversations", async () => {
+test("sidebar-chat-history-008 Unread and All filters navigate among genuinely archived and unread conversations", async () => {
   const shipped = chatListThread(6, "✅ Shipped notes"),
     review = chatListThread(7, "Waiting for review", { archived: true });
   await workspace(
@@ -198,10 +198,15 @@ test("sidebar-chat-history-008 Unread and Archived filters navigate among genuin
   await waitFor(() => {
     return expect(location.pathname).toBe(route(review.id));
   });
-  await filter("Archived");
-  await titles("Archived context", "Waiting for review");
+  await filter("All");
+  await titles(
+    "Release plan",
+    "Archived context",
+    "Waiting for review",
+    "✅ Shipped notes",
+  );
   expect(location.pathname).toBe(route(review.id));
-  await filter("Inbox");
+  await filter("Unarchived");
   await titles("Release plan", "✅ Shipped notes");
   await waitFor(() => {
     return expect(location.pathname).toBe(route(release.id));
@@ -246,17 +251,17 @@ test("sidebar-chat-history-025 Starting a new My Okou chat from a retained resea
   });
   expect(location.pathname).toBe("/");
 });
-test("sidebar-chat-history-028 The Chat rail action leaves the archived list and restores Release plan at the root", async () => {
+test("sidebar-chat-history-028 The Chat rail action leaves the All list and restores Release plan at the root", async () => {
   await workspace([release, archived], route(release.id));
-  await filter("Archived");
-  await titles("Archived context");
-  await screen.findByText("Archived", { exact: true });
+  await filter("All");
+  await titles("Release plan", "Archived context");
+  await screen.findByText("All", { exact: true });
   click(await findFastControl("link", "Okou"));
   await waitFor(() => {
     return expect(location.pathname).toBe("/");
   });
   await titles("Release plan");
-  expect(screen.queryByText("Archived", { exact: true })).toBeNull();
+  expect(screen.queryByText("All", { exact: true })).toBeNull();
 });
 
 test("An archived chat hidden in the active sidebar can be opened from matching search titles", async () => {

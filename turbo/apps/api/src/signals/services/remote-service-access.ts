@@ -21,7 +21,7 @@ import {
   type RemoteDeviceOwner,
 } from "./remote-device-access";
 
-export function hasServiceGrants() {
+function hasServiceGrants() {
   return exists(
     new QueryBuilder()
       .select({ id: grants.connectionId })
@@ -132,7 +132,6 @@ export const serviceDeadline$ = command(
       targetHostId: string;
       runId?: string;
       services: readonly RemoteService[];
-      servicePermissions: boolean;
     },
     generation: number,
     signal: AbortSignal,
@@ -203,9 +202,7 @@ export const serviceDeadline$ = command(
         params.services,
       );
     }
-    const unified =
-      !isNodeHostSessionId(host.sessionId ?? "") &&
-      (Boolean(host.grant) || params.servicePermissions);
+    const unified = !isNodeHostSessionId(host.sessionId ?? "");
     const policies = servicePolicies(
       true,
       rows.flatMap(({ grant }) => {

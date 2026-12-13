@@ -102,7 +102,7 @@ test("Include the final worklet chunk before transcribing", async () => {
   act(() => {
     emit(new Float32Array(QUEUED_SAMPLES).fill(QUEUED_LEVEL));
   });
-  click(await findEnabledControl("Stop recording"));
+  click(await findEnabledControl("Transcribe"));
 
   await expect(
     screen.findByText("Ship the build."),
@@ -170,16 +170,16 @@ test("A restored two-part recording uses both saved transcripts while the transc
   const original = createTestRuntime(context);
   await setupPage({ context: original, path: "/" });
   click(await findEnabledControl("Voice input"));
-  click(await findEnabledControl("Stop recording"));
+  click(await findEnabledControl("Transcribe"));
   await firstPolish.promise;
   await waitFor(() => {
-    expect(queryControl("Use recording")).toBeDefined();
+    expect(queryControl("Transcribe")).toBeDefined();
   });
   cleanup();
   original.dispose();
   accepting = true;
   await setupPage({ context, path: "/" });
-  click(await findEnabledControl("Use recording"));
+  click(await findEnabledControl("Transcribe"));
   const result = labels.join(" | ");
   await expect(screen.findByText(result)).resolves.toBeInTheDocument();
 });
@@ -213,15 +213,15 @@ test("A reopened recording that lacks a completed transcript uses the recovered 
   const first = createTestRuntime(context);
   await setupPage({ context: first, path: "/" });
   click(await findEnabledControl("Voice input"));
-  click(await findEnabledControl("Stop recording"));
+  click(await findEnabledControl("Transcribe"));
   await waitFor(() => {
-    expect(queryControl("Use recording")).toBeDefined();
+    expect(queryControl("Transcribe")).toBeDefined();
   });
   cleanup();
   first.dispose();
   restored = true;
   await setupPage({ context, path: "/" });
-  click(await findEnabledControl("Use recording"));
+  click(await findEnabledControl("Transcribe"));
   await expect(
     screen.findByText("Recovered from audio"),
   ).resolves.toBeInTheDocument();
@@ -277,7 +277,7 @@ test("A saved recording longer than one polish request restores the entire trans
     return respond(200, { text: segments.join(" ") });
   });
   await setupPage({ context, auth: chatListAuth(917), path: "/" });
-  click(await findEnabledControl("Use recording"));
+  click(await findEnabledControl("Transcribe"));
   await polish.promise;
   await waitFor(() => {
     expect(screen.getByRole("textbox", { name: "Message" }).textContent).toBe(

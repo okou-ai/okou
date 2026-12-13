@@ -49,10 +49,9 @@ import { FirewallBaseUrlResolutionError } from "@okouai/connectors/firewall-type
 import { isBuiltInModelProviderType } from "@okouai/api-contracts/contracts/model-provider-types";
 import type { PaidToolId } from "@okouai/api-contracts/contracts/paid-tools";
 import { RETIRED_WORKFLOW_RUN_MESSAGE } from "./official-workflow-constants";
-import {
-  checkRunServiceTier,
-  type ThreadModelError,
-  type ThreadModelSelection,
+import type {
+  ThreadModelError,
+  ThreadModelSelection,
 } from "./thread-model.signals";
 import { feishuDeliveryFromContext } from "./feishu-queued-launch-context.service";
 import type { SlackThreadContext } from "./slack-queued-launch-context.service";
@@ -1631,14 +1630,8 @@ export function createThreadClaimRunObjects(
     if (isRouteError(route)) {
       return route;
     }
-    const strictModelProviderFirewall = isFeatureEnabled(
-      FeatureSwitchKey.StrictModelProviderFirewall,
-      featureSwitchContext,
-    );
     const providerPermissions = safeSync(() => {
-      return modelProviderPermissionManifest(route.modelProvider, vars, {
-        strictAllowlist: strictModelProviderFirewall,
-      });
+      return modelProviderPermissionManifest(route.modelProvider, vars);
     });
     if ("error" in providerPermissions) {
       if (providerPermissions.error instanceof FirewallBaseUrlResolutionError) {
@@ -1753,13 +1746,6 @@ export function createThreadClaimRunObjects(
         return runtime;
       }
       const { vars, featureSwitchContext, modelProvider } = runtime;
-      const tierError = checkRunServiceTier(
-        args.codexServiceTier,
-        featureSwitchContext,
-      );
-      if (tierError) {
-        return tierError;
-      }
       const content = {
         prompt: args.prompt,
         appendSystemPrompt: args.appendSystemPrompt,
@@ -3322,12 +3308,6 @@ function prepareRunnerLaunch(input: {
       args.featureSwitchContext,
     ),
     nativeContinuation: args.nativeContinuation,
-    liveAgentContext:
-      isFeatureEnabled(
-        FeatureSwitchKey.LiveAgentContext,
-        args.featureSwitchContext,
-      ) &&
-      isFeatureEnabled(FeatureSwitchKey.SandboxNode, args.featureSwitchContext),
     okouToken: input.okouToken,
     disabledPaidTools: input.disabledPaidTools,
     ...(input.limitsPresentationSlides

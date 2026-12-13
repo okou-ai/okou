@@ -1,6 +1,3 @@
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import { command } from "ccstate";
 import { and, eq, exists, gt, lte } from "drizzle-orm";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
@@ -171,19 +168,6 @@ const openContext$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const switches = await set(
-    loadUserFeatureSwitchContext$,
-    auth.orgId,
-    auth.userId,
-    signal,
-  );
-  signal.throwIfAborted();
-  if (
-    !isFeatureEnabled(FeatureSwitchKey.LiveAgentContext, switches) ||
-    !isFeatureEnabled(FeatureSwitchKey.SandboxNode, switches)
-  ) {
-    return unavailable();
-  }
   const { runId } = body.data;
   const db = set(writeDb$);
   const instant = now();
@@ -229,7 +213,6 @@ const openContext$ = command(async ({ get, set }, signal: AbortSignal) => {
       userId: auth.userId,
       maxTtlSeconds: offer.exp - issuedAt,
       scope: ["svc:agent"],
-      loopbackOnly: false,
     },
     issuedAt,
   );

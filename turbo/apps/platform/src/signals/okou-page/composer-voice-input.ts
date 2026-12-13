@@ -1,8 +1,6 @@
 import { command, computed, state, type Command } from "ccstate";
 import type { VoiceIoEditorContext } from "@okouai/api-contracts/contracts/voice-io-transcribe";
 import { toast } from "@okouai/ui/components/ui/sonner";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import { uploadFileToStorage$ } from "./chat-draft.ts";
 import { i18n } from "../../i18n/index.ts";
 import { authenticatedIdentity$ } from "../auth.ts";
@@ -25,17 +23,6 @@ import {
   openAudioInputQuotaRecovery$,
 } from "../voice-io/voice-io-stt.ts";
 
-export const composerVoiceMessagesEnabled$ = computed(async (get) => {
-  const switches = await get(featureSwitches$);
-  return switches[FeatureSwitchKey.ComposerVoiceMessages];
-});
-
-const composerVoiceQuota$ = computed(async (get) => {
-  return (await get(composerVoiceMessagesEnabled$))
-    ? null
-    : await get(audioInputQuota$);
-});
-
 const L = logger("Composer:VoiceDraft");
 export type ComposerVoiceInputStatus =
   "idle" | "recording" | "transcribing" | "recorded" | "failed" | "discarding";
@@ -43,7 +30,7 @@ export type ComposerVoiceDeliveryMode = "text" | "voice";
 export type ComposerVoicePendingAction =
   "starting" | "transcribing" | "uploading" | "discarding";
 type ComposerVoiceAction =
-  "toggle" | "finish" | "finish-text" | "finish-voice" | "discard";
+  "toggle" | "finish-text" | "finish-voice" | "discard";
 type DeliverVoiceInputCommand = Command<Promise<void>, [string, AbortSignal]>;
 interface ComposerVoiceInputState {
   readonly status: "idle" | "recording" | "recorded";
@@ -152,7 +139,7 @@ function createVoiceDraftDelivery(
 ) {
   const { recording$, storageKey$, ownedRecording$, providerUnavailable$ } =
     data;
-  const incremental = createVoiceDraftTranscriptionSignals({
+  const transcription = createVoiceDraftTranscriptionSignals({
     storageKey$,
     readContext$: command(({ set }) => {
       return { editorContext: set(readEditorContext$) };
@@ -173,7 +160,7 @@ function createVoiceDraftDelivery(
       const key = await get(storageKey$);
       signal.throwIfAborted();
       if (mode === "voice") {
-        await set(incremental.cancel$, signal);
+        await set(transcription.cancel$, signal);
         signal.throwIfAborted();
         const blob = await readVoiceDraftAudio(key, recording.id);
         signal.throwIfAborted();
@@ -198,7 +185,7 @@ function createVoiceDraftDelivery(
             return;
           }
         }
-        const result = await set(incremental.transcribe$, signal);
+        const result = await set(transcription.transcribe$, signal);
         signal.throwIfAborted();
         if (result === undefined) {
           return;
@@ -246,17 +233,13 @@ function createVoiceDraftDelivery(
   );
   return {
     deliver$,
-    initialize$: incremental.initialize$,
-    append$: incremental.append$,
-    cancel$: incremental.cancel$,
+    cancel$: transcription.cancel$,
   };
 }
 
 function createVoiceDraftMutations(
   data: VoiceDraftData,
   deliver$: DeliverVoiceDraftCommand,
-  initializeTranscription$: VoiceDraftCommand,
-  appendTranscription$: Command<Promise<void>, [boolean, AbortSignal]>,
   cancelTranscription$: VoiceDraftCommand,
 ) {
   const { currentRecording$, storageKey$, ownedRecording$, capture } = data;
@@ -285,17 +268,11 @@ function createVoiceDraftMutations(
     set(ownedRecording$, { key, recording: null });
   });
   const start$ = command(async ({ get, set }, signal: AbortSignal) => {
-    const quota = await get(composerVoiceQuota$);
-    signal.throwIfAborted();
-    if (quota && !quota.allowed) {
-      await set(openAudioInputQuotaRecovery$, signal);
-      return;
-    }
     const key = await get(storageKey$);
     signal.throwIfAborted();
     const id = crypto.randomUUID();
     const recording = await withRecordingFailureToast(
-      createVoiceDraftRecording(key, id, quota === null),
+      createVoiceDraftRecording(key, id),
       i18n.t(($) => {
         return $.chat.voice.createRecordingFailed;
       }),
@@ -305,9 +282,6 @@ function createVoiceDraftMutations(
     set(ownedRecording$, { key, recording });
     if (recording.id !== id) {
       return;
-    }
-    if (!recording.asVoiceMessage) {
-      await set(initializeTranscription$, signal);
     }
     await withRecordingFailureToast(
       set(
@@ -326,13 +300,8 @@ function createVoiceDraftMutations(
                 : owned;
             });
             signal.throwIfAborted();
-            if (
-              recording.asVoiceMessage &&
-              appended.sampleCount >= MAX_VOICE_MESSAGE_SAMPLES
-            ) {
+            if (appended.sampleCount >= MAX_VOICE_MESSAGE_SAMPLES) {
               set(capture.cancel$);
-            } else if (!recording.asVoiceMessage) {
-              await set(appendTranscription$, false, signal);
             }
           },
         },
@@ -409,9 +378,7 @@ function createVoiceActionBindings(
           ? "discarding"
           : action === "finish-voice"
             ? "uploading"
-            : action === "finish" ||
-                action === "finish-text" ||
-                get(capture.capture$)
+            : action === "finish-text" || get(capture.capture$)
               ? "transcribing"
               : "starting";
       set(pendingAction$, pending);
@@ -419,11 +386,7 @@ function createVoiceActionBindings(
         await set(discard$, signal);
       } else if (action === "finish-voice") {
         await set(finish$, "voice", signal);
-      } else if (
-        action === "finish" ||
-        action === "finish-text" ||
-        get(capture.capture$)
-      ) {
+      } else if (action === "finish-text" || get(capture.capture$)) {
         await set(finish$, "text", signal);
       } else {
         await set(start$, signal);
@@ -475,13 +438,7 @@ export function createComposerVoiceInputSignals(
   );
   const actions = createVoiceActionBindings(
     data,
-    createVoiceDraftMutations(
-      data,
-      delivery.deliver$,
-      delivery.initialize$,
-      delivery.append$,
-      delivery.cancel$,
-    ),
+    createVoiceDraftMutations(data, delivery.deliver$, delivery.cancel$),
   );
   return {
     // A mounted footer retains async read snapshots only within this owner.

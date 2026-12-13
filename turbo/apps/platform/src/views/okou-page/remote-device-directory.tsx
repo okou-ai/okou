@@ -7,8 +7,8 @@ import {
   ServiceDialogContent,
   ServicePolicyControl,
 } from "./remote-service-permissions.tsx";
-import { NodeResources, ResourcePreview } from "./node-resources.tsx";
-import { desktopEnabled$, desktopHref } from "../../signals/remote-desktop.ts";
+import { ResourcePreview } from "./node-resources.tsx";
+import { desktopHref } from "../../signals/remote-desktop.ts";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import type { ConnectorAccountPolicyChoice } from "@okouai/api-contracts/contracts/chat-connector-access";
 import type {
@@ -96,7 +96,6 @@ import {
   mountRemoteDeviceRename$,
   mountRemoteHostStatus$,
   remoteHostStatus$,
-  remoteHostStatusEnabled$,
   openRemoteDeviceRename$,
   remoteDeviceDirectory$,
   remoteDeviceRenameDraft$,
@@ -120,7 +119,6 @@ import {
   useAccessPolicyOptions,
 } from "./components/settings/connector-account-policy-control.tsx";
 import { connectorsSearch$ } from "../../signals/okou-page/settings/connectors.ts";
-import { RemoteDirectoryCard } from "./remote-directory-card.tsx";
 import {
   RemoteCancelButton,
   RemoteDialogFooter,
@@ -565,7 +563,7 @@ function DevicePermissions({
 }
 
 interface DeviceOptionsProps {
-  readonly row?: DeviceRow;
+  readonly row: DeviceRow;
   readonly device: RemoteDeviceDirectoryItem;
 }
 function DeviceMenuTrigger({
@@ -597,7 +595,11 @@ function DeviceMenuTrigger({
   );
 }
 
-function ShareDeviceMenuItem({ device, row }: DeviceOptionsProps) {
+function ShareDeviceMenuItem({
+  device,
+}: {
+  readonly device: RemoteDeviceDirectoryItem;
+}) {
   const { t } = useTranslation();
   const share = useSet(editSharing$);
   if (!device.sharing) {
@@ -614,17 +616,15 @@ function ShareDeviceMenuItem({ device, row }: DeviceOptionsProps) {
       {t(($) => {
         return $.remoteDevices.shareDevice;
       })}
-      {row && (
-        <span className="ml-auto pl-2 text-right text-xs text-muted-foreground">
-          {t(($) => {
-            return scope === "private"
-              ? $.remoteDevices.onlyMe
-              : scope === "organization"
-                ? $.remoteDevices.wholeOrganization
-                : $.remoteDevices.specificMembers;
-          })}
-        </span>
-      )}
+      <span className="ml-auto pl-2 text-right text-xs text-muted-foreground">
+        {t(($) => {
+          return scope === "private"
+            ? $.remoteDevices.onlyMe
+            : scope === "organization"
+              ? $.remoteDevices.wholeOrganization
+              : $.remoteDevices.specificMembers;
+        })}
+      </span>
     </DropdownMenuItem>
   );
 }
@@ -633,7 +633,7 @@ function DeviceOptions({ device, row }: DeviceOptionsProps) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
   const policy = useDevicePolicy(device);
-  // Resolve switches before the popup mounts so Base UI focuses the first visible action.
+  // Resolve terminal availability before the popup mounts so Base UI focuses the first visible action.
   const linkFlags = useDeviceLinkFlags();
   const openRename = useSet(openRemoteDeviceRename$);
   const [deleting, remove] = useLoadableSet(deleteRemoteDevice$);
@@ -650,35 +650,25 @@ function DeviceOptions({ device, row }: DeviceOptionsProps) {
       }}
     >
       <DropdownMenu>
-        {row ? (
-          <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-3 py-3 @md:flex @md:gap-3 @md:px-4">
-            <DeviceRowContent device={device} {...row} />
-            <DeviceMenuTrigger device={device} />
-          </div>
-        ) : (
+        <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-3 py-3 @md:flex @md:gap-3 @md:px-4">
+          <DeviceRowContent device={device} {...row} />
           <DeviceMenuTrigger device={device} />
-        )}
+        </div>
         <DropdownMenuContent
           align="end"
-          className={
-            row ? "min-w-48 max-w-[var(--available-width)]" : undefined
-          }
+          className="min-w-48 max-w-[var(--available-width)]"
         >
-          {row && (
-            <>
-              <DeviceLinks device={device} menu {...linkFlags} />
-              <DevicePermissions
-                pending={policy.pending}
-                device={device}
-                row={row}
-                onChange={policy.onChange}
-              />
-            </>
-          )}
-          <ShareDeviceMenuItem device={device} row={row} />
+          <DeviceLinks device={device} menu {...linkFlags} />
+          <DevicePermissions
+            pending={policy.pending}
+            device={device}
+            row={row}
+            onChange={policy.onChange}
+          />
+          <ShareDeviceMenuItem device={device} />
           {!device.sharedWithMe && (
             <>
-              {(row || device.sharing) && <DropdownMenuSeparator />}
+              <DropdownMenuSeparator />
               <DropdownMenuItem
                 onClick={() => {
                   openRename(device.id);
@@ -741,7 +731,7 @@ function DeviceOptions({ device, row }: DeviceOptionsProps) {
           </Button>
         </RemoteDialogFooter>
       </DialogContent>
-      {row && policy.error && (
+      {policy.error && (
         <p role="alert" className="px-4 pb-2 text-xs text-destructive">
           {policy.error}
         </p>
@@ -926,15 +916,13 @@ function DeviceLink({
 }
 
 function useDeviceLinkFlags() {
-  const desktopEnabled = useLastResolved(desktopEnabled$);
   const terminalEnabled = useLastResolved(terminalEnabled$);
-  return { desktopEnabled, terminalEnabled };
+  return { terminalEnabled };
 }
 
 function DeviceLinks({
   device,
   menu = false,
-  desktopEnabled,
   terminalEnabled,
 }: {
   readonly device: RemoteDeviceDirectoryItem;
@@ -947,8 +935,7 @@ function DeviceLinks({
   const terminal = device.connections.find((item) => {
     return item.kind === "desktop" && item.supportsTerminal;
   });
-  const desktopLink = desktopEnabled &&
-    desktop &&
+  const desktopLink = desktop &&
     !(menu && device.services && device.sharedWithMe) &&
     (device.ownerAccess || deviceAccessAllowed(device, now(), "desktop")) && (
       <DeviceLink
@@ -990,11 +977,6 @@ function DeviceLinks({
   );
 }
 
-function CardResources({ id }: { readonly id: string }) {
-  const rows = useLastResolved(remoteHostStatusEnabled$);
-  return rows === false ? <NodeResources id={id} /> : null;
-}
-
 function RemoteDeviceDetails({
   device,
   time,
@@ -1027,7 +1009,6 @@ function RemoteDeviceDetails({
       </DialogHeader>
       <DialogBody className="-m-1 grid content-start gap-5 p-1">
         <div className="grid gap-4">
-          {device.supportsResources && <CardResources id={device.id} />}
           {device.sharedWithMe ? (
             <span className="text-sm text-muted-foreground">
               {t(($) => {
@@ -1341,44 +1322,14 @@ function DeviceRowContent({
 }
 
 function DeviceEntry({
-  rows,
   device,
-  selected,
-  search,
   time,
 }: {
   readonly device: RemoteDeviceDirectoryItem;
-  readonly rows: boolean;
-  readonly selected: boolean;
-  readonly search: string;
   readonly time: number;
 }) {
   const { t } = useTranslation();
-  const paired = device.connections.find(({ kind }) => {
-    return kind === "desktop" || kind === "ios";
-  });
-  const Icon =
-    connectionIcons[paired?.kind ?? device.connections[0]?.kind ?? "desktop"];
   const allowed = deviceAccessAllowed(device, time);
-  function description() {
-    if (device.sharedWithMe) {
-      return t(($) => {
-        return $.remoteDevices.sharedWithMe;
-      });
-    }
-    const kinds = [
-      ...new Set(
-        device.connections.map(({ kind }) => {
-          return connectionKindLabel(kind);
-        }),
-      ),
-    ];
-    return kinds.length
-      ? kinds.join(" · ")
-      : t(($) => {
-          return $.remoteDevices.noConnections;
-        });
-  }
   const summary = device.services
     ? serviceSummary(device.services, time, device.unifiedAccess)
     : allowed
@@ -1390,52 +1341,7 @@ function DeviceEntry({
       : t(($) => {
           return $.remoteDevices.off;
         });
-  if (rows) {
-    return <DeviceOptions device={device} row={{ allowed, summary }} />;
-  }
-  return (
-    <RemoteDirectoryCard
-      linkId={`remote-device-${device.id}`}
-      name={device.displayName}
-      linkLabel={device.displayName}
-      params={deviceLink(device.id, search).searchParams}
-      icon={<Icon size={18} aria-hidden />}
-      description={description()}
-      summary={
-        <span
-          className="flex min-w-0 items-center gap-1.5 tabular-nums"
-          aria-label={t(
-            ($) => {
-              return $.remoteDevices.policy;
-            },
-            {
-              device: device.displayName,
-              status: summary,
-            },
-          )}
-        >
-          <span
-            aria-hidden
-            className={cn(
-              "size-1.5 shrink-0 rounded-full",
-              allowed ? "bg-emerald-500" : "bg-muted-foreground/50",
-            )}
-          />
-          {t(($) => {
-            return device.ownerAccess || device.unifiedAccess
-              ? $.remoteDevices.agentAccess
-              : $.activity.context.access;
-          })}{" "}
-          · {summary}
-        </span>
-      }
-      actions={
-        selected || device.sharedWithMe ? null : (
-          <DeviceOptions device={device} />
-        )
-      }
-    />
-  );
+  return <DeviceOptions device={device} row={{ allowed, summary }} />;
 }
 
 export function useDeviceExpiry(
@@ -1473,9 +1379,7 @@ export function useDeviceExpiry(
 
 export function RemoteDeviceDirectory() {
   const { t } = useTranslation();
-  const id = useGet(selectedRemoteDeviceId$);
   const monitor = useSet(mountRemoteHostStatus$);
-  const enabled = useLastResolved(remoteHostStatusEnabled$);
   const load = useLoadable(remoteDeviceDirectory$);
   const devices = useLastResolved(remoteDeviceDirectory$);
   const editor = useGet(editingServices$);
@@ -1495,14 +1399,9 @@ export function RemoteDeviceDirectory() {
   });
   const time = now();
   const expiry = useDeviceExpiry(
-    enabled ||
-      visible?.some((d) => {
-        return Boolean(d.services);
-      })
-      ? visible?.filter((device) => {
-          return deviceAccessAllowed(device, time);
-        })
-      : undefined,
+    visible?.filter((device) => {
+      return deviceAccessAllowed(device, time);
+    }),
   );
   const loading = load.state === "loading" && !devices;
   return (
@@ -1530,24 +1429,11 @@ export function RemoteDeviceDirectory() {
         <RemoteDeviceLoadError />
       ) : visible?.length ? (
         <div
-          ref={enabled && hasDesktop ? monitor : undefined}
-          className={
-            enabled
-              ? "min-w-0 divide-y divide-divider overflow-hidden rounded-3xl border border-divider bg-card"
-              : "grid grid-cols-1 gap-3 @md:grid-cols-2 @2xl:grid-cols-3"
-          }
+          ref={hasDesktop ? monitor : undefined}
+          className="min-w-0 divide-y divide-divider overflow-hidden rounded-3xl border border-divider bg-card"
         >
           {visible.map((device) => {
-            return (
-              <DeviceEntry
-                rows={!!enabled}
-                key={device.id}
-                device={device}
-                selected={id === device.id}
-                search={search}
-                time={time}
-              />
-            );
+            return <DeviceEntry key={device.id} device={device} time={time} />;
           })}
         </div>
       ) : (

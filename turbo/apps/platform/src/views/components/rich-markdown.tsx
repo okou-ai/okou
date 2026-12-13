@@ -317,12 +317,14 @@ function MailDraftBatchLink({
   );
 }
 
+type MediaLinkProps = MarkdownAnchorProps & { readonly hoverCard?: boolean };
+
 function MediaLink({
   href,
   children,
   hoverCard = false,
   ...rest
-}: MarkdownAnchorProps & { readonly hoverCard?: boolean }) {
+}: MediaLinkProps) {
   const pageSignal = useGet(pageSignal$);
   const openArtifact = useSet(openMarkdownArtifact$);
   const openMailDraft = useSet(openThreadMailDraft$);
@@ -376,7 +378,7 @@ function MediaLink({
 }
 
 function MediaLinkWithHoverCard(props: MarkdownAnchorProps) {
-  return <MediaLink {...props} hoverCard />;
+  return <MediaLinkRenderer {...props} hoverCard />;
 }
 
 function ArtifactImage({
@@ -415,9 +417,7 @@ function PlainLinkRenderer(
   return <PlainLink {...rest}>{children}</PlainLink>;
 }
 
-function MediaLinkRenderer(
-  props: { children?: ReactNode } & MarkdownAnchorProps,
-) {
+function MediaLinkRenderer(props: MediaLinkProps) {
   const { children, ...rest } = props;
   const node = props.node;
   const chatThreadLink =

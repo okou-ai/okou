@@ -11,7 +11,7 @@ import {
   buttonVariants,
   cn,
 } from "@okouai/ui";
-import { useGet, useLastResolved, useSet } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import {
   ChevronDown,
   ChevronRight,
@@ -22,7 +22,6 @@ import {
 import { useTranslation } from "react-i18next";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import { openThreadDesktop$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
-import { desktopEnabled$ } from "../../signals/remote-desktop.ts";
 import { deviceAccessAllowed } from "../../signals/remote-devices.ts";
 import { remoteResourceSearchParams } from "../../signals/remote-resource-detail.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
@@ -53,7 +52,6 @@ function DeviceDetails({
 }) {
   const { t } = useTranslation();
   const openDesktop = useSet(openThreadDesktop$);
-  const canView = useLastResolved(desktopEnabled$);
   return (
     <>
       <Link
@@ -102,8 +100,7 @@ function DeviceDetails({
             {connection.supportsRemoteDesktop &&
               connection.kind === "desktop" &&
               (device.ownerAccess ||
-                deviceAccessAllowed(device, now(), "desktop")) &&
-              canView && (
+                deviceAccessAllowed(device, now(), "desktop")) && (
                 <Button
                   size="sm"
                   variant="quiet"

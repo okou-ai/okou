@@ -2035,36 +2035,4 @@ describe("Antigravity execution", () => {
       });
     },
   );
-
-  it("restores extended Antigravity firewall permissions when strictModelProviderFirewall is disabled", async () => {
-    const { actor, orgId, owner, provision } = prepareAntigravityMember();
-
-    await owner.run(async () => {
-      await provision();
-      await updateFeatureSwitchesForUser(
-        context,
-        { ...actor, orgId },
-        { [FeatureSwitchKey.StrictModelProviderFirewall]: false },
-      );
-
-      const launched = await fixture.sendChatRun(actor, {
-        prompt: "Check non-strict Antigravity firewall policy",
-        model: "gemini-4-neon",
-      });
-      const execution = await owner.executionInput(launched.runId);
-      expect(
-        execution.networkPolicies?.["model-provider:antigravity"],
-      ).toStrictEqual({
-        allow: [
-          "antigravity:cloud-code",
-          "antigravity:cloud-code-extended",
-          "antigravity:userinfo",
-          "antigravity:aicode-shadow",
-        ],
-        deny: [],
-        ask: [],
-        unknownPolicy: "deny",
-      });
-    });
-  });
 });

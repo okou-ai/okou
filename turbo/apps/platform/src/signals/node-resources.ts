@@ -37,7 +37,6 @@ type Traffic = {
 };
 export type ResourceSample = Infer<typeof snapshot> & {
   readonly traffic: readonly Traffic[];
-  readonly latency: number | null;
 };
 const current$ = state<
   { id: string; sample: ResourceSample | null | undefined } | undefined
@@ -110,7 +109,7 @@ const readResources$ = command(
   async (
     { get, set },
     id: string,
-    mode: "summary" | "preview" | "card",
+    mode: "summary" | "preview",
     signal: AbortSignal,
   ) => {
     const issued = await accept(
@@ -161,18 +160,13 @@ const readResources$ = command(
         if (mode === "summary") {
           return value;
         }
-        if (mode === "preview") {
-          const at = monotonicNow();
-          traffic = [
-            ...traffic.slice(-29).filter((point) => {
-              return at - point.at < 30_000;
-            }),
-            { at, tx: value.tx, rx: value.rx },
-          ];
-        }
-        const [ping] =
-          mode === "card" ? await Promise.allSettled([session.ping()]) : [];
-        signal.throwIfAborted();
+        const at = monotonicNow();
+        traffic = [
+          ...traffic.slice(-29).filter((point) => {
+            return at - point.at < 30_000;
+          }),
+          { at, tx: value.tx, rx: value.rx },
+        ];
         if (get(summaries$).has(id)) {
           set(updateSummary$, id, value);
         }
@@ -181,8 +175,6 @@ const readResources$ = command(
           sample: {
             ...value,
             traffic,
-            latency:
-              ping?.status === "fulfilled" ? Math.round(ping.value) : null,
           },
         });
       }
@@ -264,7 +256,6 @@ export const mountResources$ = onRef(
     if (!id) {
       return;
     }
-    const mode = element.dataset.preview === "true" ? "preview" : "card";
     const follow = () => {
       const signal = set(resetViewer$, parent);
       set(current$, { id, sample: undefined });
@@ -274,7 +265,7 @@ export const mountResources$ = onRef(
       setLoop(
         async () => {
           const [read] = await Promise.allSettled([
-            set(readResources$, id, mode, signal),
+            set(readResources$, id, "preview", signal),
           ]);
           signal.throwIfAborted();
           if (get(summaries$).has(id)) {

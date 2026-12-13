@@ -1,9 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import {
-  remoteDevicesContract,
-  type RemoteDeviceAccess,
-} from "@okouai/api-contracts/contracts/remote-devices";
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import {
@@ -66,18 +63,17 @@ async function setDeviceAccess(
   testCtx: TestContext,
   actor: ApiTestUser,
   deviceId: string,
-  body: RemoteDeviceAccess,
 ) {
   const client = setupApp({ context: testCtx, routes: remoteDevicesRoutes })(
     remoteDevicesContract,
   );
   await accept(
-    client.setAccess({
+    client.setServiceAccess({
       headers: sessionHeaders(testCtx, actor),
       params: { deviceId },
-      body,
+      body: { service: "mac", action: "allow", expiresIn: "always" },
     }),
-    [200],
+    [204],
   );
 }
 
@@ -238,12 +234,18 @@ describe("standalone Computer Use host directory", () => {
       await expect(
         findDesktopDevice(context, member, boundHost.hostId),
       ).resolves.toMatchObject({ accessAllowed: false });
-      const response = await accept(client.approveConnection(approval), [200]);
-      expect(response.body).toMatchObject({
-        id: boundHost.hostId,
-        accessAllowed: true,
-        accessExpiresAt: expect.any(String),
-      });
+      await accept(
+        client.setServiceAccess({
+          headers: approval.headers,
+          params: { deviceId: boundHost.hostId },
+          body: {
+            service: "mac",
+            action: "approve",
+            threadId: sent.body.threadId,
+          },
+        }),
+        [204],
+      );
 
       mockClerkMembership(context, member, "org:member");
       const allowedDirectory = await api.listComputerUseHosts({
@@ -293,7 +295,7 @@ describe("standalone Computer Use host directory", () => {
       }),
       [200],
     );
-    await setDeviceAccess(context, owner, first.hostId, { mode: "always" });
+    await setDeviceAccess(context, owner, first.hostId);
     const again = await api.startComputerUseHost(owner, {
       installationId,
       hostName: "Studio",
@@ -304,7 +306,9 @@ describe("standalone Computer Use host directory", () => {
     ).resolves.toMatchObject({
       id: first.hostId,
       displayName: "Recording room",
-      accessAllowed: true,
+      services: expect.arrayContaining([
+        expect.objectContaining({ service: "fs", action: "allow" }),
+      ]),
     });
     await expect(
       findDesktopDevice(context, owner, second.hostId),

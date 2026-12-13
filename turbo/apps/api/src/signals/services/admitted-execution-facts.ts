@@ -26,7 +26,6 @@ export interface AdmittedExecutionFacts {
   readonly featureFlags: {
     readonly [FeatureSwitchKey.ArtifactThreePointTiming]: boolean;
   };
-  readonly liveAgentContext?: boolean;
   readonly okouToken: string;
   readonly limitsPresentationSlides?: boolean;
   readonly disabledPaidTools: readonly PaidToolId[];

@@ -280,24 +280,23 @@ describe("member audit history", () => {
       }),
       [200],
     );
-    const expiresAt = new Date(now() + 3_600_000).toISOString();
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      await accept(
-        devices.setAccess({
-          headers,
-          params: { deviceId },
-          body: { mode: "until", expiresAt },
-        }),
-        [200],
-      );
-    }
+    mockNow(new Date("2026-12-10T08:00:00.000Z"));
+    const expiresAt = "2026-12-10T09:00:00.000Z";
     await accept(
-      devices.setAccess({
+      devices.setServiceAccess({
         headers,
         params: { deviceId },
-        body: { mode: "denied" },
+        body: { service: "mac", action: "allow", expiresIn: "1h" },
       }),
-      [200],
+      [204],
+    );
+    await accept(
+      devices.setServiceAccess({
+        headers,
+        params: { deviceId },
+        body: { service: "mac", action: "deny" },
+      }),
+      [204],
     );
     await accept(devices.delete({ headers, params: { deviceId } }), [204]);
     const result = await accept(
@@ -313,6 +312,7 @@ describe("member audit history", () => {
         actorUserId: owner.userId,
         details: {
           displayName: "Production server",
+          permission: "mac",
           allowed: true,
           expiresAt,
         },
@@ -320,7 +320,7 @@ describe("member audit history", () => {
     ]);
   });
 
-  it("audits quick device approvals only when they grant or extend access", async () => {
+  it("audits quick service approvals only when granted and binds them to the owning chat", async () => {
     const owner = actor();
     await signIn(owner);
     mockNow(new Date("2026-12-10T08:00:00.000Z"));
@@ -340,58 +340,20 @@ describe("member audit history", () => {
       { ...owner, email: "member@example.test", orgRole: "org:member" },
       { hostName: "Approval device" },
     );
-    const approve = async () => {
-      return (
-        await accept(
-          devices.approveConnection({
-            headers,
-            params: { threadId: thread.body.id },
-            body: { deviceId },
-          }),
-          [200],
-        )
-      ).body;
-    };
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      await expect(approve()).resolves.toMatchObject({
-        accessAllowed: true,
-        accessExpiresAt: "2026-12-10T09:00:00.000Z",
+    const approve = () => {
+      return devices.setServiceAccess({
+        headers,
+        params: { deviceId },
+        body: { service: "mac", action: "approve", threadId: thread.body.id },
       });
-    }
-    mockNow(new Date("2026-12-10T08:30:00.000Z"));
-    await expect(approve()).resolves.toMatchObject({
-      accessAllowed: true,
-      accessExpiresAt: "2026-12-10T09:30:00.000Z",
-    });
+    };
+    await accept(approve(), [204]);
+    await accept(approve(), [404]);
     await accept(
-      devices.setAccess({
+      devices.setServiceAccess({
         headers,
         params: { deviceId },
-        body: { mode: "until", expiresAt: "2026-12-10T10:00:00.000Z" },
-      }),
-      [200],
-    );
-    await expect(approve()).resolves.toMatchObject({
-      accessAllowed: true,
-      accessExpiresAt: "2026-12-10T10:00:00.000Z",
-    });
-    await accept(
-      devices.setAccess({
-        headers,
-        params: { deviceId },
-        body: { mode: "always" },
-      }),
-      [200],
-    );
-    await expect(approve()).resolves.toMatchObject({
-      accessAllowed: true,
-      accessExpiresAt: null,
-    });
-    await accept(
-      devices.approveConnection({
-        headers,
-        params: { threadId: randomUUID() },
-        body: { deviceId },
+        body: { service: "mac", action: "approve", threadId: randomUUID() },
       }),
       [404],
     );
@@ -409,24 +371,6 @@ describe("member audit history", () => {
         };
       }),
     ).toStrictEqual([
-      {
-        action: "device.access_changed",
-        allowed: true,
-        expiresAt: undefined,
-        threadId: null,
-      },
-      {
-        action: "device.access_changed",
-        allowed: true,
-        expiresAt: "2026-12-10T10:00:00.000Z",
-        threadId: null,
-      },
-      {
-        action: "device.access_changed",
-        allowed: true,
-        expiresAt: "2026-12-10T09:30:00.000Z",
-        threadId: thread.body.id,
-      },
       {
         action: "device.access_changed",
         allowed: true,
@@ -458,12 +402,12 @@ describe("member audit history", () => {
       [200],
     );
     for (const body of [
-      { mode: "for", hours: 1 },
-      { mode: "always" },
+      { service: "mac", action: "allow", expiresIn: "1h" },
+      { service: "mac", action: "allow", expiresIn: "always" },
     ] as const) {
       await accept(
-        devices.setAccess({ headers, params: { deviceId }, body }),
-        [200],
+        devices.setServiceAccess({ headers, params: { deviceId }, body }),
+        [204],
       );
     }
     const manual = setupApp({ context, routes: builtinConnectorsRoutes })(

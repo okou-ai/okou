@@ -86,8 +86,6 @@ export function signNodeTicket(
     readonly maxTtlSeconds?: number;
     /** Absolute owner-grant deadline, independent of short-lived ticket renewal. */
     readonly accessDeadline?: number | undefined;
-    /** Restricts the ticket to the node's loopback link (`link: "loopback"`). */
-    readonly loopbackOnly: boolean;
     readonly managedPort?: number;
     readonly delegation?: NodeTunnelPipeGrant;
   },
@@ -130,11 +128,9 @@ export function signNodeTicket(
           link: `relay:delegate:${params.delegation.pipeId}`,
           grant: params.delegation,
         }
-      : params.loopbackOnly
-        ? { link: "loopback" }
-        : params.managedPort
-          ? { link: `relay:${accessor}:${params.managedPort}` }
-          : {}),
+      : params.managedPort
+        ? { link: `relay:${accessor}:${params.managedPort}` }
+        : {}),
   })}`;
   const signature = sign(
     null,

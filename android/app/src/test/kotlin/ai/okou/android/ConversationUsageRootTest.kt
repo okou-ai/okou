@@ -2,6 +2,7 @@ package ai.okou.android
 
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -123,12 +124,14 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    @OptIn(ExperimentalTestApi::class)
     fun extraSmallReplyActionsUseCompactPitchCenterGlyphsAndTrimFinishSpacing() {
         ConversationUsageApiFixture(app.fixture)
         app.responseGate.countDown()
         awaitText("Personal chat")
         compose.onNodeWithText("Personal chat").performClick()
         awaitText("148")
+        compose.waitUntilExactlyOneExists(hasContentDescription("Fork from here"), 10_000)
 
         val reply = compose.onNodeWithText(USAGE_REPLY).getUnclippedBoundsInRoot()
         val actions = compose.onNodeWithTag("conversation_reply_actions").getUnclippedBoundsInRoot()
@@ -139,6 +142,8 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
                 useUnmergedTree = true,
             )
         val shareButton = compose.onNode(hasContentDescription("Share reply") and hasClickAction())
+        val forkButton =
+            compose.onNode(hasContentDescription("Fork from here") and hasClickAction())
         val usageButton = compose.onNodeWithContentDescription("Credit usage")
         val usageText = compose.onNodeWithText("148", useUnmergedTree = true)
         val finishMark =
@@ -148,11 +153,13 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(32.dp, actions.bottom - actions.top)
         copyButton.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
         shareButton.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
+        forkButton.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
         usageButton.assertTouchHeightIsEqualTo(48.dp)
 
         val copyButtonBounds = copyButton.getUnclippedBoundsInRoot()
         val copyGlyphBounds = copyGlyph.getUnclippedBoundsInRoot()
         val shareButtonBounds = shareButton.getUnclippedBoundsInRoot()
+        val forkButtonBounds = forkButton.getUnclippedBoundsInRoot()
         val usageButtonBounds = usageButton.getUnclippedBoundsInRoot()
         val usageTextBounds = usageText.getUnclippedBoundsInRoot()
 
@@ -172,7 +179,8 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             1f,
         )
         assertEquals(32f, (shareButtonBounds.left - copyButtonBounds.left).value, 1f)
-        assertEquals(0f, (usageButtonBounds.left - shareButtonBounds.right).value, 1f)
+        assertEquals(32f, (forkButtonBounds.left - shareButtonBounds.left).value, 1f)
+        assertEquals(0f, (usageButtonBounds.left - forkButtonBounds.right).value, 1f)
         assertEquals(32f, (usageButtonBounds.bottom - usageButtonBounds.top).value, 1f)
         assertEquals(
             (actions.top + actions.bottom).value / 2f,
