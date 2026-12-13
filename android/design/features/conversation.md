@@ -930,6 +930,30 @@ link. For absolute links, check the normalized path and host. An R2 storage
 host warrants a warning with or without an explicit port, including port
 zero. An ordinary URL with an artifact path only in a query parameter
 needs no warning.
+In a title, recognize HTTP and HTTPS in any ASCII letter case. Keep paired
+parentheses, brackets and apostrophes inside external URLs. An artifact
+path in such a URL does not warrant a warning. A separate managed link
+still does, even when its Markdown label immediately follows the URL.
+When deciding whether a bracketed label has a Markdown destination, use
+the publisher's Unicode case folding for the scheme. This check determines
+where the preceding URL ends. It does not expand which schemes start a URL.
+For links starting inside the title, include the closing bracket and
+adjacent prose when deciding where the link ends. The publisher removes
+file parts before this check. A link starting in the prose alone does not
+overlap the title.
+
+When a supplementary letter or digit follows an unmatched `)` or `]`,
+older publishers can split the URL there. Newer publishers keep the
+character in the URL. While both are supported, warn if either can
+rewrite a file reference.
+
+The publisher may recognize a letter or digit that the device's Unicode
+version does not yet classify. Check whether continuing the URL through
+that character would also identify a managed file. A new symbol can end
+one URL while a new letter continues the next, so also check the separate
+URLs recognized by the device. If only one interpretation identifies a
+possible file, the preview can give an extra warning. An unknown character
+alone does not warrant a warning.
 
 Keep internal context, run provenance and source identifiers out of the
 preview. Use the public quote content without private source labels. Check
@@ -1010,6 +1034,31 @@ created with the [shared compact panel transition](../shared/components.md#motio
   or `:0`. An unrelated host with port zero, an ordinary title URL ending
   in `?next=/artifacts/info#` or a project named `Reports/artifacts` followed
   by a skill must stay clear.
+- In a prompt and a feedback note, use a project title containing an
+  upload URL starting with `HTTPS://`. Verify the warning appears.
+  Replace it with `https://example.org/docs(v2)/artifacts/ab12cd34ef.pdf`
+  or `HTTPS://example.org/browse?next=/artifacts/info#` and verify the
+  warning clears. Append `[report](/artifacts/ab12cd34ef.pdf)` to the
+  external URL and verify the warning returns.
+- In `https://example.org/docs[report](httpſ://example.org)v1/artifacts/ab12cd34ef.pdf`,
+  the long s (U+017F) counts as an s for the Markdown boundary. Verify
+  that the separate artifact path warns. Replace the destination with
+  `v2` and verify the whole path stays in the external URL.
+- Follow a project named `https://app.okou.ai/docs` immediately with
+  `/../artifacts/ab12cd34ef.pdf`. The published URL includes `docs]/../`
+  and resolves to an artifact. Check for the warning, including with an
+  intervening attachment. Insert a space before the suffix and verify
+  the warning clears.
+- In a prompt and a feedback note, check that
+  `https://api.okou.ai/docs)𠀀/../api/web/file-url?file_id=<id>` warns
+  after path normalization. While older publishers are supported,
+  `https://example.org/docs)𠀀/artifacts/ab12cd34ef.pdf` also warns.
+  An ordinary `https://example.org/docs]𝟚/info` stays clear. A separate
+  managed Markdown link immediately after it still warns.
+- On a device with older Unicode data, repeat the upload check with
+  `docs)Ᲊ/../` (U+1C89). Verify that the warning appears and that
+  `https://example.org/docs)Ᲊ/info` stays clear. Repeat both checks with
+  `https://example.org/)␧` (U+2427) immediately before the URL.
 - With an attachment between a suggestion and its quote, compare the
   preview to the shared suggestion title, rationale and note.
 - Select a prompt with an unknown note or malformed reference next to readable

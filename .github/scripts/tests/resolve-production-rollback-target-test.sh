@@ -69,6 +69,7 @@ connector_skill_view_floor=$(<"${repo_root}/.github/rollback-floors/custom-conne
 member_connector_policy_floor=$(<"${repo_root}/.github/rollback-floors/member-connector-account-policy")
 optional_storage_mount_path_floor=$(<"${repo_root}/.github/rollback-floors/optional-storage-mount-path-completion-reader")
 feishu_active_installation_api_floor=$(<"${repo_root}/.github/rollback-floors/feishu-active-installation-api")
+artifact_url_scanner_floor=$(<"${repo_root}/.github/rollback-floors/artifact-url-scanner-api")
 
 cat >"${fake_bin}/git" <<'SH'
 #!/usr/bin/env bash
@@ -588,6 +589,13 @@ case "${1:-}" in
           [ "${MOCK_FEISHU_ACTIVE_INSTALLATION_API_VALID:-1}" = "1" ]
         fi
         ;;
+      "$MOCK_ARTIFACT_URL_SCANNER_FLOOR")
+        case "${4:-}" in
+          origin/main) [ "${MOCK_ARTIFACT_URL_SCANNER_ON_MAIN:-1}" = "1" ] ;;
+          "$TARGET_COMMIT") [ "${MOCK_ARTIFACT_URL_SCANNER_TARGET_VALID:-1}" = "1" ] ;;
+          *) exit 1 ;;
+        esac
+        ;;
       "$MOCK_MEMBER_MEMORY_PROTOCOL_FLOOR")
         if [ "${4:-}" = "origin/main" ]; then
           [ "${MOCK_MEMBER_MEMORY_PROTOCOL_ON_MAIN:-1}" = "1" ]
@@ -1017,6 +1025,10 @@ case "${1:-}" in
         [ "${MOCK_FEISHU_ACTIVE_INSTALLATION_API_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_FEISHU_ACTIVE_INSTALLATION_API_COMMIT-$MOCK_FEISHU_ACTIVE_INSTALLATION_API_FLOOR}"
         ;;
+      "origin/main:.github/rollback-floors/artifact-url-scanner-api")
+        [ "${MOCK_ARTIFACT_URL_SCANNER_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_ARTIFACT_URL_SCANNER_COMMIT-$MOCK_ARTIFACT_URL_SCANNER_FLOOR}"
+        ;;
       "origin/main:.github/rollback-floors/member-memory-dual-writer")
         [ "${MOCK_MEMBER_MEMORY_PROTOCOL_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_MEMBER_MEMORY_PROTOCOL_COMMIT-$MOCK_MEMBER_MEMORY_PROTOCOL_FLOOR}"
@@ -1265,6 +1277,7 @@ run_resolver() {
     MOCK_MEMBER_CONNECTOR_POLICY_FLOOR="$member_connector_policy_floor" \
     MOCK_OPTIONAL_STORAGE_MOUNT_PATH_FLOOR="$optional_storage_mount_path_floor" \
     MOCK_FEISHU_ACTIVE_INSTALLATION_API_FLOOR="$feishu_active_installation_api_floor" \
+    MOCK_ARTIFACT_URL_SCANNER_FLOOR="$artifact_url_scanner_floor" \
     MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_FLOOR="$official_workflow_bundle_reader_floor" \
     MOCK_REGISTRY_ARCHIVE_READER_FLOOR="$registry_archive_reader_floor" \
     MOCK_STARTUP_INPUTS_FLOOR="$startup_inputs_floor" \
@@ -1375,6 +1388,15 @@ assert_failure() {
     fail "missing failure message: ${expected_message}"
   fi
 }
+
+# Reject publishers that could copy an external URL suffix without a preview warning.
+for scanner_case in \
+  "MOCK_ARTIFACT_URL_SCANNER_TARGET_VALID=0|Rollback API target predates the artifact URL scanner fix" \
+  "MOCK_ARTIFACT_URL_SCANNER_AVAILABLE=0|Cannot read the artifact URL scanner rollback floor from main" \
+  "MOCK_ARTIFACT_URL_SCANNER_COMMIT=invalid|Missing or invalid artifact URL scanner rollback floor" \
+  "MOCK_ARTIFACT_URL_SCANNER_ON_MAIN=0|Artifact URL scanner rollback floor is not on main"; do
+  queue_rejection "${scanner_case#*|}" '^(curl|ssh) ' '' '' "${scanner_case%%|*}"
+done
 
 # Identity constraints require the prepared writer, including during rollback.
 # Representative git-log loader error matrix: invalid history and old writers
