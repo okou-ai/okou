@@ -1780,8 +1780,6 @@
     },
     "browserInput": {
       "applyFailed": "無法新增資訊。",
-      "applying": "正在新增資訊",
-      "applyingDescription": "瀏覽器正在完成這個請求。",
       "cancel": "取消",
       "cancelFailed": "無法取消這個請求。",
       "cancelled": "請求已取消",

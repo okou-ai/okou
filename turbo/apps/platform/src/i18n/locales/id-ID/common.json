@@ -1780,8 +1780,6 @@
     },
     "browserInput": {
       "applyFailed": "Informasi tidak dapat ditambahkan. Isian Anda masih tersedia.",
-      "applying": "Menambahkan informasi",
-      "applyingDescription": "Browser sedang menyelesaikan permintaan ini.",
       "cancel": "Batal",
       "cancelFailed": "Permintaan tidak dapat dibatalkan.",
       "cancelled": "Permintaan dibatalkan",

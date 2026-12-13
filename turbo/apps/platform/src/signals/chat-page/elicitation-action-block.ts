@@ -29,7 +29,7 @@ import {
   createCardSignalsRegistry,
   type CardSignalsRegistry,
 } from "./card-signal-map.ts";
-import { parseTrustedPlatformUrl } from "./trusted-platform-url.ts";
+import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
 
 export interface ElicitationActionDescriptor {
   readonly requestId: string;
@@ -74,21 +74,17 @@ type ElicitationActionCardSignalsRegistry = CardSignalsRegistry<
   ElicitationActionSignals
 >;
 
-export function elicitationActionResourceKey(
+function elicitationActionResourceKey(
   descriptor: ElicitationActionDescriptor,
 ): string {
   return `${MCP_ELICITATION_PATH_PREFIX}/${descriptor.requestId}?payload=${descriptor.encodedPayload}&threadId=${descriptor.threadId}`;
 }
 
 export function parseElicitationActionUrl(
-  value: string,
+  { url, value }: TrustedPlatformLink,
   context: ChatActionContext | undefined,
 ): ChatActionParseResult<ElicitationActionDescriptor> {
   if (!value.includes(`${MCP_ELICITATION_PATH_PREFIX}/`)) {
-    return { status: "unrelated" };
-  }
-  const url = parseTrustedPlatformUrl(value);
-  if (!url) {
     return { status: "unrelated" };
   }
   if (!url.pathname.startsWith(`${MCP_ELICITATION_PATH_PREFIX}/`)) {

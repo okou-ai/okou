@@ -31,7 +31,7 @@ import {
   createTextPreviewComputedFromBlob,
   type TextPreviewComputed,
 } from "../text-preview.ts";
-import { parseTrustedPlatformUrl } from "./trusted-platform-url.ts";
+import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
 import { isConnectorChangedPayloadFor } from "../connector-change.ts";
 import { setAblyInvalidationLoop$, setAblyPayloadLoop$ } from "../realtime.ts";
 
@@ -149,11 +149,10 @@ export type MailDraftCardSignalsRegistry = CardSignalsRegistry<
   MailDraftSignals
 >;
 
-export function parseMailDraftUrl(value: string): MailDraftDescriptor | null {
-  const url = parseTrustedPlatformUrl(value);
-  if (!url) {
-    return null;
-  }
+export function parseMailDraftUrl({
+  url,
+  value,
+}: TrustedPlatformLink): MailDraftDescriptor | null {
   const match = url.pathname.match(
     /^\/mail\/drafts\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/?$/iu,
   );

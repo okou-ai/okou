@@ -1,9 +1,5 @@
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
-import {
-  BROWSER_USER_ACTION_MAX_VALUE_LENGTH,
-  BROWSER_USER_ACTION_MAX_FILE_BYTES,
-  BROWSER_USER_ACTION_MAX_FILES,
-} from "@okouai/api-contracts/validators/browser-user-actions";
+import { BROWSER_USER_ACTION_MAX_VALUE_LENGTH } from "@okouai/api-contracts/validators/browser-user-actions";
 import type { BrowserUserActionResponse } from "@okouai/api-contracts/contracts/browser-user-actions";
 import { cn } from "@okouai/ui";
 import { Checkbox } from "@okouai/ui/components/ui/checkbox";
@@ -35,13 +31,13 @@ import type { FormEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
-  fileDraftIsValid,
-  type BrowserCheckboxDraft,
-  type BrowserColorDraft,
-  type BrowserFileDraft,
-  type BrowserRadioDraft,
-  type BrowserRangeDraft,
-  type BrowserSelectChoiceDraft,
+  browserCheckboxSelection,
+  browserInputFieldsValid,
+  browserRadioSelection,
+  exceedsBrowserFileLimit,
+  browserSelectSelection,
+  currentRangeChoice,
+  type BrowserFieldDraft,
   type BrowserInputEntry,
   type BrowserUserActionRequestState,
   type BrowserUserActionSignals,
@@ -216,20 +212,6 @@ function StateFromRequest({
   }
 
   const { action } = request;
-  if (action.state === "applying") {
-    return (
-      <ActionState
-        icon={<Loader2 size={20} className="animate-spin" />}
-        title={t(($) => {
-          return $.chat.browserInput.applying;
-        })}
-        description={t(($) => {
-          return $.chat.browserInput.applyingDescription;
-        })}
-        variant={variant}
-      />
-    );
-  }
   if (action.state === "stale") {
     return (
       <ActionState
@@ -414,31 +396,23 @@ function DraftClearingState({
 
 type PendingBrowserInputField = PendingBrowserInputAction["fields"][number];
 
-interface BrowserInputEditProps {
+interface BrowserControlProps {
   readonly field: PendingBrowserInputField;
-  readonly draft: ReadonlyMap<string, string>;
+  readonly draft: BrowserFieldDraft | undefined;
   readonly busy: boolean;
-  readonly onUpdate: (key: string, value: string) => void;
-  readonly onRemove: (key: string) => void;
-}
-
-interface BrowserColorEditProps {
-  readonly colorDraft: ReadonlyMap<string, BrowserColorDraft>;
-  readonly onUpdateColor: (key: string, choice: BrowserColorDraft) => void;
-  readonly onRemoveColor: (key: string) => void;
+  readonly inputId: string;
+  readonly describedBy: string;
+  readonly onEdit: (edit: BrowserFieldDraft) => void;
 }
 
 function BrowserInputControl({
   field,
   draft,
   busy,
-  onUpdate,
+  onEdit,
   inputId,
   describedBy,
-}: BrowserInputEditProps & {
-  readonly inputId: string;
-  readonly describedBy: string;
-}) {
+}: BrowserControlProps) {
   const required = field.required || field.control.siteRequired;
   const maxLength = Math.min(
     field.control.maxLength ?? BROWSER_USER_ACTION_MAX_VALUE_LENGTH,
@@ -453,10 +427,10 @@ function BrowserInputControl({
         required={required}
         minLength={field.control.minLength}
         maxLength={maxLength}
-        value={draft.get(field.key) ?? ""}
+        value={draft?.text ?? ""}
         disabled={busy}
         onChange={(event) => {
-          onUpdate(field.key, event.currentTarget.value);
+          onEdit({ text: event.currentTarget.value });
         }}
       />
     );
@@ -496,143 +470,33 @@ function BrowserInputControl({
           ? field.control.step
           : undefined
       }
-      value={draft.get(field.key) ?? ""}
+      value={draft?.text ?? ""}
       disabled={busy}
       onChange={(event) => {
-        const value = event.currentTarget.value;
-        onUpdate(field.key, value);
+        onEdit({ text: event.currentTarget.value });
       }}
     />
   );
 }
 
-function requiredRangesSatisfied(
-  action: PendingBrowserInputAction,
-  rangeDraft: ReadonlyMap<string, BrowserRangeDraft>,
-): boolean {
-  return action.fields.every((field) => {
-    if (field.fieldKind !== "range") {
-      return true;
-    }
-    const observed = field.control.rangeValue;
-    if (!observed) {
-      return false;
-    }
-    const choice = rangeDraft.get(field.key);
-    return choice
-      ? choice.observedValue === observed &&
-          choice.observedMin === field.control.min &&
-          choice.observedMax === field.control.max &&
-          choice.observedStep === field.control.step &&
-          choice.value.length > 0
-      : !field.required && !field.control.siteRequired;
-  });
-}
-
-function requiredColorsSatisfied(
-  action: PendingBrowserInputAction,
-  colorDraft: ReadonlyMap<string, BrowserColorDraft>,
-): boolean {
-  return action.fields.every((field) => {
-    if (field.fieldKind !== "color") {
-      return true;
-    }
-    const observed = field.control.colorValue;
-    if (field.control.colorMode !== "opaque-srgb" || !observed) {
-      return false;
-    }
-    const choice = colorDraft.get(field.key);
-    return choice
-      ? choice.observedColor === observed &&
-          /^#[0-9a-f]{6}$/u.test(choice.value)
-      : !field.required && !field.control.siteRequired;
-  });
-}
-
-function requiredFilesSatisfied(
-  action: PendingBrowserInputAction,
-  fileDraft: ReadonlyMap<string, BrowserFileDraft>,
-): boolean {
-  return action.fields.every((field) => {
-    return (
-      field.fieldKind !== "file" ||
-      fileDraftIsValid(field, fileDraft.get(field.key))
-    );
-  });
-}
-
-function BrowserFileActions({
-  field,
-  existing,
-  draft,
-  busy,
-  onRemove,
-}: {
-  readonly field: PendingBrowserInputField;
-  readonly existing: readonly {
-    readonly name: string;
-    readonly size: number;
-  }[];
-  readonly draft: BrowserFileDraft | undefined;
-  readonly busy: boolean;
-  readonly onRemove: (key: string) => void;
-}) {
-  const { t } = useTranslation();
-  return draft && (existing.length > 0 || !field.required) ? (
-    <Button
-      type="button"
-      size="xs"
-      variant="link"
-      disabled={busy}
-      onClick={() => {
-        return onRemove(field.key);
-      }}
-    >
-      {t(($) => {
-        return $.chat.browserInput.fileLeave;
-      })}
-    </Button>
-  ) : null;
-}
-
 function BrowserFileControl({
   field,
-  fileDraft,
+  draft: edits,
   busy,
   inputId,
   describedBy,
-  onUpdate,
-  onRemove,
-}: {
-  readonly field: PendingBrowserInputField;
-  readonly fileDraft: ReadonlyMap<string, BrowserFileDraft>;
-  readonly busy: boolean;
-  readonly inputId: string;
-  readonly describedBy: string;
-  readonly onUpdate: (key: string, draft: BrowserFileDraft) => void;
-  readonly onRemove: (key: string) => void;
-}) {
+  onEdit,
+}: BrowserControlProps) {
   const { t } = useTranslation();
   const fingerprint = field.control.fileSetFingerprint;
   const existing = field.control.files ?? [];
-  const draft = fileDraft.get(field.key);
-  const selected =
-    draft?.operation === "clear"
-      ? []
-      : draft?.operation === "replace"
-        ? draft.files
-        : existing;
-  const limit =
-    draft?.operation === "replace" &&
-    (draft.files.length >
-      (field.control.multiple ? BROWSER_USER_ACTION_MAX_FILES : 1) ||
-      draft.files.reduce((sum, file) => {
-        return sum + file.size;
-      }, 0) > BROWSER_USER_ACTION_MAX_FILE_BYTES);
+  const draft = edits?.file;
+  const selected = draft?.files ?? existing;
+  const limit = draft && exceedsBrowserFileLimit(field, draft.files);
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <Input
-        key={draft?.operation ?? "untouched"}
+        key={draft ? "replace" : "untouched"}
         type="file"
         id={inputId}
         name={field.key}
@@ -646,11 +510,7 @@ function BrowserFileControl({
           }
           const files = [...(event.currentTarget.files ?? [])];
           if (files.length) {
-            onUpdate(field.key, {
-              operation: "replace",
-              files,
-              observedFingerprint: fingerprint,
-            });
+            onEdit({ file: { files, observedFingerprint: fingerprint } });
           }
         }}
       />
@@ -671,152 +531,22 @@ function BrowserFileControl({
           })}
         </p>
       )}
-      <BrowserFileActions
-        field={field}
-        existing={existing}
-        draft={draft}
-        busy={busy}
-        onRemove={onRemove}
-      />
+      {draft && (existing.length > 0 || !field.required) && (
+        <Button
+          type="button"
+          size="xs"
+          variant="link"
+          disabled={busy}
+          onClick={() => {
+            onEdit({ file: undefined });
+          }}
+        >
+          {t(($) => {
+            return $.chat.browserInput.fileLeave;
+          })}
+        </Button>
+      )}
     </div>
-  );
-}
-
-function requiredSelectsSatisfied(
-  action: PendingBrowserInputAction,
-  choiceDraft: ReadonlyMap<string, BrowserSelectChoiceDraft>,
-): boolean {
-  return action.fields.every((field) => {
-    if (field.fieldKind !== "select") {
-      return true;
-    }
-    const saved = choiceDraft.get(field.key);
-    const choice =
-      saved?.optionSetFingerprint === field.control.optionSetFingerprint
-        ? saved
-        : undefined;
-    if (!field.required && !field.control.siteRequired) {
-      return true;
-    }
-    const options = field.control.options;
-    if (!options) {
-      return false;
-    }
-    const selected =
-      choice?.optionIndexes ??
-      options
-        .filter((option) => {
-          return option.selected;
-        })
-        .map((option) => {
-          return option.index;
-        });
-    return (
-      selected.every((index) => {
-        const option = options[index];
-        return option && !option.disabled;
-      }) &&
-      selected.some((index) => {
-        const option = options[index];
-        return option && !option.disabled && !option.empty;
-      })
-    );
-  });
-}
-
-function radioChoiceIsValid(
-  options: NonNullable<PendingBrowserInputField["control"]["radioOptions"]>,
-  selectedIndex: number,
-  choice: BrowserRadioDraft | undefined,
-): boolean {
-  if (!choice) {
-    return true;
-  }
-  if (
-    choice.memberIndex >= options.length ||
-    options[choice.memberIndex]?.disabled
-  ) {
-    return false;
-  }
-  return (
-    choice.memberIndex !== -1 ||
-    selectedIndex === -1 ||
-    !options[selectedIndex]?.disabled
-  );
-}
-
-function requiredRadiosSatisfied(
-  action: PendingBrowserInputAction,
-  radioDraft: ReadonlyMap<string, BrowserRadioDraft>,
-): boolean {
-  return action.fields.every((field) => {
-    if (field.fieldKind !== "radio") {
-      return true;
-    }
-    const options = field.control.radioOptions;
-    const fingerprint = field.control.radioGroupFingerprint;
-    if (!options || !fingerprint) {
-      return false;
-    }
-    const selectedIndex = options.findIndex((option) => {
-      return option.selected;
-    });
-    const saved = radioDraft.get(field.key);
-    const choice =
-      saved?.groupFingerprint === fingerprint &&
-      saved.observedSelectedIndex === selectedIndex
-        ? saved
-        : undefined;
-    if (!radioChoiceIsValid(options, selectedIndex, choice)) {
-      return false;
-    }
-    return (
-      !(field.required || field.control.siteRequired) ||
-      ((choice?.memberIndex ?? selectedIndex) >= 0 &&
-        !options[choice?.memberIndex ?? selectedIndex]?.disabled)
-    );
-  });
-}
-
-function requiredCheckboxesSatisfied(
-  action: PendingBrowserInputAction,
-  checkboxDraft: ReadonlyMap<string, BrowserCheckboxDraft>,
-): boolean {
-  return action.fields.every((field) => {
-    if (field.fieldKind !== "checkbox") {
-      return true;
-    }
-    const observed = field.control.checked;
-    if (observed === undefined) {
-      return false;
-    }
-    const saved = checkboxDraft.get(field.key);
-    const choice = saved?.observedChecked === observed ? saved : undefined;
-    return (
-      !(field.required || field.control.siteRequired) ||
-      (choice?.checked ?? observed)
-    );
-  });
-}
-
-function selectedSelectIndices(
-  field: PendingBrowserInputField,
-  choice: BrowserSelectChoiceDraft | undefined,
-): readonly number[] {
-  if (
-    choice &&
-    choice.optionSetFingerprint === field.control.optionSetFingerprint
-  ) {
-    return choice.optionIndexes;
-  }
-  return (
-    field.control.options
-      ?.filter((option) => {
-        return option.selected;
-      })
-      .map((option) => {
-        return option.index;
-      }) ?? []
   );
 }
 
@@ -832,30 +562,19 @@ function selectedEnabledOptionIndices(control: HTMLSelectElement): number[] {
 
 function BrowserSelectControl({
   field,
-  choiceDraft,
+  draft,
   busy,
   inputId,
   describedBy,
-  onUpdate,
-  onRemove,
-}: {
-  readonly field: PendingBrowserInputField;
-  readonly choiceDraft: ReadonlyMap<string, BrowserSelectChoiceDraft>;
-  readonly busy: boolean;
-  readonly inputId: string;
-  readonly describedBy: string;
-  readonly onUpdate: (
-    key: string,
-    indices: readonly number[],
-    optionSetFingerprint: string,
-  ) => void;
-  readonly onRemove: (key: string) => void;
-}) {
+  onEdit,
+}: BrowserControlProps) {
   const options = field.control.options;
   const ready =
     options !== undefined && field.control.optionSetFingerprint !== undefined;
-  const selected = selectedSelectIndices(field, choiceDraft.get(field.key));
-  const siteSelected = selectedSelectIndices(field, undefined);
+  const { selected, observed: siteSelected } = browserSelectSelection(
+    field,
+    draft?.select,
+  );
   const multiple = field.control.inputType === "select-multiple";
   const required = field.required || field.control.siteRequired;
   return (
@@ -886,9 +605,14 @@ function BrowserSelectControl({
               return index === siteSelected[position];
             })
           ) {
-            onRemove(field.key);
+            onEdit({ select: undefined });
           } else {
-            onUpdate(field.key, selection, field.control.optionSetFingerprint);
+            onEdit({
+              select: {
+                optionIndexes: selection,
+                optionSetFingerprint: field.control.optionSetFingerprint,
+              },
+            });
           }
         }}
       >
@@ -915,35 +639,23 @@ function BrowserSelectControl({
 
 function BrowserRadioControl({
   field,
-  radioDraft,
+  draft,
   busy,
   inputId,
   describedBy,
-  onUpdate,
-  onRemove,
-}: {
-  readonly field: PendingBrowserInputField;
-  readonly radioDraft: ReadonlyMap<string, BrowserRadioDraft>;
-  readonly busy: boolean;
-  readonly inputId: string;
-  readonly describedBy: string;
-  readonly onUpdate: (key: string, choice: BrowserRadioDraft) => void;
-  readonly onRemove: (key: string) => void;
-}) {
+  onEdit,
+}: BrowserControlProps) {
   const options = field.control.radioOptions;
   const fingerprint = field.control.radioGroupFingerprint;
   if (!options || !fingerprint) {
     return null;
   }
-  const observed = options.findIndex((option) => {
-    return option.selected;
-  });
-  const draft = radioDraft.get(field.key);
-  const choice =
-    draft?.groupFingerprint === fingerprint &&
-    draft.observedSelectedIndex === observed
-      ? draft.memberIndex
-      : observed;
+  const { observed, edited } = browserRadioSelection(
+    options,
+    fingerprint,
+    draft?.radio,
+  );
+  const choice = edited?.memberIndex ?? observed;
   const required = field.required || field.control.siteRequired;
   const firstEnabled = options.findIndex((option) => {
     return !option.disabled;
@@ -971,15 +683,16 @@ function BrowserRadioControl({
               required={required && option.index === firstEnabled}
               disabled={busy || option.disabled}
               onChange={() => {
-                if (option.index === observed) {
-                  onRemove(field.key);
-                } else {
-                  onUpdate(field.key, {
-                    memberIndex: option.index,
-                    observedSelectedIndex: observed,
-                    groupFingerprint: fingerprint,
-                  });
-                }
+                onEdit({
+                  radio:
+                    option.index === observed
+                      ? undefined
+                      : {
+                          memberIndex: option.index,
+                          observedSelectedIndex: observed,
+                          groupFingerprint: fingerprint,
+                        },
+                });
               }}
             />
             <span className="min-w-0 break-words">
@@ -994,31 +707,15 @@ function BrowserRadioControl({
 
 function BrowserCheckboxControl({
   field,
-  checkboxDraft,
+  draft,
   busy,
   inputId,
   describedBy,
-  onUpdate,
-  onRemove,
-}: {
-  readonly field: PendingBrowserInputField;
-  readonly checkboxDraft: ReadonlyMap<string, BrowserCheckboxDraft>;
-  readonly busy: boolean;
-  readonly inputId: string;
-  readonly describedBy: string;
-  readonly onUpdate: (
-    key: string,
-    checked: boolean,
-    observedChecked: boolean,
-  ) => void;
-  readonly onRemove: (key: string) => void;
-}) {
+  onEdit,
+}: BrowserControlProps) {
   const observed = field.control.checked;
-  const choice = checkboxDraft.get(field.key);
-  const checked =
-    choice && choice.observedChecked === observed
-      ? choice.checked
-      : observed === true;
+  const choice = browserCheckboxSelection(field, draft?.checkbox);
+  const checked = choice?.checked ?? observed === true;
   const required = field.required || field.control.siteRequired;
   return (
     <Checkbox
@@ -1032,11 +729,12 @@ function BrowserCheckboxControl({
       disabled={busy || observed === undefined}
       onCheckedChange={(nextChecked) => {
         if (observed !== undefined) {
-          if (nextChecked === observed) {
-            onRemove(field.key);
-          } else {
-            onUpdate(field.key, nextChecked, observed);
-          }
+          onEdit({
+            checkbox:
+              nextChecked === observed
+                ? undefined
+                : { checked: nextChecked, observedChecked: observed },
+          });
         }
       }}
     />
@@ -1080,35 +778,33 @@ function BrowserInputFieldHeader({
 
 function BrowserRangeControl({
   field,
-  rangeDraft,
+  draft,
   busy,
   inputId,
   describedBy,
-  onUpdate,
-  onRemove,
-}: {
-  readonly field: PendingBrowserInputField;
-  readonly rangeDraft: ReadonlyMap<string, BrowserRangeDraft>;
-  readonly busy: boolean;
-  readonly inputId: string;
-  readonly describedBy: string;
-  readonly onUpdate: (key: string, choice: BrowserRangeDraft) => void;
-  readonly onRemove: (key: string) => void;
-}) {
+  onEdit,
+}: BrowserControlProps) {
   const { t } = useTranslation();
   const observed = field.control.rangeValue;
   if (!observed) {
     return null;
   }
-  const saved = rangeDraft.get(field.key);
-  const choice =
-    saved?.observedValue === observed &&
-    saved.observedMin === field.control.min &&
-    saved.observedMax === field.control.max &&
-    saved.observedStep === field.control.step
-      ? saved
-      : undefined;
+  const choice = currentRangeChoice(field, draft?.range);
   const required = field.required || field.control.siteRequired;
+  const choose = (value: string) => {
+    onEdit({
+      range:
+        value === observed && !required
+          ? undefined
+          : {
+              observedValue: observed,
+              observedMin: field.control.min,
+              observedMax: field.control.max,
+              observedStep: field.control.step,
+              value,
+            },
+    });
+  };
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <div className="flex min-w-0 items-center gap-3">
@@ -1123,17 +819,7 @@ function BrowserRangeControl({
           value={choice?.value ?? observed}
           disabled={busy}
           onChange={(event) => {
-            if (event.currentTarget.value === observed && !required) {
-              onRemove(field.key);
-            } else {
-              onUpdate(field.key, {
-                observedValue: observed,
-                observedMin: field.control.min,
-                observedMax: field.control.max,
-                observedStep: field.control.step,
-                value: event.currentTarget.value,
-              });
-            }
+            choose(event.currentTarget.value);
           }}
         />
         <output htmlFor={inputId} className="min-w-12 text-right tabular-nums">
@@ -1148,13 +834,7 @@ function BrowserRangeControl({
           className="h-auto self-start p-0 text-xs"
           disabled={busy}
           onClick={() => {
-            onUpdate(field.key, {
-              observedValue: observed,
-              observedMin: field.control.min,
-              observedMax: field.control.max,
-              observedStep: field.control.step,
-              value: observed,
-            });
+            choose(observed);
           }}
         >
           {t(($) => {
@@ -1168,29 +848,28 @@ function BrowserRangeControl({
 
 function BrowserColorControl({
   field,
-  colorDraft,
+  draft,
   busy,
   inputId,
   describedBy,
-  onUpdate,
-  onRemove,
-}: {
-  readonly field: PendingBrowserInputField;
-  readonly colorDraft: ReadonlyMap<string, BrowserColorDraft>;
-  readonly busy: boolean;
-  readonly inputId: string;
-  readonly describedBy: string;
-  readonly onUpdate: (key: string, choice: BrowserColorDraft) => void;
-  readonly onRemove: (key: string) => void;
-}) {
+  onEdit,
+}: BrowserControlProps) {
   const { t } = useTranslation();
   const observed = field.control.colorValue;
   if (field.control.colorMode !== "opaque-srgb" || !observed) {
     return null;
   }
-  const saved = colorDraft.get(field.key);
+  const saved = draft?.color;
   const choice = saved?.observedColor === observed ? saved : undefined;
   const required = field.required || field.control.siteRequired;
+  const choose = (value: string) => {
+    onEdit({
+      color:
+        value === observed && !required
+          ? undefined
+          : { observedColor: observed, value },
+    });
+  };
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <div className="flex min-w-0 flex-wrap items-center gap-3">
@@ -1202,14 +881,7 @@ function BrowserColorControl({
           value={choice?.value ?? observed}
           disabled={busy}
           onChange={(event) => {
-            if (event.currentTarget.value === observed && !required) {
-              onRemove(field.key);
-            } else {
-              onUpdate(field.key, {
-                observedColor: observed,
-                value: event.currentTarget.value,
-              });
-            }
+            choose(event.currentTarget.value);
           }}
         />
         <output
@@ -1227,10 +899,7 @@ function BrowserColorControl({
           className="h-auto self-start p-0 text-xs"
           disabled={busy}
           onClick={() => {
-            return onUpdate(field.key, {
-              observedColor: observed,
-              value: observed,
-            });
+            choose(observed);
           }}
         >
           {t(($) => {
@@ -1242,156 +911,56 @@ function BrowserColorControl({
   );
 }
 
-type BrowserInputFieldControlProps = BrowserInputEditProps &
-  BrowserColorEditProps & {
-    readonly radioDraft: ReadonlyMap<string, BrowserRadioDraft>;
-    readonly rangeDraft: ReadonlyMap<string, BrowserRangeDraft>;
-    readonly onUpdateRange: (key: string, choice: BrowserRangeDraft) => void;
-    readonly onRemoveRange: (key: string) => void;
-    readonly fileDraft: ReadonlyMap<string, BrowserFileDraft>;
-    readonly onUpdateFile: (key: string, draft: BrowserFileDraft) => void;
-    readonly onRemoveFile: (key: string) => void;
-    readonly onUpdateRadio: (key: string, choice: BrowserRadioDraft) => void;
-    readonly onRemoveRadio: (key: string) => void;
-    readonly index: number;
-    readonly choiceDraft: ReadonlyMap<string, BrowserSelectChoiceDraft>;
-    readonly checkboxDraft: ReadonlyMap<string, BrowserCheckboxDraft>;
-    readonly onUpdateCheckbox: (
-      key: string,
-      checked: boolean,
-      observedChecked: boolean,
-    ) => void;
-    readonly onRemoveCheckbox: (key: string) => void;
-    readonly onUpdateChoice: (
-      key: string,
-      indices: readonly number[],
-      optionSetFingerprint: string,
-    ) => void;
-    readonly onRemoveChoice: (key: string) => void;
-  };
-
-function BrowserInputFieldControl({
-  field,
-  index,
-  draft,
-  choiceDraft,
-  checkboxDraft,
-  radioDraft,
-  rangeDraft,
-  colorDraft,
-  fileDraft,
-  busy,
-  onUpdate,
-  onRemove,
-  onUpdateFile,
-  onRemoveFile,
-  onUpdateChoice,
-  onRemoveChoice,
-  onUpdateCheckbox,
-  onRemoveCheckbox,
-  onUpdateRadio,
-  onRemoveRadio,
-  onUpdateRange,
-  onRemoveRange,
-  onUpdateColor,
-  onRemoveColor,
-}: BrowserInputFieldControlProps) {
-  const inputId = `browser-input-field-${index}`;
-  const requirementId = `${inputId}-requirement`;
-  const descriptionId = field.description
-    ? `${inputId}-description`
-    : undefined;
-  const describedBy = descriptionId
-    ? `${requirementId} ${descriptionId}`
-    : requirementId;
-  return (
-    <>
-      {field.fieldKind === "color" ? (
-        <BrowserColorControl
-          field={field}
-          colorDraft={colorDraft}
-          busy={busy}
-          inputId={inputId}
-          describedBy={describedBy}
-          onUpdate={onUpdateColor}
-          onRemove={onRemoveColor}
-        />
-      ) : field.fieldKind === "range" ? (
-        <BrowserRangeControl
-          field={field}
-          rangeDraft={rangeDraft}
-          busy={busy}
-          inputId={inputId}
-          describedBy={describedBy}
-          onUpdate={onUpdateRange}
-          onRemove={onRemoveRange}
-        />
-      ) : field.fieldKind === "file" ? (
-        <BrowserFileControl
-          field={field}
-          fileDraft={fileDraft}
-          busy={busy}
-          inputId={inputId}
-          describedBy={describedBy}
-          onUpdate={onUpdateFile}
-          onRemove={onRemoveFile}
-        />
-      ) : field.fieldKind === "radio" ? (
-        <BrowserRadioControl
-          field={field}
-          radioDraft={radioDraft}
-          busy={busy}
-          inputId={inputId}
-          describedBy={describedBy}
-          onUpdate={onUpdateRadio}
-          onRemove={onRemoveRadio}
-        />
-      ) : field.fieldKind === "checkbox" ? (
-        <BrowserCheckboxControl
-          field={field}
-          inputId={inputId}
-          describedBy={describedBy}
-          checkboxDraft={checkboxDraft}
-          busy={busy}
-          onUpdate={onUpdateCheckbox}
-          onRemove={onRemoveCheckbox}
-        />
-      ) : field.fieldKind === "select" ? (
-        <BrowserSelectControl
-          field={field}
-          inputId={inputId}
-          describedBy={describedBy}
-          choiceDraft={choiceDraft}
-          busy={busy}
-          onUpdate={onUpdateChoice}
-          onRemove={onRemoveChoice}
-        />
-      ) : (
-        <BrowserInputControl
-          field={field}
-          inputId={inputId}
-          describedBy={describedBy}
-          draft={draft}
-          busy={busy}
-          onUpdate={onUpdate}
-          onRemove={onRemove}
-        />
-      )}
-    </>
-  );
+function BrowserInputFieldControl(props: BrowserControlProps) {
+  switch (props.field.fieldKind) {
+    case "color": {
+      return <BrowserColorControl {...props} />;
+    }
+    case "range": {
+      return <BrowserRangeControl {...props} />;
+    }
+    case "file": {
+      return <BrowserFileControl {...props} />;
+    }
+    case "radio": {
+      return <BrowserRadioControl {...props} />;
+    }
+    case "checkbox": {
+      return <BrowserCheckboxControl {...props} />;
+    }
+    case "select": {
+      return <BrowserSelectControl {...props} />;
+    }
+    default: {
+      return <BrowserInputControl {...props} />;
+    }
+  }
 }
 
-function BrowserInputField(
-  props: Parameters<typeof BrowserInputFieldControl>[0] & {
-    readonly showPasswordHelp: boolean;
-  },
-) {
-  const { field, index } = props;
+function BrowserInputField({
+  field,
+  index,
+  showPasswordHelp,
+  ...edit
+}: Omit<BrowserControlProps, "inputId" | "describedBy"> & {
+  readonly index: number;
+  readonly showPasswordHelp: boolean;
+}) {
   const inputId = `browser-input-field-${index}`;
   const requirementId = `${inputId}-requirement`;
   const descriptionId = field.description
     ? `${inputId}-description`
     : undefined;
+  const control = (
+    <BrowserInputFieldControl
+      {...edit}
+      field={field}
+      inputId={inputId}
+      describedBy={
+        descriptionId ? `${requirementId} ${descriptionId}` : requirementId
+      }
+    />
+  );
   const header = (
     <BrowserInputFieldHeader
       field={field}
@@ -1410,7 +979,7 @@ function BrowserInputField(
   if (field.fieldKind === "checkbox") {
     return (
       <div className="flex items-start gap-2.5">
-        <BrowserInputFieldControl {...props} />
+        {control}
         <div className="flex min-w-0 flex-col gap-1.5">
           {header}
           {description}
@@ -1421,9 +990,9 @@ function BrowserInputField(
   return (
     <div className="flex flex-col gap-1.5">
       {header}
-      <BrowserInputFieldControl {...props} />
+      {control}
       {description}
-      {props.showPasswordHelp && <BrowserSavedPasswordHelp />}
+      {showPasswordHelp && <BrowserSavedPasswordHelp />}
     </div>
   );
 }
@@ -1431,54 +1000,14 @@ function BrowserInputField(
 function BrowserInputFields({
   action,
   draft,
-  choiceDraft,
-  checkboxDraft,
-  radioDraft,
-  rangeDraft,
-  colorDraft,
-  fileDraft,
   busy,
-  onUpdate,
-  onRemove,
-  onUpdateFile,
-  onRemoveFile,
-  onUpdateChoice,
-  onRemoveChoice,
-  onUpdateCheckbox,
-  onRemoveCheckbox,
-  onUpdateRadio,
-  onRemoveRadio,
-  onUpdateRange,
-  onRemoveRange,
-  onUpdateColor,
-  onRemoveColor,
-}: Omit<BrowserInputEditProps, "field"> &
-  BrowserColorEditProps & {
-    readonly action: PendingBrowserInputAction;
-    readonly choiceDraft: ReadonlyMap<string, BrowserSelectChoiceDraft>;
-    readonly checkboxDraft: ReadonlyMap<string, BrowserCheckboxDraft>;
-    readonly radioDraft: ReadonlyMap<string, BrowserRadioDraft>;
-    readonly rangeDraft: ReadonlyMap<string, BrowserRangeDraft>;
-    readonly onUpdateRange: (key: string, choice: BrowserRangeDraft) => void;
-    readonly onRemoveRange: (key: string) => void;
-    readonly fileDraft: ReadonlyMap<string, BrowserFileDraft>;
-    readonly onUpdateFile: (key: string, draft: BrowserFileDraft) => void;
-    readonly onRemoveFile: (key: string) => void;
-    readonly onUpdateRadio: (key: string, choice: BrowserRadioDraft) => void;
-    readonly onRemoveRadio: (key: string) => void;
-    readonly onUpdateCheckbox: (
-      key: string,
-      checked: boolean,
-      observedChecked: boolean,
-    ) => void;
-    readonly onRemoveCheckbox: (key: string) => void;
-    readonly onUpdateChoice: (
-      key: string,
-      indices: readonly number[],
-      optionSetFingerprint: string,
-    ) => void;
-    readonly onRemoveChoice: (key: string) => void;
-  }) {
+  onEdit,
+}: {
+  readonly action: PendingBrowserInputAction;
+  readonly draft: ReadonlyMap<string, BrowserFieldDraft>;
+  readonly busy: boolean;
+  readonly onEdit: (key: string, edit: BrowserFieldDraft) => void;
+}) {
   const passwordIndex = action.fields.findIndex((field) => {
     return field.fieldKind === "password";
   });
@@ -1497,28 +1026,11 @@ function BrowserInputFields({
             field={field}
             showPasswordHelp={index === passwordHelpIndex}
             index={index}
-            draft={draft}
-            choiceDraft={choiceDraft}
-            checkboxDraft={checkboxDraft}
-            radioDraft={radioDraft}
-            rangeDraft={rangeDraft}
-            colorDraft={colorDraft}
-            fileDraft={fileDraft}
+            draft={draft.get(field.key)}
             busy={busy}
-            onUpdate={onUpdate}
-            onRemove={onRemove}
-            onUpdateFile={onUpdateFile}
-            onRemoveFile={onRemoveFile}
-            onUpdateChoice={onUpdateChoice}
-            onRemoveChoice={onRemoveChoice}
-            onUpdateCheckbox={onUpdateCheckbox}
-            onRemoveCheckbox={onRemoveCheckbox}
-            onUpdateRadio={onUpdateRadio}
-            onRemoveRadio={onRemoveRadio}
-            onUpdateRange={onUpdateRange}
-            onRemoveRange={onRemoveRange}
-            onUpdateColor={onUpdateColor}
-            onRemoveColor={onRemoveColor}
+            onEdit={(edit) => {
+              onEdit(field.key, edit);
+            }}
           />
         );
       })}
@@ -1612,19 +1124,6 @@ function PendingFormPreflight({
   return null;
 }
 
-function readyEntryAction(entry: BrowserInputEntryLoadable) {
-  return entry.state === "hasData" && entry.data.kind === "ready"
-    ? entry.data.action
-    : null;
-}
-
-function entryCannotSubmit(entry: BrowserInputEntryLoadable): boolean {
-  return (
-    entry.state === "hasError" ||
-    (entry.state === "hasData" && entry.data.kind !== "ready")
-  );
-}
-
 /** A cancelled owner is not a failed write. */
 function mutationFailed(mutation: {
   readonly state: string;
@@ -1651,28 +1150,9 @@ function PendingForm({ signals, request, showTitle = true }: PendingFormProps) {
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
   const draft = useGet(signals.draft$);
-  const choiceDraft = useGet(signals.choiceDraft$);
-  const checkboxDraft = useGet(signals.checkboxDraft$);
-  const radioDraft = useGet(signals.radioDraft$);
-  const rangeDraft = useGet(signals.rangeDraft$);
-  const colorDraft = useGet(signals.colorDraft$);
-  const fileDraft = useGet(signals.fileDraft$);
   // Keep the settled check while a notification re-reads the request.
   const entry = useLastLoadable(signals.entry$);
   const updateDraft = useSet(signals.updateDraft$);
-  const removeDraft = useSet(signals.removeDraft$);
-  const updateChoiceDraft = useSet(signals.updateChoiceDraft$);
-  const removeChoiceDraft = useSet(signals.removeChoiceDraft$);
-  const updateCheckboxDraft = useSet(signals.updateCheckboxDraft$);
-  const removeCheckboxDraft = useSet(signals.removeCheckboxDraft$);
-  const updateRadioDraft = useSet(signals.updateRadioDraft$);
-  const removeRadioDraft = useSet(signals.removeRadioDraft$);
-  const updateRangeDraft = useSet(signals.updateRangeDraft$);
-  const removeRangeDraft = useSet(signals.removeRangeDraft$);
-  const updateColorDraft = useSet(signals.updateColorDraft$);
-  const removeColorDraft = useSet(signals.removeColorDraft$);
-  const updateFileDraft = useSet(signals.updateFileDraft$);
-  const removeFileDraft = useSet(signals.removeFileDraft$);
   const formRef = useSet(signals.formRef$);
   const [submitLoadable, submit] = useLoadableSet(signals.submit$);
   const [cancelLoadable, cancel] = useLoadableSet(signals.cancel$);
@@ -1681,25 +1161,15 @@ function PendingForm({ signals, request, showTitle = true }: PendingFormProps) {
   const busy = submitting || cancelling;
   const cancelFailed = mutationFailed(cancelLoadable);
   const failed = mutationFailed(submitLoadable) || cancelFailed;
-  const entryAction = readyEntryAction(entry);
-  const entryUnavailable = entryCannotSubmit(entry);
-  const activeAction = entryAction ?? request.action;
-  const selectValuesValid = requiredSelectsSatisfied(activeAction, choiceDraft);
-  const checkboxValuesValid = requiredCheckboxesSatisfied(
-    activeAction,
-    checkboxDraft,
-  );
-  const radioValuesValid = requiredRadiosSatisfied(activeAction, radioDraft);
-  const rangeValuesValid = requiredRangesSatisfied(activeAction, rangeDraft);
-  const colorValuesValid = requiredColorsSatisfied(activeAction, colorDraft);
-  const fileValuesValid = requiredFilesSatisfied(activeAction, fileDraft);
-  const fieldsValid =
-    selectValuesValid &&
-    checkboxValuesValid &&
-    radioValuesValid &&
-    rangeValuesValid &&
-    colorValuesValid &&
-    fileValuesValid;
+  const checked =
+    entry.state === "hasData" && entry.data.kind === "ready"
+      ? entry.data.action
+      : null;
+  const activeAction = checked ?? request.action;
+  const canSubmit =
+    checked !== null ||
+    (entry.state === "loading" && !hasNativeBrowserInputs(activeAction));
+  const fieldsValid = browserInputFieldsValid(activeAction, draft);
   const submitForm = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!fieldsValid || !event.currentTarget.reportValidity()) {
@@ -1725,27 +1195,8 @@ function PendingForm({ signals, request, showTitle = true }: PendingFormProps) {
       <BrowserInputFields
         action={activeAction}
         draft={draft}
-        choiceDraft={choiceDraft}
-        checkboxDraft={checkboxDraft}
-        radioDraft={radioDraft}
-        rangeDraft={rangeDraft}
-        colorDraft={colorDraft}
-        fileDraft={fileDraft}
         busy={busy}
-        onUpdate={updateDraft}
-        onRemove={removeDraft}
-        onUpdateFile={updateFileDraft}
-        onRemoveFile={removeFileDraft}
-        onUpdateChoice={updateChoiceDraft}
-        onRemoveChoice={removeChoiceDraft}
-        onUpdateCheckbox={updateCheckboxDraft}
-        onRemoveCheckbox={removeCheckboxDraft}
-        onUpdateRadio={updateRadioDraft}
-        onRemoveRadio={removeRadioDraft}
-        onUpdateRange={updateRangeDraft}
-        onRemoveRange={removeRangeDraft}
-        onUpdateColor={updateColorDraft}
-        onRemoveColor={removeColorDraft}
+        onEdit={updateDraft}
       />
 
       <PendingFormPreflight entry={entry} />
@@ -1764,34 +1215,12 @@ function PendingForm({ signals, request, showTitle = true }: PendingFormProps) {
         busy={busy}
         submitting={submitting}
         cancelling={cancelling}
-        canSubmit={
-          !entryUnavailable &&
-          fieldsValid &&
-          (!hasNativeBrowserInputs(request.action) || entryAction !== null)
-        }
+        canSubmit={canSubmit && fieldsValid}
         onCancel={() => {
           detach(cancel(pageSignal), Reason.DomCallback);
         }}
       />
     </form>
-  );
-}
-
-function PendingFormWithCheck({
-  signals,
-  request,
-  showTitle = true,
-}: PendingFormProps) {
-  const entry = useLastLoadable(signals.entry$);
-  return (
-    <PendingForm
-      signals={signals}
-      request={{
-        ...request,
-        action: readyEntryAction(entry) ?? request.action,
-      }}
-      showTitle={showTitle}
-    />
   );
 }
 
@@ -1863,7 +1292,7 @@ function PendingInlineAction({
                   </DialogDescription>
                 )}
               </DialogHeader>
-              <PendingFormWithCheck
+              <PendingForm
                 signals={signals}
                 request={request}
                 showTitle={false}
@@ -1952,7 +1381,7 @@ function BrowserUserActionCardContent({
       variant === "inline" ? (
         <PendingInlineAction signals={signals} request={pendingRequest} />
       ) : (
-        <PendingFormWithCheck signals={signals} request={pendingRequest} />
+        <PendingForm signals={signals} request={pendingRequest} />
       );
   } else {
     content = (

@@ -1817,8 +1817,6 @@
     },
     "browserInput": {
       "applyFailed": "Impossible d’ajouter les informations. Vos saisies sont toujours présentes.",
-      "applying": "Ajout des informations",
-      "applyingDescription": "Le navigateur termine cette demande.",
       "cancel": "Annuler",
       "cancelFailed": "Impossible d’annuler la demande.",
       "cancelled": "Demande annulée",

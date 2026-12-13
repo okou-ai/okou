@@ -1780,8 +1780,6 @@
     },
     "browserInput": {
       "applyFailed": "情報を追加できませんでした。入力内容は保持されています。",
-      "applying": "情報を追加しています",
-      "applyingDescription": "ブラウザでこのリクエストを完了しています。",
       "cancel": "キャンセル",
       "cancelFailed": "リクエストをキャンセルできませんでした。",
       "cancelled": "リクエストをキャンセルしました",

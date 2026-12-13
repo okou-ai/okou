@@ -14,7 +14,7 @@ import type {
   ChatActionContext,
   ChatActionParseResult,
 } from "./chat-action-context.ts";
-import { parseTrustedPlatformUrl } from "./trusted-platform-url.ts";
+import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
 
 type PermissionAction = "allow" | "deny";
 
@@ -43,14 +43,9 @@ function isPermissionAction(value: string): value is PermissionAction {
 }
 
 export function parsePermissionActionUrl(
-  value: string,
+  { url, value }: TrustedPlatformLink,
   context: ChatActionContext | undefined,
 ): ChatActionParseResult<PermissionActionDescriptor> {
-  const url = parseTrustedPlatformUrl(value);
-  if (!url) {
-    return { status: "unrelated" };
-  }
-
   if (url.pathname !== CONNECTOR_PERMISSION_PATHS.single) {
     return { status: "unrelated" };
   }

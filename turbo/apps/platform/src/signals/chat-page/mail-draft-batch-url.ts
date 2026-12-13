@@ -7,7 +7,7 @@ import {
   parseMailDraftBatchRefParams,
 } from "@okouai/core/mail-draft-batch";
 
-import { parseTrustedPlatformUrl } from "./trusted-platform-url.ts";
+import { parseTrustedPlatformLink } from "./trusted-platform-url.ts";
 
 export interface MailDraftBatchLink {
   readonly batchId: string;
@@ -43,7 +43,7 @@ export function mailDraftBatchDescriptor(
 export function parseMailDraftBatchUrl(
   value: string,
 ): MailDraftBatchLink | null {
-  const url = parseTrustedPlatformUrl(value);
+  const url = parseTrustedPlatformLink(value)?.url;
   if (
     !url ||
     url.pathname !== MAIL_DRAFT_BATCH_PATH ||

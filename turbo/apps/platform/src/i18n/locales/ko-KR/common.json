@@ -1780,8 +1780,6 @@
     },
     "browserInput": {
       "applyFailed": "정보를 추가하지 못했습니다. 입력한 내용은 유지됩니다.",
-      "applying": "정보 추가 중",
-      "applyingDescription": "브라우저에서 이 요청을 완료하고 있습니다.",
       "cancel": "취소",
       "cancelFailed": "요청을 취소하지 못했습니다.",
       "cancelled": "요청이 취소됨",
