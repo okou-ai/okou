@@ -28,7 +28,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.ViewModelStore
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -91,7 +90,7 @@ class ArtifactCatalogSkeletonTest {
                                 ArtifactPreviewState(
                                     id = firstItem.id,
                                     item = firstItem,
-                                    content = ArtifactContent.Text(AnnotatedString("First body")),
+                                    content = ArtifactContent.Text("First body"),
                                 ),
                         ),
                     )
@@ -123,7 +122,7 @@ class ArtifactCatalogSkeletonTest {
                                 ArtifactPreviewState(
                                     id = secondItem.id,
                                     item = secondItem,
-                                    content = ArtifactContent.Text(AnnotatedString("Second body")),
+                                    content = ArtifactContent.Text("Second body"),
                                 ),
                         )
                 }
