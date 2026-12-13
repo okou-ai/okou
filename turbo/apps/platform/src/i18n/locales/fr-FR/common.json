@@ -5403,13 +5403,13 @@
     "serviceLabels": {
       "desktop": "Bureau à distance",
       "exec": "Exécuter des commandes",
-      "forward": "Redirection de port",
+      "forward": "Rediriger tout port TCP accessible",
       "fs": "Accéder aux fichiers"
     },
     "shared": "Partagé",
     "shareDevice": "Partager l’ordinateur",
     "sharedWithMe": "Partagé avec moi",
-    "sharingHelp": "Les membres peuvent autoriser leurs agents à exécuter des commandes, accéder aux fichiers et rediriger des ports locaux. Vous seul gérez le partage.",
+    "sharingHelp": "Les membres peuvent autoriser leurs agents à exécuter des commandes, accéder aux fichiers et rediriger tout port TCP accessible depuis cet ordinateur. Vous seul gérez le partage.",
     "slow": "Latence élevée",
     "specificMembers": "Membres spécifiques",
     "title": "Appareils distants",

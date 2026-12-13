@@ -5300,13 +5300,13 @@
     "serviceLabels": {
       "desktop": "远程桌面",
       "exec": "执行命令",
-      "forward": "端口转发",
+      "forward": "转发任意可达的 TCP 端口",
       "fs": "访问文件"
     },
     "shared": "已分享",
     "shareDevice": "分享电脑",
     "sharedWithMe": "分享给我的",
-    "sharingHelp": "成员可自行授权自己的 Agent 在这台电脑上执行命令、访问文件和转发本机端口。只有你能管理分享。",
+    "sharingHelp": "成员可自行授权自己的 Agent 在这台电脑上执行命令、访问文件和转发这台电脑能访问的任意 TCP 端口。只有你能管理分享。",
     "slow": "延迟高",
     "specificMembers": "指定成员",
     "title": "远程设备",

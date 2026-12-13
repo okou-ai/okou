@@ -5,9 +5,9 @@ use crate::node::frame::ClientInfo;
 use crate::node::ticket::{SCOPE_EXEC, SCOPE_FS, SCOPE_META, SCOPE_TCP, SCOPE_VNC, TicketClaims};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Target {
+pub(super) enum Target<'a> {
     Service(&'static str),
-    Tcp(u16),
+    Tcp { host: &'a str, port: u16 },
 }
 
 struct Registration {
@@ -42,10 +42,35 @@ pub(super) fn services() -> Vec<&'static str> {
     CATALOG.iter().map(|service| service.scope).collect()
 }
 
-pub(super) fn parse_target(raw: &str) -> Option<Target> {
-    if let Some(rest) = raw.strip_prefix("tcp://127.0.0.1:") {
-        let port = rest.parse::<u16>().ok()?;
-        return (port != 0 && port.to_string() == rest).then_some(Target::Tcp(port));
+pub(super) fn parse_target(raw: &str) -> Option<Target<'_>> {
+    if let Some(address) = raw.strip_prefix("tcp://") {
+        let (host, digits) = address.rsplit_once(':')?;
+        let port = digits.parse::<u16>().ok()?;
+        if port == 0 || port.to_string() != digits {
+            return None;
+        }
+        // Accept only a host and port. Keep DNS resolution on the node,
+        // after the session has checked the ticket and client kind.
+        let host = if let Some(ip) = host.strip_prefix('[') {
+            let ip = ip.strip_suffix(']')?;
+            ip.parse::<std::net::Ipv6Addr>().ok()?;
+            ip
+        } else {
+            let name = host.strip_suffix('.').unwrap_or(host);
+            if name.len() > 253
+                || name.split('.').any(|label| {
+                    label.is_empty()
+                        || label.len() > 63
+                        || !label
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                })
+            {
+                return None;
+            }
+            host
+        };
+        return Some(Target::Tcp { host, port });
     }
     CATALOG
         .iter()
@@ -54,12 +79,12 @@ pub(super) fn parse_target(raw: &str) -> Option<Target> {
 }
 
 pub(super) fn target_policy(
-    target: Target,
+    target: Target<'_>,
     claims: &TicketClaims,
     client: &ClientInfo,
 ) -> Result<(), String> {
     let scope = match target {
-        Target::Tcp(_) => SCOPE_TCP,
+        Target::Tcp { .. } => SCOPE_TCP,
         Target::Service(name) => name,
     };
     let registration = CATALOG
@@ -88,11 +113,34 @@ mod tests {
         assert_eq!(parse_target("svc:fs"), Some(Target::Service(SCOPE_FS)));
         assert_eq!(
             parse_target("tcp://127.0.0.1:5432"),
-            Some(Target::Tcp(5432))
+            Some(Target::Tcp {
+                host: "127.0.0.1",
+                port: 5432
+            })
         );
         assert_eq!(parse_target("tcp://127.0.0.1:0"), None);
-        assert_eq!(parse_target("tcp://10.0.0.1:22"), None);
-        assert_eq!(parse_target("tcp://localhost:22"), None);
+        for (address, host) in [
+            ("10.0.0.1", "10.0.0.1"),
+            ("printer.local", "printer.local"),
+            ("[2001:db8::1]", "2001:db8::1"),
+        ] {
+            assert_eq!(
+                parse_target(&format!("tcp://{address}:65535")),
+                Some(Target::Tcp { host, port: 65535 })
+            );
+        }
+        for address in [
+            ":80",
+            "host:65536",
+            "host:080",
+            "user@host:80",
+            "host/path:80",
+            "host:80:90",
+            "[host]:80",
+            "a..b:80",
+        ] {
+            assert_eq!(parse_target(&format!("tcp://{address}")), None, "{address}");
+        }
         assert_eq!(parse_target("svc:vnc"), Some(Target::Service(SCOPE_VNC)));
     }
 }

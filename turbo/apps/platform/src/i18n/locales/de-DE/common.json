@@ -5330,13 +5330,13 @@
     "serviceLabels": {
       "desktop": "Remotedesktop",
       "exec": "Befehle ausführen",
-      "forward": "Portweiterleitung",
+      "forward": "Alle erreichbaren TCP-Ports weiterleiten",
       "fs": "Dateizugriff"
     },
     "shared": "Geteilt",
     "shareDevice": "Computer teilen",
     "sharedWithMe": "Mit mir geteilt",
-    "sharingHelp": "Mitglieder können ihren Agenten erlauben, Befehle auszuführen, auf Dateien zuzugreifen und lokale Ports weiterzuleiten. Nur du verwaltest die Freigabe.",
+    "sharingHelp": "Mitglieder können ihren Agenten erlauben, Befehle auszuführen, auf Dateien zuzugreifen und alle von diesem Computer erreichbaren TCP-Ports weiterzuleiten. Nur du verwaltest die Freigabe.",
     "slow": "Hohe Latenz",
     "specificMembers": "Bestimmte Mitglieder",
     "title": "Remote-Geräte",

@@ -379,7 +379,7 @@ async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
         "policy_denied"
     );
     assert_eq!(
-        rejection_code(&client.open("tcp://127.0.0.1:1").await),
+        rejection_code(&client.open("tcp://printer.invalid:1").await),
         "policy_denied"
     );
     assert_eq!(rejection_code(&client.open("svc:unknown").await), "refused");
@@ -391,7 +391,7 @@ async fn browser_clients_cannot_open_tcp_targets() {
     let mut client = Client::connect(node.port).await;
     client.hello(&ticket(&["tcp", "svc:exec"]), "web").await;
     assert_eq!(
-        rejection_code(&client.open("tcp://127.0.0.1:22").await),
+        rejection_code(&client.open("tcp://192.0.2.1:22").await),
         "policy_denied"
     );
     assert_eq!(
@@ -761,7 +761,7 @@ async fn activity_records_link_exec_and_forwards_to_their_thread_like_the_legacy
     assert_eq!(done["stderr"].as_str().unwrap().len(), 64 * 1024);
     assert_eq!(done["stderrTruncated"], true);
 
-    // Forward: one record per port for the whole session, not per stream.
+    // Forward: distinct targets on the same port have separate records.
     let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let target_port = target.local_addr().unwrap().port();
     tokio::spawn(async move {
@@ -769,9 +769,9 @@ async fn activity_records_link_exec_and_forwards_to_their_thread_like_the_legacy
             let _ = target.accept().await;
         }
     });
-    for _ in 0..2 {
+    for host in ["127.0.0.1", "localhost", "localhost"] {
         let open = json!({
-            "target": format!("tcp://127.0.0.1:{target_port}"),
+            "target": format!("tcp://{host}:{target_port}"),
             "reason": "dev server",
             "threadId": thread_id,
             "threadTitle": "检查日志",
@@ -779,15 +779,23 @@ async fn activity_records_link_exec_and_forwards_to_their_thread_like_the_legacy
         assert_eq!(client.open_with(open).await, Control::Opened);
     }
     drop(client);
-    let forwards = activity_records(2, |record| {
+    let forwards = activity_records(4, |record| {
         record["kind"] == "pipe" && record["threadId"] == thread_id.as_str()
     })
     .await;
-    assert_eq!(forwards.len(), 2, "{forwards:?}");
-    for (record, status) in forwards.iter().zip(["running", "succeeded"]) {
-        assert_eq!(record["status"], status);
+    assert_eq!(forwards.len(), 4, "{forwards:?}");
+    for host in ["127.0.0.1", "localhost"] {
+        let records: Vec<_> = forwards
+            .iter()
+            .filter(|record| record["host"] == host)
+            .collect();
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0]["status"], "running");
+        assert_eq!(records[1]["status"], "succeeded");
+        assert_eq!(records[0]["id"], records[1]["id"]);
+    }
+    for record in forwards {
         assert_eq!(record["port"], target_port);
-        assert_eq!(record["host"], "localhost");
         assert_eq!(record["reason"], "dev server");
         assert_eq!(record["threadTitle"], "检查日志");
     }
@@ -846,12 +854,12 @@ async fn rsync_transfers_record_the_remote_path_in_the_field_desktop_logs_reads(
 #[tokio::test]
 async fn tcp_half_close_keeps_the_reply_direction_open() {
     let node = start_node().await;
-    let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let target = TcpListener::bind("[::1]:0").await.unwrap();
     let port = target.local_addr().unwrap().port();
     let mut client = Client::connect(node.port).await;
     client.hello(&ticket(&["tcp"]), "cli").await;
     assert_eq!(
-        client.open(&format!("tcp://127.0.0.1:{port}")).await,
+        client.open(&format!("tcp://[::1]:{port}")).await,
         Control::Opened
     );
     let (mut socket, _) = target.accept().await.unwrap();

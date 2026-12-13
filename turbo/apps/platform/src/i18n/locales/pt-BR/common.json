@@ -5403,13 +5403,13 @@
     "serviceLabels": {
       "desktop": "Área de trabalho remota",
       "exec": "Executar comandos",
-      "forward": "Encaminhar portas",
+      "forward": "Encaminhar qualquer porta TCP acessível",
       "fs": "Acessar arquivos"
     },
     "shared": "Compartilhado",
     "shareDevice": "Compartilhar computador",
     "sharedWithMe": "Compartilhado comigo",
-    "sharingHelp": "Os membros podem autorizar seus agentes a executar comandos, acessar arquivos e encaminhar portas locais. Só você gerencia o compartilhamento.",
+    "sharingHelp": "Os membros podem autorizar seus agentes a executar comandos, acessar arquivos e encaminhar qualquer porta TCP acessível a partir deste computador. Só você gerencia o compartilhamento.",
     "slow": "Latência alta",
     "specificMembers": "Membros específicos",
     "title": "Dispositivos remotos",
