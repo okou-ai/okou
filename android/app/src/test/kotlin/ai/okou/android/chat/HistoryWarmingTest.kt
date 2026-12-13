@@ -433,6 +433,7 @@ class HistoryWarmingTest {
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         val foreground = CompletableDeferred<Unit>()
+        val pushBatchReady = CompletableDeferred<Unit>()
         val pushStarted = CompletableDeferred<Unit>()
         val releasePush = CompletableDeferred<Unit>()
         suspend fun holdPush() {
@@ -450,7 +451,14 @@ class HistoryWarmingTest {
                             holdPush()
                             return HistoryBatch(mapOf(CHAT_IN_PROJECT to emptyList()), emptyList())
                         }
-                        return upstream.historyCatchUp(cursors)
+                        val batch = upstream.historyCatchUp(cursors)
+                        if (
+                            newer == PushResult.Rebuild &&
+                                CHAT_IN_PROJECT in batch.notFoundThreads &&
+                                pushBatchReady.complete(Unit)
+                        )
+                            started.await()
+                        return batch
                     }
 
                     override suspend fun historySnapshot(threadId: String): HistorySnapshot {
@@ -484,14 +492,21 @@ class HistoryWarmingTest {
             api.historyCatchUp = {
                 jsonResponse("""{"events":{},"notFoundThreads":["$CHAT_IN_PROJECT"]}""")
             }
+            // The push batch starts first but its snapshot starts after the denied request.
+            val rebuilding =
+                if (newer == PushResult.Rebuild) {
+                    async { model.warming.warmThread(CHAT_IN_PROJECT) }
+                        .also { pushBatchReady.await() }
+                } else null
             val revision = model.warming.state.value.revision
             realtime.invalidate(ChatChanges(messageThreads = setOf(CHAT_IN_PROJECT)))
             advanceTimeBy(1_000)
             try {
                 started.await()
                 val push =
-                    if (newer == PushResult.None) null
-                    else async { model.warming.warmThread(CHAT_IN_PROJECT) }
+                    if (newer == PushResult.EmptyTail)
+                        async { model.warming.warmThread(CHAT_IN_PROJECT) }
+                    else rebuilding
                 if (push != null) pushStarted.await()
                 model.history.open(model.uiState.value.threads.single { it.id == CHAT_IN_PROJECT })
                 val cached = model.history.uiState.first { it.transcript != null }
@@ -588,6 +603,49 @@ class HistoryWarmingTest {
             } finally {
                 release.countDown()
             }
+        }
+    }
+
+    @Test
+    fun aSnapshotDenialAfterAnOverlappingRecoveryClearsTheNewlySavedHistory() = runTest {
+        val batchReady = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        withModel(
+            service = { api ->
+                val upstream = api.service
+                object : ChatListService by upstream {
+                    override suspend fun historyCatchUp(
+                        cursors: Map<String, HistoryCursor>,
+                    ): HistoryBatch {
+                        val batch = upstream.historyCatchUp(cursors)
+                        if (CHAT_IN_PROJECT in batch.notFoundThreads && batchReady.complete(Unit))
+                            release.await()
+                        return batch
+                    }
+                }
+            },
+        ) { ready ->
+            val (api, model) = ready
+            val id = CHAT_IN_PROJECT
+            recoverSnapshots(api, 55, listOf(id)) {
+                if (release.isCompleted) MockResponse().setResponseCode(403).setBody("{}") else null
+            }
+            val revision = model.warming.state.value.revision
+            model.warming.invalidate()
+            try {
+                batchReady.await()
+                model.warming.warmThread(id)
+                assertEquals(55L, model.cache.loadHistory(id)?.checkpoint?.cursor?.seqId)
+                assertTrue(model.cache.saveReadingAnchor(id, ConversationAnchor(id, 12f)))
+            } finally {
+                release.complete(Unit)
+            }
+            model.warming.state.first { it.revision > revision && it.phase == ChatReadPhase.Ready }
+            ready.store.clear()
+            ready.cache.close()
+            val reopened = ready.cache.open(api.identity) { true }
+            assertNull(reopened.loadHistory(id))
+            assertNull(reopened.loadReadingAnchor(id))
         }
     }
 

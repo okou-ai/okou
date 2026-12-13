@@ -712,6 +712,15 @@ internal constructor(
         internal fun beginDetailRead(threadId: String) =
             registerHistoryRead(listOf(threadId), detailOnly = true)
 
+        // Keep the batch cursor for checking overlapping writes. Access is decided by
+        // the new snapshot request, which may have waited behind other recoveries.
+        internal fun beginSnapshotRecovery(batch: HistoryWarmBaseline) =
+            HistoryWarmBaseline(
+                batch.threadId,
+                batch.cursor,
+                registerHistoryRead(listOf(batch.threadId), detailOnly = false),
+            )
+
         internal fun acceptsHistoryRead(threadId: String, request: HistoryReadRequest): Boolean =
             synchronized(leaseGuard) {
                 threadId in historyReads[request].orEmpty()

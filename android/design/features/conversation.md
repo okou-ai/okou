@@ -301,10 +301,11 @@ override a denial from the history endpoint. After removal, sync the
 entire history on the next visit.
 
 A late background result cannot undo a newer access decision, even when
-there are no new messages. A pending local save cannot override a later
-denial. If a later background sync confirms access and saves fresh
-history, show it on reopen even if the foreground refresh fails. Keep
-the previous reading position cleared.
+there are no new messages. When a batch requires a separate snapshot,
+order that check by the start of the individual request. A pending local
+save cannot override a later denial. If a later background sync confirms
+access and saves fresh history, show it on reopen even if the foreground
+refresh fails. Keep the previous reading position cleared.
 Open, foreground sync, explicit target load and older-page reads use the
 current chat. Persist confirmed
 events with it. First no-cache wait uses the common two-turn skeleton.

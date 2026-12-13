@@ -220,7 +220,9 @@ at that same cursor. A partial catch-up cannot roll the conversation back.
 
 Warming requests register each chat before reading the cache, even for a
 chat with no stored rows. A successful catch-up retires older requests for
-that chat even when it returns no events. Push and foreground warming can
+that chat even when it returns no events. If a batch requires a snapshot,
+the individual request gets its own place in the access order when it starts.
+The batch cursor still guards the write. Push and foreground warming can
 start from the same cursor. A missing history and an empty history both
 start at zero. If one write advances the cursor, the other response must
 contain the stored event ID at the stored sequence. A batch appends only

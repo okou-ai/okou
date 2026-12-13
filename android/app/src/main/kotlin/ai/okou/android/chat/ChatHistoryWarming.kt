@@ -136,27 +136,7 @@ internal constructor(
         // Selection stops further requests. The cache still needs a completed result to
         // supersede older denials, even when it skips writing the selected conversation.
         cache.appendWarmedHistories(cached, batch.events, System.currentTimeMillis(), selected)
-        if (threadId !in batch.notFoundThreads || selected() == threadId) return
-        try {
-            val checkpoint = history.synchronize(threadId, null)
-            currentCoroutineContext().ensureActive()
-            if (closed || !authorized()) return
-            cache.saveWarmedHistory(checkpoint, System.currentTimeMillis(), baseline, selected)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            currentCoroutineContext().ensureActive()
-            if (
-                !closed &&
-                    authorized() &&
-                    error is ApiFailure.Http &&
-                    error.status in setOf(403, 404)
-            ) {
-                withContext(Dispatchers.Main.immediate) { onUnavailable(baseline, error) }
-            } else {
-                throw error
-            }
-        }
+        if (threadId in batch.notFoundThreads) recoverSnapshot(baseline) { !closed && authorized() }
     }
 
     private suspend fun warm(ids: List<String>, ticket: Long) {
@@ -173,38 +153,47 @@ internal constructor(
             val slots = Semaphore(MAX_CONCURRENT_SNAPSHOT_RECOVERIES)
             batch.notFoundThreads
                 .map { id ->
-                    async { slots.withPermit { recoverHistory(id, cached.getValue(id), ticket) } }
+                    async { slots.withPermit { recoverInForeground(cached.getValue(id), ticket) } }
                 }
                 .awaitAll()
         }
         failures.firstOrNull { it != null }?.let { throw it }
     }
 
-    private suspend fun recoverHistory(
-        threadId: String,
+    private suspend fun recoverInForeground(
         baseline: HistoryWarmBaseline,
         ticket: Long,
     ): Exception? {
         requireCurrent(ticket)
-        if (threadId == selected()) return null
         return try {
-            val checkpoint = history.synchronize(threadId, null)
-            requireCurrent(ticket)
-            cache.saveWarmedHistory(checkpoint, System.currentTimeMillis(), baseline, selected)
+            recoverSnapshot(baseline) { current(ticket) }
             null
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             requireCurrent(ticket)
-            when {
-                error is ApiFailure.Http && error.status in setOf(403, 404) -> {
-                    onUnavailable(baseline, error)
-                    null
-                }
-                error.isWorkspaceSessionFailure() -> throw error
-                else -> error
-            }
+            if (error.isWorkspaceSessionFailure()) throw error
+            error
         }
+    }
+
+    private suspend fun recoverSnapshot(batch: HistoryWarmBaseline, isCurrent: () -> Boolean) {
+        val threadId = batch.threadId
+        if (!isCurrent() || selected() == threadId) return
+        val baseline = cache.beginSnapshotRecovery(batch)
+        val checkpoint =
+            try {
+                history.synchronize(threadId, null)
+            } catch (error: ApiFailure.Http) {
+                if (error.status != 403 && error.status != 404) throw error
+                withContext(Dispatchers.Main.immediate) {
+                    if (isCurrent()) onUnavailable(baseline, error)
+                }
+                return
+            }
+        currentCoroutineContext().ensureActive()
+        if (isCurrent())
+            cache.saveWarmedHistory(checkpoint, System.currentTimeMillis(), baseline, selected)
     }
 
     fun close() {
