@@ -1,4 +1,3 @@
-import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import {
   googleCalendarEventCancelledEventConfigSchema,
   googleCalendarEventCreatedEventConfigSchema,
@@ -31,20 +30,20 @@ import {
   string,
   union,
   type infer as zInfer,
-  type ZodType,
 } from "zod";
 
 import { apiBackendUrl } from "../../lib/api-backend-url";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
-import { db$, writeDb$ } from "../external/db";
-import { settle, onRejection, tapError } from "../utils";
 import {
-  builtinConnectorCredentialRuntimeValueRef,
-  loadBuiltinConnectorCredentialConnection$,
-  loadBuiltinConnectorCredentialValues$,
-  refreshBuiltinConnectorCredentialAccess$,
-} from "./builtin-connector-credential-runtime.service";
+  googleWatchResponse,
+  googleCalendarFetchJson,
+  type GoogleWatchResult,
+} from "./google-watch-http.service";
+import { resolveGoogleCalendarAccess$ } from "./automation-connector-access.service";
+import { db$, writeDb$ } from "../external/db";
+import { onRejection, tapError } from "../utils";
+import { loadBuiltinConnectorCredentialConnection$ } from "./builtin-connector-credential-runtime.service";
 import type { AutomationRow } from "./workflow-automation-enqueue.service";
 import {
   GOOGLE_CALENDAR_EVENT_TYPES,
@@ -56,11 +55,7 @@ import { workflowAutomationBoundConnectorEligibleSql } from "./workflow-automati
 
 const log = logger("api:google-calendar-automation-event");
 
-const GOOGLE_CALENDAR_ACCESS_TOKEN_ENVIRONMENT_NAME = "GOOGLE_CALENDAR_TOKEN";
-
 const GOOGLE_CALENDAR_API_BASE = "https://www.googleapis.com/calendar/v3";
-
-const TOKEN_REFRESH_BUFFER_MS = 5 * 60 * 1000;
 
 export const WATCH_RENEWAL_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -73,16 +68,6 @@ interface GoogleCalendarAccess {
   readonly emailAddress: string | null;
   readonly accessToken: string;
 }
-
-type GoogleCalendarAccessResult =
-  | {
-      readonly kind: "ok";
-      readonly access: GoogleCalendarAccess;
-    }
-  | {
-      readonly kind: "bad_request";
-      readonly message: string;
-    };
 
 interface GoogleCalendarProviderFailure {
   readonly stage: "watch_registration" | "baseline";
@@ -121,20 +106,6 @@ interface GoogleCalendarWatchActionRequiredEpisode {
   readonly reason: GoogleCalendarWatchActionRequiredReason;
   readonly startedAt: Date;
 }
-
-interface GoogleCalendarFetchOk<T> {
-  readonly kind: "ok";
-  readonly value: T;
-}
-
-interface GoogleCalendarFetchError {
-  readonly kind: "error";
-  readonly status: number;
-  readonly message: string;
-}
-
-type GoogleCalendarFetchResult<T> =
-  GoogleCalendarFetchOk<T> | GoogleCalendarFetchError;
 
 const calendarWatchResponseSchema = object({
   id: string(),
@@ -197,135 +168,6 @@ export interface GoogleCalendarChannelIdentity {
   readonly channelToken: string;
   readonly resourceId: string;
 }
-
-function tokenNeedsRefresh(
-  tokenExpiresAt: Date | null,
-  currentTime: Date,
-): boolean {
-  if (tokenExpiresAt === null) {
-    return true;
-  }
-  return (
-    tokenExpiresAt.getTime() <= currentTime.getTime() + TOKEN_REFRESH_BUFFER_MS
-  );
-}
-
-export const resolveGoogleCalendarAccess$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly connectorId: string;
-      readonly refreshExpiredToken?: boolean;
-    },
-    signal: AbortSignal,
-  ): Promise<GoogleCalendarAccessResult> => {
-    const currentTime = nowDate();
-    const snapshot = await set(
-      readConnectorRuntimeAuthSelection$,
-      {
-        connectorSlugs: ["google-calendar"],
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    const loaded = await set(loadBuiltinConnectorCredentialConnection$, {
-      snapshot,
-      orgId: args.orgId,
-      userId: args.userId,
-      connectorSlug: "google-calendar",
-      connectorId: args.connectorId,
-    });
-    signal.throwIfAborted();
-    if (loaded.kind === "missing") {
-      return {
-        kind: "bad_request",
-        message:
-          "Connect Google Calendar before adding a Google Calendar event automation",
-      };
-    }
-    if (loaded.kind === "unavailable" || loaded.connection.needsReconnect) {
-      return {
-        kind: "bad_request",
-        message:
-          "Reconnect Google Calendar before using Google Calendar event automations",
-      };
-    }
-    const connection = loaded.connection;
-    const accessTokenValueRef = builtinConnectorCredentialRuntimeValueRef(
-      connection,
-      GOOGLE_CALENDAR_ACCESS_TOKEN_ENVIRONMENT_NAME,
-    );
-    if (accessTokenValueRef === null) {
-      return {
-        kind: "bad_request",
-        message:
-          "Reconnect Google Calendar before using Google Calendar event automations",
-      };
-    }
-
-    const values = await set(
-      loadBuiltinConnectorCredentialValues$,
-      { connection, valueRefs: [accessTokenValueRef] },
-      signal,
-    );
-    signal.throwIfAborted();
-    const accessToken = values.get(accessTokenValueRef);
-    if (!accessToken) {
-      return {
-        kind: "bad_request",
-        message:
-          "Reconnect Google Calendar before using Google Calendar event automations",
-      };
-    }
-    if (
-      !tokenNeedsRefresh(connection.tokenExpiresAt, currentTime) ||
-      args.refreshExpiredToken === false
-    ) {
-      return {
-        kind: "ok",
-        access: {
-          connectorId: connection.connectorId,
-          emailAddress: connection.externalEmail,
-          accessToken,
-        },
-      };
-    }
-    const refreshed = await set(
-      refreshBuiltinConnectorCredentialAccess$,
-      {
-        connection,
-        orgId: args.orgId,
-        userId: args.userId,
-        runtimeEnvironmentName: GOOGLE_CALENDAR_ACCESS_TOKEN_ENVIRONMENT_NAME,
-        persist: { markNeedsReconnectOnFailure: true },
-      },
-      signal,
-    );
-    if (refreshed.kind === "configuration-unavailable") {
-      return {
-        kind: "bad_request",
-        message: "Google OAuth client env vars are not configured",
-      };
-    }
-    if (refreshed.kind !== "ok") {
-      return {
-        kind: "bad_request",
-        message:
-          "Reconnect Google Calendar before using Google Calendar event automations",
-      };
-    }
-    return {
-      kind: "ok",
-      access: {
-        connectorId: connection.connectorId,
-        emailAddress: connection.externalEmail,
-        accessToken: refreshed.accessToken,
-      },
-    };
-  },
-);
 
 function calendarApiUrl(path: string): string {
   return `${GOOGLE_CALENDAR_API_BASE}${path}`;
@@ -391,87 +233,13 @@ function logCalendarWatchProviderFailure(
   });
 }
 
-async function googleCalendarFetchJson<T>(
-  schema: ZodType<T>,
-  accessToken: string,
-  url: string,
-  init: RequestInit,
-  signal: AbortSignal,
-): Promise<GoogleCalendarFetchResult<T>> {
-  const response = await tapError(
-    (async () => {
-      const acceptedResponse = await settle(
-        accept(
-          fetch(url, {
-            ...init,
-            headers: {
-              Authorization: `Bearer ${accessToken}`,
-              "Content-Type": "application/json",
-              ...init.headers,
-            },
-          }),
-          [200],
-        ),
-      );
-      if (!acceptedResponse.ok) {
-        const error = acceptedResponse.error;
-        if (error instanceof HttpStatusError && error.status >= 300) {
-          return error.response;
-        }
-        throw error;
-      }
-      return acceptedResponse.value;
-    })(),
-  );
-  signal.throwIfAborted();
-  if (!response) {
-    return {
-      kind: "error",
-      status: 0,
-      message: "Google Calendar request failed",
-    };
-  }
-
-  if (!response.ok) {
-    return {
-      kind: "error",
-      status: response.status,
-      message: await response.text(),
-    };
-  }
-
-  return { kind: "ok", value: schema.parse(await response.json()) };
-}
-
 async function googleCalendarFetchNoContent(args: {
   readonly accessToken: string;
   readonly url: string;
   readonly init: RequestInit;
-}): Promise<GoogleCalendarFetchResult<null>> {
+}): Promise<GoogleWatchResult<null>> {
   const response = await tapError(
-    (async () => {
-      const acceptedResponse2 = await settle(
-        accept(
-          fetch(args.url, {
-            ...args.init,
-            headers: {
-              Authorization: `Bearer ${args.accessToken}`,
-              "Content-Type": "application/json",
-              ...args.init.headers,
-            },
-          }),
-          [204],
-        ),
-      );
-      if (!acceptedResponse2.ok) {
-        const error = acceptedResponse2.error;
-        if (error instanceof HttpStatusError && error.status >= 300) {
-          return error.response;
-        }
-        throw error;
-      }
-      return acceptedResponse2.value;
-    })(),
+    googleWatchResponse(args.accessToken, args.url, args.init, [204]),
   );
   if (!response) {
     return {
@@ -513,9 +281,7 @@ async function watchCalendarEvents(
     readonly channelToken: string;
   },
   signal: AbortSignal,
-): Promise<
-  GoogleCalendarFetchResult<zInfer<typeof calendarWatchResponseSchema>>
-> {
+): Promise<GoogleWatchResult<zInfer<typeof calendarWatchResponseSchema>>> {
   return await googleCalendarFetchJson(
     calendarWatchResponseSchema,
     args.accessToken,

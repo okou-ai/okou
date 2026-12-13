@@ -5298,6 +5298,7 @@
     "latencyHelp": "Round-trip time from this computer to Okou’s messaging service. Lower is faster.",
     "latencyMs": "{{ms}} ms",
     "loadFailed": "Could not load remote devices.",
+    "macAccessScope": "Across all your chats, the agent can run commands, access files and the network, control this Mac and view resource usage.",
     "manage": "Manage devices",
     "managedHelp": "These permissions apply to your agent across your chats. File transfers require both commands and files. Commands can access local data and the network.",
     "moreOptions": "More options for {{name}}",

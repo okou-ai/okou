@@ -32,7 +32,11 @@ import {
   type RemoteDeviceOwner,
 } from "./remote-device-access";
 import { ownedConnection } from "./remote-device-directory";
-import { hasServiceGrants } from "./remote-service-access";
+import {
+  hasActiveServiceGrant,
+  hasServiceGrants,
+  macServices,
+} from "./remote-service-access";
 
 const hours = { "1h": 1, "24h": 24, "7d": 168, always: null } as const;
 
@@ -71,21 +75,47 @@ function servicePolicyChange(
     }),
   });
   const cutoff = action === "allow" ? expiry : timestamp;
+  const mac = change.service === "mac";
+  const targets = mac ? macServices : [change.service];
+  const selected = sql.join(
+    targets.map((service) => {
+      return sql`(${service}::text)`;
+    }),
+    sql`,`,
+  );
+  const mayApprove = mac
+    ? sql`NOT EXISTS (
+      SELECT 1 FROM ${grants} WHERE ${grants.connectionId}=${hosts.id} AND ${eq(grants.action, "deny")}
+    ) AND NOT ${hasActiveServiceGrant()}`
+    : sql`true`;
   const revoked =
-    approval || (action === "allow" && duration === null)
+    (approval && !mac) || (action === "allow" && duration === null)
       ? sql`false`
       : sql`COALESCE(
-      (SELECT ${eq(grants.action, "allow")} AND
+      (SELECT bool_or(${eq(grants.action, "allow")} AND
           (${grants.expiresAt} IS NULL OR ${gt(grants.expiresAt, cutoff)})
+        )
         FROM ${grants}
-        WHERE ${grants.connectionId}=saved.id AND ${eq(grants.service, change.service)}),
+        WHERE ${grants.connectionId}=saved.id AND (${mac} OR ${grants.service}=${change.service})),
       saved.access_allowed AND
         (saved.access_expires_at IS NULL OR saved.access_expires_at > ${cutoff}),
       false)`;
   const ownedThread = threadId
     ? sql`EXISTS (SELECT 1 FROM ${chatThreads} WHERE ${and(eq(chatThreads.id, threadId), eq(chatThreads.orgId, owner.orgId), eq(chatThreads.userId, owner.userId))})`
     : sql`TRUE`;
-  return { approval, action, timestamp, expiry, audit, ownedThread, revoked };
+  return {
+    approval,
+    action,
+    timestamp,
+    expiry,
+    audit,
+    ownedThread,
+    revoked,
+    mac,
+    selected,
+    mayApprove,
+    targetCount: targets.length,
+  };
 }
 
 export const changeRemoteService$ = command(
@@ -104,8 +134,8 @@ export const changeRemoteService$ = command(
     }
     const enabled = await get(servicePermissionsEnabled$);
     signal.throwIfAborted();
-    const { approval, action, timestamp, expiry, audit, ownedThread, revoked } =
-      servicePolicyChange(owner, deviceId, change);
+    const policy = servicePolicyChange(owner, deviceId, change);
+    const { approval, action, timestamp, expiry, audit, mac } = policy;
     const [host] = await get(db$)
       .select({
         userId: hosts.userId,
@@ -132,11 +162,10 @@ export const changeRemoteService$ = command(
     ) {
       return undefined;
     }
-    const desktop = Boolean(
-      host.sessionId &&
-      host.appVersion &&
-      supportsScreenSharing(host.sessionId, host.appVersion),
-    );
+    if (!host.sessionId || mac === isNodeHostSessionId(host.sessionId)) {
+      return undefined;
+    }
+    const desktop = supportsScreenSharing(host.sessionId, host.appVersion);
     if (change.service === "desktop" && !desktop) {
       return undefined;
     }
@@ -157,7 +186,7 @@ export const changeRemoteService$ = command(
          SELECT ${hosts.id} AS id,${hosts.displayName} AS display_name
          FROM ${hosts} JOIN ${shares} ON ${recipientAccess(owner)}
          WHERE ${eq(hosts.id, deviceId)}
-         AND ${eq(hosts.connectionGeneration, host.generation)} AND ${ownedThread}
+         AND ${eq(hosts.connectionGeneration, host.generation)} AND ${policy.ownedThread}
          FOR SHARE OF ${shares}
        ), changed AS (
           INSERT INTO ${memberGrants} (connection_id,user_id,service,action,expires_at)
@@ -173,9 +202,7 @@ export const changeRemoteService$ = command(
         : undefined;
     }
     const managed = Boolean(
-      host.sessionId &&
-      isNodeHostSessionId(host.sessionId) &&
-      host.capabilities.includes(REMOTE_SHARE_CAPABILITY),
+      !mac && host.capabilities.includes(REMOTE_SHARE_CAPABILITY),
     );
     const canEdit = enabled || managed;
     const rows = parseRawRows(
@@ -185,10 +212,10 @@ export const changeRemoteService$ = command(
       SELECT id, display_name, access_allowed, access_expires_at, ${desktop}::boolean AS desktop
       FROM ${hosts} WHERE ${ownedConnection(hosts, owner, deviceId)}
         AND (${canEdit} OR ${hasServiceGrants()})
-        AND (NOT ${approval} OR NOT access_allowed OR access_expires_at <= ${timestamp})
+        AND (NOT ${approval} OR ((${mac} OR NOT access_allowed OR access_expires_at <= ${timestamp}) AND ${policy.mayApprove}))
         AND ${hosts.supportedCapabilities} @> jsonb_build_array(${NODE_TUNNEL_CAPABILITY}::text)
         AND ${eq(hosts.connectionGeneration, host.generation)}
-        AND ${ownedThread}
+        AND ${policy.ownedThread}
       FOR UPDATE
     ), saved AS (
       UPDATE ${hosts} SET access_allowed=false, access_expires_at=NULL
@@ -196,19 +223,20 @@ export const changeRemoteService$ = command(
       RETURNING owned.*
     ), changed AS (
       INSERT INTO ${grants} (connection_id,service,action,expires_at)
-      SELECT id,${change.service}::text,${action}::text,${expiry} FROM saved
+      SELECT id,target.service,${action}::text,${expiry} FROM saved
+      CROSS JOIN (VALUES ${policy.selected}) AS target(service)
       UNION ALL
       SELECT id,other.service,'allow',access_expires_at FROM saved
       CROSS JOIN (VALUES ('exec'),('fs'),('forward'),('desktop')) AS other(service)
-      WHERE access_allowed AND (access_expires_at IS NULL OR access_expires_at > ${timestamp})
+      WHERE NOT ${mac} AND access_allowed AND (access_expires_at IS NULL OR access_expires_at > ${timestamp})
         AND other.service <> ${change.service} AND (other.service <> 'desktop' OR desktop)
       ON CONFLICT (connection_id,service) DO UPDATE
         SET action=excluded.action,expires_at=excluded.expires_at
-        WHERE excluded.service=${change.service} AND
-          (NOT ${approval} OR ${grants.action}='ask' OR ${grants.expiresAt} <= ${timestamp})
+        WHERE (${mac} OR excluded.service=${change.service}) AND
+          (NOT ${approval} OR (${mac} AND ${grants.action}<>'deny') OR ${grants.action}='ask' OR ${grants.expiresAt} <= ${timestamp})
       RETURNING connection_id,service
-    ) SELECT saved.id, ${revoked} AS revoked, ${audit} AS audit_event_id FROM saved JOIN changed ON changed.connection_id=saved.id
-      WHERE changed.service=${change.service}
+    ) SELECT saved.id, ${policy.revoked} AS revoked, ${audit} AS audit_event_id FROM saved
+      WHERE (SELECT count(*) FROM changed WHERE ${mac} OR changed.service=${change.service})=${policy.targetCount}
   `),
     );
     signal.throwIfAborted();

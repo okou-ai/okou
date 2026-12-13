@@ -30,23 +30,12 @@ import {
   type ZodType,
 } from "zod";
 
-import { nowDate } from "../../lib/time";
+import { resolveNotionCredentialAccess$ } from "./automation-connector-access.service";
 import { settle, safeJsonParse, safeUrlParse, tapError } from "../utils";
-import {
-  loadBuiltinConnectorCredentialConnection$,
-  loadBuiltinConnectorCredentialValues$,
-  refreshBuiltinConnectorCredentialAccess$,
-  builtinConnectorCredentialRuntimeValueRef,
-} from "./builtin-connector-credential-runtime.service";
-import { readConnectorRuntimeAuthSelection$ } from "./connector-catalog-slug-source.service";
-
-const NOTION_ACCESS_TOKEN_ENVIRONMENT_NAME = "NOTION_TOKEN";
 
 const NOTION_API_BASE = "https://api.notion.com/v1";
 
 const NOTION_VERSION = "2026-03-11";
-
-const TOKEN_REFRESH_BUFFER_MS = 5 * 60 * 1000;
 
 const notionPageParentSchema = union([
   object({ type: literal("page_id"), page_id: uuid() }),
@@ -106,15 +95,6 @@ type NotionDataSourceResponse = zInfer<typeof notionDataSourceResponseSchema>;
 
 type NotionDatabaseResponse = zInfer<typeof notionDatabaseResponseSchema>;
 
-interface NotionAccess {
-  readonly connectorId: string;
-  readonly accessToken: string;
-}
-
-type NotionAccessResult =
-  | { readonly kind: "ok"; readonly access: NotionAccess }
-  | { readonly kind: "bad_request"; readonly message: string };
-
 type NotionFetchResult<T> =
   | { readonly kind: "ok"; readonly value: T }
   | { readonly kind: "not_found" }
@@ -129,15 +109,6 @@ export type NotionAutomationEventType =
   | "notion-child-page-created"
   | "notion-database-item-created"
   | "notion-page-content-updated";
-
-function tokenNeedsRefresh(tokenExpiresAt: Date | null, currentTime: Date) {
-  if (tokenExpiresAt === null) {
-    return true;
-  }
-  return (
-    tokenExpiresAt.getTime() <= currentTime.getTime() + TOKEN_REFRESH_BUFFER_MS
-  );
-}
 
 export function normalizeNotionUuid(value: string): string | null {
   const compact = value.replaceAll("-", "").toLowerCase();
@@ -255,114 +226,6 @@ export function notionPageParentDataSourceId(page: NotionPageResponse) {
     ? page.parent.data_source_id
     : null;
 }
-
-export const resolveNotionCredentialAccess$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly connectorId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<NotionAccessResult> => {
-    const currentTime = nowDate();
-    const snapshot = await set(
-      readConnectorRuntimeAuthSelection$,
-      {
-        connectorSlugs: ["notion"],
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    const loaded = await set(loadBuiltinConnectorCredentialConnection$, {
-      snapshot,
-      orgId: args.orgId,
-      userId: args.userId,
-      connectorSlug: "notion",
-      connectorId: args.connectorId,
-    });
-    signal.throwIfAborted();
-    if (loaded.kind === "missing") {
-      return {
-        kind: "bad_request",
-        message: "Connect Notion before adding a Notion event automation",
-      };
-    }
-    if (loaded.kind === "unavailable" || loaded.connection.needsReconnect) {
-      return {
-        kind: "bad_request",
-        message: "Reconnect Notion before using Notion event automations",
-      };
-    }
-    const connection = loaded.connection;
-    const accessTokenValueRef = builtinConnectorCredentialRuntimeValueRef(
-      connection,
-      NOTION_ACCESS_TOKEN_ENVIRONMENT_NAME,
-    );
-    if (accessTokenValueRef === null) {
-      return {
-        kind: "bad_request",
-        message: "Reconnect Notion before using Notion event automations",
-      };
-    }
-    const values = await set(
-      loadBuiltinConnectorCredentialValues$,
-      {
-        connection,
-        valueRefs: [accessTokenValueRef],
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    const accessToken = values.get(accessTokenValueRef);
-    if (!accessToken) {
-      return {
-        kind: "bad_request",
-        message: "Reconnect Notion before using Notion event automations",
-      };
-    }
-    if (!tokenNeedsRefresh(connection.tokenExpiresAt, currentTime)) {
-      return {
-        kind: "ok",
-        access: {
-          connectorId: connection.connectorId,
-          accessToken,
-        },
-      };
-    }
-    const refreshed = await set(
-      refreshBuiltinConnectorCredentialAccess$,
-      {
-        connection,
-        orgId: args.orgId,
-        userId: args.userId,
-        runtimeEnvironmentName: NOTION_ACCESS_TOKEN_ENVIRONMENT_NAME,
-        persist: { markNeedsReconnectOnFailure: true },
-      },
-      signal,
-    );
-    if (refreshed.kind === "configuration-unavailable") {
-      return {
-        kind: "bad_request",
-        message: "Notion OAuth client env vars are not configured",
-      };
-    }
-    if (refreshed.kind !== "ok") {
-      return {
-        kind: "bad_request",
-        message: "Reconnect Notion before using Notion event automations",
-      };
-    }
-    return {
-      kind: "ok",
-      access: {
-        connectorId: connection.connectorId,
-        accessToken: refreshed.accessToken,
-      },
-    };
-  },
-);
 
 async function notionFetchJson<T>(
   schema: ZodType<T>,

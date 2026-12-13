@@ -218,7 +218,7 @@ struct DesktopView: View {
     VStack(spacing: 0) {
       VStack(spacing: 0) {
         if model.online {
-          let size: CGFloat = model.accessState?.services == nil ? 240 : min(144, max(64, height - 458))
+          let size: CGFloat = (model.accessState?.services?.count ?? 0) > 1 ? min(144, max(64, height - 458)) : 240
           Radar().scaleEffect(size / 240).frame(width: size, height: size)
         } else {
           BrandImage(name: "symbol").frame(width: 108, height: 108)
@@ -263,15 +263,20 @@ struct DesktopView: View {
   }
   private func serviceAccessCard(_ access: RemoteDeviceAccessState, services: [ServicePolicy]) -> some View {
     VStack(alignment: .leading, spacing: 0) {
-      HStack {
-        Text(access.ownerAccess ? "Agent permissions" : "Permissions").font(.system(size: 16, weight: .semibold))
-        Spacer()
-        Text(access.serviceSummary(at: model.accessNow)).foregroundStyle(muted)
-      }.frame(height: 44)
-      ForEach(services, id: \.service) { policy in
+      if services.first?.service != .mac {
+        HStack {
+          Text(access.ownerAccess ? "Agent permissions" : "Permissions").font(.system(size: 16, weight: .semibold))
+          Spacer()
+          Text(access.serviceSummary(at: model.accessNow)).foregroundStyle(muted)
+        }.frame(height: 44)
         Divider()
+      }
+      ForEach(services, id: \.service) { policy in
+        if policy.service != services.first?.service { Divider() }
         HStack(spacing: 10) {
-          Image(systemName: serviceIcon(policy.service)).frame(width: 18)
+          if policy.service != .mac {
+            Image(systemName: serviceIcon(policy.service)).frame(width: 18)
+          }
           VStack(alignment: .leading, spacing: 2) {
             Text(policy.title).font(.system(size: 14, weight: .medium))
             if policy.service == .desktop { ScreenSharingStatus() }
@@ -1324,6 +1329,9 @@ struct DesktopView: View {
         settingsPermissionRow(
           "Screen Recording", granted: model.permissions["screenRecording"].bool == true,
           screen: true)
+        if model.accessState?.services?.first?.service == .mac {
+          ScreenSharingStatus()
+        }
       }
       Section("Account") {
         LabeledContent("Email", value: model.email)
