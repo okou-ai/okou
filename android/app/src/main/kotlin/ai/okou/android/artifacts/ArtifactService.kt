@@ -129,9 +129,9 @@ internal data class ArtifactInfo(
     val thumbnailUrl: String?
         get() = item.thumbnail ?: (resource as? ArtifactResource.File)?.cover
 
-    val imageFileId: String?
+    val mediaFileId: String?
         get() =
-            if (item.kind == ArtifactKind.Image)
+            if (item.kind == ArtifactKind.Image || item.kind == ArtifactKind.Pdf)
                 resolvedAccess?.fileId ?: (resource as? ArtifactResource.File)?.fileId
             else null
 }
@@ -601,7 +601,8 @@ internal constructor(
             resolvedType?.startsWith("video/") == true ||
                 resolvedType?.startsWith("audio/") == true ||
                 resolvedType == "application/pdf" ||
-                externalVideoMimeType(url) != null
+                externalVideoMimeType(url) != null ||
+                url.pathSegments.lastOrNull()?.fileExtension() == "pdf"
         ) {
             return ArtifactThumbnailRead(version)
         }

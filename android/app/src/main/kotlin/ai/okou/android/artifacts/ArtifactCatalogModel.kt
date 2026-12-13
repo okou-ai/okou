@@ -1598,8 +1598,8 @@ internal constructor(
                                 } else details
                             detailAuthorized = !unverifiedFileUrl
                             updatePreview(id) {
-                                val previousFile = this.info?.imageFileId
-                                val file = info.imageFileId
+                                val previousFile = this.info?.mediaFileId
+                                val file = info.mediaFileId
                                 val identified = previousFile != null && file != null
                                 val sameResource =
                                     if (identified) previousFile == file

@@ -327,8 +327,16 @@ class ArtifactPdfDetectionTest {
                                 val title =
                                     if (requestNumber == 1) "Versioned PDF"
                                     else "Versioned PDF (checked)"
+                                val signedUrl =
+                                    api.server.url(
+                                        "/artifact-bytes/spec-v1.pdf?X-Amz-Signature=sig$requestNumber",
+                                    )
+                                val signedCover =
+                                    api.server.url(
+                                        "/artifact-bytes/spec-v1-cover.png?X-Amz-Signature=cov$requestNumber",
+                                    )
                                 jsonResponse(
-                                    """{"id":"$pdfId","title":"$title","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-pdf-v1","filename":"spec.pdf","contentType":"application/pdf","size":64,"url":"${api.server.url("/artifact-bytes/spec-v1.pdf")}","previewImageUrl":null}}""",
+                                    """{"id":"$pdfId","title":"$title","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-pdf-v1","filename":"spec.pdf","contentType":"application/pdf","size":64,"url":"$signedUrl","previewImageUrl":"$signedCover"}}""",
                                 )
                             } else {
                                 jsonResponse(
@@ -396,6 +404,29 @@ class ArtifactPdfDetectionTest {
         } finally {
             owners.clear()
             Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun thumbnailSkipsCoilDecodeForDirectPdfUrls() = runTest {
+        ChatListApiFixture().use { api ->
+            val pdfFetches = AtomicInteger()
+            val previous = api.commandResponse
+            api.commandResponse = { request ->
+                when (request.requestUrl?.encodedPath) {
+                    "/artifact-bytes/direct.pdf" -> {
+                        pdfFetches.incrementAndGet()
+                        MockResponse().setBody("%PDF-1.7 direct")
+                    }
+                    else -> previous(request)
+                }
+            }
+            val directPdfUrl =
+                api.server.url("/artifact-bytes/direct.pdf?X-Amz-Signature=sig1").toString()
+            val read = api.service.artifacts.thumbnail(directPdfUrl, edge = 120)
+            assertNotNull(read)
+            assertNull(read?.image)
+            assertEquals(0, pdfFetches.get())
         }
     }
 }

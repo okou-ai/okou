@@ -251,7 +251,7 @@ internal fun ArtifactPreviewSequence(
     val video = current?.item?.kind?.let { it == ArtifactKind.Video } ?: selectedEntry.isVideo
     val pdf = current?.item?.kind?.let { it == ArtifactKind.Pdf } ?: selectedEntry.isPdf
     val fullScreenMedia = image || video || pdf
-    var pdfPagingLocked by remember(visit, selected) { mutableStateOf(false) }
+    var pdfPagingLocked by remember(visit, settledPage, selected) { mutableStateOf(false) }
     val original = current?.access?.save.takeIf { revoked == null }
     val export =
         rememberArtifactExportControls(model, state, page, selected, saveLauncher, original)
