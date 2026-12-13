@@ -452,8 +452,8 @@ async fn warm_decoded_and_cached_fill_use_shared_archive_lock_without_blocking_f
             "shared-lock background cache probe should refresh cache_dir mtime"
         );
 
-        // A concurrent foreground archive probe must still hit under shared
-        // locking and never degrade to LockBusyPassthrough.
+        // Foreground archive reads still hit under the same shared lock without
+        // degrading to LockBusyPassthrough.
         let plan = fresh_storage_plan("https://storage.example/unused".into(), name, VERSION);
         let targets = collect_targets(plan.cache_candidates());
         let mut metrics = CacheProcessMetrics::default();
@@ -496,6 +496,73 @@ async fn warm_decoded_and_cached_fill_use_shared_archive_lock_without_blocking_f
         assert_eq!(files.files[0].content, b"storage cache test file\n");
         cache.shutdown().await;
     }
+}
+
+#[tokio::test]
+async fn warm_decoded_recreates_missing_storage_lock_and_populates_decoded_cache() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = home_at(&temp);
+    let cache = decoded::DecodedCache::new(home.clone());
+    let name = "warm-decoded-missing-lock";
+    let bytes = tarball_bytes();
+    write_cached_archive(&home, name, VERSION, &bytes);
+    write_storage_lock(&home, name, VERSION);
+
+    let (api_url, api) = telemetry_capture_server(2).await;
+    let mut telemetry = new_telemetry_for_api_url(&api_url);
+    let deferred = prepare(
+        &home,
+        &cache,
+        &[name],
+        "https://storage.example/unused",
+        bytes.len(),
+        &mut telemetry,
+    )
+    .await;
+
+    let lock_path = home.storage_lock(name, VERSION);
+    std::fs::remove_file(&lock_path).unwrap();
+    assert!(!lock_path.exists());
+
+    let cache_dir = home.storage_cache_dir(name, VERSION);
+    let old_mtime = std::time::SystemTime::UNIX_EPOCH;
+    std::fs::File::open(&cache_dir)
+        .unwrap()
+        .set_times(std::fs::FileTimes::new().set_modified(old_mtime))
+        .unwrap();
+
+    let coordinator = StorageCacheBackgroundFillCoordinator::new().unwrap();
+    deferred.start(&coordinator, &mut telemetry);
+    idle(&coordinator).await;
+    coordinator.shutdown().await;
+
+    assert!(lock_path.exists());
+    assert!(
+        matches!(
+            lock::try_acquire_existing_or_missing_blocking(&lock_path).unwrap(),
+            lock::ExistingTryLock::Acquired(_)
+        ),
+        "recreated storage_lock should not remain locked after warming finishes"
+    );
+    assert!(
+        std::fs::metadata(&cache_dir).unwrap().modified().unwrap() > old_mtime,
+        "missing-lock background cache probe should refresh cache_dir mtime"
+    );
+
+    let requests = api.assert_finished_with_requests().await;
+    assert!(
+        requests
+            .iter()
+            .any(|request| request.contains(STORAGE_CACHE_BACKGROUND_FILL_ALREADY_CACHED)),
+        "expected AlreadyCached outcome after recreating missing storage_lock, got: {requests:?}"
+    );
+    let files = cache
+        .get_ready(name, VERSION)
+        .await
+        .unwrap()
+        .expect("decoded cache should populate after missing storage_lock is recreated");
+    assert_eq!(files.files[0].content, b"storage cache test file\n");
+    cache.shutdown().await;
 }
 
 #[tokio::test]
