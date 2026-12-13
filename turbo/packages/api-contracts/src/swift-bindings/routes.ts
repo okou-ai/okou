@@ -101,4 +101,8 @@ export const swiftRouteBindings = [
     swiftName: "remoteDeviceSetAccess",
     route: remoteDevicesContract.setAccess,
   },
+  {
+    swiftName: "remoteDeviceSetServiceAccess",
+    route: remoteDevicesContract.setServiceAccess,
+  },
 ] as const satisfies readonly SwiftRouteBinding[];

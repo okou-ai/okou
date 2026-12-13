@@ -14,6 +14,7 @@ struct DesktopView: View {
   @State private var selectedThreadFilter: LogsThreadFilter = .all
   @State private var logSearchQuery = ""
   @State private var selectedDetailTab: LogDetailTab = .output
+  @State private var hoveredService: ServicePolicy.Service?
   @State private var hoveredLogId: String?
   @State private var hoveredThreadFilter: LogsThreadFilter?
   @State private var hoveredCollapseDetail = false
@@ -54,7 +55,7 @@ struct DesktopView: View {
             ScrollView {
               VStack(spacing: 16) {
                 if model.ready {
-                  hero.frame(height: max(460, geometry.size.height - 20))
+                  hero(height: geometry.size.height - 20).frame(minHeight: 460)
                 } else {
                   accountCard
                   permissionCard
@@ -213,11 +214,12 @@ struct DesktopView: View {
       }
     }.permissionRow()
   }
-  private var hero: some View {
+  private func hero(height: CGFloat) -> some View {
     VStack(spacing: 0) {
       VStack(spacing: 0) {
         if model.online {
-          Radar().frame(width: 240, height: 240)
+          let size: CGFloat = model.accessState?.services == nil ? 240 : min(144, max(64, height - 458))
+          Radar().scaleEffect(size / 240).frame(width: size, height: size)
         } else {
           BrandImage(name: "symbol").frame(width: 108, height: 108)
             .background(
@@ -240,7 +242,11 @@ struct DesktopView: View {
           .font(.system(size: 12.5)).foregroundStyle(Color(red: 0.604, green: 0.639, blue: 0.686))
           .padding(.top, 6)
           if let access = model.accessState {
-            remoteAccessCard(access).padding(.top, 20)
+            if let services = access.services {
+              serviceAccessCard(access, services: services).padding(.top, 20)
+            } else {
+              remoteAccessCard(access).padding(.top, 20)
+            }
           }
         } else {
           Button {
@@ -251,10 +257,77 @@ struct DesktopView: View {
           .buttonStyle(GoOnlineButtonStyle()).padding(.top, 22).disabled(
             model.busy || model.runtime.status == "disabled")
         }
-      }.frame(maxWidth: .infinity, maxHeight: .infinity)
+      }.frame(maxWidth: .infinity, minHeight: height - 52)
       footerBar
     }
   }
+  private func serviceAccessCard(_ access: RemoteDeviceAccessState, services: [ServicePolicy]) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      HStack {
+        Text("Permissions").font(.system(size: 16, weight: .semibold))
+        Spacer()
+        Text(access.serviceSummary(at: model.accessNow)).foregroundStyle(muted)
+      }.frame(height: 44)
+      ForEach(services, id: \.service) { policy in
+        Divider()
+        HStack(spacing: 10) {
+          Image(systemName: serviceIcon(policy.service)).frame(width: 18)
+          Text(policy.title).font(.system(size: 14, weight: .medium))
+          Spacer()
+          Menu {
+            ForEach(ServiceAccessOption.allCases, id: \.self) { option in
+              Button(option.title) { model.setAccess(.service(policy.service, option)) }
+            }
+          } label: {
+            HStack {
+              Text(policy.label(at: model.accessNow)).monospacedDigit().lineLimit(2)
+              Spacer()
+              Image(systemName: "chevron.down").foregroundStyle(muted)
+            }
+            .padding(.horizontal, 12).frame(width: 180, height: 36)
+            .contentShape(Rectangle())
+            .background(hoveredService == policy.service ? foreground.opacity(0.035) : .clear,
+                        in: RoundedRectangle(cornerRadius: 8))
+            .overlay { RoundedRectangle(cornerRadius: 8).stroke(foreground.opacity(0.18)) }
+          }
+          .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).frame(width: 180)
+          .onHover { hoveredService = $0 ? policy.service : nil }
+          .accessibilityLabel(policy.title)
+          .accessibilityValue(policy.label(at: model.accessNow))
+          .disabled(model.accessUpdating)
+        }.frame(height: 52)
+      }
+      if services.contains(where: { $0.service == .exec }) {
+        Divider()
+        Label("Commands can also transfer files and access your network.", systemImage: "info.circle")
+          .font(.system(size: 12)).foregroundStyle(muted).padding(.vertical, 12)
+      }
+      accessError
+    }
+    .foregroundStyle(foreground)
+    .padding(.horizontal, 22).padding(.vertical, 8)
+    .frame(maxWidth: 488)
+    .background(.white.opacity(0.95), in: RoundedRectangle(cornerRadius: 24))
+    .overlay { RoundedRectangle(cornerRadius: 24).stroke(foreground.opacity(0.12)) }
+  }
+
+  private func serviceIcon(_ service: ServicePolicy.Service) -> String {
+    switch service {
+    case .exec: return "terminal"
+    case .fs: return "folder"
+    case .forward: return "arrow.left.arrow.right"
+    case .desktop: return "desktopcomputer"
+    default: return "lock"
+    }
+  }
+
+  @ViewBuilder private var accessError: some View {
+    if let message = model.accessError {
+      Text(message).font(.system(size: 11.5))
+        .foregroundStyle(Color(red: 0.863, green: 0.149, blue: 0.149)).lineLimit(2)
+    }
+  }
+
   private func remoteAccessCard(_ access: RemoteDeviceAccessState) -> some View {
     let phase = access.phase(at: model.accessNow)
     let accent = Color(red: 0.706, green: 0.325, blue: 0.035)
@@ -290,7 +363,7 @@ struct DesktopView: View {
             style: .ghost,
             disabled: model.accessUpdating
           ) {
-            model.setAccess(.off)
+            model.setAccess(.device(.off))
           }
         }
       }
@@ -313,16 +386,11 @@ struct DesktopView: View {
             style: option == .always && phase == .always ? .active : .neutral,
             disabled: model.accessUpdating
           ) {
-            model.setAccess(option)
+            model.setAccess(.device(option))
           }
         }
       }
-      if let accessError = model.accessError {
-        Text(accessError)
-          .font(.system(size: 11.5))
-          .foregroundStyle(Color(red: 0.863, green: 0.149, blue: 0.149))
-          .lineLimit(2)
-      }
+      accessError
     }
     .padding(.horizontal, 14)
     .padding(.vertical, 12)

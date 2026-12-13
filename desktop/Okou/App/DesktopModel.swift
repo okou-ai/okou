@@ -157,6 +157,7 @@ final class DesktopModel: ObservableObject {
           state.accessState != self.runtime.accessState || state.status != self.runtime.status
         self.runtime = state
         if accessChanged {
+          self.accessError = nil
           self.accessNow = Date()
           self.scheduleAccessTick()
         }
@@ -335,7 +336,7 @@ final class DesktopModel: ObservableObject {
     didChange?()
     await host.refreshAccessState()
   }
-  func setAccess(_ option: RemoteDeviceAccessOption) {
+  func setAccess(_ option: HostRuntime.AccessChange) {
     guard !accessUpdating else { return }
     accessUpdating = true
     accessError = nil
