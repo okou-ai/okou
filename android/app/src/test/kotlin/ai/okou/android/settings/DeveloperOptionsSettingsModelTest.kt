@@ -469,6 +469,41 @@ class DeveloperOptionsSettingsModelTest {
             }
         }
 
+    @Test
+    fun disablingUsageSubscriptionTokensSwitchEvictsModelUsageSnapshots() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = SettingsApiFixture(api)
+                fixture.enabledFeatureSwitches = listOf("usageSubscriptionTokens")
+                val model = settings(store, api)
+
+                model.visible(SettingsDestination.ModelUsage)
+                model.uiState.first {
+                    it.conversationOptions.value?.usageSubscriptionTokens == true
+                }
+                model.modelUsage.show("UTC")
+                model.modelUsage.state.first { it.data.value != null }
+                model.modelUsage.hide()
+
+                // Leaving Settings resets the per-visit feature switch refresh latch.
+                model.visible(null)
+                fixture.enabledFeatureSwitches = emptyList()
+                model.visible(SettingsDestination.Overview)
+                model.uiState.first {
+                    it.conversationOptions.value?.usageSubscriptionTokens == false
+                }
+
+                // Reopening ModelUsage without a network refresh must not display evicted data.
+                model.modelUsage.show("UTC", foreground = false)
+                assertNull(model.modelUsage.state.value.data.value)
+            }
+        } finally {
+            closeOwners(store)
+        }
+    }
+
     private suspend fun closeOwners(vararg stores: ViewModelStore) {
         try {
             withContext(NonCancellable) {
@@ -506,6 +541,7 @@ class DeveloperOptionsSettingsModelTest {
                             authorized = { true },
                             onSessionFailure = { throw it },
                             cache = cache,
+                            monotonicMillis = { 0L },
                         )
                     }
                 },

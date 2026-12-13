@@ -34,6 +34,7 @@ import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.updateFocusOutline
 import android.icu.util.Calendar
+import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
@@ -120,6 +121,14 @@ internal fun WorkspaceSettingsProgress(
         )
         return
     }
+    if (destination == SettingsDestination.ModelUsage) {
+        val state by model.modelUsage.state.collectAsStateWithLifecycle()
+        ContentReadProgress(
+            R.string.settings_refreshing_model_usage,
+            visible = state.data.refreshing,
+        )
+        return
+    }
     val label =
         when (destination) {
             SettingsDestination.ModelAccounts -> R.string.settings_refreshing_model_accounts
@@ -143,15 +152,21 @@ internal fun WorkspaceSettingsVisibility(
     destination: SettingsDestination?,
 ) {
     if (model == null || destination == null) return
+    val activity = LocalActivity.current
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     SideEffect {
         model.visible(destination.takeIf { lifecycle.isAtLeast(Lifecycle.State.RESUMED) })
     }
-    DisposableEffect(model) {
+    DisposableEffect(model, activity) {
         onDispose {
             model.visible(null)
             model.builtInTools?.leaveSettings()
             model.proactive?.leaveSettings()
+            if (activity?.isChangingConfigurations == true) {
+                model.modelUsage.hide()
+            } else {
+                model.modelUsage.leaveSettings()
+            }
         }
     }
 }
@@ -191,6 +206,15 @@ internal fun WorkspaceSettingsFeedback(
                     R.string.settings_accounts_update_failed,
                     model::dismissRefreshFailure,
                 )
+            SettingsDestination.ModelUsage -> {
+                val usageState by model.modelUsage.state.collectAsStateWithLifecycle()
+                settingsRefreshError(
+                    snackbar,
+                    usageState.data.refreshFailure,
+                    R.string.settings_model_usage_refresh_failed,
+                    model.modelUsage::dismissRefreshFailure,
+                )
+            }
             SettingsDestination.CreditBalance ->
                 settingsRefreshError(
                     snackbar,

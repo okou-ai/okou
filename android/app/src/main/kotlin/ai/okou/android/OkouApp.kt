@@ -2309,6 +2309,7 @@ internal fun OkouApp(
                     )
             SettingsDestination.Instructions,
             SettingsDestination.ModelAccounts,
+            SettingsDestination.ModelUsage,
             SettingsDestination.CreditBalance,
             SettingsDestination.ProactiveServices,
             SettingsDestination.BuiltInTools,
@@ -2806,6 +2807,7 @@ internal fun OkouApp(
             SettingsDestination.Overview,
             SettingsDestination.Instructions -> stringResource(R.string.settings)
             SettingsDestination.ModelAccounts -> stringResource(R.string.settings_model_accounts)
+            SettingsDestination.ModelUsage -> stringResource(R.string.settings_model_usage)
             SettingsDestination.CreditBalance -> stringResource(R.string.settings_credit_balance)
             SettingsDestination.ProactiveServices ->
                 stringResource(R.string.settings_proactive_services)

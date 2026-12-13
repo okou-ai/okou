@@ -73,6 +73,7 @@ internal enum class SettingsDestination {
     Overview,
     Instructions,
     ModelAccounts,
+    ModelUsage,
     CreditBalance,
     Account,
     ProactiveServices,

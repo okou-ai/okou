@@ -15,7 +15,7 @@ The Web action in `Account and security` follows the shared
 | Group       | Contents                                                                                                                                    |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | Workspace   | Workspace logo and name open the shared switcher. Credits opens scoped balance. Successful switching goes to the new workspace list.        |
-| Model       | Default Model and Model Accounts for the current member and workspace.                                                                      |
+| Model       | Default Model, Model Accounts, and (when `usageSubscriptionTokens` is enabled) Model usage for the current member and workspace.            |
 | Tools       | Built-in tools, including the image generation model. Omit this group when Built-in tools is unavailable.                                   |
 | My Okou     | Personal Instructions and Proactive services.                                                                                               |
 | Appearance  | Display mode and palette.                                                                                                                   |
@@ -38,7 +38,8 @@ Use the [shared disabled content treatment](../shared/components.md#press-hover-
 for every text and icon slot, at 38% `OnSurface` on the existing row surface.
 
 Use 20dp Material Symbols Outlined. Use `memory` for default and image
-models, `account_circle` for model accounts, `verified_user` for security,
+models, `account_circle` for model accounts, `monitoring` for model usage,
+`verified_user` for security,
 `paid` for credits, `auto_awesome` for proactive features, `wb_twilight`
 for Morning Brief, `lightbulb` for suggestions, `notifications` for device
 notifications, and `code` for the Developer options entry. Build commit has no
@@ -322,6 +323,80 @@ Quota uses a 4dp determinate Material 3 linear indicator with default
 use 14/20sp with tabular digits. A single window spans the quota region.
 Two use columns ordinarily and stack at narrow width or large text.
 Keep the quota display distinct from the account selection action.
+
+## Model usage
+
+Show `Model usage` in the `Model` group directly below `Model accounts` with
+the 20dp `monitoring` leading icon and default chevron only when the active
+workspace enables the `usageSubscriptionTokens` feature switch
+(`GET /api/feature-switches/enabled`). Reuse the workspace-scoped feature-switch
+cache and per-visit refresh used for Developer options so reopening Settings
+avoids layout jumps and cold start performs no usage reads. If a refresh,
+workspace switch, or `404` response confirms `usageSubscriptionTokens` is
+disabled while viewing `Model usage`, clear its snapshots, return cleanly to
+Settings Overview, hide the row, and move return focus to `Model accounts`.
+
+Open `Model usage` as a standard child Settings page with shared `TopAppBar`,
+scroll state, system Back, and return-focus restoration. Query
+`GET /api/usage/subscription-tokens` using the active workspace member's
+confirmed time zone from `Settings → Region → Time zone` (falling back to the
+cached member time zone or device time zone only before preferences confirm)
+and re-read automatically if that time zone changes.
+
+Lead with a `bodyMedium` (`OnSurfaceVariant`) scope line naming the active
+workspace, followed by a single-select `WorkspaceFilterRow` for `Today`
+(default), `Yesterday`, `Last 24 hours`, `Last 7 days`, and `Billing period`
+without leading check icons. Keep a ten-minute monotonic in-memory LRU cache
+keyed by `(range, timezone)` in the workspace settings owner, discarding it on
+workspace or session change and resetting the selected range to `Today` when
+leaving Settings. On entry or range switch,
+show a fresh snapshot immediately while refreshing silently; when returning to
+foreground with a stale snapshot, keep it visible with the shared top-bar
+progress indicator; on cold load or expired re-entry, use the 250ms static
+skeleton matching the summary, chart, and model breakdown geometry. Use bounded retries for safe read failures. After terminal failure,
+show the shared `ContentReadFailure` when uncached or retain the last loaded
+snapshot with one actionless Settings Snackbar (`Couldn’t refresh model usage.
+Showing the last loaded usage.`).
+
+Present total tokens and cache hit rate inside one `SettingsGroup` above the
+stacked bar chart, using `headlineSmall` (24/32sp, weight 500, tabular digits)
+for primary figures and `bodySmall` (`OnSurfaceVariant`, tabular digits) for
+supporting lines (`In · Out · Cache` and `cacheRead / totalInput input`). Stack
+the two KPI blocks vertically under the shared `settingsDetailsStacked()` rule
+(below 312dp card width or above 1.3× font scale). Cache hit rate is
+`cacheRead / (input + cacheRead + cacheWrite)` formatted with one decimal place
+or `—` when total input is zero.
+
+Render a native Compose `Canvas` stacked bar chart directly inside the summary
+card using the registered [12-color categorical chart palette](../shared/components.md#color-exceptions)
+with separate light and dark tables (≥ 3:1 contrast against `SurfaceContainerLow`
+and `SurfaceContainer` across all eight palettes). Dynamically measure Y-axis
+tick widths and thin X-axis labels so text never clips or overlaps at `320dp`
+or `200%` font scale, round the top corners of the topmost segment (`3dp`), keep
+tiny non-zero bars visible (`2dp` minimum height), and mirror bar order in RTL.
+Support tap to select or toggle a time bucket, horizontal drag scrubbing across
+buckets without intercepting vertical page scroll, and keyboard focus with
+Left/Right arrow stepping (mirrored in RTL), Enter/Space, and Escape. Show an
+inline `SurfaceContainer` detail strip (`12dp` corners, animated size respecting
+reduced motion) directly below the chart when a bucket is selected, listing the
+interval label, total tokens, cache hit rate, dismiss button (`close`, 48dp
+target), and up to four contributing models plus an overflow summary (or
+`No usage in this interval.` for zero buckets). Expose complete totals and
+selected-interval summaries to TalkBack.
+
+Below the summary card, display a `By model` `SettingsSection` card ordered by
+descending total tokens. Each row shows a 10dp circular series swatch, wrapping
+model label (including ` (Fast)` when returned), `In · Out · Cache` supporting
+line, total tokens, and `Cache <rate>` using tabular digits and stacking cleanly
+under `settingsDetailsStacked()`. Tapping a model row toggles segment highlight
+in the chart (dimming non-matching segments) while keeping standard keyboard
+focus and selection semantics.
+
+When `Billing period` returns `period == null`, show the empty-state copy
+`No active billing period for subscription token usage.` inside the summary card
+and omit the chart and `By model` section. When totals are zero for any other
+range (or an active billing period), show `No subscription token usage in this
+time range.` and omit the chart and `By model` section.
 
 ## Credit balance
 
@@ -766,3 +841,14 @@ installed catalog.
   `https://github.com/okou-ai/okou/commit/<sha>`, restores keyboard focus on Back,
   and exits cleanly to Overview if
   `_debug` is turned off while viewing the page.
+- With `usageSubscriptionTokens` disabled, verify `Model usage` is hidden under
+  `Model` in Settings Overview. With `usageSubscriptionTokens` enabled, verify
+  `Model usage` appears below `Model accounts` with `monitoring`, opens using
+  the member's configured `Settings → Region → Time zone`, defaults to `Today`,
+  caches per `(range, timezone)` for ten minutes, cancels superseded range
+  requests, supports tap/drag/keyboard bucket selection with the inline detail
+  strip and model-row highlight, distinguishes empty range vs `period == null`
+  billing period, handles initial `503` failure vs cached refresh Snackbar,
+  exits cleanly to Overview with focus on `Model accounts` on `404` or switch
+  disable, and renders cleanly across all 8 palettes (light and dark), `320dp`,
+  `200%` font scale, RTL, and all 12 locales.

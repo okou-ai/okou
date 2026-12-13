@@ -648,6 +648,12 @@ internal interface CanonicalApi {
         @Header("Authorization") token: String,
     ): Response<UsagePackCredits>
 
+    @GET("/api/usage/subscription-tokens")
+    suspend fun `subscriptionTokenUsageWire`(
+        @Header("Authorization") token: String,
+        @QueryMap parameters: Map<String, String>,
+    ): Response<UsageSubscriptionTokens>
+
     @POST("/api/me/model-provider-accounts/{id}/activate")
     suspend fun `activateModelAccount`(
         @Header("Authorization") token: String,
@@ -1596,6 +1602,33 @@ internal fun ForYouCardsQuery.toQueryParameters(): Map<String, String> {
             .count { it } == 1,
     ) {
         "Invalid ForYouCardsQuery"
+    }
+    return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
+}
+
+internal suspend fun CanonicalApi.`subscriptionTokenUsage`(
+    token: String,
+    query: SubscriptionTokenUsageQuery,
+): Response<UsageSubscriptionTokens> =
+    `subscriptionTokenUsageWire`(token, query.toQueryParameters())
+
+internal fun SubscriptionTokenUsageQuery.toQueryParameters(): Map<String, String> {
+    val value =
+        Json.encodeToJsonElement(SubscriptionTokenUsageQuery.serializer(), this) as JsonObject
+    require(
+        listOf(
+                (value.keys.all { it in setOf("range", "tz") } &&
+                    value["range"].let { field ->
+                        (field is JsonPrimitive &&
+                            field.isString &&
+                            field.content in
+                                setOf("today", "yesterday", "24h", "7d", "billingPeriod"))
+                    } &&
+                    value["tz"].let { field -> (field is JsonPrimitive && field.isString) }),
+            )
+            .count { it } == 1,
+    ) {
+        "Invalid SubscriptionTokenUsageQuery"
     }
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
