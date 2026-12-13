@@ -2,10 +2,9 @@ import { command, computed } from "ccstate";
 import { computerUseAuthorizationRequestsContract } from "@okouai/api-contracts/contracts/computer-use";
 import { COMPUTER_USE_REMOTE_DEVICE_GUIDANCE } from "@okouai/api-contracts/contracts/errors";
 
-import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
-import { badRequestMessage, notFound } from "../../lib/error";
+import { notFound } from "../../lib/error";
 import type { RouteEntry } from "../route-entry";
 
 const createBody$ = bodyResultOf(
@@ -29,18 +28,12 @@ const computerUseAuthorizationCreateAuthOptions = {
 // live with client-version floors excluding pre-cutover builds (#55971).
 const createAuthorizationRequestInner$ = command(
   async ({ get }, signal: AbortSignal) => {
-    const auth = get(organizationAuthContext$);
     const body = await get(createBody$);
     signal.throwIfAborted();
     if (!body.ok) {
       return body.response;
     }
 
-    if (auth.tokenType !== "agent" && auth.tokenType !== "sandbox") {
-      return badRequestMessage(
-        "Computer Use authorization requires a run token",
-      );
-    }
     return {
       status: 409 as const,
       body: {
