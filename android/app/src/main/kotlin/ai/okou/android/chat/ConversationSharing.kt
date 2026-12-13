@@ -14,7 +14,6 @@ import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequestAud
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryUnexecutedWrite
-import java.util.BitSet
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -146,49 +145,29 @@ internal fun List<ConversationMessage>.sharedAttachmentNames(): Map<String, Stri
 
 internal fun HistoryMessage.hasIncompleteSharePreview(): Boolean = blocks.needsPreviewWarning()
 
-// Match the API's ARTIFACT_REFERENCE_PATTERN, including ECMAScript whitespace on the JVM.
+private fun List<HistoryBlock>.needsPreviewWarning(): Boolean = any { block ->
+    when (block.kind) {
+        HistoryBlockKind.Unsupported -> true
+        HistoryBlockKind.Attachment -> block.title.isNullOrBlank()
+        HistoryBlockKind.Feedback -> block.feedback?.note?.needsPreviewWarning() == true
+        HistoryBlockKind.Reference -> {
+            val title = block.title ?: return@any true
+            // The publisher skips workspace labels and brackets each other title separately.
+            when (block.inlineReference) {
+                null -> true
+                HistoryInlineReference.Workspace -> false
+                HistoryInlineReference.Title -> title.hasSnapshotLink()
+            }
+        }
+        else -> false
+    }
+}
+
+// Include ECMAScript whitespace when checking candidate links on the JVM.
 private val snapshotLink = Regex("""(?:https?://|/artifacts/|/api/)[^\s\p{Z}\uFEFF<>"'`)\]]+""")
 
-private fun List<HistoryBlock>.needsPreviewWarning(): Boolean {
-    var hasLabel = false
-    for (block in this) {
-        when (block.kind) {
-            HistoryBlockKind.Unsupported -> return true
-            HistoryBlockKind.Attachment -> if (block.title.isNullOrBlank()) return true
-            HistoryBlockKind.Feedback ->
-                if (block.feedback?.note?.needsPreviewWarning() == true) return true
-            HistoryBlockKind.Reference -> {
-                if (block.inlineReference == null || block.title == null) return true
-                hasLabel = true
-            }
-            else -> Unit
-        }
-    }
-    if (!hasLabel) return false
-
-    // The snapshot scans joined text after removing files. A rewrite can consume a
-    // label anywhere in the link, including the query or fragment of an uploaded file.
-    val text = StringBuilder()
-    val labels = BitSet()
-    for (block in this) {
-        when (block.kind) {
-            HistoryBlockKind.Text -> text.append(block.text)
-            HistoryBlockKind.Reference -> {
-                // Public titles have a space before the title and a closing bracket
-                // after it. Both terminate URLs. Workspace labels stay inline.
-                val bracketed = block.inlineReference == HistoryInlineReference.Title
-                if (bracketed) text.append(' ')
-                val start = text.length
-                text.append(block.title)
-                labels.set(start, text.length)
-                if (bracketed) text.append(']')
-            }
-            HistoryBlockKind.Attachment -> Unit
-            else -> text.append('\n')
-        }
-    }
-    return snapshotLink.findAll(text).any { match ->
-        if (match.range.none { labels[it] }) return@any false
+private fun String.hasSnapshotLink(): Boolean =
+    snapshotLink.findAll(this).any { match ->
         // The API accepts hostless artifact paths but resolves uploads and storage
         // URLs by normalized pathname and hostname, never by query contents.
         val link = match.value.trimEnd('.', ',', ';', '!')
@@ -198,7 +177,6 @@ private fun List<HistoryBlock>.needsPreviewWarning(): Boolean {
             url.encodedPath == ApiHeaders.CHAT_UPLOADED_FILE_PATH ||
             url.host.endsWith(".r2.cloudflarestorage.com")
     }
-}
 
 internal fun HistoryMessage.eligibleForConversationShare(history: HistoryTranscript): Boolean =
     sourceSeqId != null &&

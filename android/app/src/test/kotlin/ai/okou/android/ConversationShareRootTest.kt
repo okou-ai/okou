@@ -141,14 +141,25 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun bothPreviewsDiscloseWorkspaceLabelsCopiesAndOnlySelectedIncompleteContent() {
+    fun bothPreviewsShowLiteralWorkspacePathsAndCopyDisclosures() {
+        checkWorkspacePreviews(unsupportedNote = false)
+    }
+
+    @Test
+    fun bothPreviewsWarnAboutSelectedUnsupportedNotesAlongsideWorkspacePaths() {
+        checkWorkspacePreviews(unsupportedNote = true)
+    }
+
+    private fun checkWorkspacePreviews(unsupportedNote: Boolean) {
         val sharing = ConversationShareApiFixture(app.fixture)
+        val path = "Reports/artifacts/ab12cd34ef.pdf"
         val part =
-            """{"type":"workspace_file","workspaceId":"$CHAT_PERSONAL","entryKind":"directory","path":"Design docs"}"""
+            """{"type":"workspace_file","workspaceId":"$CHAT_PERSONAL","entryKind":"file","path":"$path"}"""
         val skill =
             """{"type":"workspace_skill","workspaceId":"$CHAT_PERSONAL","scope":"workspace","path":"internal/SKILL.md","name":"review"}"""
+        val extra = if (unsupportedNote) """,{"type":"future","data":"hidden"}""" else ""
         val feedback =
-            """{"type":"feedback","quote":"Next steps","note":[{"type":"text","text":"Use "},$skill,{"type":"future","data":"hidden"}]}"""
+            """{"type":"feedback","quote":"Next steps","note":[{"type":"text","text":"Use "},$skill$extra]}"""
         app.fixture.setHistoryEvents(
             CHAT_PERSONAL,
             listOf(
@@ -163,18 +174,18 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             ),
         )
         openConversation()
-        compose.onNodeWithText("@Design docs").assertIsDisplayed()
+        compose.onNodeWithText("@$path").assertIsDisplayed()
         compose.onNodeWithText("Use /review").assertIsDisplayed()
         val warning = compose.onNodeWithText(app.getString(R.string.conversation_share_incomplete))
         val preview = compose.onNodeWithTag("conversation_share_review_content")
         fun checkPreview() {
             awaitText("Who can view")
             compose.onNodeWithText("Only me").assertIsSelected()
-            warning.assertIsDisplayed()
+            if (unsupportedNote) warning.assertIsDisplayed() else warning.assertDoesNotExist()
             for (label in
                 listOf(
                     app.getString(R.string.conversation_share_snapshot_hint),
-                    "@Design docs",
+                    "@$path",
                     "Use /review",
                 )) {
                 preview.performScrollToNode(hasText(label))
