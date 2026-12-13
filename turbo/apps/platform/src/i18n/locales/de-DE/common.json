@@ -318,19 +318,14 @@
     "assistant": "Assistentenantworten",
     "averageRate": "Durchschnittliche Geschwindigkeit",
     "calls": "Toolaufrufe",
-    "hit": "Cache-Trefferrate",
     "inputTokens": "{{input}} Tokens",
     "instructions": "Anweisungen",
-    "output": "Ausgabe",
     "rate": "{{rate}} t/s",
-    "read": "Cache gelesen",
     "results": "Toolergebnisse",
     "title": "Kontext",
     "tokens": "{{input}} / {{limit}} Tokens",
-    "total": "Token insgesamt",
-    "uncached": "Eingabe ohne Cache",
-    "user": "Nutzernachrichten",
-    "write": "Cache geschrieben"
+    "total": "Gesamt",
+    "user": "Nutzernachrichten"
   },
   "appShell": {
     "pwaNavigation": {

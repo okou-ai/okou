@@ -318,19 +318,14 @@
     "assistant": "助手消息",
     "averageRate": "平均速度",
     "calls": "工具调用",
-    "hit": "缓存命中率",
     "inputTokens": "{{input}} tokens",
     "instructions": "指令",
-    "output": "输出",
     "rate": "{{rate}} t/s",
-    "read": "缓存读取",
     "results": "工具返回",
     "title": "上下文",
     "tokens": "{{input}} / {{limit}} tokens",
-    "total": "总 token 数",
-    "uncached": "未缓存输入",
-    "user": "用户消息",
-    "write": "缓存写入"
+    "total": "总计",
+    "user": "用户消息"
   },
   "appShell": {
     "pwaNavigation": {

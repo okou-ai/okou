@@ -332,19 +332,14 @@
     "assistant": "Messages de l’assistant",
     "averageRate": "Vitesse moyenne",
     "calls": "Appels d’outils",
-    "hit": "Taux de succès du cache",
     "inputTokens": "{{input}} jetons",
     "instructions": "Instructions",
-    "output": "Sortie",
     "rate": "{{rate}} t/s",
-    "read": "Lecture du cache",
     "results": "Résultats des outils",
     "title": "Contexte",
     "tokens": "{{input}} / {{limit}} jetons",
-    "total": "Total de jetons",
-    "uncached": "Entrée hors cache",
-    "user": "Messages utilisateur",
-    "write": "Écriture du cache"
+    "total": "Total",
+    "user": "Messages utilisateur"
   },
   "appShell": {
     "pwaNavigation": {

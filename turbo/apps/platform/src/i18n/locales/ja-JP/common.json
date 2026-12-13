@@ -318,19 +318,14 @@
     "assistant": "アシスタントのメッセージ",
     "averageRate": "平均速度",
     "calls": "ツール呼び出し",
-    "hit": "キャッシュヒット率",
     "inputTokens": "{{input}} トークン",
     "instructions": "指示",
-    "output": "出力",
     "rate": "{{rate}} t/s",
-    "read": "キャッシュ読込",
     "results": "ツールの結果",
     "title": "コンテキスト",
     "tokens": "{{input}} / {{limit}} トークン",
-    "total": "合計トークン",
-    "uncached": "未キャッシュ入力",
-    "user": "ユーザーメッセージ",
-    "write": "キャッシュ書込"
+    "total": "合計",
+    "user": "ユーザーメッセージ"
   },
   "appShell": {
     "pwaNavigation": {

@@ -318,19 +318,14 @@
     "assistant": "助理訊息",
     "averageRate": "平均速度",
     "calls": "工具呼叫",
-    "hit": "快取命中率",
     "inputTokens": "{{input}} tokens",
     "instructions": "指令",
-    "output": "輸出",
     "rate": "{{rate}} t/s",
-    "read": "快取讀取",
     "results": "工具結果",
     "title": "上下文",
     "tokens": "{{input}} / {{limit}} tokens",
-    "total": "Token 總數",
-    "uncached": "未快取輸入",
-    "user": "使用者訊息",
-    "write": "快取寫入"
+    "total": "總計",
+    "user": "使用者訊息"
   },
   "appShell": {
     "pwaNavigation": {

@@ -417,7 +417,8 @@ test("the thinking indicator shows live usage and releases it when the run finis
   expect(indicator).toContainElement(within(pane).getByText("360+ tokens"));
   const user = userEvent.setup({ delay: null });
   await user.hover(speed);
-  await expect(screen.findByText("33.3%")).resolves.toBeVisible();
+  const total = await screen.findByText("Total");
+  expect(total.parentElement).toHaveTextContent("360");
   expect(screen.getByText("Average speed").parentElement).toHaveTextContent(
     "40.0 t/s",
   );

@@ -318,19 +318,14 @@
     "assistant": "Assistant messages",
     "averageRate": "Average speed",
     "calls": "Tool calls",
-    "hit": "Cache hit rate",
     "inputTokens": "{{input}} tokens",
     "instructions": "Instructions",
-    "output": "Output",
     "rate": "{{rate}} t/s",
-    "read": "Cache read",
     "results": "Tool results",
     "title": "Context",
     "tokens": "{{input}} / {{limit}} tokens",
-    "total": "Total tokens",
-    "uncached": "Uncached input",
-    "user": "User messages",
-    "write": "Cache write"
+    "total": "Total",
+    "user": "User messages"
   },
   "appShell": {
     "pwaNavigation": {

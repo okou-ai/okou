@@ -206,60 +206,19 @@ function Rate({
   );
 }
 
-function UsageRows({ usage }: { usage: Usage }) {
+function UsageRows({ usage, total }: { usage: Usage; total: number }) {
   const { t } = useTranslation();
   const format = useGet(numberFormat$);
-  const percent = useGet(percentFormat$);
-  const input = usage.input + usage.cacheRead + usage.cacheCreation;
-  const rows = [
-    [
-      t(($) => {
-        return $.agentContext.uncached;
-      }),
-      format.format(usage.input),
-    ],
-    [
-      t(($) => {
-        return $.agentContext.read;
-      }),
-      format.format(usage.cacheRead),
-    ],
-    [
-      t(($) => {
-        return $.agentContext.write;
-      }),
-      format.format(usage.cacheCreation),
-    ],
-    [
-      t(($) => {
-        return $.agentContext.output;
-      }),
-      format.format(usage.output),
-    ],
-    [
-      t(($) => {
-        return $.agentContext.total;
-      }),
-      format.format(input + usage.output),
-    ],
-  ] as const;
   return (
     <div className="space-y-1.5">
-      <div className="flex justify-between font-medium">
-        {t(($) => {
-          return $.agentContext.hit;
-        })}
-        <span>{input ? percent.format(usage.cacheRead / input) : "—"}</span>
+      <div className="flex justify-between gap-2">
+        <span className="text-muted-foreground">
+          {t(($) => {
+            return $.agentContext.total;
+          })}
+        </span>
+        {format.format(total)}
       </div>
-      {input > 0 ? <Meter fraction={usage.cacheRead / input} /> : null}
-      {rows.map(([label, value]) => {
-        return (
-          <div key={label} className="flex justify-between gap-2">
-            <span className="text-muted-foreground">{label}</span>
-            {value}
-          </div>
-        );
-      })}
       {usage.timing?.generationMs ? (
         <div className="flex justify-between gap-2">
           <span className="text-muted-foreground">
@@ -300,7 +259,7 @@ function TokenMetric({
     usage.input + usage.cacheRead + usage.cacheCreation + usage.output;
   const amount = compact.format(total) + (usage.partial ? "+" : "");
   return (
-    <Metric details={<UsageRows usage={usage} />}>
+    <Metric details={<UsageRows usage={usage} total={total} />}>
       <span aria-hidden className="@sm/thinking:hidden">
         {amount}
       </span>

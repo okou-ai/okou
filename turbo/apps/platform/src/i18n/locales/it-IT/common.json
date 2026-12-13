@@ -332,19 +332,14 @@
     "assistant": "Messaggi assistente",
     "averageRate": "Velocità media",
     "calls": "Chiamate agli strumenti",
-    "hit": "Riscontri in cache",
     "inputTokens": "{{input}} token",
     "instructions": "Istruzioni",
-    "output": "Output",
     "rate": "{{rate}} t/s",
-    "read": "Lettura cache",
     "results": "Risultati degli strumenti",
     "title": "Contesto",
     "tokens": "{{input}} / {{limit}} token",
-    "total": "Token totali",
-    "uncached": "Input senza cache",
-    "user": "Messaggi utente",
-    "write": "Scrittura cache"
+    "total": "Totale",
+    "user": "Messaggi utente"
   },
   "appShell": {
     "pwaNavigation": {
