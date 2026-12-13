@@ -182,7 +182,7 @@ type QuotaSummaryResponse = zInfer<typeof quotaSummarySchema>;
 type QuotaWindowKind = "fiveHour" | "weekly";
 
 interface CandidateBucket {
-  readonly fraction: number;
+  readonly fraction: number | null;
   readonly resetAt: Date | null;
 }
 
@@ -257,14 +257,22 @@ function planTypeFromTiers(response: LoadCodeAssistResponse): string | null {
 }
 
 function usageWindow(
-  remainingFraction: number,
-  resetAt: Date | null,
+  bucket: CandidateBucket | null,
   windowSeconds: number,
-): SubscriptionUsageWindowMetadata {
+): SubscriptionUsageWindowMetadata | null {
+  if (!bucket) {
+    return null;
+  }
+  const { fraction, resetAt } = bucket;
   const remainingPercent =
-    Math.round(Math.min(Math.max(remainingFraction, 0), 1) * 1000) / 10;
+    fraction === null
+      ? null
+      : Math.round(Math.min(Math.max(fraction, 0), 1) * 1000) / 10;
   return {
-    usedPercent: Math.round((100 - remainingPercent) * 10) / 10,
+    usedPercent:
+      remainingPercent === null
+        ? null
+        : Math.round((100 - remainingPercent) * 10) / 10,
     remainingPercent,
     resetAt,
     windowSeconds,
@@ -327,8 +335,12 @@ function isTighterCandidate(
   if (!current) {
     return true;
   }
+  // Use a reset alone only if no bucket for this window reports a fraction.
   if (candidate.fraction !== current.fraction) {
-    return candidate.fraction < current.fraction;
+    return (
+      candidate.fraction !== null &&
+      (current.fraction === null || candidate.fraction < current.fraction)
+    );
   }
   return (
     (candidate.resetAt?.getTime() ?? Number.MAX_SAFE_INTEGER) <
@@ -353,18 +365,16 @@ function usageFromQuotaSummary(
       if (bucket.disabled === true) {
         continue;
       }
-      const fraction = bucket.remainingFraction;
-      if (typeof fraction !== "number" || !Number.isFinite(fraction)) {
-        continue;
-      }
       const kind = classifyBucketWindow(bucket);
       if (!kind) {
         continue;
       }
-      const candidate: CandidateBucket = {
-        fraction,
-        resetAt: parseResetTime(bucket.resetTime),
-      };
+      const fraction = bucket.remainingFraction ?? null;
+      const resetAt = parseResetTime(bucket.resetTime);
+      if (fraction === null && !resetAt) {
+        continue;
+      }
+      const candidate = { fraction, resetAt };
       if (kind === "fiveHour" && isTighterCandidate(candidate, fiveHour)) {
         fiveHour = candidate;
       } else if (kind === "weekly" && isTighterCandidate(candidate, weekly)) {
@@ -392,12 +402,8 @@ function usageFromQuotaSummary(
   }
 
   return {
-    fiveHour: fiveHour
-      ? usageWindow(fiveHour.fraction, fiveHour.resetAt, FIVE_HOUR_SECONDS)
-      : null,
-    weekly: weekly
-      ? usageWindow(weekly.fraction, weekly.resetAt, WEEK_SECONDS)
-      : null,
+    fiveHour: usageWindow(fiveHour, FIVE_HOUR_SECONDS),
+    weekly: usageWindow(weekly, WEEK_SECONDS),
   };
 }
 

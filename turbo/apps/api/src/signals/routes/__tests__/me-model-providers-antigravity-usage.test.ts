@@ -57,7 +57,7 @@ interface QuotaSummaryBucketFixture {
   readonly bucketId: string;
   readonly displayName?: string;
   readonly window?: string;
-  readonly remainingFraction: number;
+  readonly remainingFraction?: number;
   readonly disabled?: boolean;
   readonly resetTime?: string;
 }
@@ -242,6 +242,11 @@ describe("Google AI subscription usage", () => {
               resetTime: carbonReset,
             },
             {
+              bucketId: "gemini-5h-unmeasured",
+              window: "5h",
+              resetTime: inHours(1),
+            },
+            {
               bucketId: "gemini-5h-disabled",
               window: "5h",
               remainingFraction: 0,
@@ -293,6 +298,62 @@ describe("Google AI subscription usage", () => {
     });
     expect(quotaRequests).toStrictEqual([{ project: "agy-project-1" }]);
   });
+
+  it.each(["alone", "with weekly usage"] as const)(
+    "refreshes an exhausted Gemini window at an earlier reset reported without a fraction (%s)",
+    async (scenario) => {
+      const start = Date.UTC(2030, 0, 1);
+      mockNow(start);
+      const short = { bucketId: "gemini-5h", window: "5h" };
+      const buckets: QuotaSummaryBucketFixture[] = [
+        { ...short, remainingFraction: 0, resetTime: inHours(2) },
+      ];
+      if (scenario === "with weekly usage") {
+        buckets.push({
+          bucketId: "gemini-weekly",
+          window: "7d",
+          remainingFraction: 0.6,
+        });
+      }
+      const { quotaRequests } = mockGoogle({
+        tier: { id: "free", name: "Free" },
+        groups: [{ displayName: "Gemini", buckets }],
+      });
+      await connectGoogleAccount();
+      const initial = await listGoogleAccount();
+      expect(initial?.subscriptionUsage?.fiveHour?.remainingPercent).toBe(0);
+
+      mockNow(start + 1000);
+      const resetAt = new Date(start + 60_000).toISOString();
+      buckets[0] = { ...short, resetTime: resetAt };
+      const forced = await accept(
+        providersListClient.list({
+          headers: authHeaders(),
+          query: { refresh: "true" },
+        }),
+        [200],
+      );
+      buckets[0] = { ...short, remainingFraction: 0.8 };
+      mockNow(start + 59_999);
+      const cached = await listGoogleAccount();
+      expect(quotaRequests).toHaveLength(2);
+      mockNow(start + 60_000);
+      const refreshed = await listGoogleAccount();
+      expect(refreshed?.subscriptionUsage?.fiveHour?.remainingPercent).toBe(80);
+      expect(quotaRequests).toHaveLength(3);
+      for (const entry of [forced.body.modelProviders[0], cached]) {
+        expect(entry).toMatchObject({
+          subscriptionNextResetAt: resetAt,
+          subscriptionUsage: { fiveHour: { remainingPercent: 0, resetAt } },
+        });
+        if (scenario === "alone") {
+          expect(entry?.subscriptionUsageCachedAt).toBe(
+            initial?.subscriptionUsageCachedAt,
+          );
+        }
+      }
+    },
+  );
 
   it("maps weekly quota summary windows and weekly reset metadata", async () => {
     const weeklyReset = inHours(72);
