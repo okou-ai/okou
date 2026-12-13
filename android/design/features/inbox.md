@@ -201,6 +201,11 @@ At zero animation scale update directly. Keep system-edge gestures, list
 anchoring, and confirmed Undo. Menu actions and background list updates do
 not initiate swipe completion motion.
 
+A horizontal drag on a returning chat or the empty Project's new-chat
+row does not count as a tap. Keep ordinary taps and vertical scrolling
+available. A drag that starts during the return cannot submit another
+action.
+
 ## New chat action and list bottom
 
 Use the standard Material 3 `ExtendedFloatingActionButton` with
@@ -622,7 +627,10 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
 - Swipe the last child in an expanded Inbox Project. Verify the following
   row stays still as the action replaces the chat. Check a narrow pane at
   large font size, consecutive swipes, early rollback, a provisional child,
-  and the destination after tapping the action.
+  and the destination after tapping the action. Swipe on the replacement
+  before tapping it and verify that only the tap opens the editor.
+- Swipe again during a declined archive or a return in Muted. Verify that
+  the list stays open, the row settles in place and the next tap opens it.
 - In Archived, restore the last match in an active Project. Check that the
   following row moves continuously into the header's position. Swiping the
   departing header must not open a new chat. In an archived Project the

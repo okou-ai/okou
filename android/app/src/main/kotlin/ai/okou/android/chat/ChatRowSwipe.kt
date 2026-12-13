@@ -43,6 +43,8 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -126,6 +128,22 @@ internal data class SwipeReveal(val offset: Float = 0f, val ready: Boolean = fal
 private fun Offset.reachesSwipeThreshold(threshold: Float): Boolean =
     abs(x) >= maxOf(threshold, SwipeHorizontalRatio * abs(y))
 
+// Consume the horizontal drag at touch slop so a ListItem cannot treat its release as a tap.
+private suspend fun AwaitPointerEventScope.awaitRowSwipe(down: PointerInputChange) =
+    awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ ->
+        if (change.id != down.id) return@awaitHorizontalTouchSlopOrCancellation
+        val delta = change.position - down.position
+        if (abs(delta.x) >= SwipeHorizontalRatio * abs(delta.y)) change.consume()
+    }
+
+internal fun Modifier.cancelClickOnRowSwipe(): Modifier =
+    pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            if (down.type == PointerType.Touch) awaitRowSwipe(down)
+        }
+    }
+
 private fun resistedSwipeOffset(drag: Float, start: Float, limit: Float): Float {
     val extra = abs(drag) - start
     if (extra <= 0f) return drag
@@ -197,7 +215,7 @@ internal fun <T : Any> ListRowSwipe(
         }
     }
     val input =
-        if (startAction == null && endAction == null) Modifier
+        if (startAction == null && endAction == null) Modifier.cancelClickOnRowSwipe()
         else
             Modifier.pointerInput(startAction, endAction, direction, leftEdge, rightEdge) {
                 val directionSign = if (direction == LayoutDirection.Ltr) 1f else -1f
@@ -226,21 +244,14 @@ internal fun <T : Any> ListRowSwipe(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val x = windowX + down.position.x
                     if (
-                        returning ||
-                            down.type != PointerType.Touch ||
+                        down.type != PointerType.Touch ||
                             x < leftEdge ||
                             x >= view.width - rightEdge
                     )
                         return@awaitEachGesture
-                    val start =
-                        awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ ->
-                            if (change.id != down.id) return@awaitHorizontalTouchSlopOrCancellation
-                            val delta = change.position - down.position
-                            // Cancel the row click even on a side without a swipe action.
-                            if (abs(delta.x) >= SwipeHorizontalRatio * abs(delta.y)) {
-                                change.consume()
-                            }
-                        } ?: return@awaitEachGesture
+                    val settling = returning
+                    val start = awaitRowSwipe(down) ?: return@awaitEachGesture
+                    if (settling) return@awaitEachGesture
                     try {
                         var lastDrag = start.position - down.position
                         updateReveal(lastDrag)

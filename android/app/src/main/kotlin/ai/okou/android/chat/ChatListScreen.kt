@@ -1046,7 +1046,10 @@ private fun NewProjectChatRow(enabled: Boolean, onClick: (() -> Unit)? = null) {
                 onClick = onClick,
                 enabled = enabled,
                 shapes = chatRowShapes(),
-                modifier = Modifier.fillMaxWidth().semantics { role = Role.Button },
+                modifier =
+                    Modifier.fillMaxWidth().cancelClickOnRowSwipe().semantics {
+                        role = Role.Button
+                    },
             ) {
                 label()
             }

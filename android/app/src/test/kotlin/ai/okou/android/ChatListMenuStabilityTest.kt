@@ -54,6 +54,7 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -237,7 +238,11 @@ internal class ChatListArchiveSwipeTest : ChatListInteractionFixture() {
             compose.onNodeWithText(action, useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertEquals(title.left, label.left)
         assertEquals(title.top, label.top)
-        replacement.performClick()
+        replacement.performTouchInput { swipe(center, center - Offset(96.dp.toPx(), 0f)) }
+        compose.runOnIdle {
+            assertTrue("Swipe started a chat: $destinations", destinations.isEmpty())
+        }
+        replacement.performTouchInput { click() }
         compose.runOnIdle { assertEquals(listOf(MENU_PROJECT), destinations) }
     }
 
@@ -377,7 +382,8 @@ internal class ChatListArchiveSwipeTest : ChatListInteractionFixture() {
     @Test
     fun declinedArchiveSlidesBackFromTheReleasePosition() {
         val state = mutableStateOf(projectList(chat(MENU_CHAT_A, "Chat")))
-        setChatListContent(state, performRowAction = { _, _ -> false })
+        val opened = mutableListOf<String>()
+        setChatListContent(state, performRowAction = { _, _ -> false }, open = { opened += it.id })
         val row = compose.onNodeWithTag("chat_$MENU_CHAT_A")
         val start = row.getUnclippedBoundsInRoot().left
         compose.mainClock.autoAdvance = false
@@ -396,11 +402,62 @@ internal class ChatListArchiveSwipeTest : ChatListInteractionFixture() {
                 "Expected return: $release, $during, $start",
                 release < during && during < start,
             )
+            row.performTouchInput {
+                swipe(center, center - Offset(96.dp.toPx(), 0f), durationMillis = 48)
+            }
             compose.mainClock.advanceTimeBy(200)
             assertEquals(start, row.getUnclippedBoundsInRoot().left)
+            compose.runOnIdle { assertTrue("Return swipe opened $opened", opened.isEmpty()) }
         } finally {
             compose.mainClock.autoAdvance = true
         }
+        row.performTouchInput { click() }
+        compose.runOnIdle { assertEquals(listOf(MENU_CHAT_A), opened) }
+    }
+
+    @Test
+    fun aDragStartedDuringAShortSwipeReturnCannotOpenOrArchiveTheChat() {
+        val opened = mutableListOf<String>()
+        setChatListContent(
+            mutableStateOf(projectList(chat(MENU_CHAT_A, "Chat"))),
+            performRowAction = { _, action -> error("Unexpected action: $action") },
+            open = { opened += it.id },
+        )
+        val row = compose.onNodeWithTag("chat_$MENU_CHAT_A")
+        val start = row.getUnclippedBoundsInRoot().left
+        compose.mainClock.autoAdvance = false
+        try {
+            row.performTouchInput { swipe(center, center - Offset(40.dp.toPx(), 0f)) }
+            compose.mainClock.advanceTimeBy(64)
+            assertTrue(row.getUnclippedBoundsInRoot().left < start)
+            row.performTouchInput { down(center) }
+            compose.mainClock.advanceTimeBy(240)
+            assertEquals(start, row.getUnclippedBoundsInRoot().left)
+            row.performTouchInput {
+                moveTo(center - Offset(96.dp.toPx(), 0f))
+                up()
+            }
+            compose.runOnIdle { assertTrue("Short swipe return opened $opened", opened.isEmpty()) }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h270dp")
+    fun verticalDragOnTheEmptyProjectActionScrollsTheList() {
+        val rows = List(8) { chat("chat-$it", "Chat $it") }
+        setChatListContent(
+            mutableStateOf(projectList(*rows.toTypedArray())),
+            expandProjects = setOf(MENU_PROJECT),
+            newChat = { error("Scroll started a chat") },
+        )
+        val action = compose.onNodeWithText("New chat in this Project")
+        val top = action.getUnclippedBoundsInRoot().top
+        action.performTouchInput {
+            swipe(center, center - Offset(0f, 48.dp.toPx()), durationMillis = 500)
+        }
+        assertTrue(action.getUnclippedBoundsInRoot().top < top)
     }
 
     private fun projectList(vararg threads: ConfirmedChat) =
@@ -456,6 +513,7 @@ internal class ChatListArchiveSwipeTest : ChatListInteractionFixture() {
 
     @Test
     fun archiveSwipeInMutedReturnsFromTheReleaseOffsetWithoutClosingTheSlot() {
+        val opened = mutableListOf<String>()
         val first = chat(MENU_CHAT_A, "Chat A").copy(muted = true)
         val second = chat(MENU_CHAT_B, "Chat B").copy(muted = true)
         val initial =
@@ -468,7 +526,9 @@ internal class ChatListArchiveSwipeTest : ChatListInteractionFixture() {
         val uiState = mutableStateOf(initial)
         setChatListContent(
             uiState,
-            performRowAction = { _, _ ->
+            open = { opened += it.id },
+            performRowAction = { _, action ->
+                assertEquals(ChatRowAction.Archive, action)
                 uiState.value = initial.copy(threads = listOf(first.copy(archived = true), second))
                 true
             },
@@ -490,12 +550,20 @@ internal class ChatListArchiveSwipeTest : ChatListInteractionFixture() {
                 returningStart > releaseStart && returningStart < restingStart,
             )
             assertEquals(neighborTop, neighbor.getUnclippedBoundsInRoot().top)
+            row.performTouchInput { down(center) }
             compose.mainClock.advanceTimeBy(200)
+            row.performTouchInput {
+                moveTo(center - Offset(96.dp.toPx(), 0f))
+                up()
+            }
+            compose.runOnIdle { assertTrue("Muted swipe opened $opened", opened.isEmpty()) }
             assertEquals(restingStart, row.getUnclippedBoundsInRoot().left)
             assertEquals(neighborTop, neighbor.getUnclippedBoundsInRoot().top)
         } finally {
             compose.mainClock.autoAdvance = true
         }
+        row.performTouchInput { click() }
+        compose.runOnIdle { assertEquals(listOf(MENU_CHAT_A), opened) }
     }
 }
 
@@ -1241,6 +1309,7 @@ internal abstract class ChatListInteractionFixture {
         newChat: (String?) -> Unit = {},
         fontScale: Float = 1f,
         provisionalChats: List<ProvisionalChat> = emptyList(),
+        open: (ConfirmedChat) -> Unit = {},
     ) {
         compose.setContent {
             ChatListTestTheme(fontScale) {
@@ -1249,7 +1318,7 @@ internal abstract class ChatListInteractionFixture {
                 ChatListScreen(
                     state = uiState.value,
                     composer = null,
-                    open = {},
+                    open = open,
                     provisionalChats = provisionalChats,
                     openProvisional = {},
                     performRowAction = performRowAction,
