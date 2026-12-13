@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { chatThreadConnectorSelectionContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
 import { webhookGoogleCalendarContract } from "@okouai/api-contracts/contracts/webhooks";
 import {
   workflowAutomationsContract,
@@ -18,7 +18,7 @@ import {
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
+import { runConnectorAccountRoutes } from "../run-connector-accounts";
 import { webhooksGoogleCalendarRoutes } from "../webhooks-google-calendar";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
@@ -38,18 +38,14 @@ import {
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { createRouteMocks } from "./helpers/route-test";
+import { createRunConnectorSelectionHelper } from "./helpers/run-connector-selection";
 import type { ApiTestUser } from "./helpers/api-bdd";
 
 const context = testContext();
-
-function connectorSelections() {
-  return setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
-    chatThreadConnectorSelectionContract,
-  );
-}
 const reads = createWorkflowsBddApi(context);
 const runners = createRunsApi(context);
 const callbacks = createWebhookCallbackApi(context);
+const runSelections = createRunConnectorSelectionHelper(context);
 const automations = setupApp({ context, routes: workflowAutomationsRoutes })(
   workflowAutomationsContract,
 );
@@ -62,10 +58,10 @@ const workflows = setupApp({ context, routes: workflowsRoutes })(
 const calendar = setupApp({ context, routes: webhooksGoogleCalendarRoutes })(
   webhookGoogleCalendarContract,
 );
-const selections = setupApp({
+const runConnectorAccountsApi = setupApp({
   context,
-  routes: chatThreadConnectorSelectionRoutes,
-})(chatThreadConnectorSelectionContract);
+  routes: runConnectorAccountRoutes,
+})(runConnectorAccountsContract);
 const watchSchema = object({
   id: string(),
   token: string(),
@@ -259,13 +255,22 @@ test(
       'Google Calendar event "Planning" was created.',
     );
     const current = await accept(
-      selections.get({
-        headers: session(flow.actor),
-        params: { id: threadOf(execution) },
+      runConnectorAccountsApi.list({
+        headers: {
+          authorization: `Bearer ${okouTokenFromExecution(execution)}`,
+        },
+        query: {},
       }),
       [200],
     );
-    expect(current.body.selections).toStrictEqual([]);
+    expect(current.body.accounts).toStrictEqual([
+      expect.objectContaining({
+        target: { kind: "builtin", connectorSlug: "google-calendar" },
+        enabled: true,
+        isCurrent: true,
+        isDefault: true,
+      }),
+    ]);
     await expect(flow.push(2)).resolves.toMatchObject({
       dispatched: 0,
       duplicates: 0,
@@ -531,16 +536,14 @@ test(
     if (!selected) {
       throw new Error("Expected a distinct Calendar account");
     }
-    await accept(
-      connectorSelections().update({
-        headers,
-        params: { id: thread.body.chatThreadId },
-        body: {
-          target: { kind: "builtin", connectorSlug: "google-calendar" },
-          connectionId: selected.id,
-        },
-      }),
-      [200],
+    await runSelections.select(
+      flow.actor,
+      thread.body.chatThreadId,
+      {
+        target: { kind: "builtin", connectorSlug: "google-calendar" },
+        connectionId: selected.id,
+      },
+      { bootstrapOrg: false, model: flow.owner.model },
     );
     await flushWaitUntilForTest();
     expect(flow.state.stops).toStrictEqual(["Bearer calendar-access-token"]);

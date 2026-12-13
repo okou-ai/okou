@@ -205,8 +205,6 @@ final class AttachmentFlowFixture: Sendable {
       )
     case "/api/feature-switches/enabled": return ChatHTTPResponse(body: #"{"enabled":[]}"#)
     case "/api/v2/models": return userModelsResponse()
-    case "/api/chat-threads/\(Self.threadID)/connector-selections":
-      return ChatHTTPResponse(body: "{\"selections\":[]}")
     case "/api/chat-threads/\(Self.threadID)/metadata":
       return ChatHTTPResponse(
         body:

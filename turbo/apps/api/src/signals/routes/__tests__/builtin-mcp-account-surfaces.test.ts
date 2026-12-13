@@ -4,10 +4,7 @@ import {
   type ConnectorAccountTarget,
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
-import {
-  chatThreadConnectorSelectionContract,
-  chatThreadsContract,
-} from "@okouai/api-contracts/contracts/chat-threads";
+import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   builtinConnectorNoAuthGrantContract,
   builtinConnectorsMainContract,
@@ -16,13 +13,14 @@ import { describe, expect, it } from "vitest";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
-import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
 import { createRouteMocks } from "./helpers/route-test";
+import { createRunConnectorSelectionHelper } from "./helpers/run-connector-selection";
 
 const context = testContext();
+const runSelections = createRunConnectorSelectionHelper(context);
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 const app = setupApp({
   context,
@@ -30,7 +28,6 @@ const app = setupApp({
     ...builtinConnectorsRoutes,
     ...connectorAccountRoutes,
     ...chatThreadCreateRoutes,
-    ...chatThreadConnectorSelectionRoutes,
     ...chatConnectorAccessRoutes,
   ],
 });
@@ -40,11 +37,17 @@ const target: ConnectorAccountTarget = Object.freeze({
 });
 
 function signIn() {
+  const actor = {
+    userId: `user_${randomUUID()}`,
+    orgId: `org_${randomUUID()}`,
+    orgRole: "org:member" as const,
+  };
   createRouteMocks(context).clerk.session(
-    `user_${randomUUID()}`,
-    `org_${randomUUID()}`,
-    "org:member",
+    actor.userId,
+    actor.orgId,
+    actor.orgRole,
   );
+  return actor;
 }
 
 async function connectResearch() {
@@ -64,7 +67,7 @@ async function connectResearch() {
 
 describe("builtin MCP account surfaces", () => {
   it("builtin-mcp-account-surfaces-003 manages a Chat's MCP account selection through disable and re-enable", async () => {
-    signIn();
+    const actor = signIn();
     const [connectionId, thread] = await Promise.all([
       connectResearch(),
       accept(
@@ -74,15 +77,6 @@ describe("builtin MCP account surfaces", () => {
     ]);
     const threadId = thread.body.id;
     const selection = { connectionId, target };
-    const selections = app(chatThreadConnectorSelectionContract);
-    const readSelections = async () => {
-      return (
-        await accept(
-          selections.get({ headers, params: { id: threadId } }),
-          [200],
-        )
-      ).body;
-    };
     const setOverride = (enabled: boolean) => {
       return accept(
         app(chatConnectorAccessContract).updateAccountPolicy({
@@ -93,26 +87,29 @@ describe("builtin MCP account surfaces", () => {
         [200],
       );
     };
-    const select = async () => {
-      const updated = await accept(
-        selections.update({
-          headers,
-          params: { id: threadId },
-          body: selection,
-        }),
-        [200],
-      );
-      expect(updated.body).toStrictEqual(selection);
-    };
 
-    await select();
-    const selected = await readSelections();
-    expect(selected.selections).toStrictEqual([selection]);
-    expect(
-      selected.selectedConnections.map((account) => {
-        return [account.id, account.connectionStatus];
+    const initialInventory = await runSelections.withThreadRun(
+      actor,
+      threadId,
+      async ({ headers: runHeaders, api }) => {
+        const updated = await accept(
+          api.select({ headers: runHeaders, body: selection }),
+          [200],
+        );
+        expect(updated.body).toStrictEqual(selection);
+        return (
+          await accept(api.list({ headers: runHeaders, query: {} }), [200])
+        ).body;
+      },
+    );
+    expect(initialInventory.accounts).toContainEqual(
+      expect.objectContaining({
+        target,
+        connectionId,
+        enabled: true,
+        isCurrent: true,
       }),
-    ).toStrictEqual([[connectionId, "connected"]]);
+    );
     const inspection = await accept(
       app(connectorAccountsContract).inspect({
         headers,
@@ -133,11 +130,40 @@ describe("builtin MCP account surfaces", () => {
     expect(disabledPolicies.body).toStrictEqual([
       { connectionId, allowed: false, enabled: false, expiresAt: null },
     ]);
+    await runSelections.withThreadRun(
+      actor,
+      threadId,
+      async ({ headers: runHeaders, api }) => {
+        await accept(
+          api.select({ headers: runHeaders, body: selection }),
+          [400],
+        );
+      },
+    );
 
     await setOverride(true);
-    await select();
-    const restored = await readSelections();
-    expect(restored.selections).toStrictEqual([selection]);
+    const restoredInventory = await runSelections.withThreadRun(
+      actor,
+      threadId,
+      async ({ headers: runHeaders, api }) => {
+        const updated = await accept(
+          api.select({ headers: runHeaders, body: selection }),
+          [200],
+        );
+        expect(updated.body).toStrictEqual(selection);
+        return (
+          await accept(api.list({ headers: runHeaders, query: {} }), [200])
+        ).body;
+      },
+    );
+    expect(restoredInventory.accounts).toContainEqual(
+      expect.objectContaining({
+        target,
+        connectionId,
+        enabled: true,
+        isCurrent: true,
+      }),
+    );
   });
 
   it("builtin-mcp-account-surfaces-002 manages a public MCP account through ordinary connector endpoints", async () => {

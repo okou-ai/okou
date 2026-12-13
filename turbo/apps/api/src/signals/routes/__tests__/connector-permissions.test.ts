@@ -1,4 +1,3 @@
-import { chatThreadConnectorSelectionContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { randomUUID } from "node:crypto";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
@@ -14,7 +13,6 @@ import { mockNow } from "../../../lib/time";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { connectorPermissionsRoutes } from "../connector-permissions";
-import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import {
@@ -24,14 +22,10 @@ import {
 } from "./helpers/api-bdd-connectors";
 import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
 import { createRouteMocks } from "./helpers/route-test";
+import { createRunConnectorSelectionHelper } from "./helpers/run-connector-selection";
 
 const context = testContext();
-
-function connectorSelections() {
-  return setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
-    chatThreadConnectorSelectionContract,
-  );
-}
+const runSelections = createRunConnectorSelectionHelper(context);
 const bdd = createBddApi(context);
 const connectors = createConnectorBddApi(context);
 const chats = createChatFilesBddApi(context);
@@ -205,22 +199,23 @@ describe("member connector permissions", () => {
     expect(saved.grants).toStrictEqual(deny);
 
     const second = { connectionId: secondAccount.connectionId, target };
-    await accept(
-      connectorSelections().update({
-        headers: sessionHeaders(member),
-        params: { id: thread.id },
-        body: second,
-      }),
-      [200],
+    const selectedInventory = await runSelections.withThreadRun(
+      member,
+      thread.id,
+      async ({ headers: runHeaders, api }) => {
+        await accept(api.select({ headers: runHeaders, body: second }), [200]);
+        return (
+          await accept(api.list({ headers: runHeaders, query: {} }), [200])
+        ).body;
+      },
     );
-    const selected = await accept(
-      connectorSelections().get({
-        headers: sessionHeaders(member),
-        params: { id: thread.id },
+    expect(selectedInventory.accounts).toContainEqual(
+      expect.objectContaining({
+        connectionId: second.connectionId,
+        target,
+        isCurrent: true,
       }),
-      [200],
     );
-    expect(selected.body.selections).toStrictEqual([second]);
     await expect(readGrants(member, target)).resolves.toStrictEqual(deny);
 
     await access.setPolicy(member, second, false);

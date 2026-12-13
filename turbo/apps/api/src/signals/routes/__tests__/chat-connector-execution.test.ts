@@ -1,9 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
-import {
-  chatThreadConnectorSelectionContract,
-  chatThreadsContract,
-} from "@okouai/api-contracts/contracts/chat-threads";
+import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   connectorAccountsContract,
   type ConnectorAccountSelection,
@@ -20,7 +17,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { now } from "../../../lib/time";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
-import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { connectedConnectorsRoutes } from "../connected-connectors";
 import { connectorAccountRoutes } from "../connector-accounts";
@@ -31,15 +27,11 @@ import { customConnectorsValuesSetRoutes } from "../custom-connectors-values-set
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { manualHttpCustomConnectorCreateBody } from "./helpers/api-bdd-connectors";
 import { createRouteMocks } from "./helpers/route-test";
+import { createRunConnectorSelectionHelper } from "./helpers/run-connector-selection";
 
 const context = testContext();
-
-function connectorSelections() {
-  return setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
-    chatThreadConnectorSelectionContract,
-  );
-}
 const bdd = createBddApi(context);
+const runSelections = createRunConnectorSelectionHelper(context);
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 const OPENAI_TARGET = Object.freeze({
   kind: "builtin" as const,
@@ -50,7 +42,6 @@ const app = setupApp({
   context,
   routes: [
     ...chatThreadCreateRoutes,
-    ...chatThreadConnectorSelectionRoutes,
     ...chatConnectorAccessRoutes,
     ...connectedConnectorsRoutes,
     ...connectorAccountRoutes,
@@ -61,7 +52,6 @@ const app = setupApp({
   ],
 });
 const threadsApi = app(chatThreadsContract);
-const selectionsApi = app(chatThreadConnectorSelectionContract);
 const accessApi = app(chatConnectorAccessContract);
 const accountsApi = app(connectorAccountsContract);
 const builtinManualGrantApi = app(builtinConnectorManualGrantContract);
@@ -148,22 +138,24 @@ async function setupMcpAccounts(withSibling = true) {
     ),
   ]);
 
+  const owner = {
+    userId: ownerId,
+    orgId,
+    orgRole: "org:admin" as const,
+  };
   const target = {
     kind: "custom" as const,
     customConnectorId: mcpConnector.body.id,
   };
   if (siblingChat && fallbackAccount) {
-    await accept(
-      selectionsApi.update({
-        headers: ownerHeaders,
-        params: { id: siblingChat.body.id },
-        body: { target, connectionId: fallbackAccount.body.connectionId },
-      }),
-      [200],
-    );
+    await runSelections.select(owner, siblingChat.body.id, {
+      target,
+      connectionId: fallbackAccount.body.connectionId,
+    });
   }
 
   return {
+    owner,
     orgId,
     ownerId,
     ownerHeaders,
@@ -254,37 +246,43 @@ describe("Chat connector execution", () => {
     });
     expect(approved.body.expiresAt).toBeTruthy();
 
-    const [memberSummary, siblingSelections, policiesAfterApprove] =
-      await Promise.all([
-        accept(
-          accessApi.memberOverviewTarget({
-            headers: authHeaders,
-            query: setup.target,
-          }),
-          [200],
-        ),
-        accept(
-          selectionsApi.get({
-            headers: authHeaders,
-            params: { id: setup.siblingChatId },
-          }),
-          [200],
-        ),
-        accept(
-          accessApi.accountPolicies({
-            headers: authHeaders,
-            query: setup.target,
-          }),
-          [200],
-        ),
-      ]);
-
-    expect(siblingSelections.body.selections).toStrictEqual([
-      {
-        target: setup.target,
-        connectionId: setup.fallbackConnectionId,
-      },
+    const [memberSummary, policiesAfterApprove] = await Promise.all([
+      accept(
+        accessApi.memberOverviewTarget({
+          headers: authHeaders,
+          query: setup.target,
+        }),
+        [200],
+      ),
+      accept(
+        accessApi.accountPolicies({
+          headers: authHeaders,
+          query: setup.target,
+        }),
+        [200],
+      ),
     ]);
+    const siblingInventory = await runSelections.readInventory(
+      setup.owner,
+      setup.siblingChatId,
+    );
+
+    expect(siblingInventory.accounts).toStrictEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          target: setup.target,
+          connectionId: setup.fallbackConnectionId,
+          enabled: true,
+          isCurrent: true,
+        }),
+        expect.objectContaining({
+          target: setup.target,
+          connectionId: setup.requestedConnectionId,
+          enabled: true,
+          isCurrent: false,
+        }),
+      ]),
+    );
     expect(memberSummary.body).toStrictEqual([
       expect.objectContaining({
         target: setup.target,
@@ -348,83 +346,48 @@ describe("Chat connector execution", () => {
     const setup = await selectOwnedBoth(true);
     const { owner, threadId, openai, custom, initial } = setup;
 
-    await expect(readThreadSelections(owner, threadId)).resolves.toStrictEqual(
-      initial,
-    );
-
     const invalid: ConnectorAccountSelection[] = [
       setup.peerOpenai,
       setup.foreignOpenai,
       { connectionId: openai.connectionId, target: custom.target },
       { connectionId: custom.connectionId, target: OPENAI_TARGET },
     ];
-    const rejections = await Promise.all(
-      invalid.map(async (selection) => {
-        const [current] = await Promise.all([
-          setOwnedCurrent(owner, threadId, selection, 400),
-          selectOwned(owner, threadId, selection, 400),
-          setOwnedOverride(owner, threadId, selection, false, 404),
-        ]);
-        return current.body;
+    await Promise.all(
+      invalid.map((selection) => {
+        return setOwnedOverride(owner, threadId, selection, false, 404);
       }),
     );
-    for (const rejected of rejections) {
-      expect(rejected).toMatchObject({ error: { code: "BAD_REQUEST" } });
-    }
-    await expect(readThreadSelections(owner, threadId)).resolves.toStrictEqual(
-      initial,
-    );
-  });
 
-  it("chat-thread-connector-selection.ownership-001 (2/6) answers other identities exactly like a missing thread", async () => {
-    const setup = await selectOwnedBoth(true);
-    const { owner, threadId, initial } = setup;
+    await runSelections.withThreadRun(
+      owner,
+      threadId,
+      async ({ headers: runHeaders, api }) => {
+        const before = (
+          await accept(api.list({ headers: runHeaders, query: {} }), [200])
+        ).body;
+        expect(summarizeCurrentAccounts(before.accounts)).toStrictEqual(
+          initial,
+        );
 
-    for (const [outsider, ownAccount] of [
-      [setup.peer, setup.peerOpenai],
-      [setup.ownerElsewhere, setup.foreignOpenai],
-    ] as const) {
-      signInUser(outsider);
-      await accept(
-        selectionsApi.get({ headers, params: { id: threadId } }),
-        [404],
-      );
-      const missingThreadId = randomUUID();
-      const mutations = [
-        (id: string) => {
-          return selectionsApi.update({
-            headers,
-            params: { id },
-            body: ownAccount,
-          });
-        },
-        (id: string) => {
-          return connectorSelections().update({
-            headers,
-            params: { id: id },
-            body: ownAccount,
-          });
-        },
-      ];
-      const outcomes = await Promise.all(
-        mutations.map(async (mutate) => {
-          const [foreign, missing] = await Promise.all([
-            mutate(threadId),
-            mutate(missingThreadId),
-          ]);
-          return { foreign, missing };
-        }),
-      );
-      for (const { foreign, missing } of outcomes) {
-        expect(foreign.status).toBeGreaterThanOrEqual(400);
-        expect({ status: foreign.status, body: foreign.body }).toStrictEqual({
-          status: missing.status,
-          body: missing.body,
-        });
-      }
-    }
-    await expect(readThreadSelections(owner, threadId)).resolves.toStrictEqual(
-      initial,
+        const rejections = await Promise.all(
+          invalid.map(async (selection) => {
+            return (
+              await accept(
+                api.select({ headers: runHeaders, body: selection }),
+                [400],
+              )
+            ).body;
+          }),
+        );
+        for (const rejected of rejections) {
+          expect(rejected).toMatchObject({ error: { code: "BAD_REQUEST" } });
+        }
+
+        const after = (
+          await accept(api.list({ headers: runHeaders, query: {} }), [200])
+        ).body;
+        expect(summarizeCurrentAccounts(after.accounts)).toStrictEqual(initial);
+      },
     );
   });
 
@@ -441,10 +404,26 @@ describe("Chat connector execution", () => {
         return response.body.allowed;
       }),
     ).toStrictEqual([false, false]);
-    await Promise.all(
-      [openai, custom].map((selection) => {
-        return setOwnedCurrent(owner, threadId, selection, 400);
-      }),
+    await runSelections.withThreadRun(
+      owner,
+      threadId,
+      async ({ headers: runHeaders, api }) => {
+        await Promise.all(
+          [openai, custom].map((selection) => {
+            return accept(
+              api.select({ headers: runHeaders, body: selection }),
+              [400],
+            );
+          }),
+        );
+        const inventory = (
+          await accept(api.list({ headers: runHeaders, query: {} }), [200])
+        ).body;
+        expect(summarizeCurrentAccounts(inventory.accounts)).toStrictEqual({
+          selections: [],
+          descriptions: [],
+        });
+      },
     );
     await setOwnedOverrides(setup, true);
     await expect(readThreadSelections(owner, threadId)).resolves.toStrictEqual(
@@ -539,58 +518,33 @@ async function addOpenAiAccount(
   return { connectionId: connected.body.connectionId, target: OPENAI_TARGET };
 }
 
-async function readThreadSelections(actor: ApiTestUser, threadId: string) {
-  signInUser(actor);
-  const response = await accept(
-    selectionsApi.get({ headers, params: { id: threadId } }),
-    [200],
-  );
+function summarizeCurrentAccounts(
+  accounts: readonly {
+    readonly connectionId: string;
+    readonly displayName: string | null;
+    readonly isCurrent: boolean;
+  }[],
+) {
+  const current = accounts.filter((account) => {
+    return account.isCurrent;
+  });
   return {
-    selections: response.body.selections
-      .map((selection) => {
-        return selection.connectionId;
+    selections: current
+      .map((account) => {
+        return account.connectionId;
       })
       .sort(),
-    descriptions: response.body.selectedConnections
-      .map((connection) => {
-        return `${connection.id}:${connection.displayName ?? ""}`;
+    descriptions: current
+      .map((account) => {
+        return `${account.connectionId}:${account.displayName ?? ""}`;
       })
       .sort(),
   };
 }
 
-async function selectOwned(
-  actor: ApiTestUser,
-  threadId: string,
-  selection: ConnectorAccountSelection,
-  status: 200 | 400 | 404,
-) {
-  signInUser(actor);
-  return await accept(
-    selectionsApi.update({
-      headers,
-      params: { id: threadId },
-      body: selection,
-    }),
-    [status],
-  );
-}
-
-async function setOwnedCurrent(
-  actor: ApiTestUser,
-  threadId: string,
-  selection: ConnectorAccountSelection,
-  status: 200 | 400 | 404,
-) {
-  signInUser(actor);
-  return await accept(
-    connectorSelections().update({
-      headers,
-      params: { id: threadId },
-      body: { target: selection.target, connectionId: selection.connectionId },
-    }),
-    [status],
-  );
+async function readThreadSelections(actor: ApiTestUser, threadId: string) {
+  const inventory = await runSelections.readInventory(actor, threadId);
+  return summarizeCurrentAccounts(inventory.accounts);
 }
 
 async function setOwnedOverride(
@@ -658,18 +612,13 @@ async function selectOwnedBoth(withOutsiders: boolean) {
     : openai;
   const customDescription = `${custom.connectionId}:Ledger Account`;
 
-  await Promise.all([
-    setOwnedCurrent(owner, thread.body.id, openai, 200),
-    setOwnedCurrent(owner, thread.body.id, custom, 200),
-  ]);
+  await runSelections.select(owner, thread.body.id, [openai, custom]);
   const initial = {
     selections: [openai.connectionId, custom.connectionId].sort(),
     descriptions: [`${openai.connectionId}:Primary`, customDescription].sort(),
   };
   return {
     owner,
-    peer,
-    ownerElsewhere,
     threadId: thread.body.id,
     openai,
     custom,

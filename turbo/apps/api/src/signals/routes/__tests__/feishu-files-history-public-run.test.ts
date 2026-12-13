@@ -1,6 +1,6 @@
-import { chatThreadConnectorSelectionContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom-connectors";
+import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
 import type { FeishuPlatform } from "@okouai/core/feishu-platform";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
@@ -8,9 +8,9 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { server } from "../../../mocks/server";
-import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { customConnectorsRoutes } from "../custom-connectors";
+import { runConnectorAccountRoutes } from "../run-connector-accounts";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import {
@@ -389,22 +389,29 @@ test(
       }),
       [404],
     );
-    const selection = setupApp({
+    const runAccounts = setupApp({
       context,
-      routes: chatThreadConnectorSelectionRoutes,
-    })(chatThreadConnectorSelectionContract);
-    const thread = { id: feishuThread(execution) };
+      routes: runConnectorAccountRoutes,
+    })(runConnectorAccountsContract);
+    const runHeaders = {
+      authorization: `Bearer ${okouTokenFromExecution(execution)}`,
+    };
     const initial = await accept(
-      selection.get({ params: thread, headers }),
+      runAccounts.list({ headers: runHeaders, query: {} }),
       [200],
     );
-    expect(initial.body).toStrictEqual({
-      selections: [],
-      selectedConnections: [],
-    });
+    expect(initial.body.chatThreadId).toBe(feishuThread(execution));
+    expect(initial.body.accounts).toContainEqual(
+      expect.objectContaining({
+        target: selected,
+        connectionId: target.sourceId,
+        enabled: true,
+        isCurrent: true,
+      }),
+    );
     const change = { target: selected, connectionId: target.sourceId };
     const updated = await accept(
-      selection.update({ params: thread, headers, body: change }),
+      runAccounts.select({ headers: runHeaders, body: change }),
       [200],
     );
     expect(updated.body).toStrictEqual(change);

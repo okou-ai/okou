@@ -2,7 +2,6 @@ import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifac
 import { artifactGoogleDriveContract } from "@okouai/api-contracts/contracts/artifact-google-drive";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
-import { chatThreadConnectorSelectionContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { expect, test } from "vitest";
@@ -12,7 +11,6 @@ import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__te
 import { artifactCatalogRoutes } from "../artifact-catalog";
 import { artifactReferenceRoutes } from "../artifact-references";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
-import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { chatThreadsArtifactsSyncRoutes } from "../chat-threads-artifacts-sync";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { uploadsCompleteRoutes } from "../uploads-complete";
@@ -28,9 +26,11 @@ import {
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
+import { createRunConnectorSelectionHelper } from "./helpers/run-connector-selection";
 import { installSharedThreadStorage } from "./helpers/shared-thread-storage";
 
 const context = testContext();
+const runSelections = createRunConnectorSelectionHelper(context);
 const bdd = createBddApi(context);
 const chat = createChatFilesBddApi(context);
 const connections = createConnectorBddApi(context);
@@ -48,10 +48,6 @@ const driveUploads = setupApp({
   context,
   routes: chatThreadsArtifactsSyncRoutes,
 })(artifactGoogleDriveContract);
-const selections = setupApp({
-  context,
-  routes: chatThreadConnectorSelectionRoutes,
-})(chatThreadConnectorSelectionContract);
 const connectorAccounts = setupApp({
   context,
   routes: connectorAccountRoutes,
@@ -254,14 +250,10 @@ test("artifact-catalog-drive-002 (1/3) uses the view thread's selected Drive acc
   const viewChat = await chat.createThread(actor, {
     title: "Selected Drive View",
   });
-  await accept(
-    selections.update({
-      headers: session(actor),
-      params: { id: viewChat.id },
-      body: { target: DRIVE_TARGET, connectionId: selectedId },
-    }),
-    [200],
-  );
+  await runSelections.select(actor, viewChat.id, {
+    target: DRIVE_TARGET,
+    connectionId: selectedId,
+  });
 
   const listMock = mockGoogleDriveFilesList(() => {
     return {
@@ -433,13 +425,11 @@ test(
     const viewChat = await chat.createThread(scene.actor, {
       title: "Run Artifact Drive View",
     });
-    await accept(
-      selections.update({
-        headers: session(scene.actor),
-        params: { id: viewChat.id },
-        body: { target: DRIVE_TARGET, connectionId: selectedId },
-      }),
-      [200],
+    await runSelections.select(
+      scene.actor,
+      viewChat.id,
+      { target: DRIVE_TARGET, connectionId: selectedId },
+      { bootstrapOrg: false },
     );
 
     const uploadMock = mockGoogleDriveArtifactUpload({

@@ -1,11 +1,11 @@
 import { createSign, generateKeyPairSync, randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 
-import { chatThreadConnectorSelectionContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
 import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
+import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
 import {
   runnersHeartbeatContract,
@@ -38,11 +38,11 @@ import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
-import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
 import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
+import { runConnectorAccountRoutes } from "../run-connector-accounts";
 import { runnersRoutes } from "../runners";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
@@ -56,8 +56,10 @@ import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { secretTemplate } from "./helpers/api-bdd-firewall";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
+import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { createRouteMocks } from "./helpers/route-test";
+import { createRunConnectorSelectionHelper } from "./helpers/run-connector-selection";
 
 const context = testContext();
 
@@ -95,10 +97,11 @@ const accountsApi = setupApp({
   context,
   routes: connectorAccountRoutes,
 })(connectorAccountsContract);
-const chatSelectionsApi = setupApp({
+const runConnectorAccountsApi = setupApp({
   context,
-  routes: chatThreadConnectorSelectionRoutes,
-})(chatThreadConnectorSelectionContract);
+  routes: runConnectorAccountRoutes,
+})(runConnectorAccountsContract);
+const runSelections = createRunConnectorSelectionHelper(context);
 const meetOauthStartApi = setupApp({
   context,
   routes: builtinConnectorsRoutes,
@@ -759,16 +762,23 @@ describe("Google Workspace Events subscription lifecycle", () => {
         duplicates: 0,
       });
       expect(runner.acceptedOrder).toHaveLength(1);
+      const runId = runner.acceptedOrder[0] ?? "";
+      const execution = runner.acceptedByRunId.get(runId);
+      if (!execution) {
+        throw new Error("Expected dispatched Meet automation run");
+      }
 
-      const [events, selections, deleted] = await Promise.all([
+      const [events, inventory, deleted] = await Promise.all([
         readProjectedChatEvents(context, {
           threadId,
           headers: authenticate(),
         }),
         accept(
-          chatSelectionsApi.get({
-            headers: authenticate(),
-            params: { id: threadId },
+          runConnectorAccountsApi.list({
+            headers: {
+              authorization: `Bearer ${okouTokenFromExecution(execution)}`,
+            },
+            query: {},
           }),
           [200],
         ),
@@ -789,8 +799,14 @@ describe("Google Workspace Events subscription lifecycle", () => {
           return visibleMessageText(event.userMessage?.parts ?? []);
         });
       expect(visibleTexts).toContain("A Google Meet transcript is ready.");
-      expect(selections.body.selections).toStrictEqual([]);
-      expect(selections.body.selectedConnections).toStrictEqual([]);
+      expect(inventory.body.accounts).toStrictEqual([
+        expect.objectContaining({
+          target: MEET_TARGET,
+          enabled: true,
+          isCurrent: true,
+          isDefault: true,
+        }),
+      ]);
       expect(deleted.status).toBe(204);
     },
   );
@@ -801,11 +817,17 @@ describe("Google Workspace Events subscription lifecycle", () => {
     async () => {
       const primary = meetAccount("iso-primary");
       const secondary = meetAccount("iso-secondary");
-      const { provider, runner, workflowIds, authenticate, listMeetAccounts } =
-        await setupMeetRunMember({
-          accounts: [primary, secondary],
-          extraWorkflows: 1,
-        });
+      const {
+        actor,
+        provider,
+        runner,
+        workflowIds,
+        authenticate,
+        listMeetAccounts,
+      } = await setupMeetRunMember({
+        accounts: [primary, secondary],
+        extraWorkflows: 1,
+      });
       const [firstWorkflowId, secondWorkflowId] = workflowIds;
       if (!firstWorkflowId || !secondWorkflowId) {
         throw new Error("Expected two workflows");
@@ -840,13 +862,11 @@ describe("Google Workspace Events subscription lifecycle", () => {
       }
       expect(firstThreadId).not.toBe(secondThreadId);
 
-      await accept(
-        chatSelectionsApi.update({
-          headers: authenticate(),
-          params: { id: secondThreadId },
-          body: { target: MEET_TARGET, connectionId: secondaryConn.id },
-        }),
-        [200],
+      await runSelections.select(
+        actor,
+        secondThreadId,
+        { target: MEET_TARGET, connectionId: secondaryConn.id },
+        { bootstrapOrg: false, model: CLAUDE_MODEL },
       );
       await flushWaitUntilForTest();
 
@@ -922,11 +942,17 @@ describe("Google Workspace Events subscription lifecycle", () => {
     async () => {
       const primary = meetAccount("copy-primary");
       const secondary = meetAccount("copy-secondary");
-      const { provider, runner, workflowIds, authenticate, listMeetAccounts } =
-        await setupMeetRunMember({
-          accounts: [primary, secondary],
-          workflowVisibility: "public",
-        });
+      const {
+        actor,
+        provider,
+        runner,
+        workflowIds,
+        authenticate,
+        listMeetAccounts,
+      } = await setupMeetRunMember({
+        accounts: [primary, secondary],
+        workflowVisibility: "public",
+      });
       const sourceWorkflowId = workflowIds[0];
       if (!sourceWorkflowId) {
         throw new Error("Expected source workflowId");
@@ -951,13 +977,11 @@ describe("Google Workspace Events subscription lifecycle", () => {
         throw new Error("Expected source thread and secondary Meet connection");
       }
 
-      await accept(
-        chatSelectionsApi.update({
-          headers: authenticate(),
-          params: { id: sourceThreadId },
-          body: { target: MEET_TARGET, connectionId: secondaryConn.id },
-        }),
-        [200],
+      await runSelections.select(
+        actor,
+        sourceThreadId,
+        { target: MEET_TARGET, connectionId: secondaryConn.id },
+        { bootstrapOrg: false, model: CLAUDE_MODEL },
       );
       await flushWaitUntilForTest();
 

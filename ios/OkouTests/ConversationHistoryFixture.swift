@@ -143,7 +143,6 @@ final class ConversationHistoryFixture: Sendable {
     case "/api/connector-accounts/connections":
       return ChatHTTPResponse(
         body: #"{"connections":[],"nextCursor":null,"defaultConnection":null}"#)
-    case path + "/connector-selections": return ChatHTTPResponse(body: "{\"selections\":[]}")
     case path + "/metadata":
       return ChatHTTPResponse(
         body:
@@ -169,7 +168,6 @@ final class ConversationHistoryFixture: Sendable {
       path + "/event-rows": "GET",
       path: "GET",
       path + "/mark-read": "POST",
-      path + "/connector-selections": "GET",
       path + "/metadata": "GET",
       "/api/chat/events": "POST"
     ]

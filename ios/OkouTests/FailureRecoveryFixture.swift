@@ -162,8 +162,6 @@ final class FailureRecoveryFixture: Sendable {
     case ("POST", threadPath + "/usage"):
       try requireRunUsageRequest(request, threadID: ModelHTTPFixtures.threadID, runIDs: [runID])
       return ChatHTTPResponse(body: #"{"runs":[]}"#)
-    case ("GET", threadPath + "/connector-selections"):
-      return ChatHTTPResponse(body: #"{"selections":[]}"#)
     default:
       return nil
     }

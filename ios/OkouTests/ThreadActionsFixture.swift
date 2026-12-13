@@ -268,8 +268,6 @@ final class ThreadActionsFixture: Sendable {
       return composerDraftResponse(request, state: state)
     case "/api/chat-threads/\(Self.thread)":
       return parentResponse(state: state)
-    case "/api/chat-threads/\(Self.thread)/connector-selections":
-      return ChatHTTPResponse(body: "{\"selections\":[]}")
     case "/api/feature-switches/enabled":
       return ChatHTTPResponse(body: "{\"enabled\":[]}")
     case "/api/chat-threads/snapshot":
