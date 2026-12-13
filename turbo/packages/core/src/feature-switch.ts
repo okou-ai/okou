@@ -92,12 +92,14 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "View and control the desktop of an approved computer from the browser.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.LiveAgentContext]: {
     maintainer: "ethan@okou.ai",
     description:
       "Show run duration, tokens, generation speed and context in chat. Keep diagnostics for 7 days. Requires Sandbox nodes.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.SandboxNode]: {
     maintainer: "ethan@okou.ai",
@@ -358,6 +360,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description: "Offer Ultrafast on supported personal Codex routes.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.LarkIntegration]: {
     maintainer: "yuma@okou.ai",
