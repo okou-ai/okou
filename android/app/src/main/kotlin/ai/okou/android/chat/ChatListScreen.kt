@@ -118,6 +118,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -885,7 +886,15 @@ internal fun ChatListScreen(
                             val child = childModifier(swiping = archiveSwipe != null)
                             Column(
                                 if (replacing)
-                                    child.archiveSlot(listState, id, archiveSwipe::handoffFraction)
+                                    child.archiveSlot(
+                                        listState,
+                                        id,
+                                        archiveSwipe::handoffFraction,
+                                        returning =
+                                            actionGroup?.threads.orEmpty().mapNotNull {
+                                                if (it.id == id) null else archiveSwipes[it.id]
+                                            },
+                                    )
                                 else child,
                             ) {
                                 val unread = thread != null && id in unreadChatIds
@@ -940,7 +949,7 @@ internal fun ChatListScreen(
                                                     else Modifier,
                                                 ),
                                     archiveSwipe = archiveSwipe,
-                                    commitArchive = { action, offset, width ->
+                                    commitArchive = { action, offset, size ->
                                         val accepted = performRowAction(id, action)
                                         if (thread != null && !reducedMotion) {
                                             val leavesFilter =
@@ -960,7 +969,7 @@ internal fun ChatListScreen(
                                                     action,
                                                     leavesFilter,
                                                     offset,
-                                                    width,
+                                                    size,
                                                     wasLastProjectChild =
                                                         leavesFilter &&
                                                             project != null &&
@@ -1025,36 +1034,57 @@ private fun LazyListScope.chatItems(
     rows(split, section.childRowCount)
 }
 
+private fun visibleSlotHeight(available: Int, progress: Float): Int =
+    when {
+        progress == 0f -> 0
+        progress == 1f || available < 2 -> available
+        // Preserve the scroll anchor and leave the last pixel for a possible reversal.
+        else -> (available * progress).roundToInt().coerceIn(1, available - 1)
+    }
+
+@Composable
+private fun LazyListState.clippedHeight(key: String?) =
+    remember(this, key) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            val first = layoutInfo.visibleItemsInfo.firstOrNull()
+            if (first != null && first.key == key) (-first.offset).coerceAtLeast(0) else 0
+        }
+    }
+
 @Composable
 private fun Modifier.archiveSlot(
     list: LazyListState,
     key: String?,
     fraction: () -> Float,
     opacity: () -> Float = fraction,
+    returning: List<ChatArchiveSwipe> = emptyList(),
 ): Modifier {
     // Keep the clipped part of the first lazy item until the visible part closes.
     // Otherwise the list can advance past it and a reversal grows it above the viewport.
-    val clipped by
-        remember(list, key) {
-            derivedStateOf(structuralEqualityPolicy()) {
-                val first = list.layoutInfo.visibleItemsInfo.firstOrNull()
-                if (first != null && first.key == key) (-first.offset).coerceAtLeast(0) else 0
-            }
-        }
+    val clipped by list.clippedHeight(key)
+    val siblings = returning.map { it to list.clippedHeight(it.thread.id) }
     return clipToBounds()
         .layout { measurable, constraints ->
             val child = measurable.measure(constraints)
             val top = if (key == null) 0 else minOf(child.height, clipped)
             val available = child.height - top
             val progress = fraction()
-            val height = (available * progress).roundToInt()
-            // Keep the scroll anchor until the exit finishes. A returning sibling
-            // must leave room for the same last pixel until it reaches full height.
             val visible =
                 when {
-                    key == null || progress == 0f || progress == 1f -> height
-                    available < 2 -> available
-                    else -> height.coerceIn(1, available - 1)
+                    key == null -> (available * progress).roundToInt()
+                    siblings.isEmpty() || progress == 0f || progress == 1f || available < 2 ->
+                        visibleSlotHeight(available, progress)
+                    else -> {
+                        // Round the combined height once. Give the shrinking action
+                        // whatever pixels the returning chats did not use.
+                        var remaining = available * progress
+                        for ((swipe, hidden) in siblings) {
+                            val height = (swipe.size.height - hidden.value).coerceAtLeast(0)
+                            val part = swipe.slotFraction
+                            remaining += height * part - visibleSlotHeight(height, part)
+                        }
+                        remaining.roundToInt().coerceIn(1, available)
+                    }
                 }
             layout(child.width, top + visible) {
                 child.place(0, 0)
@@ -1721,7 +1751,7 @@ private fun ChatRow(
     enabled: Boolean,
     modifier: Modifier,
     archiveSwipe: ChatArchiveSwipe?,
-    commitArchive: (ChatRowAction, Float, Int) -> Unit,
+    commitArchive: (ChatRowAction, Float, IntSize) -> Unit,
     deleteDialogOpen: Boolean,
     undoFocus: FocusRequester?,
     rename: (Boolean) -> Unit,

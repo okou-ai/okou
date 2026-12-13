@@ -58,6 +58,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
@@ -79,7 +80,7 @@ internal class ChatArchiveSwipe(
     val action: ChatRowAction,
     val leavesFilter: Boolean,
     initialOffset: Float,
-    private val width: Int,
+    val size: IntSize,
     val wasLastProjectChild: Boolean,
 ) {
     val replacesProjectChat = wasLastProjectChild && action == ChatRowAction.Archive
@@ -101,14 +102,19 @@ internal class ChatArchiveSwipe(
         launch {
             animate(
                 offset,
-                if (exit) -width.toFloat() else 0f,
+                if (exit) -size.width.toFloat() else 0f,
                 animationSpec = if (exit) swipeExit else swipeReturn,
             ) { value, _ ->
                 offset = value
             }
         }
         launch {
-            animate(slotFraction, if (exit) 0f else 1f, animationSpec = swipeReturn) { value, _ ->
+            // A closing row keeps its last visible pixel as a scroll anchor. Start
+            // a reversal from that pixel even if its fraction is already smaller.
+            val start =
+                if (exit || replacesProjectChat || slotFraction == 0f) slotFraction
+                else slotFraction.coerceAtLeast(1f / size.height)
+            animate(start, if (exit) 0f else 1f, animationSpec = swipeReturn) { value, _ ->
                 slotFraction = value
             }
         }
@@ -172,7 +178,7 @@ internal fun ChatRowSwipe(
     performAction: (ChatRowAction) -> Unit,
     modifier: Modifier = Modifier,
     archiveSwipe: ChatArchiveSwipe? = null,
-    commitArchive: ((ChatRowAction, Float, Int) -> Unit)? = null,
+    commitArchive: ((ChatRowAction, Float, IntSize) -> Unit)? = null,
     content: @Composable (Modifier) -> Unit,
 ) =
     ListRowSwipe(
@@ -184,12 +190,12 @@ internal fun ChatRowSwipe(
         icon = ChatRowAction::icon,
         committedAction = archiveSwipe?.action,
         committedReveal = archiveSwipe?.let { SwipeReveal(it.offset, ready = true) },
-        onCommit = { action, offset, width ->
+        onCommit = { action, offset, size ->
             if (
                 commitArchive != null &&
                     (action == ChatRowAction.Archive || action == ChatRowAction.Unarchive)
             ) {
-                commitArchive(action, offset, width)
+                commitArchive(action, offset, size)
             } else performAction(action)
         },
         content = content,
@@ -205,7 +211,7 @@ internal fun <T : Any> ListRowSwipe(
     modifier: Modifier = Modifier,
     committedAction: T? = null,
     committedReveal: SwipeReveal? = null,
-    onCommit: ((T, Float, Int) -> Unit)? = null,
+    onCommit: ((T, Float, IntSize) -> Unit)? = null,
     content: @Composable (Modifier) -> Unit,
 ) {
     val action by rememberUpdatedState(performAction)
@@ -285,7 +291,7 @@ internal fun <T : Any> ListRowSwipe(
                                     reveal = SwipeReveal()
                                     val onRelease = commit
                                     if (onRelease == null) action(releasedAction)
-                                    else onRelease(releasedAction, offset, size.width)
+                                    else onRelease(releasedAction, offset, size)
                                 }
                                 break
                             }

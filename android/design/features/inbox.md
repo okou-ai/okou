@@ -190,8 +190,10 @@ list slot over 200ms standard easing, with these group rules:
   chat action in place. Keep one child row of space throughout the handoff
   and enable the action only once the exit finishes. During overlapping
   exits, keep the action with the last chat swiped. If a different chat
-  returns, close that space as the chat returns. Removing an earlier
-  exit must not scroll the action out of view. If a list update changes
+  returns, close that space as the chat returns. The row below must
+  stay still once it reaches its final position, even when the top chat
+  is partially visible. Removing an earlier exit must not scroll the
+  action out of view. If a list update changes
   which chat belongs in that space, show the latest confirmed or
   provisional child there. If the update removes the only other child,
   keep one row for the action. If sync removes the chat revealing the
@@ -664,6 +666,8 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   The upper chat should return at its original offset with the next row
   beneath it. With both chats in view and the upper one pinned, check
   that the separator stays closed as one chat replaces the other.
+  Repeat with two ordinary chats and with just the top pixel of a pin
+  offscreen. Check the final frames for a bounce in the row below.
   Repeat with both writes succeeding and check that the new
   chat action stays in view.
 - Archive the only chat in an expanded Project. During the exit, sync a

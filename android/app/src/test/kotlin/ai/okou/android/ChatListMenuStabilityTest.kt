@@ -458,12 +458,17 @@ internal class ChatListInterruptedSwipeTest : ChatListInteractionFixture() {
         compose.onNodeWithText("New chat in this Project").assertDoesNotExist()
     }
 
-    private fun swipeBothThenSync(first: String, second: String, sync: () -> Unit): List<Dp> =
-        swipeAndTrackNextRow(first = first, interruptAt = 5) {
+    private fun swipeBothThenSync(
+        first: String,
+        second: String,
+        framesBeforeSync: Int = 3,
+        sync: () -> Unit,
+    ): List<Dp> =
+        swipeAndTrackNextRow(first = first, interruptAt = 5) { advanceFrames ->
             compose.onNodeWithTag("chat_$second").performTouchInput {
                 swipe(center, center - Offset(96.dp.toPx(), 0f), durationMillis = 48)
             }
-            repeat(3) { compose.mainClock.advanceTimeByFrame() }
+            advanceFrames(framesBeforeSync)
             compose.onNodeWithTag("chat_$first").assertDoesNotExist()
             compose.onNodeWithTag("chat_$second").assertDoesNotExist()
             compose.runOnIdle(sync)
@@ -524,24 +529,16 @@ internal class ChatListInterruptedSwipeTest : ChatListInteractionFixture() {
         val originalPin = pin.getUnclippedBoundsInRoot()
         val originalLower = lower.getUnclippedBoundsInRoot()
         val positions =
-            swipeAndTrackNextRow(interruptAt = 5) {
+            swipeAndTrackNextRow(interruptAt = 5) { advanceFrames ->
                 pin.performTouchInput {
                     swipe(center, center - Offset(96.dp.toPx(), 0f), durationMillis = 48)
                 }
-                repeat(4) { compose.mainClock.advanceTimeByFrame() }
+                advanceFrames(4)
                 pin.assertDoesNotExist()
                 lower.assertDoesNotExist()
-                compose.runOnIdle {
-                    state.value =
-                        state.value.copy(
-                            threads =
-                                state.value.threads.map {
-                                    if (it.id == MENU_CHAT_A) it.copy(archived = false) else it
-                                },
-                        )
-                }
+                compose.runOnIdle { state.restoreChild(MENU_CHAT_A) }
                 if (restorePin) {
-                    repeat(12) { compose.mainClock.advanceTimeByFrame() }
+                    advanceFrames(12)
                     compose.runOnIdle { state.value = initial }
                 }
             }
@@ -561,6 +558,52 @@ internal class ChatListInterruptedSwipeTest : ChatListInteractionFixture() {
                 positions.dropWhile { it > restored.bottom }.all { it <= restored.bottom },
             )
         }
+    }
+
+    private fun MutableState<ChatListUiState>.restoreChild(id: String) {
+        value =
+            value.copy(
+                threads = value.threads.map { if (it.id == id) it.copy(archived = false) else it },
+            )
+    }
+
+    @Test
+    fun returningChildKeepsTheNextRowStillAfterLanding() {
+        assertReturningChildLanding(chat(MENU_CHAT_C, "Other child"), 0.dp, framesBeforeSync = 3)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun returningChildKeepsTheNextRowStillWhenThePinIsClipped() {
+        assertReturningChildLanding(
+            chat(MENU_CHAT_C, "Pin", MENU_TEST_DATE),
+            1.dp,
+            framesBeforeSync = 5,
+        )
+    }
+
+    private fun assertReturningChildLanding(upper: ConfirmedChat, clip: Dp, framesBeforeSync: Int) {
+        val state = showProjectPair(upper)
+        if (clip > 0.dp) scrollFromChatTop(MENU_CHAT_C, clip)
+        val original = compose.onNodeWithTag("chat_$MENU_CHAT_C").getUnclippedBoundsInRoot()
+        val positions =
+            swipeBothThenSync(MENU_CHAT_A, MENU_CHAT_C, framesBeforeSync) {
+                state.restoreChild(MENU_CHAT_A)
+            }
+        val restored =
+            compose
+                .onNodeWithTag("chat_$MENU_CHAT_A")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        assertEquals(original.top + clip, restored.top)
+        assertEquals(original.bottom + clip, restored.bottom)
+        assertSmoothClose(positions, restored.bottom)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun returningPinKeepsTheNextRowStillWithOnePixelClipped() {
+        swipeUpperPinFirst(clip = 1.dp, reversePin = true)
     }
 
     @Test
@@ -590,24 +633,8 @@ internal class ChatListInterruptedSwipeTest : ChatListInteractionFixture() {
         val original = pin.getUnclippedBoundsInRoot()
         val listTop = compose.onNodeWithTag("chat_list").getUnclippedBoundsInRoot().top
         val positions =
-            swipeAndTrackNextRow(first = MENU_CHAT_C, interruptAt = 5) {
-                child.performTouchInput {
-                    swipe(center, center - Offset(96.dp.toPx(), 0f), durationMillis = 48)
-                }
-                if (reversePin) {
-                    repeat(5) { compose.mainClock.advanceTimeByFrame() }
-                    pin.assertDoesNotExist()
-                    child.assertDoesNotExist()
-                    compose.runOnIdle {
-                        state.value =
-                            state.value.copy(
-                                threads =
-                                    state.value.threads.map {
-                                        if (it.id == MENU_CHAT_C) it.copy(archived = false) else it
-                                    },
-                            )
-                    }
-                }
+            swipeBothThenSync(MENU_CHAT_C, MENU_CHAT_A, framesBeforeSync = 5) {
+                if (reversePin) state.restoreChild(MENU_CHAT_C)
             }
         child.assertDoesNotExist()
         if (reversePin) {
@@ -694,7 +721,11 @@ internal class ChatListInterruptedSwipeTest : ChatListInteractionFixture() {
         val top = compose.onNodeWithTag("chat_$id").getUnclippedBoundsInRoot().top
         assertEquals(list.getUnclippedBoundsInRoot().top - distance, top)
     }
+}
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
+internal class ChatListSwipeReturnTest : ChatListInteractionFixture() {
     @Test
     fun earlyRollbackKeepsTheChildSlotAndRestoresTheChat() {
         val child = chat(MENU_CHAT_A, "Child").copy(projectId = MENU_PROJECT)
@@ -744,11 +775,7 @@ internal class ChatListInterruptedSwipeTest : ChatListInteractionFixture() {
         assertEquals(original, provisional.assertIsDisplayed().getUnclippedBoundsInRoot())
         compose.onNodeWithText("New chat in this Project").assertDoesNotExist()
     }
-}
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
-internal class ChatListSwipeReturnTest : ChatListInteractionFixture() {
     @Test
     fun declinedArchiveSlidesBackFromTheReleasePosition() {
         val state = mutableStateOf(projectList(chat(MENU_CHAT_A, "Chat")))
@@ -1635,7 +1662,7 @@ internal abstract class ChatListInteractionFixture {
     protected fun swipeAndTrackNextRow(
         first: String = MENU_CHAT_A,
         interruptAt: Int = 7,
-        duringExit: (() -> Unit)? = null,
+        duringExit: ((advanceFrames: (Int) -> Unit) -> Unit)? = null,
     ): List<Dp> {
         val next = compose.onNodeWithTag("chat_$MENU_CHAT_B")
         compose.mainClock.autoAdvance = false
@@ -1643,11 +1670,19 @@ internal abstract class ChatListInteractionFixture {
             compose.onNodeWithTag("chat_$first").performTouchInput {
                 swipe(center, center - Offset(96.dp.toPx(), 0f))
             }
-            return List(if (duringExit == null) 20 else interruptAt + 20) { frame ->
-                if (frame == interruptAt) duringExit?.invoke()
-                compose.mainClock.advanceTimeByFrame()
-                next.getUnclippedBoundsInRoot().top
+            val positions = mutableListOf<Dp>()
+            fun advanceFrames(count: Int) {
+                repeat(count) {
+                    compose.mainClock.advanceTimeByFrame()
+                    positions.add(next.getUnclippedBoundsInRoot().top)
+                }
             }
+            if (duringExit != null) {
+                advanceFrames(interruptAt)
+                duringExit(::advanceFrames)
+            }
+            advanceFrames(20)
+            return positions
         } finally {
             compose.mainClock.autoAdvance = true
         }
