@@ -518,5 +518,49 @@ internal class ArtifactLinkEditor(
     }
 }
 
+internal const val MaxCachedLinkEditors = 32
+
+internal class ArtifactLinkCache(
+    private val access: ArtifactLinkAccess,
+    private val scope: CoroutineScope,
+    private val onSessionFailure: (Exception) -> Unit,
+    private val maxEntries: Int = MaxCachedLinkEditors,
+) {
+    private val editors =
+        LinkedHashMap<ArtifactLinkSource, ArtifactLinkEditor>(maxEntries, 0.75f, true)
+
+    fun editor(source: ArtifactLinkSource): ArtifactLinkEditor {
+        editors[source]?.let {
+            return it
+        }
+        val created = ArtifactLinkEditor(source, access, scope, onSessionFailure)
+        editors[source] = created
+        trim(keep = source)
+        return created
+    }
+
+    fun evict(source: ArtifactLinkSource?) {
+        if (source == null) return
+        editors.remove(source)?.invalidate()
+    }
+
+    fun clear() {
+        editors.values.forEach(ArtifactLinkEditor::invalidate)
+        editors.clear()
+    }
+
+    private fun trim(keep: ArtifactLinkSource) {
+        if (editors.size <= maxEntries) return
+        val iterator = editors.entries.iterator()
+        while (editors.size > maxEntries && iterator.hasNext()) {
+            val entry = iterator.next()
+            if (entry.key != keep && !entry.value.state.value.busy) {
+                entry.value.cancelRead()
+                iterator.remove()
+            }
+        }
+    }
+}
+
 private fun Exception.linkUnavailable(): Boolean =
     this is ApiFailure.Http && status in setOf(403, 404, 410)

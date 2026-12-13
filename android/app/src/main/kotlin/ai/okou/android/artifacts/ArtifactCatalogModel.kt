@@ -48,7 +48,6 @@ import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 
 internal const val ArtifactCatalogSearchDebounceMillis = 250L
-internal const val MaxCachedLinkEditors = 32
 
 internal enum class ArtifactProblem {
     Denied,
@@ -158,6 +157,7 @@ internal constructor(
     private val snapshotClock: TimeSource = MemorySnapshotClock,
     private val onCatalogDenied: () -> Unit = {},
     sharedInlineImages: InlineArtifactImages? = null,
+    sharedLinkEditors: ArtifactLinkCache? = null,
     private val sessionFailure: (Exception) -> Unit,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ArtifactCatalogState())
@@ -187,8 +187,9 @@ internal constructor(
     )
 
     private val previews = LinkedHashMap<String, RecentPreview>(3, 0.75f, true)
-    private val linkEditors =
-        LinkedHashMap<ArtifactLinkSource, ArtifactLinkEditor>(MaxCachedLinkEditors, 0.75f, true)
+    internal val linkEditors =
+        sharedLinkEditors
+            ?: ArtifactLinkCache(service.links, viewModelScope, ::handleSessionFailure)
 
     private data class ThumbnailKey(val url: String, val item: String?, val revision: String?)
 
@@ -512,6 +513,7 @@ internal constructor(
         ArtifactCatalogModel(
                 service,
                 sharedInlineImages = inlineImages,
+                sharedLinkEditors = linkEditors,
                 sessionFailure = sessionFailure,
             )
             .apply {
@@ -1534,6 +1536,11 @@ internal constructor(
                                     previews.remove(id)
                                     evictLinkEditor(this.linkSource)
                                     if (identified) forgetImage(this)
+                                } else if (
+                                    this.info?.linkSource != null &&
+                                        this.info.linkSource != info.linkSource
+                                ) {
+                                    evictLinkEditor(this.info.linkSource)
                                 }
                                 copy(
                                     item = info.item,
@@ -1561,6 +1568,13 @@ internal constructor(
                                         val displayed = previous?.content.takeIf { sameFile }
                                         updatePreview(id) {
                                             revokedPreviews.remove(id)
+                                            if (
+                                                this.access?.linkSource != null &&
+                                                    this.access.linkSource !=
+                                                        initialAccess.linkSource
+                                            ) {
+                                                evictLinkEditor(this.access.linkSource)
+                                            }
                                             if (fullScreenMedia && !sameFile) {
                                                 previews.remove(id)
                                                 if (replaced) forgetImage(this)
@@ -1829,36 +1843,14 @@ internal constructor(
         if (error.isWorkspaceSessionFailure()) sessionFailure(error)
     }
 
-    internal fun linkEditor(source: ArtifactLinkSource): ArtifactLinkEditor {
-        linkEditors[source]?.let {
-            return it
-        }
-        val created =
-            ArtifactLinkEditor(source, service.links, viewModelScope, ::handleSessionFailure)
-        linkEditors[source] = created
-        trimLinkEditors()
-        return created
-    }
-
-    private fun trimLinkEditors() {
-        if (linkEditors.size <= MaxCachedLinkEditors) return
-        val iterator = linkEditors.entries.iterator()
-        while (linkEditors.size > MaxCachedLinkEditors && iterator.hasNext()) {
-            val entry = iterator.next()
-            if (!entry.value.state.value.busy) {
-                entry.value.cancelRead()
-                iterator.remove()
-            }
-        }
-    }
+    internal fun linkEditor(source: ArtifactLinkSource): ArtifactLinkEditor =
+        linkEditors.editor(source)
 
     private fun evictLinkEditor(source: ArtifactLinkSource?) {
-        if (source == null) return
-        linkEditors.remove(source)?.invalidate()
+        linkEditors.evict(source)
     }
 
     private fun clearLinkEditors() {
-        linkEditors.values.forEach(ArtifactLinkEditor::invalidate)
         linkEditors.clear()
     }
 }

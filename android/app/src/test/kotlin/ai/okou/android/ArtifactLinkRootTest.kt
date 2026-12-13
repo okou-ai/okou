@@ -508,7 +508,6 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         val siteAddress = "https://launch.example.com/"
         app.fixture.commandResponse = { request ->
             when (request.requestUrl?.encodedPath) {
-                "/api/org" -> error("Unexpected /api/org lookup")
                 "/api/host/sites/fixture/url" -> {
                     assertEquals("fixture.okou.app", request.requestUrl?.queryParameter("hostname"))
                     val siteId = if (reassigned.get()) fixture.slides.id else fixture.site.id

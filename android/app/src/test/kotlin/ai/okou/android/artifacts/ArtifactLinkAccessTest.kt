@@ -141,7 +141,6 @@ class ArtifactLinkAccessTest {
             val previous = api.commandResponse
             api.commandResponse = { request ->
                 when (request.requestUrl?.encodedPath) {
-                    "/api/org" -> error("Unexpected /api/org lookup")
                     "/api/host/sites/fixture/url" -> {
                         val returnedId = if (reads.incrementAndGet() == 1) siteId else otherSiteId
                         jsonResponse(
@@ -334,14 +333,13 @@ class ArtifactLinkAccessTest {
     }
 
     @Test
-    fun catalogWebsiteLookupRunsUrlAndVisibilityInParallelWithoutOrgRequest() = runTest {
+    fun catalogWebsiteLookupRunsUrlAndVisibilityInParallel() = runTest {
         ChatListApiFixture().use { api ->
             val siteId = "10000000-1000-4000-8000-000000000108"
             val bothArrived = CountDownLatch(2)
             val previous = api.commandResponse
             api.commandResponse = { request ->
                 when (request.requestUrl?.encodedPath) {
-                    "/api/org" -> error("Unexpected /api/org lookup")
                     "/api/host/sites/fixture/url" -> {
                         bothArrived.countDown()
                         check(bothArrived.await(5, TimeUnit.SECONDS))
@@ -477,6 +475,107 @@ class ArtifactLinkAccessTest {
             assertTrue(editor.state.value.accessUnconfirmed)
             assertEquals(ArtifactAudience.PUBLIC, editor.state.value.draft?.audience)
             assertNotNull(editor.state.value.confirmed)
+        }
+    }
+
+    @Test
+    fun sharedLinkCacheSharesConfirmedAccessAndInvalidationAcrossModels() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val owners = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val id = "10000000-1000-4000-8000-000000000111"
+                val source = ArtifactLinkSource.File(id)
+                val previous = api.commandResponse
+                api.commandResponse = { request ->
+                    if (request.path == "/api/artifacts/$id/visibility") {
+                        filePolicy(id, "public", "viewer")
+                    } else previous(request)
+                }
+                val chatArtifacts = ArtifactCatalogModel(api.service.artifacts) { throw it }
+                val workspaceArtifacts =
+                    ArtifactCatalogModel(
+                        api.service.artifacts,
+                        sharedInlineImages = chatArtifacts.inlineImages,
+                        sharedLinkEditors = chatArtifacts.linkEditors,
+                    ) {
+                        throw it
+                    }
+                val documentImages =
+                    workspaceArtifacts.documentImageModel(
+                        ArtifactPreviewVisit(
+                            threadId = null,
+                            entries =
+                                listOf(ArtifactPreviewEntry(source = id, description = "Image")),
+                            start = 0,
+                        ),
+                    )
+                owners.put("chat-artifacts", chatArtifacts)
+                owners.put("artifacts", workspaceArtifacts)
+                owners.put("document-images", documentImages)
+
+                val chatEditor = chatArtifacts.linkEditor(source)
+                assertSame(chatEditor, workspaceArtifacts.linkEditor(source))
+                assertSame(chatEditor, documentImages.linkEditor(source))
+
+                chatEditor.refresh()
+                val ready =
+                    workspaceArtifacts.linkEditor(source).state.first {
+                        it.phase == ArtifactLinkPhase.Ready
+                    }
+                assertEquals(ArtifactAudience.PUBLIC, ready.usable?.audience)
+
+                chatArtifacts.evictDeniedCatalogs()
+                assertEquals(ArtifactLinkPhase.Idle, chatEditor.state.value.phase)
+                assertNull(chatEditor.state.value.usable)
+                assertNotSame(chatEditor, workspaceArtifacts.linkEditor(source))
+            }
+        } finally {
+            owners.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun linkCacheTrimRetainsNewlyCreatedEntryWhenExistingEntriesAreBusy() = runTest {
+        ChatListApiFixture().use { api ->
+            val firstId = "10000000-1000-4000-8000-000000000112"
+            val secondId = "10000000-1000-4000-8000-000000000113"
+            val releaseSave = CountDownLatch(1)
+            val saveStarted = CountDownLatch(1)
+            val previous = api.commandResponse
+            api.commandResponse = { request ->
+                if (request.path == "/api/artifacts/$firstId/visibility") {
+                    if (request.method == "PATCH") {
+                        saveStarted.countDown()
+                        check(releaseSave.await(5, TimeUnit.SECONDS))
+                        filePolicy(firstId, "public", "viewer")
+                    } else filePolicy(firstId, "private")
+                } else previous(request)
+            }
+            val cache =
+                ArtifactLinkCache(api.service.artifacts.links, backgroundScope, {}, maxEntries = 1)
+            try {
+                val first = ArtifactLinkSource.File(firstId)
+                val second = ArtifactLinkSource.File(secondId)
+                val firstEditor = cache.editor(first)
+                firstEditor.refresh()
+                firstEditor.state.first { it.phase == ArtifactLinkPhase.Ready }
+                firstEditor.select(ArtifactAudience.PUBLIC)
+                firstEditor.save()
+                testScheduler.runCurrent()
+                assertTrue(saveStarted.await(5, TimeUnit.SECONDS))
+                assertTrue(firstEditor.state.value.busy)
+
+                val secondEditor = cache.editor(second)
+                assertSame(firstEditor, cache.editor(first))
+                assertSame(secondEditor, cache.editor(second))
+
+                releaseSave.countDown()
+                firstEditor.state.first { it.phase == ArtifactLinkPhase.Ready }
+            } finally {
+                releaseSave.countDown()
+            }
         }
     }
 

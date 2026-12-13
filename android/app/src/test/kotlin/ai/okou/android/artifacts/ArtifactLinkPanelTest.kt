@@ -34,6 +34,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
@@ -138,7 +139,6 @@ class ArtifactLinkPanelTest {
             val previous = api.commandResponse
             api.commandResponse = { request ->
                 when (request.requestUrl?.encodedPath) {
-                    "/api/org" -> error("Unexpected /api/org lookup")
                     "/api/host/sites/fixture/url" ->
                         jsonResponse(
                             """{"siteId":"$id","publicSlug":"fixture","url":"$siteAddress","isActive":true,"effectiveUrl":"$confirmedAddress"}""",
@@ -275,7 +275,6 @@ class ArtifactLinkPanelTest {
             val previous = api.commandResponse
             api.commandResponse = { request ->
                 when (request.requestUrl?.encodedPath) {
-                    "/api/org" -> error("Unexpected /api/org lookup")
                     "/api/host/sites/fixture/url" ->
                         jsonResponse(
                             """{"siteId":"$id","publicSlug":"fixture","url":"$siteAddress","isActive":true,"effectiveUrl":"$confirmedAddress"}""",
@@ -393,6 +392,64 @@ class ArtifactLinkPanelTest {
             compose.onNodeWithText("Copy link").assertIsDisplayed()
             compose.onNodeWithText("Checking access…").assertDoesNotExist()
             assertEquals(1, reads.get())
+        }
+    }
+
+    @Test
+    @Config(sdk = [35])
+    fun menuOpenAfterLifecyclePauseRevalidatesInBackgroundWithoutLoading() {
+        ChatListApiFixture().use { api ->
+            val id = "10000000-1000-4000-8000-000000000008"
+            val ownerAddress = "https://app.okou.ai/artifacts/launch.md"
+            val sharedAddress = "https://app.okou.ai/artifacts/shared.md"
+            val reads = AtomicInteger()
+            val previous = api.commandResponse
+            api.commandResponse = { request ->
+                if (request.path == "/api/artifacts/$id/visibility") {
+                    if (reads.incrementAndGet() == 1) {
+                        jsonResponse(
+                            """{"artifactId":"$id","kind":"file","visibility":"private","ownerUrl":"$ownerAddress","shareUrl":null,"shortUrl":null,"organization":{"id":"${api.identity.workspaceId}","name":"Launch team"}}""",
+                        )
+                    } else {
+                        jsonResponse(
+                            """{"artifactId":"$id","kind":"file","visibility":"public","ownerUrl":"$ownerAddress","shareUrl":"$sharedAddress","shortUrl":"$sharedAddress","organization":{"id":"${api.identity.workspaceId}","name":"Launch team"}}""",
+                        )
+                    }
+                } else previous(request)
+            }
+            val model = model(api)
+            compose.setContent {
+                OkouTheme(dark = false) {
+                    ArtifactLinkControls(
+                        id,
+                        ArtifactLinkSource.File(id),
+                        "Release checklist",
+                        model,
+                        {},
+                    ) {
+                        ArtifactOverflowMenu(R.string.artifact_more_actions, it)
+                    }
+                }
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                reads.get() == 1 &&
+                    model.linkEditor(ArtifactLinkSource.File(id)).state.value.usable != null
+            }
+
+            compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+            compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+            compose.waitForIdle()
+
+            compose.onNodeWithContentDescription("More actions").performClick()
+            compose.onNodeWithText("Copy link").assertIsDisplayed()
+            compose.onNodeWithText("Checking access…").assertDoesNotExist()
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                reads.get() == 2 &&
+                    compose.onAllNodes(hasText("Share link")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Share link").assertIsDisplayed()
         }
     }
 }

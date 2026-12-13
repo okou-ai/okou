@@ -83,9 +83,9 @@ internal fun ArtifactLinkControls(
     val clipboard = LocalClipboard.current
     val reportCopyFeedback by rememberUpdatedState(onLinkCopyFeedback)
     if (editor != null) {
-        LaunchedWhenInteractive(previewId, editor) {
-            visitPrefetchConsumed = false
-            editor.refresh()
+        LaunchedWhenInteractive(previewId, editor) { editor.refresh() }
+        LifecycleResumeEffect(previewId, editor) {
+            onPauseOrDispose { visitPrefetchConsumed = true }
         }
     }
     fun copy(link: ArtifactLink) {
