@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.3](https://github.com/okou-ai/okou/compare/runner-remote-v0.36.2...runner-remote-v0.36.3) (2026-12-13)
+
+
+### Refactoring
+
+* retire private networks and standalone remote hosts ([#55982](https://github.com/okou-ai/okou/issues/55982)) ([13d3bc8](https://github.com/okou-ai/okou/commit/13d3bc8a62de0d57bd97b02ef3416e0ef69fe314))
+
 ## [0.36.2](https://github.com/okou-ai/okou/compare/runner-remote-v0.36.1...runner-remote-v0.36.2) (2026-12-13)
 
 ## [0.36.1](https://github.com/okou-ai/okou/compare/runner-remote-v0.36.0...runner-remote-v0.36.1) (2026-12-13)

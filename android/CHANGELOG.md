@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.133.3](https://github.com/okou-ai/okou/compare/android-v0.133.2...android-v0.133.3) (2026-12-13)
+
+
+### Bug Fixes
+
+* **android:** preserve whole urls in share preview title warnings ([#55922](https://github.com/okou-ai/okou/issues/55922)) ([493c18d](https://github.com/okou-ai/okou/commit/493c18de890c6637aff84d872a287e6c4aa2664f))
+
+
+### Refactoring
+
+* retire private networks and standalone remote hosts ([#55982](https://github.com/okou-ai/okou/issues/55982)) ([13d3bc8](https://github.com/okou-ai/okou/commit/13d3bc8a62de0d57bd97b02ef3416e0ef69fe314))
+
 ## [0.133.2](https://github.com/okou-ai/okou/compare/android-v0.133.1...android-v0.133.2) (2026-12-13)
 
 

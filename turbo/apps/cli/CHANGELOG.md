@@ -1,5 +1,22 @@
 # Changelog
 
+## [11.14.2](https://github.com/okou-ai/okou/compare/cli-v11.14.1...cli-v11.14.2) (2026-12-13)
+
+
+### Refactoring
+
+* retire private networks and standalone remote hosts ([#55982](https://github.com/okou-ai/okou/issues/55982)) ([13d3bc8](https://github.com/okou-ai/okou/commit/13d3bc8a62de0d57bd97b02ef3416e0ef69fe314))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.26.2
+    * @okouai/connectors bumped to 3.32.4
+    * @okouai/core bumped to 8.951.1
+    * @okouai/pi-agent-runtime bumped to 1.55.4
+
 ## [11.14.1](https://github.com/okou-ai/okou/compare/cli-v11.14.0...cli-v11.14.1) (2026-12-13)
 
 

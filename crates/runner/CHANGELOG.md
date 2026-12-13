@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.267.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.267.1...runner-rs-v0.267.2) (2026-12-13)
+
+
+### Refactoring
+
+* retire private networks and standalone remote hosts ([#55982](https://github.com/okou-ai/okou/issues/55982)) ([13d3bc8](https://github.com/okou-ai/okou/commit/13d3bc8a62de0d57bd97b02ef3416e0ef69fe314))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.267.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.267.0...runner-rs-v0.267.1) (2026-12-13)
 
 
