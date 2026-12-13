@@ -56,16 +56,12 @@ function ComposerDeviceRow({
   const desktop = device.connections.find((c) => {
     return c.kind === "desktop";
   });
-  const kinds = [
-    ...new Set(
-      device.connections.map(({ kind }) => {
-        return kind;
-      }),
-    ),
-  ];
-  const Icon = connectionIcons[kinds[0] ?? "desktop"];
+  const Icon = connectionIcons[device.connections[0]?.kind ?? "desktop"];
+  const ios = device.connections.find((c) => {
+    return c.kind === "ios";
+  });
   return (
-    <li className="grid min-h-12 grid-cols-[1.125rem_minmax(0,1fr)_minmax(0,44%)] items-center gap-2 rounded-md px-2 py-1 hover:bg-state-hover">
+    <li className="grid min-h-12 grid-cols-[1.125rem_minmax(0,1fr)_fit-content(55%)] items-center gap-2 rounded-md px-2 py-1 hover:bg-state-hover">
       <Icon size={16} aria-hidden className="text-muted-foreground" />
       <div className="grid min-w-0">
         <PopoverClose
@@ -82,20 +78,15 @@ function ComposerDeviceRow({
         >
           {device.displayName}
         </PopoverClose>
-        <span className="truncate text-xs text-muted-foreground">
-          {kinds.length === 0
-            ? t(($) => {
-                return $.remoteDevices.noConnections;
-              })
-            : kinds.map((kind, index) => {
-                return (
-                  <span key={kind}>
-                    {index > 0 && " · "}
-                    {connectionKindLabel(kind)}
-                  </span>
-                );
-              })}
-        </span>
+        {(!desktop || ios) && (
+          <span className="truncate text-xs text-muted-foreground">
+            {ios
+              ? connectionKindLabel(ios.kind)
+              : t(($) => {
+                  return $.remoteDevices.noConnections;
+                })}
+          </span>
+        )}
       </div>
       {enabled &&
         desktop &&

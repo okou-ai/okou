@@ -1,9 +1,29 @@
+import { Collapsible } from "@base-ui/react/collapsible";
 import { now } from "../../lib/time.ts";
-import { serviceSummary } from "./remote-service-permissions.tsx";
+import {
+  ServiceDialogContent,
+  serviceSummary,
+} from "./remote-service-permissions.tsx";
 import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
-import { Button, Card, Input, Skeleton, buttonVariants, cn } from "@okouai/ui";
+import {
+  Button,
+  Dialog,
+  DialogTrigger,
+  Input,
+  Skeleton,
+  buttonVariants,
+  cn,
+} from "@okouai/ui";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
-import { ChevronRight, Monitor, Plus, Settings2 } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  LockKeyhole,
+  LockKeyholeOpen,
+  Monitor,
+  Plus,
+  Settings2,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import { openThreadDesktop$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
@@ -12,7 +32,10 @@ import { deviceAccessAllowed } from "../../signals/remote-devices.ts";
 import { remoteResourceSearchParams } from "../../signals/remote-resource-detail.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import { Link } from "../router/link.tsx";
-import { SidebarConnectors } from "./chat-connector-menu.tsx";
+import {
+  PermissionsAction,
+  SidebarConnectors,
+} from "./chat-connector-menu.tsx";
 import { useComposerDevices } from "./composer-remote-devices.tsx";
 import {
   connectionIcons,
@@ -37,7 +60,7 @@ function DeviceDetails({
   const openDesktop = useSet(openThreadDesktop$);
   const canView = useLastResolved(desktopEnabled$);
   return (
-    <Card className="col-span-full p-3">
+    <>
       <Link
         pathname="/connectors"
         options={deviceLink(device.id)}
@@ -45,6 +68,13 @@ function DeviceDetails({
       >
         {device.displayName}
       </Link>
+      {!device.connections.length && (
+        <p className="px-2 py-1 text-xs text-muted-foreground">
+          {t(($) => {
+            return $.remoteDevices.noConnections;
+          })}
+        </p>
+      )}
       {device.connections.map((connection) => {
         const Icon = connectionIcons[connection.kind];
         return (
@@ -67,9 +97,11 @@ function DeviceDetails({
               <span className="min-w-0 flex-1 truncate">
                 {connection.displayName}
               </span>
-              <span className="text-xs text-muted-foreground">
-                {connectionKindLabel(connection.kind)}
-              </span>
+              {connection.kind !== "desktop" && (
+                <span className="text-xs text-muted-foreground">
+                  {connectionKindLabel(connection.kind)}
+                </span>
+              )}
               <ChevronRight size={14} aria-hidden />
             </Link>
             {connection.supportsRemoteDesktop &&
@@ -92,80 +124,117 @@ function DeviceDetails({
           </div>
         );
       })}
-      <div className="mt-1 border-t border-divider pt-2">
-        <RemoteDevicePolicyControl
-          device={device}
-          enabled={enabled}
-          fullWidth
-        />
-        <p className="mt-1 text-xs text-muted-foreground">
-          {t(($) => {
-            return $.remoteDevices.accessImmediateHelp;
-          })}
-        </p>
-      </div>
-    </Card>
+      {!device.services && (
+        <div className="mt-1 border-t border-divider pt-2">
+          <RemoteDevicePolicyControl
+            device={device}
+            enabled={enabled}
+            fullWidth
+          />
+          <p className="mt-1 text-xs text-muted-foreground">
+            {t(($) => {
+              return $.remoteDevices.accessImmediateHelp;
+            })}
+          </p>
+        </div>
+      )}
+    </>
   );
 }
 
-function DeviceCard({
+function DeviceRow({
   device,
   expanded,
-  enabled,
+  time,
+  threadId,
   toggle,
 }: {
   readonly device: RemoteDeviceDirectoryItem;
   readonly expanded: boolean;
-  readonly enabled: boolean;
+  readonly time: number;
+  readonly threadId: string;
   readonly toggle: (id: string) => void;
 }) {
   const { t } = useTranslation();
-  const kinds = [
-    ...new Set(
-      device.connections.map((connection) => {
-        return connection.kind;
-      }),
-    ),
-  ];
-  const Icon = connectionIcons[kinds[0] ?? "desktop"];
-
+  const enabled = deviceAccessAllowed(device, time);
+  const Icon = connectionIcons[device.connections[0]?.kind ?? "desktop"];
+  const Lock = enabled ? LockKeyholeOpen : LockKeyhole;
   return (
-    <Button
-      variant="outline"
-      highlightWhenOpen
-      aria-expanded={expanded}
-      className="h-auto min-w-0 flex-col items-start gap-1 whitespace-normal p-3 text-left font-normal"
-      onClick={() => {
+    <Collapsible.Root
+      className="@container"
+      open={expanded}
+      onOpenChange={() => {
         toggle(device.id);
       }}
     >
-      <Icon aria-hidden />
-      <span className="w-full truncate text-sm font-medium">
-        {device.displayName}
-      </span>
-      <span className="text-xs text-muted-foreground">
-        {kinds.length
-          ? kinds.map(connectionKindLabel).join(" · ")
-          : t(($) => {
-              return $.remoteDevices.noConnections;
-            })}
-      </span>
-      <span className="text-xs">
-        {device.services
-          ? serviceSummary(device.services, now())
-          : enabled
-            ? t(($) => {
-                return $.authorization.computerUse.authorized;
-              })
-            : t(($) => {
-                return $.remoteDevices.off;
-              })}
-      </span>
-    </Button>
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_2rem] items-center">
+        <Collapsible.Trigger
+          render={
+            <Button
+              variant="quiet"
+              highlightWhenOpen
+              className="col-span-full row-start-1 grid h-auto min-h-12 grid-cols-subgrid gap-0 px-0 py-2 text-left font-normal text-foreground"
+            />
+          }
+        >
+          <span className="flex min-w-0 items-center gap-2 px-2">
+            <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-divider/60 bg-gray-50">
+              <Icon aria-hidden />
+            </span>
+            <span className="grid min-w-0 gap-0.5">
+              <span
+                className="truncate text-sm font-medium"
+                title={device.displayName}
+              >
+                {device.displayName}
+              </span>
+              <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+                <Lock size={14} aria-hidden />
+                <span className="truncate">
+                  {device.services
+                    ? serviceSummary(device.services, time)
+                    : enabled
+                      ? t(($) => {
+                          return $.authorization.computerUse.authorized;
+                        })
+                      : t(($) => {
+                          return $.remoteDevices.off;
+                        })}
+                </span>
+              </span>
+            </span>
+          </span>
+          <span className="col-start-3 flex justify-center text-muted-foreground">
+            {expanded ? (
+              <ChevronDown aria-hidden />
+            ) : (
+              <ChevronRight aria-hidden />
+            )}
+          </span>
+        </Collapsible.Trigger>
+        {device.services && (
+          <Dialog>
+            <DialogTrigger
+              render={
+                <PermissionsAction
+                  inline
+                  label={device.displayName}
+                  disabled={!device.services.length}
+                />
+              }
+            />
+            <ServiceDialogContent device={device} />
+          </Dialog>
+        )}
+      </div>
+      <Collapsible.Panel className="border-t border-border/50 p-2">
+        <DeviceDetails threadId={threadId} device={device} enabled={enabled} />
+      </Collapsible.Panel>
+    </Collapsible.Root>
   );
 }
 
-function DeviceCards({
+function DeviceList({
   thread,
   search,
 }: {
@@ -185,35 +254,6 @@ function DeviceCards({
       return matchesRemoteDevice(device, term);
     }) ?? [];
   const visible = term || all ? matches : matches.slice(0, 2);
-  const cards = visible.map((device) => {
-    return (
-      <DeviceCard
-        key={device.id}
-        device={device}
-        expanded={device.id === id}
-        enabled={deviceAccessAllowed(device, time)}
-        toggle={toggle}
-      />
-    );
-  });
-  const index = visible.findIndex((device) => {
-    return device.id === id;
-  });
-  const selected = visible[index];
-  if (selected) {
-    // Place details immediately after the selected pair of device cards.
-    const afterRow = (Math.floor(index / 2) + 1) * 2;
-    cards.splice(
-      afterRow,
-      0,
-      <DeviceDetails
-        key={`details:${selected.id}`}
-        threadId={thread.threadId}
-        device={selected}
-        enabled={deviceAccessAllowed(selected, time)}
-      />,
-    );
-  }
   return (
     <section ref={mount}>
       {expiry}
@@ -271,7 +311,22 @@ function DeviceCards({
             })}
           </Link>
         ))}
-      <div className="grid grid-cols-2 gap-2">{cards}</div>
+      {visible.length > 0 && (
+        <div className="min-w-0 divide-y divide-divider rounded-xl border border-divider bg-card">
+          {visible.map((device) => {
+            return (
+              <DeviceRow
+                key={device.id}
+                device={device}
+                expanded={device.id === id}
+                time={time}
+                threadId={thread.threadId}
+                toggle={toggle}
+              />
+            );
+          })}
+        </div>
+      )}
       {visible.length < matches.length && (
         <Button variant="quiet" size="sm" onClick={expand}>
           {t(($) => {
@@ -314,7 +369,7 @@ export function ConnectionsPanel({
         />
       </div>
       <PageScrollArea className="overscroll-contain px-4 pb-3">
-        <DeviceCards thread={thread} search={search} />
+        <DeviceList thread={thread} search={search} />
         <h3 className="mt-4 border-t border-divider pt-4 text-sm font-medium">
           {t(($) => {
             return $.chat.connectors.title;

@@ -370,15 +370,21 @@ async function openConnectionsSidebar() {
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [
-        ...["Home", "Lab"].map((displayName) => {
-          return {
-            id: crypto.randomUUID(),
-            displayName,
-            accessAllowed: false,
-            accessExpiresAt: null,
-            connections: [],
-          };
-        }),
+        {
+          id: crypto.randomUUID(),
+          displayName: "Home",
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [],
+          services: [{ service: "exec", action: "ask", expiresAt: null }],
+        },
+        {
+          id: crypto.randomUUID(),
+          displayName: "Lab",
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [],
+        },
         {
           id: "b2000000-0000-4000-8000-000000000001",
           displayName: "Office Mac",
@@ -444,6 +450,30 @@ test("Find a Node connection in a chat and inspect the scope of device access wi
   await waitFor(() => {
     expect(panel).not.toBeInTheDocument();
   });
+  expect(editor).toHaveTextContent("Keep this draft");
+});
+
+test("Manage device permissions from a collapsed sidebar row without losing the search or draft", async () => {
+  const { editor, panel } = await openConnectionsSidebar();
+  const search = within(panel).getByRole("searchbox");
+  await fill(search, "Home");
+  const row = await findFastControl("button", /Home.*0\/1 allowed/, panel);
+  const permissions = await findFastControl(
+    "button",
+    "Home permissions",
+    panel,
+  );
+  await userEvent.click(permissions);
+  const dialog = await screen.findByRole("dialog", { name: "Home" });
+  expect(
+    within(dialog).getByRole("group", { name: "Run commands" }),
+  ).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(permissions).toHaveFocus();
+  });
+  expect(row).toHaveAttribute("aria-expanded", "false");
+  expect(search).toHaveValue("Home");
   expect(editor).toHaveTextContent("Keep this draft");
 });
 

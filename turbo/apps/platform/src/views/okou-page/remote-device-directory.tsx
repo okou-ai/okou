@@ -232,7 +232,7 @@ export function RemoteDevicePolicyControl({
   const { t } = useTranslation();
   const policy = useDevicePolicy(device);
   if (device.services) {
-    return <ServicePolicyControl device={device} />;
+    return <ServicePolicyControl device={device} fullWidth={fullWidth} />;
   }
   return (
     <AccessPolicyDropdown

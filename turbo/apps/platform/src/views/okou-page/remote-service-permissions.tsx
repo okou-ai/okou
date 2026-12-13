@@ -208,8 +208,10 @@ export function ServiceDialogContent({
 
 export function ServicePolicyControl({
   device,
+  fullWidth,
 }: {
   readonly device: RemoteDeviceDirectoryItem;
+  readonly fullWidth: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -219,6 +221,11 @@ export function ServicePolicyControl({
           <Button
             variant="outline"
             size="sm"
+            className={
+              fullWidth
+                ? undefined
+                : "h-auto min-h-8 px-2 py-1 text-xs whitespace-normal wrap-anywhere"
+            }
             disabled={!device.services?.length}
           />
         }
