@@ -5,10 +5,12 @@ import type {
   EnrichedChatEvent,
   ChatEventGroup,
 } from "../../signals/chat-page/chat-event.ts";
-
 import { classifyChatAttachment } from "../../signals/chat-page/parse-body-blocks.ts";
 import { messageArtifactKey } from "./attachment-url.ts";
-import { userMessageFileAttachments } from "../../signals/chat-page/user-message-files.ts";
+import {
+  canonicalUserMessageFileUrl,
+  userMessageFileParts,
+} from "../../signals/chat-page/user-message-files.ts";
 
 export type ImageArtifactNavigationItem = {
   readonly url: string;
@@ -38,17 +40,24 @@ function collectEventImages(event: EnrichedChatEvent, add: AddImage) {
     event.eventType === "input.prompt" ||
     event.eventType === "input.rejected"
   ) {
-    for (const file of userMessageFileAttachments(event.userMessage)) {
-      if (classifyChatAttachment(file) === "image") {
-        const rendered = event.userMessageRenderDocument?.parts.find((part) => {
-          return part.type === "file" && part.signals.url === file.url;
-        });
-        add(
-          file.url,
-          file.filename,
-          rendered?.type === "file" ? rendered.signals : undefined,
-        );
+    for (const file of userMessageFileParts(event.userMessage)) {
+      if (
+        classifyChatAttachment({
+          filename: file.filenameSnapshot,
+          contentType: file.contentType,
+        }) !== "image"
+      ) {
+        continue;
       }
+      const url = canonicalUserMessageFileUrl(file.fileId);
+      const rendered = event.userMessageRenderDocument?.parts.find((part) => {
+        return part.type === "file" && part.signals.url === url;
+      });
+      add(
+        url,
+        file.filenameSnapshot,
+        rendered?.type === "file" ? rendered.signals : undefined,
+      );
     }
   }
   if (event.tree) {

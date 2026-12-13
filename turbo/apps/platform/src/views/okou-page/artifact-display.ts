@@ -1,4 +1,4 @@
-import type { AttachmentArtifactMetadata } from "../../signals/okou-page/attachment-chips.ts";
+import type { ChatThreadArtifactFile } from "@okouai/api-contracts/contracts/chat-threads";
 import { i18n } from "../../i18n/index.ts";
 import { officeFilePreviewKind } from "./office-file-preview.ts";
 
@@ -15,7 +15,7 @@ type ArtifactDisplayKind =
   | "file";
 
 type ArtifactTitleMetadata = Pick<
-  AttachmentArtifactMetadata,
+  ChatThreadArtifactFile,
   | "aliasUrl"
   | "artifactKind"
   | "contentType"
@@ -306,7 +306,6 @@ export function artifactTitleSubtitle(
   kind: ArtifactDisplayKind,
   meta: ArtifactTitleMetadata,
   formats: ArtifactSubtitleFormats,
-  options: { readonly showSize?: boolean } = {},
 ): string {
   const titleKind = artifactTitleKind(kind, meta.filename, meta.artifactKind);
   if (titleKind === "hosted-site") {
@@ -317,9 +316,7 @@ export function artifactTitleSubtitle(
   if (format) {
     parts.push(format);
   }
-  if (options.showSize ?? true) {
-    parts.push(formatArtifactBytes(meta.size, formats.bytes));
-  }
+  parts.push(formatArtifactBytes(meta.size, formats.bytes));
   parts.push(
     i18n.t(
       ($) => {

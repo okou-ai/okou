@@ -182,12 +182,7 @@ import { QuotedMathText } from "../components/math-formula.tsx";
 import { i18n } from "../../i18n/index.ts";
 import { artifactFallbackSubtitle } from "./artifact-display.ts";
 import { useLoadableSet } from "ccstate-react/experimental";
-import {
-  CHAT_INLINE_IMAGE_PREVIEW_CLASS,
-  CHAT_INLINE_VIDEO_ATTACHMENT_PREVIEW_CLASS,
-  ChatImagePreviewLink,
-  ChatVideoPreviewButton,
-} from "./chat-body-cards.tsx";
+import { MessageMediaPreview } from "./chat-body-cards.tsx";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   ChatConversationLandingHighlight,
@@ -201,18 +196,10 @@ import {
   captureRecommendedFollowupSelected,
 } from "../../lib/posthog.ts";
 import { buildCreditUsageDisplayRows } from "../../lib/credit-usage-display.ts";
-import {
-  FileAttachmentChip,
-  PreviewableAudioAttachmentChip,
-  PreviewableFileAttachmentChip,
-} from "./attachment-chips.tsx";
+import { FileAttachmentChip } from "./attachment-chips.tsx";
 import { ArtifactDownloadMenu } from "./artifact-actions.tsx";
 import { McpMark } from "./components/mcp-mark.tsx";
-import { classifyChatAttachment } from "../../signals/chat-page/parse-body-blocks.ts";
-import type {
-  ArtifactKind,
-  ArtifactSignals,
-} from "../../signals/chat-page/artifact-card-signals.ts";
+import type { ArtifactKind } from "../../signals/chat-page/artifact-card-signals.ts";
 import {
   activeChatConnectorAction$,
   closeChatConnectorActionConnectDialog$,
@@ -254,10 +241,7 @@ import {
   defaultCustomConnectorAccountOptions,
 } from "../../signals/okou-page/settings/connector-account-dialogs.ts";
 import { customConnectors$ } from "../../signals/okou-page/settings/custom-connectors.ts";
-import {
-  openImageLightbox$ as openAttachmentImageLightbox$,
-  openVideoLightbox$ as openAttachmentVideoLightbox$,
-} from "../../signals/okou-page/attachment-chips.ts";
+import { openAttachmentLightbox$ } from "../../signals/okou-page/attachment-chips.ts";
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
 import type { ChatClipboardAttachment } from "../../signals/okou-page/clipboard.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
@@ -333,7 +317,10 @@ import {
   emptyPresentationActions$,
 } from "../../signals/chat-page/markdown-artifacts.ts";
 import type { PresentationDeliveryAction } from "@okouai/api-contracts/contracts/presentation-delivery";
-import { userMessageFileAttachments } from "../../signals/chat-page/user-message-files.ts";
+import {
+  canonicalUserMessageFileUrl,
+  userMessageFileParts,
+} from "../../signals/chat-page/user-message-files.ts";
 import type {
   ChatPanelSignals,
   ThinkingIndicators,
@@ -5760,270 +5747,75 @@ function PagedUserGroup({
   );
 }
 
-interface ResolvedMessageAttachment {
-  readonly id: string | null;
-  readonly filename: string;
-  readonly url: string;
-  readonly contentType: string | undefined;
-  readonly isImage: boolean;
-  readonly kind: ReturnType<typeof classifyChatAttachment>;
-  readonly signals: ArtifactSignals;
-}
-
-type OpenMessageImagePreview = (attachment: ResolvedMessageAttachment) => void;
-
-function userMessageRenderAttachments(
-  document: UserMessageRenderDocument | undefined,
-): ResolvedMessageAttachment[] {
-  return (document?.parts ?? []).flatMap((renderPart) => {
-    if (renderPart.type !== "file") {
-      return [];
-    }
-    const { part, signals } = renderPart;
-    return [
-      {
-        id: part.fileId,
-        filename: part.filenameSnapshot,
-        url: signals.url,
-        contentType: part.contentType,
-        isImage:
-          signals.kind === "image" || isImageFilename(part.filenameSnapshot),
-        kind: signals.kind,
-        signals,
-      },
-    ];
-  });
-}
-
+// The clipboard uses the original file (including its editable message metadata),
+// not the PNG rendered for a marked image. Preserve each occurrence and the
+// last filename for a repeated ID.
 function clipboardAttachmentsFromUserMessage(
   document: UserMessageDocument,
-  attachments: readonly ChatClipboardAttachment[],
 ): ChatClipboardAttachment[] {
-  const attachmentById = new Map(
-    attachments.flatMap((attachment) => {
-      return attachment.id ? [[attachment.id, attachment] as const] : [];
-    }),
-  );
-  return document.parts.flatMap((part) => {
-    if (part.type !== "file") {
-      return [];
+  const files: ChatClipboardAttachment[] = [];
+  const byId = new Map<string, ChatClipboardAttachment>();
+  for (const part of userMessageFileParts(document)) {
+    const id = part.fileId;
+    const prior = byId.get(id);
+    if (prior) {
+      prior.filename = part.filenameSnapshot;
+      prior.contentType = part.contentType;
+      files.push(prior);
+    } else {
+      const file = {
+        id,
+        url: canonicalUserMessageFileUrl(id),
+        filename: part.filenameSnapshot,
+        contentType: part.contentType,
+        size: 0,
+      };
+      byId.set(id, file);
+      files.push(file);
     }
-    const attachment = attachmentById.get(part.fileId);
-    return attachment
-      ? [
-          {
-            id: attachment.id,
-            url: attachment.url,
-            filename: attachment.filename,
-            contentType: attachment.contentType,
-            size: attachment.size,
-          },
-        ]
-      : [];
-  });
-}
-
-// Images and videos render as thumbnails, every other attachment as a chip.
-// The two shapes never share a row, so they are grouped before rendering.
-function isMediaAttachment(attachment: ResolvedMessageAttachment): boolean {
-  return attachment.isImage || attachment.kind === "video";
-}
-
-function MessageAttachment({
-  threadId,
-  attachment: a,
-  onImageClick,
-}: {
-  threadId: string;
-  attachment: ResolvedMessageAttachment;
-  onImageClick: OpenMessageImagePreview;
-}) {
-  const pageSignal = useGet(pageSignal$);
-  const { t } = useTranslation();
-  const openVideoLightbox = useSet(openAttachmentVideoLightbox$);
-
-  if (a.isImage) {
-    return (
-      <ChatImagePreviewLink
-        alt={a.filename}
-        ariaLabel={t(
-          ($) => {
-            return $.chat.attachments.previewFile;
-          },
-          {
-            filename: a.filename,
-          },
-        )}
-        load={a.signals.previewImageLoad}
-        imageClassName="block h-full w-full object-contain"
-        linkClassName={CHAT_INLINE_IMAGE_PREVIEW_CLASS}
-        onPreview={() => {
-          onImageClick(a);
-        }}
-        placeholderClassName="h-full w-full"
-        resourceUrl$={a.signals.linkUrl$}
-        thumbnailSource$={a.signals.thumbnailSource$}
-        url={a.url}
-      />
-    );
   }
-  if (a.kind === "video") {
-    return (
-      <ChatVideoPreviewButton
-        resourceUrl$={a.signals.resourceUrl$}
-        posterLoad={a.signals.previewImageLoad}
-        previewImageUrl$={a.signals.previewImageUrl$}
-        ariaLabel={t(
-          ($) => {
-            return $.chat.attachments.previewFile;
-          },
-          {
-            filename: a.filename,
-          },
-        )}
-        buttonClassName={CHAT_INLINE_VIDEO_ATTACHMENT_PREVIEW_CLASS}
-        filename={a.filename}
-        onPreview={() => {
-          openVideoLightbox(
-            {
-              threadId,
-              url: a.url,
-              filename: a.filename,
-              contentType: a.signals.contentType,
-              preview: a.signals,
-              shareAvailable: false,
-            },
-            pageSignal,
-          );
-        }}
-        posterClassName="h-full w-full"
-        videoClassName="h-full w-full object-contain"
-      />
-    );
-  }
-  if (
-    a.kind === "markdown" ||
-    a.kind === "text" ||
-    a.kind === "json" ||
-    a.kind === "csv" ||
-    a.kind === "pdf" ||
-    a.kind === "html"
-  ) {
-    return (
-      <PreviewableFileAttachmentChip
-        threadId={threadId}
-        filename={a.filename}
-        url={a.url}
-        kind={a.kind}
-        preview={a.signals}
-        shareAvailable={false}
-        text$={a.signals.text$}
-      />
-    );
-  }
-  if (a.kind === "audio") {
-    return (
-      <PreviewableAudioAttachmentChip
-        threadId={threadId}
-        filename={a.filename}
-        url={a.url}
-        contentType={a.contentType}
-        preview={a.signals}
-        shareAvailable={false}
-      />
-    );
-  }
-  return (
-    <FileAttachmentChip
-      threadId={threadId}
-      filename={a.filename}
-      url={a.url}
-      contentType={a.contentType}
-      preview={a.signals}
-      previewSupported={a.signals.previewSupported}
-      shareAvailable={false}
-    />
-  );
-}
-
-function UserMessageAttachmentRow({
-  threadId,
-  attachments,
-  onImageClick,
-  testId,
-  children,
-}: {
-  threadId: string;
-  attachments: ResolvedMessageAttachment[];
-  onImageClick: OpenMessageImagePreview;
-  testId: string;
-  children?: ReactNode;
-}) {
-  if (attachments.length === 0 && !children) {
-    return null;
-  }
-
-  return (
-    <div
-      className="flex flex-wrap items-center justify-end gap-2"
-      data-testid={testId}
-    >
-      {attachments.map((a) => {
-        return (
-          <MessageAttachment
-            key={a.id ?? a.url}
-            threadId={threadId}
-            attachment={a}
-            onImageClick={onImageClick}
-          />
-        );
-      })}
-      {children}
-    </div>
-  );
+  return files;
 }
 
 function UserMessageAttachments({
-  threadId,
-  attachments,
-  onImageClick,
+  media,
+  files,
   voicePlayer,
   hasBody,
 }: {
-  threadId: string;
-  attachments: ReturnType<typeof userMessageRenderAttachments>;
-  onImageClick: OpenMessageImagePreview;
+  media: ReactNode[];
+  files: ReactNode[];
   voicePlayer: UserMessageRenderDocument["voicePlayer"];
   hasBody: boolean;
 }) {
-  if (attachments.length === 0 && (!voicePlayer || !hasBody)) {
+  if (!media.length && !files.length && (!voicePlayer || !hasBody)) {
     return voicePlayer ? <VoiceMessagePlayer player={voicePlayer} /> : null;
   }
-
   // Keep the gap to the bubble or actions inside the attachment's hover surface.
   return (
     <div
       data-slot="chat-user-message-attachments"
       className="pb-2 flex max-w-[85%] flex-col items-end gap-2 self-end"
     >
-      <UserMessageAttachmentRow
-        threadId={threadId}
-        attachments={attachments.filter(isMediaAttachment)}
-        onImageClick={onImageClick}
-        testId="message-media-attachments"
-      />
-      <UserMessageAttachmentRow
-        threadId={threadId}
-        attachments={attachments.filter((a) => {
-          return !isMediaAttachment(a);
-        })}
-        onImageClick={onImageClick}
-        testId="message-file-attachments"
-      >
-        {voicePlayer ? (
-          <VoiceMessagePlayer player={voicePlayer} variant="compact" />
-        ) : null}
-      </UserMessageAttachmentRow>
+      {media.length > 0 && (
+        <div
+          className="flex flex-wrap items-center justify-end gap-2"
+          data-testid="message-media-attachments"
+        >
+          {media}
+        </div>
+      )}
+      {(files.length > 0 || voicePlayer) && (
+        <div
+          className="flex flex-wrap items-center justify-end gap-2"
+          data-testid="message-file-attachments"
+        >
+          {files}
+          {voicePlayer ? (
+            <VoiceMessagePlayer player={voicePlayer} variant="compact" />
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }
@@ -6312,7 +6104,6 @@ function ChatRunSourceMessageAnnotation({
 
 // File chips carry their own border, so they need more breathing room from the
 // surrounding sentence than a borderless inline mention does.
-const INLINE_FILE_REFERENCE_SPACING_CLASS = "mx-1";
 
 function UserMessageTemplateReference({
   part,
@@ -6331,103 +6122,6 @@ function UserMessageTemplateReference({
         <SwatchBook size={13} className="shrink-0 text-selected-foreground" />
         <span className="min-w-0 truncate">{part.titleSnapshot}</span>
       </span>
-    </span>
-  );
-}
-
-function UserMessageFileReference({
-  threadId,
-  part,
-  signals,
-}: {
-  threadId: string;
-  part: Extract<UserMessagePart, { type: "file" }>;
-  signals: ArtifactSignals;
-}) {
-  const pageSignal = useGet(pageSignal$);
-  const { t } = useTranslation();
-  const openVideoLightbox = useSet(openAttachmentVideoLightbox$);
-  let reference: ReactNode;
-  if (signals.kind === "video") {
-    reference = (
-      <ChatVideoPreviewButton
-        resourceUrl$={signals.resourceUrl$}
-        posterLoad={signals.previewImageLoad}
-        previewImageUrl$={signals.previewImageUrl$}
-        ariaLabel={t(
-          ($) => {
-            return $.chat.attachments.previewFile;
-          },
-          {
-            filename: part.filenameSnapshot,
-          },
-        )}
-        buttonClassName={CHAT_INLINE_VIDEO_ATTACHMENT_PREVIEW_CLASS}
-        filename={part.filenameSnapshot}
-        onPreview={() => {
-          openVideoLightbox(
-            {
-              threadId,
-              url: signals.url,
-              filename: part.filenameSnapshot,
-              contentType: part.contentType,
-              preview: signals,
-              shareAvailable: false,
-            },
-            pageSignal,
-          );
-        }}
-        posterClassName="h-full w-full"
-        videoClassName="h-full w-full object-contain"
-      />
-    );
-  } else if (
-    signals.kind === "markdown" ||
-    signals.kind === "text" ||
-    signals.kind === "json" ||
-    signals.kind === "csv" ||
-    signals.kind === "pdf" ||
-    signals.kind === "html"
-  ) {
-    reference = (
-      <PreviewableFileAttachmentChip
-        threadId={threadId}
-        filename={part.filenameSnapshot}
-        url={signals.url}
-        kind={signals.kind}
-        preview={signals}
-        shareAvailable={false}
-      />
-    );
-  } else if (signals.kind === "audio") {
-    reference = (
-      <PreviewableAudioAttachmentChip
-        threadId={threadId}
-        filename={part.filenameSnapshot}
-        url={signals.url}
-        contentType={part.contentType}
-        preview={signals}
-        shareAvailable={false}
-      />
-    );
-  } else {
-    reference = (
-      <FileAttachmentChip
-        threadId={threadId}
-        contentType={part.contentType}
-        filename={part.filenameSnapshot}
-        preview={signals}
-        previewSupported={signals.previewSupported}
-        shareAvailable={false}
-        url={signals.url}
-      />
-    );
-  }
-  return (
-    <span
-      className={`${INLINE_FILE_REFERENCE_SPACING_CLASS} inline-flex align-middle`}
-    >
-      {reference}
     </span>
   );
 }
@@ -6616,7 +6310,7 @@ function UserMessageFeedbackGroup({
 type UserMessageContentRenderPart = Exclude<
   UserMessageRenderPart,
   {
-    readonly type: "source" | "automation" | "model";
+    readonly type: "source" | "automation" | "model" | "file";
   }
 >;
 
@@ -6673,11 +6367,9 @@ function UserMessageInlinePart({ part }: { part: FeedbackNotePart }) {
 }
 
 function UserMessageView({
-  threadId,
   document,
   bodyParts,
 }: {
-  threadId: string;
   document: UserMessageRenderDocument;
   bodyParts: readonly UserMessageContentRenderPart[];
 }) {
@@ -6721,16 +6413,7 @@ function UserMessageView({
     partOccurrences.set(identity, occurrence);
     const key = `${identity}:${String(occurrence)}`;
     renderedParts.push(
-      renderPart.type === "file" ? (
-        <UserMessageFileReference
-          key={key}
-          threadId={threadId}
-          part={renderPart.part}
-          signals={renderPart.signals}
-        />
-      ) : (
-        <UserMessageInlinePart key={key} part={renderPart.part} />
-      ),
+      <UserMessageInlinePart key={key} part={renderPart.part} />,
     );
     index += 1;
   }
@@ -6750,53 +6433,73 @@ function UserMessageView({
 
 function UserMessageContent({
   threadId,
+  onOpenMedia,
   document,
-  attachments,
-  onImageClick,
   leading,
 }: {
   threadId: string;
+  onOpenMedia: (
+    entry: Extract<UserMessageRenderPart, { type: "file" }>,
+    kind: "image" | "video",
+  ) => void;
   document: UserMessageRenderDocument;
-  attachments: ReturnType<typeof userMessageRenderAttachments>;
-  onImageClick: OpenMessageImagePreview;
   /** Sits directly left of the bubble, for example the pending spinner. */
   leading?: ReactNode;
 }) {
-  // Attachments read as their own object, so they all sit above the bubble
-  // instead of interrupting the sentence they were dropped into. Attachments
-  // without an id cannot be matched to a document part, so they stay inline.
-  const elevatedAttachments = attachments.filter((attachment) => {
-    return attachment.id !== null;
-  });
-  const elevatedFileIds = new Set(
-    elevatedAttachments.flatMap((attachment) => {
-      return attachment.id ? [attachment.id] : [];
-    }),
-  );
-  const bodyParts = document.parts.filter(
-    (renderPart): renderPart is UserMessageContentRenderPart => {
-      return (
-        renderPart.type !== "source" &&
-        renderPart.type !== "automation" &&
-        renderPart.type !== "model" &&
-        !(
-          renderPart.type === "file" &&
-          elevatedFileIds.has(renderPart.part.fileId)
-        )
-      );
-    },
-  );
+  // The render document already contains a validated file part for every
+  // attachment. Partition once, preserving order inside each row.
+  const media: ReactNode[] = [];
+  const files: ReactNode[] = [];
+  const bodyParts: UserMessageContentRenderPart[] = [];
+  for (const entry of document.parts) {
+    if (entry.type === "file") {
+      const { part, signals } = entry;
+      const { filenameSnapshot: filename, fileId } = part;
+      const image = signals.kind === "image" || isImageFilename(filename);
+      if (image || signals.kind === "video") {
+        const kind = image ? "image" : "video";
+        media.push(
+          <MessageMediaPreview
+            key={fileId}
+            kind={kind}
+            signals={signals}
+            filename={filename}
+            attachment
+            onPreview={() => {
+              onOpenMedia(entry, kind);
+            }}
+          />,
+        );
+      } else {
+        files.push(
+          <FileAttachmentChip
+            key={fileId}
+            kind={signals.kind}
+            threadId={threadId}
+            filename={filename}
+            url={signals.url}
+            contentType={part.contentType}
+            preview={signals}
+            previewSupported={signals.previewSupported}
+            text$={signals.text$}
+            shareAvailable={false}
+          />,
+        );
+      }
+    } else if (entry.type === "inline" || entry.type === "feedback") {
+      bodyParts.push(entry);
+    }
+  }
   const hasBody =
     bodyParts.length > 0 || document.visualizationPreferences !== undefined;
 
   return (
     <>
       <UserMessageAttachments
-        threadId={threadId}
-        attachments={elevatedAttachments}
+        media={media}
+        files={files}
         voicePlayer={document.voicePlayer}
         hasBody={hasBody}
-        onImageClick={onImageClick}
       />
       {hasBody ? (
         // The bubble gets its own full-width row so `leading` can sit against
@@ -6806,11 +6509,7 @@ function UserMessageContent({
           {leading}
           <ChatUserMessageBubble>
             <div className="px-4 py-3">
-              <UserMessageView
-                threadId={threadId}
-                document={document}
-                bodyParts={bodyParts}
-              />
+              <UserMessageView document={document} bodyParts={bodyParts} />
             </div>
           </ChatUserMessageBubble>
         </div>
@@ -6916,44 +6615,6 @@ const USER_MESSAGE_RUN_CONTEXT_PARTS: ReadonlySet<string> = new Set([
   "additional_info",
 ]);
 
-function resolvePagedUserMessageRendering({
-  renderDocument,
-}: {
-  renderDocument: UserMessageRenderDocument | undefined;
-}) {
-  const canonicalUserMessage = renderDocument?.document;
-  const userMessageAttachments = canonicalUserMessage
-    ? userMessageFileAttachments(canonicalUserMessage)
-    : undefined;
-  const copyText = canonicalUserMessage
-    ? (messageDocumentToPrompt(canonicalUserMessage) ?? "")
-    : "";
-  const clipboardAttachments = canonicalUserMessage
-    ? clipboardAttachmentsFromUserMessage(
-        canonicalUserMessage,
-        userMessageAttachments ?? [],
-      )
-    : [];
-  // A voice recording has no text or file to copy, so a message whose only
-  // content is voice offers no Copy that would write an empty clipboard.
-  const canCopy =
-    copyText.trim().length > 0 ||
-    clipboardAttachments.length > 0 ||
-    (canonicalUserMessage?.parts.some((part) => {
-      return (
-        part.type !== "voice" && !USER_MESSAGE_RUN_CONTEXT_PARTS.has(part.type)
-      );
-    }) ??
-      false);
-
-  return {
-    canonicalUserMessage,
-    clipboardAttachments,
-    copyText,
-    canCopy,
-  };
-}
-
 function inputPromptRunAnchor(inputEvent: ChatInputEvent | undefined) {
   return inputEvent?.eventType === "input.prompt" && inputEvent.runId
     ? `run-${inputEvent.runId}`
@@ -7001,28 +6662,8 @@ function PagedUserMessage({
   const turnOnRef = useSet(thread.locator.turnOnRef$);
   const inputEvent = asInputChatEvent(event);
   const renderDocument = event.userMessageRenderDocument;
-  const { canonicalUserMessage, clipboardAttachments, copyText, canCopy } =
-    resolvePagedUserMessageRendering({
-      renderDocument,
-    });
   const pageSignal = useGet(pageSignal$);
-  const openImageLightbox = useSet(openAttachmentImageLightbox$);
-  const openLightbox: OpenMessageImagePreview = (attachment) => {
-    openImageLightbox(
-      {
-        threadId: thread.threadId,
-        sourceEventId: event.id,
-        url: attachment.url,
-        filename: attachment.filename,
-        contentType: attachment.signals.contentType,
-        preview: attachment.signals,
-        // The user's own attachment, not a published artifact: previewing it
-        // offers no sharing controls.
-        shareAvailable: false,
-      },
-      pageSignal,
-    );
-  };
+  const openPreview = useSet(openAttachmentLightbox$);
   const copyEvent = useSet(thread.copyEvent$);
   const sharingPhase = useGet(thread.sharing.phase$);
   const nameLine =
@@ -7031,23 +6672,18 @@ function PagedUserMessage({
   // Under `chatReplyNameLine` a selected group is tinted, so sharing drops the
   // empty copy row together with the pull measured against it.
   const collapseForSharing = nameLine && sharingPhase !== "idle";
-  const allAttachments = userMessageRenderAttachments(renderDocument);
-
-  const handleCopy = () => {
-    return copyEvent(
-      {
-        text: copyText,
-        attachments: clipboardAttachments,
-        ...(canonicalUserMessage ? { userMessage: canonicalUserMessage } : {}),
-      },
-      pageSignal,
-    );
-  };
-
   if (isWorkflowUserMessage(event)) {
     return <WorkflowUserMessage event={event} thread={thread} />;
   }
 
+  const message = renderDocument?.document;
+  // Voice and run context produce neither prompt text nor clipboard files.
+  const canCopy =
+    message?.parts.some((part) => {
+      return (
+        part.type !== "voice" && !USER_MESSAGE_RUN_CONTEXT_PARTS.has(part.type)
+      );
+    }) === true;
   const nonContentRenderPart = userMessageAnnotationRenderPart(renderDocument);
   const annotationPart =
     nonContentRenderPart?.type === "source" ? nonContentRenderPart : undefined;
@@ -7085,8 +6721,22 @@ function PagedUserMessage({
               <UserMessageContent
                 threadId={thread.threadId}
                 document={renderDocument}
-                attachments={allAttachments}
-                onImageClick={openLightbox}
+                onOpenMedia={({ part, signals }, kind) => {
+                  const input = {
+                    threadId: thread.threadId,
+                    filename: part.filenameSnapshot,
+                    url: signals.url,
+                    contentType: signals.contentType,
+                    preview: signals,
+                    shareAvailable: false,
+                  };
+                  openPreview(
+                    kind === "image"
+                      ? { ...input, kind, sourceEventId: event.id }
+                      : { ...input, kind },
+                    pageSignal,
+                  );
+                }}
                 leading={<OptimisticSpinner eventId={event.id} />}
               />
               {/* The row belongs to the bubble, not to the button inside it.
@@ -7096,7 +6746,18 @@ function PagedUserMessage({
               {collapseForSharing ? null : (
                 <UserMessageActions
                   showCopy={canCopy && sharingPhase === "idle"}
-                  onCopy={handleCopy}
+                  onCopy={() => {
+                    const userMessage = renderDocument.document;
+                    return copyEvent(
+                      {
+                        text: messageDocumentToPrompt(userMessage) ?? "",
+                        attachments:
+                          clipboardAttachmentsFromUserMessage(userMessage),
+                        userMessage,
+                      },
+                      pageSignal,
+                    );
+                  }}
                   runId={
                     sharingPhase === "idle" ? inputEvent?.runId : undefined
                   }
