@@ -608,6 +608,12 @@ internal class ChatListInterruptedSwipeTest : ChatListInteractionFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun clippedPinReturnsOnItsFinalExitFrame() {
+        swipeUpperPinFirst(clip = 12.dp, reversePin = true, framesBeforeSync = 7)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
     fun earlierExitCanReverseWithoutLosingTheClippedPin() {
         swipeUpperPinFirst(clip = 28.dp, reversePin = true)
     }
@@ -624,7 +630,7 @@ internal class ChatListInterruptedSwipeTest : ChatListInteractionFixture() {
         swipeUpperPinFirst(clip = 12.dp, reversePin = false)
     }
 
-    private fun swipeUpperPinFirst(clip: Dp, reversePin: Boolean) {
+    private fun swipeUpperPinFirst(clip: Dp, reversePin: Boolean, framesBeforeSync: Int = 5) {
         val state = showProjectPair(chat(MENU_CHAT_C, "Pin", MENU_TEST_DATE))
         scrollFromChatTop(MENU_CHAT_C, clip)
         val pin = compose.onNodeWithTag("chat_$MENU_CHAT_C")
@@ -633,7 +639,7 @@ internal class ChatListInterruptedSwipeTest : ChatListInteractionFixture() {
         val original = pin.getUnclippedBoundsInRoot()
         val listTop = compose.onNodeWithTag("chat_list").getUnclippedBoundsInRoot().top
         val positions =
-            swipeBothThenSync(MENU_CHAT_C, MENU_CHAT_A, framesBeforeSync = 5) {
+            swipeBothThenSync(MENU_CHAT_C, MENU_CHAT_A, framesBeforeSync) {
                 if (reversePin) state.restoreChild(MENU_CHAT_C)
             }
         child.assertDoesNotExist()
@@ -726,6 +732,127 @@ internal class ChatListInterruptedSwipeTest : ChatListInteractionFixture() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 internal class ChatListSwipeReturnTest : ChatListInteractionFixture() {
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun archiveRollbackKeepsTheLastChatAboveTheFloatingAction() {
+        assertRollbackAtEnd()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun archiveRollbackRestoresTheOffsetJustBeforeTheEnd() {
+        assertRollbackAtEnd(distanceFromEnd = 12.dp)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun archiveRollbackKeepsTheClippedTopChatInPlaceAtTheEnd() {
+        assertRollbackAtEnd(extraRows = 3)
+    }
+
+    private fun assertRollbackAtEnd(distanceFromEnd: Dp = 0.dp, extraRows: Int = 0) {
+        val state = showListEnd(extraRows)
+        val initial = state.value
+        val next = compose.onNodeWithTag("chat_$MENU_CHAT_B")
+        val end = next.getUnclippedBoundsInRoot().top
+        if (distanceFromEnd > 0.dp) scrollBack(distanceFromEnd)
+        val child = compose.onNodeWithTag("chat_$MENU_CHAT_A")
+        val original = child.getUnclippedBoundsInRoot()
+        if (extraRows > 0) {
+            assertTrue(
+                original.top < compose.onNodeWithTag("chat_list").getUnclippedBoundsInRoot().top,
+            )
+        }
+        val positions =
+            swipeAndTrackNextRow(interruptAt = 8) {
+                child.assertDoesNotExist()
+                assertEquals(end, next.getUnclippedBoundsInRoot().top)
+                compose.runOnIdle { state.value = initial }
+            }
+        assertEquals(end + distanceFromEnd, positions.first())
+        assertTrue("End of list: $positions", positions.all { it in end..end + distanceFromEnd })
+        assertEquals(positions.first(), positions.last())
+        assertEquals(original, child.assertIsDisplayed().getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun archiveRollbackLeavesTheUsersScrollInControl() {
+        val state = showListEnd()
+        val initial = state.value
+        val pin = compose.onNodeWithTag("chat_pin-8")
+        var beforeScroll = Dp.Unspecified
+        val positions =
+            swipeAndTrackNextRow(interruptAt = 8) { advanceFrames ->
+                compose.onNodeWithTag("chat_$MENU_CHAT_A").assertDoesNotExist()
+                compose.runOnIdle { state.value = initial }
+                advanceFrames(5)
+                beforeScroll = pin.getUnclippedBoundsInRoot().top
+                scrollBack(24.dp)
+            }
+        assertEquals(beforeScroll + 24.dp, pin.getUnclippedBoundsInRoot().top)
+        assertTrue(positions.last() >= positions.first() + 24.dp)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun archiveRollbackKeepsTheEndWhenTwoChatsReturn() {
+        val state = showListEnd()
+        val initial = state.value
+        val pin = compose.onNodeWithTag("chat_pin-8")
+        val original = pin.getUnclippedBoundsInRoot()
+        val end = compose.onNodeWithTag("chat_$MENU_CHAT_B").getUnclippedBoundsInRoot().top
+        val positions =
+            swipeAndTrackNextRow(interruptAt = 3) { advanceFrames ->
+                pin.performTouchInput {
+                    swipe(center, center - Offset(96.dp.toPx(), 0f), durationMillis = 48)
+                }
+                advanceFrames(5)
+                pin.assertDoesNotExist()
+                compose.onNodeWithTag("chat_$MENU_CHAT_A").assertDoesNotExist()
+                compose.runOnIdle { state.value = initial }
+            }
+        assertTrue("End of list: $positions", positions.all { it == end })
+        assertEquals(original, pin.assertIsDisplayed().getUnclippedBoundsInRoot())
+    }
+
+    private fun scrollBack(distance: Dp) {
+        val pixels = with(compose.density) { distance.toPx() }
+        compose.onNodeWithTag("chat_list").performSemanticsAction(SemanticsActions.ScrollBy) {
+            assertTrue(it(0f, -pixels))
+        }
+    }
+
+    private fun showListEnd(extraRows: Int = 0): MutableState<ChatListUiState> {
+        val initial =
+            projectList(
+                *Array(9) {
+                    chat("pin-$it", "Pin $it", MENU_TEST_DATE).copy(projectId = MENU_PROJECT)
+                },
+                chat(MENU_CHAT_A, "Child").copy(projectId = MENU_PROJECT),
+                chat(MENU_CHAT_B, "Next"),
+                *Array(extraRows) { chat("next-$it", "Next $it") },
+            )
+        val state = mutableStateOf(initial)
+        setChatListContent(
+            state,
+            expandProjects = setOf(MENU_PROJECT),
+            performRowAction = { id, action ->
+                assertEquals(ChatRowAction.Archive, action)
+                state.value =
+                    state.value.copy(
+                        threads =
+                            state.value.threads.map {
+                                if (it.id == id) it.copy(archived = true) else it
+                            },
+                    )
+                true
+            },
+        )
+        compose.onNodeWithTag("chat_list").performScrollToKey(initial.threads.last().id)
+        return state
+    }
+
     @Test
     fun earlyRollbackKeepsTheChildSlotAndRestoresTheChat() {
         val child = chat(MENU_CHAT_A, "Child").copy(projectId = MENU_PROJECT)

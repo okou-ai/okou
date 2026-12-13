@@ -214,7 +214,10 @@ If the row stays in the current filter, return it from the drag offset over
 and slot size. When a row, Project header or separator is at the top of
 the viewport, close its visible part and keep its scroll position until
 the exit finishes. A reversal in the last frames must still restore the
-original position, even when a second chat is leaving.
+original position, even when a second chat is leaving. If closing the
+row brings the list to its end, reverse the automatic scroll as the row
+returns. Keep the last row above the floating action when already at
+the end. Leave the user's own scrolling in control.
 At zero animation scale update directly. Keep system-edge gestures, list
 anchoring, and confirmed Undo. Menu actions and background list updates do
 not initiate swipe completion motion.
@@ -666,6 +669,8 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   The upper chat should return at its original offset with the next row
   beneath it. With both chats in view and the upper one pinned, check
   that the separator stays closed as one chat replaces the other.
+  Also reverse as the upper chat reaches zero height. The list must not
+  scroll past that chat before the reversal can take effect.
   Repeat with two ordinary chats and with just the top pixel of a pin
   offscreen. Check the final frames for a bounce in the row below.
   Repeat with both writes succeeding and check that the new
@@ -685,6 +690,12 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   child. The child should replace the pin at the same scroll offset.
 - Swipe again during a declined archive or a return in Muted. Verify that
   the list stays open, the row settles in place and the next tap opens it.
+- Scroll to the end of a long list. Archive the last ordinary Project chat
+  below a pin and reverse the write while the separator is closing. Verify
+  that the following row stays at the same height above the floating action
+  throughout. Repeat just short of the end and verify the original offset
+  returns. Repeat with the chat partially above the screen while the list
+  is at its end. Scroll away during the reversal and verify the list stays there.
 - In Archived, restore the last match in an active Project. Check that the
   following row moves continuously into the header's position. Swiping the
   departing header must not open a new chat. Repeat while a new archived

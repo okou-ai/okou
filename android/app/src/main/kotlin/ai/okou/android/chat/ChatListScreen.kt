@@ -264,6 +264,16 @@ internal fun ChatListScreen(
         )
     val hasConfirmedChatList = state.confirmedAt != null
     val swipes = activeSwipes.toMap()
+    // Overlapping swipes share the scroll position from before the first row shrank.
+    val swipeAnchor =
+        if (swipes.isEmpty()) null
+        else
+            remember(listState, state.filter) {
+                ChatListScrollAnchor(
+                    listState.firstVisibleItemIndex,
+                    listState.firstVisibleItemScrollOffset,
+                )
+            }
     val swipingRows = findChatsByIds(state.threads, swipes.keys)
     fun ChatArchiveSwipe.currentRow() =
         swipingRows[thread.id]?.takeIf { it.hidden != true && it.projectId == thread.projectId }
@@ -302,9 +312,18 @@ internal fun ChatListScreen(
         if (!retain) retained = retained - id
         val keepAction = swipe.replacesProjectChat && needsAction
         key(id) {
+            // Layout can run before the new effect starts. A final-frame reversal
+            // must keep the first visible item from scrolling out in that gap.
+            if (retain && !waitingForProjection && (!exit || keepAction)) {
+                SideEffect { swipe.keepVisibleSlot() }
+            }
             LaunchedEffect(swipe, retain, exit, waitingForProjection, keepAction) {
                 if (!waitingForProjection) {
-                    if (retain) swipe.settle(exit, keepAction)
+                    if (retain) {
+                        swipe.settle(exit, keepAction) {
+                            listState.restoreSwipeAnchor(swipeAnchor)
+                        }
+                    }
                     activeSwipes.remove(id)
                 }
             }
@@ -1047,7 +1066,11 @@ private fun LazyListState.clippedHeight(key: String?) =
     remember(this, key) {
         derivedStateOf(structuralEqualityPolicy()) {
             val first = layoutInfo.visibleItemsInfo.firstOrNull()
-            if (first != null && first.key == key) (-first.offset).coerceAtLeast(0) else 0
+            // At the end the list fills from the bottom, so its top offset follows
+            // the row height and should not be fed back into the measurement.
+            if (first != null && first.key == key && canScrollForward)
+                (-first.offset).coerceAtLeast(0)
+            else 0
         }
     }
 
@@ -1328,6 +1351,18 @@ private fun LazyListState.firstAnchorItem(): LazyListItemInfo? {
     val index = firstVisibleItemIndex
     if (index == 0) return null // The list header never moves.
     return layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+}
+
+private fun LazyListState.restoreSwipeAnchor(anchor: ChatListScrollAnchor?) {
+    // When the list runs out of content it scrolls back to fill the viewport.
+    // Undo only that adjustment as rows grow, until the user scrolls away.
+    if (anchor == null || isScrollInProgress || canScrollForward) return
+    if (
+        firstVisibleItemIndex < anchor.index ||
+            (firstVisibleItemIndex == anchor.index && firstVisibleItemScrollOffset < anchor.offset)
+    ) {
+        requestScrollToItem(anchor.index, anchor.offset)
+    }
 }
 
 private fun LazyListState.keepInterruptedSwipeAnchor(sections: List<ChatListSection>) {

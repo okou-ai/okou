@@ -98,7 +98,13 @@ internal class ChatArchiveSwipe(
 
     fun alpha(): Float = opacity
 
-    suspend fun settle(exit: Boolean, keepAction: Boolean) = coroutineScope {
+    fun keepVisibleSlot() {
+        val pixel = 1f / size.height
+        if (replacesProjectChat) handoffFraction = handoffFraction.coerceAtLeast(pixel)
+        else slotFraction = slotFraction.coerceAtLeast(pixel)
+    }
+
+    suspend fun settle(exit: Boolean, keepAction: Boolean, onGrow: () -> Unit) = coroutineScope {
         launch {
             animate(
                 offset,
@@ -109,12 +115,8 @@ internal class ChatArchiveSwipe(
             }
         }
         launch {
-            // A closing row keeps its last visible pixel as a scroll anchor. Start
-            // a reversal from that pixel even if its fraction is already smaller.
-            val start =
-                if (exit || replacesProjectChat || slotFraction == 0f) slotFraction
-                else slotFraction.coerceAtLeast(1f / size.height)
-            animate(start, if (exit) 0f else 1f, animationSpec = swipeReturn) { value, _ ->
+            animate(slotFraction, if (exit) 0f else 1f, animationSpec = swipeReturn) { value, _ ->
+                if (value > slotFraction) onGrow()
                 slotFraction = value
             }
         }
@@ -123,6 +125,7 @@ internal class ChatArchiveSwipe(
         if (replacesProjectChat && handoffFraction != target)
             launch {
                 animate(handoffFraction, target, animationSpec = swipeReturn) { value, _ ->
+                    if (value > handoffFraction) onGrow()
                     handoffFraction = value
                 }
             }
