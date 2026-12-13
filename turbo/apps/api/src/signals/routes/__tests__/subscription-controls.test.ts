@@ -397,6 +397,57 @@ describe("personal subscription controls", () => {
     },
   );
 
+  it.each(["percentage", "reset"] as const)(
+    "keeps the reported Claude durations when a later read only supplies the %s",
+    async (field) => {
+      const start = Date.UTC(2030, 0, 1);
+      const resetAt = new Date(start + 60_000).toISOString();
+      mockNow(start);
+      let reads = 0;
+      anthropic(() => {
+        reads += 1;
+        if (reads === 1) {
+          const exhausted = { utilization: 100, resets_at: resetAt };
+          return HttpResponse.json({
+            five_hour: { ...exhausted, window_seconds: 3600 },
+            seven_day: { ...exhausted, limit_window_seconds: 1_209_600 },
+          });
+        }
+        if (reads === 2) {
+          const partial =
+            field === "percentage"
+              ? { utilization: 60 }
+              : { resets_at: resetAt };
+          return HttpResponse.json({ five_hour: partial, seven_day: partial });
+        }
+        return claudeUsage(10, 30);
+      });
+      const member = user();
+      await connectClaude(member);
+      await listSubscriptions(member);
+      mockNow(start + 1000);
+      const [updated] = await listSubscriptions(member, true);
+      mockNow(start + 59_999);
+      const [cached] = await listSubscriptions(member);
+      const remainingPercent = field === "percentage" ? 40 : 0;
+      for (const account of [updated, cached]) {
+        expect(account?.subscriptionUsage).toMatchObject({
+          fiveHour: { remainingPercent, resetAt, windowSeconds: 3600 },
+          weekly: { remainingPercent, resetAt, windowSeconds: 1_209_600 },
+        });
+      }
+      expect(reads).toBe(2);
+
+      mockNow(start + 60_000);
+      const [renewed] = await listSubscriptions(member);
+      expect(renewed?.subscriptionUsage).toMatchObject({
+        fiveHour: { remainingPercent: 90, windowSeconds: 18_000 },
+        weekly: { remainingPercent: 70, windowSeconds: 604_800 },
+      });
+      expect(reads).toBe(3);
+    },
+  );
+
   it("retires an exhausted Claude window when only its duration changes", async () => {
     const start = Date.UTC(2030, 0, 1);
     mockNow(start);

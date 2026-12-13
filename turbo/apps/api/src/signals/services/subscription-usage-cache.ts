@@ -11,7 +11,9 @@ import { accountResponse } from "./model-provider-account.service";
 import {
   codexResetWindow,
   codexWindowPeriod,
+  FIVE_HOUR_SECONDS,
   fixedWindowReset,
+  WEEK_SECONDS,
 } from "./subscription-usage-windows";
 
 type AccountRow = typeof modelProviderAccounts.$inferSelect;
@@ -249,7 +251,6 @@ function matchWindow(previous: WindowState, incoming: UsageWindow | null) {
   const matchingReset = differentDuration ? null : incoming?.resetAt;
   return {
     update,
-    windowSeconds: update?.windowSeconds ?? previous.windowSeconds,
     resetAt: update?.resetAt ?? (replaced ? null : previous.resetAt),
     priorAmount: replaced
       ? undefined
@@ -262,9 +263,17 @@ function observeWindow(
   previous: WindowState,
   incoming: UsageWindow | null,
   startedAtMs: number,
+  defaultWindowSeconds: number | null,
 ) {
-  const { update, windowSeconds, resetAt, priorAmount, replacedResetAt } =
-    matchWindow(previous, incoming);
+  const { update, resetAt, priorAmount, replacedResetAt } = matchWindow(
+    previous,
+    incoming,
+  );
+  // Only use Claude's nominal duration when the live window has none.
+  const windowSeconds =
+    update?.windowSeconds ??
+    previous.windowSeconds ??
+    (update ? defaultWindowSeconds : null);
   const elapsed = resetAt !== null && Date.parse(resetAt) <= startedAtMs;
   return {
     windowSeconds,
@@ -427,15 +436,18 @@ function mergeUsage(
   // Keep windows valid at admission. A reset during I/O must still make
   // the next request due even though it is omitted from this response.
   const { startedAtMs } = observation;
+  const claude = stored.account.type === "claude-code-oauth-token";
   const short = observeWindow(
     windowAt(stored, "fiveHour", startedAtMs),
     usage.fiveHour,
     startedAtMs,
+    claude ? FIVE_HOUR_SECONDS : null,
   );
   const long = observeWindow(
     windowAt(stored, "weekly", startedAtMs),
     usage.weekly,
     startedAtMs,
+    claude ? WEEK_SECONDS : null,
   );
   const refreshed = short.measured || long.measured ? observation : undefined;
   return {

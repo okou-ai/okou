@@ -7,12 +7,11 @@ export const FIVE_HOUR_SECONDS = 5 * HOUR_SECONDS;
 export const WEEK_SECONDS = 7 * DAY_SECONDS;
 
 // An explicit duration can retire an earlier window even without a reading.
-// Apply the provider's default only after checking for reported fields.
+// Keep omitted durations unknown until the cache matches the live window.
 export function providerUsageWindow(args: {
   readonly usedPercent: number | null | undefined;
   readonly resetAt: Date | null;
   readonly windowSeconds: number | null | undefined;
-  readonly defaultWindowSeconds?: number;
 }): SubscriptionUsageWindowMetadata | null {
   const usedPercent =
     typeof args.usedPercent === "number"
@@ -26,7 +25,7 @@ export function providerUsageWindow(args: {
     usedPercent,
     remainingPercent: usedPercent === null ? null : 100 - usedPercent,
     resetAt: args.resetAt,
-    windowSeconds: windowSeconds ?? args.defaultWindowSeconds ?? null,
+    windowSeconds,
   };
 }
 

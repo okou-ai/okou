@@ -4,10 +4,8 @@ import { boolean, number, object, string, type infer as zInfer } from "zod";
 import type { SubscriptionUsageMetadata } from "./model-provider-subscription-usage.types";
 import {
   fixedWindowReset,
-  FIVE_HOUR_SECONDS,
   providerUsageWindow,
   selectUsageWindow,
-  WEEK_SECONDS,
 } from "./subscription-usage-windows";
 
 const CLAUDE_CODE_API_BASE_URL = "https://api.anthropic.com";
@@ -148,7 +146,6 @@ function nextResetAtFromWindow(
 
 function subscriptionUsageWindowFromClaudeWindow(
   window: UsageWindow | null | undefined,
-  defaultWindowSeconds: number,
 ) {
   if (!window) {
     return null;
@@ -162,7 +159,6 @@ function subscriptionUsageWindowFromClaudeWindow(
       window.usedPercent,
     resetAt: nextResetAtFromWindow(window),
     windowSeconds: window.limit_window_seconds ?? window.window_seconds,
-    defaultWindowSeconds,
   });
 }
 
@@ -178,17 +174,14 @@ function chooseClaudeWeeklyWindow(
 ): NonNullable<SubscriptionUsageMetadata["weekly"]> | null {
   const sevenDay = subscriptionUsageWindowFromClaudeWindow(
     directOrNestedWindow(usage, "seven_day"),
-    WEEK_SECONDS,
   );
 
   const candidates = [
     subscriptionUsageWindowFromClaudeWindow(
       directOrNestedWindow(usage, "seven_day_opus"),
-      WEEK_SECONDS,
     ),
     subscriptionUsageWindowFromClaudeWindow(
       directOrNestedWindow(usage, "seven_day_sonnet"),
-      WEEK_SECONDS,
     ),
   ].filter(
     (window): window is NonNullable<SubscriptionUsageMetadata["weekly"]> => {
@@ -212,7 +205,6 @@ function subscriptionUsageFromClaudeUsage(
 ): SubscriptionUsageMetadata | null {
   const fiveHour = subscriptionUsageWindowFromClaudeWindow(
     directOrNestedWindow(usage, "five_hour"),
-    FIVE_HOUR_SECONDS,
   );
   const weekly = chooseClaudeWeeklyWindow(usage);
 
