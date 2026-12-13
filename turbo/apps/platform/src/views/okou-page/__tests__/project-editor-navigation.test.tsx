@@ -854,7 +854,7 @@ test.each([
     const archivedName = rejected ? "Launch" : "Launch saved";
     click(await findFastControl("button", `Options for ${archivedName}`));
     await screen.findByRole("menu");
-    click(menuItemByText("Restore project"));
+    click(menuItemByText("Unarchive"));
     await waitFor(() => {
       expect(projectRows(launchId)).toHaveLength(0);
     });

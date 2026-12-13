@@ -5338,7 +5338,6 @@
     "saveChanges": "Änderungen speichern"
   },
   "projects": {
-    "archiveProject": "Archivieren",
     "attachLocalFolder": "Lokalen Ordner verknüpfen",
     "back": "Back",
     "clearLocalFolder": "Ordner entfernen",
@@ -5383,7 +5382,6 @@
     "removeFromNewChat": "{{name}} entfernen",
     "rename": "Rename",
     "renameProject": "Rename Project",
-    "restoreProject": "Projekt wiederherstellen",
     "save": "Save",
     "saveError": "Could not save Project",
     "saving": "Saving…",

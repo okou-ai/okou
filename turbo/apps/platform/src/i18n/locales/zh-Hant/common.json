@@ -5307,7 +5307,6 @@
     "saveChanges": "儲存變更"
   },
   "projects": {
-    "archiveProject": "封存",
     "attachLocalFolder": "綁定本機資料夾",
     "back": "返回",
     "clearLocalFolder": "清除資料夾",
@@ -5350,7 +5349,6 @@
     "removeFromNewChat": "移除{{name}}",
     "rename": "重命名",
     "renameProject": "重命名 Project",
-    "restoreProject": "還原專案",
     "save": "保存",
     "saveError": "无法保存 Project",
     "saving": "正在保存…",

@@ -252,8 +252,8 @@ function ProjectMenu({
               <Archive size={16} />
             )}
             {project.archived
-              ? t("projects.restoreProject")
-              : t("projects.archiveProject")}
+              ? t("chat.sidebar.unarchive")
+              : t("chat.sidebar.archive")}
             <ChatThreadMenuShortcut shortcut={toggleArchive.binding} />
           </DropdownMenuItem>
         )}

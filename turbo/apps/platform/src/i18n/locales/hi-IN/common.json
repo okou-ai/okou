@@ -5338,7 +5338,6 @@
     "saveChanges": "बदलाव सेव करें"
   },
   "projects": {
-    "archiveProject": "संग्रहित करें",
     "attachLocalFolder": "स्थानीय फ़ोल्डर संलग्न करें",
     "back": "Back",
     "clearLocalFolder": "फ़ोल्डर हटाएँ",
@@ -5383,7 +5382,6 @@
     "removeFromNewChat": "{{name}} हटाएँ",
     "rename": "Rename",
     "renameProject": "Rename Project",
-    "restoreProject": "प्रोजेक्ट बहाल करें",
     "save": "Save",
     "saveError": "Could not save Project",
     "saving": "Saving…",
