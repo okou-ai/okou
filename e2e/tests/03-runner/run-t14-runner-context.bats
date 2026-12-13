@@ -79,8 +79,8 @@ teardown() {
     prompt=$(cat <<'EOF'
 set -euo pipefail
 grep -F '__INSTRUCTION_MARKER__' "$HOME/.codex/AGENTS.md"
-grep -F '__WORKFLOW_MARKER__' "$HOME/.codex/skills/__WORKFLOW_NAME__/context.txt"
-test ! -s "$HOME/.codex/skills/__WORKFLOW_NAME__/empty.txt"
+grep -F '__WORKFLOW_MARKER__' "$HOME/.agents/skills/__WORKFLOW_NAME__/context.txt"
+test ! -s "$HOME/.agents/skills/__WORKFLOW_NAME__/empty.txt"
 test -n "$OKOU_APP_URL"
 test -n "$OKOU_CHAT_THREAD_ID"
 test -n "$OKOU_TOKEN"
@@ -160,9 +160,9 @@ EOF
 set -euo pipefail
 grep -F '__UPDATED_PERSONAL__' "$HOME/.codex/AGENTS.md"
 if grep -F '__INITIAL_PERSONAL__' "$HOME/.codex/AGENTS.md"; then exit 1; fi
-grep -F '__UPDATED_WORKFLOW_MARKER__' "$HOME/.codex/skills/__WORKFLOW_NAME__/context.txt"
-grep -F 'added-after-update' "$HOME/.codex/skills/__WORKFLOW_NAME__/added.txt"
-test ! -s "$HOME/.codex/skills/__WORKFLOW_NAME__/empty.txt"
+grep -F '__UPDATED_WORKFLOW_MARKER__' "$HOME/.agents/skills/__WORKFLOW_NAME__/context.txt"
+grep -F 'added-after-update' "$HOME/.agents/skills/__WORKFLOW_NAME__/added.txt"
+test ! -s "$HOME/.agents/skills/__WORKFLOW_NAME__/empty.txt"
 printf '__CONTINUATION_MARKER__\n'
 EOF
 )
