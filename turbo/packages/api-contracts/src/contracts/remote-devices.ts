@@ -96,8 +96,8 @@ const wireDevice = directoryDevice.extend({
 });
 export type RemoteDeviceWireItem = Infer<typeof wireDevice>;
 const directory = object({ devices: array(wireDevice) });
-// Installed iOS clients and pinned CLIs decode this field. Retire the original
-// routes once those clients have aged out (see #52033).
+// Installed iOS clients decode this field. Retire the original routes once
+// those clients have aged out (see #52033).
 const legacyDirectory = object({
   devices: array(device.extend({ channels: array(connection) })),
 });

@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { Command } from "commander";
+import { Command, InvalidArgumentError } from "commander";
+import { uuid } from "zod";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import {
   phoneUseContract,
@@ -16,7 +17,8 @@ import {
   waitForRealtimeChange,
   type RealtimeNotifier,
 } from "../lib/realtime-notifier";
-import { addRemoteConnectionOption } from "./remote-connection-option";
+
+const connectionIdSchema = uuid();
 
 interface PhoneOperationOptions {
   id?: string;
@@ -195,7 +197,20 @@ phoneUseCommand
     ),
   );
 function actionCommand(name: string, description: string) {
-  return addRemoteConnectionOption(phoneUseCommand.command(name), "iOS")
+  return phoneUseCommand
+    .command(name)
+    .option(
+      "--connection-id <id>",
+      "iOS connection ID from okou remote list --json",
+      (value: string) => {
+        if (!connectionIdSchema.safeParse(value).success) {
+          throw new InvalidArgumentError(
+            "Expected a UUID for the iOS connection",
+          );
+        }
+        return value;
+      },
+    )
     .description(description)
     .option(
       "--id <uuid>",
