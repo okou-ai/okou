@@ -939,6 +939,11 @@ adjacent prose when deciding where the link ends. The publisher removes
 file parts before this check. A link starting in the prose alone does not
 overlap the title.
 
+When a supplementary letter or digit follows an unmatched `)` or `]`,
+older publishers can split the URL there. Newer publishers keep the
+character in the URL. While both are supported, warn if either can
+rewrite a file reference.
+
 Keep internal context, run provenance and source identifiers out of the
 preview. Use the public quote content without private source labels. Check
 suggestion context adjacency after excluding files and run references, as
@@ -1029,6 +1034,12 @@ created with the [shared compact panel transition](../shared/components.md#motio
   and resolves to an artifact. Check for the warning, including with an
   intervening attachment. Insert a space before the suffix and verify
   the warning clears.
+- In a prompt and a feedback note, check that
+  `https://api.okou.ai/docs)𠀀/../api/web/file-url?file_id=<id>` warns
+  after path normalization. While older publishers are supported,
+  `https://example.org/docs)𠀀/artifacts/ab12cd34ef.pdf` also warns.
+  An ordinary `https://example.org/docs]𝟚/info` stays clear. A separate
+  managed Markdown link immediately after it still warns.
 - With an attachment between a suggestion and its quote, compare the
   preview to the shared suggestion title, rationale and note.
 - Select a prompt with an unknown note or malformed reference next to readable

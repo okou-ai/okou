@@ -357,7 +357,8 @@ class StructuredUserMessageTest {
 
     @Test
     fun shareChecksWholeUrlsAndAdjacentLinksInPublicTitles() {
-        val upload = "HTTPS://api.okou.ai/api/web/file-url?file_id=$artifactId"
+        val uploadPath = "/api/web/file-url?file_id=$artifactId"
+        val upload = "HTTPS://api.okou.ai$uploadPath"
         val path = "/artifacts/ab12cd34ef.pdf"
         val external = "https://example.org/docs(v2)$path"
         for ((title, warning) in
@@ -370,6 +371,11 @@ class StructuredUserMessageTest {
                 "https://example.org/files[1](v2)-draft$path" to false,
                 "https://example.org/O'Reilly$path" to false,
                 "https://example.org/docs)二$path" to false,
+                "https://api.okou.ai/docs)𠀀/..$uploadPath" to true,
+                "https://api.okou.ai/docs]𝟚/..$uploadPath" to true,
+                "https://example.org/docs]𝟚/info" to false,
+                "https://example.org/docs]𝟚/info[report]($path)" to true,
+                // Until #55973, an older publisher can copy this detached suffix.
                 "https://example.org/docs)𠀀$path" to true,
                 "[docs](https://example.org/files(v2(draft))$path)" to false,
                 "[docs](https://example.org/v2\\)$path)" to false,

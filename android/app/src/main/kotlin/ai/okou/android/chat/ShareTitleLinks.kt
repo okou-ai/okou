@@ -37,8 +37,22 @@ private fun List<HistoryBlock>.titleContext(index: Int, title: String): String {
 
 internal fun List<HistoryBlock>.hasSnapshotLinkInTitle(index: Int, title: String): Boolean {
     // Find starts only in the title. A standalone link in the prose needs no warning.
-    var hit = prefix.find(title) ?: return false
+    val first = prefix.find(title) ?: return false
     val text = titleContext(index, title)
+    if (hasSnapshotLink(title, text, first, singleUnit = false)) return true
+    // Before #55959 a publisher could detach an artifact suffix after a closer.
+    // Remove this second check when those APIs no longer serve or qualify for rollback (#55973).
+    return text.indices.any { it > 0 && text[it].isHighSurrogate() && text[it - 1] in ")]" } &&
+        hasSnapshotLink(title, text, first, singleUnit = true)
+}
+
+private fun hasSnapshotLink(
+    title: String,
+    text: String,
+    first: MatchResult,
+    singleUnit: Boolean,
+): Boolean {
+    var hit = first
     var labelEnd = 0
     while (true) {
         val start = hit.range.first
@@ -75,7 +89,7 @@ internal fun List<HistoryBlock>.hasSnapshotLinkInTitle(index: Int, title: String
                 }
                 !local && char == '(' -> parentheses++
                 !local && char == ')' && parentheses > 0 -> parentheses--
-                text.endsLink(cursor, local, before, parentheses) -> {
+                text.endsLink(cursor, local, before, parentheses, singleUnit) -> {
                     // Whitespace may be inside an adjacent [multiword label](target).
                     if (labelStart >= 0 && labelTail.matchesAt(text, cursor)) {
                         labelEnd = cursor
@@ -92,12 +106,18 @@ internal fun List<HistoryBlock>.hasSnapshotLinkInTitle(index: Int, title: String
     }
 }
 
-private fun String.endsLink(index: Int, local: Boolean, before: Char, parentheses: Int): Boolean =
+private fun String.endsLink(
+    index: Int,
+    local: Boolean,
+    before: Char,
+    parentheses: Int,
+    singleUnit: Boolean,
+): Boolean =
     when (val char = this[index]) {
         '\'' ->
             local || before == '\'' && parentheses == 0 && !continuation.matchesAt(this, index + 1)
-        ')' -> local || before == '(' || !continuesAfterCloser(index)
-        ']' -> local || before == '[' || !continuesAfterCloser(index)
+        ')' -> local || before == '(' || !continuesAfterCloser(index, singleUnit)
+        ']' -> local || before == '[' || !continuesAfterCloser(index, singleUnit)
         '<',
         '>',
         '"',
@@ -105,9 +125,10 @@ private fun String.endsLink(index: Int, local: Boolean, before: Char, parenthese
         else -> char.isWebWhitespace()
     }
 
-// The publisher tests charAt(index + 1), a single UTF-16 code unit (#55923).
-private fun String.continuesAfterCloser(index: Int): Boolean =
-    index + 1 < length && afterCloser.matches(this[index + 1].toString())
+private fun String.continuesAfterCloser(index: Int, singleUnit: Boolean): Boolean =
+    index + 1 < length &&
+        !(singleUnit && this[index + 1].isHighSurrogate()) &&
+        afterCloser.matchesAt(this, index + 1)
 
 // Distinguish an adjacent Markdown link from a path like files[1](v2)-draft/.
 // Limit lookahead to one destination so nested input cannot rescan the same suffix.
