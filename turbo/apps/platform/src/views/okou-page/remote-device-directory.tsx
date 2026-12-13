@@ -1,3 +1,8 @@
+import {
+  serviceSummary,
+  ServiceDialogContent,
+  ServicePolicyControl,
+} from "./remote-service-permissions.tsx";
 import { desktopEnabled$, desktopHref } from "../../signals/remote-desktop.ts";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import type { ConnectorAccountPolicyChoice } from "@okouai/api-contracts/contracts/chat-connector-access";
@@ -71,6 +76,8 @@ import {
   mountComposerRemoteDeviceExpiry$,
   closeDeviceDetails$,
   deviceAccessAllowed,
+  editingServices$,
+  editServices$,
   inlineDeviceRenameDraft$,
   lastAddedDeviceConnection$,
   closeRemoteDeviceRename$,
@@ -220,6 +227,9 @@ export function RemoteDevicePolicyControl({
 }) {
   const { t } = useTranslation();
   const policy = useDevicePolicy(device);
+  if (device.services) {
+    return <ServicePolicyControl device={device} />;
+  }
   return (
     <AccessPolicyDropdown
       policy={{ enabled, expiresAt: enabled ? device.accessExpiresAt : null }}
@@ -485,10 +495,29 @@ function DeviceActions({
   readonly allowed: boolean;
 }) {
   const { t } = useTranslation();
+  const edit = useSet(editServices$);
   // Put the indefinite grant after the time-limited choices.
   const options = [...useAccessPolicyOptions()].sort(([left], [right]) => {
     return Number(left === "allow-always") - Number(right === "allow-always");
   });
+  if (device.services) {
+    return (
+      <>
+        <DropdownMenuItem
+          disabled={!device.services.length}
+          onClick={() => {
+            edit(device.id);
+          }}
+        >
+          {t(($) => {
+            return $.connectors.card.managePermissions;
+          })}
+        </DropdownMenuItem>
+        <ViewDesktopLink device={device} menu />
+        <DropdownMenuSeparator />
+      </>
+    );
+  }
   const selected = !allowed
     ? "deny"
     : device.accessExpiresAt
@@ -824,7 +853,11 @@ function ViewDesktopLink({
   const desktop = device.connections.find((c) => {
     return c.kind === "desktop" && c.supportsRemoteDesktop;
   });
-  if (!desktopEnabled || !desktop) {
+  if (
+    !desktopEnabled ||
+    !desktop ||
+    !deviceAccessAllowed(device, now(), "desktop")
+  ) {
     return null;
   }
   const href = desktopHref(desktop.id);
@@ -1127,15 +1160,17 @@ function DeviceRowContent({
         )}
       >
         <Lock size={14} className="shrink-0" aria-hidden />
-        {!allowed
-          ? t(($) => {
-              return $.remoteDevices.accessOff;
-            })
-          : device.accessExpiresAt
-            ? summary
-            : t(($) => {
-                return $.remoteDevices.alwaysAllowed;
-              })}
+        {device.services
+          ? summary
+          : !allowed
+            ? t(($) => {
+                return $.remoteDevices.accessOff;
+              })
+            : device.accessExpiresAt
+              ? summary
+              : t(($) => {
+                  return $.remoteDevices.alwaysAllowed;
+                })}
       </span>
       <span className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground group-hover:bg-gray-50 group-data-popup-open:bg-gray-50">
         <MoreHorizontal size={16} aria-hidden />
@@ -1178,15 +1213,17 @@ function DeviceEntry({
           return $.remoteDevices.noConnections;
         });
   }
-  const summary = allowed
-    ? device.accessExpiresAt
-      ? remoteDeviceAccessUntilText(device.accessExpiresAt)
+  const summary = device.services
+    ? serviceSummary(device.services, time)
+    : allowed
+      ? device.accessExpiresAt
+        ? remoteDeviceAccessUntilText(device.accessExpiresAt)
+        : t(($) => {
+            return $.connectors.permissions.always;
+          })
       : t(($) => {
-          return $.connectors.permissions.always;
-        })
-    : t(($) => {
-        return $.remoteDevices.off;
-      });
+          return $.remoteDevices.off;
+        });
   if (rows) {
     return <DeviceOptions device={device} row={{ allowed, summary }} />;
   }
@@ -1234,13 +1271,22 @@ export function useDeviceExpiry(
 ) {
   const mountExpiry = useSet(mountComposerRemoteDeviceExpiry$);
   const clock = useGet(composerRemoteDeviceClock$);
-  const nextExpiry = allowed?.reduce<string | null>((earliest, device) => {
-    const expiresAt = device.accessExpiresAt;
-    return expiresAt &&
-      (!earliest || Date.parse(expiresAt) < Date.parse(earliest))
-      ? expiresAt
-      : earliest;
-  }, null);
+  const time = now();
+  const nextExpiry = allowed
+    ?.flatMap((device) => {
+      return device.services
+        ? device.services.map((service) => {
+            return service.expiresAt;
+          })
+        : [device.accessExpiresAt];
+    })
+    .reduce<string | null>((earliest, expiresAt) => {
+      return expiresAt &&
+        Date.parse(expiresAt) > time &&
+        (!earliest || Date.parse(expiresAt) < Date.parse(earliest))
+        ? expiresAt
+        : earliest;
+    }, null);
   return (
     nextExpiry && (
       <time
@@ -1260,6 +1306,11 @@ export function RemoteDeviceDirectory() {
   const enabled = useLastResolved(remoteHostStatusEnabled$);
   const load = useLoadable(remoteDeviceDirectory$);
   const devices = useLastResolved(remoteDeviceDirectory$);
+  const editor = useGet(editingServices$);
+  const edit = useSet(editServices$);
+  const selected = devices?.find((d) => {
+    return d.id === editor;
+  });
   const search = useGet(connectorsSearch$);
   const term = search.trim().toLocaleLowerCase();
   const visible = devices?.filter((d) => {
@@ -1272,7 +1323,10 @@ export function RemoteDeviceDirectory() {
   });
   const time = now();
   const expiry = useDeviceExpiry(
-    enabled
+    enabled ||
+      visible?.some((d) => {
+        return Boolean(d.services);
+      })
       ? visible?.filter((device) => {
           return deviceAccessAllowed(device, time);
         })
@@ -1287,6 +1341,16 @@ export function RemoteDeviceDirectory() {
       })}
     >
       {expiry}
+      <Dialog
+        open={!!selected}
+        onOpenChange={(open) => {
+          if (!open) {
+            edit(null);
+          }
+        }}
+      >
+        {selected && <ServiceDialogContent device={selected} menu />}
+      </Dialog>
       {loading ? (
         <Skeleton className="h-28 w-full" />
       ) : load.state === "hasError" ? (

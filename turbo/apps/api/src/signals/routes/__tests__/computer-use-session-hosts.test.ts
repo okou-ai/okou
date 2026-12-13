@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 
 import { computerUseSessionHostsContract } from "@okouai/api-contracts/contracts/computer-use";
@@ -974,6 +976,20 @@ describe("Native Computer Use session authentication", () => {
     );
     expect(unsupported.body.error.code).toBe("HOST_UNSUPPORTED");
 
+    await updateFeatureSwitchesForUser(
+      context,
+      { userId: owner.userId, orgId: owner.orgId, orgRole: "org:admin" },
+      {
+        [FeatureSwitchKey.RemoteServicePermissions]: true,
+      },
+    );
+    const desktopPolicy = {
+      headers: sessionHeaders,
+      params: { deviceId: deviceB.id },
+      body: { service: "desktop", action: "deny" },
+    } as const;
+    await accept(remoteDevices.setServiceAccess(desktopPolicy), [404]);
+
     // An in-place Node upgrade keeps the same device and its approval.
     const upgraded = await accept(
       sessionHosts().register({
@@ -1004,6 +1020,20 @@ describe("Native Computer Use session authentication", () => {
       [200],
     );
     expect(desktop.body.authorization.nodeId).toBe(registeredB.body.hostId);
+
+    expect(
+      updated.body.devices.find((device) => {
+        return device.id === deviceB.id;
+      })?.services,
+    ).toContainEqual({ service: "desktop", action: "allow", expiresAt: null });
+    await accept(remoteDevices.setServiceAccess(desktopPolicy), [204]);
+    await accept(
+      tunnel.openDesktop({
+        headers: sessionHeaders,
+        body: { connectionId: registeredB.body.hostId },
+      }),
+      [403],
+    );
 
     // Deleting Host B permanently invalidates its credential.
     await accept(

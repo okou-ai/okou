@@ -1,0 +1,147 @@
+import { command } from "ccstate";
+import { and, eq, exists, isNull, sql } from "drizzle-orm";
+import { QueryBuilder } from "drizzle-orm/pg-core";
+import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
+import type { RemoteServicePolicy } from "@okouai/api-contracts/contracts/remote-devices";
+import { computerUseHosts as hosts } from "@okouai/db/runtime/computer-use-host";
+import { remoteServiceGrants as grants } from "@okouai/db/schema/remote-service-grant";
+import { nowDate } from "../../lib/time";
+import { db$ } from "../external/db";
+import {
+  remoteDeviceAllowed,
+  remoteDeviceRunActive,
+  remoteDeviceStatementTime,
+  type RemoteDeviceOwner,
+} from "./remote-device-access";
+
+export function hasServiceGrants() {
+  return exists(
+    new QueryBuilder()
+      .select({ id: grants.connectionId })
+      .from(grants)
+      .where(eq(grants.connectionId, hosts.id)),
+  );
+}
+
+export function computerAccessAllowed() {
+  const active = exists(
+    new QueryBuilder()
+      .select({ id: grants.connectionId })
+      .from(grants)
+      .where(
+        and(
+          eq(grants.connectionId, hosts.id),
+          eq(grants.action, "allow"),
+          sql`(${grants.expiresAt} IS NULL OR ${grants.expiresAt} > ${remoteDeviceStatementTime()})`,
+        ),
+      ),
+  );
+  return sql`(${active} OR (${remoteDeviceAllowed(hosts)} AND NOT ${hasServiceGrants()}))`;
+}
+
+type Grant = typeof grants.$inferSelect;
+export function servicePolicies(
+  desktop: boolean,
+  saved: readonly Grant[],
+  legacy: { accessAllowed: boolean; accessExpiresAt: Date | null },
+  now: Date,
+): RemoteServicePolicy[] {
+  const services: RemoteService[] = ["exec", "fs", "forward"];
+  if (desktop) {
+    services.push("desktop");
+  }
+  return services.map((service) => {
+    const grant = saved.find((item) => {
+      return item.service === service;
+    });
+    const inherited = saved.length === 0 && legacy.accessAllowed;
+    const expiresAt = grant
+      ? grant.expiresAt
+      : inherited
+        ? legacy.accessExpiresAt
+        : null;
+    if (expiresAt && expiresAt <= now) {
+      return { service, action: "ask", expiresAt: null };
+    }
+    return {
+      service,
+      action: grant?.action ?? (inherited ? "allow" : "ask"),
+      expiresAt: expiresAt?.toISOString() ?? null,
+    };
+  });
+}
+
+// Bind every requested service to the same owner, live registration and Run
+// at ticket issuance. A relay alone carries no service capability.
+export const serviceDeadline$ = command(
+  async (
+    { get },
+    params: RemoteDeviceOwner & {
+      targetHostId: string;
+      runId?: string;
+      services: readonly RemoteService[];
+    },
+    generation: number,
+    signal: AbortSignal,
+  ) => {
+    const rows = await get(db$)
+      .select({
+        accessAllowed: hosts.accessAllowed,
+        accessExpiresAt: hosts.accessExpiresAt,
+        grant: grants,
+      })
+      .from(hosts)
+      .leftJoin(grants, eq(grants.connectionId, hosts.id))
+      .where(
+        and(
+          eq(hosts.id, params.targetHostId),
+          eq(hosts.orgId, params.orgId),
+          eq(hosts.userId, params.userId),
+          isNull(hosts.revokedAt),
+          eq(hosts.connectionGeneration, generation),
+          params.runId
+            ? remoteDeviceRunActive(params, params.runId)
+            : undefined,
+        ),
+      );
+    signal.throwIfAborted();
+    const [host] = rows;
+    if (!host) {
+      return undefined;
+    }
+    const policies = servicePolicies(
+      true,
+      rows.flatMap(({ grant }) => {
+        return grant ? [grant] : [];
+      }),
+      host,
+      nowDate(),
+    );
+    const allowed = policies.filter(({ service, action }) => {
+      return (
+        action === "allow" &&
+        (params.services.length
+          ? params.services.includes(service)
+          : service !== "desktop")
+      );
+    });
+    if (
+      !allowed.length ||
+      (params.services.length &&
+        allowed.length !== new Set(params.services).size)
+    ) {
+      return undefined;
+    }
+    // Unscoped relay creation may use any eligible service. The signed ticket
+    // independently limits streams to its exact scopes and earliest deadline.
+    const times = allowed.map(({ expiresAt }) => {
+      return expiresAt ? Date.parse(expiresAt) : Infinity;
+    });
+    const expiry = params.services.length
+      ? Math.min(...times)
+      : Math.max(...times);
+    return {
+      accessExpiresAt: Number.isFinite(expiry) ? new Date(expiry) : null,
+    };
+  },
+);

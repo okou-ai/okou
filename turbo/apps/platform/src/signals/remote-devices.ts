@@ -3,6 +3,8 @@ import { now } from "../lib/time.ts";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import type {
   RemoteDeviceAccess,
+  RemoteServicePolicy,
+  RemoteServiceChange,
   RemoteDeviceConnectionKind,
   RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
@@ -46,6 +48,14 @@ export const focusDeviceMenuControl$ = onRef(
     element.focus({ preventScroll: true });
   }),
 );
+
+const serviceEditorId$ = state<string | null>(null);
+export const editingServices$ = computed((get) => {
+  return get(serviceEditorId$);
+});
+export const editServices$ = command(({ set }, id: string | null) => {
+  set(serviceEditorId$, id);
+});
 
 const renameDraft$ = state<{
   readonly deviceId: string;
@@ -105,6 +115,9 @@ export const mountRemoteDeviceRename$ = onRef(
     signal.addEventListener(
       "abort",
       () => {
+        if (get(serviceEditorId$) === id) {
+          set(serviceEditorId$, null);
+        }
         if (get(renameDraft$)?.deviceId === id) {
           set(renameDraft$, null);
         }
@@ -114,10 +127,28 @@ export const mountRemoteDeviceRename$ = onRef(
   }),
 );
 
+export function currentServiceAction(
+  policy: RemoteServicePolicy,
+  time: number,
+) {
+  return policy.expiresAt && Date.parse(policy.expiresAt) <= time
+    ? "ask"
+    : policy.action;
+}
+
 export function deviceAccessAllowed(
   device: RemoteDeviceDirectoryItem,
   time: number,
+  service?: RemoteServicePolicy["service"],
 ) {
+  if (device.services) {
+    return device.services.some((policy) => {
+      return (
+        (!service || service === policy.service) &&
+        currentServiceAction(policy, time) === "allow"
+      );
+    });
+  }
   return (
     device.accessAllowed &&
     (device.accessExpiresAt === null ||
@@ -363,7 +394,7 @@ export const updateRemoteDeviceAccess$ = command(
   async (
     { get, set },
     deviceId: string,
-    body: RemoteDeviceAccess,
+    body: RemoteDeviceAccess | RemoteServiceChange,
     signal: AbortSignal,
   ) => {
     const pending = get(pendingDeviceAccess$);
@@ -371,15 +402,26 @@ export const updateRemoteDeviceAccess$ = command(
       return;
     }
     set(pendingDeviceAccess$, new Set([...pending, deviceId]));
-    const saving = accept(
-      get(apiClient$)(remoteDevicesContract).setAccess({
-        params: { deviceId },
-        body,
-        fetchOptions: { signal },
-      }),
-      [200],
-      signal,
-    );
+    const saving =
+      "service" in body
+        ? accept(
+            get(apiClient$)(remoteDevicesContract).setServiceAccess({
+              params: { deviceId },
+              body,
+              fetchOptions: { signal },
+            }),
+            [204],
+            signal,
+          )
+        : accept(
+            get(apiClient$)(remoteDevicesContract).setAccess({
+              params: { deviceId },
+              body,
+              fetchOptions: { signal },
+            }),
+            [200],
+            signal,
+          );
     await saving.finally(() => {
       set(pendingDeviceAccess$, (current) => {
         const remaining = new Set(current);

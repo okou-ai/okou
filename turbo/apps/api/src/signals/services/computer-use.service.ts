@@ -1,3 +1,9 @@
+import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
+import {
+  computerAccessAllowed,
+  serviceDeadline$,
+  hasServiceGrants,
+} from "./remote-service-access";
 import { randomUUID } from "node:crypto";
 import { trace } from "@opentelemetry/api";
 import { HTTPException } from "hono/http-exception";
@@ -42,10 +48,7 @@ import {
   type ComputerUseHostAuthority,
   type ComputerUseSessionIdentity,
 } from "./computer-use-host-auth.service";
-import {
-  remoteDeviceAllowed,
-  remoteDeviceRunActive,
-} from "./remote-device-access";
+import { remoteDeviceRunActive } from "./remote-device-access";
 
 const COMPUTER_USE_HOST_CLOSED_AFTER_MS = 90 * 1000;
 const COMPUTER_USE_HOSTS_CHANGED_TOPIC = "computerUseHostsChanged";
@@ -849,7 +852,7 @@ const availableCommandHosts$ = command(
           eq(computerUseHosts.userId, params.userId),
           isNull(computerUseHosts.revokedAt),
           eq(computerUseHosts.id, params.targetHostId),
-          remoteDeviceAllowed(computerUseHosts),
+          computerAccessAllowed(),
           params.runId
             ? remoteDeviceRunActive(params, params.runId)
             : undefined,
@@ -879,12 +882,13 @@ const availableCommandHosts$ = command(
  */
 export const resolveAgentNodeAccess$ = command(
   async (
-    { get, set },
+    { set },
     params: {
       readonly orgId: string;
       readonly userId: string;
       readonly runId: string;
       readonly targetHostId: string;
+      readonly services: readonly RemoteService[];
       readonly requiredCapability: string;
     },
     signal: AbortSignal,
@@ -932,24 +936,12 @@ export const resolveAgentNodeAccess$ = command(
       connectionGeneration: host.connectionGeneration,
       localPort: host.localPort,
     };
-    const [device] = await get(db$)
-      .select({
-        accessAllowed: computerUseHosts.accessAllowed,
-        accessExpiresAt: computerUseHosts.accessExpiresAt,
-      })
-      .from(computerUseHosts)
-      .where(
-        and(
-          eq(computerUseHosts.id, host.id),
-          eq(computerUseHosts.orgId, params.orgId),
-          eq(computerUseHosts.userId, params.userId),
-          isNull(computerUseHosts.revokedAt),
-          eq(computerUseHosts.connectionGeneration, host.connectionGeneration),
-          remoteDeviceRunActive(params, params.runId),
-          remoteDeviceAllowed(computerUseHosts),
-        ),
-      )
-      .limit(1);
+    const device = await set(
+      serviceDeadline$,
+      params,
+      host.connectionGeneration,
+      signal,
+    );
     signal.throwIfAborted();
     if (!device) {
       return { status: "not_authorized" };
@@ -1005,6 +997,7 @@ export const resolveLoopbackNodeAccess$ = command(
           eq(computerUseHosts.userId, params.userId),
           isNull(computerUseHosts.revokedAt),
           isNotNull(computerUseHosts.localPort),
+          sql`NOT ${hasServiceGrants()}`,
         ),
       )
       .limit(1);
@@ -1036,6 +1029,7 @@ export const resolveBrowserNodeAccess$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly targetHostId: string;
+      readonly services: readonly RemoteService[];
       readonly requiredCapability: string;
       readonly remoteDesktop?: boolean;
     },
@@ -1058,7 +1052,7 @@ export const resolveBrowserNodeAccess$ = command(
     const [existing] = await get(db$)
       .select({
         id: computerUseHosts.id,
-        deviceAllowed: sql`${remoteDeviceAllowed(computerUseHosts)}`.mapWith(
+        deviceAllowed: sql`${computerAccessAllowed()}`.mapWith(
           pgBooleanDecoder,
         ),
       })
@@ -1107,22 +1101,12 @@ export const resolveBrowserNodeAccess$ = command(
     if (!host.supportedCapabilities.includes(params.requiredCapability)) {
       return { status: "host_unsupported" };
     }
-    const [device] = await get(db$)
-      .select({
-        accessExpiresAt: computerUseHosts.accessExpiresAt,
-      })
-      .from(computerUseHosts)
-      .where(
-        and(
-          eq(computerUseHosts.id, existing.id),
-          eq(computerUseHosts.orgId, params.orgId),
-          eq(computerUseHosts.userId, params.userId),
-          isNull(computerUseHosts.revokedAt),
-          eq(computerUseHosts.connectionGeneration, host.connectionGeneration),
-          remoteDeviceAllowed(computerUseHosts),
-        ),
-      )
-      .limit(1);
+    const device = await set(
+      serviceDeadline$,
+      params,
+      host.connectionGeneration,
+      signal,
+    );
     signal.throwIfAborted();
     if (!device) {
       return { status: "device_access_required" };
@@ -1319,7 +1303,7 @@ export const listComputerUseHosts$ = command(
           params.deviceRunId
             ? and(
                 remoteDeviceRunActive(params, params.deviceRunId),
-                remoteDeviceAllowed(computerUseHosts),
+                computerAccessAllowed(),
               )
             : undefined,
         ),

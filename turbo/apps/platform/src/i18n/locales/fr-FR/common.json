@@ -5377,6 +5377,7 @@
     "approval": "Accès à un appareil distant",
     "approvalTitle": "Autoriser l’accès à {{device}} ?",
     "approved": "Accès à l’appareil accordé",
+    "ask": "Demander",
     "authorizedCount": "{{value}} avec accès",
     "cancel": "Annuler",
     "connectionAddedAccessNudge": "{{connection}} enregistré. Modifiez l’accès ci-dessus lorsque vous souhaitez qu’Okou utilise cet appareil.",
@@ -5411,6 +5412,14 @@
     "retry": "Réessayer",
     "save": "Enregistrer",
     "saveFailed": "Impossible d’enregistrer la modification de l’appareil.",
+    "serviceCount": "{{allowed}}/{{total}} autorisés",
+    "serviceHelp": "L’autorisation dure 1 h par défaut. Les commandes permettent aussi le transfert de fichiers via rsync et l’accès au réseau de l’ordinateur.",
+    "serviceLabels": {
+      "desktop": "Bureau à distance",
+      "exec": "Exécuter des commandes",
+      "forward": "Redirection de port",
+      "fs": "Accéder aux fichiers"
+    },
     "slow": "Latence élevée",
     "title": "Appareils distants",
     "unavailable": "Cet appareil est indisponible."

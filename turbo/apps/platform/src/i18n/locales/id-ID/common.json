@@ -5273,6 +5273,7 @@
     "approval": "Akses perangkat jarak jauh",
     "approvalTitle": "Izinkan akses ke {{device}}?",
     "approved": "Akses perangkat diberikan",
+    "ask": "Tanya",
     "authorizedCount": "{{value}} diizinkan",
     "cancel": "Batal",
     "connectionAddedAccessNudge": "{{connection}} tersimpan. Ubah akses di atas saat Anda ingin Okou menggunakan perangkat ini.",
@@ -5307,6 +5308,14 @@
     "retry": "Coba lagi",
     "save": "Simpan",
     "saveFailed": "Perubahan perangkat tidak dapat disimpan.",
+    "serviceCount": "{{allowed}}/{{total}} diizinkan",
+    "serviceHelp": "Izin awal berlaku 1 jam. Menjalankan perintah juga memungkinkan transfer file melalui rsync dan akses jaringan komputer.",
+    "serviceLabels": {
+      "desktop": "Desktop jarak jauh",
+      "exec": "Jalankan perintah",
+      "forward": "Penerusan porta",
+      "fs": "Akses file"
+    },
     "slow": "Latensi tinggi",
     "title": "Perangkat jarak jauh",
     "unavailable": "Perangkat ini tidak tersedia."

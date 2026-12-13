@@ -465,3 +465,45 @@ it("explains the desktop access and uncertain delivery checks before connecting"
     expect.stringContaining("disposition.retry"),
   );
 });
+
+it("binds a request to the exact service even when another service is allowed", async () => {
+  vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
+  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+  vi.stubEnv("OKOU_APP_URL", "https://app.okou.ai");
+  server.use(
+    http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
+      return HttpResponse.json({
+        chatThreadId,
+        devices: [
+          {
+            ...devices[0],
+            accessAllowed: true,
+            services: [
+              { service: "exec", action: "allow", expiresAt: null },
+              { service: "forward", action: "ask", expiresAt: null },
+            ],
+          },
+        ],
+      });
+    }),
+  );
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  await createRemoteCommand().parseAsync(
+    [
+      "request-access",
+      desktopConnectionId,
+      "--service",
+      "forward",
+      "--reason",
+      "Preview",
+      "--json",
+    ],
+    { from: "user" },
+  );
+  const action = JSON.parse(String(log.mock.lastCall?.[0])) as {
+    authorizationUrl: string;
+  };
+  expect(
+    new URL(action.authorizationUrl).searchParams.get("remoteService"),
+  ).toBe("forward");
+});

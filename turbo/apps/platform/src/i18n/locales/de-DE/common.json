@@ -5303,6 +5303,7 @@
     "approval": "Zugriff auf ein Remote-Gerät",
     "approvalTitle": "Zugriff auf {{device}} erlauben?",
     "approved": "Gerätezugriff gewährt",
+    "ask": "Fragen",
     "authorizedCount": "{{value}} freigegeben",
     "cancel": "Abbrechen",
     "connectionAddedAccessNudge": "{{connection}} gespeichert. Ändere oben den Zugriff, wenn Okou dieses Gerät verwenden soll.",
@@ -5337,6 +5338,14 @@
     "retry": "Erneut versuchen",
     "save": "Speichern",
     "saveFailed": "Die Änderung am Gerät konnte nicht gespeichert werden.",
+    "serviceCount": "{{allowed}}/{{total}} erlaubt",
+    "serviceHelp": "Standardmäßig gilt die Erlaubnis für 1 Stunde. Befehle ermöglichen auch Dateiübertragungen per rsync und Zugriff auf das Netzwerk des Computers.",
+    "serviceLabels": {
+      "desktop": "Remotedesktop",
+      "exec": "Befehle ausführen",
+      "forward": "Portweiterleitung",
+      "fs": "Dateizugriff"
+    },
     "slow": "Hohe Latenz",
     "title": "Remote-Geräte",
     "unavailable": "Dieses Gerät ist nicht verfügbar."

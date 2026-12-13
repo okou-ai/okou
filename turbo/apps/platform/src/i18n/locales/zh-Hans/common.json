@@ -5273,6 +5273,7 @@
     "approval": "远程设备访问",
     "approvalTitle": "允许访问 {{device}} 吗？",
     "approved": "已授权访问设备",
+    "ask": "询问",
     "authorizedCount": "{{value}} 台已授权",
     "cancel": "取消",
     "connectionAddedAccessNudge": "已保存 {{connection}}。需要让 Okou 使用此设备时，在上方更改访问权限即可。",
@@ -5307,6 +5308,14 @@
     "retry": "重试",
     "save": "保存",
     "saveFailed": "无法保存设备更改。",
+    "serviceCount": "{{allowed}}/{{total}} 已允许",
+    "serviceHelp": "允许后默认有效 1 小时。执行命令也能通过 rsync 传输文件、访问这台电脑所在的网络。",
+    "serviceLabels": {
+      "desktop": "远程桌面",
+      "exec": "执行命令",
+      "forward": "端口转发",
+      "fs": "访问文件"
+    },
     "slow": "延迟高",
     "title": "远程设备",
     "unavailable": "此设备不可用。"

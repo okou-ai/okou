@@ -14,6 +14,31 @@ import {
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 
+import { remoteServiceSchema } from "../validators/remote-device-approval";
+import { userPermissionGrantExpiresInSchema } from "../validators/user-permission-grants";
+
+const servicePolicy = object({
+  service: remoteServiceSchema,
+  action: zEnum(["ask", "allow", "deny"]),
+  expiresAt: iso.datetime().nullable(),
+});
+const serviceChange = discriminatedUnion("action", [
+  object({
+    service: remoteServiceSchema,
+    action: literal("allow"),
+    expiresIn: userPermissionGrantExpiresInSchema,
+  }).strict(),
+  object({ service: remoteServiceSchema, action: literal("deny") }).strict(),
+  object({ service: remoteServiceSchema, action: literal("ask") }).strict(),
+  object({
+    service: remoteServiceSchema,
+    action: literal("approve"),
+    threadId: uuid(),
+  }).strict(),
+]);
+export type RemoteServicePolicy = Infer<typeof servicePolicy>;
+export type RemoteServiceChange = Infer<typeof serviceChange>;
+
 const access = discriminatedUnion("mode", [
   object({ mode: literal("denied") }),
   object({ mode: literal("always") }),
@@ -41,7 +66,10 @@ const connection = object({
   lastSeenAt: iso.datetime().nullable(),
   sshDependencyIds: array(uuid()),
 });
-const directoryDevice = device.extend({ connections: array(connection) });
+const directoryDevice = device.extend({
+  connections: array(connection),
+  services: array(servicePolicy).optional(),
+});
 const directory = object({ devices: array(directoryDevice) });
 // Installed iOS clients and pinned CLIs decode this field. Retire the original
 // routes once those clients have aged out (see #52033).
@@ -127,6 +155,14 @@ export const remoteDevicesContract = c.router({
     headers: authHeadersSchema,
     body: c.noBody(),
     responses: { ...errors, 204: c.noBody(), 409: apiErrorSchema },
+  },
+  setServiceAccess: {
+    method: "PUT",
+    path: "/api/remote-devices/:deviceId/service-access",
+    pathParams: devicePath,
+    headers: authHeadersSchema,
+    body: serviceChange,
+    responses: { ...errors, 204: c.noBody() },
   },
   setAccess: {
     method: "PUT",

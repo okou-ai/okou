@@ -63,7 +63,9 @@ function desktopDeviceOptions(
     options.push({
       device,
       connection,
-      status: deviceAccessAllowed(device, time) ? "allowed" : "needs-access",
+      status: deviceAccessAllowed(device, time, "fs")
+        ? "allowed"
+        : "needs-access",
     });
   }
   return options;
@@ -708,7 +710,7 @@ function ActiveFolderPickerStep({
         onAllowAccess={() => {
           detach(
             allowAccessAndBrowse(
-              selectedDeviceOption.device.id,
+              selectedDeviceOption.device,
               selectedDeviceOption.connection.id,
               null,
               signal,

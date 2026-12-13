@@ -4726,6 +4726,13 @@
       "when": 1797138403894,
       "tag": "1753_drop_retired_remote_storage",
       "breakpoints": true
+    },
+    {
+      "idx": 1754,
+      "version": "7",
+      "when": 1797149134220,
+      "tag": "1754_remote_service_grants",
+      "breakpoints": true
     }
   ]
 }

@@ -97,6 +97,17 @@ export const remoteDevicesContract: ClientDescriptor<
       409: true,
     },
   },
+  setServiceAccess: {
+    method: "PUT",
+    path: "/api/remote-devices/:deviceId/service-access",
+    statuses: {
+      204: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+    },
+  },
   setAccess: {
     method: "PUT",
     path: "/api/remote-devices/:deviceId/access",

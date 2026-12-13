@@ -1,3 +1,5 @@
+import { now } from "../../lib/time.ts";
+import { serviceSummary } from "./remote-service-permissions.tsx";
 import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
 import { Button, Card, Input, Skeleton, buttonVariants, cn } from "@okouai/ui";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
@@ -72,7 +74,7 @@ function DeviceDetails({
             </Link>
             {connection.supportsRemoteDesktop &&
               connection.kind === "desktop" &&
-              enabled &&
+              deviceAccessAllowed(device, now(), "desktop") &&
               canView && (
                 <Button
                   size="sm"
@@ -148,13 +150,15 @@ function DeviceCard({
             })}
       </span>
       <span className="text-xs">
-        {enabled
-          ? t(($) => {
-              return $.authorization.computerUse.authorized;
-            })
-          : t(($) => {
-              return $.remoteDevices.off;
-            })}
+        {device.services
+          ? serviceSummary(device.services, now())
+          : enabled
+            ? t(($) => {
+                return $.authorization.computerUse.authorized;
+              })
+            : t(($) => {
+                return $.remoteDevices.off;
+              })}
       </span>
     </Button>
   );

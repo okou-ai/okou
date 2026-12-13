@@ -43,7 +43,7 @@ async function readDirectory() {
   // Only connection-scoped responses can carry a grant. A draining API can
   // still return a legacy group containing one or more unrelated hosts.
   const connections = devices.flatMap(
-    ({ id, accessAllowed, accessExpiresAt, connections }) => {
+    ({ id, accessAllowed, accessExpiresAt, services, connections }) => {
       const [connection] = connections;
       if (
         connections.length !== 1 ||
@@ -61,6 +61,7 @@ async function readDirectory() {
           lastSeenAt: connection.lastSeenAt,
           accessAllowed,
           accessExpiresAt,
+          services,
         },
       ];
     },
@@ -92,7 +93,48 @@ async function resolveConnection(
   );
 }
 
-function assertDeviceAccess(resolved: ResolvedConnection): void {
+function displayAccess(device: ResolvedConnection) {
+  if (device.services) {
+    return device.services
+      .map(({ service, action, expiresAt }) => {
+        return service + "=" + (expiresAt ?? action);
+      })
+      .join(", ");
+  }
+  if (
+    !device.accessAllowed ||
+    (device.accessExpiresAt && Date.parse(device.accessExpiresAt) <= Date.now())
+  ) {
+    return "Off";
+  }
+  return device.accessExpiresAt
+    ? "Allowed until " + device.accessExpiresAt
+    : "Always";
+}
+
+function assertDeviceAccess(
+  resolved: ResolvedConnection,
+  service: "exec" | "forward",
+): void {
+  if (resolved.services) {
+    const policy = resolved.services.find((item) => {
+      return item.service === service;
+    });
+    if (!policy || policy.action === "deny") {
+      throw new Error(
+        `${service} is unavailable or denied on ${resolved.displayName}.`,
+      );
+    }
+    if (
+      policy.action !== "allow" ||
+      (policy.expiresAt && Date.parse(policy.expiresAt) <= Date.now())
+    ) {
+      throw new Error(
+        `Request access with \`okou remote request-access ${resolved.id} --service ${service} --reason "<purpose>"\`.`,
+      );
+    }
+    return;
+  }
   const expired =
     resolved.accessExpiresAt !== null &&
     Date.parse(resolved.accessExpiresAt) <= Date.now();
@@ -223,22 +265,14 @@ export function createRemoteCommand(): Command {
           );
           return;
         }
-        const now = Date.now();
         for (const device of connections) {
-          const expiry = device.accessExpiresAt;
-          const access =
-            !device.accessAllowed ||
-            (expiry !== null && Date.parse(expiry) <= now)
-              ? "Off"
-              : expiry === null
-                ? "Always"
-                : `Allowed until ${expiry}`;
+          const access = displayAccess(device);
           console.log(
             `${device.kind}: ${device.displayName} (${device.id}) · ${access}`,
           );
         }
         console.log(
-          "Use --connection-id with `okou remote exec`, `okou remote upload`, `okou remote download`, or `okou remote pipe` (Desktop/Node). Request connection access with `okou remote request-access`.",
+          "Use --connection-id with `okou remote exec`, `okou remote upload`, `okou remote download`, or `okou remote pipe` (Desktop/Node). Request access with `okou remote request-access`. When services are listed, add --service exec for commands and rsync transfers or --service forward for pipe.",
         );
       }),
     );
@@ -257,7 +291,7 @@ export function createRemoteCommand(): Command {
         console.log(
           options.json
             ? JSON.stringify(connection)
-            : `${connection.displayName} (${connection.id}) · ${connection.accessAllowed ? (connection.accessExpiresAt ?? "Always") : "Off"}`,
+            : `${connection.displayName} (${connection.id}) · ${displayAccess(connection)}`,
         );
       }),
     );
@@ -300,11 +334,15 @@ export function createRemoteCommand(): Command {
   remote
     .command("request-access")
     .description(
-      "Ask the owner to allow one connection for one hour across their Chats",
+      "Ask the owner to allow a service for one hour across their Chats",
     )
     .argument(
       "<connection-id>",
       "Exact connection ID from okou remote list --json",
+    )
+    .option(
+      "--service <service>",
+      "Choose exec (commands and rsync), fs (file browser), forward (pipe) or desktop (remote desktop)",
     )
     .requiredOption(
       "--reason <reason>",
@@ -321,12 +359,14 @@ export function createRemoteCommand(): Command {
           deviceId: string,
           options: {
             readonly reason: string;
+            readonly service?: string;
             readonly callbackPrompt?: string;
             readonly json?: boolean;
           },
         ) => {
           const action = remoteDeviceApprovalSchema.parse({
             deviceId: deviceId.toLowerCase(),
+            service: options.service,
             actionId: randomUUID(),
             reason: options.reason,
           });
@@ -339,11 +379,33 @@ export function createRemoteCommand(): Command {
               "Remote Device is unavailable in this Run. Select an exact ID from okou remote list --json.",
             );
           }
+          if (device.services) {
+            if (!action.service) {
+              throw new Error(
+                "Choose --service exec, fs, forward or desktop. Check supported services with okou remote show.",
+              );
+            }
+            const policy = device.services.find((item) => {
+              return item.service === action.service;
+            });
+            if (!policy || policy.action === "deny") {
+              throw new Error(
+                "This service is unavailable or denied. Only the owner can change it in Remote access.",
+              );
+            }
+          } else if (action.service) {
+            throw new Error(
+              "This connection does not support per-service approvals.",
+            );
+          }
           const url = new URL(
             `/chats/${chatThreadId}`,
             await getPlatformOrigin(),
           );
           url.searchParams.set("remoteConnectionApproval", device.id);
+          if (action.service) {
+            url.searchParams.set("remoteService", action.service);
+          }
           url.searchParams.set("reason", action.reason);
           url.searchParams.set("actionId", action.actionId);
           const authorizationUrl = finalizeActionUrl(
@@ -363,7 +425,9 @@ export function createRemoteCommand(): Command {
             );
             return;
           }
-          console.log(`Review one hour of access to ${device.displayName}:`);
+          console.log(
+            `Review one hour of ${action.service ?? "device"} access to ${device.displayName}:`,
+          );
           console.log(authorizationUrl);
           console.log(
             "Share this exact URL in the current Chat for the owner's confirmation.",
@@ -458,7 +522,7 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
             resolvedCommand = command;
           }
           const resolved = await resolveConnection(options.connectionId);
-          assertDeviceAccess(resolved);
+          assertDeviceAccess(resolved, "exec");
           if (resolved.kind === "desktop") {
             assertCapability("computer-use:shell:write", "Desktop remote exec");
             const outcome = await runDesktopRemoteExec({
@@ -484,7 +548,7 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
   remote
     .command("upload")
     .description(
-      "Upload a file or directory to a Desktop/Node (rsync over the node tunnel) connection",
+      "Upload a file or directory to a Desktop/Node connection via rsync (requires exec)",
     )
     .requiredOption(
       "--connection-id <id>",
@@ -508,7 +572,7 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
           },
         ) => {
           const resolved = await resolveConnection(options.connectionId);
-          assertDeviceAccess(resolved);
+          assertDeviceAccess(resolved, "exec");
           if (resolved.kind === "desktop") {
             assertCapability(
               "computer-use:shell:write",
@@ -534,7 +598,7 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
   remote
     .command("download")
     .description(
-      "Download a file or directory from a Desktop/Node (rsync over the node tunnel) connection",
+      "Download a file or directory from a Desktop/Node connection via rsync (requires exec)",
     )
     .requiredOption(
       "--connection-id <id>",
@@ -558,7 +622,7 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
           },
         ) => {
           const resolved = await resolveConnection(options.connectionId);
-          assertDeviceAccess(resolved);
+          assertDeviceAccess(resolved, "exec");
           if (resolved.kind === "desktop") {
             assertCapability(
               "computer-use:shell:write",
@@ -612,7 +676,7 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
           },
         ) => {
           const resolved = await resolveConnection(options.connectionId);
-          assertDeviceAccess(resolved);
+          assertDeviceAccess(resolved, "forward");
           if (resolved.kind !== "desktop") {
             throw new Error(
               `\`okou remote pipe\` is only supported for Desktop/Node connections, not "${resolved.kind}".`,

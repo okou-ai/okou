@@ -83,6 +83,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.RemoteServicePermissions]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Manage computer permissions separately for each remote service.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.RemoteHostStatus]: {
     maintainer: "ethan@okou.ai",
     description:

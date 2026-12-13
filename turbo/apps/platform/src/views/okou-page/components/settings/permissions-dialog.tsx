@@ -348,7 +348,7 @@ function UnknownEndpointsToggle({
   );
 }
 
-function permissionDurationLabel({
+export function permissionDurationLabel({
   expiresAt,
   selected,
 }: {
@@ -444,7 +444,7 @@ function menuOptionExpiresIn(
   return value;
 }
 
-function PermissionAllowDurationDropdown({
+export function PermissionAllowDurationDropdown({
   permission,
   label,
   selected,

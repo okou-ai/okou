@@ -5,7 +5,10 @@ import {
 } from "@okouai/api-contracts/contracts/computer-use";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
+import {
+  remoteDevicesContract,
+  type RemoteDeviceDirectoryItem,
+} from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -749,4 +752,143 @@ test("approval card allows re-approving when an earlier temporary grant has expi
     findFastControl("button", "Allow for 1 hour", card),
   ).resolves.toBeEnabled();
   expect(within(card).queryByText("Device access granted")).toBeNull();
+});
+
+test("a computer row counts allowed services and edits one grant without enabling the desktop", async () => {
+  const user = userEvent.setup();
+  const device: RemoteDeviceDirectoryItem = {
+    id: deviceId,
+    displayName: "Build Mac",
+    accessAllowed: true,
+    accessExpiresAt: null,
+    connections: [
+      {
+        id: deviceId,
+        kind: "desktop",
+        displayName: "Build Mac",
+        lastSeenAt: null,
+        supportsRemoteDesktop: true,
+        sshDependencyIds: [],
+      },
+    ],
+    services: [
+      { service: "exec", action: "ask", expiresAt: null },
+      { service: "fs", action: "allow", expiresAt: null },
+      { service: "forward", action: "ask", expiresAt: null },
+      { service: "desktop", action: "deny", expiresAt: null },
+    ],
+  };
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, {
+      enabled: [
+        FeatureSwitchKey.RemoteHostStatus,
+        FeatureSwitchKey.BrowserRemoteDesktop,
+      ],
+    });
+  });
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, { devices: [device] });
+  });
+  const changes: unknown[] = [];
+  context.mocks.api(
+    remoteDevicesContract.setServiceAccess,
+    ({ body, respond }) => {
+      changes.push(body);
+      if (body.action === "allow") {
+        device.services = device.services?.map((policy) => {
+          return policy.service === body.service
+            ? {
+                ...policy,
+                action: "allow",
+                expiresAt:
+                  body.expiresIn === "always"
+                    ? null
+                    : new Date(now() + 3_600_000).toISOString(),
+              }
+            : policy;
+        });
+      }
+      return respond(204);
+    },
+  );
+  await setupPage({ context, path: "/connectors?scope=remote-control" });
+  await user.click(await screen.findByText("1/4 allowed"));
+  expect(screen.queryByText("View desktop")).not.toBeInTheDocument();
+  await user.click(await screen.findByText("Manage permissions"));
+  const group = await screen.findByRole("group", { name: "Run commands" });
+  await user.click(await findFastControl("button", "Allow", group));
+  await screen.findByText("2/4 allowed");
+  await user.click(
+    await findFastControl("button", "Run commands allow options", group),
+  );
+  await user.click(await screen.findByText("Allow always"));
+  await within(group).findByText("Always");
+  expect(changes).toStrictEqual([
+    { action: "allow", service: "exec", expiresIn: "1h" },
+    { action: "allow", service: "exec", expiresIn: "always" },
+  ]);
+});
+
+test("a chat requests only the named service even when file access is already allowed", async () => {
+  const link = new URL(
+    authorizationLink("a0000000-0000-4000-8000-000000000004"),
+  );
+  link.searchParams.set("remoteService", "exec");
+  const changes: unknown[] = [];
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Build Mac",
+          accessAllowed: true,
+          accessExpiresAt: null,
+          connections: [],
+          services: [
+            { service: "fs", action: "allow", expiresAt: null },
+            {
+              service: "exec",
+              action: changes.length ? "allow" : "ask",
+              expiresAt: null,
+            },
+          ],
+        },
+      ],
+    });
+  });
+  context.mocks.api(
+    remoteDevicesContract.setServiceAccess,
+    ({ body, params, respond }) => {
+      changes.push({ deviceId: params.deviceId, body });
+      return respond(204);
+    },
+  );
+  installMessageExperienceChat({
+    threadId: context.resourceId,
+    chatEvents: [
+      {
+        id: "scoped-approval",
+        role: "assistant",
+        content: link.href,
+        runId,
+        seqId: 1,
+        createdAt: "2026-11-26T06:00:00Z",
+      },
+    ],
+  });
+  await setupPage({ context, path: `/chats/${context.resourceId}` });
+  const card = await screen.findByTestId("remote-device-approval-card");
+  await within(card).findByText("Run commands · Allow access to Build Mac?");
+  click(await findFastControl("button", "Allow for 1 hour", card));
+  await within(card).findByText("Device access granted");
+  expect(changes).toStrictEqual([
+    {
+      deviceId,
+      body: {
+        service: "exec",
+        action: "approve",
+        threadId: context.resourceId,
+      },
+    },
+  ]);
 });
