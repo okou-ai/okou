@@ -522,9 +522,13 @@ bash scripts/test-release.sh
 ```
 
 The emulator requires read/write access to `/dev/kvm` and port 5580. CI retains
-the unsigned APK and mapping for seven days. The
-`android-release-smoke-api35-<revision>` artifact contains the signed APK,
-payload verification receipt, UI hierarchy and emulator diagnostics.
+the `android-release-smoke-api35-<revision>` artifact for one day. If the
+signature check fails, the emulator has not started yet. To repeat the check
+without an emulator, extract `tested-app.apk` and the matching `*-mapping.txt.gz`
+from the same run, decompress the mapping as `mapping.txt` and run
+`python3 scripts/check-release-api.py tested-app.apk mapping.txt` from `android/`.
+The artifact also contains the payload verification receipt and any UI hierarchy
+and emulator diagnostics captured during the run.
 
 ## Components and Authority
 
