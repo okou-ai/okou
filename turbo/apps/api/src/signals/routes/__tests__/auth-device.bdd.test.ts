@@ -10,6 +10,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { env, mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { cronRefreshCodexTokensRoutes } from "../cron-refresh-codex-tokens";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import {
@@ -644,6 +645,83 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
       "claude-code-oauth-token",
       [204],
     );
+  });
+
+  it("auth-device.bdd-021 isolates a new sign-in from other workspaces, providers and older attempts", async () => {
+    const user = newUser();
+    mockClaudeCodeTokenEndpoint();
+    const first = await api.requestClaudeCodeStart(user, "personal", [200]);
+    const latest = await api.requestClaudeCodeStart(user, "personal", [200]);
+    if (first.status !== 200 || latest.status !== 200) {
+      throw new Error("Expected two Claude Code sign-ins");
+    }
+
+    const stale = await api.requestClaudeCodeComplete(
+      user,
+      first.body.sessionToken,
+      `auth_code_test#${stateOf(first.body.browserUrl)}`,
+      [400],
+    );
+    expect(JSON.stringify(stale.body)).toContain("session is not ready");
+
+    const { sessionToken, browserUrl } = latest.body;
+    const elsewhere = { ...user, orgId: `org_${randomUUID()}` };
+    const code = `auth_code_test#${stateOf(browserUrl)}`;
+    await api.requestClaudeCodeComplete(elsewhere, sessionToken, code, [404]);
+    await api.requestClaudeCodeCancel(elsewhere, sessionToken, [404]);
+    await api.requestCodexCancel(user, sessionToken, [404]);
+    const connected = await api.requestClaudeCodeComplete(
+      user,
+      sessionToken,
+      code,
+      [200],
+    );
+    expect(connected.body).toMatchObject({ status: "complete", created: true });
+  });
+
+  it("auth-device.bdd-022 keeps a late token exchange from linking a cancelled account", async () => {
+    const user = newUser();
+    const started = await api.requestClaudeCodeStart(user, "personal", [200]);
+    if (started.status !== 200) {
+      throw new Error("Expected a started Claude Code sign-in");
+    }
+    const { sessionToken, browserUrl } = started.body;
+    const exchanging = createDeferredPromise<void>(context.signal);
+    const release = createDeferredPromise<void>(context.signal);
+    mockClaudeCodeTokenEndpoint({
+      beforeTokenResponse: () => {
+        exchanging.resolve();
+        return release.promise;
+      },
+    });
+    const completion = api.requestClaudeCodeComplete(
+      user,
+      sessionToken,
+      `auth_code_test#${stateOf(browserUrl)}`,
+      [503],
+    );
+    await Promise.race([
+      exchanging.promise,
+      completion.then(() => {
+        throw new Error("Claude sign-in finished before the token exchange");
+      }),
+    ]);
+    const cancelled = await settleIncludingAbort(
+      api.requestClaudeCodeCancel(user, sessionToken, [200]),
+    );
+    release.resolve();
+    const rejected = await completion;
+    if (!cancelled.ok) {
+      throw cancelled.error;
+    }
+    expect(rejected.body).toMatchObject({
+      error: {
+        message: "Device authorization was cancelled or expired",
+        code: "CLAUDE_CODE_DEVICE_AUTH_UNAVAILABLE",
+      },
+    });
+    const listed = await support.listPersonalModelProviders(user, [200]);
+    expect(listed.body).toMatchObject({ modelProviders: [] });
   });
 
   it("auth-device.bdd-019 connects Claude Code from a pasted code fragment", async () => {

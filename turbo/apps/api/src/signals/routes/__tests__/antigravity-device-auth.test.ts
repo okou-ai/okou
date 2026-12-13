@@ -13,7 +13,7 @@ import { mockOptionalEnv } from "../../../lib/env";
 import { mockNow } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
-import { antigravityDeviceAuthRoutes } from "../antigravity-device-auth";
+import { antigravityDeviceAuthRoutes } from "../model-provider-device-auth";
 import { meModelProvidersListRoutes } from "../me-model-providers-list";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
@@ -388,6 +388,35 @@ describe("Antigravity Google sign-in", () => {
     );
     expect(receipts.exchanges).toHaveLength(1);
     expect(listed.body.modelProviders).toStrictEqual([]);
+  });
+
+  it("acknowledges a retried cancellation and rejects the later Google redirect", async () => {
+    configureClient();
+    await optedInStaffMember();
+    const api = deviceAuthClient();
+    const receipts = googleAccount("member@gmail.com");
+    const started = await accept(api.start({ headers, body: {} }), [200]);
+    const { sessionToken, browserUrl } = started.body;
+    const state = new URL(browserUrl).searchParams.get("state") ?? "";
+    const cancel = { headers, body: { sessionToken } };
+    await accept(api.cancel(cancel), [200]);
+    const retry = await accept(api.cancel(cancel), [200]);
+    expect(retry.body).toStrictEqual({ status: "cancelled" });
+
+    const ended = await accept(
+      api.complete({
+        headers,
+        body: {
+          sessionToken,
+          authorizationCode: redirectAddress({ state, code: "cancelled" }),
+        },
+      }),
+      [400],
+    );
+    expect(ended.body.error.code).toBe(
+      ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES.SESSION_ENDED,
+    );
+    expect(receipts.exchanges).toHaveLength(0);
   });
 
   it("reports session_ended when completing an expired sign-in session", async () => {
