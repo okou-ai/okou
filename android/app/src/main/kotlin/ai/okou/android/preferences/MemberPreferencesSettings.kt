@@ -40,7 +40,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -310,13 +309,7 @@ internal fun PaletteSelectionSheet(
 @Composable
 private fun PaletteSwatch(palette: UserPreferencesColorTheme, dark: Boolean) {
     val preview = remember(dark, palette) { resolvePalette(palette, dark) }
-    Box(
-        Modifier.size(24.dp)
-            .background(
-                Brush.linearGradient(listOf(preview.primary, preview.tertiary)),
-                CircleShape,
-            ),
-    )
+    Box(Modifier.size(24.dp).background(preview.primary, CircleShape))
 }
 
 private fun appearanceLabel(theme: UserPreferencesTheme): Int =

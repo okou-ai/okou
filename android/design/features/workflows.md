@@ -50,7 +50,7 @@ for list, detail and automations, and shared read states. Chat slash candidates
 have their own [persistent directory](composer.md#slash-workflow-suggestions).
 
 Detail starts with name, purpose, command and sharing scope. The command
-label uses [`OnTertiaryContainer` text on `TertiaryContainer`](../shared/components.md#color-exceptions),
+label uses [`OnSurface` text on `SurfaceContainerHigh`](../shared/components.md#color-exceptions),
 8dp corners, 12/16sp text, 4dp vertical and 8dp horizontal padding.
 Use equal primary tabs for
 `Instructions` and `Automations`, pinned when they reach the top of
@@ -196,6 +196,8 @@ display the next run supplied by the server.
 - In compact and wide catalogs, compare the search field edges with the outer
   edges of segmented catalog cards and loading placeholders. Verify that card
   edges and leading tiles stay aligned when loading placeholders resolve.
+- In light and dark modes, verify that the read-only slash command has a
+  neutral background and stays distinct from the adjacent sharing scope.
 - Open Workflow detail at default text size in a pane wider than 720dp.
   Verify the body and actions share the 720dp cap. Repeat at 320dp with 200%
   text and verify that content wraps and the actions stay reachable.
