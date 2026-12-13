@@ -91,7 +91,9 @@ function createRemoteDeviceApprovalSignals(
       return id === action.deviceId;
     });
     const policy = device?.services?.find((item) => {
-      return item.service === action.service;
+      return device.unifiedAccess
+        ? !action.service
+        : item.service === action.service;
     });
     if (
       !device ||
@@ -121,12 +123,13 @@ function createRemoteDeviceApprovalSignals(
       return;
     }
     if (!current.allowed) {
-      if (action.service) {
+      const service = current.device.unifiedAccess ? "mac" : action.service;
+      if (service) {
         await accept(
           get(apiClient$)(remoteDevicesContract).setServiceAccess({
             params: { deviceId: action.deviceId },
             body: {
-              service: action.service,
+              service,
               action: "approve",
               threadId: action.threadId,
             },

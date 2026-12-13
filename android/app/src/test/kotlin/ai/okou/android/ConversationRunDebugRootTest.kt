@@ -73,7 +73,6 @@ class ConversationRunDebugRootTest {
         waitForDebugState(expected = false)
 
         compose.onNodeWithContentDescription("Copy reply").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Fork from here").assertDoesNotExist()
         compose.onNodeWithContentDescription("View run logs").assertDoesNotExist()
     }
 

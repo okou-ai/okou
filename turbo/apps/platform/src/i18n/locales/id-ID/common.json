@@ -5259,6 +5259,7 @@
     "latencyHelp": "Waktu perjalanan pulang pergi antara komputer ini dan layanan pesan Okou. Makin rendah, makin cepat.",
     "latencyMs": "{{ms}} ms",
     "loadFailed": "Perangkat jarak jauh tidak dapat dimuat.",
+    "macAccessScope": "Di semua obrolan Anda, agen dapat menjalankan perintah, mengakses file dan jaringan, mengontrol Mac ini, serta melihat penggunaan sumber daya.",
     "manage": "Kelola perangkat",
     "managedHelp": "Izin berlaku untuk agen Anda di semua obrolan. Transfer memerlukan perintah dan file. Perintah dapat mengakses data lokal dan jaringan.",
     "moreOptions": "Opsi lainnya untuk {{name}}",

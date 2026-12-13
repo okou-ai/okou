@@ -340,7 +340,7 @@ class MainActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         // ComponentActivity writes Jetpack providers after the ordinary lifecycle callback.
-        // Checking here also covers API 24-28, without the API 29-only post-save callback.
+        // Checking here also covers API 28, without the API 29-only post-save callback.
         if (BuildConfig.DEBUG) SavedStatePolicy.verify(outState)
     }
 
@@ -439,12 +439,8 @@ class MainActivity : AppCompatActivity() {
     private fun launchSystemNotificationSettings() {
         PushNotificationRenderer.ensureChatRunsChannel(this)
         val intent =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                    putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-                }
-            } else {
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri())
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
             }
         try {
             startActivity(intent)
@@ -487,11 +483,9 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun canInstallPackages() =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()
+    private fun canInstallPackages() = packageManager.canRequestPackageInstalls()
 
     private fun authorizeUpdate(explanation: UpdateInstallAttempt.Explain) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         if (!updateInstall.beginAuthorization(explanation, canInstallPackages())) return
         try {
             sourceSettings.launch(

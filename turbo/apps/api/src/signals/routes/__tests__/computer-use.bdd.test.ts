@@ -71,7 +71,7 @@ async function setDeviceAccess(
     client.setServiceAccess({
       headers: sessionHeaders(testCtx, actor),
       params: { deviceId },
-      body: { service: "fs", action: "allow", expiresIn: "always" },
+      body: { service: "mac", action: "allow", expiresIn: "always" },
     }),
     [204],
   );

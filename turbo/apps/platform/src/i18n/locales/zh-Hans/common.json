@@ -5259,6 +5259,7 @@
     "latencyHelp": "这台电脑与 Okou 消息服务之间的往返时间，数值越小越快。",
     "latencyMs": "{{ms}} ms",
     "loadFailed": "无法加载远程设备。",
+    "macAccessScope": "授权对你的所有聊天生效。Agent 可以执行命令、访问文件和网络、控制这台 Mac 并查看资源用量。",
     "manage": "管理设备",
     "managedHelp": "授权仅适用于你在各个对话中的 Agent。文件传输需要同时允许命令和文件。命令本身也能访问本机数据和网络。",
     "moreOptions": "{{name}} 的更多选项",

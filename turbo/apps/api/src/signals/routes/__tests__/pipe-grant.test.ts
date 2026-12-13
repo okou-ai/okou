@@ -378,18 +378,16 @@ describe("Node tunnel grants", () => {
     }
 
     const grant = async (expiresIn: "always" | "1h" | null) => {
-      for (const service of ["exec", "forward", "fs"] as const) {
-        await accept(
-          remoteDevices.setServiceAccess({
-            headers: { authorization: "Bearer clerk-session" },
-            params: { deviceId: directDevice.id },
-            body: expiresIn
-              ? { service, action: "allow", expiresIn }
-              : { service, action: "deny" },
-          }),
-          [204],
-        );
-      }
+      await accept(
+        remoteDevices.setServiceAccess({
+          headers: { authorization: "Bearer clerk-session" },
+          params: { deviceId: directDevice.id },
+          body: expiresIn
+            ? { service: "mac", action: "allow", expiresIn }
+            : { service: "mac", action: "deny" },
+        }),
+        [204],
+      );
     };
     await grant("always");
     // A connection the user does not have is refused like an unapproved one.
@@ -532,64 +530,35 @@ describe("Node tunnel grants", () => {
       expect(revoked.body.error.code).toBe("REMOTE_DEVICE_ACCESS_REQUIRED");
     }
 
-    // Approved again but stopped, the host is offline for the agent.
-    mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
-    await grant("always");
-    mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
     const request = {
       headers: { authorization: "Bearer clerk-session" },
       params: { deviceId: directDevice.id },
     };
+    // Reset the denied Mac to ask before approving it from the chat.
     await accept(
       remoteDevices.setServiceAccess({
         ...request,
-        body: { service: "exec", action: "deny" },
+        body: { service: "mac", action: "ask" },
       }),
       [204],
     );
+    const directory = await accept(
+      remoteDevices.list({ headers: request.headers }),
+      [200],
+    );
+    expect(
+      directory.body.devices.find((device) => {
+        return device.id === directDevice.id;
+      }),
+    ).toMatchObject({ unifiedAccess: true, accessAllowed: false });
     await accept(
       tunnel.createTicket({ headers: agentHeaders, body: tunnelTicketBody }),
       [403],
     );
-    await accept(
-      tunnel.createTicket({
-        headers: agentHeaders,
-        body: { connectionId: directHost.hostId, services: ["tcp"] },
-      }),
-      [200],
-    );
-    await accept(
-      remoteDevices.setServiceAccess({
-        ...request,
-        body: { service: "exec", action: "allow", expiresIn: "1h" },
-      }),
-      [204],
-    );
-    await accept(
-      remoteDevices.setServiceAccess({
-        ...request,
-        body: { service: "forward", action: "ask" },
-      }),
-      [204],
-    );
-    await accept(
-      tunnel.createTicket({
-        headers: agentHeaders,
-        body: { connectionId: directHost.hostId, services: ["tcp"] },
-      }),
-      [403],
-    );
-    await accept(
-      tunnel.createTicket({
-        headers: agentHeaders,
-        body: { connectionId: directHost.hostId, services: ["svc:exec"] },
-      }),
-      [200],
-    );
     const approval = {
       ...request,
       body: {
-        service: "forward",
+        service: "mac",
         action: "approve",
         threadId: authorizedLaunch.threadId,
       },
@@ -609,7 +578,7 @@ describe("Node tunnel grants", () => {
     await accept(
       remoteDevices.setServiceAccess({
         ...request,
-        body: { service: "forward", action: "deny" },
+        body: { service: "mac", action: "deny" },
       }),
       [204],
     );
@@ -625,28 +594,20 @@ describe("Node tunnel grants", () => {
         body: { connectionId: directHost.hostId, services: ["svc:resources"] },
       });
     };
-    // An existing file grant does not include machine data.
+    // Resource access follows the same Mac permission.
     await accept(resources(), [403]);
     await accept(
       remoteDevices.setServiceAccess({
         ...request,
-        body: { service: "resources", action: "allow", expiresIn: "1h" },
+        body: { service: "mac", action: "allow", expiresIn: "1h" },
       }),
       [204],
     );
     await accept(resources(), [200]);
     await accept(
       tunnel.createTicket({ headers: agentHeaders, body: tunnelTicketBody }),
-      [403],
+      [200],
     );
-    await accept(
-      remoteDevices.setServiceAccess({
-        ...request,
-        body: { service: "resources", action: "deny" },
-      }),
-      [204],
-    );
-    await accept(resources(), [403]);
     await hosts.stop(directHost, (fn) => {
       return fn();
     });

@@ -163,7 +163,6 @@
     <string name="settings_push_diagnostics_play_services">Google Play सेवाएँ</string>
     <string name="settings_push_diagnostics_app_permission">ऐप सूचनाएँ</string>
     <string name="settings_push_diagnostics_channel">चैट रन का सूचना चैनल</string>
-    <string name="settings_push_diagnostics_not_applicable">लागू नहीं</string>
     <string name="settings_push_diagnostics_channel_missing">बनाया नहीं गया</string>
     <string name="settings_push_diagnostics_no_event">कोई रिकॉर्ड नहीं</string>
     <string name="settings_push_diagnostics_registered">पंजीकृत</string>

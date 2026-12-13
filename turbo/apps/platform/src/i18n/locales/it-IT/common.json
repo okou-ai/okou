@@ -5360,6 +5360,7 @@
     "latencyHelp": "Tempo di andata e ritorno tra questo computer e il servizio di messaggistica di Okou. Più è basso, meglio è.",
     "latencyMs": "{{ms}} ms",
     "loadFailed": "Impossibile caricare i dispositivi remoti.",
+    "macAccessScope": "In tutte le tue chat, l’agente può eseguire comandi, accedere ai file e alla rete, controllare questo Mac e vedere l’utilizzo delle risorse.",
     "manage": "Gestisci dispositivi",
     "managedHelp": "I permessi valgono per il tuo agente in tutte le chat. I trasferimenti richiedono comandi e file. I comandi possono accedere ai dati locali e alla rete.",
     "moreOptions": "Altre opzioni per {{name}}",

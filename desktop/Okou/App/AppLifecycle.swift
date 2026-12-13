@@ -407,7 +407,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         "Okou · \(model.compatibility.required ? "Update required" : model.online ? model.statusLabel : model.ready ? "Offline" : "Needs setup")",
         enabled: false))
     if let access = model.accessState, let services = access.services {
-      menu.addItem(item(access.serviceSummary(at: model.accessNow), enabled: false))
+      if services.first?.service != .mac {
+        menu.addItem(item(access.serviceSummary(at: model.accessNow), enabled: false))
+      }
       for policy in services {
         let entry = item("\(policy.title) · \(policy.label(at: model.accessNow))")
         let choices = NSMenu()

@@ -1379,9 +1379,13 @@ describe("Native Computer Use session authentication", () => {
 
     const update = (
       body:
-        | { service: "fs"; action: "allow"; expiresIn: "1h" | "24h" | "always" }
-        | { service: "fs"; action: "ask" | "deny" }
-        | { service: "fs"; action: "approve"; threadId: string },
+        | {
+            service: "mac";
+            action: "allow";
+            expiresIn: "1h" | "24h" | "always";
+          }
+        | { service: "mac"; action: "ask" | "deny" }
+        | { service: "mac"; action: "approve"; threadId: string },
     ) => {
       return accept(
         remoteDevices.setServiceAccess({
@@ -1392,7 +1396,7 @@ describe("Native Computer Use session authentication", () => {
         [204],
       );
     };
-    await update({ service: "fs", action: "allow", expiresIn: "1h" });
+    await update({ service: "mac", action: "allow", expiresIn: "1h" });
     expect(
       countPublishedTo(context.mocks, {
         channel,
@@ -1400,7 +1404,7 @@ describe("Native Computer Use session authentication", () => {
       }),
     ).toBe(1);
 
-    await update({ service: "fs", action: "allow", expiresIn: "24h" });
+    await update({ service: "mac", action: "allow", expiresIn: "24h" });
     expect(
       countPublishedTo(context.mocks, {
         channel,
@@ -1408,7 +1412,7 @@ describe("Native Computer Use session authentication", () => {
       }),
     ).toBe(2);
 
-    await update({ service: "fs", action: "allow", expiresIn: "always" });
+    await update({ service: "mac", action: "allow", expiresIn: "always" });
     expect(
       countPublishedTo(context.mocks, {
         channel,
@@ -1416,7 +1420,7 @@ describe("Native Computer Use session authentication", () => {
       }),
     ).toBe(3);
 
-    await update({ service: "fs", action: "deny" });
+    await update({ service: "mac", action: "deny" });
     expect(
       countPublishedTo(context.mocks, {
         channel,
@@ -1437,9 +1441,9 @@ describe("Native Computer Use session authentication", () => {
       threads.create({ headers: sessionHeaders, body: { model: null } }),
       [201],
     );
-    await update({ service: "fs", action: "ask" });
+    await update({ service: "mac", action: "ask" });
     await update({
-      service: "fs",
+      service: "mac",
       action: "approve",
       threadId: thread.body.id,
     });
@@ -1450,8 +1454,8 @@ describe("Native Computer Use session authentication", () => {
       }),
     ).toBe(6);
     // Shortening the approval must terminate sessions carrying a later deadline.
-    await update({ service: "fs", action: "allow", expiresIn: "always" });
-    await update({ service: "fs", action: "allow", expiresIn: "1h" });
+    await update({ service: "mac", action: "allow", expiresIn: "always" });
+    await update({ service: "mac", action: "allow", expiresIn: "1h" });
     expect(
       countPublishedTo(context.mocks, {
         channel,

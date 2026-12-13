@@ -46,7 +46,7 @@ function decodeSegment(segment: string | undefined): unknown {
 }
 
 describe("node tunnel routes", () => {
-  it("binds delegated tickets to one node and pipe and revokes only the affected service", async () => {
+  it("revokes every delegated agent pipe on a Mac", async () => {
     const owner = member();
     const { hostId: connectionId } = await createComputerUseBddApi(
       context,
@@ -74,17 +74,14 @@ describe("node tunnel routes", () => {
       [FeatureSwitchKey.NodeWebRtc]: true,
     });
     await accept(delegate("tcp"), [403]);
-    for (const service of ["forward", "fs"] as const) {
-      await accept(
-        remoteDevicesApi.setServiceAccess({
-          headers,
-          params,
-          body: { service, action: "allow", expiresIn: "1h" },
-        }),
-        [204],
-      );
-    }
-    await accept(delegate("svc:exec", "tcp"), [403]);
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params,
+        body: { service: "mac", action: "allow", expiresIn: "1h" },
+      }),
+      [204],
+    );
     await accept(delegate("tcp", "tcp"), [400]);
     const {
       body: { ticket, ticketExp },
@@ -103,7 +100,10 @@ describe("node tunnel routes", () => {
       grant: { port: 16, webRtcToken: expect.any(String), exp: ticketExp },
     });
     expect(ticketExp).toBeLessThanOrEqual(Math.floor(now() / 1000) + 300);
-    await accept(delegate("svc:fs"), [200]);
+    const files = await accept(delegate("svc:fs"), [200]);
+    const fileGrant = object({ grant: object({ pipeId: string() }) }).parse(
+      decodeSegment(files.body.ticket.split(".")[1]),
+    );
     const revoked: string[] = [];
     server.use(
       http.delete("*/v1/pipes/:pipeId", ({ params: keys }) => {
@@ -115,13 +115,15 @@ describe("node tunnel routes", () => {
       remoteDevicesApi.setServiceAccess({
         headers,
         params,
-        body: { service: "forward", action: "deny" },
+        body: { service: "mac", action: "deny" },
       }),
       [204],
     );
-    expect(revoked).toStrictEqual([grant.pipeId]);
+    expect(revoked.sort()).toStrictEqual(
+      [grant.pipeId, fileGrant.grant.pipeId].sort(),
+    );
     await accept(delegate("tcp"), [403]);
-    await accept(delegate("svc:fs"), [200]);
+    await accept(delegate("svc:fs"), [403]);
   });
 
   it("keeps owner sessions independent of denied agent services and limits them to owned devices", async () => {
@@ -137,16 +139,14 @@ describe("node tunnel routes", () => {
       { supportedCapabilities: capabilities },
     );
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-    for (const service of ["fs", "desktop", "resources"] as const) {
-      await accept(
-        remoteDevicesApi.setServiceAccess({
-          headers,
-          params: { deviceId: connectionId },
-          body: { service, action: "deny" },
-        }),
-        [204],
-      );
-    }
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params: { deviceId: connectionId },
+        body: { service: "mac", action: "deny" },
+      }),
+      [204],
+    );
     const result = await accept(remoteDevicesApi.list({ headers }), [200]);
     expect(result.body.devices).toContainEqual(
       expect.objectContaining({
@@ -456,7 +456,7 @@ describe("node tunnel routes", () => {
     expect(offline.pipe.body.error.code).toBe("HOST_OFFLINE");
   });
 
-  it("keeps file and desktop grants independent across expiry, denial and legacy writes", async () => {
+  it("applies one Mac deadline to files and desktop and rejects stale single-service grants", async () => {
     const owner = member();
     const { hostId: connectionId } = await createComputerUseBddApi(
       context,
@@ -467,10 +467,11 @@ describe("node tunnel routes", () => {
       const result = await accept(remoteDevicesApi.list({ headers }), [200]);
       return result.body.devices.find((d) => {
         return d.id === connectionId;
-      })?.services;
+      });
     };
+    expect((await policies())?.unifiedAccess).toBeTruthy();
     expect(
-      (await policies())?.map(({ action }) => {
+      (await policies())?.services?.map(({ action }) => {
         return action;
       }),
     ).toStrictEqual(["ask", "ask", "ask", "ask"]);
@@ -484,21 +485,61 @@ describe("node tunnel routes", () => {
         params,
         body: { service: "desktop", action: "allow", expiresIn: "always" },
       }),
-      [204],
+      [404],
     );
+    const fileTicket = () => {
+      return nodeTunnelApi.createTicket({
+        headers,
+        body: { connectionId, services: ["svc:meta", "svc:fs"] },
+      });
+    };
     await accept(
       remoteDevicesApi.setServiceAccess({
         headers,
         params,
-        body: { service: "fs", action: "allow", expiresIn: "1h" },
+        body: { service: "mac", action: "allow", expiresIn: "1h" },
       }),
       [204],
     );
+    const allowed = await policies();
+    expect(allowed?.accessAllowed).toBeTruthy();
+    expect(allowed?.accessExpiresAt).toStrictEqual(expect.any(String));
+    expect(allowed?.services).toStrictEqual(
+      expect.arrayContaining([
+        { service: "fs", action: "allow", expiresAt: allowed?.accessExpiresAt },
+        {
+          service: "desktop",
+          action: "allow",
+          expiresAt: allowed?.accessExpiresAt,
+        },
+      ]),
+    );
+    const file = await accept(fileTicket(), [200]);
+    const renewed = await accept(fileTicket(), [200]);
+    const desktop = await accept(
+      nodeTunnelApi.openDesktop({ headers, body: { connectionId } }),
+      [200],
+    );
+    const subject = (ticket: string) => {
+      return object({ sub: string() }).parse(
+        decodeSegment(ticket.split(".")[1]),
+      ).sub;
+    };
+    expect(subject(renewed.body.ticket)).toBe(subject(file.body.ticket));
+    expect(subject(desktop.body.authorization.ticket)).toBe(
+      subject(file.body.ticket),
+    );
+    expect(
+      decodeSegment(desktop.body.authorization.ticket.split(".")[1]),
+    ).toMatchObject({ scope: ["svc:vnc"] });
+    expect(decodeSegment(file.body.ticket.split(".")[1])).toMatchObject({
+      scope: ["svc:meta", "svc:fs"],
+    });
     await withMockNowForTest(now() + 3_601_000, async () => {
-      await expect(policies()).resolves.toStrictEqual(
+      expect((await policies())?.services).toStrictEqual(
         expect.arrayContaining([
           { service: "fs", action: "ask", expiresAt: null },
-          { service: "desktop", action: "allow", expiresAt: null },
+          { service: "desktop", action: "ask", expiresAt: null },
         ]),
       );
     });
@@ -506,14 +547,15 @@ describe("node tunnel routes", () => {
       remoteDevicesApi.setServiceAccess({
         headers,
         params,
-        body: { service: "fs", action: "deny" },
+        body: { service: "mac", action: "deny" },
       }),
       [204],
     );
-    await expect(policies()).resolves.toContainEqual({
-      service: "fs",
-      action: "deny",
-      expiresAt: null,
-    });
+    expect((await policies())?.services).toStrictEqual(
+      expect.arrayContaining([
+        { service: "fs", action: "deny", expiresAt: null },
+        { service: "desktop", action: "deny", expiresAt: null },
+      ]),
+    );
   });
 });

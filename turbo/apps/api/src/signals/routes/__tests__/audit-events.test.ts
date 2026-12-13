@@ -286,7 +286,7 @@ describe("member audit history", () => {
       devices.setServiceAccess({
         headers,
         params: { deviceId },
-        body: { service: "fs", action: "allow", expiresIn: "1h" },
+        body: { service: "mac", action: "allow", expiresIn: "1h" },
       }),
       [204],
     );
@@ -294,7 +294,7 @@ describe("member audit history", () => {
       devices.setServiceAccess({
         headers,
         params: { deviceId },
-        body: { service: "fs", action: "deny" },
+        body: { service: "mac", action: "deny" },
       }),
       [204],
     );
@@ -312,7 +312,7 @@ describe("member audit history", () => {
         actorUserId: owner.userId,
         details: {
           displayName: "Production server",
-          permission: "fs",
+          permission: "mac",
           allowed: true,
           expiresAt,
         },
@@ -344,7 +344,7 @@ describe("member audit history", () => {
       return devices.setServiceAccess({
         headers,
         params: { deviceId },
-        body: { service: "fs", action: "approve", threadId: thread.body.id },
+        body: { service: "mac", action: "approve", threadId: thread.body.id },
       });
     };
     await accept(approve(), [204]);
@@ -353,7 +353,7 @@ describe("member audit history", () => {
       devices.setServiceAccess({
         headers,
         params: { deviceId },
-        body: { service: "fs", action: "approve", threadId: randomUUID() },
+        body: { service: "mac", action: "approve", threadId: randomUUID() },
       }),
       [404],
     );
@@ -402,8 +402,8 @@ describe("member audit history", () => {
       [200],
     );
     for (const body of [
-      { service: "fs", action: "allow", expiresIn: "1h" },
-      { service: "fs", action: "allow", expiresIn: "always" },
+      { service: "mac", action: "allow", expiresIn: "1h" },
+      { service: "mac", action: "allow", expiresIn: "always" },
     ] as const) {
       await accept(
         devices.setServiceAccess({ headers, params: { deviceId }, body }),

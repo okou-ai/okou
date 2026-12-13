@@ -163,7 +163,6 @@
     <string name="settings_push_diagnostics_play_services">Google Play 服務</string>
     <string name="settings_push_diagnostics_app_permission">應用程式通知</string>
     <string name="settings_push_diagnostics_channel">聊天執行通知管道</string>
-    <string name="settings_push_diagnostics_not_applicable">不適用</string>
     <string name="settings_push_diagnostics_channel_missing">尚未建立</string>
     <string name="settings_push_diagnostics_no_event">暫無紀錄</string>
     <string name="settings_push_diagnostics_registered">已註冊</string>

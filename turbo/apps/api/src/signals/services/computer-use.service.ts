@@ -944,6 +944,14 @@ const availableCommandHosts$ = command(
   },
 );
 
+interface NodeAccessParams {
+  readonly orgId: string;
+  readonly userId: string;
+  readonly targetHostId: string;
+  readonly services: readonly RemoteService[];
+  readonly requiredCapability: string;
+}
+
 /**
  * Verifies that the target host currently has active Remote Device access and
  * advertises the capability the grant needs before minting it, returning the
@@ -952,14 +960,7 @@ const availableCommandHosts$ = command(
 export const resolveGrantedNodeAccess$ = command(
   async (
     { set },
-    params: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly runId: string | null;
-      readonly targetHostId: string;
-      readonly services: readonly RemoteService[];
-      readonly requiredCapability: string;
-    },
+    params: NodeAccessParams & { readonly runId: string | null },
     signal: AbortSignal,
   ): Promise<
     | {
@@ -1046,12 +1047,7 @@ export const resolveGrantedNodeAccess$ = command(
 export const resolveBrowserNodeAccess$ = command(
   async (
     { get, set },
-    params: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly targetHostId: string;
-      readonly services: readonly RemoteService[];
-      readonly requiredCapability: string;
+    params: NodeAccessParams & {
       readonly remoteDesktop?: boolean;
     },
     signal: AbortSignal,
