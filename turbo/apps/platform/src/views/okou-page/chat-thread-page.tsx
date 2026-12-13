@@ -4102,8 +4102,8 @@ function InlineThinkingRow({
   return (
     <div
       className={cn(
-        "@container/thinking flex items-center gap-0 h-5",
         CHAT_THREAD_RESPONSE_LINE_CLASS,
+        "@container/thinking flex items-center gap-0 py-0",
       )}
     >
       <span className={CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS}>
