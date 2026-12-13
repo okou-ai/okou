@@ -111,7 +111,7 @@ const resolveNodeAccess$ = command(
     { get, set },
     connectionId: string,
     signal: AbortSignal,
-    desktopOnly?: boolean,
+    remoteDesktop?: boolean,
   ): Promise<NodeAccess> => {
     const auth = get(organizationAuthContext$);
     if (auth.tokenType !== "agent") {
@@ -122,7 +122,7 @@ const resolveNodeAccess$ = command(
           userId: auth.userId,
           targetHostId: connectionId,
           requiredCapability: NODE_TUNNEL_CAPABILITY,
-          desktopOnly: desktopOnly === true,
+          remoteDesktop: remoteDesktop === true,
         },
         signal,
       );

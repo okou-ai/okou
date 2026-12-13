@@ -793,14 +793,15 @@ describe("Native Computer Use session authentication", () => {
       presenceOnly: true,
     });
 
+    const registerBodyB = {
+      ...registerBodyA,
+      installationId: installationIdB,
+      hostName: "Linux Dev Box B",
+    };
     const registeredB = await accept(
       sessionHosts().register({
         headers: hostBHeaders,
-        body: {
-          ...registerBodyA,
-          installationId: installationIdB,
-          hostName: "Linux Dev Box B",
-        },
+        body: registerBodyB,
       }),
       [200],
     );
@@ -926,7 +927,7 @@ describe("Native Computer Use session authentication", () => {
       [401],
     );
 
-    // Deleting Host B via remoteDevices permanently invalidates Host B's credential as well.
+    // Older standalone hosts support the tunnel but lack paired screen sharing.
     setAuthToken(owner, `sess_${randomUUID()}`);
     const remoteDevices = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,
@@ -973,6 +974,38 @@ describe("Native Computer Use session authentication", () => {
     );
     expect(unsupported.body.error.code).toBe("HOST_UNSUPPORTED");
 
+    // An in-place Node upgrade keeps the same device and its approval.
+    const upgraded = await accept(
+      sessionHosts().register({
+        headers: hostBHeaders,
+        body: { ...registerBodyB, appVersion: "1.11.0" },
+      }),
+      [200],
+    );
+    const updated = await accept(
+      remoteDevices.list({ headers: sessionHeaders }),
+      [200],
+    );
+    expect(
+      updated.body.devices.find((device) => {
+        return device.id === deviceB.id;
+      })?.connections,
+    ).toContainEqual(
+      expect.objectContaining({
+        id: registeredB.body.hostId,
+        supportsRemoteDesktop: true,
+      }),
+    );
+    const desktop = await accept(
+      tunnel.openDesktop({
+        headers: sessionHeaders,
+        body: { connectionId: registeredB.body.hostId },
+      }),
+      [200],
+    );
+    expect(desktop.body.authorization.nodeId).toBe(registeredB.body.hostId);
+
+    // Deleting Host B permanently invalidates its credential.
     await accept(
       remoteDevices.delete({
         headers: sessionHeaders,
@@ -982,18 +1015,14 @@ describe("Native Computer Use session authentication", () => {
     );
     expect(
       countPublishedTo(context.mocks, {
-        channel: registeredB.body.commandNotifications.channelName,
+        channel: upgraded.body.commandNotifications.channelName,
         topic: computerUseAccessRevokedEvent,
       }),
     ).toBeGreaterThanOrEqual(1);
     await accept(
       sessionHosts().register({
         headers: hostBHeaders,
-        body: {
-          ...registerBodyA,
-          installationId: installationIdB,
-          hostName: "Linux Dev Box B",
-        },
+        body: registerBodyB,
       }),
       [401],
     );
