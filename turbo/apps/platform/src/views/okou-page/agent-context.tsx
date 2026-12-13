@@ -1,34 +1,14 @@
 import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
-import type { ContextSnapshot } from "@okouai/core/node-tunnel/agent-context";
 import { Popover, PopoverTrigger, PopoverContent } from "@okouai/ui";
 import { useGet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import type { Computed } from "ccstate";
 import {
-  compactNumberFormat$,
   millisecondFormat$,
   numberFormat$,
   oneDecimalFormat$,
   percentFormat$,
 } from "../../signals/locale-formatters.ts";
-
-type Usage = NonNullable<LiveRunDiagnostics["usage"]>;
-
-function contextUsage(
-  snapshot: ContextSnapshot | undefined,
-  percent: Intl.NumberFormat,
-) {
-  if (!snapshot || snapshot.input === null || !snapshot.window) {
-    return undefined;
-  }
-  const ratio = snapshot.input / snapshot.window;
-  return {
-    ratio,
-    value: percent.format(ratio),
-  };
-}
-
-type ContextUsage = NonNullable<ReturnType<typeof contextUsage>>;
 
 function Rate({ value }: { value: number }) {
   const { t } = useTranslation();
@@ -123,24 +103,24 @@ function SpeedChart({ points }: { points: readonly number[] }) {
 function UsageRows({
   context,
   usage,
-  total,
   rates,
 }: {
-  usage: Usage | undefined;
-  context: ContextUsage | undefined;
-  total: number | undefined;
-  rates: LiveRunDiagnostics["liveRates"];
+  usage: LiveRunDiagnostics["usage"];
+  context: LiveRunDiagnostics["context"];
+  rates: NonNullable<LiveRunDiagnostics["liveRates"]>;
 }) {
+  const percent = useGet(percentFormat$);
+  const total = usage
+    ? usage.input + usage.cacheRead + usage.cacheCreation + usage.output
+    : undefined;
   const { t } = useTranslation();
   const format = useGet(numberFormat$);
   const ms = useGet(millisecondFormat$);
   return (
     <div className="space-y-1.5">
-      {rates ? (
-        <div className="mb-2.5 border-b pb-2.5">
-          <SpeedChart points={rates.tps} />
-        </div>
-      ) : null}
+      <div className="mb-2.5 border-b pb-2.5">
+        <SpeedChart points={rates.tps} />
+      </div>
       {total !== undefined ? (
         <div className="flex justify-between gap-2">
           <span className="text-muted-foreground">
@@ -151,14 +131,14 @@ function UsageRows({
           {format.format(total)}
         </div>
       ) : null}
-      {context ? (
+      {context && context.input !== null && context.window ? (
         <div className="flex justify-between gap-2">
           <span className="text-muted-foreground">
             {t(($) => {
               return $.agentContext.title;
             })}
           </span>
-          {context.value}
+          {percent.format(context.input / context.window)}
         </div>
       ) : null}
       {usage?.timing?.generationMs ? (
@@ -173,7 +153,7 @@ function UsageRows({
           />
         </div>
       ) : null}
-      {rates?.averageTtftMs !== undefined ? (
+      {rates.averageTtftMs !== undefined ? (
         <div className="flex justify-between gap-2">
           <span className="text-muted-foreground">
             {t(($) => {
@@ -203,96 +183,27 @@ export function ThinkingUsage({
   diagnostics$: Computed<LiveRunDiagnostics | null>;
 }) {
   const data = useGet(diagnostics$);
-  const usage = data?.usage;
-  const percent = useGet(percentFormat$);
-  const context = contextUsage(data?.context, percent);
   const rates = data?.liveRates;
-  const { t } = useTranslation();
-  const compact = useGet(compactNumberFormat$);
-  const total = usage
-    ? usage.input + usage.cacheRead + usage.cacheCreation + usage.output
-    : undefined;
-  const amount = total === undefined ? undefined : compact.format(total);
   const rate = rates?.tps.at(-1);
-
-  const showRing = context && context.ratio >= 0.8;
-  if (!usage && !showRing && !rates) {
+  if (!data || !rates || rate === undefined) {
     return null;
   }
   return (
     <Popover>
-      {rate !== undefined ? (
-        <PopoverTrigger
-          openOnHover
-          delay={0}
-          className="ml-1 min-h-7 shrink-0 whitespace-nowrap text-sm tabular-nums text-muted-foreground/80 hover:text-foreground aria-expanded:text-foreground"
-        >
-          <Rate value={rate} />
-        </PopoverTrigger>
-      ) : null}
-      {amount !== undefined || showRing ? (
-        <PopoverTrigger
-          openOnHover
-          delay={0}
-          className="ml-auto inline-flex min-h-7 shrink-0 items-center gap-1.5 whitespace-nowrap pl-2 text-xs tabular-nums text-muted-foreground/70 hover:text-foreground aria-expanded:text-foreground"
-        >
-          {amount !== undefined ? (
-            <>
-              <span aria-hidden className="@sm/thinking:hidden">
-                {amount}
-              </span>
-              <span className="sr-only @sm/thinking:not-sr-only">
-                {t(
-                  ($) => {
-                    return $.agentContext.inputTokens;
-                  },
-                  { input: amount },
-                )}
-              </span>
-            </>
-          ) : null}
-          {showRing ? (
-            <svg
-              aria-hidden
-              className="size-3 shrink-0 -rotate-90"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.25"
-            >
-              <circle cx="8" cy="8" r="6" opacity="0.25" />
-              <circle
-                cx="8"
-                cy="8"
-                r="6"
-                pathLength="100"
-                strokeDasharray="100"
-                strokeDashoffset={100 - Math.min(100, 100 * context.ratio)}
-              />
-            </svg>
-          ) : null}
-          {context ? (
-            <span className="sr-only">
-              {t(($) => {
-                return $.agentContext.title;
-              })}{" "}
-              {context.value}
-            </span>
-          ) : null}
-        </PopoverTrigger>
-      ) : null}
+      <PopoverTrigger
+        openOnHover
+        delay={0}
+        className="ml-1 min-h-7 shrink-0 whitespace-nowrap text-sm tabular-nums text-muted-foreground/80 hover:text-foreground aria-expanded:text-foreground"
+      >
+        <Rate value={rate} />
+      </PopoverTrigger>
       <PopoverContent
         align="end"
         side="bottom"
         sideOffset={8}
         className="max-h-[var(--available-height)] max-w-[var(--available-width)] overflow-y-auto p-3 text-sm tabular-nums"
       >
-        <UsageRows
-          usage={usage}
-          total={total}
-          rates={rates}
-          context={context}
-        />
+        <UsageRows usage={data.usage} rates={rates} context={data.context} />
       </PopoverContent>
     </Popover>
   );

@@ -332,7 +332,6 @@
     "averageRate": "Vitesse moyenne",
     "averageTtft": "TTFT moyen",
     "calls": "Appels d’outils",
-    "inputTokens": "{{input}} jetons",
     "now": "Maintenant",
     "peak": "Pic {{rate}} t/s",
     "rate": "{{rate}} t/s",

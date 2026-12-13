@@ -318,7 +318,6 @@
     "averageRate": "औसत गति",
     "averageTtft": "औसत TTFT",
     "calls": "टूल कॉल",
-    "inputTokens": "{{input}} टोकन",
     "now": "अभी",
     "peak": "अधिकतम {{rate}} t/s",
     "rate": "{{rate}} t/s",

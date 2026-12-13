@@ -388,25 +388,6 @@ test("the first stream shows an estimated speed before usage settles", async () 
   );
 });
 
-test("the thinking indicator shows the context ring at 80% usage", async () => {
-  const run = crypto.randomUUID();
-  mockLiveDiagnostics({
-    context: {
-      runtime: "pi",
-      input: 800,
-      window: 1000,
-      bytes: { user: 25, assistant: 0, instructions: 0, calls: 0, results: 75 },
-    },
-  });
-  await show(
-    [input(run, 1, "Review order"), output(run, 2, "Reading order")],
-    [run],
-  );
-  const pane = transcript(await screen.findByText("Reading order"));
-  const trigger = await findEnabledButton("Context used 80%", pane);
-  expect(trigger.querySelector("svg")).toBeVisible();
-});
-
 test("the thinking indicator shows live usage and releases it when the run finishes", async () => {
   const run = crypto.randomUUID();
   mockLiveDiagnostics({
@@ -457,13 +438,9 @@ test("the thinking indicator shows live usage and releases it when the run finis
   const pane = transcript(await screen.findByText("Checking total"));
   const speed = await within(pane).findByText("0.0 t/s");
   const indicator = speed.closest("[data-thinking-indicator]");
-  const tokens = within(pane).getByText("360 tokens");
-  expect(indicator).toContainElement(tokens);
-  expect(within(pane).getByText("Thinking...")).toAppearBefore(speed);
-  expect(speed).toAppearBefore(tokens);
-  expect(tokens.closest("button")?.querySelector("svg")).toBeNull();
+  expect(indicator).toHaveTextContent(/^Thinking\.\.\.\s*0\.0 t\/s$/u);
   const user = userEvent.setup({ delay: null });
-  await user.hover(tokens);
+  await user.hover(speed);
   const panel = within(await screen.findByRole("dialog"));
   const total = panel.getByText("Total tokens");
   expect(total.parentElement).toHaveTextContent("360");
@@ -480,7 +457,7 @@ test("the thinking indicator shows live usage and releases it when the run finis
   expect(contextRow.closest("summary")).toBeNull();
   service.completeRun();
   await expect(within(pane).findByText(/^Worked for /u)).resolves.toBeVisible();
-  expect(within(pane).queryByText("360 tokens")).toBeNull();
+  expect(within(pane).queryByText("0.0 t/s")).toBeNull();
   click(await findEnabledButton("Expand work history", pane));
   await expect(within(pane).findByText("Reading order")).resolves.toBeVisible();
 });

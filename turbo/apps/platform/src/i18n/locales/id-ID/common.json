@@ -318,7 +318,6 @@
     "averageRate": "Kecepatan rata-rata",
     "averageTtft": "TTFT rata-rata",
     "calls": "Panggilan alat",
-    "inputTokens": "{{input}} token",
     "now": "Kini",
     "peak": "Puncak {{rate}} t/s",
     "rate": "{{rate}} t/s",

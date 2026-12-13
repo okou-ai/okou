@@ -332,7 +332,6 @@
     "averageRate": "Velocità media",
     "averageTtft": "TTFT medio",
     "calls": "Chiamate agli strumenti",
-    "inputTokens": "{{input}} token",
     "now": "Ora",
     "peak": "Picco {{rate}} t/s",
     "rate": "{{rate}} t/s",

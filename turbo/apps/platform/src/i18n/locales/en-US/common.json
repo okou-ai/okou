@@ -318,7 +318,6 @@
     "averageRate": "Average speed",
     "averageTtft": "Average TTFT",
     "calls": "Tool calls",
-    "inputTokens": "{{input}} tokens",
     "now": "Now",
     "peak": "Peak {{rate}} t/s",
     "rate": "{{rate}} t/s",

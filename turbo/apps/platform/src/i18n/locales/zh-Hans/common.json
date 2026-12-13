@@ -318,7 +318,6 @@
     "averageRate": "平均速度",
     "averageTtft": "平均首 Token 耗时",
     "calls": "工具调用",
-    "inputTokens": "{{input}} tokens",
     "now": "现在",
     "peak": "峰值 {{rate}} t/s",
     "rate": "{{rate}} t/s",

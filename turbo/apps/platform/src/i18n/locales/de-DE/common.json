@@ -318,7 +318,6 @@
     "averageRate": "Durchschnittliche Geschwindigkeit",
     "averageTtft": "Ø TTFT",
     "calls": "Toolaufrufe",
-    "inputTokens": "{{input}} Tokens",
     "now": "Jetzt",
     "peak": "Spitze {{rate}} t/s",
     "rate": "{{rate}} t/s",

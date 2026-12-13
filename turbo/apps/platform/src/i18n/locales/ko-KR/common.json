@@ -318,7 +318,6 @@
     "averageRate": "평균 속도",
     "averageTtft": "평균 TTFT",
     "calls": "도구 호출",
-    "inputTokens": "{{input}} 토큰",
     "now": "현재",
     "peak": "최고 {{rate}} t/s",
     "rate": "{{rate}} t/s",
