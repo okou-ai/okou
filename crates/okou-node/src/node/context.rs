@@ -15,14 +15,15 @@ use crate::node::ticket::{TicketClaims, TicketError, TicketKeys};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeKind {
     Desktop,
-    Gateway,
+    Standalone,
 }
 
 impl NodeKind {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Desktop => "desktop",
-            Self::Gateway => "gateway",
+            // Tunnel v2 clients validate this wire value before opening streams.
+            Self::Standalone => "gateway",
         }
     }
 }
@@ -77,7 +78,7 @@ impl NodeContext {
         let shutdown = CancellationToken::new();
         Arc::new(Self {
             kind: options.kind,
-            node_version: crate::config::GATEWAY_VERSION.to_string(),
+            node_version: crate::config::NODE_VERSION.to_string(),
             desktop_version: options.desktop_version,
             keys: options.keys,
             directories: options.directories,

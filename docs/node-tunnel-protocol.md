@@ -1,13 +1,13 @@
 # Node Tunnel Protocol (v2)
 
-Desktop and Gateway run the Rust node. A running Sandbox can host a node
+Okou Desktop bundles the same Rust binary as standalone Okou Node. A running Sandbox can host a node
 with the CLI. All three use v2 over WebSocket. Rust uses `yamux` and TypeScript
 uses `@libp2p/yamux`. Both sides open a named service or a loopback TCP stream
 with the same framing. The interop suite runs the client against a compiled
 Rust node. See `fixtures/node-tunnel/` for ticket and exec examples.
 
-Desktop and Gateway advertise `node.tunnel.v2` at registration. The supported
-versions start at Desktop 1.9.1, Gateway 1.7.1, Web 0.1265.1 and CLI 11.10.1.
+Desktop and Okou Node advertise `node.tunnel.v2` at registration. The supported
+versions start at Desktop 1.9.1, Okou Node 1.7.1, Web 0.1265.1 and CLI 11.10.1.
 Before cutover, drain older Runner images and running guests, refresh cached
 Web clients and confirm the API rollback target supports v2. Pre-cutover
 App builds including 0.1265.1 and 0.1266.0 select v2 by reading the enabled-key
@@ -111,7 +111,7 @@ opening target streams. On failure the node sends `error` and closes the link.
 }
 ```
 
-`kind` is `desktop`, `gateway` or `sandbox`. `services` lists the targets this session's
+`kind` is `desktop`, `gateway` (the v2 wire value for a standalone node) or `sandbox`. `services` lists the targets this session's
 ticket allows and the node offers.
 
 ```json

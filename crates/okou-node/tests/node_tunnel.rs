@@ -9,11 +9,11 @@ use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use futures_util::{SinkExt, StreamExt};
-use okou_gateway::directories::DirectoryBrowser;
-use okou_gateway::node::context::{NodeContext, NodeContextOptions, NodeKind, Workspace};
-use okou_gateway::node::frame::{self, Control, read_json, write_json};
-use okou_gateway::node::ticket::{TicketKeys, now_unix};
-use okou_gateway::node::{exec_codec, server};
+use okou_node::directories::DirectoryBrowser;
+use okou_node::node::context::{NodeContext, NodeContextOptions, NodeKind, Workspace};
+use okou_node::node::frame::{self, Control, read_json, write_json};
+use okou_node::node::ticket::{TicketKeys, now_unix};
+use okou_node::node::{exec_codec, server};
 use serde_json::{Value, json};
 use std::future::poll_fn;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -705,7 +705,7 @@ async fn script_output_past_max_transfer_bytes_stays_in_its_file() {
 
 /// Waits until the Desktop activity log has `count` records matching `filter`.
 async fn activity_records(count: usize, filter: impl Fn(&Value) -> bool) -> Vec<Value> {
-    let log = okou_gateway::config::home_dir()
+    let log = okou_node::config::home_dir()
         .unwrap()
         .join(".okou/pipe/activity.jsonl");
     let mut records = Vec::new();
@@ -923,7 +923,7 @@ async fn relay_sessions_report_whether_revocation_or_shutdown_cut_them() {
         let ctx = node.ctx.clone();
         let tunnel = tokio::spawn(async move {
             let cancel = ctx.session_token();
-            okou_gateway::node::link_relay::run_relay_tunnel(&url, ctx, cancel).await
+            okou_node::node::link_relay::run_relay_tunnel(&url, ctx, cancel).await
         });
         let mut ws = accept_relay(&relay).await;
         ws.send(Message::Text(
@@ -978,7 +978,7 @@ async fn loopback_only_tickets_open_loopback_sessions_and_nothing_else() {
         let ctx = node.ctx.clone();
         tokio::spawn(async move {
             let cancel = ctx.session_token();
-            okou_gateway::node::link_relay::run_relay_tunnel(&url, ctx, cancel).await
+            okou_node::node::link_relay::run_relay_tunnel(&url, ctx, cancel).await
         });
         let mut ws = accept_relay(&relay).await;
         ws.send(Message::Text(

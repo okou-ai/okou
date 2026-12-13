@@ -1186,13 +1186,13 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
   );
 
   it(
-    "run-lifecycle-runner-context.bdd-010 advertises Gateway guidance and grants Run scopes for an ordinary organization",
+    "run-lifecycle-runner-context.bdd-010 advertises Node guidance and grants Run scopes for an ordinary organization",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
 
       const launched = await setup.launchChatRun(setup.actor, {
-        prompt: "Inspect Gateway guidance",
+        prompt: "Inspect Node guidance",
         model: CLAUDE_MODEL,
       });
       const prompt = launched.execution.appendSystemPrompt ?? "";

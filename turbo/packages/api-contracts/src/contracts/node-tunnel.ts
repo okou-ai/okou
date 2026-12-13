@@ -13,7 +13,7 @@ import {
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 
-/** Capability a Desktop/Gateway host advertises when it runs the resident node tunnel. */
+/** Capability a Desktop/Node host advertises when it runs the resident node tunnel. */
 export const NODE_TUNNEL_CAPABILITY = "node.tunnel.v2";
 
 const nodeTunnelServiceSchema = zEnum([
@@ -152,7 +152,7 @@ export const nodeTunnelContract = initContract().router({
       503: apiErrorSchema,
     },
     summary:
-      "Issue a short-lived node ticket scoped to services on one Desktop or Gateway host",
+      "Issue a short-lived node ticket scoped to services on one Desktop or Node host",
   },
   openDesktop: {
     method: "POST",

@@ -22,7 +22,7 @@ import { openLoopbackTunnel, openRelayTunnel } from "../index";
 import { NodeTunnelError, type NodeTunnelSession } from "../session";
 
 const repoRoot = fileURLToPath(new URL("../../../../../../", import.meta.url));
-const binary = join(repoRoot, "crates/target/debug/okou-gateway");
+const binary = join(repoRoot, "crates/target/debug/okou-node");
 const ticketFixture = join(repoRoot, "fixtures/node-tunnel/tickets.json");
 const NODE_ID = "6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d";
 const SEED = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
@@ -138,7 +138,7 @@ class NodeProcess {
     this.child = spawn(
       binary,
       [
-        "node",
+        "desktop",
         "--app-version",
         "interop",
         "--port",
@@ -187,7 +187,7 @@ async function readAll(stream: ReadableStream<Uint8Array>): Promise<string> {
 
 if (!existsSync(binary)) {
   throw new Error(
-    `okou-gateway binary not found at ${binary}; build it with cargo build -p okou-gateway or run from crates/`,
+    `okou-node binary not found at ${binary}; build it with cargo build -p okou-node or run from crates/`,
   );
 }
 

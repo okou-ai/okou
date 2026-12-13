@@ -270,7 +270,7 @@ export const computerUseSessionHostsContract = c.router({
       ...sessionHostResponses,
     },
     summary:
-      "Enroll a gateway host using Clerk OAuth and issue a per-host credential",
+      "Enroll a node host using Clerk OAuth and issue a per-host credential",
   },
   register: {
     method: "POST",
@@ -364,7 +364,7 @@ export const computerUseSessionHostsContract = c.router({
       200: computerUseHostStopResponseSchema,
       ...sessionHostResponses,
     },
-    summary: "Revoke a gateway host credential and take the host offline",
+    summary: "Revoke a node host credential and take the host offline",
   },
   next: {
     method: "POST",
@@ -380,7 +380,7 @@ export const computerUseSessionHostsContract = c.router({
       ...sessionHostResponses,
     },
     summary:
-      "Release 2 compatibility shim for Desktop 1.6.0 and Gateway 1.5.0: validates host authority/version floor and returns idle without reading the command queue",
+      "Release 2 compatibility shim for Desktop 1.6.0 and Node 1.5.0: validates host authority/version floor and returns idle without reading the command queue",
   },
   workspaces: {
     method: "GET",

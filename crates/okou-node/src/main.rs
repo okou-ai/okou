@@ -6,22 +6,20 @@ use std::time::{Duration, Instant};
 use clap::{Parser, Subcommand};
 use tokio_util::sync::CancellationToken;
 
-use okou_gateway::api::{
-    ApiClient, DeviceTokenPoll, HostPermissions, HostRegisterBody, TokenManager,
-};
-use okou_gateway::config::{
-    GATEWAY_OAUTH_SCOPE, GATEWAY_VERSION, GatewayConfig, config_path, home_dir, os_version_string,
+use okou_node::api::{ApiClient, DeviceTokenPoll, HostPermissions, HostRegisterBody, TokenManager};
+use okou_node::config::{
+    NODE_OAUTH_SCOPE, NODE_VERSION, NodeConfig, config_path, home_dir, os_version_string,
     raise_open_file_limit,
 };
-use okou_gateway::runtime::{GatewayRuntimeOptions, run_gateway, supported_capabilities};
-use okou_gateway::service::{
-    InstallOptions, install_user_service, service_file_path, uninstall_user_service,
+use okou_node::runtime::{NodeRuntimeOptions, run_node, supported_capabilities};
+use okou_node::service::{
+    InstallOptions, install_user_service, service_file, uninstall_user_service,
 };
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "okou-gateway",
-    version = GATEWAY_VERSION,
+    name = "okou-node",
+    version = NODE_VERSION,
     about = "Okou device host daemon for Linux and macOS (remote execution, directories, and TCP forwarding)"
 )]
 struct Cli {
@@ -39,14 +37,14 @@ enum Command {
         /// Override OAuth issuer URL (discovered automatically from API metadata by default)
         #[arg(long)]
         issuer: Option<String>,
-        /// Override OAuth client ID (also configurable via OKOU_GATEWAY_CLIENT_ID)
+        /// Override OAuth client ID (also configurable via OKOU_NODE_CLIENT_ID)
         #[arg(long)]
         client_id: Option<String>,
         /// Optional friendly name shown for this host in Okou
         #[arg(long)]
         name: Option<String>,
     },
-    /// Run the gateway daemon in the foreground
+    /// Run the node daemon in the foreground
     Run {
         /// Override Okou API base URL
         #[arg(long)]
@@ -56,7 +54,7 @@ enum Command {
         name: Option<String>,
     },
     /// Run the resident node as a child of Okou Desktop (NDJSON control on stdin)
-    Node {
+    Desktop {
         /// Okou API base URL used to fetch node ticket public keys
         #[arg(long)]
         api_url: Option<String>,
@@ -64,7 +62,7 @@ enum Command {
         #[arg(long)]
         app_version: String,
         /// Preferred loopback port; an ephemeral port is used when it is taken
-        #[arg(long, default_value_t = okou_gateway::node::server::PREFERRED_PORT)]
+        #[arg(long, default_value_t = okou_node::node::server::PREFERRED_PORT)]
         port: u16,
         /// Development and interop tests only: fixed node ID
         #[arg(long, hide = true)]
@@ -93,11 +91,11 @@ fn main() -> ExitCode {
     let _ = raise_open_file_limit();
     init_tracing();
 
-    // `node` is launched by Okou Desktop and inherits the app's
+    // `desktop` is launched by Okou Desktop and inherits the app's
     // crash reporter exception ports; drop them before spawning any command.
     #[cfg(target_os = "macos")]
-    if matches!(cli.command, Command::Node { .. })
-        && let Err(kern_return) = okou_gateway::exception_ports::reset_inherited_exception_ports()
+    if matches!(cli.command, Command::Desktop { .. })
+        && let Err(kern_return) = okou_node::exception_ports::reset_inherited_exception_ports()
     {
         tracing::warn!(
             kern_return,
@@ -111,7 +109,7 @@ fn main() -> ExitCode {
     {
         Ok(rt) => rt,
         Err(err) => {
-            eprintln!("okou-gateway: failed to start async runtime: {err}");
+            eprintln!("okou-node: failed to start async runtime: {err}");
             return ExitCode::FAILURE;
         }
     };
@@ -119,7 +117,7 @@ fn main() -> ExitCode {
     match runtime.block_on(dispatch(cli.command)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
-            eprintln!("okou-gateway: {message}");
+            eprintln!("okou-node: {message}");
             ExitCode::FAILURE
         }
     }
@@ -145,15 +143,15 @@ async fn dispatch(command: Command) -> Result<(), String> {
             name,
         } => run_login(api_url, issuer, client_id, name).await,
         Command::Run { api_url, name } => run_foreground(api_url, name).await,
-        Command::Node {
+        Command::Desktop {
             api_url,
             app_version,
             port,
             dev_node_id,
             dev_ticket_keys,
         } => {
-            okou_gateway::node::control::run_desktop_node(
-                okou_gateway::node::control::NodeCommandOptions {
+            okou_node::node::control::run_desktop_node(
+                okou_node::node::control::NodeCommandOptions {
                     api_url,
                     app_version,
                     port,
@@ -178,7 +176,7 @@ async fn run_login(
     name_override: Option<String>,
 ) -> Result<(), String> {
     let path = config_path().map_err(|err| err.to_string())?;
-    let mut cfg = GatewayConfig::load_or_default(&path).map_err(|err| err.to_string())?;
+    let mut cfg = NodeConfig::load_or_default(&path).map_err(|err| err.to_string())?;
     if let Some(url) = api_url_override {
         cfg.api_url = url;
     }
@@ -196,7 +194,7 @@ async fn run_login(
         .resolved_client_id(client_id_override.as_deref(), &discovered.issuer)
         .ok_or_else(|| {
             format!(
-                "No default OAuth client ID is registered for issuer {}. Pass --client-id or set OKOU_GATEWAY_CLIENT_ID.",
+                "No default OAuth client ID is registered for issuer {}. Pass --client-id or set OKOU_NODE_CLIENT_ID.",
                 discovered.issuer
             )
         })?;
@@ -205,7 +203,7 @@ async fn run_login(
         .start_device_auth(
             &discovered.device_authorization_endpoint,
             &client_id,
-            GATEWAY_OAUTH_SCOPE,
+            NODE_OAUTH_SCOPE,
             &discovered.resource,
         )
         .await
@@ -246,7 +244,7 @@ async fn run_login(
                     liveness_mode: "presence",
                     presence_only: true,
                     host_name: cfg.resolved_host_name(None),
-                    app_version: GATEWAY_VERSION.to_string(),
+                    app_version: NODE_VERSION.to_string(),
                     os_version: os_version_string(),
                     supported_capabilities: supported_capabilities(),
                     permissions: HostPermissions {
@@ -267,7 +265,7 @@ async fn run_login(
                     path.display()
                 );
                 println!(
-                    "Run `okou-gateway run` to start in the foreground, or `okou-gateway install` to configure a background service."
+                    "Run `okou-node run` to start in the foreground, or `okou-node install` to configure a background service."
                 );
                 return Ok(());
             }
@@ -286,9 +284,9 @@ async fn run_foreground(
     name_override: Option<String>,
 ) -> Result<(), String> {
     let path = config_path().map_err(|err| err.to_string())?;
-    let cfg = GatewayConfig::load_or_default(&path).map_err(|err| err.to_string())?;
+    let cfg = NodeConfig::load_or_default(&path).map_err(|err| err.to_string())?;
     let credential = cfg.resolved_credential().ok_or_else(|| {
-        "Not enrolled. Run `okou-gateway login` (or set OKOU_GATEWAY_TOKEN).".to_string()
+        "Not enrolled. Run `okou-node login` (or set OKOU_NODE_TOKEN).".to_string()
     })?;
     let token_manager =
         Arc::new(TokenManager::static_token(credential).map_err(|err| err.to_string())?);
@@ -300,12 +298,12 @@ async fn run_foreground(
     let shutdown_for_signals = shutdown.clone();
     tokio::spawn(async move {
         wait_for_shutdown_signal().await;
-        tracing::info!("Shutdown signal received; stopping okou-gateway");
+        tracing::info!("Shutdown signal received; stopping okou-node");
         shutdown_for_signals.cancel();
     });
 
-    run_gateway(
-        GatewayRuntimeOptions {
+    run_node(
+        NodeRuntimeOptions {
             api_url,
             token_manager,
             installation_id: cfg.installation_id,
@@ -313,7 +311,7 @@ async fn run_foreground(
             home_dir: home,
             ably_host: None,
             ably_rest_host: None,
-            node_port: okou_gateway::node::server::PREFERRED_PORT,
+            node_port: okou_node::node::server::PREFERRED_PORT,
         },
         shutdown,
     )
@@ -346,8 +344,8 @@ async fn wait_for_shutdown_signal() {
 fn run_install(name: Option<String>) -> Result<(), String> {
     let home = home_dir().map_err(|err| err.to_string())?;
     let executable = std::env::current_exe()
-        .map_err(|err| format!("Failed to locate okou-gateway binary: {err}"))?;
-    let path = install_user_service(
+        .map_err(|err| format!("Failed to locate okou-node binary: {err}"))?;
+    let service = install_user_service(
         &home,
         &InstallOptions {
             executable,
@@ -356,17 +354,17 @@ fn run_install(name: Option<String>) -> Result<(), String> {
     )
     .map_err(|err| err.to_string())?;
 
-    println!("Installed service definition at {}", path.display());
+    println!("Installed service definition at {}", service.path.display());
     #[cfg(target_os = "macos")]
     {
         println!("Start it with:");
-        println!("  launchctl load -w {}", path.display());
+        println!("  launchctl load -w {}", service.path.display());
     }
     #[cfg(not(target_os = "macos"))]
     {
         println!("Enable and start it with:");
         println!("  systemctl --user daemon-reload");
-        println!("  systemctl --user enable --now okou-gateway");
+        println!("  systemctl --user enable --now {}", service.name);
         println!("Optional (keep running after logout on headless servers):");
         println!("  loginctl enable-linger \"$USER\"");
     }
@@ -391,10 +389,10 @@ fn run_uninstall() -> Result<(), String> {
 fn run_status() -> Result<(), String> {
     let path = config_path().map_err(|err| err.to_string())?;
     let home = home_dir().map_err(|err| err.to_string())?;
-    let cfg = GatewayConfig::load_or_default(&path).map_err(|err| err.to_string())?;
-    let svc_path = service_file_path(&home);
+    let cfg = NodeConfig::load_or_default(&path).map_err(|err| err.to_string())?;
+    let svc_path = service_file(&home).map_err(|err| err.to_string())?.path;
 
-    println!("Version:         {GATEWAY_VERSION}");
+    println!("Version:         {NODE_VERSION}");
     println!("Config file:     {}", path.display());
     println!("API URL:         {}", cfg.api_url);
     println!("Host name:       {}", cfg.resolved_host_name(None));
@@ -413,7 +411,7 @@ fn run_status() -> Result<(), String> {
     println!(
         "Service file:    {} ({})",
         svc_path.display(),
-        if svc_path.exists() {
+        if svc_path.try_exists().map_err(|err| err.to_string())? {
             "installed"
         } else {
             "not installed"
@@ -424,7 +422,7 @@ fn run_status() -> Result<(), String> {
 
 async fn run_logout() -> Result<(), String> {
     let path = config_path().map_err(|err| err.to_string())?;
-    let mut cfg = GatewayConfig::load_or_default(&path).map_err(|err| err.to_string())?;
+    let mut cfg = NodeConfig::load_or_default(&path).map_err(|err| err.to_string())?;
     if let (Some(host_id), Some(credential)) = (cfg.host_id.clone(), cfg.resolved_credential()) {
         let tokens =
             Arc::new(TokenManager::static_token(credential).map_err(|err| err.to_string())?);

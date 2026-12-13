@@ -1,7 +1,7 @@
 import { Channel, PROTOCOL_VERSION } from "./frames";
 import { MAX_STREAMS, type TunnelLink } from "./links";
 
-export type NodeKind = "desktop" | "gateway" | "sandbox";
+export type NodeKind = "desktop" | "standalone" | "sandbox";
 
 export interface NodeTunnelClientInfo {
   readonly kind: "web" | "cli";
@@ -82,13 +82,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function parseWelcome(
   value: Record<string, unknown>,
 ): NodeTunnelWelcome | null {
+  // Tunnel v2 has a fixed wire spelling for standalone nodes.
+  const kind = value.kind === "gateway" ? "standalone" : value.kind;
   const limits = value.limits;
   if (
     value.version !== PROTOCOL_VERSION ||
     typeof value.nodeId !== "string" ||
-    (value.kind !== "desktop" &&
-      value.kind !== "gateway" &&
-      value.kind !== "sandbox") ||
+    (kind !== "desktop" && kind !== "standalone" && kind !== "sandbox") ||
     typeof value.nodeVersion !== "string" ||
     !Array.isArray(value.services) ||
     !isRecord(limits) ||
@@ -101,7 +101,7 @@ function parseWelcome(
   return {
     version: value.version,
     nodeId: value.nodeId,
-    kind: value.kind,
+    kind,
     nodeVersion: value.nodeVersion,
     services: value.services.filter((service): service is string => {
       return typeof service === "string";

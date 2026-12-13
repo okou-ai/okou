@@ -2,8 +2,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-pub const SYSTEMD_SERVICE_NAME: &str = "okou-gateway.service";
-pub const LAUNCHD_LABEL: &str = "ai.okou.gateway";
+pub const SYSTEMD_SERVICE_NAME: &str = "okou-node.service";
+pub const LAUNCHD_LABEL: &str = "ai.okou.node";
 
 pub struct InstallOptions {
     pub executable: PathBuf,
@@ -32,7 +32,7 @@ pub fn render_systemd_unit(opts: &InstallOptions) -> io::Result<String> {
     let exec_start = exec_parts.join(" ");
     Ok(format!(
         "[Unit]\n\
-         Description=Okou Gateway Device Host\n\
+         Description=Okou Node Device Host\n\
          After=network-online.target\n\
          Wants=network-online.target\n\
          \n\
@@ -47,7 +47,11 @@ pub fn render_systemd_unit(opts: &InstallOptions) -> io::Result<String> {
     ))
 }
 
-pub fn render_launchd_plist(opts: &InstallOptions, log_dir: &Path) -> io::Result<String> {
+pub fn render_launchd_plist(
+    opts: &InstallOptions,
+    log_dir: &Path,
+    label: &str,
+) -> io::Result<String> {
     let exe_str = opts.executable.to_string_lossy().to_string();
     validate_no_control_chars("executable path", &exe_str)?;
     let mut args = vec![exe_str, "run".to_string()];
@@ -60,15 +64,15 @@ pub fn render_launchd_plist(opts: &InstallOptions, log_dir: &Path) -> io::Result
         .iter()
         .map(|arg| format!("    <string>{}</string>\n", xml_escape(arg)))
         .collect();
-    let stdout_path = log_dir.join("gateway.stdout.log");
-    let stderr_path = log_dir.join("gateway.stderr.log");
+    let stdout_path = log_dir.join("node.stdout.log");
+    let stderr_path = log_dir.join("node.stderr.log");
     Ok(format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
          <plist version=\"1.0\">\n\
          <dict>\n\
            <key>Label</key>\n\
-           <string>{LAUNCHD_LABEL}</string>\n\
+           <string>{label}</string>\n\
            <key>ProgramArguments</key>\n\
            <array>\n\
          {arg_xml}\
@@ -88,42 +92,60 @@ pub fn render_launchd_plist(opts: &InstallOptions, log_dir: &Path) -> io::Result
     ))
 }
 
-pub fn service_file_path(home: &Path) -> PathBuf {
-    #[cfg(target_os = "macos")]
-    {
-        home.join("Library")
-            .join("LaunchAgents")
-            .join(format!("{LAUNCHD_LABEL}.plist"))
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        home.join(".config")
-            .join("systemd")
-            .join("user")
-            .join(SYSTEMD_SERVICE_NAME)
-    }
+pub struct ServiceFile {
+    pub path: PathBuf,
+    pub name: &'static str,
 }
 
-pub fn install_user_service(home: &Path, opts: &InstallOptions) -> io::Result<PathBuf> {
-    let path = service_file_path(home);
-    if let Some(parent) = path.parent() {
+pub fn service_file(home: &Path) -> io::Result<ServiceFile> {
+    // Reuse an installed service. A lookup error must not create a second daemon.
+    #[cfg(target_os = "macos")]
+    let (dir, current, previous) = (
+        home.join("Library/LaunchAgents"),
+        LAUNCHD_LABEL,
+        "ai.okou.gateway",
+    );
+    #[cfg(not(target_os = "macos"))]
+    let (dir, current, previous) = (
+        home.join(".config/systemd/user"),
+        SYSTEMD_SERVICE_NAME,
+        "okou-gateway.service",
+    );
+    let file = |name: &'static str| ServiceFile {
+        #[cfg(target_os = "macos")]
+        path: dir.join(format!("{name}.plist")),
+        #[cfg(not(target_os = "macos"))]
+        path: dir.join(name),
+        name,
+    };
+    let current = file(current);
+    let previous = file(previous);
+    if !current.path.try_exists()? && previous.path.try_exists()? {
+        return Ok(previous);
+    }
+    Ok(current)
+}
+
+pub fn install_user_service(home: &Path, opts: &InstallOptions) -> io::Result<ServiceFile> {
+    let service = service_file(home)?;
+    if let Some(parent) = service.path.parent() {
         fs::create_dir_all(parent)?;
     }
     #[cfg(target_os = "macos")]
     let content = {
         let log_dir = home.join("Library").join("Logs").join("Okou");
         fs::create_dir_all(&log_dir)?;
-        render_launchd_plist(opts, &log_dir)?
+        render_launchd_plist(opts, &log_dir, service.name)?
     };
     #[cfg(not(target_os = "macos"))]
     let content = render_systemd_unit(opts)?;
 
-    fs::write(&path, content)?;
-    Ok(path)
+    fs::write(&service.path, content)?;
+    Ok(service)
 }
 
 pub fn uninstall_user_service(home: &Path) -> io::Result<Option<PathBuf>> {
-    let path = service_file_path(home);
+    let path = service_file(home)?.path;
     match fs::remove_file(&path) {
         Ok(()) => Ok(Some(path)),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -155,30 +177,34 @@ mod tests {
     #[test]
     fn renders_systemd_and_launchd_files() {
         let opts = InstallOptions {
-            executable: PathBuf::from("/usr/local/bin/okou-gateway"),
+            executable: PathBuf::from("/usr/local/bin/okou-node"),
             host_name: Some("dev-box".to_string()),
         };
         let unit = render_systemd_unit(&opts).unwrap();
-        assert!(unit.contains("ExecStart=\"/usr/local/bin/okou-gateway\" run --name \"dev-box\""));
+        assert!(unit.contains("ExecStart=\"/usr/local/bin/okou-node\" run --name \"dev-box\""));
         assert!(unit.contains("Restart=always"));
 
-        let plist =
-            render_launchd_plist(&opts, Path::new("/Users/test/Library/Logs/Okou")).unwrap();
-        assert!(plist.contains("<string>ai.okou.gateway</string>"));
-        assert!(plist.contains("<string>/usr/local/bin/okou-gateway</string>"));
+        let plist = render_launchd_plist(
+            &opts,
+            Path::new("/Users/test/Library/Logs/Okou"),
+            LAUNCHD_LABEL,
+        )
+        .unwrap();
+        assert!(plist.contains("<string>ai.okou.node</string>"));
+        assert!(plist.contains("<string>/usr/local/bin/okou-node</string>"));
         assert!(plist.contains("<string>dev-box</string>"));
     }
 
     #[test]
     fn rejects_newline_injection_and_escapes_systemd_specifiers() {
         let injected = InstallOptions {
-            executable: PathBuf::from("/usr/local/bin/okou-gateway"),
+            executable: PathBuf::from("/usr/local/bin/okou-node"),
             host_name: Some("box\nExecStartPost=/bin/evil".to_string()),
         };
         assert!(render_systemd_unit(&injected).is_err());
 
         let with_percent = InstallOptions {
-            executable: PathBuf::from("/usr/local/bin/okou-gateway"),
+            executable: PathBuf::from("/usr/local/bin/okou-node"),
             host_name: Some("dev-%u".to_string()),
         };
         let unit = render_systemd_unit(&with_percent).unwrap();

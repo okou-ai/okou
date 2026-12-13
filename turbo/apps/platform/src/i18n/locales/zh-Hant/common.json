@@ -5256,7 +5256,7 @@
     "stats": "連線統計",
     "title": "遠端桌面",
     "unavailable": "無法連線至桌面。請確認已開啟螢幕共享。",
-    "unsupported": "請更新 Okou Desktop 或 Gateway 後再使用遠端桌面。",
+    "unsupported": "請更新 Okou Desktop 後再使用遠端桌面。",
     "upload": "上傳速率",
     "username": "使用者名稱",
     "view": "檢視桌面",

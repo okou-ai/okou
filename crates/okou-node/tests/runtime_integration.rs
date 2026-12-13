@@ -13,13 +13,9 @@ use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use okou_gateway::api::{
-    ApiClient, DeviceTokenPoll, HostPermissions, HostRegisterBody, TokenManager,
-};
-use okou_gateway::config::GatewayConfig;
-use okou_gateway::runtime::{
-    ACCESS_REVOKED_EVENT, GatewayRuntimeOptions, PIPE_WAKE_EVENT, run_gateway,
-};
+use okou_node::api::{ApiClient, DeviceTokenPoll, HostPermissions, HostRegisterBody, TokenManager};
+use okou_node::config::NodeConfig;
+use okou_node::runtime::{ACCESS_REVOKED_EVENT, NodeRuntimeOptions, PIPE_WAKE_EVENT, run_node};
 
 #[tokio::test]
 async fn oauth_device_flow_enrolls_per_host_credential_and_revokes_on_logout() {
@@ -202,8 +198,8 @@ async fn oauth_device_flow_enrolls_per_host_credential_and_revokes_on_logout() {
 
     // 4. Persist ONLY per-host credential, register with it, and revoke it cleanly.
     let tmp_dir = tempfile::tempdir().unwrap();
-    let cfg_path = tmp_dir.path().join("gateway.json");
-    let cfg = GatewayConfig {
+    let cfg_path = tmp_dir.path().join("node.json");
+    let cfg = NodeConfig {
         api_url: api_server.base_url(),
         installation_id: installation_id.clone(),
         host_id: Some(enrolled.host_id.clone()),
@@ -386,7 +382,7 @@ async fn ably_tunnel_wake_sessions_close_as_revoked_or_shutdown() {
         })),
         ..Default::default()
     };
-    let stop_gateway = shutdown.clone();
+    let stop_node = shutdown.clone();
     let ws_task = tokio::spawn(async move {
         let (tcp, _) = ws_listener.accept().await.unwrap();
         let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
@@ -436,7 +432,7 @@ async fn ably_tunnel_wake_sessions_close_as_revoked_or_shutdown() {
                     continue;
                 }
                 // Revoke access under the first tunnel, then stop the
-                // Gateway under a second one.
+                // Node under a second one.
                 send_channel_message(&mut ws, &channel_for_ws, tunnel_wake("a")).await;
                 up_rx.recv().await.unwrap();
                 let revoked = AblyMessage {
@@ -448,7 +444,7 @@ async fn ably_tunnel_wake_sessions_close_as_revoked_or_shutdown() {
                 revoked_reason = closed_rx.recv().await;
                 send_channel_message(&mut ws, &channel_for_ws, tunnel_wake("b")).await;
                 up_rx.recv().await.unwrap();
-                stop_gateway.cancel();
+                stop_node.cancel();
             } else if msg.action == action::CLOSE {
                 break;
             }
@@ -506,8 +502,8 @@ async fn ably_tunnel_wake_sessions_close_as_revoked_or_shutdown() {
 
     let run_res = tokio::time::timeout(
         Duration::from_secs(15),
-        run_gateway(
-            GatewayRuntimeOptions {
+        run_node(
+            NodeRuntimeOptions {
                 api_url: api_server.base_url(),
                 token_manager: Arc::new(
                     TokenManager::static_token("okou_gw_test".to_string()).unwrap(),
@@ -523,14 +519,14 @@ async fn ably_tunnel_wake_sessions_close_as_revoked_or_shutdown() {
         ),
     )
     .await
-    .expect("gateway should stop once the second tunnel is up");
+    .expect("node should stop once the second tunnel is up");
     assert!(run_res.is_ok(), "unexpected error: {run_res:?}");
 
     let (revoked_reason, mut closed_rx) = ws_task.await.unwrap();
     assert_eq!(revoked_reason.as_deref(), Some("access_revoked"));
     let stopped_reason = tokio::time::timeout(Duration::from_secs(5), closed_rx.recv())
         .await
-        .expect("the second tunnel should close when the Gateway stops");
+        .expect("the second tunnel should close when the Node stops");
     assert_eq!(stopped_reason.as_deref(), Some("shutdown"));
     let _ = relay_task.await;
 }

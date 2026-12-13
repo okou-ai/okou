@@ -57,6 +57,6 @@
   "crates/guest-home-mount": "0.2.154",
   "crates/linux-mountinfo": "0.2.0",
   "ios": "0.94.2",
-  "crates/okou-gateway": "1.10.0",
+  "crates/okou-node": "1.10.0",
   "desktop": "1.10.3"
 }

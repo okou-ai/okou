@@ -1,10 +1,10 @@
 [package]
-name = "okou-gateway"
+name = "okou-node"
 version = "1.10.0"
 edition.workspace = true
 
 [[bin]]
-name = "okou-gateway"
+name = "okou-node"
 path = "src/main.rs"
 
 [dependencies]

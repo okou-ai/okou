@@ -24,19 +24,19 @@ import {
   publishUserSignal,
 } from "../external/realtime";
 import {
-  isGatewayHostCredential,
+  isNodeHostCredential,
   resolveComputerUseHost$,
-  resolveGatewayHostByCredential$,
+  resolveNodeHostByCredential$,
   type ComputerUseSessionIdentity,
-  type GatewayHostIdentity,
+  type NodeHostIdentity,
 } from "../services/computer-use-host-auth.service";
 import { settle } from "../utils";
 import type { RouteEntry } from "../route-entry";
 import {
-  enrollGatewayComputerUseHost$,
+  enrollNodeComputerUseHost$,
   startComputerUseHost$,
-  startGatewayComputerUseHost$,
-  revokeGatewayComputerUseHost$,
+  startNodeComputerUseHost$,
+  revokeNodeComputerUseHost$,
   heartbeatComputerUseHost$,
   stopComputerUseHost$,
   claimNextComputerUseHostCommand$,
@@ -47,14 +47,15 @@ import {
   syncWorkspaceSkills$,
 } from "../services/workspace.service";
 
-const GATEWAY_HOST_OAUTH_SCOPE = "okou:gateway:host";
+// Clerk registers this scope for the installed device-flow client.
+const NODE_HOST_OAUTH_SCOPE = "okou:gateway:host";
 
 const invalidSession = Object.freeze({
   status: 401 as const,
   body: {
     error: {
       code: "UNAUTHORIZED",
-      message: "A valid Clerk session or gateway credential is required",
+      message: "A valid Clerk session or node credential is required",
     },
   },
 });
@@ -63,7 +64,7 @@ const forbiddenHost = Object.freeze({
   body: {
     error: {
       code: "FORBIDDEN",
-      message: "Gateway credential is not authorized for this host",
+      message: "Node credential is not authorized for this host",
     },
   },
 });
@@ -81,8 +82,8 @@ type HostRouteAuth =
       readonly identity: ComputerUseSessionIdentity;
     }
   | {
-      readonly kind: "gateway";
-      readonly identity: GatewayHostIdentity;
+      readonly kind: "node";
+      readonly identity: NodeHostIdentity;
     };
 
 function extractBearerToken(header: string | undefined): string | null {
@@ -115,19 +116,15 @@ const resolveHostRouteAuth$ = command(
       }
   > => {
     const bearer = extractBearerToken(get(authorization$));
-    if (bearer && isGatewayHostCredential(bearer)) {
-      const gateway = await set(
-        resolveGatewayHostByCredential$,
-        bearer,
-        signal,
-      );
+    if (bearer && isNodeHostCredential(bearer)) {
+      const node = await set(resolveNodeHostByCredential$, bearer, signal);
       signal.throwIfAborted();
-      if (!gateway) {
+      if (!node) {
         return { ok: false, response: invalidSession };
       }
       return {
         ok: true,
-        auth: { kind: "gateway", identity: gateway },
+        auth: { kind: "node", identity: node },
       };
     }
 
@@ -216,7 +213,7 @@ function enrollRoute<T>(handler$: Command<Promise<T>, [AbortSignal]>) {
       requireOrganization: true,
       missingOrganizationStatus: 401,
       accept: ["oauth"],
-      oauthScope: GATEWAY_HOST_OAUTH_SCOPE,
+      oauthScope: NODE_HOST_OAUTH_SCOPE,
     },
     command(async ({ set }, signal: AbortSignal) => {
       const result = await settle(set(handler$, signal), signal);
@@ -246,8 +243,8 @@ function enrollRoute<T>(handler$: Command<Promise<T>, [AbortSignal]>) {
   );
 }
 
-function gatewayHostMismatch(auth: HostRouteAuth, hostId: string): boolean {
-  return auth.kind === "gateway" && auth.identity.boundHostId !== hostId;
+function nodeHostMismatch(auth: HostRouteAuth, hostId: string): boolean {
+  return auth.kind === "node" && auth.identity.boundHostId !== hostId;
 }
 
 const enrollBody$ = bodyResultOf(contract.enroll);
@@ -262,7 +259,7 @@ const enroll$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
   const result = await set(
-    enrollGatewayComputerUseHost$,
+    enrollNodeComputerUseHost$,
     {
       ...body.data,
       userId: auth.userId,
@@ -295,9 +292,9 @@ const register$ = command(
       return body.response;
     }
     const result =
-      auth.kind === "gateway"
+      auth.kind === "node"
         ? await set(
-            startGatewayComputerUseHost$,
+            startNodeComputerUseHost$,
             {
               ...body.data,
               hostId: auth.identity.boundHostId,
@@ -348,7 +345,7 @@ const heartbeatParams$ = pathParamsOf(contract.heartbeat);
 const heartbeat$ = command(
   async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
     const params = get(heartbeatParams$);
-    if (gatewayHostMismatch(auth, params.hostId)) {
+    if (nodeHostMismatch(auth, params.hostId)) {
       return forbiddenHost;
     }
     const body = await get(heartbeatBody$);
@@ -381,7 +378,7 @@ const stateParams$ = pathParamsOf(contract.state);
 const state$ = command(
   async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
     const params = get(stateParams$);
-    if (gatewayHostMismatch(auth, params.hostId)) {
+    if (nodeHostMismatch(auth, params.hostId)) {
       return forbiddenHost;
     }
     const body = await get(stateBody$);
@@ -415,7 +412,7 @@ const realtimeTokenParams$ = pathParamsOf(contract.realtimeToken);
 const realtimeToken$ = command(
   async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
     const params = get(realtimeTokenParams$);
-    if (gatewayHostMismatch(auth, params.hostId)) {
+    if (nodeHostMismatch(auth, params.hostId)) {
       return forbiddenHost;
     }
     const body = await get(realtimeTokenBody$);
@@ -437,7 +434,7 @@ const connectionEventParams$ = pathParamsOf(contract.connectionEvent);
 const connectionEvent$ = command(
   async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
     const params = get(connectionEventParams$);
-    if (gatewayHostMismatch(auth, params.hostId)) {
+    if (nodeHostMismatch(auth, params.hostId)) {
       return forbiddenHost;
     }
     const body = await get(connectionEventBody$);
@@ -489,7 +486,7 @@ const stopParams$ = pathParamsOf(contract.stop);
 const stop$ = command(
   async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
     const params = get(stopParams$);
-    if (gatewayHostMismatch(auth, params.hostId)) {
+    if (nodeHostMismatch(auth, params.hostId)) {
       return forbiddenHost;
     }
     const body = await get(stopBody$);
@@ -518,7 +515,7 @@ const revokeParams$ = pathParamsOf(contract.revoke);
 const revoke$ = command(
   async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
     const params = get(revokeParams$);
-    if (gatewayHostMismatch(auth, params.hostId)) {
+    if (nodeHostMismatch(auth, params.hostId)) {
       return forbiddenHost;
     }
     const body = await get(revokeBody$);
@@ -527,12 +524,12 @@ const revoke$ = command(
       return body.response;
     }
     const result = await set(
-      revokeGatewayComputerUseHost$,
+      revokeNodeComputerUseHost$,
       {
         hostId: params.hostId,
         orgId: auth.identity.orgId,
         userId: auth.identity.userId,
-        ...(auth.kind === "gateway"
+        ...(auth.kind === "node"
           ? { credentialHash: auth.identity.credentialHash }
           : { sessionId: auth.identity.sessionId }),
       },
@@ -554,7 +551,7 @@ const nextParams$ = pathParamsOf(contract.next);
 const next$ = command(
   async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
     const params = get(nextParams$);
-    if (gatewayHostMismatch(auth, params.hostId)) {
+    if (nodeHostMismatch(auth, params.hostId)) {
       return forbiddenHost;
     }
     const body = await get(nextBody$);
@@ -583,7 +580,7 @@ const hostWorkspaces$ = command(
   async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
     set(setResHeader$, "Cache-Control", "no-store");
     const params = get(workspacesParams$);
-    if (gatewayHostMismatch(auth, params.hostId)) {
+    if (nodeHostMismatch(auth, params.hostId)) {
       return forbiddenHost;
     }
     const result = await set(
@@ -614,7 +611,7 @@ const syncPersonalSkillsBody$ = bodyResultOf(contract.syncPersonalSkills);
 const syncPersonalSkills$ = command(
   async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
     const params = get(syncPersonalSkillsParams$);
-    if (gatewayHostMismatch(auth, params.hostId)) {
+    if (nodeHostMismatch(auth, params.hostId)) {
       return forbiddenHost;
     }
     const body = await get(syncPersonalSkillsBody$);
@@ -662,7 +659,7 @@ const syncWorkspaceSkillsBody$ = bodyResultOf(contract.syncWorkspaceSkills);
 const syncWorkspaceSkillsRoute$ = command(
   async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
     const params = get(syncWorkspaceSkillsParams$);
-    if (gatewayHostMismatch(auth, params.hostId)) {
+    if (nodeHostMismatch(auth, params.hostId)) {
       return forbiddenHost;
     }
     const body = await get(syncWorkspaceSkillsBody$);

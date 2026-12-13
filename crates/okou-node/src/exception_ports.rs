@@ -1,8 +1,8 @@
 //! Drop the Mach exception handler inherited from Okou Desktop.
 //!
-//! Okou Desktop launches `okou-gateway node` as a child process. The
+//! Okou Desktop launches `okou-node desktop` as a child process. The
 //! Sentry crash reporter inside the app registers task-level Mach exception
-//! ports, and those survive `fork`/`exec`, so the gateway and every command it
+//! ports, and those survive `fork`/`exec`, so the node and every command it
 //! spawns would report `EXC_BAD_ACCESS` and similar faults to the app instead
 //! of receiving `SIGSEGV`/`SIGBUS`. Sentry answers only the first two
 //! exceptions in the app's lifetime and then stops listening, so every later
@@ -39,7 +39,7 @@ unsafe extern "C" {
     ) -> KernReturn;
 }
 
-/// Must run before the gateway spawns any child process. Returns the Mach
+/// Must run before the node spawns any child process. Returns the Mach
 /// error code on failure.
 pub fn reset_inherited_exception_ports() -> Result<(), KernReturn> {
     // SAFETY: `mach_task_self_` is initialized by libSystem before `main`, and

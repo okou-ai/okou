@@ -219,7 +219,7 @@
     "crates/guest-control-tests": {
       "release-type": "rust"
     },
-    "crates/okou-gateway": {
+    "crates/okou-node": {
       "release-type": "rust"
     }
   },
@@ -241,7 +241,7 @@
           "minimumBump": "patch"
         },
         {
-          "source": "crates/okou-gateway",
+          "source": "crates/okou-node",
           "dependent": "desktop",
           "minimumBump": "patch"
         }

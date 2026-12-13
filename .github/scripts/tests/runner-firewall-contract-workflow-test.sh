@@ -98,7 +98,7 @@ scenarios = [
     ('guest-contracts', ['crates/guest-contracts/src/disk_cleanup.rs'], 'coverage', True, True),
     ('guest-api-contracts', ['crates/api-contracts/src/lib.rs'], 'coverage', True, True),
     ('runner-types', ['crates/runner-types/src/types.rs'], 'coverage', True, True),
-    ('gateway-only', ['crates/okou-gateway/src/pipe_host.rs'], 'coverage', False, False),
+    ('node-only', ['crates/okou-node/src/pipe_host.rs'], 'coverage', False, False),
     ('other-crate', ['crates/xtask/src/main.rs'], 'coverage', False, True),
     ('workspace-lock', ['crates/Cargo.lock'], 'coverage', True, True),
     ('workspace-config', ['crates/.cargo/config.toml'], 'coverage', True, True),
@@ -175,7 +175,7 @@ with tempfile.TemporaryDirectory(prefix='firewall-contract-workflow-', dir=targe
     metadata = directory / 'metadata.json'
     names = ['ably-subscriber', 'api-contracts', 'runner', 'runner-types', 'runner-remote', 'sandbox-firecracker',
              'nbd-cow', 'guest-control-tests', 'xtask',
-             'guest-agent', 'guest-contracts', 'okou-gateway']
+             'guest-agent', 'guest-contracts', 'okou-node']
     dependencies = {
         'runner': ['runner-types', 'runner-remote'],
         'runner-remote': ['runner-types'],
@@ -283,13 +283,13 @@ cat "$CARGO_METADATA_FIXTURE"
         contexts[label] = values
         pending_gate_checks.extend(checks)
 
-    gateway = contexts['gateway-only']
+    node_context = contexts['node-only']
     for name in ['check', 'check-docs']:
-        assert selected(name, gateway), f'gateway-only must select {name}'
+        assert selected(name, node_context), f'node-only must select {name}'
         for label in ['desktop-generated', 'fixture-only']:
             assert not selected(name, contexts[label]), f'{label} must skip {name}'
-        pending_gate_checks.append((gateway, {name: 'skipped'}, False, f'gateway-only: {name} skipped'))
-    assert not selected('mitm-addon-packaged-control', gateway)
+        pending_gate_checks.append((node_context, {name: 'skipped'}, False, f'node-only: {name} skipped'))
+    assert not selected('mitm-addon-packaged-control', node_context)
     assert selected('api-contracts-rust-bindings', contexts['desktop-generated'])
 
     # Optional jobs may skip, but their failures must still fail the gate.

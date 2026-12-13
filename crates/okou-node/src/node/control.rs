@@ -1,4 +1,4 @@
-//! `okou-gateway node`: the resident node process that Okou Desktop launches
+//! `okou-node desktop`: the resident node process that Okou Desktop launches
 //! as its child. Desktop keeps registration, Ably, and macOS permission
 //! prompts; it streams NDJSON control messages on stdin and the node reports
 //! readiness on stdout. stdin EOF means the parent exited.

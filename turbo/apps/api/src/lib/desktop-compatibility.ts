@@ -1,7 +1,7 @@
 import { object, string } from "zod";
 
 import compatibilityConfig from "./desktop-compatibility.json";
-import gatewayCompatibilityConfig from "./gateway-compatibility.json";
+import nodeCompatibilityConfig from "./node-compatibility.json";
 import { desktopVersionIsSupported } from "./desktop-version";
 
 const desktopCompatibilityConfigSchema = object({
@@ -12,16 +12,16 @@ const desktopCompatibilityConfigSchema = object({
     .nullable(),
 });
 
-const gatewayCompatibilityConfigSchema = object({
+const nodeCompatibilityConfigSchema = object({
   minimumSupportedVersion: string()
     .refine((value) => {
       return desktopVersionIsSupported(value, "0.61.0");
-    }, "The okou-gateway floor must be a stable version at least 0.61.0")
+    }, "The okou-node floor must be a stable version at least 0.61.0")
     .nullable(),
 });
 
 desktopCompatibilityConfigSchema.parse(compatibilityConfig);
-gatewayCompatibilityConfigSchema.parse(gatewayCompatibilityConfig);
+nodeCompatibilityConfigSchema.parse(nodeCompatibilityConfig);
 
 // Global source-controlled policy; changes require a PR and an API release.
 // Keep null until the replacement is published and serving/rollback APIs support
@@ -31,8 +31,8 @@ export function desktopMinimumSupportedVersion(): string | null {
     .minimumSupportedVersion;
 }
 
-export function gatewayMinimumSupportedVersion(): string | null {
-  return gatewayCompatibilityConfigSchema.parse(gatewayCompatibilityConfig)
+export function nodeMinimumSupportedVersion(): string | null {
+  return nodeCompatibilityConfigSchema.parse(nodeCompatibilityConfig)
     .minimumSupportedVersion;
 }
 

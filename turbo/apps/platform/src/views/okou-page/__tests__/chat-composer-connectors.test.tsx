@@ -414,7 +414,7 @@ async function openConnectionsSidebar() {
   return { editor, panel };
 }
 
-test("Find a Gateway connection in a chat and inspect the scope of device access without losing the draft", async () => {
+test("Find a Node connection in a chat and inspect the scope of device access without losing the draft", async () => {
   context.mocks.browser.matchMedia((query) => {
     return query.startsWith("(min-width:");
   });

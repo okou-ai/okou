@@ -189,7 +189,7 @@ it("guides unapproved device access and rejects unsupported connection kinds", a
     ),
   ).rejects.toThrow("process.exit called");
   expect(error.mock.calls.flat().join("\n")).toContain(
-    "only supported for Desktop/Gateway connections",
+    "only supported for Desktop/Node connections",
   );
 
   error.mockClear();
@@ -413,11 +413,11 @@ it("supports --stdin on remote exec and rejects ambiguous or empty input", async
   expect(process.exitCode).toBe(0);
 });
 
-it("shows and manages one Gateway by its registration ID while ignoring a draining API's group grant", async () => {
+it("shows and manages one Node by its registration ID while ignoring a draining API's group grant", async () => {
   vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
   vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
   const root = "http://localhost:3000/api";
-  const gateway = root + "/remote-devices/" + desktopConnectionId;
+  const node = root + "/remote-devices/" + desktopConnectionId;
   const mutations: unknown[] = [];
   server.use(
     http.get(root + "/run/remote-devices/directory", () => {
@@ -433,11 +433,11 @@ it("shows and manages one Gateway by its registration ID while ignoring a draini
         ],
       });
     }),
-    http.patch(gateway, async ({ request }) => {
+    http.patch(node, async ({ request }) => {
       mutations.push(await request.json());
       return HttpResponse.json({ ...devices[0], displayName: "Studio" });
     }),
-    http.delete(gateway, () => {
+    http.delete(node, () => {
       mutations.push("deleted");
       return new HttpResponse(null, { status: 204 });
     }),

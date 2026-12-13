@@ -10,7 +10,7 @@ public struct NodeEndpoint: Equatable, Sendable {
   }
 }
 
-/// NDJSON control messages Desktop writes to `okou-gateway node` stdin.
+/// NDJSON control messages Desktop writes to `okou-node desktop` stdin.
 ///
 /// `pipeWake` payloads carry credentials and MUST NOT be
 /// written to logs, crash breadcrumbs, or command arguments.
@@ -102,7 +102,7 @@ public typealias NodeLauncher =
     _ onExit: @escaping @Sendable () -> Void
   ) throws -> any NodeProcessHandle
 
-/// Supervises the resident `okou-gateway node` child process.
+/// Supervises the resident `okou-node desktop` child process.
 ///
 /// Okou.app launches the node directly, so macOS attributes the node's Screen
 /// Recording and Accessibility use to Okou.app. The node serves the loopback
@@ -147,13 +147,13 @@ public actor NodeProcessManager {
       return
     }
     if let helpersDirectory, let apiURL {
-      let executableURL = helpersDirectory.appendingPathComponent("okou-gateway")
+      let executableURL = helpersDirectory.appendingPathComponent("okou-node")
       if FileManager.default.isExecutableFile(atPath: executableURL.path) {
         self.isAvailable = true
         self.launcher = Self.makeProcessLauncher(
           executableURL: executableURL,
           arguments: [
-            "node", "--api-url", apiURL.absoluteString, "--app-version", appVersion,
+            "desktop", "--api-url", apiURL.absoluteString, "--app-version", appVersion,
           ],
           helpersDirectory: helpersDirectory,
           home: home
