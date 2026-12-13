@@ -1537,16 +1537,19 @@ internal constructor(
                     )
             return
         }
+        val pdfHandoffPin = (before.content as? ArtifactContent.Pdf)?.source?.pin?.invoke()
         previewJobs.remove(id)?.cancel()
-        val handoffPins =
+        val handoffPins = buildList {
+            pdfHandoffPin?.let(::add)
             synchronized(activeThumbnailVersions) { activeThumbnailVersions[id]?.toList() }
                 ?.mapNotNull(service.images::pinActiveRead)
-                .orEmpty()
+                ?.let(::addAll)
+        }
         fun releaseHandoffPins() {
             handoffPins.forEach(Closeable::close)
         }
         val startedAt =
-            before.readStartedAt.takeIf { !refresh && preparedImage != null }
+            before.readStartedAt.takeIf { !refresh && (preparedImage != null || preparedPdf) }
                 ?: markContentReadStart(MemorySnapshotClock)
         previewJobs[id] =
             viewModelScope

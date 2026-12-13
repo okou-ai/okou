@@ -16,6 +16,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,7 +26,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal data class ChatDraftPdfVisit(
     val targetKey: String,
@@ -46,8 +49,12 @@ internal fun ChatDraftPdfViewer(
     val byKey = remember(attachments) { attachments.filter { it.staged }.associateBy { it.key } }
     val active = byKey[visit.key]
     val file = remember(model, active?.key) { active?.let { model.attachmentFile(it.key) } }
-    val readableFile = file?.takeIf { it.isFile && it.canRead() }
-    val activeReadable = active?.takeIf { readableFile != null }
+    var localReadable by remember(file) { mutableStateOf(file != null) }
+    LaunchedEffect(file) {
+        localReadable =
+            file != null && withContext(Dispatchers.IO) { file.isFile && file.canRead() }
+    }
+    val activeReadable = active?.takeIf { localReadable }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var expanded by rememberImageViewerExpanded()
@@ -173,8 +180,8 @@ internal fun ChatDraftPdfViewer(
             description = active?.filename,
             modifier = modifier,
             active = true,
-            localFile = readableFile,
-            unavailableLocal = activeReadable == null,
+            localFile = file,
+            unavailableLocal = active == null || !localReadable,
             saveResult = result?.second?.takeIf { active?.key == result?.first },
             shareSnackbar = snackbar,
             sharing = sharing,

@@ -86,6 +86,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 
 private const val PdfSkeletonAspectRatio = 3f / 4f
@@ -167,6 +168,8 @@ private sealed interface PdfDocumentLoadState {
         PdfDocumentLoadState
 
     data object PasswordUnsupported : PdfDocumentLoadState
+
+    data object LocalUnavailable : PdfDocumentLoadState
 
     data object OpenFailed : PdfDocumentLoadState
 }
@@ -301,11 +304,9 @@ internal fun PdfViewerPage(
         onDispose { pin?.close() }
     }
     var localFailed by remember(localFile) { mutableStateOf(false) }
-    val readableLocal = localFile?.takeIf {
-        !unavailable && !localFailed && it.isFile && it.canRead()
-    }
-    val activeFile = (readableLocal ?: sourceFile?.file).takeUnless { unavailable }
-    val usingLocal = readableLocal != null && activeFile === readableLocal
+    val activeLocal = localFile?.takeUnless { unavailable || localFailed }
+    val activeFile = (activeLocal ?: sourceFile?.file).takeUnless { unavailable }
+    val usingLocal = activeLocal != null && activeFile === activeLocal
     val documentKey =
         when {
             !active || activeFile == null -> null
@@ -338,6 +339,20 @@ internal fun PdfViewerPage(
             return@LaunchedEffect
         }
         loadState = PdfDocumentLoadState.Loading
+        val readable = withContext(Dispatchers.IO) { file.isFile && file.canRead() }
+        if (!readable) {
+            if (usingLocal && preview != null && (sourceFile != null || preview.problem == null)) {
+                localFailed = true
+            } else if (preview == null && model == null) {
+                loadState = PdfDocumentLoadState.LocalUnavailable
+            } else {
+                if (sourceFile != null && preview != null) {
+                    model?.discardUnreadablePdf(preview.id, sourceFile)
+                }
+                loadState = PdfDocumentLoadState.OpenFailed
+            }
+            return@LaunchedEffect
+        }
         var opened: PdfDocument? = null
         try {
             opened = opener.open(context, Uri.fromFile(file), password)
@@ -374,7 +389,8 @@ internal fun PdfViewerPage(
 
     val failureLabel =
         when {
-            unavailableLocal -> R.string.artifact_pdf_unavailable
+            unavailableLocal || loadState is PdfDocumentLoadState.LocalUnavailable ->
+                R.string.artifact_pdf_unavailable
             unavailable -> preview?.problem?.pdfProblemLabel()
             preview?.content == ArtifactContent.Unsupported -> R.string.artifact_preview_unsupported
             activeFile == null && preview?.problem != null -> preview.problem.pdfProblemLabel()
@@ -606,6 +622,7 @@ private fun PdfPasswordDialog(
 ) {
     val state = remember { TextFieldState() }
     var shown by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { onDispose { state.clearText() } }
     val errorText =
         if (wrongAttempt) stringResource(R.string.artifact_pdf_password_incorrect) else null
     fun submit() {
