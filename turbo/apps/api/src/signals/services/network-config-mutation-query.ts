@@ -1,9 +1,7 @@
 import {
-  and,
   arrayContained,
   arrayContains,
   asc,
-  count,
   eq,
   exists,
   ne,
@@ -86,7 +84,7 @@ export function networkMutationReads(args: NetworkMutationArgs) {
   );
   const hosts = qb
     .$with("observed_network_references")
-    .as(networkReferencesQuery(args.provider, args.owner.orgId, args.configId));
+    .as(networkReferencesQuery());
   const customConnectors = customConnectorReferences(args);
   const hasConnectorReferences = exists(
     qb.select({ id: customConnectors.id }).from(customConnectors),
@@ -196,14 +194,4 @@ export function networkMutationReads(args: NetworkMutationArgs) {
     ),
     ctes: [observed, hosts, customConnectors, checked, eligible],
   };
-}
-
-export function networkFanoutExpected(
-  reads: ReturnType<typeof networkMutationReads>,
-  protocol: "ssh" | "vnc",
-) {
-  return reads.qb
-    .select({ count: count() })
-    .from(reads.hosts)
-    .where(and(eq(reads.hosts.protocol, protocol), reads.authorizedEffective));
 }

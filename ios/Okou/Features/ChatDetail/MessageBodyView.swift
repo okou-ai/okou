@@ -203,14 +203,6 @@ private struct MessageRenderUnitView: View {
         ComputerAuthorizationCard(
           store: approvals.computer(action), loadsState: message.loadsActions)
       }
-    case .sshAuthorization(let action):
-      if let approvals = message.approvals {
-        SSHAuthorizationCard(store: approvals.ssh(action), loadsState: message.loadsActions)
-      }
-    case .vncAuthorization(let action):
-      if let approvals = message.approvals {
-        VNCAuthorizationCard(store: approvals.vnc(action), loadsState: message.loadsActions)
-      }
     case .browserSession(let action):
       if let approvals = message.approvals {
         BrowserSessionCard(

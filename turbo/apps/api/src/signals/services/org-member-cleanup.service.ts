@@ -22,7 +22,6 @@ import type { ReleasedRunSlot } from "./agent-run-terminal-transition.service";
 import { memberRunRevocationSql } from "./org-member-run-revocation";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { object, string } from "zod";
-import { eraseVncOwnerData$ } from "./vnc-owner-lifecycle.service";
 import { eraseRemoteOwnerData$ } from "./remote-owner-erasure.service";
 import { deleteDiscordOrgMemberData$ } from "./discord-owner-cleanup.service";
 import { eraseMailNotifications$ } from "./mail-notification.service";
@@ -148,16 +147,8 @@ export const cleanupOrgMemberResources$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     const db = set(writeDb$);
-    await set(
-      eraseVncOwnerData$,
-      { kind: "owner", orgId: args.orgId, userId: args.userId },
-      signal,
-    );
-    signal.throwIfAborted();
     const revoked = await set(commitOrgMemberRunRevocation$, args, signal);
     await notifyRevokedOrgMemberRuns(revoked, onSlotsReleased, signal);
-    // Keep the earlier VNC invalidation before Run revocation. Recheck both
-    // protocols here before removing the member's independent configurations.
     await set(
       eraseRemoteOwnerData$,
       { kind: "owner", orgId: args.orgId, userId: args.userId },

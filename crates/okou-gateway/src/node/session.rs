@@ -218,78 +218,96 @@ async fn serve_session(
         ticket_exp: claims.exp,
     };
 
-    let mut goaway = ctx.goaway_receiver();
-    if write_json(&mut control, &welcome).await.is_err() {
-        return "link closed".into();
-    }
-    let (mut reader, mut writer) = tokio::io::split(control);
-    let forwards = Arc::new(Mutex::new(ForwardActivity::default()));
-    let mut tasks = JoinSet::new();
-    let mut draining = false;
-    let drain = tokio::time::sleep(GOAWAY_DRAIN_TIMEOUT);
-    tokio::pin!(drain);
-    loop {
-        let request = read_json(&mut reader);
-        tokio::pin!(request);
-        let ticket = loop {
-            if draining && tasks.is_empty() {
-                return "going_away".into();
-            }
-            tokio::select! {
-                _ = &mut drain, if draining => return "going_away".into(),
-                Some(result) = tasks.join_next(), if !tasks.is_empty() => {
-                    match result {
-                        Ok(Ok(())) => {},
-                        Ok(Err(err)) => tracing::info!(error = %err, "Tunnel stream ended"),
-                        Err(err) => tracing::warn!(error = %err, "Tunnel task failed"),
-                    }
-                }
-                changed = goaway.changed(), if !draining => {
-                    if changed.is_err() {
-                        return "node stopped".into();
-                    }
-                    let reason = goaway.borrow_and_update().clone();
-                    if let Some(reason) = reason {
-                        draining = true;
-                        drain.as_mut().reset(Instant::now() + GOAWAY_DRAIN_TIMEOUT);
-                        if write_json(&mut writer, &Control::Goaway { reason }).await.is_err() {
-                            return "link closed".into();
-                        }
-                    }
-                }
-                reply = &mut request => match reply {
-                    Ok(Control::Reauth { ticket }) => break ticket,
-                    _ => return "control stream closed".into(),
-                },
-                Some(stream) = incoming.recv() => {
-                    tasks.spawn(serve_stream(
-                        stream,
-                        ctx.clone(),
-                        claims.clone(),
-                        client.clone(),
-                        forwards.clone(),
-                        draining,
-                    ));
-                }
-            }
-        };
-        let reply = match ctx.verify_ticket(&ticket).await {
-            Ok(next) if next.sub != claims.sub => error("ticket_invalid", "Ticket subject changed"),
-            Ok(next) if next.loopback_only && kind == LinkKind::Relay => {
-                error("ticket_invalid", LOOPBACK_ONLY_MESSAGE)
-            }
-            Ok(next) => {
-                claims = next;
-                Control::ReauthOk {
-                    ticket_exp: claims.exp,
-                }
-            }
-            Err(err) => error(err.code(), &err.to_string()),
-        };
-        if write_json(&mut writer, &reply).await.is_err() {
+    // The owner grant is a hard boundary for existing streams. Ordinary ticket
+    // expiration only blocks new streams until a successful reauthentication.
+    let deadline = claims.access_exp;
+    let session = async {
+        let mut goaway = ctx.goaway_receiver();
+        if write_json(&mut control, &welcome).await.is_err() {
             return "link closed".into();
         }
-    }
+        let (mut reader, mut writer) = tokio::io::split(control);
+        let forwards = Arc::new(Mutex::new(ForwardActivity::default()));
+        let mut tasks = JoinSet::new();
+        let mut draining = false;
+        let drain = tokio::time::sleep(GOAWAY_DRAIN_TIMEOUT);
+        tokio::pin!(drain);
+        loop {
+            let request = read_json(&mut reader);
+            tokio::pin!(request);
+            let ticket = loop {
+                if draining && tasks.is_empty() {
+                    return "going_away".into();
+                }
+                tokio::select! {
+                    _ = &mut drain, if draining => return "going_away".into(),
+                    Some(result) = tasks.join_next(), if !tasks.is_empty() => {
+                        match result {
+                            Ok(Ok(())) => {},
+                            Ok(Err(err)) => tracing::info!(error = %err, "Tunnel stream ended"),
+                            Err(err) => tracing::warn!(error = %err, "Tunnel task failed"),
+                        }
+                    }
+                    changed = goaway.changed(), if !draining => {
+                        if changed.is_err() {
+                            return "node stopped".into();
+                        }
+                        let reason = goaway.borrow_and_update().clone();
+                        if let Some(reason) = reason {
+                            draining = true;
+                            drain.as_mut().reset(Instant::now() + GOAWAY_DRAIN_TIMEOUT);
+                            if write_json(&mut writer, &Control::Goaway { reason }).await.is_err() {
+                                return "link closed".into();
+                            }
+                        }
+                    }
+                    reply = &mut request => match reply {
+                        Ok(Control::Reauth { ticket }) => break ticket,
+                        _ => return "control stream closed".into(),
+                    },
+                    Some(stream) = incoming.recv() => {
+                        tasks.spawn(serve_stream(
+                            stream,
+                            ctx.clone(),
+                            claims.clone(),
+                            client.clone(),
+                            forwards.clone(),
+                            draining,
+                        ));
+                    }
+                }
+            };
+            let reply = match ctx.verify_ticket(&ticket).await {
+                Ok(next) if next.sub != claims.sub => {
+                    error("ticket_invalid", "Ticket subject changed")
+                }
+                Ok(next) if next.loopback_only && kind == LinkKind::Relay => {
+                    error("ticket_invalid", LOOPBACK_ONLY_MESSAGE)
+                }
+                Ok(next) => {
+                    claims = next;
+                    Control::ReauthOk {
+                        ticket_exp: claims.exp,
+                    }
+                }
+                Err(err) => error(err.code(), &err.to_string()),
+            };
+            if write_json(&mut writer, &reply).await.is_err() {
+                return "link closed".into();
+            }
+        }
+    };
+    let Some(end) = deadline else {
+        return session.await;
+    };
+    let remaining = Duration::from_secs(end).saturating_sub(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default(),
+    );
+    timeout(remaining, session)
+        .await
+        .unwrap_or_else(|_| "access_expired".into())
 }
 
 async fn serve_stream(

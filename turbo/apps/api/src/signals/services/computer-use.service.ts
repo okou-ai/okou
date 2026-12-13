@@ -8,7 +8,6 @@ import type { ComputerUseHost } from "@okouai/api-contracts/contracts/computer-u
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
-import { remoteDevices } from "@okouai/db/schema/remote-device";
 import {
   desktopMinimumSupportedVersion,
   gatewayMinimumSupportedVersion,
@@ -46,7 +45,6 @@ import {
   remoteDeviceMode,
   remoteDeviceRunActive,
 } from "./remote-device-access";
-import { publishRemoteConnectionDevice } from "./remote-device-publication";
 
 const COMPUTER_USE_HOST_CLOSED_AFTER_MS = 90 * 1000;
 const COMPUTER_USE_HOSTS_CHANGED_TOPIC = "computerUseHostsChanged";
@@ -433,7 +431,6 @@ export const startComputerUseHost$ = command(
     ) {
       return { status: "upgrade_required", minimumSupportedVersion: minimum };
     }
-    const candidateId = randomUUID();
     const paired = db.$with("registered_desktop_host").as(
       db
         .insert(computerUseHosts)
@@ -442,7 +439,6 @@ export const startComputerUseHost$ = command(
           userId: params.userId,
           installationId: params.installationId,
           displayName,
-          remoteDeviceId: candidateId,
           sessionId: params.sessionId,
           sessionValidatedAt: now,
           connectionGeneration: 1,
@@ -468,7 +464,7 @@ export const startComputerUseHost$ = command(
             isNull(computerUseHosts.revokedAt),
           ),
           set: {
-            displayName,
+            displayName: sql`CASE WHEN ${computerUseHosts.nameCustomized} THEN ${computerUseHosts.displayName} ELSE ${displayName} END`,
             sessionId: params.sessionId,
             sessionValidatedAt: now,
             connectionGeneration: sql`${computerUseHosts.connectionGeneration} + 1`,
@@ -486,20 +482,14 @@ export const startComputerUseHost$ = command(
         .returning({
           auditEventId: desktopRegistrationAudit(),
           id: computerUseHosts.id,
-          remoteDeviceId: computerUseHosts.remoteDeviceId,
           orgId: computerUseHosts.orgId,
           userId: computerUseHosts.userId,
           connectionGeneration: computerUseHosts.connectionGeneration,
         }),
     );
-    const device = publishRemoteConnectionDevice(
-      db,
-      paired,
-      displayName,
-      candidateId,
-    );
+
     const [host] = await db
-      .with(paired, device)
+      .with(paired)
       .select({
         id: paired.id,
         connectionGeneration: paired.connectionGeneration,
@@ -579,7 +569,6 @@ export const enrollGatewayComputerUseHost$ = command(
       : "presence-only";
     const { credential, hash } = generateGatewayHostCredential();
     const candidateHostId = randomUUID();
-    const candidateDeviceId = randomUUID();
 
     const paired = db.$with("enrolled_gateway_host").as(
       db
@@ -590,7 +579,6 @@ export const enrollGatewayComputerUseHost$ = command(
           userId: params.userId,
           installationId: params.installationId,
           displayName,
-          remoteDeviceId: candidateDeviceId,
           sessionId: gatewayHostSessionId(candidateHostId),
           sessionValidatedAt: now,
           gatewayCredentialHash: hash,
@@ -616,7 +604,7 @@ export const enrollGatewayComputerUseHost$ = command(
             isNull(computerUseHosts.revokedAt),
           ),
           set: {
-            displayName,
+            displayName: sql`CASE WHEN ${computerUseHosts.nameCustomized} THEN ${computerUseHosts.displayName} ELSE ${displayName} END`,
             sessionId: sql`'gateway:' || ${computerUseHosts.id}::text`,
             sessionValidatedAt: now,
             gatewayCredentialHash: hash,
@@ -634,21 +622,12 @@ export const enrollGatewayComputerUseHost$ = command(
         .returning({
           auditEventId: desktopRegistrationAudit(),
           id: computerUseHosts.id,
-          remoteDeviceId: computerUseHosts.remoteDeviceId,
           orgId: computerUseHosts.orgId,
           userId: computerUseHosts.userId,
         }),
     );
-    const device = publishRemoteConnectionDevice(
-      db,
-      paired,
-      displayName,
-      candidateDeviceId,
-    );
-    const [host] = await db
-      .with(paired, device)
-      .select({ id: paired.id })
-      .from(paired);
+
+    const [host] = await db.with(paired).select({ id: paired.id }).from(paired);
     signal.throwIfAborted();
     if (!host) {
       throw new Error("Failed to enroll gateway host");
@@ -702,6 +681,7 @@ export const startGatewayComputerUseHost$ = command(
       return { status: "upgrade_required", minimumSupportedVersion: minimum };
     }
     const db = set(writeDb$);
+
     const displayName = normalizeHostName(params.hostName);
     const appVersion = normalizeVersion(params.appVersion);
     const osVersion = normalizeOsVersion(params.osVersion);
@@ -718,7 +698,7 @@ export const startGatewayComputerUseHost$ = command(
     const [host] = await db
       .update(computerUseHosts)
       .set({
-        displayName,
+        displayName: sql`CASE WHEN ${computerUseHosts.nameCustomized} THEN ${computerUseHosts.displayName} ELSE ${displayName} END`,
         sessionId: gatewayHostSessionId(params.hostId),
         sessionValidatedAt: now,
         connectionGeneration: sql`${computerUseHosts.connectionGeneration} + 1`,
@@ -904,6 +884,7 @@ export const resolveAgentNodeAccess$ = command(
         readonly connectionGeneration: number;
         readonly localPort: number | null;
         readonly maxTtlSeconds?: number;
+        readonly accessDeadline?: number;
       }
     | { readonly status: "not_authorized" }
     | { readonly status: "host_offline" }
@@ -948,16 +929,20 @@ export const resolveAgentNodeAccess$ = command(
     };
     const [device] = await get(db$)
       .select({
-        accessAllowed: remoteDevices.accessAllowed,
-        accessExpiresAt: remoteDevices.accessExpiresAt,
+        accessAllowed: computerUseHosts.accessAllowed,
+        accessExpiresAt: computerUseHosts.accessExpiresAt,
       })
-      .from(remoteDevices)
+      .from(computerUseHosts)
       .where(
         and(
-          eq(remoteDevices.id, host.remoteDeviceId),
-          eq(remoteDevices.orgId, params.orgId),
-          eq(remoteDevices.userId, params.userId),
-          eq(remoteDevices.accessAllowed, true),
+          eq(computerUseHosts.id, host.id),
+          eq(computerUseHosts.orgId, params.orgId),
+          eq(computerUseHosts.userId, params.userId),
+          isNull(computerUseHosts.revokedAt),
+          eq(computerUseHosts.connectionGeneration, host.connectionGeneration),
+          remoteDeviceMode(params),
+          remoteDeviceRunActive(params, params.runId),
+          remoteDeviceAllowed(computerUseHosts),
         ),
       )
       .limit(1);
@@ -967,12 +952,16 @@ export const resolveAgentNodeAccess$ = command(
     }
     if (device.accessExpiresAt !== null) {
       const remainingSeconds = Math.floor(
-        (device.accessExpiresAt.getTime() - now.getTime()) / 1000,
+        (device.accessExpiresAt.getTime() - nowDate().getTime()) / 1000,
       );
       if (remainingSeconds <= 0) {
         return { status: "not_authorized" };
       }
-      return { ...allowedBase, maxTtlSeconds: remainingSeconds };
+      return {
+        ...allowedBase,
+        accessDeadline: Math.floor(device.accessExpiresAt.getTime() / 1000),
+        maxTtlSeconds: remainingSeconds,
+      };
     }
     return allowedBase;
   },
@@ -1048,6 +1037,7 @@ export const resolveBrowserNodeAccess$ = command(
         readonly connectionGeneration: number;
         readonly localPort: number | null;
         readonly maxTtlSeconds?: number;
+        readonly accessDeadline?: number;
       }
     | { readonly status: "not_found" }
     | { readonly status: "device_access_required" }
@@ -1058,7 +1048,6 @@ export const resolveBrowserNodeAccess$ = command(
     const [existing] = await get(db$)
       .select({
         id: computerUseHosts.id,
-        remoteDeviceId: computerUseHosts.remoteDeviceId,
         deviceAllowed: sql`${remoteDeviceAllowed(computerUseHosts)}`.mapWith(
           pgBooleanDecoder,
         ),
@@ -1104,15 +1093,17 @@ export const resolveBrowserNodeAccess$ = command(
     }
     const [device] = await get(db$)
       .select({
-        accessExpiresAt: remoteDevices.accessExpiresAt,
+        accessExpiresAt: computerUseHosts.accessExpiresAt,
       })
-      .from(remoteDevices)
+      .from(computerUseHosts)
       .where(
         and(
-          eq(remoteDevices.id, existing.remoteDeviceId),
-          eq(remoteDevices.orgId, params.orgId),
-          eq(remoteDevices.userId, params.userId),
-          eq(remoteDevices.accessAllowed, true),
+          eq(computerUseHosts.id, existing.id),
+          eq(computerUseHosts.orgId, params.orgId),
+          eq(computerUseHosts.userId, params.userId),
+          isNull(computerUseHosts.revokedAt),
+          eq(computerUseHosts.connectionGeneration, host.connectionGeneration),
+          remoteDeviceAllowed(computerUseHosts),
         ),
       )
       .limit(1);
@@ -1122,7 +1113,7 @@ export const resolveBrowserNodeAccess$ = command(
     }
     if (device.accessExpiresAt !== null) {
       const remainingSeconds = Math.floor(
-        (device.accessExpiresAt.getTime() - now.getTime()) / 1000,
+        (device.accessExpiresAt.getTime() - nowDate().getTime()) / 1000,
       );
       if (remainingSeconds <= 0) {
         return { status: "device_access_required" };
@@ -1132,6 +1123,7 @@ export const resolveBrowserNodeAccess$ = command(
         hostId: host.id,
         connectionGeneration: host.connectionGeneration,
         localPort: host.localPort,
+        accessDeadline: Math.floor(device.accessExpiresAt.getTime() / 1000),
         maxTtlSeconds: remainingSeconds,
       };
     }
@@ -1187,6 +1179,7 @@ export const heartbeatComputerUseHost$ = command(
     signal: AbortSignal,
   ): Promise<HeartbeatComputerUseHostResult> => {
     const db = set(writeDb$);
+
     const displayName = normalizeHostName(params.hostName);
     const appVersion = normalizeVersion(params.appVersion);
     const osVersion = normalizeOsVersion(params.osVersion);
@@ -1204,7 +1197,7 @@ export const heartbeatComputerUseHost$ = command(
     const nextLocalPort =
       params.localPort !== undefined ? params.localPort : host.localPort;
     const stateChanged =
-      host.displayName !== displayName ||
+      (!host.nameCustomized && host.displayName !== displayName) ||
       host.appVersion !== appVersion ||
       host.osVersion !== osVersion ||
       !sameStringArray(host.supportedCapabilities, supportedCapabilities) ||
@@ -1217,7 +1210,7 @@ export const heartbeatComputerUseHost$ = command(
     const updated = await db
       .update(computerUseHosts)
       .set({
-        displayName,
+        displayName: host.nameCustomized ? host.displayName : displayName,
         appVersion,
         osVersion,
         supportedCapabilities,

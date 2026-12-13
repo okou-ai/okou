@@ -1,59 +1,72 @@
-import {
-  remoteDeviceConnectionKindSchema,
-  type RemoteDevice,
-  type RemoteDeviceConnectionKind,
-  type RemoteDeviceDirectoryItem,
+import type {
+  RemoteDevice,
+  RemoteDeviceConnectionKind,
+  RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
-import { sshConnections } from "@okouai/db/runtime/ssh-connection";
-import { phoneUseDevices } from "@okouai/db/schema/phone-use";
-import { remoteDevices } from "@okouai/db/schema/remote-device";
-import { vncConnections } from "@okouai/db/schema/vnc-connection";
-import { and, asc, eq, isNull, sql, type SQL } from "drizzle-orm";
-import { unionAll } from "drizzle-orm/pg-core";
-import {
-  nullableDriverValueDecoder,
-  pgTextDecoder,
-  zodEnumDriverValueDecoder,
-} from "../../lib/db-structured-result";
+import { phoneUseDevices } from "@okouai/db/runtime/phone-use";
+import { and, eq, isNull, type SQL } from "drizzle-orm";
 import { nowDate } from "../../lib/time";
-import type { ReadonlyDb } from "../external/db";
+import { command } from "ccstate";
+import { db$ } from "../external/db";
 import {
   remoteDeviceMode,
   type RemoteDeviceOwner,
 } from "./remote-device-access";
 
-const remoteDeviceFields = Object.freeze({
-  id: remoteDevices.id,
-  displayName: remoteDevices.displayName,
-  accessAllowed: remoteDevices.accessAllowed,
-  accessExpiresAt: remoteDevices.accessExpiresAt,
-});
+export type Connection = typeof computerUseHosts | typeof phoneUseDevices;
 
-export const connectionTables = Object.freeze({
-  desktop: computerUseHosts,
-  ios: phoneUseDevices,
-  ssh: sshConnections,
-  vnc: vncConnections,
-});
-
-function ownedDevices(owner: RemoteDeviceOwner) {
+export function connectionFields(table: Connection) {
+  return {
+    id: table.id,
+    displayName: table.displayName,
+    accessAllowed: table.accessAllowed,
+    accessExpiresAt: table.accessExpiresAt,
+  };
+}
+export function ownedConnection(
+  table: Connection,
+  owner: RemoteDeviceOwner,
+  id?: string,
+) {
   return and(
-    eq(remoteDevices.orgId, owner.orgId),
-    eq(remoteDevices.userId, owner.userId),
+    eq(table.orgId, owner.orgId),
+    eq(table.userId, owner.userId),
+    id ? eq(table.id, id) : undefined,
+    table === computerUseHosts ? isNull(computerUseHosts.revokedAt) : undefined,
     remoteDeviceMode(owner),
   );
 }
 
+export const resolveTarget$ = command(
+  async (
+    { get },
+    owner: RemoteDeviceOwner,
+    id: string,
+    signal: AbortSignal,
+  ) => {
+    const [phone] = await get(db$)
+      .select({ id: phoneUseDevices.id })
+      .from(phoneUseDevices)
+      .where(ownedConnection(phoneUseDevices, owner, id));
+    signal.throwIfAborted();
+    return phone ? phoneUseDevices : computerUseHosts;
+  },
+);
+
 export function remoteDeviceView(
-  row: Pick<typeof remoteDevices.$inferSelect, keyof typeof remoteDeviceFields>,
+  row: Pick<
+    typeof computerUseHosts.$inferSelect,
+    keyof ReturnType<typeof connectionFields>
+  >,
   now: Date = nowDate(),
 ): RemoteDevice {
   const expired =
     row.accessExpiresAt !== null &&
     row.accessExpiresAt.getTime() <= now.getTime();
   return {
-    ...row,
+    id: row.id,
+    displayName: row.displayName,
     accessAllowed: row.accessAllowed && !expired,
     accessExpiresAt: expired
       ? null
@@ -61,123 +74,46 @@ export function remoteDeviceView(
   };
 }
 
-const kindDecoder = zodEnumDriverValueDecoder(remoteDeviceConnectionKindSchema);
-const timestampDecoder = nullableDriverValueDecoder(
-  computerUseHosts.lastSeenAt,
-);
-const idDecoder = nullableDriverValueDecoder(pgTextDecoder);
-
-function connectionQuery(
-  db: ReadonlyDb,
-  kind: RemoteDeviceConnectionKind,
-  owner: RemoteDeviceOwner,
-) {
-  const connection = connectionTables[kind];
-  const lastSeenAt =
-    kind === "desktop"
-      ? computerUseHosts.lastSeenAt
-      : kind === "ios"
-        ? phoneUseDevices.lastSeenAt
-        : sql`NULL::timestamp`;
-  const sshId =
-    kind === "vnc" ? vncConnections.sshConnectionId : sql`NULL::uuid`;
-  const kdcId =
-    kind === "vnc" ? vncConnections.kdcSshConnectionId : sql`NULL::uuid`;
-  return db
-    .select({
-      id: connection.id,
-      deviceId: connection.remoteDeviceId,
-      displayName: connection.displayName,
-      kind: sql`${kind}::text`.mapWith(kindDecoder).as("kind"),
-      lastSeenAt: sql`${lastSeenAt}`
-        .mapWith(timestampDecoder)
-        .as("last_seen_at"),
-      sshId: sql`${sshId}`.mapWith(idDecoder).as("ssh_id"),
-      kdcId: sql`${kdcId}`.mapWith(idDecoder).as("kdc_id"),
-    })
-    .from(connection)
-    .where(
-      and(
-        eq(connection.orgId, owner.orgId),
-        eq(connection.userId, owner.userId),
-        kind === "desktop" ? isNull(computerUseHosts.revokedAt) : undefined,
-      ),
-    );
-}
-
-export async function readRemoteDeviceDirectory(
-  db: ReadonlyDb,
-  owner: RemoteDeviceOwner,
-  kinds: readonly RemoteDeviceConnectionKind[],
-  runActive?: SQL,
-): Promise<RemoteDeviceDirectoryItem[]> {
-  const [first, second, ...rest] = kinds;
-  if (first === undefined) {
-    return [];
-  }
-  const firstConnection = connectionQuery(db, first, owner);
-  const connections = (
-    second === undefined
-      ? firstConnection
-      : unionAll(
-          firstConnection,
-          connectionQuery(db, second, owner),
-          ...rest.map((kind) => {
-            return connectionQuery(db, kind, owner);
-          }),
-        )
-  ).as("remote_device_connections");
-  const directory = db
-    .select({
-      device: remoteDeviceFields,
-      connection: {
-        id: connections.id,
-        kind: connections.kind,
-        displayName: connections.displayName,
-        lastSeenAt: connections.lastSeenAt,
-        sshId: connections.sshId,
-        kdcId: connections.kdcId,
-      },
-    })
-    .from(remoteDevices);
-  const matchingDevice = eq(remoteDevices.id, connections.deviceId);
-  const rows = await (
-    runActive === undefined
-      ? directory.leftJoin(connections, matchingDevice)
-      : directory.innerJoin(connections, matchingDevice)
-  )
-    .where(and(ownedDevices(owner), runActive))
-    .orderBy(
-      asc(remoteDevices.displayName),
-      asc(remoteDevices.id),
-      asc(connections.kind),
-      asc(connections.displayName),
-      asc(connections.id),
-    );
-  const now = nowDate();
-  const devices = new Map<string, RemoteDeviceDirectoryItem>();
-  for (const row of rows) {
-    const device = devices.get(row.device.id) ?? {
-      ...remoteDeviceView(row.device, now),
-      connections: [],
-    };
-    if (row.connection) {
-      const { id, kind, displayName, lastSeenAt, sshId, kdcId } =
-        row.connection;
-      const sshDependencyIds = [...new Set([sshId, kdcId])].filter(
-        (dependency) => {
-          return dependency !== null;
-        },
-      );
-      device.connections.push({
-        id,
-        kind,
-        displayName,
-        lastSeenAt: lastSeenAt?.toISOString() ?? null,
-        sshDependencyIds,
-      });
+// Keep the installed clients' directory envelope until their compatibility floors advance.
+export const readRemoteDeviceDirectory$ = command(
+  async (
+    { get },
+    owner: RemoteDeviceOwner,
+    kinds: readonly RemoteDeviceConnectionKind[],
+    runActive: SQL | undefined,
+    signal: AbortSignal,
+  ): Promise<RemoteDeviceDirectoryItem[]> => {
+    const db = get(db$);
+    const devices: RemoteDeviceDirectoryItem[] = [];
+    for (const kind of kinds) {
+      if (kind !== "desktop" && kind !== "ios") {
+        continue;
+      }
+      const table = kind === "desktop" ? computerUseHosts : phoneUseDevices;
+      const rows = await db
+        .select({ ...connectionFields(table), lastSeenAt: table.lastSeenAt })
+        .from(table)
+        .where(and(ownedConnection(table, owner), runActive));
+      signal.throwIfAborted();
+      for (const { lastSeenAt, ...row } of rows) {
+        devices.push({
+          ...remoteDeviceView(row),
+          connections: [
+            {
+              id: row.id,
+              displayName: row.displayName,
+              kind,
+              lastSeenAt: lastSeenAt.toISOString(),
+              sshDependencyIds: [],
+            },
+          ],
+        });
+      }
     }
-    devices.set(device.id, device);
-  }
-  return [...devices.values()];
-}
+    return devices.sort((a, b) => {
+      return (
+        a.displayName.localeCompare(b.displayName) || a.id.localeCompare(b.id)
+      );
+    });
+  },
+);

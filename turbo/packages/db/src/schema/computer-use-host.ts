@@ -15,7 +15,7 @@ export type { ComputerUsePermissions } from "@okouai/db/jsonb-contracts/computer
 
 export const computerUseHosts = pgTable(
   "computer_use_hosts",
-  computerUseHostColumns(),
+  { ...computerUseHostColumns(), remoteDeviceId: uuid("remote_device_id") },
   (table) => {
     return [
       foreignKey({

@@ -158,35 +158,6 @@ describe("registerCommands", () => {
     vi.unstubAllEnvs();
   });
 
-  it.each(["vnc:read", "vnc:write", "connector:read", "connector:write"])(
-    "shows VNC execution or management with %s capability",
-    (capability) => {
-      vi.stubEnv(
-        "OKOU_TOKEN",
-        buildOkouToken({ scope: "okou", capabilities: [capability] }),
-      );
-      const prog = new Command();
-      registerCommands(prog, [new Command("vnc")]);
-
-      expect(visibleCommandNames(prog)).toContain("vnc");
-    },
-  );
-
-  it.each([
-    buildOkouToken({ scope: "okou", capabilities: [] }),
-    buildOkouToken({ scope: "okou", capabilities: ["ssh:read", "ssh:write"] }),
-  ])(
-    "hides VNC without execution or management Run capabilities (%s)",
-    (token) => {
-      vi.stubEnv("OKOU_TOKEN", token);
-      const prog = new Command();
-      registerCommands(prog, [new Command("vnc")]);
-
-      expect(registeredCommandNames(prog)).toContain("vnc");
-      expect(hiddenCommandNames(prog)).toContain("vnc");
-    },
-  );
-
   it("should register globally enabled commands when OKOU_TOKEN is absent", () => {
     vi.stubEnv("OKOU_TOKEN", undefined);
 

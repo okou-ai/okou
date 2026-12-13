@@ -18,7 +18,7 @@ import { remoteDevices } from "../src/schema/remote-device";
 /** Canonical SQL, ownership and binding state on replayed and fresh schemas. */
 export async function validatePermanentSshStorage(databaseUrl: string) {
   const client = new Client({ connectionString: databaseUrl });
-  const db = drizzle(client, { schema });
+  const db = drizzle(client, { schema: { ...schema, sshConnections } });
   const owner = { orgId: `ssh-storage-${randomUUID()}`, userId: "ssh-owner" };
   let connected = false;
   try {

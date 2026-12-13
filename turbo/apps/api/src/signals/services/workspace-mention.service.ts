@@ -3,7 +3,6 @@ import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { projects } from "@okouai/db/schema/project";
-import { remoteDevices } from "@okouai/db/schema/remote-device";
 import { db$ } from "../external/db";
 import {
   userMessageReferences,
@@ -145,8 +144,8 @@ export const resolveWorkspaceMentionPrompt$ = command(
         name: projects.name,
         path: projects.path,
         connectionId: computerUseHosts.id,
-        deviceId: remoteDevices.id,
-        computerName: remoteDevices.displayName,
+        deviceId: computerUseHosts.id,
+        computerName: computerUseHosts.displayName,
       })
       .from(projects)
       .innerJoin(
@@ -156,14 +155,6 @@ export const resolveWorkspaceMentionPrompt$ = command(
           eq(computerUseHosts.orgId, projects.orgId),
           eq(computerUseHosts.userId, projects.userId),
           isNull(computerUseHosts.revokedAt),
-        ),
-      )
-      .innerJoin(
-        remoteDevices,
-        and(
-          eq(remoteDevices.id, computerUseHosts.remoteDeviceId),
-          eq(remoteDevices.orgId, computerUseHosts.orgId),
-          eq(remoteDevices.userId, computerUseHosts.userId),
         ),
       )
       .where(
@@ -212,8 +203,8 @@ export function createWorkspaceMentionPrompt(
         name: projects.name,
         path: projects.path,
         connectionId: computerUseHosts.id,
-        deviceId: remoteDevices.id,
-        computerName: remoteDevices.displayName,
+        deviceId: computerUseHosts.id,
+        computerName: computerUseHosts.displayName,
       })
       .from(projects)
       .innerJoin(
@@ -223,14 +214,6 @@ export function createWorkspaceMentionPrompt(
           eq(computerUseHosts.orgId, projects.orgId),
           eq(computerUseHosts.userId, projects.userId),
           isNull(computerUseHosts.revokedAt),
-        ),
-      )
-      .innerJoin(
-        remoteDevices,
-        and(
-          eq(remoteDevices.id, computerUseHosts.remoteDeviceId),
-          eq(remoteDevices.orgId, computerUseHosts.orgId),
-          eq(remoteDevices.userId, computerUseHosts.userId),
         ),
       )
       .where(

@@ -8,7 +8,6 @@ import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   mockRemoteInventory,
-  sshHost,
   remoteId,
   REMOTE_TIMESTAMP,
 } from "./connectors-remote-control-test-helpers.ts";
@@ -212,105 +211,6 @@ test("Organization members see the same settings without management controls", a
   await expect(
     findFastControl("radio", /Organization members/),
   ).resolves.toHaveAttribute("aria-disabled", "true");
-});
-
-test("A linked connection returns to settings with Back and leaves the modal with Close", async () => {
-  const config = fixture("cloudflare");
-  const host = sshHost(91, "Office SSH");
-  mockRemoteInventory(context, {
-    ssh: [host],
-    cloudflare: [
-      { ...config, sshHosts: [{ id: host.id, displayName: host.displayName }] },
-    ],
-  });
-  await open("cloudflare", config.id);
-  await screen.findByLabelText("Network name");
-  const remove = await findFastControl("button", "Delete network");
-  expect(remove).toBeDisabled();
-  expect(remove).toHaveAccessibleDescription(/SSH or VNC hosts.*rebind/i);
-  click(await findFastControl("link", "Office SSHSSH"));
-  await screen.findByRole("dialog", { name: host.displayName });
-  click(await findFastControl("button", "Cancel"));
-  await screen.findByLabelText("Network name");
-  click(await findFastControl("link", "Office SSHSSH"));
-  await screen.findByRole("dialog", { name: host.displayName });
-  click(await findFastControl("button", "Close"));
-  await waitFor(() => {
-    return expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  });
-  await expect(
-    screen.findByText("Office network"),
-  ).resolves.toBeInTheDocument();
-});
-
-test.each(["cloudflare", "tailscale"] as const)(
-  "%s deletion cancellation returns to editable settings",
-  async (provider) => {
-    const config = fixture(provider);
-    await open(provider, config.id);
-    await screen.findByLabelText("Network name");
-    click(await findFastControl("button", "Delete network"));
-    await waitFor(() => {
-      expect(screen.queryByLabelText("Network name")).not.toBeInTheDocument();
-    });
-    click(await findFastControl("button", "Back"));
-    await expect(screen.findByLabelText("Network name")).resolves.toHaveValue(
-      "Office network",
-    );
-    await fill(screen.getByLabelText("Network name"), "Retained settings");
-    await expect(
-      findFastControl("button", "Save changes"),
-    ).resolves.toBeEnabled();
-  },
-);
-
-test("A modified connection link stays native and keyboard navigation protects the draft", async () => {
-  const config = fixture("cloudflare");
-  const host = sshHost(92, "Office SSH");
-  mockRemoteInventory(context, {
-    ssh: [host],
-    cloudflare: [
-      { ...config, sshHosts: [{ id: host.id, displayName: host.displayName }] },
-    ],
-  });
-  await open("cloudflare", config.id);
-  await fill(await screen.findByLabelText("Network name"), "Unsaved office");
-  const link = await findFastControl("link", "Office SSHSSH");
-  const activation = context.mocks.deferred<boolean>();
-  document.addEventListener(
-    "click",
-    (event) => {
-      activation.resolve(event.defaultPrevented);
-    },
-    { once: true, signal: context.signal },
-  );
-  const user = userEvent.setup();
-  await user.keyboard("{Meta>}");
-  await user.click(link);
-  await user.keyboard("{/Meta}");
-  await expect(activation.promise).resolves.toBeFalsy();
-  expect(link).toHaveAttribute(
-    "href",
-    expect.stringContaining(`remoteResource=ssh%3A${host.id}`),
-  );
-  expect(screen.getByLabelText("Network name")).toHaveValue("Unsaved office");
-  expect(link).toHaveFocus();
-  await user.keyboard("{Enter}");
-  const confirmation = await screen.findByRole("dialog", {
-    name: "Discard changes?",
-  });
-  await user.keyboard("{Escape}");
-  await waitFor(() => {
-    expect(confirmation).not.toBeInTheDocument();
-    expect(link).toHaveFocus();
-  });
-  await user.keyboard("{Enter}");
-  click(await findFastControl("button", "Discard changes"));
-  await screen.findByRole("dialog", { name: host.displayName });
-  click(await findFastControl("button", "Cancel"));
-  await expect(screen.findByLabelText("Network name")).resolves.toHaveValue(
-    "Office network",
-  );
 });
 
 test("Sharing and renaming use the latest revision in one Save changes action", async () => {

@@ -233,12 +233,11 @@ function DeviceCards({
             options={{
               searchParams: new URLSearchParams({
                 ...directoryParams,
-                setup: "add",
               }),
             }}
             className={buttonVariants({ variant: "quiet", size: "sm" })}
           >
-            {t("remoteDevices.add")}
+            {t("remoteDevices.manage")}
           </Link>
         ))}
       <div className="grid grid-cols-2 gap-2">{cards}</div>

@@ -1,6 +1,6 @@
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
+import { phoneUseDevices as devices } from "@okouai/db/runtime/phone-use";
 import {
-  phoneUseDevices as devices,
   phoneUseGrants as grants,
   phoneUseOperations as operations,
 } from "@okouai/db/schema/phone-use";

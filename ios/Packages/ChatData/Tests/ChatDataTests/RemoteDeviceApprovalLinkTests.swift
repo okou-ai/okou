@@ -8,7 +8,7 @@ import Testing
   let device = "b0000000-0000-4000-8000-000000000001"
   let actionID = "c0000000-0000-4000-8000-000000000001"
   let url =
-    "\(web)/chats/\(thread)?remoteDeviceApproval=\(device)&reason=Check+build+%2B+test+logs&actionId=\(actionID)&callbackPrompt=Continue+checking+logs&threadId=\(thread)"
+    "\(web)/chats/\(thread)?remoteConnectionApproval=\(device)&reason=Check+build+%2B+test+logs&actionId=\(actionID)&callbackPrompt=Continue+checking+logs&threadId=\(thread)"
   let action = try #require(
     ChatRemoteDeviceApprovalAction.parse(url, webURL: web, threadID: thread))
   #expect(action.id.uuidString.lowercased() == actionID)

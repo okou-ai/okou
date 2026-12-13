@@ -317,33 +317,6 @@ struct ComposerRemoteControls: View {
           }
           .okouSectionNote()
         }
-        ForEach(ChatRemoteProtocol.allCases, id: \.rawValue) { proto in
-          Section {
-            ForEach(snapshot.hosts(proto)) { host in
-              Picker(
-                host.displayName,
-                selection: Binding(
-                  get: { choice(host, protocol: proto) },
-                  set: { value in
-                    Task {
-                      await store.setRemote(
-                        host, protocol: proto, enabled: value == "default" ? nil : value == "on")
-                    }
-                  })
-              ) {
-                Text(host.defaultEnabled ? "Default (on)" : "Default (off)").tag("default")
-                Text("On").tag("on")
-                Text("Off").tag("off")
-              }
-              .okouValuePicker()
-              .disabled(!connectorStatus.canSend)
-              if proto == .vnc { dependencies(host) }
-            }
-            Button("Configure \(proto.rawValue.uppercased()) hosts") { store.setupRemote(proto) }
-          } header: {
-            Text(verbatim: proto.rawValue.uppercased()).okouSectionHeader()
-          }
-        }
       }
     }
     .okouGroupedBackground()
@@ -351,27 +324,6 @@ struct ComposerRemoteControls: View {
     .navigationBarTitleDisplayMode(.inline)
     .sheet(isPresented: $showsDesktopSetup) {
       ComposerDesktopSetup(store: store)
-    }
-  }
-  private func choice(_ host: ChatRemoteHost, protocol: ChatRemoteProtocol) -> String {
-    store.choice(host, protocol: `protocol`, in: connectorStatus).map { $0 ? "on" : "off" }
-      ?? "default"
-  }
-  @ViewBuilder private func dependencies(_ host: ChatRemoteHost) -> some View {
-    ForEach(
-      snapshot.vncConnections.first(where: { $0.id == host.connectionId })?.sshDependencies ?? [],
-      id: \.self
-    ) { id in
-      let ssh = snapshot.hosts(.ssh).first { $0.connectionId == id }
-      let enabled = ssh.map { store.enabled($0, protocol: .ssh, in: connectorStatus) } ?? false
-      Label(
-        enabled
-          ? "SSH enabled: \(ssh?.displayName ?? id)"
-          : "Also enable SSH: \(ssh?.displayName ?? "Unavailable host")",
-        okouSymbol: enabled ? "circle-check" : "triangle-alert", iconSize: OkouIconSize.inline
-      )
-      .font(.okou(.caption)).foregroundStyle(
-        enabled ? OkouColor.mutedForeground : OkouStatusColor.warning)
     }
   }
 }

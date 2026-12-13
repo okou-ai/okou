@@ -74,7 +74,6 @@ import {
   CHAT_NOTICE_CARD_HEIGHT_CLASS,
   ChatNoticeCard,
 } from "./components/chat-notice-card.tsx";
-import { HostAuthorizationCard } from "./host-authorization-card.tsx";
 import { BankingActionCard } from "./banking-action-card.tsx";
 import { WalletActionCard } from "./wallet-action-card.tsx";
 import { ConnectorAccountActionCard } from "./connector-account-action-card.tsx";
@@ -342,11 +341,7 @@ export function MarkdownCardView({
 type AuthorizationActionCardRef = Extract<
   MarkdownCardRef,
   {
-    kind:
-      | "computer-use-authorization"
-      | "browser-authorization"
-      | "vnc-authorization"
-      | "ssh-authorization";
+    kind: "computer-use-authorization" | "browser-authorization";
   }
 >;
 
@@ -359,10 +354,6 @@ function renderAuthorizationActionCard(
     }
     case "browser-authorization": {
       return <BrowserAuthorizationCard signals={card.signals} />;
-    }
-    case "vnc-authorization":
-    case "ssh-authorization": {
-      return <HostAuthorizationCard signals={card.signals} />;
     }
   }
 }

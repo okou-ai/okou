@@ -138,6 +138,14 @@ export const remoteDevicesContract = c.router({
     body: access,
     responses: { ...errors, 200: device },
   },
+  approveConnection: {
+    method: "POST",
+    path: "/api/chat-threads/:threadId/remote-connection-approval",
+    pathParams: object({ threadId: uuid() }),
+    headers: authHeadersSchema,
+    body: devicePath,
+    responses: { ...errors, 200: device },
+  },
   approve: {
     method: "POST",
     path: "/api/chat-threads/:threadId/remote-device-approval",

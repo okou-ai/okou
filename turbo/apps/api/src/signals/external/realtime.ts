@@ -3,8 +3,6 @@ import { HTTPException } from "hono/http-exception";
 import Ably, { type CapabilityOp } from "ably";
 import { SignJWT } from "jose";
 import type { RunnerBrowserInvalidate } from "@okouai/api-contracts/contracts/runner-browser";
-import type { RunnerSshInvalidate } from "@okouai/api-contracts/contracts/runner-ssh";
-import type { RunnerVncInvalidate } from "@okouai/api-contracts/contracts/runner-vnc";
 import {
   foregroundChannelName,
   mailDraftChangedEvent,
@@ -961,22 +959,6 @@ export async function publishConnectorRuntimeSyncBatch(
       "Ably did not acknowledge the connector runtime sync batch",
     );
   }
-}
-
-export async function publishSshInvalidationToRunnerGroup(
-  group: string,
-  notification: RunnerSshInvalidate,
-): Promise<void> {
-  const channel = ablyClient().channels.get(`runner-group:${group}`);
-  await channel.publish("ssh-authority-invalidated", notification);
-}
-
-export async function publishVncInvalidationToRunnerGroup(
-  group: string,
-  notification: RunnerVncInvalidate,
-): Promise<void> {
-  const channel = ablyClient().channels.get(`runner-group:${group}`);
-  await channel.publish("vnc-authority-invalidated", notification);
 }
 
 export async function publishBrowserInvalidationToRunnerGroup(

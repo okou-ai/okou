@@ -19,40 +19,57 @@ import { contextService, acpContextService } from "../lib/remote/agent-context";
 import { publishSandbox } from "../lib/remote/sandbox-node";
 import { openCliTunnel, type CliTunnel } from "../lib/remote/tunnel";
 import { serveTunnelForward } from "../lib/remote/tunnel-forward";
-import {
-  runDesktopRemoteExec,
-  runSshRemoteExec,
-} from "../lib/remote/exec-client";
+import { runDesktopRemoteExec } from "../lib/remote/exec-client";
 import {
   runDesktopRemoteRsync,
   runRemoteRshBridge,
 } from "../lib/remote/rsync-client";
 import { finalizeActionUrl } from "./connector/action-url";
-import { executeSshFileTransfer } from "./ssh/files";
 
 async function readDirectory() {
   const client = initClient(remoteDevicesContract, await getClientConfig());
   const result = await client.listForRun();
   if (result.status === 404) {
     throw new Error(
-      "Remote device discovery is unavailable for this Run. Use the existing protocol inventory when device access is off.",
+      "Remote device discovery is unavailable for this Run. Start a new Run with remote access enabled.",
     );
   }
   if (result.status !== 200) {
     handleError(result, "Cannot list remote devices");
   }
-  return remoteDevicesContract.listForRun.responses[200].parse(result.body);
+  const { chatThreadId, devices } =
+    remoteDevicesContract.listForRun.responses[200].parse(result.body);
+  // Only connection-scoped responses can carry a grant. A draining API can
+  // still return a legacy group containing one or more unrelated hosts.
+  const connections = devices.flatMap(
+    ({ id, accessAllowed, accessExpiresAt, connections }) => {
+      const [connection] = connections;
+      if (
+        connections.length !== 1 ||
+        !connection ||
+        connection.id !== id ||
+        (connection.kind !== "desktop" && connection.kind !== "ios")
+      ) {
+        return [];
+      }
+      return [
+        {
+          id,
+          kind: connection.kind,
+          displayName: connection.displayName,
+          lastSeenAt: connection.lastSeenAt,
+          accessAllowed,
+          accessExpiresAt,
+        },
+      ];
+    },
+  );
+  return { chatThreadId, connections };
 }
 
-interface ResolvedConnection {
-  readonly id: string;
-  readonly kind: "desktop" | "ios" | "ssh" | "vnc";
-  readonly displayName: string;
-  readonly deviceId: string;
-  readonly deviceDisplayName: string;
-  readonly accessAllowed: boolean;
-  readonly accessExpiresAt: string | null;
-}
+type ResolvedConnection = Awaited<
+  ReturnType<typeof readDirectory>
+>["connections"][number];
 
 async function resolveConnection(
   connectionId: string,
@@ -62,21 +79,12 @@ async function resolveConnection(
       "Invalid --connection-id. Use an exact connection UUID from `okou remote list --json`.",
     );
   }
-  const { devices } = await readDirectory();
-  for (const device of devices) {
-    for (const connection of device.connections) {
-      if (connection.id === connectionId) {
-        return {
-          id: connection.id,
-          kind: connection.kind,
-          displayName: connection.displayName,
-          deviceId: device.id,
-          deviceDisplayName: device.displayName,
-          accessAllowed: device.accessAllowed,
-          accessExpiresAt: device.accessExpiresAt,
-        };
-      }
-    }
+  const { connections } = await readDirectory();
+  const match = connections.find((entry) => {
+    return entry.id === connectionId.toLowerCase();
+  });
+  if (match) {
+    return match;
   }
   throw new Error(
     `Connection ${connectionId} is unavailable in this Run. Run \`okou remote list --json\` to inspect authorized connections.`,
@@ -89,7 +97,7 @@ function assertDeviceAccess(resolved: ResolvedConnection): void {
     Date.parse(resolved.accessExpiresAt) <= Date.now();
   if (!resolved.accessAllowed || expired) {
     throw new Error(
-      `Device "${resolved.deviceDisplayName}" (${resolved.deviceId}) requires approval. Request access with \`okou remote request-access ${resolved.deviceId} --reason "<purpose>"\`.`,
+      `Device "${resolved.displayName}" (${resolved.id}) requires approval. Request access with \`okou remote request-access ${resolved.id} --reason "<purpose>"\`.`,
     );
   }
 }
@@ -190,25 +198,23 @@ export function createRemoteCommand(): Command {
 
   remote
     .command("list")
-    .description(
-      "List configured Remote Devices and their exact connection IDs in this Run",
-    )
-    .option("--json", "Print the device and connection inventory as JSON")
+    .description("List Gateway and phone connections available to this Run")
+    .option("--json", "Print connection inventory as JSON")
     .action(
       withErrorHandler(async (options: { readonly json?: boolean }) => {
-        const { devices } = await readDirectory();
+        const { connections } = await readDirectory();
         if (options.json) {
-          console.log(JSON.stringify({ devices }));
+          console.log(JSON.stringify({ connections }));
           return;
         }
-        if (!devices.length) {
+        if (!connections.length) {
           console.log(
-            "No configured Remote Devices are available in this Run. Add a connection in Remote settings.",
+            "No connections are available in this Run. Sign in on the target computer to register a Gateway.",
           );
           return;
         }
         const now = Date.now();
-        for (const device of devices) {
+        for (const device of connections) {
           const expiry = device.accessExpiresAt;
           const access =
             !device.accessAllowed ||
@@ -217,25 +223,77 @@ export function createRemoteCommand(): Command {
               : expiry === null
                 ? "Always"
                 : `Allowed until ${expiry}`;
-          console.log(`${device.displayName} (${device.id}) · ${access}`);
-          for (const connection of device.connections) {
-            console.log(
-              `  ${connection.kind}: ${connection.displayName} (${connection.id})`,
-            );
-          }
+          console.log(
+            `${device.kind}: ${device.displayName} (${device.id}) · ${access}`,
+          );
         }
         console.log(
-          "Use --connection-id with `okou remote exec`, `okou remote upload`, `okou remote download`, or `okou remote pipe` (Desktop/Gateway). Request device access with `okou remote request-access`.",
+          "Use --connection-id with `okou remote exec`, `okou remote upload`, `okou remote download`, or `okou remote pipe` (Desktop/Gateway). Request connection access with `okou remote request-access`.",
         );
       }),
     );
 
   remote
+    .command("show")
+    .argument("<connection-id>")
+    .option("--json")
+    .action(
+      withErrorHandler(async (id: string, options: { json?: boolean }) => {
+        const { connections } = await readDirectory();
+        const connection = connections.find((item) => {
+          return item.id === id.toLowerCase();
+        });
+        if (!connection) throw new Error("Connection unavailable in this Run");
+        console.log(
+          options.json
+            ? JSON.stringify(connection)
+            : `${connection.displayName} (${connection.id}) · ${connection.accessAllowed ? (connection.accessExpiresAt ?? "Always") : "Off"}`,
+        );
+      }),
+    );
+  remote
+    .command("rename")
+    .argument("<connection-id>")
+    .argument("<name>")
+    .action(
+      withErrorHandler(async (id: string, name: string) => {
+        const client = initClient(
+          remoteDevicesContract,
+          await getClientConfig(),
+        );
+        const result = await client.rename({
+          params: { deviceId: uuid().parse(id) },
+          body: { displayName: name },
+        });
+        if (result.status !== 200) handleError(result, "Cannot rename Gateway");
+        console.log(JSON.stringify(result.body));
+      }),
+    );
+  remote
+    .command("delete")
+    .argument("<connection-id>")
+    .action(
+      withErrorHandler(async (id: string) => {
+        const client = initClient(
+          remoteDevicesContract,
+          await getClientConfig(),
+        );
+        const result = await client.delete({
+          params: { deviceId: uuid().parse(id) },
+        });
+        if (result.status !== 204) handleError(result, "Cannot delete Gateway");
+        console.log("Gateway deleted");
+      }),
+    );
+  remote
     .command("request-access")
     .description(
-      "Ask the owner to allow one Remote Device for one hour across their Chats",
+      "Ask the owner to allow one connection for one hour across their Chats",
     )
-    .argument("<device-id>", "Exact device ID from okou remote list --json")
+    .argument(
+      "<connection-id>",
+      "Exact connection ID from okou remote list --json",
+    )
     .requiredOption(
       "--reason <reason>",
       "Why the task needs this device (1–500 characters)",
@@ -260,8 +318,8 @@ export function createRemoteCommand(): Command {
             actionId: randomUUID(),
             reason: options.reason,
           });
-          const { chatThreadId, devices } = await readDirectory();
-          const device = devices.find(({ id }) => {
+          const { chatThreadId, connections } = await readDirectory();
+          const device = connections.find(({ id }) => {
             return id === action.deviceId;
           });
           if (!device) {
@@ -273,7 +331,7 @@ export function createRemoteCommand(): Command {
             `/chats/${chatThreadId}`,
             await getPlatformOrigin(),
           );
-          url.searchParams.set("remoteDeviceApproval", device.id);
+          url.searchParams.set("remoteConnectionApproval", device.id);
           url.searchParams.set("reason", action.reason);
           url.searchParams.set("actionId", action.actionId);
           const authorizationUrl = finalizeActionUrl(
@@ -286,16 +344,14 @@ export function createRemoteCommand(): Command {
           if (options.json) {
             console.log(
               JSON.stringify({
-                deviceId: device.id,
+                connectionId: device.id,
                 displayName: device.displayName,
                 authorizationUrl,
               }),
             );
             return;
           }
-          console.log(
-            `Review one hour of access to ${device.displayName} and all its connections:`,
-          );
+          console.log(`Review one hour of access to ${device.displayName}:`);
           console.log(authorizationUrl);
           console.log(
             "Share this exact URL in the current Chat for the owner's confirmation.",
@@ -307,11 +363,11 @@ export function createRemoteCommand(): Command {
   remote
     .command("exec")
     .description(
-      "Execute a command on a Desktop/Gateway or SSH connection with live output streaming",
+      "Execute a command on a Desktop/Gateway connection with live output streaming",
     )
     .requiredOption(
       "--connection-id <id>",
-      "Exact Desktop or SSH connection ID from okou remote list --json",
+      "Exact Desktop connection ID from okou remote list --json",
     )
     .requiredOption(
       "--reason <reason>",
@@ -349,7 +405,7 @@ export function createRemoteCommand(): Command {
     .addHelpText(
       "after",
       `
-Routes automatically by --connection-id (Desktop/Gateway over node tunnel, or SSH).
+Routes automatically by --connection-id (Desktop/Gateway over node tunnel).
 Fast commands print raw stdout/stderr directly and exit with the remote exit code.
 Slow or large commands print a preview and continue streaming into:
   /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.json}
@@ -406,22 +462,8 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
             process.exitCode = outcome.exitCode;
             return;
           }
-          if (resolved.kind === "ssh") {
-            assertCapability("ssh:write", "SSH remote exec");
-            const outcome = await runSshRemoteExec({
-              connectionId: resolved.id,
-              command: resolvedCommand,
-              cwd: options.cwd,
-              waitSeconds: options.wait,
-              maxOutputBytes: options.maxOutput,
-              maxTransferBytes: options.maxTransfer,
-              outFile: options.out,
-            });
-            process.exitCode = outcome.exitCode;
-            return;
-          }
           throw new Error(
-            `\`okou remote exec\` is supported for Desktop and SSH connections, not "${resolved.kind}".`,
+            `\`okou remote exec\` is supported for Desktop connections, not "${resolved.kind}".`,
           );
         },
       ),
@@ -430,11 +472,11 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
   remote
     .command("upload")
     .description(
-      "Upload a file or directory to a Desktop/Gateway (rsync over the node tunnel) or SSH (SFTP) connection",
+      "Upload a file or directory to a Desktop/Gateway (rsync over the node tunnel) connection",
     )
     .requiredOption(
       "--connection-id <id>",
-      "Exact Desktop or SSH connection ID from okou remote list --json",
+      "Exact Desktop connection ID from okou remote list --json",
     )
     .requiredOption(
       "--reason <reason>",
@@ -443,7 +485,6 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
     )
     .argument("<local-path>", "Local source file (or directory for Desktop)")
     .argument("<remote-path>", "Destination path on the remote computer")
-    .option("--overwrite", "Replace an existing destination file (SSH)")
     .action(
       withErrorHandler(
         async (
@@ -452,7 +493,6 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
           options: {
             readonly connectionId: string;
             readonly reason: string;
-            readonly overwrite?: boolean;
           },
         ) => {
           const resolved = await resolveConnection(options.connectionId);
@@ -472,19 +512,8 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
             console.log(`Uploaded ${localPath} -> ${remotePath}`);
             return;
           }
-          if (resolved.kind === "ssh") {
-            assertCapability("ssh:write", "SSH remote upload");
-            await executeSshFileTransfer({
-              direction: "upload",
-              connectionId: resolved.id,
-              localPath,
-              remotePath,
-              overwrite: options.overwrite,
-            });
-            return;
-          }
           throw new Error(
-            `\`okou remote upload\` is supported for Desktop and SSH connections, not "${resolved.kind}".`,
+            `\`okou remote upload\` is supported for Desktop connections, not "${resolved.kind}".`,
           );
         },
       ),
@@ -493,11 +522,11 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
   remote
     .command("download")
     .description(
-      "Download a file or directory from a Desktop/Gateway (rsync over the node tunnel) or SSH (SFTP) connection",
+      "Download a file or directory from a Desktop/Gateway (rsync over the node tunnel) connection",
     )
     .requiredOption(
       "--connection-id <id>",
-      "Exact Desktop or SSH connection ID from okou remote list --json",
+      "Exact Desktop connection ID from okou remote list --json",
     )
     .requiredOption(
       "--reason <reason>",
@@ -506,7 +535,6 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
     )
     .argument("<remote-path>", "Source path on the remote computer")
     .argument("<local-path>", "Local destination path in the sandbox")
-    .option("--overwrite", "Replace an existing local file (SSH)")
     .action(
       withErrorHandler(
         async (
@@ -515,7 +543,6 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
           options: {
             readonly connectionId: string;
             readonly reason: string;
-            readonly overwrite?: boolean;
           },
         ) => {
           const resolved = await resolveConnection(options.connectionId);
@@ -535,19 +562,8 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
             console.log(`Downloaded ${remotePath} -> ${localPath}`);
             return;
           }
-          if (resolved.kind === "ssh") {
-            assertCapability("ssh:write", "SSH remote download");
-            await executeSshFileTransfer({
-              direction: "download",
-              connectionId: resolved.id,
-              localPath,
-              remotePath,
-              overwrite: options.overwrite,
-            });
-            return;
-          }
           throw new Error(
-            `\`okou remote download\` is supported for Desktop and SSH connections, not "${resolved.kind}".`,
+            `\`okou remote download\` is supported for Desktop connections, not "${resolved.kind}".`,
           );
         },
       ),

@@ -19,7 +19,6 @@ import { isUniqueViolation } from "../../lib/pg-errors";
 import { settle } from "../utils";
 import { encryptStoredSecretValue } from "./crypto.utils";
 import { publishCloudflareAccessClientInvalidation } from "./cloudflare-access-client-invalidation.service";
-import { sshCreationResult } from "./ssh-creation.service";
 import { commitNetworkConfigMutation$ } from "./network-config-mutation.service";
 import {
   networkConfigListReads,
@@ -33,7 +32,6 @@ import {
   presentNetworkReference,
   type NetworkReference,
 } from "./network-config-model";
-import { publishNetworkHostInvalidation$ } from "./network-config-invalidation.service";
 import {
   publishConnectorRuntimeSyncWakeups$,
   reportConnectorRuntimeWakeupDiscoveryFailure,
@@ -260,11 +258,13 @@ export const createCloudflareAccessConfig$ = command(
       })
       .from(cloudflareAccessConfigs)
       .where(eq(cloudflareAccessConfigs.id, args.id));
-    const creation = sshCreationResult(owner, existing);
-    if (!creation.ok) {
+    if (
+      existing &&
+      (existing.orgId !== owner.orgId || existing.userId !== owner.userId)
+    ) {
       return cloudflareAccessFailure("resourceIdConflict");
     }
-    if (!creation.value) {
+    if (existing) {
       return { ok: true as const, value: undefined };
     }
     // The primary key, not the unlocked preflight, arbitrates concurrent creates.
@@ -287,8 +287,9 @@ export const createCloudflareAccessConfig$ = command(
         })
         .from(cloudflareAccessConfigs)
         .where(eq(cloudflareAccessConfigs.id, args.id));
-      const creation = sshCreationResult(owner, existing);
-      return creation.ok && existing
+      return existing &&
+        existing.orgId === owner.orgId &&
+        existing.userId === owner.userId
         ? { ok: true as const, value: undefined }
         : cloudflareAccessFailure("resourceIdConflict");
     }
@@ -319,10 +320,7 @@ const publishUpdateInvalidation$ = command(
     },
   ) => {
     await publishCloudflareAccessClientInvalidation(args.actor, args.scope);
-    await set(publishNetworkHostInvalidation$, {
-      orgId: args.actor.orgId,
-      hosts: args.affectedHosts,
-    });
+
     if (args.scope === "organization" && args.rotatedConfigId) {
       const references = cloudflareCustomConnectorReferencesQuery(
         args.actor.orgId,
@@ -385,11 +383,7 @@ const renameCloudflareAccessConfig$ = command(
         )
         .returning({ ...metadata }),
     );
-    const hosts = networkReferencesQuery(
-      "cloudflare_access",
-      args.owner.orgId,
-      args.configId,
-    ).as("renamed_cloudflare_hosts");
+    const hosts = networkReferencesQuery().as("renamed_cloudflare_hosts");
     const rows = await db
       .with(renamed)
       .select({
@@ -573,11 +567,7 @@ const previewCloudflareAccessImpact$ = command(
     if (args.owner.orgRole !== "admin") {
       return cloudflareAccessFailure("forbidden");
     }
-    const query = networkReferencesQuery(
-      "cloudflare_access",
-      args.owner.orgId,
-      args.configId,
-    ).as("cloudflare_impact_hosts");
+    const query = networkReferencesQuery().as("cloudflare_impact_hosts");
     const hosts = await db.select().from(query);
     const customConnectors = await db
       .select()

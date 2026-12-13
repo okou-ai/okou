@@ -1091,6 +1091,25 @@ async fn expired_session_tickets_reject_new_streams_until_reauth() {
 }
 
 #[tokio::test]
+async fn owner_grant_expiry_closes_the_session_even_after_ticket_renewal() {
+    let node = start_node().await;
+    let mut client = Client::connect(node.port).await;
+    let end = now_unix() + 2;
+    let grant = sign_payload(json!({
+        "iss": "okou-api", "aud": NODE_ID, "sub": "org_1:user_1", "scope": ["svc:meta"],
+        "iat": now_unix(), "exp": end, "access_exp": end, "jti": uuid::Uuid::new_v4().to_string(),
+    }));
+    client.hello(&grant, "cli").await;
+    let reply = client
+        .exchange(Control::Reauth {
+            ticket: ticket(&["svc:meta"]),
+        })
+        .await;
+    assert!(matches!(reply, Control::ReauthOk { .. }));
+    assert!(client.closed().await);
+}
+
+#[tokio::test]
 async fn access_revocation_closes_every_session() {
     let node = start_node().await;
     let mut first = Client::connect(node.port).await;

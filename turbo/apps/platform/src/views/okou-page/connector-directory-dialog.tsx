@@ -23,10 +23,6 @@ import type { PlatformConnectorCatalogStatusItem } from "../../signals/connector
 import { connectedConnectorTargetKeys$ } from "../../signals/okou-page/connector-accounts.ts";
 import { cancelCustomConnectorConnection$ } from "../../signals/okou-page/settings/custom-connectors.ts";
 import { cancelBuiltinConnectorConnection$ } from "../../signals/okou-page/settings/connectors.ts";
-import { vncSummary$ } from "../../signals/vnc.ts";
-import { VncConnectorCard } from "./components/settings/vnc-connector-card.tsx";
-import { VncLoadError } from "./vnc-load-error.tsx";
-import { sshSummary$ } from "../../signals/ssh.ts";
 import { RailPager } from "./rail-pager.tsx";
 import { CATEGORY_RAIL_FADE, RAIL_ROOT_CLASS } from "./rail-boundary.ts";
 import { RailViewport } from "./rail-viewport.tsx";
@@ -45,19 +41,16 @@ import {
   ConnectorShelfChips,
   ConnectorShelfSection,
 } from "./components/settings/connector-shelf.tsx";
-import { SshLoadError } from "./ssh-load-error.tsx";
 import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
 import { customConnectorTarget } from "./components/settings/custom-connector-display.ts";
 import type { ConnectorConnectHandlers } from "./components/settings/launch-connector-connect.ts";
 import { ConnectorDetailPanel } from "./connector-directory-detail.tsx";
-import { SshConnectorCard } from "./components/settings/ssh-connector-card.tsx";
 import {
   buildConnectorDirectoryModel,
   type ConnectorDirectoryModel,
 } from "./connector-directory-model.ts";
 
 /** SSH and VNC sit in the directory under a category of their own. */
-const REMOTE_ACCESS_CATEGORY = "remote-access";
 
 /**
  * The scroll region runs to the sheet edge and fades into it at both ends.
@@ -405,46 +398,8 @@ function DirectoryCategoryChips({
   );
 }
 
-function DirectoryRemoteStatuses({
-  ssh,
-  vnc,
-}: {
-  readonly ssh: React.ReactNode;
-  readonly vnc: React.ReactNode;
-}) {
-  return (
-    <>
-      {ssh}
-      {vnc}
-    </>
-  );
-}
-
-function DirectoryRemoteCards({
-  showSsh,
-  showVnc,
-}: {
-  readonly showSsh: boolean;
-  readonly showVnc: boolean;
-}) {
-  const { t } = useTranslation();
-  if (!showSsh && !showVnc) {
-    return null;
-  }
-  return (
-    <DirectorySection title={t("connectors.catalog.remoteAccess")}>
-      {showSsh && <SshConnectorCard />}
-      {showVnc && <VncConnectorCard />}
-    </DirectorySection>
-  );
-}
-
 function DirectoryDiscoverPanel({
   model,
-  showSsh,
-  showVnc,
-  sshStatus,
-  vncStatus,
   renderCard,
   search,
   category,
@@ -452,10 +407,6 @@ function DirectoryDiscoverPanel({
   onCreateCustom,
 }: {
   readonly model: ConnectorDirectoryModel;
-  readonly showSsh: boolean;
-  readonly showVnc: boolean;
-  readonly sshStatus: React.ReactNode;
-  readonly vncStatus: React.ReactNode;
   readonly renderCard: RenderConnectorCard;
   readonly search: string;
   readonly category: string | null;
@@ -463,14 +414,7 @@ function DirectoryDiscoverPanel({
   readonly onCreateCustom: () => void;
 }) {
   const { t } = useTranslation();
-  if (
-    model.discover.length === 0 &&
-    model.matchedConnected.length === 0 &&
-    !showSsh &&
-    !showVnc &&
-    !sshStatus &&
-    !vncStatus
-  ) {
+  if (model.discover.length === 0 && model.matchedConnected.length === 0) {
     return (
       <>
         <DirectoryNoResults
@@ -495,7 +439,6 @@ function DirectoryDiscoverPanel({
   ) {
     return (
       <>
-        <DirectoryRemoteStatuses ssh={sshStatus} vnc={vncStatus} />
         {model.matchedConnected.length > 0 && (
           <DirectorySection
             connectorGroupKey={model.matchedConnected
@@ -526,13 +469,11 @@ function DirectoryDiscoverPanel({
             })}
           </DirectorySection>
         )}
-        <DirectoryRemoteCards showSsh={showSsh} showVnc={showVnc} />
       </>
     );
   }
   return (
     <>
-      <DirectoryRemoteStatuses ssh={sshStatus} vnc={vncStatus} />
       {model.shelfLayout.shelves.map((shelf) => {
         return (
           <ConnectorShelfSection
@@ -552,7 +493,6 @@ function DirectoryDiscoverPanel({
         chips={model.shelfLayout.chips}
         onSelect={onSelectCategory}
       />
-      <DirectoryRemoteCards showSsh={showSsh} showVnc={showVnc} />
     </>
   );
 }
@@ -679,10 +619,6 @@ function DirectoryToolbar({
 
 function DirectoryBody({
   tab,
-  showSsh,
-  showVnc,
-  sshStatus,
-  vncStatus,
   loading,
   accountStatus,
   customStatus,
@@ -696,10 +632,6 @@ function DirectoryBody({
   connecting,
 }: {
   readonly tab: ConnectorDirectoryTab;
-  readonly showSsh: boolean;
-  readonly showVnc: boolean;
-  readonly sshStatus: React.ReactNode;
-  readonly vncStatus: React.ReactNode;
   readonly loading: boolean;
   readonly accountStatus: React.ReactNode;
   readonly customStatus: React.ReactNode;
@@ -717,21 +649,11 @@ function DirectoryBody({
   }
   if (tab === "discover") {
     if (accountStatus) {
-      return (
-        <>
-          {accountStatus}
-          <DirectoryRemoteStatuses ssh={sshStatus} vnc={vncStatus} />
-          <DirectoryRemoteCards showSsh={showSsh} showVnc={showVnc} />
-        </>
-      );
+      return accountStatus;
     }
     return (
       <DirectoryDiscoverPanel
         model={model}
-        showSsh={showSsh}
-        showVnc={showVnc}
-        sshStatus={sshStatus}
-        vncStatus={vncStatus}
         renderCard={renderCard}
         search={search}
         category={category}
@@ -760,51 +682,6 @@ function DirectoryBody({
       )}
     </>
   );
-}
-
-function useDirectorySshDiscovery(search: string, category: string | null) {
-  const { t } = useTranslation();
-  const sshSummary = useLoadable(sshSummary$);
-  const matchesCategory =
-    category === null || category === REMOTE_ACCESS_CATEGORY;
-  const normalizedSearch = search.trim().toLowerCase();
-  const matchesSsh = matchesCategory && "ssh".includes(normalizedSearch);
-  const sshAvailable =
-    sshSummary.state === "hasData" && sshSummary.data?.configuredCount === 0;
-  const sshStatus = !matchesSsh ? null : sshSummary.state === "hasError" ? (
-    <SshLoadError />
-  ) : sshSummary.state === "loading" ? (
-    <LoadingSkeleton label={t("ssh.loading")} variant="cards" count={1} />
-  ) : null;
-  return {
-    showSsh: sshAvailable && matchesSsh,
-    sshAvailable,
-    sshStatus,
-  };
-}
-
-function useDirectoryVncDiscovery(search: string, category: string | null) {
-  const { t } = useTranslation();
-  const vncSummary = useLoadable(vncSummary$);
-  const matchesCategory =
-    category === null || category === REMOTE_ACCESS_CATEGORY;
-  const matchesVnc =
-    matchesCategory &&
-    `vnc ${t("vnc.description")}`
-      .toLowerCase()
-      .includes(search.trim().toLowerCase());
-  const vncAvailable =
-    vncSummary.state === "hasData" && vncSummary.data?.configuredCount === 0;
-  const vncStatus = !matchesVnc ? null : vncSummary.state === "hasError" ? (
-    <VncLoadError />
-  ) : vncSummary.state === "loading" ? (
-    <LoadingSkeleton label={t("vnc.loading")} variant="cards" count={1} />
-  ) : null;
-  return {
-    showVnc: vncAvailable && matchesVnc,
-    vncAvailable,
-    vncStatus,
-  };
 }
 
 function DirectoryBrowseView({
@@ -836,32 +713,6 @@ function DirectoryBrowseView({
   readonly connecting: boolean;
   readonly onConnectCustom: (connector: CustomConnectorResponse) => void;
 }) {
-  const { t } = useTranslation();
-  const { showSsh, sshAvailable, sshStatus } = useDirectorySshDiscovery(
-    search,
-    category,
-  );
-  const { showVnc, vncAvailable, vncStatus } = useDirectoryVncDiscovery(
-    search,
-    category,
-  );
-  const remoteAccessLabel = t("connectors.catalog.remoteAccess");
-  // The chip row comes from the browse response, not from what is currently
-  // shown: a chip row that empties itself when you pick a chip cannot be used
-  // to pick another one.
-  const sections =
-    sshAvailable || vncAvailable
-      ? [
-          ...model.chipSections,
-          {
-            category: REMOTE_ACCESS_CATEGORY,
-            label: remoteAccessLabel,
-            menuLabel: remoteAccessLabel,
-            groupId: null,
-            connectors: [],
-          },
-        ]
-      : model.chipSections;
   return (
     <>
       <DirectoryToolbar
@@ -878,16 +729,8 @@ function DirectoryBrowseView({
       />
       {tab === "discover" && (
         <DirectoryCategoryChips
-          sections={sections}
-          categoryCounts={
-            sshAvailable || vncAvailable
-              ? {
-                  ...categoryCounts,
-                  [REMOTE_ACCESS_CATEGORY]:
-                    Number(sshAvailable) + Number(vncAvailable),
-                }
-              : categoryCounts
-          }
+          sections={model.chipSections}
+          categoryCounts={categoryCounts}
           selected={category}
           onSelect={(next) => {
             onUpdateState({
@@ -905,10 +748,6 @@ function DirectoryBrowseView({
         <DirectoryBody
           connecting={connecting}
           tab={tab}
-          showSsh={showSsh}
-          showVnc={showVnc}
-          sshStatus={sshStatus}
-          vncStatus={vncStatus}
           loading={loading}
           accountStatus={accountStatus}
           customStatus={customStatus}

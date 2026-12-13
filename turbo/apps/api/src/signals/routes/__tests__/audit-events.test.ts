@@ -1,3 +1,4 @@
+import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
@@ -16,7 +17,6 @@ import { customConnectorsValuesSetRoutes } from "../custom-connectors-values-set
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 import { UNKNOWN_PERMISSION_GRANT } from "@okouai/connectors/firewall-types";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
-import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { mockNow, now } from "../../../lib/time";
@@ -26,10 +26,8 @@ import { builtinConnectorsRoutes } from "../connectors";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { connectorPermissionsRoutes } from "../connector-permissions";
 import { remoteDevicesRoutes } from "../remote-devices";
-import { sshConnectionsRoutes } from "../ssh-connections";
 import { createRouteMocks } from "./helpers/route-test";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
-import { inlineSshKey } from "./helpers/ssh-credential";
 
 const context = testContext();
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
@@ -267,32 +265,15 @@ describe("member audit history", () => {
       [FeatureSwitchKey.RemoteDevices]: true,
     });
     await signIn(owner);
-    const deviceId = randomUUID();
+
     const devices = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,
     );
-    await accept(
-      devices.create({
-        headers,
-        body: { id: deviceId, displayName: "Build server" },
-      }),
-      [201],
-    );
-    const connectionId = randomUUID();
-    await accept(
-      setupApp({ context, routes: sshConnectionsRoutes })(
-        sshConnectionsContract,
-      ).create({
-        headers,
-        body: {
-          id: connectionId,
-          remoteDeviceId: deviceId,
-          displayName: "Build SSH",
-          host: "build.example.test",
-          credential: inlineSshKey("deploy", `key-${randomUUID()}`),
-        },
-      }),
-      [201],
+    const { hostId: deviceId } = await createComputerUseBddApi(
+      context,
+    ).startComputerUseHost(
+      { ...owner, email: "member@example.test", orgRole: "org:member" },
+      { hostName: "Build server" },
     );
     await accept(
       devices.rename({
@@ -355,21 +336,20 @@ describe("member audit history", () => {
       ).create({ headers, body: { model: null } }),
       [201],
     );
-    const deviceId = randomUUID();
+
     const devices = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,
     );
-    await accept(
-      devices.create({
-        headers,
-        body: { id: deviceId, displayName: "Approval device" },
-      }),
-      [201],
+    const { hostId: deviceId } = await createComputerUseBddApi(
+      context,
+    ).startComputerUseHost(
+      { ...owner, email: "member@example.test", orgRole: "org:member" },
+      { hostName: "Approval device" },
     );
     const approve = async () => {
       return (
         await accept(
-          devices.approve({
+          devices.approveConnection({
             headers,
             params: { threadId: thread.body.id },
             body: { deviceId },
@@ -414,7 +394,7 @@ describe("member audit history", () => {
       accessExpiresAt: null,
     });
     await accept(
-      devices.approve({
+      devices.approveConnection({
         headers,
         params: { threadId: randomUUID() },
         body: { deviceId },
@@ -471,13 +451,12 @@ describe("member audit history", () => {
     const devices = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,
     );
-    const deviceId = randomUUID();
-    await accept(
-      devices.create({
-        headers,
-        body: { id: deviceId, displayName: "Initial Mac" },
-      }),
-      [201],
+
+    const { hostId: deviceId } = await createComputerUseBddApi(
+      context,
+    ).startComputerUseHost(
+      { ...owner, email: "member@example.test", orgRole: "org:member" },
+      { hostName: "Initial Mac" },
     );
     await accept(
       devices.rename({

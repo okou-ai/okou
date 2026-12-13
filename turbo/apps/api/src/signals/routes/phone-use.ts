@@ -3,7 +3,6 @@ import {
   auditDetailsSql,
   remoteConnectionAuditSql,
 } from "../services/audit-event-sql";
-import { publishRemoteConnectionDevice } from "../services/remote-device-publication";
 import { joinAll, settle } from "../utils";
 import { createHash, randomUUID } from "node:crypto";
 import { command, type Command } from "ccstate";
@@ -30,8 +29,8 @@ import {
 } from "@okouai/api-contracts/contracts/phone-use";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { phoneUseDevices as devices } from "@okouai/db/runtime/phone-use";
 import {
-  phoneUseDevices as devices,
   phoneUseGrants as grants,
   phoneUseOperations as operations,
 } from "@okouai/db/schema/phone-use";
@@ -446,15 +445,15 @@ const register$ = command(async ({ get, set }, signal: AbortSignal) => {
     lastSeenAt: nowDate(),
   };
   const db = set(writeDb$);
-  const candidateId = randomUUID();
   const paired = db.$with("registered_phone_use_device").as(
     db
       .insert(devices)
-      .values({ ...values, remoteDeviceId: candidateId })
+      .values(values)
       .onConflictDoUpdate({
         target: [devices.orgId, devices.userId, devices.installationId],
         set: {
           ...values,
+          displayName: sql`CASE WHEN ${devices.nameCustomized} THEN ${devices.displayName} ELSE ${values.displayName} END`,
           generation: sql`${devices.generation}+1`,
         },
       })
@@ -467,13 +466,7 @@ const register$ = command(async ({ get, set }, signal: AbortSignal) => {
         ).as("audit_event_id"),
       }),
   );
-  const published = publishRemoteConnectionDevice(
-    db,
-    paired,
-    values.displayName,
-    candidateId,
-  );
-  const [device] = await db.with(paired, published).select().from(paired);
+  const [device] = await db.with(paired).select().from(paired);
   signal.throwIfAborted();
   if (!device) {
     throw new Error("Device registration returned no row");
@@ -1536,7 +1529,7 @@ const complete$ = command(async ({ get, set }, signal: AbortSignal) => {
             type: "remote_device",
             action: "operation.completed",
             runId: operations.runId,
-            deviceId: device.remoteDeviceId,
+            deviceId: device.id,
             connectionId: device.id,
             connectionKind: "ios",
             sourceEventId: sql`'ios:' || ${operations.id}::text || ':' || ${operations.status}`,

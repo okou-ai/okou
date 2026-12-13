@@ -4,10 +4,8 @@ import { sshChangedPayloadSchema } from "@okouai/api-contracts/validators/ssh-ac
 import { currentOrgInfo$ } from "./auth.ts";
 import { invalidateCloudflareAccess$ } from "./cloudflare-access.ts";
 import { setAblyPayloadLoop$ } from "./realtime.ts";
-import { invalidateSsh$ } from "./ssh.ts";
 import { invalidateTailscale$ } from "./tailscale.ts";
 import { onRef } from "./utils.ts";
-import { invalidateVnc$ } from "./vnc.ts";
 
 function createManagementPanelSubscription(
   refresh$: Command<void, []>,
@@ -45,12 +43,6 @@ function createManagementPanelSubscription(
     }),
   );
 }
-
-// VNC inventory has no browser change event. Refresh it on entry independently of SSH.
-export const mountRemoteControlPanel$ = createManagementPanelSubscription(
-  invalidateSsh$,
-  invalidateVnc$,
-);
 
 const refreshPrivateNetworkUsage$ = command(({ set }) => {
   set(invalidateCloudflareAccess$);

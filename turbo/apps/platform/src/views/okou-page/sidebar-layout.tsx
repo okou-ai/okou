@@ -74,13 +74,11 @@ import {
 } from "./pwa-navigation.tsx";
 import { ChatThreadDialogs } from "./sidebar-threads.tsx";
 import { NotFoundPage } from "../not-found-page.tsx";
-import { ThreadRemoteAccessDialog } from "./remote-access-controls.tsx";
 import { ChatForwardDialogMount } from "./chat-feedback-selection.tsx";
 
 function ThreadComposerDialogs({ thread }: { thread: ChatPanelSignals }) {
   return (
     <>
-      <ThreadRemoteAccessDialog signals={thread.composer} />
       <ChatForwardDialogMount feedback={thread.feedback} />
     </>
   );

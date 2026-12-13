@@ -9,7 +9,6 @@ import { mailCommand } from "../mail";
 import { presentationCommand as presentationRenderCommand } from "../presentation";
 import { presentationTemplateCommand } from "../presentation-template";
 import { resourceCommand } from "../resource";
-import { sshCommand } from "../ssh";
 import { webCommand } from "../web";
 import { workflowCommand } from "../workflow";
 
@@ -64,50 +63,6 @@ afterAll(() => {
 });
 
 describe("agent-facing operational CLI help", () => {
-  it("routes SSH work through current inventory and exposes uncertainty and resource limits", async () => {
-    const root = await helpFor(sshCommand);
-    expect(root).toContain("okou ssh host list --json");
-    expect(root).toContain("relevant subcommand's --help before use");
-    expect(root).toContain(
-      "okou ssh exec <connection-id> --command <command> --json",
-    );
-    expect(root).toContain("okou ssh session --help");
-    expect(root).toContain("okou ssh session read --help");
-    expect(root).toContain(
-      "okou ssh upload <connection-id> <local-file> <remote-file> --json",
-    );
-    expect(root).toContain(
-      "okou ssh download <connection-id> <remote-file> <local-file> --json",
-    );
-    expect(root).toContain("least-privilege remote SSH user");
-    expect(root).toContain("unexpected key requires owner verification");
-    expect(root).toContain("effects=unknown");
-    expect(root).toContain("execution authority is cached for this Run");
-    expect(root).toContain("missed notification can leave stale authority");
-
-    const read = await helpFor(sshCommand, ["session", "read"]);
-    expect(read).toContain("Only 2 reads per Run");
-    expect(read).toContain("Exit 0 means the read succeeded");
-    expect(read).toContain("Follow next_command and next_cursor");
-    expect(read).toContain("exact base64 chunks");
-
-    const write = await helpFor(sshCommand, ["session", "write"]);
-    expect(write).toContain("actual newline");
-    expect(write).toContain("okou ssh session list --json");
-    expect(write).toContain("Never automatically replay the input");
-
-    const signal = await helpFor(sshCommand, ["session", "signal"]);
-    expect(signal).toContain("does not confirm remote handling or effects");
-    expect(signal).toContain("okou ssh session status <session-id> --json");
-    expect(signal).toContain("Never automatically replay the signal");
-
-    const upload = await helpFor(sshCommand, ["upload"]);
-    expect(upload).toContain("1 GiB (1,073,741,824 bytes)");
-    expect(upload).toContain("shared by uploads and downloads");
-    expect(upload).toContain("streamed-byte SHA-256");
-    expect(upload).toContain("inspect the destination first");
-  });
-
   it("keeps connector account and permission recovery on exact diagnosed values", async () => {
     const root = await helpFor(connectorCommand);
     expect(root).toContain("exact returned connectionId");
