@@ -16,7 +16,10 @@ import {
   connectorsSearch$,
   setConnectorsSearch$,
 } from "../../signals/okou-page/settings/connectors.ts";
-import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
+import {
+  remoteDeviceDirectory$,
+  remoteHostStatusEnabled$,
+} from "../../signals/remote-devices.ts";
 import { ConnectorDirectorySearch } from "./connector-directory-controls.tsx";
 import { RemoteControlPanel } from "./connectors-remote-panels.tsx";
 
@@ -94,18 +97,27 @@ function ResourceControls() {
 export function RemoteAccessDirectory() {
   const session = useGet(authenticatedSessionKey$);
   const { t } = useTranslation();
+  const rows = useLastResolved(remoteHostStatusEnabled$);
   return session ? (
     <div key={session} className="@container grid min-w-0 gap-4">
       <div className="flex min-w-0 flex-wrap items-center gap-3">
-        <h2
-          id="remote-resource-heading"
-          className="flex items-center gap-2 text-sm font-medium"
-        >
-          {t(($) => {
-            return $.remoteAccessDirectory.devices;
-          })}
-          <DeviceCount />
-        </h2>
+        {rows ? (
+          <p className="text-xs text-muted-foreground">
+            {t(($) => {
+              return $.remoteDevices.accessScope;
+            })}
+          </p>
+        ) : (
+          <h2
+            id="remote-resource-heading"
+            className="flex items-center gap-2 text-sm font-medium"
+          >
+            {t(($) => {
+              return $.remoteAccessDirectory.devices;
+            })}
+            <DeviceCount />
+          </h2>
+        )}
         <ResourceControls />
       </div>
       <RemoteControlPanel />

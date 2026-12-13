@@ -288,6 +288,43 @@ test("device access changes after choosing a duration and displays until yyyy-MM
   ]);
 });
 
+test("a device row lets the owner grant and revoke access from the same menu", async () => {
+  const user = userEvent.setup();
+  let device = {
+    id: deviceId,
+    displayName: "Studio Mac",
+    accessAllowed: false,
+    accessExpiresAt: null as string | null,
+    connections: [],
+  };
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, { enabled: [FeatureSwitchKey.RemoteHostStatus] });
+  });
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, { devices: [device] });
+  });
+  context.mocks.api(remoteDevicesContract.setAccess, ({ body, respond }) => {
+    device = {
+      ...device,
+      accessAllowed: body.mode !== "denied",
+      accessExpiresAt:
+        body.mode === "for"
+          ? new Date(now() + body.hours * 3_600_000).toISOString()
+          : null,
+    };
+    return respond(200, device);
+  });
+  await setupPage({ context, path: "/connectors?scope=remote-control" });
+  await user.click(await screen.findByText("Studio Mac"));
+  await expect(screen.findByText("Rename")).resolves.toBeInTheDocument();
+  expect(screen.getByText("Delete device")).toBeInTheDocument();
+  await user.click(screen.getByText("Allow for 1h"));
+  const granted = await screen.findByLabelText(/Access for Studio Mac, until/);
+  await user.click(granted);
+  await user.click(await screen.findByText("Off"));
+  await expect(screen.findByText("Access off")).resolves.toBeInTheDocument();
+});
+
 test("Remote access shows the paired computer's Ably latency independently of its grant", async () => {
   const id = "d0000000-0000-4000-8000-000000000002";
   const displayName = "Build Mac";
@@ -332,13 +369,24 @@ test("Remote access shows the paired computer's Ably latency independently of it
     return respond(200, { hosts: [current] });
   });
   await setupPage({ context, path: "/connectors?scope=remote-control" });
-  await screen.findByText("Online · Ably 37 ms");
+  await screen.findByText("37 ms");
+  expect(screen.getByText("Good")).toBeInTheDocument();
+  expect(screen.getByText("Online")).toBeInTheDocument();
   expect(
     screen.getByLabelText("Access for Build Mac, Off"),
   ).toBeInTheDocument();
+  current = { ...host, ablyLatencyMs: 120 };
+  context.mocks.ably.trigger("computerUseHostsChanged");
+  await screen.findByText("Fair");
+  current = { ...host, ablyLatencyMs: 214 };
+  context.mocks.ably.trigger("computerUseHostsChanged");
+  await screen.findByText("High latency");
   current = host;
   context.mocks.ably.trigger("computerUseHostsChanged");
-  await screen.findByText("Online");
+  await waitFor(() => {
+    expect(screen.queryByText("214 ms")).toBeNull();
+  });
+  expect(screen.getByText("Online")).toBeInTheDocument();
   current = { ...host, status: "offline" };
   context.mocks.ably.trigger("computerUseHostsChanged");
   await screen.findByText("Offline");
