@@ -3176,6 +3176,72 @@ async fn process_group_hit_or_passthrough(
     })
 }
 
+enum BackgroundFillCacheProbe {
+    AlreadyCached { size: u64 },
+    Busy,
+    NeedsExclusiveFill,
+}
+
+fn valid_cached_archive_size(
+    metadata: io::Result<std::fs::Metadata>,
+    archive_path: &Path,
+) -> RunnerResult<Option<u64>> {
+    match metadata {
+        Ok(metadata) if (1..=CACHE_MAX_SIZE).contains(&metadata.len()) => Ok(Some(metadata.len())),
+        Ok(_) => Ok(None),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(RunnerError::Internal(format!(
+            "stat cached {}: {e}",
+            archive_path.display()
+        ))),
+    }
+}
+
+async fn probe_background_fill_cached_archive(
+    archive_path: &Path,
+    lock_path: &Path,
+    cache_dir: &Path,
+) -> RunnerResult<BackgroundFillCacheProbe> {
+    let archive_path = archive_path.to_path_buf();
+    let lock_path = lock_path.to_path_buf();
+    let cache_dir = cache_dir.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        // Avoid acquiring any lock before cold misses or invalid entries that
+        // must escalate to the exclusive writer path.
+        if valid_cached_archive_size(std::fs::metadata(&archive_path), &archive_path)?.is_none() {
+            return Ok(BackgroundFillCacheProbe::NeedsExclusiveFill);
+        }
+
+        // Pin an already-cached archive under a shared lock so concurrent
+        // foreground readers do not downgrade to LockBusyPassthrough. Recreate
+        // an orphan-removed lock file under a shared lock so subsequent decoded
+        // warming can pin the same archive.
+        let reader = match lock::try_acquire_existing_shared_or_missing_blocking(&lock_path)? {
+            lock::ExistingTryLock::Acquired(reader) => reader,
+            lock::ExistingTryLock::Busy => return Ok(BackgroundFillCacheProbe::Busy),
+            lock::ExistingTryLock::Missing => {
+                match lock::try_acquire_shared_or_busy_blocking(&lock_path)? {
+                    lock::TryLock::Acquired(reader) => reader,
+                    lock::TryLock::Busy => return Ok(BackgroundFillCacheProbe::Busy),
+                }
+            }
+        };
+
+        let result =
+            match valid_cached_archive_size(std::fs::metadata(&archive_path), &archive_path)? {
+                Some(size) => {
+                    touch_mtime(&cache_dir);
+                    BackgroundFillCacheProbe::AlreadyCached { size }
+                }
+                None => BackgroundFillCacheProbe::NeedsExclusiveFill,
+            };
+        drop(reader);
+        Ok(result)
+    })
+    .await
+    .map_err(|error| RunnerError::Internal(format!("background fill cache probe task: {error}")))?
+}
+
 async fn process_one_background_fill(
     target: &CacheTarget,
     archive_size: Option<u64>,
@@ -3185,6 +3251,14 @@ async fn process_one_background_fill(
     let lock_path = home.storage_lock(&target.name, &target.version);
     let cache_dir = home.storage_cache_dir(&target.name, &target.version);
     let archive_path = cache_dir.join("archive.tar.gz");
+
+    match probe_background_fill_cached_archive(&archive_path, &lock_path, &cache_dir).await? {
+        BackgroundFillCacheProbe::AlreadyCached { size } => {
+            return Ok(BackgroundFillOutcome::AlreadyCached { size });
+        }
+        BackgroundFillCacheProbe::Busy => return Ok(BackgroundFillOutcome::Busy),
+        BackgroundFillCacheProbe::NeedsExclusiveFill => {}
+    }
 
     let writer = match lock::try_acquire_or_busy(lock_path).await? {
         lock::TryLock::Acquired(lock) => lock,
