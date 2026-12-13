@@ -165,6 +165,17 @@ function normalizeHostPermissions(
   };
 }
 
+// Standalone hosts advertised tunnel v2 before adding paired VNC in 1.9.0.
+export function supportsScreenSharing(
+  sessionId: string,
+  appVersion: string,
+): boolean {
+  return (
+    !isNodeHostSessionId(sessionId) ||
+    desktopVersionIsSupported(appVersion, "1.9.0")
+  );
+}
+
 function hostMinimumSupportedVersion(sessionId: string | null): string | null {
   return sessionId !== null && isNodeHostSessionId(sessionId)
     ? nodeMinimumSupportedVersion()
@@ -1010,7 +1021,7 @@ export const resolveBrowserNodeAccess$ = command(
       readonly userId: string;
       readonly targetHostId: string;
       readonly requiredCapability: string;
-      readonly desktopOnly?: boolean;
+      readonly remoteDesktop?: boolean;
     },
     signal: AbortSignal,
   ): Promise<
@@ -1071,8 +1082,9 @@ export const resolveBrowserNodeAccess$ = command(
       return { status: "host_offline" };
     }
     if (
-      params.desktopOnly &&
-      (!host.sessionId || isNodeHostSessionId(host.sessionId))
+      params.remoteDesktop &&
+      (!host.sessionId ||
+        !supportsScreenSharing(host.sessionId, host.appVersion))
     ) {
       return { status: "host_unsupported" };
     }
