@@ -11,6 +11,13 @@ export const servicePermissionsEnabled$ = computed(async (get) => {
   );
 });
 
+export const remoteHostStatusEnabled$ = computed(async (get) => {
+  return isFeatureEnabled(
+    FeatureSwitchKey.RemoteHostStatus,
+    await get(context$),
+  );
+});
+
 export const remoteSharingEnabled$ = computed(async (get) => {
   return isFeatureEnabled(FeatureSwitchKey.RemoteSharing, await get(context$));
 });

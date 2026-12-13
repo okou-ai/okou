@@ -1,3 +1,4 @@
+import { networkQuality } from "@okouai/core/node-tunnel/network-quality";
 import { terminalEnabled$ } from "../../signals/remote-terminal.ts";
 import { RemoteSharingDialog } from "./remote-sharing.tsx";
 import { editSharing$ } from "../../signals/remote-sharing.ts";
@@ -1088,8 +1089,9 @@ function RemoteDeviceDetails({
 
 function NetworkQuality({ ms }: { readonly ms: number }) {
   const { t } = useTranslation();
-  const good = ms < 100;
-  const slow = ms >= 200;
+  const quality = networkQuality(ms);
+  const good = quality === "fast";
+  const slow = quality === "slow";
   const bars = good ? 4 : slow ? 1 : 2;
   const label = good
     ? t(($) => {

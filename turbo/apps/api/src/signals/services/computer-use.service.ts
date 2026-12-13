@@ -219,11 +219,24 @@ function computerUseHostIsOnline(
   );
 }
 
+export const hostAvailabilityFields = Object.freeze({
+  id: computerUseHosts.id,
+  orgId: computerUseHosts.orgId,
+  userId: computerUseHosts.userId,
+  sessionId: computerUseHosts.sessionId,
+  appVersion: computerUseHosts.appVersion,
+  status: computerUseHosts.status,
+  lastSeenAt: computerUseHosts.lastSeenAt,
+  revokedAt: computerUseHosts.revokedAt,
+  connectionGeneration: computerUseHosts.connectionGeneration,
+  livenessMode: computerUseHosts.livenessMode,
+});
+
 /** Presence replaces only liveness; current server-owned authority is still required. */
-const computerUseHostAvailability$ = command(
+export const computerUseHostAvailability$ = command(
   async (
     { set },
-    host: ComputerUseHostRow,
+    host: Pick<ComputerUseHostRow, keyof typeof hostAvailabilityFields>,
     now: Date,
     signal: AbortSignal,
   ): Promise<HostAvailability> => {
