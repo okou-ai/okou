@@ -20,7 +20,7 @@ async fn install_script_downloads_verifies_checksum_and_installs_binary() {
     } else {
         arch
     };
-    let asset_name = format!("okou-gateway-{os}-{asset_arch}");
+    let asset_name = format!("okou-node-{os}-{asset_arch}");
 
     let digest: String = Sha256::digest(&binary_bytes)
         .iter()
@@ -32,12 +32,11 @@ async fn install_script_downloads_verifies_checksum_and_installs_binary() {
     server
         .mock_async(|when, then| {
             when.method(GET).path("/.release-please-manifest.json");
-            then.status(200)
-                .body(r#"{"crates/okou-gateway": "0.62.0"}"#);
+            then.status(200).body(r#"{"crates/okou-node": "0.62.0"}"#);
         })
         .await;
 
-    let asset_path = format!("/releases/download/okou-gateway-v0.62.0/{asset_name}");
+    let asset_path = format!("/releases/download/okou-node-v0.62.0/{asset_name}");
     let bin_clone = binary_bytes.clone();
     server
         .mock_async(move |when, then| {
@@ -50,7 +49,7 @@ async fn install_script_downloads_verifies_checksum_and_installs_binary() {
     server
         .mock_async(move |when, then| {
             when.method(GET)
-                .path("/releases/download/okou-gateway-v0.62.0/SHA256SUMS");
+                .path("/releases/download/okou-node-v0.62.0/SHA256SUMS");
             then.status(200).body(sums_clone.clone());
         })
         .await;
@@ -62,17 +61,14 @@ async fn install_script_downloads_verifies_checksum_and_installs_binary() {
     installer
         .arg(&script_path)
         .env("HOME", temp.path())
-        .env("OKOU_GATEWAY_INSTALL_DIR", &install_dir)
+        .env("OKOU_NODE_INSTALL_DIR", &install_dir)
         .env(
-            "OKOU_GATEWAY_MANIFEST_URL",
+            "OKOU_NODE_MANIFEST_URL",
             format!("{}/.release-please-manifest.json", server.base_url()),
         )
         .env(
-            "OKOU_GATEWAY_BASE_URL",
-            format!(
-                "{}/releases/download/okou-gateway-v0.62.0",
-                server.base_url()
-            ),
+            "OKOU_NODE_BASE_URL",
+            format!("{}/releases/download/okou-node-v0.62.0", server.base_url()),
         );
     let output = installer.output().unwrap();
 
@@ -126,7 +122,7 @@ async fn install_script_downloads_verifies_checksum_and_installs_binary() {
         .arg(&bad_install_dir)
         .env("HOME", temp.path())
         .env(
-            "OKOU_GATEWAY_BASE_URL",
+            "OKOU_NODE_BASE_URL",
             format!("{}/releases", bad_server.base_url()),
         )
         .output()
@@ -141,4 +137,47 @@ async fn install_script_downloads_verifies_checksum_and_installs_binary() {
 
     // Confirm no tar dependency is needed: ensure the installed bytes match verbatim.
     assert_eq!(fs::read(&installed).unwrap(), binary_bytes);
+}
+
+#[test]
+fn upgrade_reuses_the_enrolled_host_and_installed_service() {
+    let home = tempfile::tempdir().unwrap();
+    let config = home.path().join(".config/okou");
+    fs::create_dir_all(&config).unwrap();
+    fs::write(
+        config.join("gateway.json"),
+        r#"{"apiUrl":"https://api.okou.ai","installationId":"previous-installation","hostCredential":"local-test-credential"}"#,
+    ).unwrap();
+    #[cfg(target_os = "macos")]
+    let service = home
+        .path()
+        .join("Library/LaunchAgents/ai.okou.gateway.plist");
+    #[cfg(not(target_os = "macos"))]
+    let service = home
+        .path()
+        .join(".config/systemd/user/okou-gateway.service");
+    fs::create_dir_all(service.parent().unwrap()).unwrap();
+    fs::write(&service, "previous service").unwrap();
+
+    let run = |command| {
+        let output = Command::new(env!("CARGO_BIN_EXE_okou-node"))
+            .env_clear()
+            .env("HOME", home.path())
+            .arg(command)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let status = run("status");
+    assert!(status.contains("previous-installation"));
+    assert!(
+        status
+            .lines()
+            .any(|line| line.starts_with("Enrolled:") && line.ends_with("yes"))
+    );
+    run("install");
+    assert!(fs::read_to_string(&service).unwrap().contains("okou-node"));
+    run("uninstall");
+    assert!(!service.exists());
 }

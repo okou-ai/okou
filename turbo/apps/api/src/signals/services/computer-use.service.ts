@@ -10,7 +10,7 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import {
   desktopMinimumSupportedVersion,
-  gatewayMinimumSupportedVersion,
+  nodeMinimumSupportedVersion,
 } from "../../lib/desktop-compatibility";
 import { desktopVersionIsSupported } from "../../lib/desktop-version";
 import { pgBooleanDecoder } from "../../lib/db-structured-result";
@@ -32,9 +32,10 @@ import { joinAll, settle, settleIncludingAbort } from "../utils";
 import { remoteConnectionAuditSql } from "./audit-event-sql";
 import {
   computerUseHostAuthorityCondition,
-  gatewayHostSessionId,
-  generateGatewayHostCredential,
-  isGatewayHostSessionId,
+  nodeHostSessionId,
+  NODE_HOST_SESSION_PREFIX,
+  generateNodeHostCredential,
+  isNodeHostSessionId,
   resolveComputerUseHost$,
   verifyComputerUseHostSession$,
   type ComputerUseHostAuthority,
@@ -166,8 +167,8 @@ function normalizeHostPermissions(
 }
 
 function hostMinimumSupportedVersion(sessionId: string | null): string | null {
-  return sessionId !== null && isGatewayHostSessionId(sessionId)
-    ? gatewayMinimumSupportedVersion()
+  return sessionId !== null && isNodeHostSessionId(sessionId)
+    ? nodeMinimumSupportedVersion()
     : desktopMinimumSupportedVersion();
 }
 
@@ -511,10 +512,10 @@ export const startComputerUseHost$ = command(
 );
 
 /**
- * Enrolls an okou-gateway host via an interactive Clerk OAuth Device Flow token
+ * Enrolls an okou-node host via an interactive Clerk OAuth Device Flow token
  * and issues a per-host credential hash bound strictly to that single host row.
  */
-interface EnrollGatewayHostParams {
+interface EnrollNodeHostParams {
   readonly userId: string;
   readonly orgId: string;
   readonly installationId: string;
@@ -527,7 +528,7 @@ interface EnrollGatewayHostParams {
   readonly permissions: ComputerUseHostRow["permissions"];
 }
 
-type EnrollGatewayHostResult =
+type EnrollNodeHostResult =
   | {
       readonly status: "enrolled";
       readonly hostId: string;
@@ -536,17 +537,17 @@ type EnrollGatewayHostResult =
   | DesktopUpgradeRequired
   | { readonly status: "invalid_session" };
 
-export const enrollGatewayComputerUseHost$ = command(
+export const enrollNodeComputerUseHost$ = command(
   async (
     { set },
-    params: EnrollGatewayHostParams,
+    params: EnrollNodeHostParams,
     signal: AbortSignal,
-  ): Promise<EnrollGatewayHostResult> => {
+  ): Promise<EnrollNodeHostResult> => {
     signal.throwIfAborted();
     if (!(await verifyClerkComputerUseMembership(params, signal))) {
       return { status: "invalid_session" };
     }
-    const minimum = gatewayMinimumSupportedVersion();
+    const minimum = nodeMinimumSupportedVersion();
     if (
       minimum !== null &&
       !desktopVersionIsSupported(params.appVersion, minimum)
@@ -567,10 +568,10 @@ export const enrollGatewayComputerUseHost$ = command(
         ? "presence-only"
         : "presence"
       : "presence-only";
-    const { credential, hash } = generateGatewayHostCredential();
+    const { credential, hash } = generateNodeHostCredential();
     const candidateHostId = randomUUID();
 
-    const paired = db.$with("enrolled_gateway_host").as(
+    const paired = db.$with("enrolled_node_host").as(
       db
         .insert(computerUseHosts)
         .values({
@@ -579,9 +580,9 @@ export const enrollGatewayComputerUseHost$ = command(
           userId: params.userId,
           installationId: params.installationId,
           displayName,
-          sessionId: gatewayHostSessionId(candidateHostId),
+          sessionId: nodeHostSessionId(candidateHostId),
           sessionValidatedAt: now,
-          gatewayCredentialHash: hash,
+          nodeCredentialHash: hash,
           connectionGeneration: 0,
           appVersion,
           osVersion,
@@ -605,9 +606,9 @@ export const enrollGatewayComputerUseHost$ = command(
           ),
           set: {
             displayName: sql`CASE WHEN ${computerUseHosts.nameCustomized} THEN ${computerUseHosts.displayName} ELSE ${displayName} END`,
-            sessionId: sql`'gateway:' || ${computerUseHosts.id}::text`,
+            sessionId: sql`${NODE_HOST_SESSION_PREFIX} || ${computerUseHosts.id}::text`,
             sessionValidatedAt: now,
-            gatewayCredentialHash: hash,
+            nodeCredentialHash: hash,
             connectionGeneration: sql`${computerUseHosts.connectionGeneration} + 1`,
             appVersion,
             osVersion,
@@ -630,7 +631,7 @@ export const enrollGatewayComputerUseHost$ = command(
     const [host] = await db.with(paired).select({ id: paired.id }).from(paired);
     signal.throwIfAborted();
     if (!host) {
-      throw new Error("Failed to enroll gateway host");
+      throw new Error("Failed to enroll node host");
     }
     await publishComputerUseHostsChanged(params.userId);
     signal.throwIfAborted();
@@ -643,10 +644,10 @@ export const enrollGatewayComputerUseHost$ = command(
 );
 
 /**
- * Starts an already-enrolled okou-gateway host authenticated by its per-host
+ * Starts an already-enrolled okou-node host authenticated by its per-host
  * credential. Never inserts a new row, so deleted or revoked hosts cannot resurrect.
  */
-export const startGatewayComputerUseHost$ = command(
+export const startNodeComputerUseHost$ = command(
   async (
     { set },
     params: {
@@ -673,7 +674,7 @@ export const startGatewayComputerUseHost$ = command(
     if (!(await verifyClerkComputerUseMembership(params, signal))) {
       return { status: "invalid_session" };
     }
-    const minimum = gatewayMinimumSupportedVersion();
+    const minimum = nodeMinimumSupportedVersion();
     if (
       minimum !== null &&
       !desktopVersionIsSupported(params.appVersion, minimum)
@@ -699,7 +700,7 @@ export const startGatewayComputerUseHost$ = command(
       .update(computerUseHosts)
       .set({
         displayName: sql`CASE WHEN ${computerUseHosts.nameCustomized} THEN ${computerUseHosts.displayName} ELSE ${displayName} END`,
-        sessionId: gatewayHostSessionId(params.hostId),
+        sessionId: nodeHostSessionId(params.hostId),
         sessionValidatedAt: now,
         connectionGeneration: sql`${computerUseHosts.connectionGeneration} + 1`,
         appVersion,
@@ -716,7 +717,7 @@ export const startGatewayComputerUseHost$ = command(
           eq(computerUseHosts.id, params.hostId),
           eq(computerUseHosts.orgId, params.orgId),
           eq(computerUseHosts.userId, params.userId),
-          eq(computerUseHosts.gatewayCredentialHash, params.credentialHash),
+          eq(computerUseHosts.nodeCredentialHash, params.credentialHash),
           isNull(computerUseHosts.revokedAt),
         ),
       )
@@ -740,10 +741,10 @@ export const startGatewayComputerUseHost$ = command(
 );
 
 /**
- * Permanently revokes a gateway host's per-host credential, takes it offline,
+ * Permanently revokes a node host's per-host credential, takes it offline,
  * and signals any live connection to retire active pipes.
  */
-export const revokeGatewayComputerUseHost$ = command(
+export const revokeNodeComputerUseHost$ = command(
   async (
     { set },
     params: {
@@ -762,7 +763,7 @@ export const revokeGatewayComputerUseHost$ = command(
       .set({
         status: "offline",
         revokedAt: now,
-        gatewayCredentialHash: null,
+        nodeCredentialHash: null,
         connectionGeneration: sql`${computerUseHosts.connectionGeneration} + 1`,
         updatedAt: now,
       })
@@ -773,7 +774,7 @@ export const revokeGatewayComputerUseHost$ = command(
           eq(computerUseHosts.userId, params.userId),
           isNull(computerUseHosts.revokedAt),
           params.credentialHash
-            ? eq(computerUseHosts.gatewayCredentialHash, params.credentialHash)
+            ? eq(computerUseHosts.nodeCredentialHash, params.credentialHash)
             : params.sessionId
               ? eq(computerUseHosts.sessionId, params.sessionId)
               : undefined,
@@ -1091,7 +1092,7 @@ export const resolveBrowserNodeAccess$ = command(
     }
     if (
       params.desktopOnly &&
-      (!host.sessionId || isGatewayHostSessionId(host.sessionId))
+      (!host.sessionId || isNodeHostSessionId(host.sessionId))
     ) {
       return { status: "host_unsupported" };
     }
@@ -1332,11 +1333,11 @@ export const listComputerUseHosts$ = command(
 );
 
 /**
- * Release 2 compatibility shim for Desktop 1.6.0 and okou-gateway 1.5.0, which
+ * Release 2 compatibility shim for Desktop 1.6.0 and okou-node 1.5.0, which
  * still call `POST /commands/next` once on Ably connect. Validates host
  * authority and minimum version floor without reading `computer_use_commands`,
  * then returns `{ status: "idle" }`. Remove in Release 3 once floors rise past
- * Desktop 1.6.0 and okou-gateway 1.5.0.
+ * Desktop 1.6.0 and okou-node 1.5.0.
  */
 export const claimNextComputerUseHostCommand$ = command(
   async (

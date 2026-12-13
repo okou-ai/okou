@@ -11,7 +11,7 @@ use crate::api::{
     ApiClient, ApiError, HostPermissions, HostRegisterBody, HostRegisterResponse, HostRuntimeBody,
     TokenManager,
 };
-use crate::config::{GATEWAY_VERSION, os_version_string};
+use crate::config::{NODE_VERSION, os_version_string};
 use crate::directories::DirectoryBrowser;
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind};
 use crate::node::ticket::TicketKeys;
@@ -58,7 +58,7 @@ impl DirectPipeRegistry {
     }
 }
 
-pub struct GatewayRuntimeOptions {
+pub struct NodeRuntimeOptions {
     pub api_url: String,
     pub token_manager: Arc<TokenManager>,
     pub installation_id: String,
@@ -70,8 +70,8 @@ pub struct GatewayRuntimeOptions {
     pub node_port: u16,
 }
 
-pub async fn run_gateway(
-    options: GatewayRuntimeOptions,
+pub async fn run_node(
+    options: NodeRuntimeOptions,
     shutdown: CancellationToken,
 ) -> Result<(), String> {
     let api = ApiClient::with_token_manager(&options.api_url, options.token_manager.clone())
@@ -80,7 +80,7 @@ pub async fn run_gateway(
     let directories = Arc::new(DirectoryBrowser::new(options.home_dir.clone()));
 
     let node = NodeContext::new(NodeContextOptions {
-        kind: NodeKind::Gateway,
+        kind: NodeKind::Standalone,
         desktop_version: None,
         keys: TicketKeys::from_api(&options.api_url),
         directories: directories.clone(),
@@ -104,7 +104,7 @@ pub async fn run_gateway(
         liveness_mode: "presence",
         presence_only: true,
         host_name: options.host_name.clone(),
-        app_version: GATEWAY_VERSION.to_string(),
+        app_version: NODE_VERSION.to_string(),
         os_version: os_version.clone(),
         supported_capabilities: capabilities.clone(),
         permissions: permissions.clone(),
@@ -209,7 +209,7 @@ pub async fn run_gateway(
                             installation_id: installation_id_hb.clone(),
                             connection_generation: generation,
                             host_name: host_name_hb.clone(),
-                            app_version: GATEWAY_VERSION.to_string(),
+                            app_version: NODE_VERSION.to_string(),
                             os_version: os_version_hb.clone(),
                             supported_capabilities: caps_hb.clone(),
                             permissions: perms_hb.clone(),

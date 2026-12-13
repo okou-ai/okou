@@ -81,7 +81,7 @@ function counter() {
   };
 }
 
-/** Matches okou-gateway/node/desktop.rs. The private wake secret authenticates
+/** Matches okou-node/node/desktop.rs. The private wake secret authenticates
  * both ephemeral keys. Neither it nor the traffic keys traverse the relay.
  * Exactly one reader and one serialized writer own the two counters. */
 export async function secureDesktopStream(

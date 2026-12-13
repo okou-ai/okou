@@ -3,7 +3,7 @@ import XCTest
 
 @testable import OkouCore
 
-/// Stands in for the `okou-gateway node` child process; shared with `HostLifecycleTests`.
+/// Stands in for the `okou-node desktop` child process; shared with `HostLifecycleTests`.
 final class FakeNodeProcess: NodeProcessHandle, @unchecked Sendable {
   private let lock = NSLock()
   private var lines: [JSONValue] = []

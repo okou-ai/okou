@@ -206,7 +206,9 @@ export function createRemoteCommand(): Command {
 
   remote
     .command("list")
-    .description("List Gateway and phone connections available to this Run")
+    .description(
+      "List Desktop, Okou Node and phone connections available to this Run",
+    )
     .option("--json", "Print connection inventory as JSON")
     .action(
       withErrorHandler(async (options: { readonly json?: boolean }) => {
@@ -217,7 +219,7 @@ export function createRemoteCommand(): Command {
         }
         if (!connections.length) {
           console.log(
-            "No connections are available in this Run. Sign in on the target computer to register a Gateway.",
+            "No connections are available in this Run. Sign in to Okou Desktop or run `okou-node login` on the target computer.",
           );
           return;
         }
@@ -236,7 +238,7 @@ export function createRemoteCommand(): Command {
           );
         }
         console.log(
-          "Use --connection-id with `okou remote exec`, `okou remote upload`, `okou remote download`, or `okou remote pipe` (Desktop/Gateway). Request connection access with `okou remote request-access`.",
+          "Use --connection-id with `okou remote exec`, `okou remote upload`, `okou remote download`, or `okou remote pipe` (Desktop/Node). Request connection access with `okou remote request-access`.",
         );
       }),
     );
@@ -273,7 +275,8 @@ export function createRemoteCommand(): Command {
           params: { deviceId: uuid().parse(id) },
           body: { displayName: name },
         });
-        if (result.status !== 200) handleError(result, "Cannot rename Gateway");
+        if (result.status !== 200)
+          handleError(result, "Cannot rename connection");
         console.log(JSON.stringify(result.body));
       }),
     );
@@ -289,8 +292,9 @@ export function createRemoteCommand(): Command {
         const result = await client.delete({
           params: { deviceId: uuid().parse(id) },
         });
-        if (result.status !== 204) handleError(result, "Cannot delete Gateway");
-        console.log("Gateway deleted");
+        if (result.status !== 204)
+          handleError(result, "Cannot delete connection");
+        console.log("Connection deleted");
       }),
     );
   remote
@@ -371,7 +375,7 @@ export function createRemoteCommand(): Command {
   remote
     .command("exec")
     .description(
-      "Execute a command on a Desktop/Gateway connection with live output streaming",
+      "Execute a command on a Desktop/Node connection with live output streaming",
     )
     .requiredOption(
       "--connection-id <id>",
@@ -413,7 +417,7 @@ export function createRemoteCommand(): Command {
     .addHelpText(
       "after",
       `
-Routes automatically by --connection-id (Desktop/Gateway over node tunnel).
+Routes automatically by --connection-id (Desktop/Node over node tunnel).
 Fast commands print raw stdout/stderr directly and exit with the remote exit code.
 Slow or large commands print a preview and continue streaming into:
   /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.json}
@@ -480,7 +484,7 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
   remote
     .command("upload")
     .description(
-      "Upload a file or directory to a Desktop/Gateway (rsync over the node tunnel) connection",
+      "Upload a file or directory to a Desktop/Node (rsync over the node tunnel) connection",
     )
     .requiredOption(
       "--connection-id <id>",
@@ -530,7 +534,7 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
   remote
     .command("download")
     .description(
-      "Download a file or directory from a Desktop/Gateway (rsync over the node tunnel) connection",
+      "Download a file or directory from a Desktop/Node (rsync over the node tunnel) connection",
     )
     .requiredOption(
       "--connection-id <id>",
@@ -580,7 +584,7 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
   remote
     .command("pipe")
     .description(
-      "Forward a sandbox loopback port to localhost on a Desktop/Gateway connection",
+      "Forward a sandbox loopback port to localhost on a Desktop/Node connection",
     )
     .requiredOption(
       "--connection-id <id>",
@@ -611,7 +615,7 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
           assertDeviceAccess(resolved);
           if (resolved.kind !== "desktop") {
             throw new Error(
-              `\`okou remote pipe\` is only supported for Desktop/Gateway connections, not "${resolved.kind}".`,
+              `\`okou remote pipe\` is only supported for Desktop/Node connections, not "${resolved.kind}".`,
             );
           }
           assertCapability("computer-use:shell:write", "Desktop remote pipe");

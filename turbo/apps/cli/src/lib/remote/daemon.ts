@@ -134,7 +134,7 @@ export interface RemoteDaemonHandle {
 }
 
 /**
- * Serves local Unix-socket requests for one remote Desktop/Gateway connection
+ * Serves local Unix-socket requests for one remote Desktop/Node connection
  * over a shared persistent Yamux session.
  */
 export async function serveRemoteDaemon(

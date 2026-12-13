@@ -138,7 +138,7 @@ class NodeProcess {
     this.child = spawn(
       binary,
       [
-        "node",
+        "desktop",
         "--app-version",
         "interop",
         "--port",
@@ -187,7 +187,7 @@ async function readAll(stream: ReadableStream<Uint8Array>): Promise<string> {
 
 if (!existsSync(binary)) {
   throw new Error(
-    `okou-node binary not found at ${binary}; build it with cargo build -p okou-gateway or run from crates/`,
+    `okou-node binary not found at ${binary}; build it with cargo build -p okou-node or run from crates/`,
   );
 }
 

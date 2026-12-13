@@ -2354,7 +2354,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "okou-gateway"
+name = "okou-node"
 version = "1.10.0"
 dependencies = [
  "ably-subscriber",

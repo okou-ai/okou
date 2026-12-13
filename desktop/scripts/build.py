@@ -37,7 +37,7 @@ RIPGREP_URL = (
 RIPGREP_SHA256 = (
     "24ad76777745fbff131c8fbc466742b011f925bfa4fffa2ded6def23b5b937be"
 )
-BUNDLED_HELPER_BINARIES = (*AGENT_DESKTOP_BINARIES, "rg", "okou-gateway")
+BUNDLED_HELPER_BINARIES = (*AGENT_DESKTOP_BINARIES, "rg", "okou-node")
 
 
 def run(*args, **kwargs):
@@ -181,12 +181,12 @@ def stage_ripgrep(app):
         raise ValueError(f"Missing binary {expected_member} in {archive_path.name}")
 
 
-def resolve_okou_gateway_binary():
-    override = os.environ.get("OKOU_GATEWAY_BINARY")
+def resolve_okou_node_binary():
+    override = os.environ.get("OKOU_NODE_BINARY")
     if override:
         binary = Path(override)
         if not binary.is_file():
-            raise ValueError(f"OKOU_GATEWAY_BINARY does not exist: {binary}")
+            raise ValueError(f"OKOU_NODE_BINARY does not exist: {binary}")
         return binary
     env = os.environ.copy()
     env.setdefault("MACOSX_DEPLOYMENT_TARGET", "14.0")
@@ -200,7 +200,7 @@ def resolve_okou_gateway_binary():
         "--target",
         "aarch64-apple-darwin",
         "-p",
-        "okou-gateway",
+        "okou-node",
         env=env,
     )
     binary = REPO_ROOT / "crates/target/aarch64-apple-darwin/release/okou-node"
@@ -209,12 +209,12 @@ def resolve_okou_gateway_binary():
     return binary
 
 
-def stage_okou_gateway(app):
-    binary = resolve_okou_gateway_binary()
+def stage_okou_node(app):
+    binary = resolve_okou_node_binary()
     helpers_dir = app / "Contents/Helpers"
     helpers_dir.mkdir(parents=True, exist_ok=True)
     run("chmod", "755", helpers_dir)
-    destination = helpers_dir / "okou-gateway"
+    destination = helpers_dir / "okou-node"
     destination.unlink(missing_ok=True)
     shutil.copyfile(binary, destination)
     run("chmod", "755", destination)
@@ -269,7 +269,7 @@ def build(version, development, output):
     # helpers live in Contents/Helpers and do not register as foreground apps.
     stage_agent_desktop(app)
     stage_ripgrep(app)
-    stage_okou_gateway(app)
+    stage_okou_node(app)
     symbols = app.parent / "dSYMs"
     if symbols.exists():
         shutil.rmtree(symbols)

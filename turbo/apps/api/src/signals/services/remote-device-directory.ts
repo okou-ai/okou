@@ -6,7 +6,7 @@ import type {
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { phoneUseDevices } from "@okouai/db/runtime/phone-use";
 import { and, eq, isNull, type SQL } from "drizzle-orm";
-import { isGatewayHostSessionId } from "./computer-use-host-auth.service";
+import { isNodeHostSessionId } from "./computer-use-host-auth.service";
 import { NODE_TUNNEL_CAPABILITY } from "@okouai/api-contracts/contracts/node-tunnel";
 import { nowDate } from "../../lib/time";
 import { command } from "ccstate";
@@ -114,7 +114,7 @@ export const readRemoteDeviceDirectory$ = command(
               lastSeenAt: lastSeenAt.toISOString(),
               supportsRemoteDesktop: Boolean(
                 row.sessionId &&
-                !isGatewayHostSessionId(row.sessionId) &&
+                !isNodeHostSessionId(row.sessionId) &&
                 row.capabilities?.includes(NODE_TUNNEL_CAPABILITY),
               ),
               sshDependencyIds: [],

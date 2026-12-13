@@ -16,7 +16,7 @@ import { describe, expect, it } from "vitest";
 import {
   accept,
   desktopCompatibility,
-  gatewayCompatibility,
+  nodeCompatibility,
   shippedDesktopMinimumVersion,
   testContext,
 } from "../../../__tests__/test-context";
@@ -631,9 +631,9 @@ describe("Native Computer Use session authentication", () => {
     expect(readBack?.displayName).toBe("Studio Mac");
   });
 
-  it("enrolls okou-gateway via Clerk OAuth okou:gateway:host scope, isolates per-host credentials, and prevents revoked host resurrection", async () => {
-    const oauthIssuer = "https://clerk.gateway.example.test";
-    const oauthResource = "https://api.gateway.example.test/mcp";
+  it("enrolls okou-node via Clerk OAuth okou:gateway:host scope, isolates per-host credentials, and prevents revoked host resurrection", async () => {
+    const oauthIssuer = "https://clerk.node.example.test";
+    const oauthResource = "https://api.node.example.test/mcp";
     const issuerKeys = generateKeyPairSync("rsa", { modulusLength: 2048 });
     const issuerKeyId = randomUUID();
     mockEnv("MCP_RESOURCE_URL", oauthResource);
@@ -713,7 +713,7 @@ describe("Native Computer Use session authentication", () => {
       },
     );
 
-    // Gateway OAuth tokens must not authenticate ordinary user routes without matching oauthScope.
+    // Node OAuth tokens must not authenticate ordinary user routes without matching oauthScope.
     const authMe = setupApp({ context, routes: authMeRoutes })(authContract);
     await accept(authMe.me({ headers: oauthHeaders }), [401]);
 
@@ -906,7 +906,7 @@ describe("Native Computer Use session authentication", () => {
     );
     expect(stopped.body).toMatchObject({ ok: true });
 
-    // A stopped (non-revoked) gateway host can reconnect with its per-host credential.
+    // A stopped (non-revoked) node host can reconnect with its per-host credential.
     const reconnectedA = await accept(
       sessionHosts().register({
         headers: hostAHeaders,
@@ -974,7 +974,7 @@ describe("Native Computer Use session authentication", () => {
       [200],
     );
     context.mocks.ably.presenceGet.mockResolvedValue({
-      items: [{ clientId: "gateway" }],
+      items: [{ clientId: "node" }],
     });
     const tunnel = setupApp({ context, routes: nodeTunnelRoutes })(
       nodeTunnelContract,
@@ -1183,7 +1183,7 @@ describe("Native Computer Use session authentication", () => {
     ).toBe(2);
   });
 
-  it("enforces macOS Desktop and Linux okou-gateway minimum supported versions independently", async () => {
+  it("enforces macOS Desktop and Linux okou-node minimum supported versions independently", async () => {
     const oauthIssuer = "https://clerk.compat.example.test";
     const oauthResource = "https://api.compat.example.test/mcp";
     const issuerKeys = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -1237,7 +1237,7 @@ describe("Native Computer Use session authentication", () => {
       Buffer.from(signingInput),
       issuerKeys.privateKey,
     ).toString("base64url");
-    const gatewayOAuthHeaders = {
+    const nodeOAuthHeaders = {
       authorization: `Bearer ${signingInput}.${sigB64}`,
     };
 
@@ -1258,9 +1258,9 @@ describe("Native Computer Use session authentication", () => {
       },
     );
 
-    // Raising the Desktop floor to 1.9.1 rejects Desktop 1.7.1 while Linux okou-gateway 1.0.0 stays accepted.
+    // Raising the Desktop floor to 1.9.1 rejects Desktop 1.7.1 while Linux okou-node 1.0.0 stays accepted.
     desktopCompatibility.minimumSupportedVersion = "1.6.0";
-    gatewayCompatibility.minimumSupportedVersion = "0.61.0";
+    nodeCompatibility.minimumSupportedVersion = "0.61.0";
 
     signInDesktop(owner);
     const rejectedDesktop = await accept(
@@ -1278,13 +1278,13 @@ describe("Native Computer Use session authentication", () => {
         return { userId: null };
       },
     });
-    const gatewayInstallId = randomUUID();
-    const enrolledGateway = await accept(
+    const nodeInstallId = randomUUID();
+    const enrolledNode = await accept(
       sessionHosts().enroll({
-        headers: gatewayOAuthHeaders,
+        headers: nodeOAuthHeaders,
         body: {
-          installationId: gatewayInstallId,
-          hostName: "Linux Gateway 1.0",
+          installationId: nodeInstallId,
+          hostName: "Linux Node 1.0",
           appVersion: "1.0.0",
           osVersion: "Linux 6.8.0 (x86_64)",
           permissions: { accessibility: false, screenRecording: false },
@@ -1292,15 +1292,15 @@ describe("Native Computer Use session authentication", () => {
       }),
       [200],
     );
-    const gatewayHeaders = {
-      authorization: `Bearer ${enrolledGateway.body.hostCredential}`,
+    const nodeHeaders = {
+      authorization: `Bearer ${enrolledNode.body.hostCredential}`,
     };
-    const registeredGateway = await accept(
+    const registeredNode = await accept(
       sessionHosts().register({
-        headers: gatewayHeaders,
+        headers: nodeHeaders,
         body: {
-          installationId: gatewayInstallId,
-          hostName: "Linux Gateway 1.0",
+          installationId: nodeInstallId,
+          hostName: "Linux Node 1.0",
           appVersion: "1.0.0",
           osVersion: "Linux 6.8.0 (x86_64)",
           supportedCapabilities: ["directories.list", "directories.pipe"],
@@ -1311,26 +1311,26 @@ describe("Native Computer Use session authentication", () => {
     );
     await accept(
       sessionHosts().next({
-        headers: gatewayHeaders,
-        params: { hostId: registeredGateway.body.hostId },
+        headers: nodeHeaders,
+        params: { hostId: registeredNode.body.hostId },
         body: {
-          connectionGeneration: registeredGateway.body.connectionGeneration,
+          connectionGeneration: registeredNode.body.connectionGeneration,
           supportedCapabilities: ["directories.list", "directories.pipe"],
         },
       }),
       [200],
     );
 
-    // Conversely, raising only the gateway floor to 1.1.0 rejects Gateway 1.0.0 without blocking Desktop 1.5.0.
+    // Conversely, raising only the node floor to 1.1.0 rejects Node 1.0.0 without blocking Desktop 1.5.0.
     desktopCompatibility.minimumSupportedVersion = "1.5.0";
-    gatewayCompatibility.minimumSupportedVersion = "1.1.0";
+    nodeCompatibility.minimumSupportedVersion = "1.1.0";
 
-    const rejectedGateway = await accept(
+    const rejectedNode = await accept(
       sessionHosts().register({
-        headers: gatewayHeaders,
+        headers: nodeHeaders,
         body: {
-          installationId: gatewayInstallId,
-          hostName: "Linux Gateway 1.0",
+          installationId: nodeInstallId,
+          hostName: "Linux Node 1.0",
           appVersion: "1.0.0",
           osVersion: "Linux 6.8.0 (x86_64)",
           supportedCapabilities: ["directories.list"],
@@ -1339,7 +1339,7 @@ describe("Native Computer Use session authentication", () => {
       }),
       [426],
     );
-    expect(rejectedGateway.body.error.code).toBe("DESKTOP_UPDATE_REQUIRED");
+    expect(rejectedNode.body.error.code).toBe("DESKTOP_UPDATE_REQUIRED");
 
     signInDesktop(owner);
     await accept(

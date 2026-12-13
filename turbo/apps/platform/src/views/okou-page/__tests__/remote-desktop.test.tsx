@@ -16,7 +16,7 @@ import { waitForAnimationFrame } from "../../../signals/utils.ts";
 const context = testContext();
 const pairingKey = Buffer.alloc(32).toString("base64url");
 
-// A local VNC peer with the same framing as the gateway. Keep the real
+// A local VNC peer with the same framing as the Desktop node. Keep the real
 // transport, cryptography, browser RFB decoder and display queue in the test.
 async function openScreen(stream: TestStream) {
   await stream.accept();
@@ -125,7 +125,7 @@ function arrangeDesktop() {
                     type: "welcome",
                     version: 2,
                     nodeId,
-                    kind: "gateway",
+                    kind: "desktop",
                     nodeVersion: "1.9.0",
                     services: ["svc:vnc"],
                     limits: { maxStreams: 1 },

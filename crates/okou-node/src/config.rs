@@ -14,8 +14,9 @@ pub const DEV_OAUTH_ISSUER: &str = "https://informed-calf-6.clerk.accounts.dev";
 pub const DEV_OAUTH_CLIENT_ID: &str = "RiFwZMIOtSyQVaC7";
 // Used only once in memory during `okou-node login` to enroll this host and
 // mint a per-host credential; no offline_access refresh token is requested or stored.
-pub const GATEWAY_OAUTH_SCOPE: &str = "openid profile user:org:read okou:gateway:host";
-pub const GATEWAY_VERSION: &str = env!("CARGO_PKG_VERSION");
+// Registered Clerk scope shared with installed clients.
+pub const NODE_OAUTH_SCOPE: &str = "openid profile user:org:read okou:gateway:host";
+pub const NODE_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub fn default_client_id_for_issuer(issuer: &str) -> Option<&'static str> {
     match issuer.trim_end_matches('/') {
@@ -89,7 +90,7 @@ pub fn write_private_file_new(path: &Path, content: &[u8]) -> io::Result<()> {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub struct GatewayConfig {
+pub struct NodeConfig {
     pub api_url: String,
     pub installation_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -100,7 +101,7 @@ pub struct GatewayConfig {
     pub host_credential: Option<String>,
 }
 
-impl Default for GatewayConfig {
+impl Default for NodeConfig {
     fn default() -> Self {
         Self {
             api_url: env_non_empty("OKOU_API_URL").unwrap_or_else(|| DEFAULT_API_URL.to_string()),
@@ -112,13 +113,13 @@ impl Default for GatewayConfig {
     }
 }
 
-impl GatewayConfig {
+impl NodeConfig {
     pub fn load_or_default(path: &Path) -> io::Result<Self> {
         match fs::read_to_string(path) {
             Ok(raw) => serde_json::from_str(&raw).map_err(|err| {
                 io::Error::new(
                     io::ErrorKind::InvalidData,
-                    format!("Invalid gateway config at {}: {err}", path.display()),
+                    format!("Invalid node config at {}: {err}", path.display()),
                 )
             }),
             Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
@@ -133,14 +134,14 @@ impl GatewayConfig {
         let encoded = serde_json::to_vec_pretty(self).map_err(|err| {
             io::Error::new(
                 io::ErrorKind::InvalidData,
-                format!("Failed to serialize gateway config: {err}"),
+                format!("Failed to serialize node config: {err}"),
             )
         })?;
         let tmp_name = format!(
             ".{}.{}.tmp",
             path.file_name()
                 .and_then(|name| name.to_str())
-                .unwrap_or("gateway.json"),
+                .unwrap_or("node.json"),
             Uuid::new_v4()
         );
         let tmp_path = path.with_file_name(tmp_name);
@@ -171,13 +172,15 @@ impl GatewayConfig {
     }
 
     pub fn resolved_credential(&self) -> Option<String> {
-        env_non_empty("OKOU_GATEWAY_TOKEN").or_else(|| {
-            self.host_credential
-                .as_deref()
-                .map(str::trim)
-                .filter(|t| !t.is_empty())
-                .map(str::to_string)
-        })
+        env_non_empty("OKOU_NODE_TOKEN")
+            .or_else(|| env_non_empty("OKOU_GATEWAY_TOKEN"))
+            .or_else(|| {
+                self.host_credential
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())
+                    .map(str::to_string)
+            })
     }
 
     pub fn resolved_client_id(
@@ -189,7 +192,10 @@ impl GatewayConfig {
             .map(str::trim)
             .filter(|v| !v.is_empty())
             .map(str::to_string)
-            .or_else(|| env_non_empty("OKOU_GATEWAY_CLIENT_ID"))
+            .or_else(|| {
+                env_non_empty("OKOU_NODE_CLIENT_ID")
+                    .or_else(|| env_non_empty("OKOU_GATEWAY_CLIENT_ID"))
+            })
             .or_else(|| default_client_id_for_issuer(issuer).map(str::to_string))
     }
 
@@ -200,16 +206,23 @@ impl GatewayConfig {
 }
 
 pub fn config_path() -> io::Result<PathBuf> {
-    if let Some(override_path) = env_non_empty("OKOU_GATEWAY_CONFIG") {
+    if let Some(override_path) =
+        env_non_empty("OKOU_NODE_CONFIG").or_else(|| env_non_empty("OKOU_GATEWAY_CONFIG"))
+    {
         return Ok(PathBuf::from(override_path));
     }
-    if let Some(xdg) = env_non_empty("XDG_CONFIG_HOME") {
-        return Ok(PathBuf::from(xdg).join("okou").join("gateway.json"));
+    let dir = match env_non_empty("XDG_CONFIG_HOME") {
+        Some(xdg) => PathBuf::from(xdg),
+        None => home_dir()?.join(".config"),
     }
-    Ok(home_dir()?
-        .join(".config")
-        .join("okou")
-        .join("gateway.json"))
+    .join("okou");
+    // Reuse the existing enrollment and installation ID on upgrade.
+    let path = dir.join("node.json");
+    let previous = dir.join("gateway.json");
+    if !path.try_exists()? && previous.try_exists()? {
+        return Ok(previous);
+    }
+    Ok(path)
 }
 
 pub fn config_dir() -> io::Result<PathBuf> {
@@ -273,7 +286,7 @@ pub fn default_host_name() -> String {
             }
         }
     }
-    "okou-gateway".to_string()
+    "okou-node".to_string()
 }
 
 pub fn os_version_string() -> String {
@@ -368,8 +381,8 @@ mod tests {
     #[test]
     fn config_round_trips_with_private_permissions() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("okou").join("gateway.json");
-        let original = GatewayConfig {
+        let path = dir.path().join("okou").join("node.json");
+        let original = NodeConfig {
             api_url: "https://api.example.test".to_string(),
             installation_id: Uuid::new_v4().to_string(),
             host_id: Some(Uuid::new_v4().to_string()),
@@ -378,7 +391,7 @@ mod tests {
         };
         original.save(&path).unwrap();
 
-        let loaded = GatewayConfig::load_or_default(&path).unwrap();
+        let loaded = NodeConfig::load_or_default(&path).unwrap();
         assert_eq!(loaded, original);
 
         let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;

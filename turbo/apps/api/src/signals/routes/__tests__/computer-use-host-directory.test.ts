@@ -272,7 +272,7 @@ describe("standalone Computer Use host directory", () => {
       );
     },
   );
-  it("isolates Gateway grants and keeps a custom name across automatic registration", async () => {
+  it("isolates Node grants and keeps a custom name across automatic registration", async () => {
     const owner = createBddApi(context).user({ orgRole: "org:member" });
     const api = createComputerUseBddApi(context);
     const installationId = randomUUID();

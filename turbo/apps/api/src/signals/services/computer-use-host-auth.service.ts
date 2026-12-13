@@ -13,36 +13,37 @@ import {
   verifyClerkComputerUseSession,
 } from "../external/clerk";
 
-const GATEWAY_CREDENTIAL_PREFIX = "okou_gw_";
-const GATEWAY_HOST_SESSION_PREFIX = "gateway:";
+// Persisted prefixes must also be recognized by older API versions.
+const NODE_CREDENTIAL_PREFIX = "okou_gw_";
+export const NODE_HOST_SESSION_PREFIX = "gateway:";
 
-export function isGatewayHostCredential(token: string): boolean {
+export function isNodeHostCredential(token: string): boolean {
   return (
-    token.startsWith(GATEWAY_CREDENTIAL_PREFIX) &&
-    token.length > GATEWAY_CREDENTIAL_PREFIX.length
+    token.startsWith(NODE_CREDENTIAL_PREFIX) &&
+    token.length > NODE_CREDENTIAL_PREFIX.length
   );
 }
 
-export function hashGatewayHostCredential(credential: string): string {
+export function hashNodeHostCredential(credential: string): string {
   return createHash("sha256").update(credential).digest("hex");
 }
 
-export function generateGatewayHostCredential(): {
+export function generateNodeHostCredential(): {
   readonly credential: string;
   readonly hash: string;
 } {
-  const credential = `${GATEWAY_CREDENTIAL_PREFIX}${randomBytes(32).toString("base64url")}`;
-  return { credential, hash: hashGatewayHostCredential(credential) };
+  const credential = `${NODE_CREDENTIAL_PREFIX}${randomBytes(32).toString("base64url")}`;
+  return { credential, hash: hashNodeHostCredential(credential) };
 }
 
-export function gatewayHostSessionId(hostId: string): string {
-  return `${GATEWAY_HOST_SESSION_PREFIX}${hostId}`;
+export function nodeHostSessionId(hostId: string): string {
+  return `${NODE_HOST_SESSION_PREFIX}${hostId}`;
 }
 
-export function isGatewayHostSessionId(sessionId: string): boolean {
+export function isNodeHostSessionId(sessionId: string): boolean {
   return (
-    sessionId.startsWith(GATEWAY_HOST_SESSION_PREFIX) &&
-    sessionId.length > GATEWAY_HOST_SESSION_PREFIX.length
+    sessionId.startsWith(NODE_HOST_SESSION_PREFIX) &&
+    sessionId.length > NODE_HOST_SESSION_PREFIX.length
   );
 }
 
@@ -57,21 +58,21 @@ export type ComputerUseHostAuthority = ComputerUseSessionIdentity & {
   readonly connectionGeneration: number;
 };
 
-export interface GatewayHostIdentity extends ComputerUseSessionIdentity {
+export interface NodeHostIdentity extends ComputerUseSessionIdentity {
   readonly boundHostId: string;
   readonly credentialHash: string;
 }
 
-export const resolveGatewayHostByCredential$ = command(
+export const resolveNodeHostByCredential$ = command(
   async (
     { get },
     credential: string,
     signal: AbortSignal,
-  ): Promise<GatewayHostIdentity | null> => {
-    if (!isGatewayHostCredential(credential)) {
+  ): Promise<NodeHostIdentity | null> => {
+    if (!isNodeHostCredential(credential)) {
       return null;
     }
-    const credentialHash = hashGatewayHostCredential(credential);
+    const credentialHash = hashNodeHostCredential(credential);
     const [host] = await get(db$)
       .select({
         id: computerUseHosts.id,
@@ -81,7 +82,7 @@ export const resolveGatewayHostByCredential$ = command(
       .from(computerUseHosts)
       .where(
         and(
-          eq(computerUseHosts.gatewayCredentialHash, credentialHash),
+          eq(computerUseHosts.nodeCredentialHash, credentialHash),
           isNull(computerUseHosts.revokedAt),
         ),
       )
@@ -93,7 +94,7 @@ export const resolveGatewayHostByCredential$ = command(
     return {
       userId: host.userId,
       orgId: host.orgId,
-      sessionId: gatewayHostSessionId(host.id),
+      sessionId: nodeHostSessionId(host.id),
       boundHostId: host.id,
       credentialHash,
     };
@@ -106,7 +107,7 @@ export const verifyComputerUseHostSession$ = command(
     identity: ComputerUseSessionIdentity,
     signal: AbortSignal,
   ): Promise<boolean> => {
-    if (isGatewayHostSessionId(identity.sessionId)) {
+    if (isNodeHostSessionId(identity.sessionId)) {
       return await verifyClerkComputerUseMembership(identity, signal);
     }
     return await verifyClerkComputerUseSession(identity, signal);

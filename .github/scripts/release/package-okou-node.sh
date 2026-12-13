@@ -3,14 +3,14 @@
 # .sha256 checksum file.
 #
 # Usage:
-#   bash .github/scripts/release/package-okou-gateway.sh <target-triple> <output-dir>
+#   bash .github/scripts/release/package-okou-node.sh <target-triple> <output-dir>
 #
 # Expects:
 #   crates/target/<target-triple>/release/okou-node
 #
 # Writes:
-#   <output-dir>/okou-gateway-<os>-<arch>
-#   <output-dir>/okou-gateway-<os>-<arch>.sha256
+#   <output-dir>/okou-node-<os>-<arch>
+#   <output-dir>/okou-node-<os>-<arch>.sha256
 set -euo pipefail
 
 if [ "$#" -ne 2 ]; then
@@ -23,19 +23,19 @@ output_dir=$2
 
 case "$target_triple" in
   x86_64-unknown-linux-musl)
-    asset_name="okou-gateway-linux-x86_64"
+    asset_name="okou-node-linux-x86_64"
     ;;
   aarch64-unknown-linux-musl)
-    asset_name="okou-gateway-linux-aarch64"
+    asset_name="okou-node-linux-aarch64"
     ;;
   aarch64-apple-darwin)
-    asset_name="okou-gateway-darwin-arm64"
+    asset_name="okou-node-darwin-arm64"
     ;;
   x86_64-apple-darwin)
-    asset_name="okou-gateway-darwin-x86_64"
+    asset_name="okou-node-darwin-x86_64"
     ;;
   *)
-    echo "Unsupported okou-gateway target triple: ${target_triple}" >&2
+    echo "Unsupported okou-node target triple: ${target_triple}" >&2
     exit 1
     ;;
 esac

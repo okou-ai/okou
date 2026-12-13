@@ -1,5 +1,5 @@
 #![cfg(test)]
-//! `okou-gateway node`: the Desktop-supervised resident node process.
+//! `okou-node desktop`: the Desktop-supervised resident node process.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
@@ -24,7 +24,7 @@ fn reports_readiness_and_exits_when_the_parent_closes_stdin() {
     );
     let mut child = Command::new(env!("CARGO_BIN_EXE_okou-node"))
         .args([
-            "node",
+            "desktop",
             "--app-version",
             "1.8.0",
             "--port",
@@ -135,7 +135,7 @@ fn stdin_wakes_start_tunnels_that_end_with_revocation_and_with_the_parent() {
     );
     let mut child = Command::new(env!("CARGO_BIN_EXE_okou-node"))
         .args([
-            "node",
+            "desktop",
             "--app-version",
             "1.8.0",
             "--port",

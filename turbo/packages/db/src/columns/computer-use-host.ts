@@ -25,7 +25,7 @@ export function computerUseHostColumns() {
     accessExpiresAt: timestamp("access_expires_at"),
     sessionId: text("session_id"),
     sessionValidatedAt: timestamp("session_validated_at"),
-    gatewayCredentialHash: text("gateway_credential_hash"),
+    nodeCredentialHash: text("gateway_credential_hash"),
     connectionGeneration: integer("connection_generation").default(0).notNull(),
     appVersion: text("app_version").notNull(),
     osVersion: text("os_version").notNull(),

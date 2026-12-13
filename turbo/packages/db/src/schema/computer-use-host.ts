@@ -20,7 +20,7 @@ export const computerUseHosts = pgTable(
         .on(table.orgId, table.userId, table.installationId)
         .where(sql`installation_id IS NOT NULL AND revoked_at IS NULL`),
       uniqueIndex("idx_computer_use_hosts_gateway_credential_hash")
-        .on(table.gatewayCredentialHash)
+        .on(table.nodeCredentialHash)
         .where(sql`gateway_credential_hash IS NOT NULL AND revoked_at IS NULL`),
       index("idx_computer_use_hosts_org_user").on(table.orgId, table.userId),
     ];

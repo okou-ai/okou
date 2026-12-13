@@ -2,8 +2,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-pub const SYSTEMD_SERVICE_NAME: &str = "okou-gateway.service";
-pub const LAUNCHD_LABEL: &str = "ai.okou.gateway";
+pub const SYSTEMD_SERVICE_NAME: &str = "okou-node.service";
+pub const LAUNCHD_LABEL: &str = "ai.okou.node";
 
 pub struct InstallOptions {
     pub executable: PathBuf,
@@ -32,7 +32,7 @@ pub fn render_systemd_unit(opts: &InstallOptions) -> io::Result<String> {
     let exec_start = exec_parts.join(" ");
     Ok(format!(
         "[Unit]\n\
-         Description=Okou Gateway Device Host\n\
+         Description=Okou Node Device Host\n\
          After=network-online.target\n\
          Wants=network-online.target\n\
          \n\
@@ -47,7 +47,11 @@ pub fn render_systemd_unit(opts: &InstallOptions) -> io::Result<String> {
     ))
 }
 
-pub fn render_launchd_plist(opts: &InstallOptions, log_dir: &Path) -> io::Result<String> {
+pub fn render_launchd_plist(
+    opts: &InstallOptions,
+    log_dir: &Path,
+    label: &str,
+) -> io::Result<String> {
     let exe_str = opts.executable.to_string_lossy().to_string();
     validate_no_control_chars("executable path", &exe_str)?;
     let mut args = vec![exe_str, "run".to_string()];
@@ -60,15 +64,15 @@ pub fn render_launchd_plist(opts: &InstallOptions, log_dir: &Path) -> io::Result
         .iter()
         .map(|arg| format!("    <string>{}</string>\n", xml_escape(arg)))
         .collect();
-    let stdout_path = log_dir.join("gateway.stdout.log");
-    let stderr_path = log_dir.join("gateway.stderr.log");
+    let stdout_path = log_dir.join("node.stdout.log");
+    let stderr_path = log_dir.join("node.stderr.log");
     Ok(format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
          <plist version=\"1.0\">\n\
          <dict>\n\
            <key>Label</key>\n\
-           <string>{LAUNCHD_LABEL}</string>\n\
+           <string>{label}</string>\n\
            <key>ProgramArguments</key>\n\
            <array>\n\
          {arg_xml}\
@@ -89,19 +93,23 @@ pub fn render_launchd_plist(opts: &InstallOptions, log_dir: &Path) -> io::Result
 }
 
 pub fn service_file_path(home: &Path) -> PathBuf {
+    // Reinstall into an existing unit to avoid running two daemons for one host.
     #[cfg(target_os = "macos")]
-    {
-        home.join("Library")
-            .join("LaunchAgents")
-            .join(format!("{LAUNCHD_LABEL}.plist"))
-    }
+    let (dir, name, previous) = (
+        home.join("Library/LaunchAgents"),
+        "ai.okou.node.plist",
+        "ai.okou.gateway.plist",
+    );
     #[cfg(not(target_os = "macos"))]
-    {
-        home.join(".config")
-            .join("systemd")
-            .join("user")
-            .join(SYSTEMD_SERVICE_NAME)
+    let (dir, name, previous) = (
+        home.join(".config/systemd/user"),
+        SYSTEMD_SERVICE_NAME,
+        "okou-gateway.service",
+    );
+    if !dir.join(name).exists() && dir.join(previous).exists() {
+        return dir.join(previous);
     }
+    dir.join(name)
 }
 
 pub fn install_user_service(home: &Path, opts: &InstallOptions) -> io::Result<PathBuf> {
@@ -113,7 +121,13 @@ pub fn install_user_service(home: &Path, opts: &InstallOptions) -> io::Result<Pa
     let content = {
         let log_dir = home.join("Library").join("Logs").join("Okou");
         fs::create_dir_all(&log_dir)?;
-        render_launchd_plist(opts, &log_dir)?
+        render_launchd_plist(
+            opts,
+            &log_dir,
+            path.file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or(LAUNCHD_LABEL),
+        )?
     };
     #[cfg(not(target_os = "macos"))]
     let content = render_systemd_unit(opts)?;
@@ -162,9 +176,13 @@ mod tests {
         assert!(unit.contains("ExecStart=\"/usr/local/bin/okou-node\" run --name \"dev-box\""));
         assert!(unit.contains("Restart=always"));
 
-        let plist =
-            render_launchd_plist(&opts, Path::new("/Users/test/Library/Logs/Okou")).unwrap();
-        assert!(plist.contains("<string>ai.okou.gateway</string>"));
+        let plist = render_launchd_plist(
+            &opts,
+            Path::new("/Users/test/Library/Logs/Okou"),
+            LAUNCHD_LABEL,
+        )
+        .unwrap();
+        assert!(plist.contains("<string>ai.okou.node</string>"));
         assert!(plist.contains("<string>/usr/local/bin/okou-node</string>"));
         assert!(plist.contains("<string>dev-box</string>"));
     }

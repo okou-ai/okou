@@ -40,7 +40,7 @@ export interface CliTunnel {
 }
 
 /**
- * Opens a node tunnel to a Desktop/Gateway connection: the local node first
+ * Opens a node tunnel to a Desktop/Node connection: the local node first
  * when the device reports a loopback port, otherwise through the relay.
  */
 export async function openCliTunnel(options: {

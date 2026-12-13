@@ -2,23 +2,22 @@
 # Install okou-node for Linux (x86_64, aarch64) or macOS (arm64, x86_64).
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/okou-ai/okou/main/crates/okou-gateway/install.sh | sh
-#   curl -fsSL https://raw.githubusercontent.com/okou-ai/okou/main/crates/okou-gateway/install.sh | sh -s -- --version 0.62.0
+#   curl -fsSL https://raw.githubusercontent.com/okou-ai/okou/main/crates/okou-node/install.sh | sh
 #
 # Environment overrides:
-#   OKOU_GATEWAY_VERSION      Pin a specific release version (e.g. 0.62.0)
-#   OKOU_GATEWAY_INSTALL_DIR  Destination directory (default: $HOME/.local/bin)
-#   OKOU_GATEWAY_BASE_URL     Override release asset base URL
-#   OKOU_GATEWAY_MANIFEST_URL Override .release-please-manifest.json URL
-#   OKOU_GATEWAY_VERIFY_ATTESTATION Set to 1 to require `gh attestation verify`
+#   OKOU_NODE_VERSION      Pin a specific release version
+#   OKOU_NODE_INSTALL_DIR  Destination directory (default: $HOME/.local/bin)
+#   OKOU_NODE_BASE_URL     Override release asset base URL
+#   OKOU_NODE_MANIFEST_URL Override .release-please-manifest.json URL
+#   OKOU_NODE_VERIFY_ATTESTATION Set to 1 to require `gh attestation verify`
 set -eu
 
 REPO="okou-ai/okou"
-VERSION="${OKOU_GATEWAY_VERSION:-}"
-INSTALL_DIR="${OKOU_GATEWAY_INSTALL_DIR:-${HOME}/.local/bin}"
-BASE_URL="${OKOU_GATEWAY_BASE_URL:-}"
-MANIFEST_URL="${OKOU_GATEWAY_MANIFEST_URL:-https://raw.githubusercontent.com/${REPO}/main/.release-please-manifest.json}"
-VERIFY_ATTESTATION="${OKOU_GATEWAY_VERIFY_ATTESTATION:-0}"
+VERSION="${OKOU_NODE_VERSION:-}"
+INSTALL_DIR="${OKOU_NODE_INSTALL_DIR:-${HOME}/.local/bin}"
+BASE_URL="${OKOU_NODE_BASE_URL:-}"
+MANIFEST_URL="${OKOU_NODE_MANIFEST_URL:-https://raw.githubusercontent.com/${REPO}/main/.release-please-manifest.json}"
+VERIFY_ATTESTATION="${OKOU_NODE_VERIFY_ATTESTATION:-0}"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -93,9 +92,9 @@ if [ -z "$VERSION" ]; then
     echo "install.sh: failed to fetch release manifest from ${MANIFEST_URL}" >&2
     exit 1
   }
-  VERSION=$(printf '%s\n' "$manifest_body" | sed -n 's/.*"crates\/okou-gateway"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+  VERSION=$(printf '%s\n' "$manifest_body" | sed -n 's/.*"crates\/okou-node"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
   if [ -z "$VERSION" ]; then
-    echo "install.sh: could not determine latest okou-gateway version from manifest" >&2
+    echo "install.sh: could not determine latest okou-node version from manifest" >&2
     exit 1
   fi
 fi
@@ -109,9 +108,9 @@ case "$VERSION" in
     ;;
 esac
 
-ASSET="okou-gateway-${OS}-${ARCH}"
+ASSET="okou-node-${OS}-${ARCH}"
 if [ -z "$BASE_URL" ]; then
-  BASE_URL="https://github.com/${REPO}/releases/download/okou-gateway-v${VERSION}"
+  BASE_URL="https://github.com/${REPO}/releases/download/okou-node-v${VERSION}"
 fi
 BASE_URL=$(printf '%s' "$BASE_URL" | sed 's:/*$::')
 
@@ -161,7 +160,7 @@ if [ "$VERIFY_ATTESTATION" = "1" ]; then
   require_cmd gh
   echo "Verifying GitHub build provenance attestation..."
   gh attestation verify "${TMP_DIR}/${ASSET}" --repo "${REPO}"
-elif [ -z "${OKOU_GATEWAY_BASE_URL:-}" ] && command -v gh >/dev/null 2>&1; then
+elif [ -z "${OKOU_NODE_BASE_URL:-}" ] && command -v gh >/dev/null 2>&1; then
   if gh attestation verify "${TMP_DIR}/${ASSET}" --repo "${REPO}" >/dev/null 2>&1; then
     echo "Verified GitHub build provenance attestation."
   fi

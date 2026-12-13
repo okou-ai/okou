@@ -5323,7 +5323,7 @@
     "stats": "Connection stats",
     "title": "Remote desktop",
     "unavailable": "Can’t reach the desktop. Check that Screen Sharing is enabled.",
-    "unsupported": "Update Okou Desktop or Gateway to use remote desktop.",
+    "unsupported": "Update Okou Desktop to use remote desktop.",
     "upload": "Upload",
     "username": "Username",
     "view": "View desktop",

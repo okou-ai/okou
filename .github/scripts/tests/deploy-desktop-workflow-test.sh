@@ -212,7 +212,7 @@ raise "canonical artifacts must follow version detection" unless deploy.fetch("n
 raise "artifact construction must not require production approval" if deploy.key?("environment")
 steps = deploy.fetch("steps")
 # Run the release step with native tools stubbed at the process boundary.
-# The gateway must finish before packaging, and every failure must block R2.
+# The Okou Node build must finish before packaging, and every failure must block R2.
 build = steps.find { |step| step["name"] == "Test and build canonical Desktop app" }
 tools = <<~'SH'
   check() { echo "call:$1"; [[ "$FAIL" != "$1" ]]; }
