@@ -3,16 +3,18 @@ import { cn } from "@okouai/ui/lib/utils";
 
 /** Status text swept by a moving highlight while work is in progress. */
 export function ShimmerText({
+  as: Tag = "p",
   ariaLabel,
   children,
   className,
 }: {
+  readonly as?: "p" | "span";
   readonly ariaLabel?: string;
   readonly children: ReactNode;
   readonly className?: string;
 }) {
   return (
-    <p
+    <Tag
       className={cn(
         // The bright band lives in the label's own background gradient, so the
         // only thing that moves is the gradient's paint origin; nothing here
@@ -27,6 +29,6 @@ export function ShimmerText({
       aria-label={ariaLabel}
     >
       {children}
-    </p>
+    </Tag>
   );
 }

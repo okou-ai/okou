@@ -2,6 +2,7 @@ import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-di
 import { Popover, PopoverTrigger, PopoverContent } from "@okouai/ui";
 import { useGet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
+import type { ReactNode } from "react";
 import type { Computed } from "ccstate";
 import {
   millisecondFormat$,
@@ -177,28 +178,31 @@ function UsageRows({
   );
 }
 
-export function ThinkingUsage({
+export function ThinkingUsageRow({
+  children,
+  className,
   diagnostics$,
 }: {
+  children: ReactNode;
+  className: string;
   diagnostics$: Computed<LiveRunDiagnostics | null>;
 }) {
   const data = useGet(diagnostics$);
   const rates = data?.liveRates;
   const rate = rates?.tps.at(-1);
   if (!data || !rates || rate === undefined) {
-    return null;
+    return <div className={className}>{children}</div>;
   }
   return (
     <Popover>
-      <PopoverTrigger
-        openOnHover
-        delay={0}
-        className="ml-1 min-h-7 shrink-0 whitespace-nowrap text-sm tabular-nums text-muted-foreground/80 hover:text-foreground aria-expanded:text-foreground"
-      >
-        <Rate value={rate} />
+      <PopoverTrigger openOnHover delay={0} className={className}>
+        {children}
+        <span className="ml-1 shrink-0 whitespace-nowrap text-sm tabular-nums text-muted-foreground/80 group-hover/thinking:text-foreground group-aria-expanded/thinking:text-foreground">
+          <Rate value={rate} />
+        </span>
       </PopoverTrigger>
       <PopoverContent
-        align="end"
+        align="start"
         side="bottom"
         sideOffset={8}
         className="max-h-[var(--available-height)] max-w-[var(--available-width)] overflow-y-auto p-3 text-sm tabular-nums"

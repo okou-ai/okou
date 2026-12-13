@@ -440,7 +440,7 @@ test("the thinking indicator shows live usage and releases it when the run finis
   const indicator = speed.closest("[data-thinking-indicator]");
   expect(indicator).toHaveTextContent(/^Thinking\.\.\.\s*0\.0 t\/s$/u);
   const user = userEvent.setup({ delay: null });
-  await user.hover(speed);
+  await user.hover(within(pane).getByText("Thinking..."));
   const panel = within(await screen.findByRole("dialog"));
   const total = panel.getByText("Total tokens");
   expect(total.parentElement).toHaveTextContent("360");
