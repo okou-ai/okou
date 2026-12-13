@@ -129,6 +129,8 @@ internal data class ConversationActivityRow(
     val modelNotice: String?,
 ) : ConversationTimelineRow {
     override val key = TimelineActivity
+    override val turnActions: ConversationTurnActions? =
+        runId?.takeIf { showHeader && it.isNotBlank() }?.let { ConversationTurnActions(runId = it) }
 }
 
 @Composable
@@ -314,38 +316,20 @@ internal fun ConversationRoute(
                     content,
                     activity,
                     activeMessage,
+                    replying,
                     completion,
                     summarizeRun,
                     nextModelNotice,
                 ) {
-                    val messages = content.asReversed()
-                    buildList<ConversationTimelineRow> {
-                        addAll(messages)
-                        if (completion != null) {
-                            val index = messages.indexOfFirst { it.key == completion.anchorKey }
-                            add(index.coerceAtLeast(0), completion)
-                        }
-                        if (activity != null) {
-                            // Reverse layout places the status below its owning message.
-                            val anchorIndex = messages.indexOfFirst {
-                                it.key == activeMessage?.key ||
-                                    (summarizeRun != null &&
-                                        it.message.runId == summarizeRun &&
-                                        it.message.isTurnFeedback())
-                            }
-                            add(
-                                anchorIndex.coerceAtLeast(0),
-                                ConversationActivityRow(
-                                    activity,
-                                    !replying &&
-                                        messages.getOrNull(anchorIndex)?.feedbackHeaderPhase ==
-                                            null,
-                                    summarizeRun,
-                                    nextModelNotice,
-                                ),
-                            )
-                        }
-                    }
+                    conversationTimeline(
+                        content = content,
+                        activity = activity,
+                        activeMessage = activeMessage,
+                        replying = replying,
+                        completion = completion,
+                        summarizeRun = summarizeRun,
+                        nextModelNotice = nextModelNotice,
+                    )
                 }
             val historyRound =
                 state.readRound.takeIf {
@@ -642,37 +626,19 @@ internal fun ConversationRoute(
                 LaunchedEffect(usageSelection, selectedUsage) {
                     if (selectedUsage == null) usageSelection = null
                 }
-                fun shareReplyAction(entry: ConversationMessage): (() -> Boolean)? {
-                    if (shareVisit != null) return null
-                    val reply = entry.replyTarget ?: return null
-                    val open = onShareReply ?: return null
-                    if (
-                        reply.phase == ReplyPhase.Replying ||
-                            transcript == null ||
-                            !reply.message.eligibleForConversationShare(transcript)
+                fun turnActionsFor(row: ConversationTimelineRow): ResolvedTurnActions? =
+                    resolveTurnActions(
+                        row = row,
+                        transcript = transcript,
+                        usageAnchors = usageAnchors,
+                        usageResults = usageResults,
+                        debugRunLinksEnabled = debugRunLinksEnabled,
+                        shareSelectionActive = shareVisit != null,
+                        canShareReply = onShareReply != null,
+                        canForkReply = onForkReply != null,
                     )
-                        return null
-                    return { open(reply.message.id) }
-                }
-                fun debugRunId(entry: ConversationMessage): String? =
-                    if (!debugRunLinksEnabled || shareVisit != null || !entry.turnEnd) null
-                    else
-                        entry.message.runId?.takeIf { it.isNotBlank() }
-                            ?: entry.replyTarget?.message?.runId?.takeIf { it.isNotBlank() }
-                fun entryHasReplyActions(entry: ConversationMessage): Boolean {
-                    if (shareVisit != null) return false
-                    val usageRun = usageAnchors[entry.key]
-                    return hasVisibleReplyActions(
-                        reply = entry.replyTarget?.message,
-                        canShare = shareReplyAction(entry) != null,
-                        canFork = onForkReply != null && entry.replyTarget?.forkMessage != null,
-                        usageRunId = usageRun,
-                        usageResult = usageResults[usageRun],
-                        debugRunId = debugRunId(entry),
-                    )
-                }
                 val tail = timeline.firstOrNull()
-                val tailHasReplyActions = tail is ConversationMessage && entryHasReplyActions(tail)
+                val tailHasTurnActions = tail != null && turnActionsFor(tail)?.isVisible == true
                 // Reserve end space in the stable item so the reverse list's origin stays fixed.
                 val endSpacerHeight =
                     when {
@@ -682,14 +648,12 @@ internal fun ConversationRoute(
                         // edge.
                         tail is ConversationActivityRow && tail.modelNotice != null ->
                             ConversationTaskEndSpace
+                        tailHasTurnActions -> ConversationTaskEndSpace - ReplyActionEndInset
                         tail is ConversationActivityRow ||
-                            tail is ConversationMessage &&
-                                tail.message.status == "run.cancelled" &&
-                                !tailHasReplyActions -> ConversationActivityEndInset
-                        tail is ConversationMessage &&
-                            tail.message.isTurnFeedback() &&
-                            !tailHasReplyActions -> ConversationTaskEndSpace
-                        tailHasReplyActions -> ConversationTaskEndSpace - ReplyActionEndInset
+                            tail is ConversationMessage && tail.message.status == "run.cancelled" ->
+                            ConversationActivityEndInset
+                        tail is ConversationMessage && tail.message.isTurnFeedback() ->
+                            ConversationTaskEndSpace
                         else -> DefaultTimelineEndClearance
                     }
                 val waitingForTimeline = waitingForHistory || !showTimeline
@@ -1124,336 +1088,389 @@ internal fun ConversationRoute(
                     ) {
                         val emptyViewport =
                             (maxHeight - 24.dp - DefaultTimelineEndClearance).coerceAtLeast(0.dp)
-                        LazyColumn(
-                            contentWidth
-                                .fillMaxSize()
-                                .testTag("conversation")
-                                .focusRequester(timelineFocus)
-                                .focusable()
-                                .then(
-                                    if (animateCurrentTurn) Modifier.layoutBounds(avatarViewport)
-                                    else Modifier,
-                                )
-                                .then(
-                                    if (awaitingFindPosition)
-                                        Modifier.onGloballyPositioned { findViewport = it }
-                                    else Modifier,
-                                ),
-                            state = position,
-                            reverseLayout = true,
-                            contentPadding =
-                                PaddingValues(
-                                    start = messageInset,
-                                    end = messageInset,
-                                    top = 24.dp,
-                                ),
-                            verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.Top),
+                        CompositionLocalProvider(
+                            LocalConversationBrowserUnavailable provides browserUnavailable,
+                            LocalConversationOverlayEpoch provides overlayDismissEpoch,
                         ) {
-                            // A stable last item anchors the viewport even when a stream grows or
-                            // the IME
-                            // resizes it.
-                            item(key = TimelineEnd) {
-                                Box(
-                                    Modifier.fillMaxWidth().height(endSpacerHeight).onSizeChanged {
-                                        recentSizes[TimelineEnd] = it.height
-                                    },
-                                )
-                            }
-                            itemsIndexed(visibleTimeline, key = { _, entry -> entry.key }) {
-                                index,
-                                entry ->
-                                val trackSize =
-                                    Modifier.animateItem(null, motion.placement, null)
-                                        .then(
-                                            if (index < 4)
-                                                Modifier.onSizeChanged {
-                                                    recentSizes[entry.key] = it.height
+                            LazyColumn(
+                                contentWidth
+                                    .fillMaxSize()
+                                    .testTag("conversation")
+                                    .focusRequester(timelineFocus)
+                                    .focusable()
+                                    .then(
+                                        if (animateCurrentTurn)
+                                            Modifier.layoutBounds(avatarViewport)
+                                        else Modifier,
+                                    )
+                                    .then(
+                                        if (awaitingFindPosition)
+                                            Modifier.onGloballyPositioned { findViewport = it }
+                                        else Modifier,
+                                    ),
+                                state = position,
+                                reverseLayout = true,
+                                contentPadding =
+                                    PaddingValues(
+                                        start = messageInset,
+                                        end = messageInset,
+                                        top = 24.dp,
+                                    ),
+                                verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.Top),
+                            ) {
+                                // A stable last item anchors the viewport even when a stream grows
+                                // or the IME resizes it.
+                                item(key = TimelineEnd) {
+                                    Box(
+                                        Modifier.fillMaxWidth()
+                                            .height(endSpacerHeight)
+                                            .onSizeChanged { recentSizes[TimelineEnd] = it.height },
+                                    )
+                                }
+                                itemsIndexed(visibleTimeline, key = { _, entry -> entry.key }) {
+                                    index,
+                                    entry ->
+                                    val trackSize =
+                                        Modifier.animateItem(null, motion.placement, null)
+                                            .then(
+                                                if (index < 4)
+                                                    Modifier.onSizeChanged {
+                                                        recentSizes[entry.key] = it.height
+                                                    }
+                                                else Modifier,
+                                            )
+                                    val entrance = motion.entrance(entry, ConversationEntrance.Row)
+                                    val rowActions = turnActionsFor(entry)
+                                    when (entry) {
+                                        is ConversationCompletion -> {
+                                            val anchored =
+                                                timeline.getOrNull(index + 1)?.takeIf {
+                                                    it.key == entry.anchorKey
                                                 }
-                                            else Modifier,
-                                        )
-                                val entrance = motion.entrance(entry, ConversationEntrance.Row)
-                                when (entry) {
-                                    is ConversationCompletion -> {
-                                        val anchored =
-                                            (timeline.getOrNull(index + 1) as? ConversationMessage)
-                                                ?.takeIf { it.key == entry.anchorKey }
-                                        val completionTop =
-                                            if (anchored != null && entryHasReplyActions(anchored))
-                                                20.dp - ReplyActionEndInset
-                                            else 16.dp
-                                        ConversationCompletionRow(
-                                            followupResult
-                                                ?.takeIf { it.key == entry.followupKey }
-                                                ?.followup,
-                                            trackSize
-                                                .padding(top = completionTop)
-                                                .conversationEntrance(entrance),
-                                            completedAtMillis = entry.completedAtMillis,
-                                            onFollowup = onFollowup,
-                                            followupModifier =
+                                            val completionTop =
+                                                if (
+                                                    anchored != null &&
+                                                        turnActionsFor(anchored)?.isVisible == true
+                                                )
+                                                    20.dp - ReplyActionEndInset
+                                                else 16.dp
+                                            val followup =
+                                                followupResult
+                                                    ?.takeIf { it.key == entry.followupKey }
+                                                    ?.followup
+                                            val followupModifier =
                                                 Modifier.conversationEntrance(
                                                     motion.followup(entry.followupKey),
                                                     lift = false,
-                                                ),
-                                        )
-                                    }
-                                    is ConversationActivityRow ->
-                                        Column(
-                                            trackSize
-                                                .fillMaxWidth()
-                                                .padding(
-                                                    top =
-                                                        when {
-                                                            index == timeline.lastIndex -> 0.dp
-                                                            entry.showHeader -> 20.dp
-                                                            else -> 8.dp
+                                                )
+                                            if (rowActions != null) {
+                                                val hasActions = rowActions.isVisible
+                                                Column(
+                                                    trackSize
+                                                        .fillMaxWidth()
+                                                        .padding(
+                                                            top =
+                                                                if (
+                                                                    hasActions &&
+                                                                        index < timeline.lastIndex
+                                                                )
+                                                                    20.dp
+                                                                else 0.dp,
+                                                        )
+                                                        .conversationEntrance(entrance),
+                                                ) {
+                                                    ConversationTurnActionsBar(
+                                                        actions = rowActions,
+                                                        artifacts = visibleArtifacts,
+                                                        onCopyFeedback = {
+                                                            onCopyFeedback?.invoke(it)
                                                         },
-                                                )
-                                                .conversationEntrance(entrance),
-                                        ) {
-                                            if (entry.showHeader) {
-                                                ConversationReplyHeader(
-                                                    animateAvatarIn =
-                                                        avatarViewport.takeIf {
-                                                            animateCurrentTurn &&
-                                                                entry.runId == activeRun
-                                                        },
-                                                )
-                                            }
-                                            ConversationActivity(
-                                                activityText
-                                                    ?.takeIf { it.runId == entry.runId }
-                                                    ?.text ?: stringResource(entry.label),
-                                                queued =
-                                                    entry.label == R.string.conversation_run_queued,
-                                                runningFrame = runningFrame,
-                                                controls =
-                                                    controls.takeIf {
-                                                        it?.currentRunId == entry.runId
-                                                    },
-                                                alignTail = index == 0 && entry.modelNotice == null,
-                                            )
-                                            entry.modelNotice?.let {
-                                                ConversationModelNotice(
-                                                    it,
-                                                    Modifier.padding(top = 8.dp),
-                                                    preview = true,
-                                                )
-                                            }
-                                        }
-                                    is ConversationMessage -> {
-                                        val entryKey = entry.key
-                                        val awaitingFind by
-                                            rememberUpdatedState(awaitingFindPosition)
-                                        val beforeRichContentResize =
-                                            remember(position, entryKey) {
-                                                {
-                                                    if (
-                                                        !awaitingFind &&
-                                                            position.canScrollBackward &&
-                                                            !position.isScrollInProgress
-                                                    ) {
-                                                        position.keepReplyTop(entryKey)
-                                                    }
-                                                }
-                                            }
-                                        if (sharing != null && shareReady) {
-                                            val message = entry.message
-                                            CompositionLocalProvider(
-                                                LocalMarkdownTimeFormat provides markdownTimeFormat,
-                                                LocalBeforeMathResize provides
-                                                    beforeRichContentResize,
-                                            ) {
-                                                ConversationShareChoice(
-                                                    message,
-                                                    selected = message.id in sharing.selected,
-                                                    onClick = { shareVisit.toggle(message.id) },
-                                                    modifier =
+                                                        onShareReply = onShareReply,
+                                                        shareReplyId = shareReplyId,
+                                                        onForkReply = onForkReply,
+                                                        forkReplyId = forkReplyId,
+                                                        onUsage = { usageSelection = it },
+                                                        usageSelection = usageSelection,
+                                                        active = interactive,
+                                                        topGap = 0.dp,
+                                                    )
+                                                    ConversationCompletionRow(
+                                                        followup,
                                                         Modifier.padding(
                                                             top =
-                                                                if (index == timeline.lastIndex)
-                                                                    0.dp
-                                                                else 20.dp,
+                                                                if (hasActions)
+                                                                    20.dp - ReplyActionEndInset
+                                                                else completionTop,
                                                         ),
+                                                        completedAtMillis = entry.completedAtMillis,
+                                                        onFollowup = onFollowup,
+                                                        followupModifier = followupModifier,
+                                                    )
+                                                }
+                                            } else {
+                                                ConversationCompletionRow(
+                                                    followup,
+                                                    trackSize
+                                                        .padding(top = completionTop)
+                                                        .conversationEntrance(entrance),
+                                                    completedAtMillis = entry.completedAtMillis,
+                                                    onFollowup = onFollowup,
+                                                    followupModifier = followupModifier,
                                                 )
                                             }
-                                            return@itemsIndexed
                                         }
-                                        val highlight =
-                                            readingTarget
-                                                ?.takeIf {
-                                                    positioned && entry.includes(targetMessageId)
-                                                }
-                                                ?.let {
-                                                    ConversationFindHighlight(
-                                                        it,
-                                                        revealFindHit,
-                                                        checkNotNull(targetMessageId),
+                                        is ConversationActivityRow -> {
+                                            val hasTurnActions = rowActions?.isVisible == true
+                                            Column(
+                                                trackSize
+                                                    .fillMaxWidth()
+                                                    .padding(
+                                                        top =
+                                                            when {
+                                                                index == timeline.lastIndex -> 0.dp
+                                                                entry.showHeader -> 20.dp
+                                                                else -> 8.dp
+                                                            },
                                                     )
-                                                }
-                                        val previous =
-                                            timeline.getOrNull(index + 1) as? ConversationMessage
-                                        val statusWithReply =
-                                            entry.feedbackHeaderPhase == null &&
-                                                entry.message.runId != null &&
-                                                entry.message.runId == previous?.message?.runId &&
-                                                previous.message.hasReplyBody() &&
-                                                entry.message.isTurnFeedback()
-                                        val followedByFinish =
-                                            (timeline.getOrNull(index - 1)
-                                                    as? ConversationCompletion)
-                                                ?.anchorKey == entry.key
-                                        // Keep a message's lower edge independent of a new reply
-                                        // below it.
-                                        Column(
-                                            trackSize
-                                                .padding(
-                                                    top =
-                                                        when {
-                                                            index == timeline.lastIndex -> 0.dp
-                                                            statusWithReply -> 8.dp
-                                                            else -> 20.dp
-                                                        },
-                                                )
-                                                .conversationEntrance(entrance),
-                                        ) {
-                                            entry.message.modelChange?.let {
-                                                ConversationModelNotice(
-                                                    conversationModelNoticeLabel(
-                                                        it,
-                                                        modelOptions,
-                                                        preview = false,
-                                                    ),
-                                                    Modifier.padding(bottom = 12.dp),
-                                                )
-                                            }
-                                            val rowActionContext =
-                                                remember(
-                                                    threadId,
-                                                    actionOrgId,
-                                                    actionUserId,
-                                                    mailLinkPresentation,
-                                                ) {
-                                                    ConversationActionContext(
-                                                        threadId = threadId,
-                                                        orgId = actionOrgId,
-                                                        userId = actionUserId,
-                                                        mail = mailLinkPresentation,
-                                                    )
-                                                }
-                                            CompositionLocalProvider(
-                                                LocalConversationBrowserUnavailable provides
-                                                    browserUnavailable,
-                                                LocalConversationOverlayEpoch provides
-                                                    overlayDismissEpoch,
-                                                LocalConversationInputReceipts provides
-                                                    transcript?.inputReceipts.orEmpty(),
-                                                LocalMarkdownTimeFormat provides markdownTimeFormat,
-                                                LocalBeforeMathResize provides
-                                                    beforeRichContentResize,
+                                                    .conversationEntrance(entrance),
                                             ) {
-                                                val shareAction = shareReplyAction(entry)
-                                                val usageRun = usageAnchors[entry.key]
-                                                val entryDebugRunId = debugRunId(entry)
-                                                val hasReplyActions =
-                                                    shareVisit == null &&
-                                                        hasVisibleReplyActions(
-                                                            reply = entry.replyTarget?.message,
-                                                            canShare = shareAction != null,
-                                                            canFork =
-                                                                onForkReply != null &&
-                                                                    entry.replyTarget
-                                                                        ?.forkMessage != null,
-                                                            usageRunId = usageRun,
-                                                            usageResult = usageResults[usageRun],
-                                                            debugRunId = entryDebugRunId,
-                                                        )
-                                                val spaceFinalFrame =
-                                                    hasReplyActions ||
-                                                        followedByFinish ||
-                                                        (index == 0 &&
-                                                            !entry.message.isTurnFeedback())
-                                                Box(
-                                                    if (spaceFinalFrame)
-                                                        Modifier.spaceAfterFinalFrame()
-                                                    else Modifier,
-                                                ) {
-                                                    ConversationMessageRow(
-                                                        entry,
-                                                        artifactActions = visibleArtifacts,
-                                                        retryRejectedSend =
-                                                            composer
-                                                                ?.takeIf {
-                                                                    entry.preview?.rejectedSend !=
-                                                                        null
-                                                                }
-                                                                ?.let {
-                                                                    {
-                                                                        it.retryRejectedSend(
-                                                                            threadId,
-                                                                            entry.message.id,
-                                                                        )
-                                                                    }
-                                                                },
-                                                        findHighlight = highlight,
-                                                        links = links,
-                                                        code = code,
-                                                        actionContext = rowActionContext,
+                                                if (entry.showHeader) {
+                                                    ConversationReplyHeader(
                                                         animateAvatarIn =
                                                             avatarViewport.takeIf {
-                                                                entry.message.id == animatedReplyId
+                                                                animateCurrentTurn &&
+                                                                    entry.runId == activeRun
                                                             },
-                                                        beforeEarlierRepliesResize = {
-                                                            if (
-                                                                !awaitingFindPosition &&
-                                                                    !position.isScrollInProgress
-                                                            )
-                                                                position.keepReplyTop(entry.key)
-                                                        },
-                                                        beforeDiagramResize =
-                                                            beforeRichContentResize,
-                                                        alignStoppedTail =
-                                                            index == 0 && !hasReplyActions,
-                                                        failureContent = recovery,
-                                                        motion = motion,
                                                     )
                                                 }
-                                                if (shareVisit == null) {
-                                                    val reply = entry.replyTarget
-                                                    if (
-                                                        reply != null ||
-                                                            usageRun != null ||
-                                                            entryDebugRunId != null
+                                                ConversationActivity(
+                                                    activityText
+                                                        ?.takeIf { it.runId == entry.runId }
+                                                        ?.text ?: stringResource(entry.label),
+                                                    queued =
+                                                        entry.label ==
+                                                            R.string.conversation_run_queued,
+                                                    runningFrame = runningFrame,
+                                                    controls =
+                                                        controls.takeIf {
+                                                            it?.currentRunId == entry.runId
+                                                        },
+                                                    alignTail =
+                                                        index == 0 &&
+                                                            entry.modelNotice == null &&
+                                                            !hasTurnActions,
+                                                )
+                                                if (rowActions != null) {
+                                                    ConversationTurnActionsBar(
+                                                        actions = rowActions,
+                                                        artifacts = visibleArtifacts,
+                                                        onCopyFeedback = {
+                                                            onCopyFeedback?.invoke(it)
+                                                        },
+                                                        onShareReply = onShareReply,
+                                                        shareReplyId = shareReplyId,
+                                                        onForkReply = onForkReply,
+                                                        forkReplyId = forkReplyId,
+                                                        onUsage = { usageSelection = it },
+                                                        usageSelection = usageSelection,
+                                                        active = interactive,
+                                                    )
+                                                }
+                                                entry.modelNotice?.let {
+                                                    ConversationModelNotice(
+                                                        it,
+                                                        Modifier.padding(top = 8.dp),
+                                                        preview = true,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        is ConversationMessage -> {
+                                            val entryKey = entry.key
+                                            val awaitingFind by
+                                                rememberUpdatedState(awaitingFindPosition)
+                                            val beforeRichContentResize =
+                                                remember(position, entryKey) {
+                                                    {
+                                                        if (
+                                                            !awaitingFind &&
+                                                                position.canScrollBackward &&
+                                                                !position.isScrollInProgress
+                                                        ) {
+                                                            position.keepReplyTop(entryKey)
+                                                        }
+                                                    }
+                                                }
+                                            if (sharing != null && shareReady) {
+                                                val message = entry.message
+                                                CompositionLocalProvider(
+                                                    LocalMarkdownTimeFormat provides
+                                                        markdownTimeFormat,
+                                                    LocalBeforeMathResize provides
+                                                        beforeRichContentResize,
+                                                ) {
+                                                    ConversationShareChoice(
+                                                        message,
+                                                        selected = message.id in sharing.selected,
+                                                        onClick = { shareVisit.toggle(message.id) },
+                                                        modifier =
+                                                            Modifier.padding(
+                                                                top =
+                                                                    if (index == timeline.lastIndex)
+                                                                        0.dp
+                                                                    else 20.dp,
+                                                            ),
+                                                    )
+                                                }
+                                                return@itemsIndexed
+                                            }
+                                            val highlight =
+                                                readingTarget
+                                                    ?.takeIf {
+                                                        positioned &&
+                                                            entry.includes(targetMessageId)
+                                                    }
+                                                    ?.let {
+                                                        ConversationFindHighlight(
+                                                            it,
+                                                            revealFindHit,
+                                                            checkNotNull(targetMessageId),
+                                                        )
+                                                    }
+                                            val previous =
+                                                timeline.getOrNull(index + 1)
+                                                    as? ConversationMessage
+                                            val statusWithReply =
+                                                entry.feedbackHeaderPhase == null &&
+                                                    entry.message.runId != null &&
+                                                    entry.message.runId ==
+                                                        previous?.message?.runId &&
+                                                    previous.message.hasReplyBody() &&
+                                                    entry.message.isTurnFeedback()
+                                            val followedByFinish =
+                                                (timeline.getOrNull(index - 1)
+                                                        as? ConversationCompletion)
+                                                    ?.anchorKey == entry.key
+                                            // Keep a message's lower edge independent of a new
+                                            // reply below it.
+                                            Column(
+                                                trackSize
+                                                    .padding(
+                                                        top =
+                                                            when {
+                                                                index == timeline.lastIndex -> 0.dp
+                                                                statusWithReply -> 8.dp
+                                                                else -> 20.dp
+                                                            },
+                                                    )
+                                                    .conversationEntrance(entrance),
+                                            ) {
+                                                entry.message.modelChange?.let {
+                                                    ConversationModelNotice(
+                                                        conversationModelNoticeLabel(
+                                                            it,
+                                                            modelOptions,
+                                                            preview = false,
+                                                        ),
+                                                        Modifier.padding(bottom = 12.dp),
+                                                    )
+                                                }
+                                                val rowActionContext =
+                                                    remember(
+                                                        threadId,
+                                                        actionOrgId,
+                                                        actionUserId,
+                                                        mailLinkPresentation,
                                                     ) {
-                                                        ConversationReplyActions(
-                                                            reply?.message,
-                                                            visibleArtifacts,
+                                                        ConversationActionContext(
+                                                            threadId = threadId,
+                                                            orgId = actionOrgId,
+                                                            userId = actionUserId,
+                                                            mail = mailLinkPresentation,
+                                                        )
+                                                    }
+                                                CompositionLocalProvider(
+                                                    LocalConversationInputReceipts provides
+                                                        transcript?.inputReceipts.orEmpty(),
+                                                    LocalMarkdownTimeFormat provides
+                                                        markdownTimeFormat,
+                                                    LocalBeforeMathResize provides
+                                                        beforeRichContentResize,
+                                                ) {
+                                                    val hasTurnActions =
+                                                        rowActions?.isVisible == true
+                                                    val spaceFinalFrame =
+                                                        hasTurnActions ||
+                                                            followedByFinish ||
+                                                            (index == 0 &&
+                                                                !entry.message.isTurnFeedback())
+                                                    Box(
+                                                        if (spaceFinalFrame)
+                                                            Modifier.spaceAfterFinalFrame()
+                                                        else Modifier,
+                                                    ) {
+                                                        ConversationMessageRow(
+                                                            entry,
+                                                            artifactActions = visibleArtifacts,
+                                                            retryRejectedSend =
+                                                                composer
+                                                                    ?.takeIf {
+                                                                        entry.preview
+                                                                            ?.rejectedSend != null
+                                                                    }
+                                                                    ?.let {
+                                                                        {
+                                                                            it.retryRejectedSend(
+                                                                                threadId,
+                                                                                entry.message.id,
+                                                                            )
+                                                                        }
+                                                                    },
+                                                            findHighlight = highlight,
+                                                            links = links,
+                                                            code = code,
+                                                            actionContext = rowActionContext,
+                                                            animateAvatarIn =
+                                                                avatarViewport.takeIf {
+                                                                    entry.message.id ==
+                                                                        animatedReplyId
+                                                                },
+                                                            beforeEarlierRepliesResize = {
+                                                                if (
+                                                                    !awaitingFindPosition &&
+                                                                        !position.isScrollInProgress
+                                                                )
+                                                                    position.keepReplyTop(entry.key)
+                                                            },
+                                                            beforeDiagramResize =
+                                                                beforeRichContentResize,
+                                                            alignStoppedTail =
+                                                                index == 0 && !hasTurnActions,
+                                                            failureContent = recovery,
+                                                            motion = motion,
+                                                        )
+                                                    }
+                                                    if (rowActions != null) {
+                                                        ConversationTurnActionsBar(
+                                                            actions = rowActions,
+                                                            artifacts = visibleArtifacts,
                                                             onCopyFeedback = {
                                                                 onCopyFeedback?.invoke(it)
                                                             },
-                                                            onShare = shareAction,
-                                                            onFork =
-                                                                reply?.forkMessage?.let { output ->
-                                                                    onForkReply?.let { open ->
-                                                                        { open(output) }
-                                                                    }
-                                                                },
-                                                            forkOpened =
-                                                                forkReplyId != null &&
-                                                                    forkReplyId ==
-                                                                        reply?.forkMessage?.id,
-                                                            shareOpened =
-                                                                shareReplyId != null &&
-                                                                    shareReplyId ==
-                                                                        reply?.message?.id,
-                                                            usageRunId = usageRun,
-                                                            usageResult = usageResults[usageRun],
-                                                            onUsage = { usageSelection = usageRun },
-                                                            usageOpened =
-                                                                usageRun != null &&
-                                                                    usageRun == usageSelection,
+                                                            onShareReply = onShareReply,
+                                                            shareReplyId = shareReplyId,
+                                                            onForkReply = onForkReply,
+                                                            forkReplyId = forkReplyId,
+                                                            onUsage = { usageSelection = it },
+                                                            usageSelection = usageSelection,
                                                             active = interactive,
-                                                            debugRunId = entryDebugRunId,
+                                                            topGap =
+                                                                if (
+                                                                    entry.message.role ==
+                                                                        HistoryRole.User
+                                                                )
+                                                                    UserTurnActionTopGap
+                                                                else ReplyActionTopGap,
                                                         )
                                                     }
                                                 }
@@ -1461,27 +1478,30 @@ internal fun ConversationRoute(
                                         }
                                     }
                                 }
-                            }
-                            if (visibleTimeline.isEmpty() && !shareReady) {
-                                item(key = TimelineInitial) {
-                                    when {
-                                        missing -> ContentReadFeedback(R.string.history_missing)
-                                        waitingForTimeline ->
-                                            if (showSkeleton) ConversationSkeleton()
-                                        firstReadFailed ->
-                                            ContentReadFeedback(R.string.history_failed)
-                                        transcript != null && queue.isEmpty() -> {
-                                            if (transcript.pendingInputIds.isEmpty()) {
-                                                ContentEmpty(R.string.history_empty, emptyViewport)
-                                            } else {
-                                                Text(stringResource(R.string.history_empty))
+                                if (visibleTimeline.isEmpty() && !shareReady) {
+                                    item(key = TimelineInitial) {
+                                        when {
+                                            missing -> ContentReadFeedback(R.string.history_missing)
+                                            waitingForTimeline ->
+                                                if (showSkeleton) ConversationSkeleton()
+                                            firstReadFailed ->
+                                                ContentReadFeedback(R.string.history_failed)
+                                            transcript != null && queue.isEmpty() -> {
+                                                if (transcript.pendingInputIds.isEmpty()) {
+                                                    ContentEmpty(
+                                                        R.string.history_empty,
+                                                        emptyViewport,
+                                                    )
+                                                } else {
+                                                    Text(stringResource(R.string.history_empty))
+                                                }
                                             }
                                         }
                                     }
+                                } else {
+                                    // Keep an anchor above the oldest reply, too.
+                                    item(key = TimelineStart) {}
                                 }
-                            } else {
-                                // Keep an anchor above the oldest reply, too.
-                                item(key = TimelineStart) {}
                             }
                         }
                         if (positioned && !atEnd && position.canScrollBackward) {
@@ -1625,16 +1645,91 @@ private data class ConversationMailVisit(
 private val TimelineFixedKeys =
     setOf(TimelineEnd, TimelineStart, TimelineInitial, TimelineActivity, ConversationCompletionKey)
 
-/** The timeline is newest first, including any status row following the reply. */
+@Composable
+private fun ConversationTurnActionsBar(
+    actions: ResolvedTurnActions,
+    artifacts: ChatArtifactActions?,
+    onCopyFeedback: (CopyFeedbackNotice) -> Unit,
+    onShareReply: ((String) -> Boolean)?,
+    shareReplyId: String?,
+    onForkReply: ((HistoryMessage) -> Boolean)?,
+    forkReplyId: String?,
+    onUsage: (String) -> Unit,
+    usageSelection: String?,
+    active: Boolean,
+    topGap: Dp = ReplyActionTopGap,
+) {
+    ConversationReplyActions(
+        actions = actions,
+        artifacts = artifacts,
+        onCopyFeedback = onCopyFeedback,
+        onShare = { id -> onShareReply?.invoke(id) == true },
+        shareOpened = shareReplyId != null && shareReplyId == actions.shareReplyId,
+        onFork = { output -> onForkReply?.invoke(output) == true },
+        forkOpened = forkReplyId != null && forkReplyId == actions.forkMessage?.id,
+        onUsage = onUsage,
+        usageOpened = actions.usageRunId != null && actions.usageRunId == usageSelection,
+        active = active,
+        topGap = topGap,
+    )
+}
+
+internal fun conversationTimeline(
+    content: List<ConversationMessage>,
+    @StringRes activity: Int?,
+    activeMessage: ConversationMessage?,
+    replying: Boolean,
+    completion: ConversationCompletion?,
+    summarizeRun: String?,
+    nextModelNotice: String?,
+): List<ConversationTimelineRow> {
+    val messages = content.asReversed()
+    return buildList {
+        addAll(messages)
+        if (completion != null) {
+            val index = messages.indexOfFirst { it.key == completion.anchorKey }
+            add(index.coerceAtLeast(0), completion)
+        }
+        if (activity != null) {
+            // Reverse layout places the status below its owning message.
+            val anchorIndex = indexOfFirst { row ->
+                row is ConversationMessage &&
+                    (row.key == activeMessage?.key ||
+                        (summarizeRun != null &&
+                            row.message.runId == summarizeRun &&
+                            row.message.isTurnFeedback()))
+            }
+            val anchor = getOrNull(anchorIndex) as? ConversationMessage
+            val activityRow =
+                ConversationActivityRow(
+                    activity,
+                    showHeader = !replying && anchor?.feedbackHeaderPhase == null,
+                    summarizeRun,
+                    nextModelNotice,
+                )
+            if (
+                activityRow.turnActions != null &&
+                    anchor != null &&
+                    anchor.message.role == HistoryRole.User &&
+                    anchor.turnActions == activityRow.turnActions
+            ) {
+                this[anchorIndex] = anchor.copy(turnActions = null)
+            }
+            add(anchorIndex.coerceAtLeast(0), activityRow)
+        }
+    }
+}
+
+/** The timeline is newest first, including any status or completion row at the end of a turn. */
 internal fun runUsageAnchors(
     timeline: List<ConversationTimelineRow>,
     terminatedRuns: Set<String>,
 ): Map<Any, String> = buildMap {
     val anchored = hashSetOf<String>()
     for (row in timeline) {
-        val message = row as? ConversationMessage ?: continue
-        val run = message.message.runId ?: continue
-        if (message.turnEnd && run in terminatedRuns && anchored.add(run)) put(message.key, run)
+        if (row is ConversationActivityRow) continue
+        val run = row.turnActions?.runId ?: continue
+        if (run in terminatedRuns && anchored.add(run)) put(row.key, run)
     }
 }
 

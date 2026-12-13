@@ -93,6 +93,8 @@ import kotlinx.coroutines.withContext
 
 internal sealed interface ConversationTimelineRow {
     val key: String
+    val turnActions: ConversationTurnActions?
+        get() = null
 }
 
 internal data class ConversationMessage(
@@ -102,8 +104,7 @@ internal data class ConversationMessage(
     val summary: ReplySummary? = null,
     val feedbackHeaderPhase: ReplyPhase? = null,
     val failureEventIds: List<String> = emptyList(),
-    val turnEnd: Boolean = false,
-    val replyTarget: ConversationReplyTarget? = null,
+    override val turnActions: ConversationTurnActions? = null,
 ) : ConversationTimelineRow {
     override val key: String
         get() =

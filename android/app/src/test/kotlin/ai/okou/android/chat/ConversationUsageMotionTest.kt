@@ -56,15 +56,11 @@ class ConversationUsageMotionTest {
                 CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
                     Box(Modifier.background(Color.White)) {
                         ConversationReplyActions(
-                            reply = null,
-                            artifacts = null,
-                            onCopyFeedback = {},
-                            onShare = null,
-                            shareOpened = false,
-                            usageRunId = run.value,
-                            usageResult = result.value,
-                            onUsage = {},
-                            usageOpened = false,
+                            actions =
+                                ResolvedTurnActions(
+                                    usageRunId = run.value,
+                                    usageResult = result.value,
+                                ),
                         )
                     }
                 }
@@ -142,15 +138,14 @@ class ConversationUsageMotionTest {
             ) {
                 OkouTheme {
                     ConversationReplyActions(
-                        reply = reply,
-                        artifacts = null,
-                        onCopyFeedback = {},
+                        actions =
+                            ResolvedTurnActions(
+                                copyReply = reply,
+                                shareReplyId = reply.id,
+                                usageRunId = reply.runId,
+                                usageResult = result.value,
+                            ),
                         onShare = { true },
-                        shareOpened = false,
-                        usageRunId = reply.runId,
-                        usageResult = result.value,
-                        onUsage = {},
-                        usageOpened = false,
                     )
                 }
             }
