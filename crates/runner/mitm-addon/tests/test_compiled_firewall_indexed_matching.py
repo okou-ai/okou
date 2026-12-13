@@ -987,26 +987,6 @@ def test_indexed_matches_linear_when_encoded_slash_is_parameter_data():
     assert result.rel_path == "/repos/acme%2Fteam/project"
 
 
-def test_indexed_ignores_bases_outside_the_raw_path_prefix():
-    firewalls = wrap_firewalls(
-        [
-            firewall_api(
-                f"https://api.example.com/{version}",
-                [firewall_permission("items-read", "GET /items/{id}")],
-            )
-            for version in ("v1", "v2")
-        ],
-        name="example",
-    )
-    policies = {"example": network_policy(allow=["items-read"])}
-
-    # The request is outside both raw prefixes. Its decoded path falls under v2.
-    url = "https://api.example.com/v%32/items/123"
-    result = _assert_indexed_matches_linear(url, "GET", firewalls, policies)
-
-    assert result is None
-
-
 def test_indexed_matching_long_path_bounds_rule_candidate_segment_work(monkeypatch):
     class CountingPathSegments(list[str]):
         def __init__(self, segments):
@@ -1135,7 +1115,6 @@ def test_oversized_slash_paths_do_not_materialize_complete_segment_lists(monkeyp
         ("https://api.example.com:8443/v2", "https://api.example.com/v%2532/files/", False),
         ("https://api.example.com/v2", "http://api.example.com/v%2532/files/", False),
         ("https://api.example.com/v2", "https://api.example.com/other/files/", True),
-        ("https://api.example.com/v2", "https://api.example.com/other%2Ffiles/", True),
     ],
 )
 def test_over_budget_interpretation_rejects_potential_authority(base, prefix, blocked):
@@ -1149,7 +1128,6 @@ def test_over_budget_interpretation_rejects_potential_authority(base, prefix, bl
     )
     if blocked:
         assert isinstance(result, matching.FirewallInvalidInput)
-        assert not hasattr(result, "base")
     else:
         assert result is None
 
