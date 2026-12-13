@@ -202,14 +202,12 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let client_task = tokio::spawn(async move {
             let tcp = TcpStream::connect(addr).await.unwrap();
-            let (mut ws, _) = tokio_tungstenite::client_async(format!("ws://{addr}"), tcp)
-                .await
-                .unwrap();
+            let mut ws = WebSocketStream::from_raw_socket(tcp, Role::Client, None).await;
             let msg = ws.next().await.unwrap().unwrap();
             assert_eq!(msg, Message::Binary(b"goodbye".to_vec().into()));
         });
         let (server_tcp, _) = listener.accept().await.unwrap();
-        let ws = tokio_tungstenite::accept_async(server_tcp).await.unwrap();
+        let ws = WebSocketStream::from_raw_socket(server_tcp, Role::Server, None).await;
         let reason = tokio::time::timeout(
             std::time::Duration::from_secs(5),
             pump(ws, false, |mut io| async move {
