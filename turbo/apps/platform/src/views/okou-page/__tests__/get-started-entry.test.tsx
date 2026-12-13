@@ -1,6 +1,5 @@
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import jsQR from "jsqr";
-import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { publicStatusItem } from "./connector-page-test-helpers.ts";
 import { connectorCatalogConnectItem } from "../../../mocks/handlers/api-connectors.ts";
@@ -24,7 +23,6 @@ import userEvent from "@testing-library/user-event";
 import { test, expect, vi } from "vitest";
 import { setupPage, click, fill } from "../../../__tests__/page-helper.ts";
 import { mockNow } from "../../../lib/time.ts";
-import { defaultBillingStatus } from "../../../mocks/handlers/api-billing.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
@@ -54,6 +52,14 @@ function rewards(
     claimedToday: false,
     checkinStreak: 0,
     recentGrants: [],
+    get progress() {
+      return {
+        completed: this.quests.filter((q) => {
+          return q.completedCount > 0;
+        }).length,
+        total: this.quests.length,
+      };
+    },
     quests: keys.map((key) => {
       const rule = TEST_GET_STARTED_REWARDS[key];
       const claimedCount = key === "connector" ? 3 : key === "invite" ? 1 : 0;
@@ -62,6 +68,7 @@ function rewards(
         rewardAmount: rule.amount,
         rewardTarget: rule.target,
         claimedCount,
+        completedCount: claimedCount,
         limit: rule.limit,
         earnedCredits: claimedCount * rule.amount,
         canEarnMore: true,
@@ -79,14 +86,18 @@ function record(data: GetStartedStatus, key: GetStartedQuestKey) {
   }
   return row;
 }
-function serve(
-  data: GetStartedStatus,
-  gate: () => Promise<void> | undefined = () => {
-    return undefined;
-  },
-) {
+function serveProgress(data: GetStartedStatus) {
+  context.mocks.api(getStartedContract.progress, ({ respond }) => {
+    return respond(200, data.progress);
+  });
+}
+function serve(data: GetStartedStatus) {
+  serveProgress(data);
+  servePanel(data);
+}
+function servePanel(data: GetStartedStatus, gate?: () => Promise<void>) {
   context.mocks.api(getStartedContract.status, async ({ respond }) => {
-    await gate();
+    await gate?.();
     return respond(200, data);
   });
 }
@@ -182,6 +193,10 @@ test("get-started-entry-003 a denied invitation link can be retried in the open 
 });
 test("get-started-entry-005 completed Slack and partially earned connector rewards remain distinguishable", async () => {
   const data = rewards();
+  Object.assign(record(data, "slack"), {
+    completedCount: 1,
+    canEarnMore: false,
+  });
   record(data, "connector").completedCount = 4;
   serve(data);
   await home();
@@ -201,6 +216,10 @@ test("get-started-entry-005 completed Slack and partially earned connector rewar
 test("get-started-entry-009 workflow completion appears before payment and the paid invoice refreshes the panel", async () => {
   const data = rewards();
   const flow = record(data, "workflow");
+  Object.assign(record(data, "slack"), {
+    completedCount: 1,
+    canEarnMore: false,
+  });
   flow.pendingCount = 1;
   serve(data);
   await home();
@@ -388,8 +407,15 @@ test("get-started-entry-033 reopening refreshes Slack completion without a realt
   const state = { installed: false, url: oauth };
   const data = rewards();
   data.claimedToday = true;
-  Object.assign(record(data, "checkin"), { canEarnMore: false });
-  Object.assign(record(data, "invite"), { claimedCount: 0, earnedCredits: 0 });
+  Object.assign(record(data, "checkin"), {
+    completedCount: 1,
+    canEarnMore: false,
+  });
+  Object.assign(record(data, "invite"), {
+    claimedCount: 0,
+    completedCount: 0,
+    earnedCredits: 0,
+  });
   serve(data);
   slackStatus(state);
   await home();
@@ -397,6 +423,10 @@ test("get-started-entry-033 reopening refreshes Slack completion without a realt
   expect(entry).toHaveTextContent("2/5");
   await userEvent.keyboard("{Escape}");
   state.installed = true;
+  Object.assign(record(data, "slack"), {
+    completedCount: 1,
+    canEarnMore: false,
+  });
   await open();
   await waitFor(() => {
     expect(entry).toHaveTextContent("3/5");
@@ -444,6 +474,7 @@ test("get-started-entry-011 linking the phone closes its own dialog and credits 
   state.linked = true;
   Object.assign(record(data, "imessage"), {
     claimedCount: 1,
+    completedCount: 1,
     canEarnMore: false,
     earnedCredits: 1000,
   });
@@ -484,6 +515,7 @@ function checkIn(
   let confirmed = false;
   const refreshed = context.mocks.deferred<void>();
   let retry = options.retryClaim;
+  serveProgress(data);
   context.mocks.api(getStartedContract.status, async ({ respond }) => {
     if (confirmed) {
       if (!refreshed.settled()) {
@@ -522,6 +554,7 @@ function checkIn(
     data.checkinStreak += 1;
     Object.assign(row, {
       claimedCount: 1,
+      completedCount: 1,
       earnedCredits: 100,
       canEarnMore: false,
     });
@@ -671,7 +704,7 @@ test("The claim receipt can be dismissed after the rewards status becomes unavai
   click(await quest("checkin"));
   const receipt = await rewardReceipt();
   await waitFor(() => {
-    expect(entry).not.toBeInTheDocument();
+    expect(entry).toHaveTextContent("2/2");
   });
   expect(receipt).toHaveTextContent("+100 credits");
   click(await findFastControl("button", "Back to work", receipt));
@@ -771,6 +804,7 @@ test("The tenth claim makes the named connector quest non-actionable", async () 
   const data = rewards(["connector", "workflow"]);
   Object.assign(record(data, "connector"), {
     claimedCount: 10,
+    completedCount: 10,
     limit: 10,
     canEarnMore: false,
   });
@@ -915,31 +949,16 @@ test("native check-in confirms completion with rewards unavailable and no credit
   await expect(screen.findByText("5-day streak")).resolves.toBeVisible();
 });
 
-test("hides the invite quest on a limited-free workspace", async () => {
-  context.mocks.api(billingStatusContract.get, ({ respond }) => {
-    return respond(200, {
-      ...defaultBillingStatus(),
-      tier: "limited-free-1",
-      restrictedBuiltInModels: true,
-    });
-  });
-  serve(rewards(["connector", "invite"]));
-  await home();
-  await open();
-  await expect(quest("connector")).resolves.toBeVisible();
-  expect(screen.queryByTestId("get-started-quest-invite")).toBeNull();
-});
-
 test("home keeps newer panel progress after dismissal when a completion event is missed", async () => {
   const data = rewards(["connector", "slack", "imessage", "checkin"]);
   data.claimedToday = true;
-  data.progress = { completed: 2, total: 4 };
+  record(data, "checkin").completedCount = 1;
   let completed = 0;
   context.mocks.api(getStartedContract.progress, ({ respond }) => {
     return respond(200, { completed, total: 4 });
   });
   const panel = context.mocks.deferred<void>();
-  serve(data, () => {
+  servePanel(data, () => {
     return panel.promise;
   });
   slackStatus({ installed: false, url: oauth });
@@ -969,7 +988,6 @@ test("home keeps newer panel progress after dismissal when a completion event is
   await waitFor(() => {
     expect(entry).toHaveTextContent("3/4");
   });
-  data.progress = { completed, total: 4 };
   Object.assign(record(data, "imessage"), {
     completedCount: 1,
     canEarnMore: false,
@@ -981,12 +999,11 @@ test("home keeps newer panel progress after dismissal when a completion event is
 
 test("dismissing a loading menu keeps focus and applies the newer progress without reopening", async () => {
   const data = rewards(["connector", "checkin"]);
-  data.progress = { completed: 1, total: 2 };
   context.mocks.api(getStartedContract.progress, ({ respond }) => {
     return respond(200, { completed: 0, total: 2 });
   });
   const panel = context.mocks.deferred<void>();
-  serve(data, () => {
+  servePanel(data, () => {
     return panel.promise;
   });
   await home();

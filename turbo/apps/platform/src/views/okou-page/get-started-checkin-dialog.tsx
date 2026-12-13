@@ -15,7 +15,7 @@ import {
   checkinConfirmation$,
   checkinConfirmationFinalFocus$,
   closeCheckinConfirmation$,
-  getStartedSummary$,
+  getStartedStreak$,
 } from "../../signals/okou-page/get-started.ts";
 import { QuestFigure } from "./get-started-quest-shell.tsx";
 
@@ -94,8 +94,8 @@ export function GetStartedCheckinDialog() {
 }
 
 function CampaignStreak() {
-  const summary = useLastResolved(getStartedSummary$);
-  return <Streak amount={summary?.checkinStreak ?? 0} />;
+  const streak = useLastResolved(getStartedStreak$);
+  return <Streak amount={streak ?? 0} />;
 }
 
 function Streak({ amount }: { amount: number }) {

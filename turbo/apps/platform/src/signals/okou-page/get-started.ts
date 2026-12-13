@@ -1,6 +1,4 @@
 import { command, computed, state } from "ccstate";
-import type { AgentPhoneLinkStatusResponse } from "@okouai/api-contracts/contracts/integrations-agentphone";
-import type { SlackOrgStatus } from "@okouai/api-contracts/contracts/integrations-slack";
 import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/validators/get-started";
 import { getStartedContract } from "@okouai/api-contracts/client/get-started";
 import type {
@@ -14,23 +12,18 @@ import { authenticatedIdentity$ } from "../auth.ts";
 import { subscribeBuiltinConnectorChanges$ } from "../external/connectors.ts";
 import { pageSignal$, pageVersion$ } from "../page-signal.ts";
 import { accept } from "../../lib/accept.ts";
-import { onRef, resetSignal, settle } from "../utils.ts";
+import { onRef, resetSignal } from "../utils.ts";
 import { reloadAccountMenuCreditBalances$ } from "./billing.ts";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
-import {
-  agentPhoneConnectDialogOpen$,
-  agentPhoneLinkStatus$,
-} from "./agentphone.ts";
-import { reloadSlackOrg$, slackOrgData$ } from "./slack.ts";
-import { orgPlanCapabilities$ } from "./org-plan-capabilities.ts";
+import { agentPhoneConnectDialogOpen$ } from "./agentphone.ts";
+import { reloadSlackOrg$ } from "./slack.ts";
 
 export type GetStartedQuestStatus = "todo" | "inReview" | "done";
 export interface GetStartedQuest {
   readonly key: GetStartedQuestKey;
   readonly status: GetStartedQuestStatus;
   readonly earnedCredits: number;
-  readonly claimedCount: number;
-  readonly completedCount?: number;
+  readonly completedCount: number;
   readonly pendingCount: number;
   readonly limit: number | null;
   readonly canEarnMore: boolean;
@@ -46,21 +39,19 @@ const PENDING_QUEST_KEYS: ReadonlySet<GetStartedQuestKey> = new Set([
 
 const reloadVersion$ = state(0);
 const menuVersion$ = state<{ page: number; reload: number } | null>(null);
-// New App -> old API. Remove the 404 path and client-side reconciliation
-// together when pre-progress APIs no longer serve or qualify for rollback.
 export const getStartedProgress$ = computed(async (get) => {
   get(reloadVersion$);
   await get(authenticatedIdentity$);
   const response = await accept(
     get(apiClient$)(getStartedContract).progress(),
-    [200, 403, 404],
+    [200, 403],
     undefined,
     { showErrorToast: false },
   );
   if (response.status === 403) {
     return { completed: 0, total: 0 };
   }
-  return response.status === 200 ? response.body : null;
+  return response.body;
 });
 
 const completedCheckin$ = state<{
@@ -80,16 +71,14 @@ const observedCheckin$ = computed(async (get) => {
   return response.status === 200 ? response.body : null;
 });
 export const dailyCheckin$ = computed(async (get) => {
-  const progress = await get(getStartedProgress$);
-  if (progress && !get(getStartedMenuOpen$)) {
+  if (!get(getStartedMenuOpen$)) {
     return null;
   }
   // The full response already contains today's status and streak. Keep the
   // independent check-in available when the reward catalog cannot be read.
-  const observed =
-    progress && (await get(getStartedStatus$))
-      ? null
-      : await get(observedCheckin$);
+  const observed = (await get(getStartedStatus$))
+    ? null
+    : await get(observedCheckin$);
   const latest = get(completedCheckin$);
   if (latest && latest.userId === (await get(authenticatedIdentity$)).userId) {
     if (observed) {
@@ -135,19 +124,17 @@ export const getStartedPanelProgress$ = computed(async (get) => {
   return (await get(campaignStatus$))?.progress ?? null;
 });
 
-const getStartedStatus$ = computed(
-  async (get): Promise<GetStartedStatus | null> => {
-    if (
-      get(hasCurrentGetStartedPanel$) ||
-      get(questIntroKey$) ||
-      get(agentPhoneConnectDialogOpen$) ||
-      get(checkinConfirmation$)?.open
-    ) {
-      return get(campaignStatus$);
-    }
-    return (await get(getStartedProgress$)) ? null : get(campaignStatus$);
-  },
-);
+const getStartedStatus$ = computed((get) => {
+  if (
+    get(hasCurrentGetStartedPanel$) ||
+    get(questIntroKey$) ||
+    get(agentPhoneConnectDialogOpen$) ||
+    get(checkinConfirmation$)?.open
+  ) {
+    return get(campaignStatus$);
+  }
+  return null;
+});
 const reloadGetStarted$ = command(({ set }) => {
   set(reloadVersion$, (value) => {
     return value + 1;
@@ -181,70 +168,15 @@ export const setGetStartedMenuOpen$ = command(({ get, set }, open: boolean) => {
   }
 });
 
-/**
- * The iMessage quest, reconciled with the phone link itself.
- *
- * The reward is only granted when a link is created, so a member whose phone
- * was linked before the quest existed holds no claim for it -- but they have
- * done the step, and a row asking them to do it again would be wrong. Their
- * row reads as finished instead, without the credits. A workspace with no
- * AgentPhone number has nothing to text, so the row is not offered at all.
- */
-function reconcileImessageQuest(
-  quests: readonly GetStartedQuest[],
-  imessage: GetStartedQuest,
-  link: AgentPhoneLinkStatusResponse,
-): readonly GetStartedQuest[] {
-  if (link.linked) {
-    return quests.map((quest): GetStartedQuest => {
-      return quest === imessage
-        ? { ...quest, status: "done", canEarnMore: false }
-        : quest;
-    });
-  }
-  if (link.agentPhoneNumber === null) {
-    return quests.filter((quest) => {
-      return quest !== imessage;
-    });
-  }
-  return quests;
-}
-
-/**
- * The Slack quest, reconciled with the org's Slack install.
- *
- * Like the iMessage quest, the reward is only granted by the install flow, so
- * a workspace that added Slack before the quest existed holds no claim for it.
- * The step is done all the same, and offering to install an app that is
- * already installed leads nowhere. The row reads as finished, without the
- * credits.
- */
-function reconcileSlackQuest(
-  quests: readonly GetStartedQuest[],
-  slack: GetStartedQuest,
-  org: SlackOrgStatus,
-): readonly GetStartedQuest[] {
-  if (org.isInstalled !== true) {
-    return quests;
-  }
-  return quests.map((quest): GetStartedQuest => {
-    return quest === slack
-      ? { ...quest, status: "done", canEarnMore: false }
-      : quest;
-  });
-}
-
 export const getStartedQuests$ = computed(
   async (get): Promise<readonly GetStartedQuest[]> => {
     const data = await get(getStartedStatus$);
     if (!data) {
       return [];
     }
-    const mappedQuests = data.quests.map((quest): GetStartedQuest => {
+    return data.quests.map((quest): GetStartedQuest => {
       let status: GetStartedQuestStatus = (
-        quest.key === "checkin"
-          ? data.claimedToday
-          : (quest.completedCount ?? quest.claimedCount) > 0
+        quest.key === "checkin" ? data.claimedToday : quest.completedCount > 0
       )
         ? "done"
         : "todo";
@@ -260,47 +192,6 @@ export const getStartedQuests$ = computed(
       }
       return { ...quest, status };
     });
-    // New APIs already account for plan eligibility and pre-existing links.
-    if (data.progress) {
-      return mappedQuests;
-    }
-    const hasInviteQuest = mappedQuests.some((quest) => {
-      return quest.key === "invite";
-    });
-    const canEarnInviteBonus = hasInviteQuest
-      ? (await get(orgPlanCapabilities$)).canEarnInviteBonus
-      : true;
-    const quests = canEarnInviteBonus
-      ? mappedQuests
-      : mappedQuests.filter((quest) => {
-          return quest.key !== "invite";
-        });
-    const slack = quests.find((quest) => {
-      return quest.key === "slack";
-    });
-    // Only a quest that can still be earned depends on the install. A failed
-    // Slack read leaves the quest as the API reported it instead of taking the
-    // whole list down; the Slack surfaces own reporting that failure.
-    const slackOrg = slack?.canEarnMore
-      ? // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-        await settle(get(slackOrgData$))
-      : null;
-    const withSlack =
-      slack && slackOrg?.ok
-        ? reconcileSlackQuest(quests, slack, slackOrg.value)
-        : quests;
-    const imessage = withSlack.find((quest) => {
-      return quest.key === "imessage";
-    });
-    // Only a quest that can still be earned depends on the link.
-    if (!imessage?.canEarnMore) {
-      return withSlack;
-    }
-    return reconcileImessageQuest(
-      withSlack,
-      imessage,
-      await get(agentPhoneLinkStatus$),
-    );
   },
 );
 
@@ -318,30 +209,15 @@ export const imessageQuestReward$ = computed(
       : null;
   },
 );
-export interface GetStartedSummary {
-  readonly completed: number;
-  readonly total: number;
-  /** Credits still claimable, which is what the panel leads with. */
-  readonly remainingCredits: number;
-  readonly checkinStreak: number;
-}
-export const getStartedSummary$ = computed(
-  async (get): Promise<GetStartedSummary> => {
-    const quests = await get(getStartedQuests$);
-    const status = await get(getStartedStatus$);
-    return summarizeGetStarted(quests, status?.checkinStreak ?? 0);
-  },
-);
+export const getStartedStreak$ = computed(async (get) => {
+  return (await get(getStartedStatus$))?.checkinStreak ?? 0;
+});
 
 export function summarizeGetStarted(
   quests: readonly GetStartedQuest[],
   checkinStreak: number,
-): GetStartedSummary {
+) {
   return {
-    completed: quests.filter((q) => {
-      return q.status === "done";
-    }).length,
-    total: quests.length,
     remainingCredits: quests.reduce((sum, q) => {
       return (
         sum + (q.canEarnMore && q.status !== "inReview" ? q.rewardAmount : 0)
@@ -365,7 +241,6 @@ export function withDailyCheckin(
     rewardAmount: receipt.checkedInToday ? 0 : (advertised?.rewardAmount ?? 0),
     rewardTarget: "user",
     completedCount: Number(receipt.checkedInToday),
-    claimedCount: advertised?.claimedCount ?? 0,
     earnedCredits: advertised?.earnedCredits ?? 0,
     pendingCount: 0,
     limit: null,

@@ -21,6 +21,7 @@ function canonicalHeartbeat() {
     heldSandboxStates: [],
     heldHomeStates: [],
     activeReuseProducers: [],
+    ingressServiceActive: false,
     mode: "running",
   };
 }

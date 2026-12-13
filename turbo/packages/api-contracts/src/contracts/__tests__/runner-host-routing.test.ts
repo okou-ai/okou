@@ -16,6 +16,7 @@ const heartbeat = {
   heldSandboxStates: [],
   heldHomeStates: [],
   activeReuseProducers: [],
+  ingressServiceActive: false,
   mode: "running",
 };
 

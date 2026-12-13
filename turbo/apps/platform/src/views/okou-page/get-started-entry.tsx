@@ -47,7 +47,7 @@ import {
   getStartedProgress$,
   getStartedPanelProgress$,
   getStartedQuests$,
-  getStartedSummary$,
+  getStartedStreak$,
   rewardsNoteOpen$,
   setQuestIntroKey$,
   setRewardsNoteOpen$,
@@ -322,7 +322,7 @@ function useQuestState(
     (quest.key === "connector" || quest.key === "invite") &&
     quest.limit !== null
   ) {
-    const counts = `${numberFormat.format(quest.completedCount ?? quest.claimedCount)}/${numberFormat.format(quest.limit)}`;
+    const counts = `${numberFormat.format(quest.completedCount)}/${numberFormat.format(quest.limit)}`;
     return quest.pendingCount > 0
       ? `${counts} · ${t(
           ($) => {
@@ -340,7 +340,7 @@ function useQuestState(
 }
 
 function displayedQuestCredits(quest: GetStartedQuest, done: boolean) {
-  if (done && quest.key !== "checkin" && quest.completedCount !== undefined) {
+  if (done && quest.key !== "checkin") {
     return quest.earnedCredits;
   }
   return quest.rewardAmount;
@@ -713,28 +713,24 @@ function useQuestPanel() {
   const native = useLoadable(dailyCheckin$);
   const receipt = native.state === "hasData" ? native.data : null;
   const questsLoadable = useLastLoadable(getStartedQuests$);
-  const summaryLoadable = useLastLoadable(getStartedSummary$);
+  const streakLoadable = useLastLoadable(getStartedStreak$);
   const otherQuests =
     questsLoadable.state === "hasData" ? questsLoadable.data : [];
   const quests = receipt ? withDailyCheckin(otherQuests, receipt) : otherQuests;
   const campaignStreak =
-    summaryLoadable.state === "hasData"
-      ? summaryLoadable.data.checkinStreak
-      : 0;
+    streakLoadable.state === "hasData" ? streakLoadable.data : 0;
   const summary = summarizeGetStarted(
     quests,
     receipt?.streak ?? campaignStreak,
   );
   const failed =
-    questsLoadable.state === "hasError" || summaryLoadable.state === "hasError";
+    questsLoadable.state === "hasError" || streakLoadable.state === "hasError";
   const loading =
-    questsLoadable.state === "loading" || summaryLoadable.state === "loading";
+    questsLoadable.state === "loading" || streakLoadable.state === "loading";
   return {
     quests,
     summary,
     hasCampaign: otherQuests.length > 0,
-    failed: !receipt && failed,
-    loading: !receipt && !failed && loading,
     retry:
       failed ||
       native.state === "hasError" ||
@@ -750,20 +746,7 @@ function GetStartedMenu() {
   if (entry.state === "loading") {
     return <GetStartedEntrySkeleton />;
   }
-  return entry.data ? <QuestMenu counter={entry.data} /> : <LegacyMenu />;
-}
-
-// Only a pre-progress API needs the quest list to render the home counter.
-function LegacyMenu() {
-  const panel = useQuestPanel();
-  if (panel.failed) {
-    return null;
-  }
-  return panel.loading ? (
-    <GetStartedEntrySkeleton />
-  ) : (
-    <QuestMenu counter={panel.summary} />
-  );
+  return <QuestMenu counter={entry.data} />;
 }
 
 function QuestCounter({ progress }: { progress: GetStartedProgress }) {
