@@ -348,20 +348,6 @@ fn resolve_python3_executable() -> TestResult<(PathBuf, Option<std::ffi::OsStrin
     Err("python3 executable not found for codex app-server test peer".into())
 }
 
-fn sh_single_quote(value: &str) -> String {
-    let mut out = String::with_capacity(value.len() + 2);
-    out.push('\'');
-    for ch in value.chars() {
-        if ch == '\'' {
-            out.push_str("'\\''");
-        } else {
-            out.push(ch);
-        }
-    }
-    out.push('\'');
-    out
-}
-
 /// Writes a controlled Codex `app-server --listen stdio://` test peer that
 /// reads `$CODEX_HOME/config.toml` and `$CODEX_HOME/auth.json`, trusts
 /// `$SSL_CERT_FILE`, and makes real HTTPS requests to [`ControlledHttpsServer`].
@@ -491,7 +477,7 @@ def main():
                     raise RuntimeError("expected history.persistence = none")
                 if (cfg.get("analytics") or {}).get("enabled") is not False:
                     raise RuntimeError("expected analytics.enabled = false")
-                if cfg.get("features") != {"plugins": False, "codex_hooks": False, "apps": False}:
+                if cfg.get("features") != {"plugins": False, "hooks": False, "apps": False, "goals": False}:
                     raise RuntimeError("expected hardened features table")
             params = msg.get("params") or {}
             exclude_details = bool(params.get("excludeResetCreditDetails", False))
@@ -585,13 +571,13 @@ if __name__ == "__main__":
     {
         wrapper.push_str(&format!(
             "export LD_LIBRARY_PATH={}\n",
-            sh_single_quote(&ld_path)
+            shell_quote::quote_shell_arg(&ld_path)
         ));
     }
     wrapper.push_str(&format!(
         "exec {} -I -B -u {} \"$@\"\n",
-        sh_single_quote(&python3_path.to_string_lossy()),
-        sh_single_quote(&py_path.to_string_lossy()),
+        shell_quote::quote_shell_arg(&python3_path.to_string_lossy()),
+        shell_quote::quote_shell_arg(&py_path.to_string_lossy()),
     ));
     write_executable_script(dir, "codex-http-peer", &wrapper)
 }
@@ -1094,7 +1080,7 @@ async fn run_concurrent_main_session_untouched(codex_bin_override: Option<&Path>
     fs::write(main_codex.join("auth.json"), sentinel_auth)?;
     fs::write(
         main_codex.join("config.toml"),
-        "check_for_update_on_startup = false\n[features]\nplugins = false\ncodex_hooks = false\n",
+        "check_for_update_on_startup = false\n[features]\nplugins = false\nhooks = false\ngoals = false\n",
     )?;
 
     let main_binary = codex_bin_override.unwrap_or_else(|| Path::new(REAL_CODEX_BINARY));
@@ -1392,35 +1378,42 @@ printf '{{"jsonrpc":"2.0","id":2,"result":{{"rateLimits":{{"planType":"plus"}}}}
     );
     assert_dir_empty(temp_parent.path())?;
 
-    // 5. Empty or wrong-schema JSON-RPC result object must fail as ProtocolError (never silent all-null Ok).
-    let wrong_schema = write_executable_script(
-        scripts.path(),
-        "wrong-schema-codex",
-        r#"#!/bin/sh
+    // 5. Missing or null rateLimits in JSON-RPC result must fail as ProtocolError (never silent all-null Ok).
+    for (name, result_payload) in [
+        ("wrong-schema-codex", r#"{"unexpected":true}"#),
+        ("null-rate-limits-codex", r#"{"rateLimits":null}"#),
+    ] {
+        let bad_schema = write_executable_script(
+            scripts.path(),
+            name,
+            &format!(
+                r#"#!/bin/sh
 IFS= read -r _init
-printf '{"jsonrpc":"2.0","id":1,"result":{}}\n'
+printf '{{"jsonrpc":"2.0","id":1,"result":{{}}}}\n'
 IFS= read -r _initialized
 IFS= read -r _read
-printf '{"jsonrpc":"2.0","id":2,"result":{"unexpected":true}}\n'
-"#,
-    )?;
-    let out = run_helper_binary(
-        &["codex"],
-        None,
-        None,
-        Some(&wrong_schema),
-        temp_parent.path(),
-        &[],
-        None,
-    )
-    .await?;
-    assert_eq!(out.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_FAILED));
-    let parsed = parse_single_line_result(&out)?;
-    assert_eq!(
-        parsed.failure.map(|f| f.code),
-        Some(SubscriptionUsageFailureCode::ProtocolError)
-    );
-    assert_dir_empty(temp_parent.path())?;
+printf '{{"jsonrpc":"2.0","id":2,"result":{result_payload}}}\n'
+"#
+            ),
+        )?;
+        let out = run_helper_binary(
+            &["codex"],
+            None,
+            None,
+            Some(&bad_schema),
+            temp_parent.path(),
+            &[],
+            None,
+        )
+        .await?;
+        assert_eq!(out.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_FAILED));
+        let parsed = parse_single_line_result(&out)?;
+        assert_eq!(
+            parsed.failure.map(|f| f.code),
+            Some(SubscriptionUsageFailureCode::ProtocolError)
+        );
+        assert_dir_empty(temp_parent.path())?;
+    }
 
     // 6. Interleaved notifications and server requests are handled cleanly up to the cap.
     let interleaved = write_executable_script(

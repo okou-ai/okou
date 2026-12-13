@@ -200,8 +200,9 @@ fn build_config_toml(chatgpt_base_url_override: Option<&str>) -> String {
          \n\
          [features]\n\
          plugins = false\n\
-         codex_hooks = false\n\
-         apps = false\n",
+         hooks = false\n\
+         apps = false\n\
+         goals = false\n",
     );
     config
 }
@@ -401,15 +402,6 @@ async fn execute_rpc_exchange(
     )
     .await?;
 
-    if !rate_limits_value
-        .as_object()
-        .is_some_and(|obj| obj.contains_key("rateLimits"))
-    {
-        return Err(ProbeError::simple(
-            SubscriptionUsageFailureCode::ProtocolError,
-        ));
-    }
-
     let raw: RawRateLimitsResponse = serde_json::from_value(rate_limits_value)
         .map_err(|_| ProbeError::simple(SubscriptionUsageFailureCode::ProtocolError))?;
     Ok(map_rate_limits_response(
@@ -571,8 +563,9 @@ mod tests {
         assert!(config.contains("mcp_servers = {}"));
         assert!(config.contains("persistence = \"none\""));
         assert!(config.contains("plugins = false"));
-        assert!(config.contains("codex_hooks = false"));
+        assert!(config.contains("hooks = false"));
         assert!(config.contains("apps = false"));
+        assert!(config.contains("goals = false"));
     }
 
     #[test]

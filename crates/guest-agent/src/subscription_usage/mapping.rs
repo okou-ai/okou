@@ -18,13 +18,12 @@ const MAX_RFC3339_EPOCH_SECONDS: i64 = 253_402_300_799;
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct RawRateLimitsResponse {
-    #[serde(default)]
-    pub(super) rate_limits: Option<RawRateLimitSnapshot>,
+    pub(super) rate_limits: RawRateLimitSnapshot,
     #[serde(default)]
     pub(super) rate_limit_reset_credits: Option<RawResetCreditsSummary>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct RawRateLimitSnapshot {
     #[serde(default)]
@@ -86,17 +85,12 @@ pub(super) fn map_rate_limits_response(
     exclude_reset_credit_details: bool,
     now_epoch_seconds: i64,
 ) -> SubscriptionUsageSnapshot {
-    let (plan_type, usage, credits) = match raw.rate_limits {
-        Some(snapshot) => {
-            let plan_type = snapshot.plan_type.as_deref().and_then(normalize_plan_type);
-            let primary = snapshot.primary.and_then(map_window);
-            let secondary = snapshot.secondary.and_then(map_window);
-            let usage = map_windows(primary.as_ref(), secondary.as_ref(), now_epoch_seconds);
-            let credits = snapshot.credits.and_then(map_credits);
-            (plan_type, usage, credits)
-        }
-        None => (None, None, None),
-    };
+    let snapshot = raw.rate_limits;
+    let plan_type = snapshot.plan_type.as_deref().and_then(normalize_plan_type);
+    let primary = snapshot.primary.and_then(map_window);
+    let secondary = snapshot.secondary.and_then(map_window);
+    let usage = map_windows(primary.as_ref(), secondary.as_ref(), now_epoch_seconds);
+    let credits = snapshot.credits.and_then(map_credits);
 
     let reset_credits = raw
         .rate_limit_reset_credits
@@ -136,7 +130,7 @@ fn map_window(raw: RawRateLimitWindow) -> Option<MappedWindow> {
     let used_percent = raw
         .used_percent
         .filter(|value| value.is_finite())
-        .map(|value| value.clamp(0.0, 100.0));
+        .map(|value| value.clamp(0.0, 100.0) + 0.0);
     let remaining_percent = used_percent.map(|used| 100.0 - used);
     let reset_at_epoch_seconds = raw
         .resets_at
@@ -353,7 +347,7 @@ mod tests {
     #[test]
     fn maps_swapped_durations_and_preserves_zero_values() {
         let raw = RawRateLimitsResponse {
-            rate_limits: Some(RawRateLimitSnapshot {
+            rate_limits: RawRateLimitSnapshot {
                 primary: Some(RawRateLimitWindow {
                     used_percent: Some(40.0),
                     window_duration_mins: Some(10_080),
@@ -369,7 +363,7 @@ mod tests {
                     balance: Some("0".to_string()),
                 }),
                 plan_type: Some("pro".to_string()),
-            }),
+            },
             rate_limit_reset_credits: Some(RawResetCreditsSummary {
                 available_count: Some(0),
                 credits: Some(Vec::new()),
@@ -404,7 +398,7 @@ mod tests {
     #[test]
     fn normalizes_unknown_plan_and_picks_earliest_future_available_expiry() {
         let raw = RawRateLimitsResponse {
-            rate_limits: Some(RawRateLimitSnapshot {
+            rate_limits: RawRateLimitSnapshot {
                 primary: Some(RawRateLimitWindow {
                     used_percent: Some(120.0),
                     window_duration_mins: Some(1440),
@@ -416,7 +410,7 @@ mod tests {
                     balance: Some("not-a-number".to_string()),
                 }),
                 plan_type: Some("unknown".to_string()),
-            }),
+            },
             rate_limit_reset_credits: Some(RawResetCreditsSummary {
                 available_count: Some(2),
                 credits: Some(vec![
@@ -468,7 +462,7 @@ mod tests {
     #[test]
     fn distinguishes_excluded_and_unavailable_reset_credit_details() {
         let raw_excluded = RawRateLimitsResponse {
-            rate_limits: None,
+            rate_limits: RawRateLimitSnapshot::default(),
             rate_limit_reset_credits: Some(RawResetCreditsSummary {
                 available_count: Some(3),
                 credits: None,
@@ -480,7 +474,7 @@ mod tests {
         assert_eq!(rc.details_status, ResetCreditDetailsStatus::Excluded);
 
         let raw_unavailable = RawRateLimitsResponse {
-            rate_limits: None,
+            rate_limits: RawRateLimitSnapshot::default(),
             rate_limit_reset_credits: Some(RawResetCreditsSummary {
                 available_count: Some(3),
                 credits: None,
@@ -535,7 +529,7 @@ mod tests {
     #[test]
     fn exact_duration_match_takes_precedence_over_live_positional_non_standard_window() {
         let raw = RawRateLimitsResponse {
-            rate_limits: Some(RawRateLimitSnapshot {
+            rate_limits: RawRateLimitSnapshot {
                 primary: Some(RawRateLimitWindow {
                     used_percent: Some(50.0),
                     window_duration_mins: Some(1440), // non-standard 24h, live
@@ -548,7 +542,7 @@ mod tests {
                 }),
                 credits: None,
                 plan_type: Some("pro".to_string()),
-            }),
+            },
             rate_limit_reset_credits: None,
         };
 
@@ -558,5 +552,22 @@ mod tests {
         assert_eq!(five_hour.window_seconds, Some(FIVE_HOUR_SECONDS));
         assert_eq!(five_hour.used_percent, Some(25.0));
         assert!(usage.weekly.is_none());
+    }
+
+    #[test]
+    fn normalizes_negative_zero_used_percent_and_rejects_null_rate_limits() {
+        let mapped = map_window(RawRateLimitWindow {
+            used_percent: Some(-0.0),
+            window_duration_mins: Some(300),
+            resets_at: Some(1_800_000_000),
+        })
+        .unwrap();
+        let used = mapped.window.used_percent.unwrap();
+        assert_eq!(used, 0.0);
+        assert!(!used.is_sign_negative());
+        assert_eq!(mapped.window.remaining_percent, Some(100.0));
+
+        assert!(serde_json::from_str::<RawRateLimitsResponse>(r#"{"rateLimits":null}"#).is_err());
+        assert!(serde_json::from_str::<RawRateLimitsResponse>(r#"{}"#).is_err());
     }
 }
