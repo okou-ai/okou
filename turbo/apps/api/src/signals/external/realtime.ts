@@ -382,6 +382,7 @@ export function publishComputerUseAccessChangedSafely(target: {
 
 /** Notify an online host immediately when its access or credential is revoked. */
 export function publishComputerUseAccessRevokedSafely(target: {
+  readonly exceptDelegations?: boolean;
   readonly userId: string;
   readonly orgId: string;
   readonly hostId: string;
@@ -397,7 +398,10 @@ export function publishComputerUseAccessRevokedSafely(target: {
     tapError(
       ablyClient()
         .channels.get(channelName)
-        .publish(computerUseAccessRevokedEvent, null),
+        .publish(
+          computerUseAccessRevokedEvent,
+          target.exceptDelegations ? { exceptDelegations: true } : null,
+        ),
       (error) => {
         L.warn("Unable to publish computer-use access revocation", {
           error,

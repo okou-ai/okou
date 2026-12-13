@@ -132,7 +132,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
 
 /// Starts a relay tunnel.
 pub fn start_pipe(ctx: &Arc<NodeContext>, payload: &serde_json::Value, seen: &mut HashSet<String>) {
-    let request = match parse_pipe_wake_payload(payload) {
+    let mut request = match parse_pipe_wake_payload(payload) {
         Ok(request) => request,
         Err(err) => {
             tracing::warn!(error = %err, "Ignoring invalid pipeWake payload");
@@ -142,7 +142,7 @@ pub fn start_pipe(ctx: &Arc<NodeContext>, payload: &serde_json::Value, seen: &mu
     if !seen.insert(request.pipe_id.clone()) {
         return;
     }
-    if let Some(pairing) = request.desktop {
+    if let Some(pairing) = request.desktop.take() {
         ctx.desktops.register(pairing);
     }
     if seen.len() > 1024 {
@@ -152,14 +152,7 @@ pub fn start_pipe(ctx: &Arc<NodeContext>, payload: &serde_json::Value, seen: &mu
     let ctx = ctx.clone();
     let cancel = ctx.session_token();
     tokio::spawn(async move {
-        let reason = link_relay::run_woken_tunnel(
-            &request.host_url,
-            &request.pipe_id,
-            request.web_rtc_token,
-            ctx,
-            cancel,
-        )
-        .await;
+        let reason = link_relay::run_woken_tunnel(request, ctx, cancel).await;
         tracing::info!(%reason, "Relay tunnel session closed");
     });
 }

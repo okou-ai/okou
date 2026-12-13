@@ -191,7 +191,7 @@ export const remoteDevicesContract = c.router({
     pathParams: devicePath,
     headers: authHeadersSchema,
     body: access,
-    responses: { ...errors, 200: device },
+    responses: { ...errors, 200: device, 409: apiErrorSchema },
   },
   approveConnection: {
     method: "POST",

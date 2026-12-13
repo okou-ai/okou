@@ -16,6 +16,7 @@ import { apiErrorSchema } from "./errors";
 /** Capability a Desktop/Node host advertises when it runs the resident node tunnel. */
 export const NODE_TUNNEL_CAPABILITY = "node.tunnel.v2";
 
+export const NODE_DELEGATE_CAPABILITY = "node.delegate.v1";
 export const NODE_WEBRTC_CAPABILITY = "node.webrtc.v1";
 
 const nodeTunnelServiceSchema = zEnum([
@@ -25,7 +26,7 @@ const nodeTunnelServiceSchema = zEnum([
   "tcp",
 ]);
 
-const nodeTunnelServicesSchema = array(nodeTunnelServiceSchema)
+export const nodeTunnelServicesSchema = array(nodeTunnelServiceSchema)
   .min(1)
   .refine(
     (services) => {
@@ -136,6 +137,24 @@ export const nodeTunnelContract = initContract().router({
       }),
     },
     summary: "List the Ed25519 public keys nodes use to verify node tickets",
+  },
+  delegate: {
+    method: "POST",
+    path: "/api/node-tunnel/delegate",
+    headers: authHeadersSchema,
+    body: object({
+      connectionId: uuid(),
+      services: nodeTunnelServicesSchema,
+    }).strict(),
+    responses: {
+      200: object({
+        ticket: string().min(1),
+        ticketExp: number().int().positive(),
+      }),
+      ...sandboxErrors,
+      503: apiErrorSchema,
+    },
+    summary: "Delegate a single revocable connection to okou-node pipe",
   },
   createTicket: {
     method: "POST",

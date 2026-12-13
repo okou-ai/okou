@@ -10,6 +10,7 @@ import { sandboxNodeRoutes } from "./sandbox-node";
 import { command } from "ccstate";
 import {
   NODE_TUNNEL_CAPABILITY,
+  NODE_DELEGATE_CAPABILITY,
   nodeTunnelContract,
   type NodeTunnelService,
 } from "@okouai/api-contracts/contracts/node-tunnel";
@@ -26,11 +27,15 @@ import { notFound } from "../../lib/error";
 import {
   resolveBrowserNodeAccess$,
   resolveLoopbackNodeAccess$,
-  resolveAgentNodeAccess$,
+  resolveGrantedNodeAccess$,
   resolveRunThreadContext$,
 } from "../services/computer-use.service";
 
-import { nodeTicketPublicKeys, signNodeTicket } from "../services/node-ticket";
+import {
+  NODE_TICKET_TTL_SECONDS,
+  nodeTicketPublicKeys,
+  signNodeTicket,
+} from "../services/node-ticket";
 import { createPipeGrant, pipeRelayUrl } from "../services/pipe-grant";
 import type { RouteEntry } from "../route-entry";
 
@@ -118,10 +123,14 @@ const resolveTransport$ = command(
     { get, set },
     connectionId: string,
     signal: AbortSignal,
-    services: readonly RemoteService[] = [],
+    services: readonly RemoteService[],
+    requiredCapability: string,
   ): Promise<NodeAccess> => {
     const auth = get(organizationAuthContext$);
-    if (auth.tokenType !== "agent") {
+    if (
+      requiredCapability !== NODE_DELEGATE_CAPABILITY &&
+      auth.tokenType !== "agent"
+    ) {
       const access = await set(
         resolveBrowserNodeAccess$,
         {
@@ -195,16 +204,17 @@ const resolveTransport$ = command(
       }
     }
 
+    const runId = auth.tokenType === "agent" ? auth.runId : null;
     const targetHostId = connectionId.toLowerCase();
     const access = await set(
-      resolveAgentNodeAccess$,
+      resolveGrantedNodeAccess$,
       {
         orgId: auth.orgId,
         userId: auth.userId,
-        runId: auth.runId,
+        runId,
         services,
         targetHostId,
-        requiredCapability: NODE_TUNNEL_CAPABILITY,
+        requiredCapability,
       },
       signal,
     );
@@ -221,18 +231,12 @@ const resolveTransport$ = command(
       }
       case "allowed": {
         return {
-          status: "allowed",
-          hostId: access.hostId,
-          connectionGeneration: access.connectionGeneration,
-          ownerId: access.ownerId,
-          managed: access.managed,
+          ...access,
           services,
-          webRtc: access.webRtc,
-          localPort: access.localPort,
           maxTtlSeconds: access.maxTtlSeconds,
           accessDeadline: access.accessDeadline,
           browser: false,
-          runId: auth.runId,
+          runId,
         };
       }
     }
@@ -245,9 +249,16 @@ const resolveNodeAccess$ = command(
     connectionId: string,
     signal: AbortSignal,
     services: readonly RemoteService[] = [],
+    delegated?: boolean,
   ): Promise<NodeAccess> => {
     const actor = get(organizationAuthContext$);
-    const access = await set(resolveTransport$, connectionId, signal, services);
+    const access = await set(
+      resolveTransport$,
+      connectionId,
+      signal,
+      services,
+      delegated ? NODE_DELEGATE_CAPABILITY : NODE_TUNNEL_CAPABILITY,
+    );
     signal.throwIfAborted();
     if (
       access.status === "allowed" &&
@@ -450,26 +461,88 @@ const openDesktopInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
+// Port 16 is the empty service mask, reserved for pipe-ID-bound delegations.
+// Existing managed sessions always set at least one service bit.
+const DELEGATED_PORT = 16;
+const delegateBody$ = bodyResultOf(nodeTunnelContract.delegate);
+const delegateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const body = await get(delegateBody$);
+  signal.throwIfAborted();
+  if (!body.ok) {
+    return body.response;
+  }
+  if (!(await get(nodeWebRtcEnabled$))) {
+    return notFound("Node delegation unavailable");
+  }
+  signal.throwIfAborted();
+  const { connectionId, services } = body.data;
+  const access = await set(
+    resolveNodeAccess$,
+    connectionId,
+    signal,
+    services.map((scope) => {
+      return serviceForScope[scope];
+    }),
+    true,
+  );
+  signal.throwIfAborted();
+  if (access.status === "denied") {
+    return access.response;
+  }
+  if (access.status !== "allowed") {
+    return deviceAccessRequired;
+  }
+  const pipe = await set(wakePipe$, access, undefined, signal, true);
+  signal.throwIfAborted();
+  if (pipe.status !== 200) {
+    return pipe;
+  }
+  const auth = get(organizationAuthContext$);
+  return {
+    status: 200 as const,
+    body: signNodeTicket({
+      nodeId: access.hostId,
+      orgId: auth.orgId,
+      userId: auth.userId,
+      scope: services,
+      loopbackOnly: false,
+      delegation: pipe.body,
+      accessDeadline: pipe.body.exp,
+    }),
+  };
+});
+
+function pipeLifetime(
+  access: Extract<NodeAccess, { status: "allowed" }>,
+  delegated: boolean,
+) {
+  const limit = delegated
+    ? NODE_TICKET_TTL_SECONDS
+    : access.browser
+      ? BROWSER_PIPE_MAX_TTL_SECONDS
+      : undefined;
+  return limit === undefined
+    ? access.maxTtlSeconds
+    : Math.min(limit, access.maxTtlSeconds ?? limit);
+}
+
 const wakePipe$ = command(
   async (
     { get, set },
     access: Extract<NodeAccess, { status: "allowed" }>,
     desktop: { ticketId: string; pairingKey: string } | undefined,
     signal: AbortSignal,
+    delegated?: boolean,
   ) => {
     const auth = get(organizationAuthContext$);
     const grant = createPipeGrant({
-      managedPort: managedPort(access),
+      managedPort: delegated ? DELEGATED_PORT : managedPort(access),
       orgId: auth.orgId,
       userId: auth.userId,
-      maxTtlSeconds: access.browser
-        ? Math.min(
-            BROWSER_PIPE_MAX_TTL_SECONDS,
-            access.maxTtlSeconds ?? BROWSER_PIPE_MAX_TTL_SECONDS,
-          )
-        : access.maxTtlSeconds,
+      maxTtlSeconds: pipeLifetime(access, delegated === true),
     });
-    if (access.managed) {
+    if (access.managed || delegated) {
       await set(
         registerRemotePipe$,
         {
@@ -488,11 +561,13 @@ const wakePipe$ = command(
         access.hostId,
         signal,
         access.services,
+        delegated,
       );
       signal.throwIfAborted();
       if (
         fresh.status !== "allowed" ||
-        !fresh.managed ||
+        fresh.managed !== access.managed ||
+        fresh.ownerId !== access.ownerId ||
         fresh.connectionGeneration !== access.connectionGeneration ||
         (fresh.accessDeadline !== undefined && grant.exp > fresh.accessDeadline)
       ) {
@@ -526,7 +601,7 @@ const wakePipe$ = command(
       },
     );
     signal.throwIfAborted();
-    if (desktop && !published) {
+    if ((desktop || delegated) && !published) {
       return {
         status: 503 as const,
         body: {
@@ -565,6 +640,10 @@ const nodeTunnelAuth = {
 
 export const nodeTunnelRoutes: readonly RouteEntry[] = [
   ...sandboxNodeRoutes,
+  {
+    route: nodeTunnelContract.delegate,
+    handler: authRoute(nodeTunnelAuth, delegateInner$),
+  },
   { route: nodeTunnelContract.keys, handler: keysInner$ },
   {
     route: nodeTunnelContract.createTicket,

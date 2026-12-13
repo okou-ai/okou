@@ -3,7 +3,10 @@ import { REMOTE_SHARE_CAPABILITY } from "@okouai/api-contracts/contracts/remote-
 
 import { remotePipes, remoteShares } from "@okouai/db/schema/remote-sharing";
 import { revokeRemotePipes$ } from "./remote-pipes";
-import { NODE_WEBRTC_CAPABILITY } from "@okouai/api-contracts/contracts/node-tunnel";
+import {
+  NODE_WEBRTC_CAPABILITY,
+  NODE_DELEGATE_CAPABILITY,
+} from "@okouai/api-contracts/contracts/node-tunnel";
 import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
 import {
   computerAccessAllowed,
@@ -876,7 +879,7 @@ export const revokeNodeComputerUseHost$ = command(
   },
 );
 
-function hostTransport(host: ComputerUseHostRow) {
+function hostTransport(host: ComputerUseHostRow, delegatedOwner = false) {
   const managed = Boolean(
     host.sessionId &&
     isNodeHostSessionId(host.sessionId) &&
@@ -886,7 +889,8 @@ function hostTransport(host: ComputerUseHostRow) {
     ownerId: host.userId,
     managed,
     webRtc:
-      !managed && host.supportedCapabilities.includes(NODE_WEBRTC_CAPABILITY),
+      (!managed || delegatedOwner) &&
+      host.supportedCapabilities.includes(NODE_WEBRTC_CAPABILITY),
     localPort: managed ? null : host.localPort,
   };
 }
@@ -945,13 +949,13 @@ const availableCommandHosts$ = command(
  * advertises the capability the grant needs before minting it, returning the
  * remaining TTL in seconds so a pipe never outlives its approval.
  */
-export const resolveAgentNodeAccess$ = command(
+export const resolveGrantedNodeAccess$ = command(
   async (
     { set },
     params: {
       readonly orgId: string;
       readonly userId: string;
-      readonly runId: string;
+      readonly runId: string | null;
       readonly targetHostId: string;
       readonly services: readonly RemoteService[];
       readonly requiredCapability: string;
@@ -979,7 +983,7 @@ export const resolveAgentNodeAccess$ = command(
       {
         orgId: params.orgId,
         userId: params.userId,
-        runId: params.runId,
+        ...(params.runId !== null ? { runId: params.runId } : {}),
         targetHostId: params.targetHostId,
       },
       now,
@@ -1002,11 +1006,15 @@ export const resolveAgentNodeAccess$ = command(
       status: "allowed" as const,
       hostId: host.id,
       connectionGeneration: host.connectionGeneration,
-      ...hostTransport(host),
+      ...hostTransport(
+        host,
+        params.requiredCapability === NODE_DELEGATE_CAPABILITY &&
+          host.userId === params.userId,
+      ),
     };
     const device = await set(
       serviceDeadline$,
-      params,
+      { ...params, runId: params.runId ?? undefined },
       host.connectionGeneration,
       signal,
     );

@@ -1,3 +1,5 @@
+import { http, HttpResponse } from "msw";
+import { server } from "../../../mocks/server";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, onTestFinished } from "vitest";
 import {
@@ -316,7 +318,11 @@ describe("Node tunnel grants", () => {
       },
       {
         hostName: "Direct Pipe Mac",
-        supportedCapabilities: ["node.tunnel.v2"],
+        supportedCapabilities: [
+          "node.tunnel.v2",
+          "node.delegate.v1",
+          "node.webrtc.v1",
+        ],
       },
     );
     mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
@@ -552,6 +558,22 @@ describe("Node tunnel grants", () => {
     );
     expect(cappedPipe.body.exp).toBe(Math.floor(grantTimeMs / 1000) + 120);
 
+    await updateFeatureSwitchesForUser(context, memberIdentity, {
+      [FeatureSwitchKey.NodeWebRtc]: true,
+    });
+    const delegated = await withMockNowForTest(grantTimeMs, () => {
+      return accept(
+        tunnel.delegate({ headers: agentHeaders, body: tunnelTicketBody }),
+        [200],
+      );
+    });
+    expect(delegated.body.ticketExp).toBe(cappedTicket.body.ticketExp);
+    server.use(
+      http.delete("*/v1/pipes/:pipeId", () => {
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
     // Revoking Remote Device access immediately blocks subsequent pipe grants and wakes.
     mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
     await accept(
@@ -564,6 +586,10 @@ describe("Node tunnel grants", () => {
     );
     // The same revocation ends the agent's node tunnel access.
     for (const revoked of await Promise.all([
+      accept(
+        tunnel.delegate({ headers: agentHeaders, body: tunnelTicketBody }),
+        [403],
+      ),
       accept(
         tunnel.createTicket({
           headers: agentHeaders,

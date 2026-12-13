@@ -95,6 +95,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Race a direct WebRTC connection with Pipe for authorized node tunnels.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.RemoteServicePermissions]: {
     maintainer: "ethan@okou.ai",

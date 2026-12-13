@@ -88,11 +88,13 @@ export function departedPipes(orgId: string, userId: string) {
 }
 
 export function servicePipes(
+  orgId: string,
   connectionId: string,
   userId: string,
   service: string,
 ) {
   return and(
+    eq(pipes.orgId, orgId),
     eq(pipes.connectionId, connectionId),
     eq(pipes.userId, userId),
     sql`${service} = ANY(${pipes.services})`,

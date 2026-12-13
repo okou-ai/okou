@@ -1133,3 +1133,166 @@ async fn access_revocation_closes_every_session() {
         Control::Welcome { .. }
     ));
 }
+
+#[tokio::test]
+async fn delegated_session_requires_its_own_pipe_and_exact_services() {
+    let node = start_node().await;
+    let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let pipe_id = "x".repeat(43);
+    let mut seen = std::collections::HashSet::new();
+    okou_node::node::control::start_pipe(
+        &node.ctx,
+        &json!({
+           "mode":"tunnel","pipeId":pipe_id,"sub":"org_1:user_1","port":16,"exp":now_unix()+300,
+           "hostSig":"h".repeat(43),"relayUrl":format!("ws://{}",relay.local_addr().unwrap()),
+        }),
+        &mut seen,
+    );
+    let mut ws = accept_relay(&relay).await;
+    ws.send(Message::Text(r#"{"type":"paired"}"#.into()))
+        .await
+        .unwrap();
+    let mut client = Client::paired(ws).await;
+    let jwt = link_ticket(&["tcp"], &format!("relay:delegate:{pipe_id}"));
+    assert!(matches!(
+        client.hello(&jwt, "cli").await,
+        Control::Welcome { .. }
+    ));
+    let other = link_ticket(&["svc:exec"], "relay:delegate:another");
+    assert!(
+        matches!(client.exchange(Control::Reauth{ticket:other}).await,Control::Error{code,..} if code=="ticket_invalid")
+    );
+    for target in ["svc:exec", "svc:meta", "svc:fs", "tcp://example.test:80"] {
+        assert!(
+            matches!(client.open(target).await,Control::Error{code,..} if code=="policy_denied"),
+            "{target}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn delegated_pipe_forwards_until_the_worker_revokes_the_host_link() {
+    use std::process::Stdio;
+    use tokio::{
+        io::{AsyncBufReadExt, BufReader},
+        process::Command,
+    };
+    let api = httpmock::MockServer::start_async().await;
+    let public_key = URL_SAFE_NO_PAD.encode(key_pair().public_key().as_ref());
+    api.mock_async(|when, then| {
+        when.method(httpmock::Method::GET)
+            .path("/api/node-tunnel/keys");
+        then.status(200)
+            .json_body(json!({"keys":[{"kid":"test","publicKey":public_key}]}));
+    })
+    .await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let relay = format!("ws://{}", listener.local_addr().unwrap());
+    let pipe_id = "p".repeat(43);
+    let exp = now_unix() + 300;
+    let grant = json!({
+        "mode":"tunnel","pipeId":pipe_id,"sub":"org_1:user_1","port":16,"exp":exp,
+        "clientSig":"c".repeat(43),"relayUrl":relay,
+    });
+    let ticket = sign_payload(json!({
+        "iss":"okou-api","aud":NODE_ID,"sub":"org_1:user_1","scope":["tcp"],
+        "iat":now_unix(),"exp":exp,"access_exp":exp,"jti":"delegated",
+        "link":format!("relay:delegate:{pipe_id}"),"grant":grant,
+    }));
+    let mut host = Command::new(env!("CARGO_BIN_EXE_okou-node"))
+        .args([
+            "desktop",
+            "--app-version",
+            "1.8.0",
+            "--port",
+            "0",
+            "--api-url",
+            &api.base_url(),
+            "--dev-node-id",
+            NODE_ID,
+        ])
+        .kill_on_drop(true)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let wake = json!({"type":"pipeWake","payload":{
+        "mode":"tunnel","pipeId":pipe_id,"sub":"org_1:user_1","port":16,"exp":exp,
+        "hostSig":"h".repeat(43),"relayUrl":relay,
+    }});
+    host.stdin
+        .as_mut()
+        .unwrap()
+        .write_all(format!("{wake}\n").as_bytes())
+        .await
+        .unwrap();
+    let mut to_host = tokio::time::timeout(Duration::from_secs(5), accept_relay(&listener))
+        .await
+        .unwrap();
+    let mut client = Command::new(env!("CARGO_BIN_EXE_okou-node"))
+        .args([
+            "pipe",
+            "0",
+            "--connection-id",
+            NODE_ID,
+            "--target",
+            &format!("tcp://{}", target.local_addr().unwrap()),
+            "--api-url",
+            &api.base_url(),
+        ])
+        .kill_on_drop(true)
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    client
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(format!("{ticket}\n").as_bytes())
+        .await
+        .unwrap();
+    let mut to_client = tokio::time::timeout(Duration::from_secs(5), accept_relay(&listener))
+        .await
+        .unwrap();
+    for socket in [&mut to_host, &mut to_client] {
+        socket
+            .send(Message::Text(r#"{"type":"paired"}"#.into()))
+            .await
+            .unwrap();
+    }
+    let (revoke, mut revoked) = oneshot::channel();
+    let worker = tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                _=&mut revoked=>{
+                    to_host.send(Message::Text(r#"{"type":"closed","reason":"revoked"}"#.into())).await.unwrap();
+                    return (to_host,to_client);
+                },
+                Some(Ok(msg)) = to_host.next() => if msg.is_binary() {to_client.send(msg).await.unwrap()},
+                Some(Ok(msg)) = to_client.next() => if msg.is_binary() {to_host.send(msg).await.unwrap()},
+            }
+        }
+    });
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let mut lines = BufReader::new(client.stderr.take().unwrap()).lines();
+        let ready = lines.next_line().await.unwrap().unwrap();
+        let addr = ready.strip_suffix(" relay connected").expect(&ready);
+        let mut a = TcpStream::connect(addr).await.unwrap();
+        a.write_all(b"hello").await.unwrap();
+        let (mut b, _) = target.accept().await.unwrap();
+        let mut payload = [0; 5];
+        b.read_exact(&mut payload).await.unwrap();
+        assert_eq!(&payload, b"hello");
+        b.write_all(b"world").await.unwrap();
+        a.read_exact(&mut payload).await.unwrap();
+        assert_eq!(&payload, b"world");
+        revoke.send(()).unwrap();
+        let _sockets = worker.await.unwrap();
+        assert_eq!(b.read(&mut payload).await.unwrap(), 0);
+        assert!(host.try_wait().unwrap().is_none());
+    })
+    .await
+    .unwrap();
+}
