@@ -28,6 +28,19 @@ pub struct Publication {
     agent_port: Option<u16>,
     context: Option<String>,
 }
+async fn reject(stream: &mut Compat<yamux::Stream>, code: &str, message: &str) -> io::Result<()> {
+    let _ = write_json(
+        stream,
+        &Control::Error {
+            code: code.into(),
+            message: message.into(),
+        },
+    )
+    .await;
+    let _ = stream.shutdown().await;
+    Ok(())
+}
+
 impl Publication {
     pub(super) fn accepts(&self, claims: &TicketClaims) -> bool {
         !claims.loopback_only
@@ -42,20 +55,28 @@ impl Publication {
         draining: bool,
     ) -> io::Result<()> {
         let open: OpenPayload = timeout(Duration::from_secs(10), read_json(&mut stream)).await??;
-        if draining || claims.exp <= now_unix() || !claims.allows(&open.target) {
-            return write_json(
+        if draining {
+            return reject(&mut stream, "going_away", "Session is draining").await;
+        }
+        if claims.exp <= now_unix() {
+            return reject(
                 &mut stream,
-                &Control::Error {
-                    code: "policy_denied".into(),
-                    message: "Target not authorized".into(),
-                },
+                "unauthorized",
+                "Ticket expired; re-authenticate",
             )
             .await;
+        }
+        if !claims.allows(&open.target) {
+            return reject(&mut stream, "policy_denied", "Target not authorized").await;
         }
         if open.target == "svc:agent"
             && let Some(path) = &self.context
         {
-            let mut local = UnixStream::connect(path).await?;
+            let Ok(Ok(mut local)) =
+                timeout(Duration::from_secs(10), UnixStream::connect(path)).await
+            else {
+                return reject(&mut stream, "refused", "Local service unavailable").await;
+            };
             write_json(&mut stream, &Control::Opened).await?;
             tokio::io::copy_bidirectional(&mut stream, &mut local).await?;
             return Ok(());
@@ -67,21 +88,16 @@ impl Publication {
                 .strip_prefix("tcp://127.0.0.1:")
                 .and_then(|p| p.parse().ok())
         };
-        let Some(port) = port else { return Ok(()) };
+        let Some(port) = port else {
+            return reject(&mut stream, "refused", "Unknown target").await;
+        };
         let Ok(Ok(mut local)) = timeout(
             Duration::from_secs(10),
             TcpStream::connect(("127.0.0.1", port)),
         )
         .await
         else {
-            return write_json(
-                &mut stream,
-                &Control::Error {
-                    code: "refused".into(),
-                    message: "Local service unavailable".into(),
-                },
-            )
-            .await;
+            return reject(&mut stream, "refused", "Local service unavailable").await;
         };
         write_json(&mut stream, &Control::Opened).await?;
         tokio::io::copy_bidirectional(&mut stream, &mut local).await?;
@@ -143,6 +159,9 @@ impl Node {
         let _permit = publisher
             .try_acquire()
             .map_err(|_| "Another publication is active")?;
+        if registration.ports.contains(&0) || registration.agent_port == Some(0) {
+            return Err("Port must be non-zero".into());
+        }
         let mut targets: Vec<_> = registration
             .ports
             .iter()
@@ -335,4 +354,171 @@ pub async fn run(run_id: Uuid) -> Result<(), String> {
     }
     let _ = tokio::fs::remove_file(&path).await;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::future::poll_fn;
+    use tokio_util::compat::{FuturesAsyncReadCompatExt, TokioAsyncReadCompatExt};
+
+    async fn run_open(
+        publication: Arc<Publication>,
+        claims: TicketClaims,
+        draining: bool,
+        target: &str,
+    ) -> Control {
+        let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+        let mut client_mux = yamux::Connection::new(
+            client_io.compat(),
+            yamux::Config::default(),
+            yamux::Mode::Client,
+        );
+        let mut server_mux = yamux::Connection::new(
+            server_io.compat(),
+            yamux::Config::default(),
+            yamux::Mode::Server,
+        );
+
+        let server_task = tokio::spawn(async move {
+            let stream = poll_fn(|cx| server_mux.poll_next_inbound(cx))
+                .await
+                .unwrap()
+                .unwrap()
+                .compat();
+            let serve = publication.serve(stream, claims, draining);
+            tokio::pin!(serve);
+            let res = loop {
+                tokio::select! {
+                    res = &mut serve => break res,
+                    _ = poll_fn(|cx| server_mux.poll_next_inbound(cx)) => {}
+                }
+            };
+            while let Some(Ok(_)) = poll_fn(|cx| server_mux.poll_next_inbound(cx)).await {}
+            res
+        });
+
+        let mut stream = poll_fn(|cx| client_mux.poll_new_outbound(cx))
+            .await
+            .unwrap()
+            .compat();
+        let target = target.to_string();
+        let reply = {
+            let client_drive = async {
+                write_json(
+                    &mut stream,
+                    &OpenPayload {
+                        target,
+                        reason: None,
+                        thread_id: None,
+                        thread_title: None,
+                    },
+                )
+                .await
+                .unwrap();
+                read_json::<Control>(&mut stream).await.unwrap()
+            };
+            tokio::pin!(client_drive);
+            loop {
+                tokio::select! {
+                    reply = &mut client_drive => break reply,
+                    _ = poll_fn(|cx| client_mux.poll_next_inbound(cx)) => {}
+                }
+            }
+        };
+        drop(stream);
+        drop(client_mux);
+        server_task.await.unwrap().unwrap();
+        reply
+    }
+
+    fn test_claims(scope: &str, exp: u64) -> TicketClaims {
+        TicketClaims {
+            owner: false,
+            sub: "org_1:user_1".into(),
+            scope: vec![scope.into()],
+            exp,
+            access_exp: None,
+            jti: "jti-1".into(),
+            loopback_only: false,
+            managed_link: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn serve_reports_distinct_errors_for_draining_expired_and_refused_targets() {
+        let missing_sock = format!("/tmp/okou-missing-{}.sock", Uuid::new_v4());
+        let pub_ctx = Arc::new(Publication {
+            subject: "org_1:user_1".into(),
+            targets: vec!["svc:agent".into()],
+            agent_port: None,
+            context: Some(missing_sock),
+        });
+
+        let reply = run_open(
+            pub_ctx.clone(),
+            test_claims("svc:agent", now_unix() + 60),
+            true,
+            "svc:agent",
+        )
+        .await;
+        assert!(
+            matches!(&reply, Control::Error { code, .. } if code == "going_away"),
+            "{reply:?}"
+        );
+
+        let reply = run_open(
+            pub_ctx.clone(),
+            test_claims("svc:agent", now_unix().saturating_sub(1)),
+            false,
+            "svc:agent",
+        )
+        .await;
+        assert!(
+            matches!(&reply, Control::Error { code, .. } if code == "unauthorized"),
+            "{reply:?}"
+        );
+
+        let reply = run_open(
+            pub_ctx.clone(),
+            test_claims("svc:agent", now_unix() + 60),
+            false,
+            "tcp://127.0.0.1:8080",
+        )
+        .await;
+        assert!(
+            matches!(&reply, Control::Error { code, .. } if code == "policy_denied"),
+            "{reply:?}"
+        );
+
+        let reply = run_open(
+            pub_ctx,
+            test_claims("svc:agent", now_unix() + 60),
+            false,
+            "svc:agent",
+        )
+        .await;
+        assert!(
+            matches!(&reply, Control::Error { code, .. } if code == "refused"),
+            "{reply:?}"
+        );
+
+        let pub_no_port = Arc::new(Publication {
+            subject: "org_1:user_1".into(),
+            targets: vec!["svc:agent".into()],
+            agent_port: None,
+            context: None,
+        });
+        let reply = run_open(
+            pub_no_port,
+            test_claims("svc:agent", now_unix() + 60),
+            false,
+            "svc:agent",
+        )
+        .await;
+        assert!(
+            matches!(&reply, Control::Error { code, .. } if code == "refused"),
+            "{reply:?}"
+        );
+    }
 }

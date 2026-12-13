@@ -80,13 +80,11 @@ async fn route<S: AsyncRead + AsyncWrite + Unpin + Send>(
             return http::write_error(&mut io, status, code, message).await;
         }
     };
-    let managed_link = match target {
-        Some((_, LinkKind::Relay { managed, .. } | LinkKind::WebRtc { managed })) => {
-            managed.as_deref()
-        }
-        _ => None,
+    let link_allowed = match target {
+        Some((_, link)) => link.accepts(&claims),
+        None => LinkKind::Loopback.accepts(&claims),
     };
-    if claims.managed_link.as_deref() != managed_link {
+    if !link_allowed {
         return http::write_error(
             &mut io,
             403,
@@ -173,9 +171,13 @@ async fn put_workspaces<S: AsyncRead + AsyncWrite + Unpin>(
     request: &Request,
     rest: Vec<u8>,
 ) -> io::Result<()> {
-    let body = BodyReader::new(request, io, rest)?
-        .read_to_end(MAX_JSON_BODY_BYTES)
-        .await?;
+    let body = match BodyReader::new(request, io, rest) {
+        Ok(mut reader) => match reader.read_to_end(MAX_JSON_BODY_BYTES).await {
+            Ok(body) => body,
+            Err(err) => return http::write_body_error(io, err).await,
+        },
+        Err(err) => return http::write_body_error(io, err).await,
+    };
     let Ok(parsed) = serde_json::from_slice::<WorkspacesBody>(&body) else {
         return http::write_error(io, 400, "bad_request", "Invalid workspaces body").await;
     };
@@ -268,7 +270,9 @@ async fn fs_read<S: AsyncWrite + Unpin>(io: &mut S, request: &Request) -> io::Re
     let Some(path) = request.query("path").and_then(absolute_path) else {
         return http::write_error(io, 400, "bad_request", "path must be an absolute path").await;
     };
-    let mut file = match tokio::fs::File::open(&path).await {
+    let mut open = tokio::fs::OpenOptions::new();
+    open.read(true).custom_flags(libc::O_NONBLOCK);
+    let mut file = match open.open(&path).await {
         Ok(file) => file,
         Err(err) => return write_io_error(io, &err).await,
     };
@@ -286,7 +290,7 @@ async fn fs_read<S: AsyncWrite + Unpin>(io: &mut S, request: &Request) -> io::Re
                 vec![("Content-Range", format!("bytes {start}-{end}/{size}"))],
             ),
             None => {
-                return http::write_head(
+                http::write_head(
                     io,
                     416,
                     &[
@@ -295,7 +299,8 @@ async fn fs_read<S: AsyncWrite + Unpin>(io: &mut S, request: &Request) -> io::Re
                         ("Connection", "close".to_string()),
                     ],
                 )
-                .await;
+                .await?;
+                return io.flush().await;
             }
         },
         None => (200, 0, size, Vec::new()),
@@ -356,24 +361,33 @@ async fn fs_write<S: AsyncRead + AsyncWrite + Unpin>(
         name.to_string_lossy(),
         uuid::Uuid::new_v4()
     ));
+    enum WriteError {
+        Body(io::Error),
+        Fs(io::Error),
+    }
+
     let started_at = now_iso8601();
     let outcome = async {
+        let mut body = BodyReader::new(request, io, rest).map_err(WriteError::Body)?;
         let (file, temp) = tokio::task::spawn_blocking(move || {
             let file = std::fs::File::create_new(&temp)?;
             Ok::<_, io::Error>((file, tempfile::TempPath::try_from_path(temp)?))
         })
-        .await??;
+        .await
+        .map_err(|err| WriteError::Fs(err.into()))?
+        .map_err(WriteError::Fs)?;
         let mut file = tokio::fs::File::from_std(file);
-        let mut body = BodyReader::new(request, io, rest)?;
         let mut written: u64 = 0;
-        while let Some(chunk) = body.next_chunk().await? {
-            file.write_all(&chunk).await?;
+        while let Some(chunk) = body.next_chunk().await.map_err(WriteError::Body)? {
+            file.write_all(&chunk).await.map_err(WriteError::Fs)?;
             written += chunk.len() as u64;
         }
-        file.sync_all().await?;
+        file.sync_all().await.map_err(WriteError::Fs)?;
         drop(file);
-        tokio::fs::rename(&temp, &path).await?;
-        Ok::<u64, io::Error>(written)
+        tokio::fs::rename(&temp, &path)
+            .await
+            .map_err(WriteError::Fs)?;
+        Ok::<u64, WriteError>(written)
     }
     .await;
     match outcome {
@@ -393,7 +407,8 @@ async fn fs_write<S: AsyncRead + AsyncWrite + Unpin>(
             });
             http::write_empty(io, 204).await
         }
-        Err(err) => write_io_error(io, &err).await,
+        Err(WriteError::Body(err)) => http::write_body_error(io, err).await,
+        Err(WriteError::Fs(err)) => write_io_error(io, &err).await,
     }
 }
 

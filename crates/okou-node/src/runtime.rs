@@ -21,6 +21,9 @@ use crate::pipe_host::parse_pipe_wake_payload;
 pub const ACCESS_REVOKED_EVENT: &str = "accessRevoked";
 pub const PIPE_WAKE_EVENT: &str = "pipeWake";
 const MAX_RECENT_PIPE_IDS: usize = 256;
+const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
+/// Lets cancelled exec streams finish SIGTERM → SIGKILL before the process exits.
+const EXEC_TERMINATION_GRACE: Duration = Duration::from_millis(2500);
 
 struct DirectPipeRegistry {
     active: HashSet<String>,
@@ -134,13 +137,13 @@ pub async fn run_node(
     let registration = match registration {
         Ok(registration) => registration,
         Err(err) => {
-            node.shutdown_token().cancel();
+            node.shutdown();
             node_server.abort();
             return Err(err);
         }
     };
     let Some(registration) = registration else {
-        node.shutdown_token().cancel();
+        node.shutdown();
         node_server.abort();
         return Ok(());
     };
@@ -198,7 +201,7 @@ pub async fn run_node(
     };
 
     if shutdown.is_cancelled() {
-        node.shutdown_token().cancel();
+        node.shutdown();
         node_server.abort();
         if let Some(sub) = ably_sub.take() {
             let _ = sub.close_and_wait().await;
@@ -256,6 +259,7 @@ pub async fn run_node(
 
     // Main event loop: handle Ably `pipeWake`, immediate `accessRevoked`
     // termination, and presence transitions.
+    let mut relay_tasks = tokio::task::JoinSet::new();
     if let Some(mut sub) = ably_sub {
         loop {
             tokio::select! {
@@ -291,7 +295,8 @@ pub async fn run_node(
                                         let node_ref = node.clone();
                                         let pipe_id = req.pipe_id.clone();
                                         let session_cancel = node.session_token();
-                                        tokio::spawn(async move {
+                                        while relay_tasks.try_join_next().is_some() {}
+                                        relay_tasks.spawn(async move {
                                             let reason = link_relay::run_woken_tunnel(req, node_ref, session_cancel).await;
                                             tracing::info!(%reason, "Relay tunnel session closed");
                                             pipes_ref.lock().await.finish(&pipe_id);
@@ -331,9 +336,20 @@ pub async fn run_node(
         runtime_cancel.cancelled().await;
     }
 
-    // Graceful shutdown: stop active pipes and report host stop.
+    // Graceful shutdown: drain active sessions, stop active pipes, and report host stop.
     node.send_goaway("shutdown");
-    node.shutdown_token().cancel();
+    if node.has_active_sessions() {
+        let deadline = tokio::time::Instant::now() + SHUTDOWN_DRAIN;
+        while node.has_active_sessions() && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }
+    node.shutdown();
+    let _ = tokio::time::timeout(EXEC_TERMINATION_GRACE, async {
+        while relay_tasks.join_next().await.is_some() {}
+    })
+    .await;
+    relay_tasks.abort_all();
     node_server.abort();
     runtime_cancel.cancel();
     if let Some(handle) = heartbeat_handle {

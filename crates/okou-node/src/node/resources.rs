@@ -34,6 +34,11 @@ fn refresh(system: &mut System, network: &mut Networks, pid: Pid) {
     network.refresh(true);
 }
 
+fn byte_rate(bytes: u64, seconds: f64) -> f64 {
+    let per_sec = (bytes as f64 / seconds).round();
+    if per_sec.is_finite() { per_sec } else { 0.0 }
+}
+
 fn sample(previous: Option<Sample>, probe: bool) -> Sample {
     let pid = Pid::from_u32(std::process::id());
     let (mut system, mut network, start, mut value, probed_at) = match previous {
@@ -97,8 +102,8 @@ fn sample(previous: Option<Sample>, probe: bool) -> Sample {
     value.insert("load".into(), json!(System::load_average().one));
     value.insert("memoryTotal".into(), json!(system.total_memory()));
     value.insert("memoryAvailable".into(), json!(system.available_memory()));
-    value.insert("rx".into(), json!((rx as f64 / seconds).round()));
-    value.insert("tx".into(), json!((tx as f64 / seconds).round()));
+    value.insert("rx".into(), json!(byte_rate(rx, seconds)));
+    value.insert("tx".into(), json!(byte_rate(tx, seconds)));
     value.insert(
         "nodeCpu".into(),
         json!(process.map(|p| (p.cpu_usage() * 10.0).round() / 10.0)),
@@ -230,5 +235,19 @@ impl Resources {
             io.flush().await?;
             tokio::time::sleep(wait).await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn byte_rate_always_produces_finite_json_number() {
+        assert_eq!(byte_rate(0, 0.0), 0.0);
+        assert_eq!(byte_rate(1024, 0.0), 0.0);
+        assert_eq!(byte_rate(150, 2.0), 75.0);
+        assert!(json!(byte_rate(0, 0.0)).is_number());
+        assert!(json!(byte_rate(1024, 0.0)).is_number());
     }
 }

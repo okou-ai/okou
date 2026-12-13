@@ -36,7 +36,19 @@ while [ "$#" -gt 0 ]; do
       shift 1
       ;;
     -h|--help)
-      sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+      cat <<'EOF'
+Install okou-node for Linux (x86_64, aarch64) or macOS (arm64, x86_64).
+
+Usage:
+  curl -fsSL https://raw.githubusercontent.com/okou-ai/okou/main/crates/okou-node/install.sh | sh
+
+Environment overrides:
+  OKOU_NODE_VERSION      Pin a specific release version
+  OKOU_NODE_INSTALL_DIR  Destination directory (default: $HOME/.local/bin)
+  OKOU_NODE_BASE_URL     Override release asset base URL
+  OKOU_NODE_MANIFEST_URL Override .release-please-manifest.json URL
+  OKOU_NODE_VERIFY_ATTESTATION Set to 1 to require `gh attestation verify`
+EOF
       exit 0
       ;;
     *)

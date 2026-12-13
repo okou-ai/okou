@@ -6,6 +6,7 @@
 //! stops the relay and the command keeps running, as the legacy remote exec
 //! did; a SIGNAL message is the way to stop it.
 
+use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::unix::fs::OpenOptionsExt;
@@ -13,7 +14,7 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -50,13 +51,26 @@ fn jobs_root() -> PathBuf {
     std::env::temp_dir().join(format!("okou-remote-host-{uid}"))
 }
 
+static ACTIVE_JOBS: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
+
+fn active_jobs() -> &'static Mutex<HashSet<PathBuf>> {
+    ACTIVE_JOBS.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
 fn remove_expired_jobs(root: &Path) {
     let Ok(entries) = fs::read_dir(root) else {
         return;
     };
+    let active = active_jobs()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
     let now = SystemTime::now();
     for entry in entries.flatten() {
         let path = entry.path();
+        if active.contains(&path) {
+            continue;
+        }
         if let Ok(meta) = fs::metadata(&path)
             && let Ok(modified) = meta.modified()
             && let Ok(age) = now.duration_since(modified)
@@ -83,6 +97,21 @@ struct JobFilesState {
 }
 
 impl JobFiles {
+    fn new(dir: PathBuf) -> Arc<Self> {
+        active_jobs()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(dir.clone());
+        Arc::new(Self {
+            dir,
+            state: Mutex::new(JobFilesState {
+                exited: false,
+                relaying: true,
+                keep: false,
+            }),
+        })
+    }
+
     fn relay_ended(&self, delivered_all: bool) {
         self.update(|state| {
             state.relaying = false;
@@ -105,6 +134,15 @@ impl JobFiles {
         if state.exited && !state.relaying && !state.keep {
             let _ = fs::remove_dir_all(&self.dir);
         }
+    }
+}
+
+impl Drop for JobFiles {
+    fn drop(&mut self) {
+        active_jobs()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.dir);
     }
 }
 
@@ -311,14 +349,7 @@ where
     };
     append_activity_record(&record);
 
-    let files = Arc::new(JobFiles {
-        dir,
-        state: Mutex::new(JobFilesState {
-            exited: false,
-            relaying: true,
-            keep: false,
-        }),
-    });
+    let files = JobFiles::new(dir);
     let mut relay_end = RelayEnd {
         files: files.clone(),
         delivered_all: false,
@@ -543,4 +574,55 @@ async fn supervise(
         stdout_bytes: Some(stdout_bytes),
         stderr_bytes: Some(stderr_bytes),
     }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    use std::time::UNIX_EPOCH;
+
+    fn set_dir_mtime(path: &Path, time: SystemTime) {
+        let c_path = CString::new(path.as_os_str().as_bytes()).unwrap();
+        let secs = time.duration_since(UNIX_EPOCH).unwrap().as_secs() as libc::time_t;
+        let times = [
+            libc::timespec {
+                tv_sec: secs,
+                tv_nsec: 0,
+            },
+            libc::timespec {
+                tv_sec: secs,
+                tv_nsec: 0,
+            },
+        ];
+        // SAFETY: `c_path` is a valid NUL-terminated path and `times` has 2 entries.
+        let rc = unsafe { libc::utimensat(libc::AT_FDCWD, c_path.as_ptr(), times.as_ptr(), 0) };
+        assert_eq!(rc, 0, "utimensat failed: {}", io::Error::last_os_error());
+    }
+
+    #[test]
+    fn remove_expired_jobs_skips_active_job_directories() {
+        let root = tempfile::tempdir().unwrap();
+        let active_dir = root.path().join("job-active");
+        let stale_dir = root.path().join("job-stale");
+        fs::create_dir(&active_dir).unwrap();
+        fs::create_dir(&stale_dir).unwrap();
+
+        let two_hours_ago = SystemTime::now() - Duration::from_secs(2 * 60 * 60);
+        set_dir_mtime(&active_dir, two_hours_ago);
+        set_dir_mtime(&stale_dir, two_hours_ago);
+
+        let active = JobFiles::new(active_dir.clone());
+        remove_expired_jobs(root.path());
+        assert!(active_dir.exists(), "active job dir must not be deleted");
+        assert!(!stale_dir.exists(), "stale job dir should be deleted");
+
+        drop(active);
+        remove_expired_jobs(root.path());
+        assert!(
+            !active_dir.exists(),
+            "expired job dir should be deleted after JobFiles is dropped"
+        );
+    }
 }

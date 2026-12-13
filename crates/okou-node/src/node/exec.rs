@@ -239,9 +239,13 @@ where
         )
         .await;
     }
-    let mut body = BodyReader::new(&request, &mut io, rest)?;
-    let raw = body.read_to_end(MAX_REQUEST_BYTES).await?;
-    drop(body);
+    let raw = match BodyReader::new(&request, &mut io, rest) {
+        Ok(mut body) => match body.read_to_end(MAX_REQUEST_BYTES).await {
+            Ok(raw) => raw,
+            Err(err) => return http::write_body_error(&mut io, err).await,
+        },
+        Err(err) => return http::write_body_error(&mut io, err).await,
+    };
     let Ok(exec_request) = serde_json::from_slice::<ExecRequest>(&raw) else {
         return http::write_error(&mut io, 400, "bad_request", "Invalid exec request").await;
     };
@@ -469,6 +473,7 @@ where
     let _abort_writer = AbortOnDrop(writer);
     let mut stdin_open = true;
     let deadline = timeout_ms.map(|ms| tokio::time::Instant::now() + Duration::from_millis(ms));
+    let mut kill_deadline: Option<tokio::time::Instant> = None;
     let mut timed_out = false;
     let mut decoder = Decoder::default();
     let mut in_buf = vec![0u8; exec_codec::MAX_PAYLOAD_BYTES];
@@ -484,14 +489,23 @@ where
             break;
         }
         let sleep = async {
-            match deadline {
-                Some(at) if !timed_out => tokio::time::sleep_until(at).await,
+            if status.is_some() {
+                return std::future::pending().await;
+            }
+            match (deadline, kill_deadline) {
+                (Some(at), _) if !timed_out => tokio::time::sleep_until(at).await,
+                (_, Some(at)) => tokio::time::sleep_until(at).await,
                 _ => std::future::pending().await,
             }
         };
+        let drained_notified = drained.notified();
+        tokio::pin!(drained_notified);
+        drained_notified.as_mut().enable();
+        let stdin_full = pending.load(Ordering::Acquire) >= STDIN_BUFFER_BYTES;
+        let mut wrote = false;
         tokio::select! {
-            () = drained.notified(), if client_open && pending.load(Ordering::Acquire) >= STDIN_BUFFER_BYTES => {}
-            read = io.read(&mut in_buf), if client_open && pending.load(Ordering::Acquire) < STDIN_BUFFER_BYTES => {
+            () = &mut drained_notified, if client_open && stdin_full => {}
+            read = io.read(&mut in_buf), if client_open && !stdin_full => {
                 let read = match read {
                     Ok(0) | Err(_) => return RunOutcome::Cancelled,
                     Ok(n) => n,
@@ -531,8 +545,12 @@ where
                         output.stdout(chunk);
                         let frame = exec_codec::encode(exec_codec::STDOUT, chunk);
                         if io.write_all(&frame).await.is_err() {
+                            if status.is_some() {
+                                break;
+                            }
                             return RunOutcome::Cancelled;
                         }
+                        wrote = true;
                     }
                 }
             }
@@ -544,12 +562,17 @@ where
                         output.stderr(chunk);
                         let frame = exec_codec::encode(exec_codec::STDERR, chunk);
                         if io.write_all(&frame).await.is_err() {
+                            if status.is_some() {
+                                break;
+                            }
                             return RunOutcome::Cancelled;
                         }
+                        wrote = true;
                     }
                 }
             }
             waited = child.wait(), if status.is_none() => {
+                kill_deadline = None;
                 match waited {
                     Ok(exit) => status = Some(exit),
                     Err(_) => return RunOutcome::Cancelled,
@@ -558,22 +581,21 @@ where
                 client_open = false;
             }
             () = sleep => {
-                timed_out = true;
-                signal_process_group(child, libc::SIGTERM);
-                let grace_child_pid = child.id();
-                tokio::spawn(async move {
-                    tokio::time::sleep(KILL_GRACE).await;
-                    if let Some(pid) = grace_child_pid.and_then(|pid| libc::pid_t::try_from(pid).ok()) {
-                        // SAFETY: SIGKILL to the child's own process group after the grace period.
-                        unsafe {
-                            libc::killpg(pid, libc::SIGKILL);
-                        }
-                    }
-                });
+                if !timed_out {
+                    timed_out = true;
+                    signal_process_group(child, libc::SIGTERM);
+                    kill_deadline = Some(tokio::time::Instant::now() + KILL_GRACE);
+                } else {
+                    kill_deadline = None;
+                    signal_process_group(child, libc::SIGKILL);
+                }
             }
         }
-        if let Err(err) = io.flush().await {
+        if wrote && let Err(err) = io.flush().await {
             tracing::warn!(error = %err, "Exec stream flush failed");
+            if status.is_some() {
+                break;
+            }
             return RunOutcome::Cancelled;
         }
     }
