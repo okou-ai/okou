@@ -166,16 +166,26 @@ private fun List<HistoryBlock>.needsPreviewWarning(): Boolean = any { block ->
 // Include ECMAScript whitespace when checking candidate links on the JVM.
 private val snapshotLink = Regex("""(?:https?://|/artifacts/|/api/)[^\s\p{Z}\uFEFF<>"'`)\]]+""")
 
+private const val StorageHostSuffix = ".r2.cloudflarestorage.com"
+
+// The publisher normalizes extra slashes and empty user info before checking the host.
+private val zeroPortAuthority = Regex("""^([^:]+:[/\\]+(?::?@)?[^:/\\?#@]+):0+(?:[/\\?#]|$)""")
+
 private fun String.hasSnapshotLink(): Boolean =
     snapshotLink.findAll(this).any { match ->
         // The API accepts hostless artifact paths but resolves uploads and storage
         // URLs by normalized pathname and hostname, never by query contents.
         val link = match.value.trimEnd('.', ',', ';', '!')
         if (link.startsWith('/')) return@any link.startsWith("/artifacts/")
-        val url = link.toHttpUrlOrNull() ?: return@any false
+        val url = link.toHttpUrlOrNull()
+        if (url == null) {
+            // OkHttp rejects port zero. Only storage references depend on the host alone.
+            val (origin) = zeroPortAuthority.find(link)?.destructured ?: return@any false
+            return@any origin.toHttpUrlOrNull()?.host?.endsWith(StorageHostSuffix) == true
+        }
         url.encodedPath.startsWith("/artifacts/") ||
             url.encodedPath == ApiHeaders.CHAT_UPLOADED_FILE_PATH ||
-            url.host.endsWith(".r2.cloudflarestorage.com")
+            url.host.endsWith(StorageHostSuffix)
     }
 
 internal fun HistoryMessage.eligibleForConversationShare(history: HistoryTranscript): Boolean =
