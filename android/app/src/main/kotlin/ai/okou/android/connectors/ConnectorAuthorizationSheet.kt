@@ -1,5 +1,6 @@
 package ai.okou.android.connectors
 
+import ai.okou.android.ContentReadFeedback
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFieldSupport
 import ai.okou.android.OkouFormLabel
@@ -14,7 +15,6 @@ import ai.okou.android.SettingsSheetFeedbackPlacement
 import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItem
 import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItemGrantKind
 import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItemManualFieldsItemInputType
-import ai.okou.android.chat.ContentReadFeedback
 import ai.okou.android.normalizedRenameName
 import ai.okou.android.okouFormInputStyle
 import ai.okou.android.okouFormLabelHeight
@@ -115,7 +115,12 @@ internal fun ConnectorRenameSheet(
         animateSize = true,
         fullScreenInShortWindow = true,
         dismissible = action?.busy != true,
-        feedback = SettingsSheetFeedback(readFeedback, SettingsSheetFeedbackPlacement.OutsidePanel),
+        feedback =
+            SettingsSheetFeedback(
+                readFeedback,
+                SettingsSheetFeedbackPlacement.OutsidePanel,
+                manageTimeout = false,
+            ),
         actions = {
             OkouFormActions(
                 cancelLabel = stringResource(R.string.settings_cancel),
@@ -300,7 +305,12 @@ internal fun ConnectorAuthorizationSheet(
         animateSize = true,
         fullScreenInShortWindow = true,
         dismissible = canDismiss,
-        feedback = SettingsSheetFeedback(readFeedback, SettingsSheetFeedbackPlacement.OutsidePanel),
+        feedback =
+            SettingsSheetFeedback(
+                readFeedback,
+                SettingsSheetFeedbackPlacement.OutsidePanel,
+                manageTimeout = false,
+            ),
         actions = {
             Column(
                 Modifier.padding(top = OkouFormLayout.ActionGap)

@@ -15,7 +15,8 @@ import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspacePageDirection
 import ai.okou.android.WorkspacePageHost
 import ai.okou.android.WorkspacePredictiveBackSpec
-import ai.okou.android.WorkspaceToolDirectoryMedia
+import ai.okou.android.WorkspaceSearchGroupHeading
+import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.chat.ChatResourceOrigin
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationLink
@@ -31,9 +32,6 @@ import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.DirectoryOpeningRow
 import ai.okou.android.state.rememberArtifactPageState
-import ai.okou.android.updateFocusOutline
-import ai.okou.android.workspaceSegmentedListItemColors
-import ai.okou.android.workspaceSegmentedRowPadding
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -41,24 +39,17 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -570,7 +561,11 @@ private fun ChatResourcesList(
                 }
                 if (hasResourceHeading)
                     item(key = "resource-heading") {
-                        ResourceHeading(R.string.artifact_title)
+                        WorkspaceSearchGroupHeading(
+                            stringResource(R.string.artifact_title),
+                            Modifier.padding(horizontal = 16.dp),
+                            topPadding = 0.dp,
+                        )
                     }
                 if (showSkeleton) {
                     val count = 3
@@ -664,8 +659,11 @@ private fun ChatResourcesList(
                 }
                 if (external != null && externalTitle != null) {
                     item(key = "origin-heading") {
-                        Spacer(Modifier.height(12.dp))
-                        ResourceHeading(R.string.chat_resources_origin)
+                        WorkspaceSearchGroupHeading(
+                            stringResource(R.string.chat_resources_origin),
+                            Modifier.padding(horizontal = 16.dp),
+                            topPadding = 12.dp,
+                        )
                     }
                     item(key = "origin-external") {
                         val link = remember(external) { external.sourceLink() }
@@ -691,8 +689,11 @@ private fun ChatResourcesList(
                     workflowRows.isNotEmpty() || showWorkflowSkeleton || workflows?.failed == true
                 ) {
                     item(key = "workflows-heading") {
-                        Spacer(Modifier.height(12.dp))
-                        ResourceHeading(R.string.chat_resources_workflows)
+                        WorkspaceSearchGroupHeading(
+                            stringResource(R.string.chat_resources_workflows),
+                            Modifier.padding(horizontal = 16.dp),
+                            topPadding = 12.dp,
+                        )
                     }
                     itemsIndexed(workflowRows, key = { _, it -> "workflow:${it.id}" }) {
                         index,
@@ -731,8 +732,11 @@ private fun ChatResourcesList(
                         showRelatedSkeleton
                 ) {
                     item(key = "related-heading") {
-                        Spacer(Modifier.height(12.dp))
-                        ResourceHeading(R.string.chat_resources_related)
+                        WorkspaceSearchGroupHeading(
+                            stringResource(R.string.chat_resources_related),
+                            Modifier.padding(horizontal = 16.dp),
+                            topPadding = 12.dp,
+                        )
                     }
                     val relatedOffset = if (forwarded != null) 1 else 0
                     val relatedCount =
@@ -869,16 +873,6 @@ internal fun resourceReturnRow(
 }
 
 @Composable
-private fun ResourceHeading(@androidx.annotation.StringRes label: Int) {
-    Text(
-        stringResource(label),
-        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).semantics { heading() },
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
-
-@Composable
 private fun ChatResourceRow(
     title: String,
     subtitle: String?,
@@ -888,47 +882,14 @@ private fun ChatResourceRow(
     @androidx.annotation.DrawableRes trailingIcon: Int = R.drawable.ic_chevron_right,
     onClick: (() -> Unit)?,
 ) {
-    val leading: @Composable () -> Unit = {
-        WorkspaceToolDirectoryMedia {
-            Icon(painterResource(icon), null, Modifier.size(20.dp))
-        }
-    }
-    val supporting: @Composable (() -> Unit)? = subtitle?.let { { Text(it) } }
-    val shapes = ListItemDefaults.segmentedShapes(position.index, position.count)
-    val colors = workspaceSegmentedListItemColors()
-    if (onClick == null) {
-        SegmentedListItem(
-            shapes = shapes,
-            colors = colors,
-            modifier =
-                Modifier.fillMaxWidth().workspaceSegmentedRowPadding(position).then(modifier),
-            leadingContent = leading,
-            supportingContent = supporting,
-        ) {
-            Text(title)
-        }
-    } else {
-        SegmentedListItem(
-            selected = false,
-            onClick = onClick,
-            shapes = shapes,
-            colors = colors,
-            modifier =
-                Modifier.fillMaxWidth()
-                    .workspaceSegmentedRowPadding(position)
-                    .then(modifier)
-                    .focusProperties { canFocus = true }
-                    .semantics { role = Role.Button }
-                    .updateFocusOutline(
-                        shapes.focusedShape,
-                        MaterialTheme.colorScheme.onSurface,
-                        keyboardOnly = true,
-                    ),
-            leadingContent = leading,
-            supportingContent = supporting,
-            trailingContent = { Icon(painterResource(trailingIcon), null, Modifier.size(24.dp)) },
-        ) {
-            Text(title)
-        }
-    }
+    WorkspaceToolDirectoryRow(
+        title = title,
+        selected = false,
+        onClick = onClick,
+        modifier = modifier,
+        segmented = position,
+        trailingIcon = trailingIcon,
+        leading = { Icon(painterResource(icon), null, Modifier.size(20.dp)) },
+        supportingContent = subtitle?.let { { Text(it) } },
+    )
 }

@@ -10,6 +10,7 @@ import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
+import ai.okou.android.WorkspaceDetailEmptyPlaceholder
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspacePageDirection
@@ -27,6 +28,7 @@ import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.state.rememberConnectorPermissionsOpen
 import ai.okou.android.updateFocusOutline
+import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchEmptyBottomPadding
 import ai.okou.android.workspaceSegmentedListItemColors
 import ai.okou.android.workspaceToolListItemShapes
@@ -388,16 +390,7 @@ internal fun ConnectorDetailHost(
             }
         }
     } else if (wide) {
-        Box(
-            modifier.fillMaxSize().padding(16.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                stringResource(R.string.connector_choose),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = connectorFeedbackType(),
-            )
-        }
+        WorkspaceDetailEmptyPlaceholder(R.string.connector_choose, modifier)
     }
 }
 
@@ -424,14 +417,17 @@ internal fun ConnectorCatalogBody(
     filterFocus: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
+    val interactive = LocalDestinationInteractive.current
     SideEffect {
-        announcements.retain(
-            listOfNotNull(
-                state.browse.failureRound,
-                state.connected.failureRound,
-                state.matches?.entries?.failureRound,
-            ),
-        )
+        if (interactive) {
+            announcements.retain(
+                listOfNotNull(
+                    state.browse.failureRound,
+                    state.connected.failureRound,
+                    state.matches?.entries?.failureRound,
+                ),
+            )
+        }
     }
     val restoreRow = returnFocus.pending?.rowKey
     val directory =
@@ -566,7 +562,8 @@ internal fun ConnectorCatalogBody(
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val bottomPadding =
-                if (sections?.isEmpty == true) workspaceSearchEmptyBottomPadding else 16.dp
+                if (sections?.isEmpty == true) workspaceSearchEmptyBottomPadding
+                else workspaceHubListBottomPadding
             val bodyHeight = (maxHeight - bottomPadding).coerceAtLeast(0.dp)
             @Composable
             fun rowModifier(slug: String): Modifier {

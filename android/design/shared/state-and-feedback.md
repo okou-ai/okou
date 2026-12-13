@@ -10,7 +10,7 @@ remains current and authorized.
 | Pattern                                        | Use                                                                                                                                                                                                                             |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Persistent cache, sync, and optimistic changes | Chat list and history, conversation resources, composer workflow candidates, preferences, accounts, subscriptions, credits and quotas. Confirmed content and confirmed empty results survive process restart.                   |
-| Ten-minute memory cache and confirmed updates  | Personal Instructions and the [catalog memory cache](#catalog-memory-cache) for workflow management, automations, connectors, [connector firewall permission catalogs and grants](../features/connectors.md#firewall-permissions), and [Feature switches](../features/settings.md#feature-switches-in-developer-options) in `_debug` Developer options. Evaluate freshness at reopen per scope. |
+| Ten-minute memory cache and confirmed updates  | Personal Instructions and the [catalog memory cache](#catalog-memory-cache) for workspace artifacts, workflow management, automations, connectors, [connector firewall permission catalogs and grants](../features/connectors.md#firewall-permissions), and [Feature switches](../features/settings.md#feature-switches-in-developer-options) in `_debug` Developer options. Evaluate freshness at reopen per scope. |
 | Process-memory cache by event or run           | For [Conversation follow-ups](../features/conversation.md#completion-and-follow-ups), keep the latest usable result per chat in the current authorized account and workspace while its completed input is still eligible. Keep settled [Credit usage](../features/conversation.md#credit-usage) in a bounded account-and-workspace cache keyed by chat and run IDs. Refresh visible ended runs on a usage update for that chat or a realtime resync. Clear affected usage on access loss or scope retirement.           |
 | Bundled offline asset in process memory        | Read and validate [Open source licenses](../features/settings.md#open-source-licenses) from the installed app on first entry. Retain a successful read for the current process, independent of workspace and network sync. Apply shared [read-failure presentation](#content-reads) if unavailable. |
 | On-demand query                                | Workspace search and Find. Keep usable results for the same query. Report which part is unavailable when one source fails.                                                                                                      |
@@ -47,18 +47,18 @@ projection defined in the feature chapter while events continue.
 
 ## Catalog memory cache
 
-Scope workflow catalog, detail, automation rules, connector catalog,
+Scope workspace artifact catalog, workflow catalog, detail, automation rules, connector catalog,
 account detail, connector firewall permission catalogs and grants, and
 `_debug` Feature switches caches independently by
 account, workspace, and read range. Time their ten-minute lifetime from successful read or
 confirmed write. On each open or tab entry, reuse a valid entry
 immediately and refresh, coalescing overlapping requests for that range.
-Filter a loaded catalog locally. If the snapshot expires while the page
+Filter a loaded catalog locally (or by query for workspace artifacts). If the snapshot expires while the page
 stays open, retain its current content. On reentry after expiry, use
 [first-read feedback](#content-reads), as on a cold or restarted open,
 even if the previous visit still showed content. This entry-time expiry
 applies to catalog memory. Usable [persisted data](#data-patterns), such as
-chat list and history snapshots, stays eligible to display at any age.
+chat list, history, and conversation resource snapshots, stays eligible to display at any age.
 A terminal refresh failure preserves content, location and edits with the
 originating pane's Snackbar.
 

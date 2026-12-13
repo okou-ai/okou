@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
+import ai.okou.android.ContentReadFeedback
 import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.LaunchedWhenInteractive
@@ -30,6 +31,7 @@ import ai.okou.android.rememberPaneReadFeedback
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
 import ai.okou.android.state.ChatSearchState
+import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchControlHeight
 import ai.okou.android.workspaceSearchEmptyBottomPadding
 import ai.okou.android.workspaceSearchFocusOutline
@@ -1100,7 +1102,12 @@ private fun SearchResults(
             contentPadding =
                 if (showFailure && accessFailure == null && !hasDirectories)
                     PaddingValues(horizontal = 16.dp)
-                else PaddingValues(bottom = workspaceSearchEmptyBottomPadding),
+                else
+                    PaddingValues(
+                        bottom =
+                            if (showEmpty) workspaceSearchEmptyBottomPadding
+                            else workspaceHubListBottomPadding,
+                    ),
         ) {
             itemsIndexed(
                 items,

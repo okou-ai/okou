@@ -4,6 +4,7 @@ import ai.okou.android.CommittedSearchInput
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.LiveDestinationBackHandler
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
@@ -111,7 +112,8 @@ internal fun ConnectorPermissionsScreen(
             state.permissions.notice().takeIf { ready },
             state.permissionGrants.notice().takeIf { ready && !readOnly },
         )
-    SideEffect { announcements.retain(notices.map { it.round }) }
+    val interactive = LocalDestinationInteractive.current
+    SideEffect { if (interactive) announcements.retain(notices.map { it.round }) }
 
     fun close() {
         if (saving) return

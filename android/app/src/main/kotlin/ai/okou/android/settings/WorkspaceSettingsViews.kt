@@ -115,10 +115,12 @@ internal fun WorkspaceSettingsProgress(
 ) {
     if (destination == SettingsDestination.FeatureSwitches) {
         val state by model.featureSwitches.state.collectAsStateWithLifecycle()
-        ContentReadProgress(
-            R.string.settings_feature_switches_refreshing,
-            visible = state.catalog.refreshing,
-        )
+        key(model, destination) {
+            ContentReadProgress(
+                R.string.settings_feature_switches_refreshing,
+                visible = state.catalog.refreshing,
+            )
+        }
         return
     }
     if (destination == SettingsDestination.ModelUsage) {

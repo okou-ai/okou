@@ -1,6 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.ContentEmpty
+import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.SettingsChoicePanel
@@ -9,17 +10,20 @@ import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
+import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage
-import ai.okou.android.committedSearchText
 import ai.okou.android.rememberContentPresentationSkeleton
+import ai.okou.android.searchClearAction
+import ai.okou.android.workspaceSearchFocusOutline
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
@@ -27,17 +31,18 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -46,7 +51,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
-import kotlinx.coroutines.flow.filterNotNull
 
 @Composable
 internal fun FeatureSwitchToolbar(
@@ -58,7 +62,10 @@ internal fun FeatureSwitchToolbar(
     var menu by remember(model) { mutableStateOf(false) }
     var confirm by remember(model) { mutableStateOf(false) }
     val canChange = enabled && state.catalog.value != null && state.pending == null
-    IconButton(onClick = { menu = true }) {
+    IconButton(
+        onClick = { menu = true },
+        modifier = Modifier.workspaceSearchFocusOutline(CircleShape),
+    ) {
         Icon(painterResource(R.drawable.ic_more_horiz), stringResource(R.string.chat_more_actions))
     }
     if (menu) {
@@ -119,12 +126,11 @@ internal fun FeatureSwitchContent(
     toggle: (String, Boolean) -> Unit,
 ) {
     val input = remember { TextFieldState() }
+    val inputFocus = remember { FocusRequester() }
     var query by remember { mutableStateOf("") }
     var maintainer by remember { mutableStateOf<String?>(null) }
     var confirmDebugOff by remember { mutableStateOf(false) }
-    LaunchedEffect(input) {
-        snapshotFlow { input.committedSearchText() }.filterNotNull().collect { query = it }
-    }
+    ObserveCommittedSearchInput(input) { query = it }
     val catalog = state.catalog.value
     if (catalog == null) {
         if (state.catalog.initialFailure) SettingsReadError()
@@ -142,7 +148,8 @@ internal fun FeatureSwitchContent(
         WorkspaceSearchInput(
             input,
             stringResource(R.string.settings_feature_switches_search),
-            onClear = { input.clearText() },
+            onClear = searchClearAction(inputFocus) { input.clearText() },
+            modifier = Modifier.focusRequester(inputFocus),
         )
         SettingsTrigger(
             content = { dismiss ->
@@ -183,19 +190,24 @@ internal fun FeatureSwitchContent(
                 }
             },
         ) { modifier, open ->
-            FilterChip(
-                selected = selectedMaintainer != null,
-                onClick = open,
-                modifier = modifier,
-                label = {
-                    Text(
-                        stringResource(
-                            R.string.settings_feature_switches_maintainer_value,
-                            selectedMaintainer ?: all,
-                        ),
-                    )
-                },
-            )
+            val colors = MaterialTheme.colorScheme
+            WithButtonFocusOutline(
+                if (selectedMaintainer != null) colors.onSecondaryContainer else colors.onSurface,
+            ) {
+                FilterChip(
+                    selected = selectedMaintainer != null,
+                    onClick = open,
+                    modifier = modifier,
+                    label = {
+                        Text(
+                            stringResource(
+                                R.string.settings_feature_switches_maintainer_value,
+                                selectedMaintainer ?: all,
+                            ),
+                        )
+                    },
+                )
+            }
         }
     }
     val needle = query.trim()

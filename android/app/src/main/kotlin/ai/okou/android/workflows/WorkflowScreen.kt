@@ -2,6 +2,7 @@ package ai.okou.android.workflows
 
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
+import ai.okou.android.ContentReadFeedback
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.LaunchedWhenInteractive
@@ -15,6 +16,7 @@ import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
+import ai.okou.android.WorkspaceDetailEmptyPlaceholder
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.WorkspaceMenuItem
@@ -42,6 +44,8 @@ import ai.okou.android.state.WorkflowsRoute
 import ai.okou.android.state.rememberWorkflowDiscardConfirmation
 import ai.okou.android.state.rememberWorkflowEditorReturnFocus
 import ai.okou.android.updateFocusOutline
+import ai.okou.android.workspaceDetailTopPadding
+import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchEmptyBottomPadding
 import ai.okou.android.workspaceSearchFocusOutline
 import androidx.annotation.StringRes
@@ -122,7 +126,7 @@ private const val RULE_EDITOR_FOCUS_PREFIX = "rule:"
 private const val WORKFLOW_CATALOG_HEADER = "workflow_catalog_header"
 private const val WORKFLOW_CREATE_ERROR = "workflow_create_error"
 private const val WORKFLOW_GROUP_SHARED = "workflow_group_shared"
-private val workflowDirectoryListPadding = PaddingValues(bottom = 20.dp)
+private val workflowDirectoryListPadding = PaddingValues(bottom = workspaceHubListBottomPadding)
 
 // Keep the stroke within a 40 dp surface centered in the 48 dp touch target.
 internal val WorkflowFilledActionFocusInset = 6.dp
@@ -221,13 +225,13 @@ internal fun WorkflowDetailHost(
     val connectionNotice = if (connectionReadApplies) state.connectionReadNotice() else null
     val detailNotices =
         if (detail == null) emptyList() else listOfNotNull(state.detailFailure.notice())
-    val detailSnackbar = remember(route.id) { SnackbarHostState() }
+    val detailSnackbar = remember(route.id, detailReadAnnouncements) { SnackbarHostState() }
     if (route.id != null) {
         key(route.id) {
             detailReadAnnouncements.RetireOnExit(detailNotices.map { it.failure.feedbackOrder })
-            if (connectionNotice != null) {
+            if (connectionReadApplies) {
                 detailReadAnnouncements.RetireOnExit(
-                    listOf(connectionNotice.failure.feedbackOrder),
+                    listOfNotNull(connectionNotice?.failure?.feedbackOrder),
                 )
             }
         }
@@ -546,12 +550,15 @@ internal fun WorkflowCatalogBody(
 ) {
     val inputEnabled = state.editing == null
     val restoreRow = returnFocus.pending?.rowKey
+    val interactive = LocalDestinationInteractive.current
     SideEffect {
-        announced.retainWorkflowReads(
-            state.catalogFailure,
-            state.rulesFailure,
-            state.connectionsFailure,
-        )
+        if (interactive) {
+            announced.retainWorkflowReads(
+                state.catalogFailure,
+                state.rulesFailure,
+                state.connectionsFailure,
+            )
+        }
     }
     val displayedState =
         if (state.catalogFailure == WorkflowReadFailure.Unavailable) state
@@ -1028,7 +1035,7 @@ private fun workflowDetailPadding(wide: Boolean): PaddingValues {
     return PaddingValues(
         start = horizontal,
         end = horizontal,
-        top = if (wide) 24.dp else 16.dp,
+        top = workspaceDetailTopPadding(wide),
         bottom = 24.dp,
     )
 }
@@ -1509,14 +1516,7 @@ internal fun WorkflowSecondary(text: String, small: Boolean = false) {
 
 @Composable
 private fun WorkflowPlaceholder(label: Int) {
-    Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
-        Text(
-            stringResource(label),
-            textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-    }
+    WorkspaceDetailEmptyPlaceholder(label)
 }
 
 private const val DIRECTORY_READ_FEEDBACK = "workflow_directory_read_feedback"
@@ -1535,7 +1535,7 @@ private fun KeepWorkflowReadStart(position: LazyListState, hasFeedback: Boolean)
 
 @Composable
 internal fun WorkflowInitialReadError(label: Int) {
-    WorkflowNotice(label, PaddingValues(start = 12.dp, top = 24.dp, end = 12.dp))
+    WorkflowNotice(label, PaddingValues(start = 16.dp, top = 24.dp, end = 16.dp))
 }
 
 @Composable
@@ -1548,12 +1548,7 @@ internal fun WorkflowReadFailureContent(modifier: Modifier) {
 
 @Composable
 internal fun WorkflowNotice(label: Int, padding: PaddingValues = PaddingValues(vertical = 4.dp)) {
-    Text(
-        stringResource(label),
-        Modifier.padding(padding).semantics { liveRegion = LiveRegionMode.Polite },
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.bodyMedium,
-    )
+    ContentReadFeedback(label, Modifier.padding(padding))
 }
 
 @Composable

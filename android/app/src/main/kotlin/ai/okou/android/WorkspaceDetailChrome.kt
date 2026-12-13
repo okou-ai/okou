@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.artifactPreviewTransition
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,9 +38,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 
@@ -47,6 +48,26 @@ private const val DETAIL_TOP_BAR_BACK = "back"
 private const val DETAIL_TOP_BAR_TITLE = "title"
 private const val DETAIL_TOP_BAR_ACTIONS = "actions"
 internal val DetailTitleGap = 4.dp
+internal val WorkspaceDetailMaxContentWidth = 720.dp
+
+internal fun workspaceDetailHorizontalInset(wide: Boolean): Dp = if (wide) 32.dp else 20.dp
+
+internal fun workspaceDetailTopPadding(wide: Boolean): Dp = if (wide) 24.dp else 16.dp
+
+@Composable
+internal fun WorkspaceDetailEmptyPlaceholder(
+    @StringRes label: Int,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+        Text(
+            stringResource(label),
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+}
 
 @Composable
 internal fun WorkspaceDetailTopBar(
@@ -66,7 +87,6 @@ internal fun WorkspaceDetailTopBar(
     showDivider: Boolean = true,
     containerColor: Color = MaterialTheme.colorScheme.background,
     windowInsets: WindowInsets = WindowInsets(0, 0, 0, 0),
-    trailingActionMaxWidth: Dp? = null,
     actions: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Column(
@@ -119,28 +139,21 @@ internal fun WorkspaceDetailTopBar(
             val width = constraints.maxWidth
             val startInset = horizontalInset.roundToPx()
             val gap = DetailTitleGap.roundToPx()
-            val alignedEnd = trailingActionMaxWidth?.let { maxContentWidth ->
-                val catalogWidth = minOf(width, maxContentWidth.roundToPx())
-                val left = Alignment.CenterHorizontally.align(catalogWidth, width, layoutDirection)
-                if (layoutDirection == LayoutDirection.Ltr) left + catalogWidth else width - left
-            }
             val backMeasurable = measurables.firstOrNull { it.layoutId == DETAIL_TOP_BAR_BACK }
             val titleMeasurable = measurables.first { it.layoutId == DETAIL_TOP_BAR_TITLE }
             val actionsMeasurable = measurables.firstOrNull {
                 it.layoutId == DETAIL_TOP_BAR_ACTIONS
             }
-            val measureEnd = alignedEnd ?: (width - startInset)
+            val contentEnd = width - startInset
             val childConstraints =
                 constraints.copy(
                     minWidth = 0,
-                    maxWidth = (measureEnd - startInset).coerceAtLeast(0),
+                    maxWidth = (contentEnd - startInset).coerceAtLeast(0),
                     minHeight = 0,
                 )
             val backPlaceable = backMeasurable?.measure(childConstraints)
             val visibleActions =
                 actionsMeasurable?.measure(childConstraints)?.takeIf { it.width > 0 }
-            val contentEnd =
-                if (visibleActions != null && alignedEnd != null) alignedEnd else width - startInset
             val titleStart =
                 if (backPlaceable != null) startInset + backPlaceable.width + gap
                 else noBackTitleStartInset.roundToPx()
@@ -151,30 +164,21 @@ internal fun WorkspaceDetailTopBar(
                 if (visibleActions != null)
                     (titleWidth - visibleActions.width - gap).coerceAtLeast(0)
                 else titleWidth
-            val inline =
-                visibleActions == null ||
-                    trailingActionMaxWidth == null ||
-                    titleMeasurable.maxIntrinsicWidth(childConstraints.maxHeight) <= inlineWidth
-            val heading =
-                titleMeasurable.measure(
-                    childConstraints.copy(maxWidth = if (inline) inlineWidth else titleWidth),
-                )
-            val rowHeight =
+            val heading = titleMeasurable.measure(childConstraints.copy(maxWidth = inlineWidth))
+            val height =
                 maxOf(
                     TopAppBarDefaults.TopAppBarExpandedHeight.roundToPx(),
                     backPlaceable?.height ?: 0,
                     heading.height + 16.dp.roundToPx(),
+                    visibleActions?.height ?: 0,
                 )
-            val topHeight = if (inline) maxOf(rowHeight, visibleActions?.height ?: 0) else rowHeight
-            val wrappedActionsHeight = if (inline) 0 else visibleActions.height
-            val height = topHeight + wrappedActionsHeight
             layout(width, constraints.constrainHeight(height)) {
-                backPlaceable?.placeRelative(startInset, (topHeight - backPlaceable.height) / 2)
-                heading.placeRelative(titleStart - outset, (topHeight - heading.height) / 2)
+                backPlaceable?.placeRelative(startInset, (height - backPlaceable.height) / 2)
+                heading.placeRelative(titleStart - outset, (height - heading.height) / 2)
                 if (visibleActions != null) {
                     visibleActions.placeRelative(
                         contentEnd - visibleActions.width,
-                        if (inline) (topHeight - visibleActions.height) / 2 else topHeight,
+                        (height - visibleActions.height) / 2,
                     )
                 }
             }

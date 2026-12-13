@@ -7,6 +7,7 @@ import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewEdge
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ArtifactQuery
+import ai.okou.android.artifacts.ArtifactVisibilityLifecycle
 import ai.okou.android.artifacts.ChatArtifactLinkPreview
 import ai.okou.android.artifacts.ChatArtifactResources
 import ai.okou.android.artifacts.ChatArtifactSequence
@@ -216,7 +217,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
@@ -643,27 +643,16 @@ internal fun OkouApp(
     val artifactsHubActive = artifactsCatalogOpen || (searchActive && hubSelectedArtifactId != null)
     val artifactVisibleQuery = ArtifactQuery(artifactPage.filter, activeHubSearch.keyword)
     val currentArtifactQuery by rememberUpdatedState(artifactVisibleQuery)
-    val currentArtifactsFromAllSearch by rememberUpdatedState(artifactsFromAllSearch)
-    LifecycleStartEffect(artifacts, artifactsHubActive) {
-        if (artifactsHubActive) {
+    ArtifactVisibilityLifecycle(artifacts)
+    if (artifactsHubActive) {
+        LaunchedEffect(artifacts, artifactsFromAllSearch) {
             artifacts?.setActive(
-                true,
-                currentArtifactQuery,
-                showCatalog = !currentArtifactsFromAllSearch,
-            )
-        } else {
-            artifacts?.setActive(false)
-        }
-        onStopOrDispose { artifacts?.setActive(false) }
-    }
-    LaunchedEffect(artifacts, artifactsHubActive, artifactsFromAllSearch) {
-        if (artifactsHubActive && artifacts?.active == true) {
-            artifacts.setActive(
                 true,
                 currentArtifactQuery,
                 showCatalog = !artifactsFromAllSearch,
             )
         }
+        DisposableEffect(artifacts) { onDispose { artifacts?.setActive(false) } }
     }
     var previousHubKeyword by remember { mutableStateOf(activeHubSearch.keyword) }
     LaunchedEffect(activeHubSearch.keyword) {
@@ -4985,7 +4974,7 @@ internal fun OkouApp(
                     if (!feedbackInOverlay)
                         WorkspaceFeedbackHost(
                             snackbar,
-                            Modifier.padding(bottom = if (settings != null) 8.dp else 16.dp),
+                            Modifier.padding(bottom = 8.dp),
                             manageTimeout = false,
                         )
                 }

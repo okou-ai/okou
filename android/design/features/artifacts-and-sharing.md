@@ -32,8 +32,15 @@ directory results respectively. `FILE`-kind photos and videos returned by `All`
 or `Files` keep the file row type and icon, and open based on detail MIME type
 using the image viewer or video preview. Continue the same directory query with
 server order. Audio stays reachable in `All`, search, and mixed message
-sequences when it has a preview. Reuse available same-query rows and use shared
-feedback for new reads and paging.
+sequences when it has a preview. Workspace artifact catalog queries use the
+shared ten-minute
+[catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache):
+reuse a fresh same-query entry on hub, tab, or filter entry while refreshing,
+preserve the active preview sequence's query while open and visible content
+across foreground return, expire stale memory-only entries on reentry so
+expired reads use shared first-read feedback, and keep disk-backed conversation
+resource snapshots outside memory expiry. Use shared feedback for new reads and
+paging.
 
 ## Artifact previews
 

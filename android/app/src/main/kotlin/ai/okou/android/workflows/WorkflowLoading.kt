@@ -6,7 +6,6 @@ import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
 import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.chat.ChatSkeletonBlock
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -25,7 +23,6 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -37,7 +34,7 @@ internal fun WorkflowDirectorySkeleton() {
             WorkspaceToolDirectoryRowSkeleton(
                 Modifier.heightIn(min = 88.dp),
                 segmented = SegmentedRowPosition(index, count),
-                topOffset = 8.dp,
+                topOffset = 0.dp,
                 supportingContent = {
                     Column {
                         WorkspaceToolDirectorySkeletonLine(
@@ -80,29 +77,22 @@ internal fun WorkflowDetailSkeleton(modifier: Modifier) {
         }
         Spacer(Modifier.height(12.dp))
         // Leave room for the padded command chip and the adjacent scope label.
-        WorkflowSkeletonLine(
-            .44f,
+        WorkspaceToolDirectorySkeletonLine(
             typography.bodySmall.lineHeight,
-            modifier = Modifier.padding(vertical = 4.dp),
+            Modifier.fillMaxWidth(.44f).padding(vertical = 4.dp),
         )
         Spacer(Modifier.height(20.dp))
         WorkflowTabsSkeleton()
         HorizontalDivider()
         Spacer(Modifier.height(12.dp))
-        WorkflowSkeletonLine(.8f, typography.bodyLarge.lineHeight)
-        WorkflowSkeletonLine(.64f, typography.bodyLarge.lineHeight)
-    }
-}
-
-@Composable
-internal fun WorkflowSkeletonLine(
-    width: Float,
-    lineHeight: TextUnit,
-    modifier: Modifier = Modifier,
-) {
-    val height = with(LocalDensity.current) { lineHeight.toDp() }
-    Box(modifier.fillMaxWidth().heightIn(min = height), contentAlignment = Alignment.CenterStart) {
-        ChatSkeletonBlock(Modifier.fillMaxWidth(width).height(14.dp))
+        WorkspaceToolDirectorySkeletonLine(
+            typography.bodyLarge.lineHeight,
+            Modifier.fillMaxWidth(.8f),
+        )
+        WorkspaceToolDirectorySkeletonLine(
+            typography.bodyLarge.lineHeight,
+            Modifier.fillMaxWidth(.64f),
+        )
     }
 }
 
