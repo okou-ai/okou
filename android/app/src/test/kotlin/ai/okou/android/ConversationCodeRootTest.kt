@@ -173,11 +173,33 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
                 colors.outlineVariant.toArgb(),
                 toolbarPixels[toolbarPixels.width / 2, toolbarPixels.height - 1].toArgb(),
             )
+            val source = compose.onNodeWithTag("conversation_code_source")
+            val selection = TextRange(30, 42)
+            source.performSemanticsAction(SemanticsActions.SetSelection) {
+                assertTrue(it(selection.start, selection.end, false))
+            }
+            val scroller = horizontalCodeScroll("conversation_full_code")
+            val offset = scrollCodeHorizontally(scroller)
+            assertEquals(
+                selection,
+                source.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+            )
+
             compose.onNodeWithContentDescription("Expand code viewer").performClick()
             compose.onNodeWithTag("chat_list").assertDoesNotExist()
             assertTrue(viewer.getUnclippedBoundsInRoot().width > pane.width)
+            assertEquals(offset, scroller.horizontalOffset(), 1f)
+            assertEquals(
+                selection,
+                source.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+            )
             compose.onNodeWithContentDescription("Collapse code viewer").performClick()
             assertEquals(pane, viewer.getUnclippedBoundsInRoot())
+            assertEquals(offset, scroller.horizontalOffset(), 1f)
+            assertEquals(
+                selection,
+                source.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+            )
             compose.onNodeWithContentDescription("Copy code").performClick()
             assertClipboard(original)
             compose.onNodeWithText("Code copied").assertDoesNotExist()

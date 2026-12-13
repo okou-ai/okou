@@ -665,7 +665,7 @@ class SavedUiStateTest {
                 messagesReadStartedAt = startedAt,
             )
         restoration.setContent {
-            val search = rememberChatSearchState { startedAt.elapsedNow().inWholeMilliseconds }
+            val search = rememberChatSearchHost { startedAt.elapsedNow().inWholeMilliseconds }.visit
             OkouTheme(false) {
                 WorkspaceSearchScreen(
                     state = ChatListUiState(confirmedAt = 1),
@@ -725,7 +725,7 @@ class SavedUiStateTest {
         var remote by mutableStateOf(loaded)
         var detailsOpen by mutableStateOf(false)
         restoration.setContent {
-            val search = rememberChatSearchState()
+            val search = rememberChatSearchHost().visit
             OkouTheme(false) {
                 if (detailsOpen) {
                     Text("Workflow detail")
@@ -792,7 +792,7 @@ class SavedUiStateTest {
                         else rows.filterNot { it.title == targetTitle }
                 }
             }
-            val search = rememberChatSearchState()
+            val search = rememberChatSearchHost().visit
             SideEffect { currentSearch = search }
             OkouTheme(false) {
                 WorkspaceSearchScreen(

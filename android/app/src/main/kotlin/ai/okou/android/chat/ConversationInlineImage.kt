@@ -1,5 +1,7 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactKind
@@ -35,10 +37,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -202,25 +204,26 @@ internal fun ConversationInlineImage(
         val restore = artifacts.restoreKey == focusKey || links?.restoreKey == focusKey
         val restored = if (artifacts.restoreKey == focusKey) artifacts.restored else links?.restored
         val reveal = find?.reveal
+        val currentReveal by rememberUpdatedState(reveal)
         var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-        LaunchedEffect(find?.target) {
-            if (reveal != null) {
+        if (find != null && reveal != null) {
+            LaunchedWhileInteractive(find.target) {
                 val bounds = snapshotFlow {
                     coordinates?.takeIf { it.isAttached }
                 }
                     .filterNotNull()
                     .first()
-                reveal(bounds)
+                currentReveal?.invoke(bounds)
                 if (bounds.isAttached) focus.requestFocus()
             }
         }
         // The placeholder and clickable image use different focus nodes.
         val keepFindFocus = remember(action != null) { find != null && focused }
-        LaunchedEffect(action != null) {
+        LaunchedWhenInteractive(action != null) {
             if (keepFindFocus) focus.requestFocus()
         }
-        LaunchedEffect(restore, action != null, status) {
-            if (!restore) return@LaunchedEffect
+        LaunchedWhileInteractive(restore, action != null, status) {
+            if (!restore) return@LaunchedWhileInteractive
             if (action != null) {
                 snapshotFlow { coordinates?.takeIf { it.isAttached } }.filterNotNull().first()
                 if (focus.requestFocus()) restored?.invoke()

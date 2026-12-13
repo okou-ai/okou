@@ -2,6 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadProgress
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
@@ -69,6 +70,7 @@ private fun EmailSubscriptionSheet(
     actionsEnabled: Boolean,
     startupReadFailed: Boolean,
 ) {
+    if (!LocalDestinationInteractive.current) return
     val inputMode = LocalInputModeManager.current
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val active = lifecycle.isAtLeast(Lifecycle.State.RESUMED)

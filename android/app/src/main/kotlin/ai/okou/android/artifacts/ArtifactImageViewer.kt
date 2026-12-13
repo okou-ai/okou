@@ -1,6 +1,8 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.ContentReadFailure
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
@@ -204,7 +206,12 @@ internal fun ImageViewerSurface(
             content(Modifier.weight(1f))
         }
     }
+    val interactive = LocalDestinationInteractive.current
     if (overlayStart != null || fullWindow) {
+        if (!interactive) {
+            if (overlayStart == null) pane()
+            return
+        }
         Dialog(
             onDismissRequest = { if (fullWindow) setExpanded(false) else onBack() },
             properties =
@@ -357,13 +364,18 @@ internal fun ImageViewerPage(
                 else description
             // Let a pending source return reach the image once it replaces the loading state.
             val onFailureFocusRestored = onViewportFocusRestored.takeIf { problem != null }
-            val restoreFocus = unavailable || onFailureFocusRestored != null
-            if (focusOnEntry != null || restoreFocus) {
-                LaunchedEffect(focus) {
-                    if ((restoreFocus || focusOnEntry?.invoke() == true) && focus.requestFocus()) {
-                        onFailureFocusRestored?.invoke()
-                    }
+            if (focusOnEntry != null) {
+                LaunchedWhenInteractive(focus) {
+                    if (focusOnEntry()) focus.requestFocus()
                 }
+            }
+            if (onFailureFocusRestored != null) {
+                LaunchedWhenInteractive(focus) {
+                    if (focus.requestFocus()) onFailureFocusRestored()
+                }
+            }
+            if (unavailable) {
+                LaunchedWhenInteractive(focus) { focus.requestFocus() }
             }
             Modifier.focusRequester(focus).focusable().semantics {
                 if (label != null) contentDescription = label
@@ -475,7 +487,7 @@ internal fun ImageViewerToolbar(
     val hasActions = onSave != null || onSource != null || links != null
     val colors = MaterialTheme.colorScheme
     val horizontalInset = if (wide && !expanded && wideDetailInset) 28.dp else 12.dp
-    LaunchedEffect(restoreSourceFocus, hasActions) {
+    LaunchedWhenInteractive(restoreSourceFocus, hasActions) {
         if (restoreSourceFocus && hasActions && actionsFocus.requestFocus()) {
             onSourceFocusRestored()
         }
@@ -854,14 +866,14 @@ private fun BoxScope.ZoomableArtifactImage(
         scope.launch { zoomable.offsetBy(offset, animated = !reducedMotion) }
         return true
     }
-    if (focusOnEntry != null || onViewportFocusRestored != null) {
-        LaunchedEffect(focus) {
-            if (
-                (onViewportFocusRestored != null || focusOnEntry?.invoke() == true) &&
-                    focus.requestFocus()
-            ) {
-                onViewportFocusRestored?.invoke()
-            }
+    if (focusOnEntry != null) {
+        LaunchedWhenInteractive(focus) {
+            if (focusOnEntry()) focus.requestFocus()
+        }
+    }
+    if (onViewportFocusRestored != null) {
+        LaunchedWhenInteractive(focus) {
+            if (focus.requestFocus()) onViewportFocusRestored()
         }
     }
     // ZoomImage resets its transform when the painter size changes. Draw the incoming image

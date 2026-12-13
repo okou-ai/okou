@@ -4,6 +4,9 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LiveDestinationBackHandler
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
@@ -41,7 +44,6 @@ import ai.okou.android.state.rememberWorkflowEditorReturnFocus
 import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceSearchEmptyBottomPadding
 import ai.okou.android.workspaceSearchFocusOutline
-import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -198,11 +200,14 @@ internal fun WorkflowDetailHost(
                     readScope = Unit,
                 )
             }
+    val interactive = LocalDestinationInteractive.current
     SideEffect {
-        detailReadAnnouncements.retainWorkflowReads(
-            state.detailFailure,
-            state.connectionsFailure,
-        )
+        if (interactive) {
+            detailReadAnnouncements.retainWorkflowReads(
+                state.detailFailure,
+                state.connectionsFailure,
+            )
+        }
     }
     val connectionReadApplies =
         when {
@@ -266,7 +271,7 @@ internal fun WorkflowDetailHost(
             !editing.draft.changed &&
             !state.writing &&
             !handoffPending
-    BackHandler(
+    LiveDestinationBackHandler(
         enabled =
             handleSystemBack &&
                 !cleanEditorBack &&
@@ -276,7 +281,7 @@ internal fun WorkflowDetailHost(
                     (handleRootBack && (!wide || route.id != null))),
         onBack = ::back,
     )
-    LaunchedEffect(pendingDiscardAction != null, editing != null, detail != null) {
+    LaunchedWhenInteractive(pendingDiscardAction != null, editing != null, detail != null) {
         if (pendingDiscardAction != null && (editing == null || detail == null)) {
             onClearPendingDiscard()
         }
@@ -616,8 +621,8 @@ internal fun WorkflowCatalogBody(
             rows.isEmpty() &&
             !keepCreateFocus
     val inputMode = LocalInputModeManager.current
-    LaunchedEffect(restoreCreateFocus, hideCatalogHeader, canNavigate) {
-        if (!restoreCreateFocus) return@LaunchedEffect
+    LaunchedWhenInteractive(restoreCreateFocus, hideCatalogHeader, canNavigate) {
+        if (!restoreCreateFocus) return@LaunchedWhenInteractive
         if (hideCatalogHeader) {
             if (
                 canNavigate &&
@@ -1085,7 +1090,7 @@ private fun WorkflowDetailPane(
                 targetRuleId != null &&
                 targetRuleIndex < 0 &&
                 detail.canAddAutomation)
-    LaunchedEffect(
+    LaunchedWhenInteractive(
         targetRuleId,
         targetRuleIndex,
         connectionFeedback,
@@ -1095,12 +1100,12 @@ private fun WorkflowDetailPane(
     ) {
         if (targetRuleId == null) {
             ruleRevealed = false
-            return@LaunchedEffect
+            return@LaunchedWhenInteractive
         }
-        if (tabsHeight == 0) return@LaunchedEffect
+        if (tabsHeight == 0) return@LaunchedWhenInteractive
         if (targetRuleIndex < 0) {
             if (!detail.canAddAutomation) onEditorFocusRestored()
-            return@LaunchedEffect
+            return@LaunchedWhenInteractive
         }
         val layout = position.layoutInfo
         val visible = layout.visibleItemsInfo.firstOrNull { it.key == targetRuleId }
@@ -1409,7 +1414,7 @@ internal fun rememberWorkflowReturnFocus(
 ): WorkflowActionFocus {
     val input = LocalInputModeManager.current
     val focus = remember(input) { WorkflowActionFocus(input) }
-    LaunchedEffect(restoreFocus, enabled) {
+    LaunchedWhenInteractive(restoreFocus, enabled) {
         if (
             restoreFocus &&
                 enabled &&

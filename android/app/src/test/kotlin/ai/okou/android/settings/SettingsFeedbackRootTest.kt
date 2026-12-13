@@ -95,6 +95,29 @@ class SettingsFeedbackRootTest {
     }
 
     @Test
+    fun backDuringChildEntryRestoresTheOriginatingSettingsRow() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
+            compose.openChatListSettings()
+            val row = compose.onNodeWithText("Account and security").performScrollTo()
+            row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            compose.mainClock.autoAdvance = false
+            row.performKeyInput { pressKey(Key.Enter) }
+            compose.mainClock.advanceTimeBy(128)
+            compose.onNodeWithText("Manage account on Web").assertExists()
+            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            compose.mainClock.autoAdvance = true
+            row.assertIsFocused()
+        } finally {
+            compose.mainClock.autoAdvance = true
+            instrumentation.resetInTouchMode()
+        }
+    }
+
+    @Test
     fun failedCreditRefreshShowsTheLastLoadedBalance() {
         val app = compose.activity.application as SettingsFeedbackApplication
         compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)

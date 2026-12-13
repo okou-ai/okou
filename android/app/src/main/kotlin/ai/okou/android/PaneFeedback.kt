@@ -38,6 +38,7 @@ internal class PaneReadAnnouncements {
 
     @Composable
     fun RetireOnExit(orders: List<Long>) {
+        if (!LocalDestinationInteractive.current) return
         val current = rememberUpdatedState(orders)
         DisposableEffect(this) { onDispose { dismissed.value += current.value } }
     }
@@ -64,9 +65,10 @@ internal fun rememberPaneReadFeedback(
     @StringRes message: Int,
     extraErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> = { emptyList() },
 ): SnackbarHostState {
+    val interactive = LocalDestinationInteractive.current
     val snackbar = remember(announcements) { SnackbarHostState() }
     val active = listOfNotNull(order)
-    SideEffect { announcements.retain(active) }
+    SideEffect { if (interactive) announcements.retain(active) }
     announcements.RetireOnExit(active)
     PaneFeedback(
         listOf(order?.let { paneReadError(it, message, announcements, snackbar) }) +
@@ -83,6 +85,7 @@ internal fun PaneFeedback(
     undo: (@Composable () -> Unit)? = null,
     result: (@Composable () -> Unit)? = null,
 ) {
+    if (!LocalDestinationInteractive.current) return
     val firstError = errors.filterNotNull().minByOrNull { it.order }
     when {
         firstError != null -> key(firstError.order) { firstError.present() }
@@ -98,6 +101,7 @@ internal fun PaneFeedbackResult(
     message: String,
     onDismissed: () -> Unit,
 ) {
+    if (!LocalDestinationInteractive.current) return
     key(receipt) {
         val acknowledge = rememberUpdatedState(onDismissed)
         LaunchedEffect(snackbar, message) {
@@ -118,6 +122,7 @@ internal fun PaneFeedbackFailure(
     message: String,
     onDismissed: () -> Unit,
 ) {
+    if (!LocalDestinationInteractive.current) return
     val acknowledge = rememberUpdatedState(onDismissed)
     LaunchedEffect(snackbar, receipt, message) {
         snackbar.showFeedbackFailure(message)

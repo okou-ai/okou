@@ -228,7 +228,10 @@ internal fun WorkspaceHubPane(
         recentlyOpened = recents.orEmpty(),
         onOpenMessage = onOpenMessage,
         restoreResultFocus =
-            artifactSelectedId == null && workflowRoute.id == null && connectorSelectedSlug == null,
+            LocalDestinationInteractive.current &&
+                artifactSelectedId == null &&
+                workflowRoute.id == null &&
+                connectorSelectedSlug == null,
         onOpenWorkflow = if (!searchWorkflowsAvailable) null else onOpenSearchWorkflow,
         onOpenArtifact = if (!searchArtifactsAvailable) null else onOpenSearchArtifact,
         onOpenConnector = if (!searchConnectorsAvailable) null else onOpenSearchConnector,

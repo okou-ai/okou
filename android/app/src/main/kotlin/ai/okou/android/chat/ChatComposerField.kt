@@ -1,5 +1,8 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LiveDestinationBackHandler
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
@@ -19,7 +22,6 @@ import ai.okou.android.state.rememberDraftAttachmentsOpen
 import ai.okou.android.state.rememberJournalEditor
 import ai.okou.android.state.rememberUploadedAttachmentReturn
 import ai.okou.android.workspaceListPaneWidth
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -111,8 +113,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 private fun TextFieldValue.sameDraftPosition(other: TextFieldValue?): Boolean =
     other != null && text == other.text && selection == other.selection
@@ -128,12 +128,6 @@ private val CompactDraftDisplay = VisualTransformation { text ->
     val line = text.text.replace('\n', ' ').replace('\r', ' ')
     TransformedText(if (line == text.text) text else AnnotatedString(line), OffsetMapping.Identity)
 }
-
-private data class DraftImageRequest(
-    val attachment: DraftChatAttachment,
-    val restoreKeyboard: Boolean,
-    val unavailable: () -> Unit,
-)
 
 private data class AttachmentSendConfirmation(
     val skip: AttachmentSkip,
@@ -216,6 +210,7 @@ internal fun ChatComposerField(
     val editorFocus = remember(editorKey) { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val imeVisible = WindowInsets.isImeVisible
+    val interactive = LocalDestinationInteractive.current
     val selectedDestination = entry.sendDestination ?: DraftSendDestination(target.projectId)
     var destinationPanel by
         if (sendProjects != null) rememberComposerDestinationPanel(target.key)
@@ -227,8 +222,8 @@ internal fun ChatComposerField(
         destinationPanel = ComposerDestinationPanel.Picker
     }
     val openDestination = remember(target.key) { { captureDestinationReturn.value() } }
-    LaunchedEffect(destinationPanel == null) {
-        val (original, restoreIme) = destinationReturn ?: return@LaunchedEffect
+    LaunchedWhenInteractive(destinationPanel == null, destinationReturn) {
+        val (original, restoreIme) = destinationReturn ?: return@LaunchedWhenInteractive
         if (destinationPanel == null) {
             withFrameNanos {}
             editorFocus.requestFocus()
@@ -364,12 +359,13 @@ internal fun ChatComposerField(
             open(attachment)
         }
     }
-    LaunchedEffect(target.key, hasDraft, dismissOverlaysToken) {
+    LaunchedWhenInteractive(target.key, hasDraft, dismissOverlaysToken, uploadedAttachmentReturn) {
         if (dismissOverlaysToken > 0) {
             uploadedAttachmentReturn = null
-            return@LaunchedEffect
+            return@LaunchedWhenInteractive
         }
-        val restore = uploadedAttachmentReturn?.takeIf { hasDraft } ?: return@LaunchedEffect
+        val restore =
+            uploadedAttachmentReturn?.takeIf { hasDraft } ?: return@LaunchedWhenInteractive
         withFrameNanos {}
         if (restore.focused && editAvailable) {
             editorFocus.requestFocus()
@@ -481,8 +477,8 @@ internal fun ChatComposerField(
             compactMention = CompactSuggestionVisit(token, current, imeVisible)
         }
     }
-    LaunchedEffect(restoreSuggestionKeyboard) {
-        val wasVisible = restoreSuggestionKeyboard ?: return@LaunchedEffect
+    LaunchedWhenInteractive(restoreSuggestionKeyboard) {
+        val wasVisible = restoreSuggestionKeyboard ?: return@LaunchedWhenInteractive
         if (editingEnabled && editorFocus.requestFocus() && wasVisible) keyboard?.show()
         restoreSuggestionKeyboard = null
     }
@@ -497,7 +493,7 @@ internal fun ChatComposerField(
     fun dismissSuggestions() {
         dismissedSuggestionInput = latestInput.value
     }
-    if (suggestionOpen && workflowOverlay != null) {
+    if (interactive && suggestionOpen && workflowOverlay != null) {
         DisposableEffect(workflowOverlay, workflowOwner) {
             workflowOverlay.register(workflowOwner, composerBounds, ::dismissSuggestions)
             onDispose { workflowOverlay.unregister(workflowOwner) }
@@ -563,9 +559,10 @@ internal fun ChatComposerField(
         if (keyboardWasVisible && !imeVisible && suggestionOpen) dismissSuggestions()
         keyboardWasVisible = imeVisible
     }
-    BackHandler(enabled = suggestionOpen && !imeVisible, onBack = ::dismissSuggestions)
-    val latestAttachments by rememberUpdatedState(attachments)
-    var requestedImage by remember(target, draftKey) { mutableStateOf<DraftImageRequest?>(null) }
+    LiveDestinationBackHandler(
+        enabled = suggestionOpen && !imeVisible,
+        onBack = ::dismissSuggestions,
+    )
     var returnImage by remember(target, draftKey) { mutableStateOf<String?>(null) }
     var restoreKeyboard by remember(target, draftKey) { mutableStateOf(false) }
     var attachmentConfirmation by
@@ -579,7 +576,6 @@ internal fun ChatComposerField(
             destinationReturn = null
             inputBeforeOptions = null
             uploadedAttachmentReturn = null
-            requestedImage = null
             returnImage = null
             restoreKeyboard = false
             restoreSendFocus = false
@@ -624,7 +620,7 @@ internal fun ChatComposerField(
         val request = attachmentConfirmation ?: return@LaunchedEffect
         if (!sendEnabled || request.skip != currentSkip) dismissAttachmentConfirmation()
     }
-    LaunchedEffect(restoreSendFocus) {
+    LaunchedWhenInteractive(restoreSendFocus) {
         if (restoreSendFocus) {
             withFrameNanos {}
             if (sendEnabled) sendFocus.requestFocus() else editorFocus.requestFocus()
@@ -635,36 +631,13 @@ internal fun ChatComposerField(
         model.draftImageVisit?.takeIf {
             it.targetKey == target.key && it.draftKey == draftKey
         }
-    LaunchedEffect(requestedImage, target.key, draftKey) {
-        val request = requestedImage ?: return@LaunchedEffect
-        val tapped = request.attachment
-        val candidates = latestAttachments.filter { it.staged && it.contentType.isAttachmentImage }
-        val readable =
-            withContext(Dispatchers.IO) {
-                candidates.mapNotNull { image ->
-                    val file = model.attachmentFile(image.key)
-                    image.key.takeIf { file.isFile && file.canRead() }
-                }
-            }
-        requestedImage = null
-        if (latestAttachments.none { it.key == tapped.key }) return@LaunchedEffect
-        val start = readable.indexOf(tapped.key)
-        if (start >= 0) {
-            if (request.restoreKeyboard) keyboard?.hide()
-            model.showDraftImages(
-                ChatDraftImageVisit(target.key, draftKey, readable, start, request.restoreKeyboard),
-            )
-        } else if (tapped.reference != null && openUploaded != null) {
-            openUploaded(tapped.reference)
-        } else request.unavailable()
-    }
-    LaunchedEffect(returnImage, attachments.isEmpty()) {
+    LaunchedWhenInteractive(returnImage, attachments.isEmpty()) {
         if (returnImage != null && attachments.isEmpty()) {
             attachmentOptionsFocus.requestFocus()
             returnImage = null
         }
     }
-    LaunchedEffect(restoreKeyboard) {
+    LaunchedWhenInteractive(restoreKeyboard) {
         if (restoreKeyboard) {
             withFrameNanos {}
             editorFocus.requestFocus()
@@ -672,8 +645,8 @@ internal fun ChatComposerField(
             restoreKeyboard = false
         }
     }
-    LaunchedEffect(target, followup, hasDraft) {
-        if (followup == null || !hasDraft) return@LaunchedEffect
+    LaunchedWhenInteractive(target, followup, hasDraft) {
+        if (followup == null || !hasDraft) return@LaunchedWhenInteractive
         val editor = latestInput
         val previous = editor.value
         val spans = model.uiState.value.mentions(target)
@@ -688,24 +661,26 @@ internal fun ChatComposerField(
         editorFocus.requestFocus()
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(target.key, focusOnOpen, hasDraft) {
+    LaunchedWhenInteractive(target.key, focusOnOpen, hasDraft) {
         if (focusOnOpen && hasDraft && editAvailable && uploadedAttachmentReturn == null) {
             withFrameNanos {}
             editorFocus.requestFocus()
             keyboard?.show()
         }
     }
-    DisposableEffect(model, target, lifecycle) {
-        fun open() {
-            model.open(target)
-            if (submitInPlace == null) model.observe(target)
+    if (interactive) {
+        DisposableEffect(model, target, lifecycle) {
+            fun open() {
+                model.open(target)
+                if (submitInPlace == null) model.observe(target)
+            }
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) open()
+            }
+            lifecycle.addObserver(observer)
+            open()
+            onDispose { lifecycle.removeObserver(observer) }
         }
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) open()
-        }
-        lifecycle.addObserver(observer)
-        open()
-        onDispose { lifecycle.removeObserver(observer) }
     }
     val cardOutline = 1.dp
     val focusOutline = 2.dp
@@ -771,37 +746,44 @@ internal fun ChatComposerField(
                                 }
                             }
                         }
-                    ChatDraftAttachments(
-                        model,
-                        attachments,
-                        progress,
-                        reselect = {
-                            if (editingEnabled)
-                                attachmentPicker?.pick(
-                                    it.contentType.isAttachmentImage ||
-                                        it.contentType.isAttachmentVideo,
-                                    draftKey,
-                                    target.key,
-                                    it.key,
+                    key(target.key, draftKey) {
+                        val restoreImageKeyboard = inputFocused && imeVisible
+                        ChatDraftAttachments(
+                            model,
+                            attachments,
+                            progress,
+                            reselect = {
+                                if (editingEnabled)
+                                    attachmentPicker?.pick(
+                                        it.contentType.isAttachmentImage ||
+                                            it.contentType.isAttachmentVideo,
+                                        draftKey,
+                                        target.key,
+                                        it.key,
+                                    )
+                            },
+                            openUploaded = openUploaded,
+                            remoteImages = attachmentImages,
+                            threadId = target.threadId.orEmpty(),
+                            openLocalImages = { keys, start ->
+                                if (restoreImageKeyboard) keyboard?.hide()
+                                model.showDraftImages(
+                                    ChatDraftImageVisit(
+                                        target.key,
+                                        draftKey,
+                                        keys,
+                                        start,
+                                        restoreImageKeyboard,
+                                    ),
                                 )
-                        },
-                        openUploaded = openUploaded,
-                        remoteImages = attachmentImages,
-                        threadId = target.threadId.orEmpty(),
-                        openLocalImage = { attachment, unavailable ->
-                            requestedImage =
-                                DraftImageRequest(
-                                    attachment,
-                                    inputFocused && imeVisible,
-                                    unavailable,
-                                )
-                        },
-                        restoreImage = returnImage,
-                        onImageFocusRestored = { returnImage = null },
-                        editAvailable = editingEnabled,
-                        horizontalContentPadding = horizontalPadding,
-                        dismissToken = dismissOverlaysToken,
-                    )
+                            },
+                            restoreImage = returnImage,
+                            onImageFocusRestored = { returnImage = null },
+                            editAvailable = editingEnabled,
+                            horizontalContentPadding = horizontalPadding,
+                            dismissToken = dismissOverlaysToken,
+                        )
+                    }
                 }
                 // Opening the sheet can dismiss the IME and switch to the inline layout.
                 val attachmentsOpen =
@@ -1015,7 +997,7 @@ internal fun ChatComposerField(
                             },
                         )
                         if (restoreFocusOnResize) {
-                            LaunchedEffect(editorFocus) { editorFocus.requestFocus() }
+                            LaunchedWhenInteractive(editorFocus) { editorFocus.requestFocus() }
                         }
                     }
                     FilledIconButton(
@@ -1234,6 +1216,7 @@ private fun ComposerSuggestionSheet(
     dismiss: () -> Unit,
     content: @Composable (ComposerSuggestionPickerState) -> Unit,
 ) {
+    if (!LocalDestinationInteractive.current) return
     val feedback = snackbar?.let {
         val routeFeedback by rememberUpdatedState(onFeedbackInOverlay)
         DisposableEffect(it) {

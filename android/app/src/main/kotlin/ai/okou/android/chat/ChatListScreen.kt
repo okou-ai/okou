@@ -4,6 +4,8 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
@@ -463,12 +465,13 @@ internal fun ChatListScreen(
         newChat = { newChat(null) },
         feedback = feedback,
     ) { viewportHeight, bottomSpace, inlineControls ->
+        val interactive = LocalDestinationInteractive.current
         KeepChatListProjectAnchor(listState, knownProjects) { key, offset ->
             sections.findScrollAnchor(key, offset)
         }
         if (moveFocus != null) {
             val pending = state.pendingRowActions[moveFocus.threadId] == ChatRowAction.MoveProject
-            LaunchedEffect(moveFocus, moveFocusSection, pending) {
+            LaunchedWhenInteractive(moveFocus, moveFocusSection, pending) {
                 if (moveFocusSection?.collapsed == true) {
                     val key = projectRowKey(moveFocus.projectId)
                     if (listState.layoutInfo.visibleItemsInfo.none { it.key == key }) {
@@ -482,7 +485,7 @@ internal fun ChatListScreen(
             }
         }
         if (renameFocus != null && renameFocusKey != null) {
-            LaunchedEffect(renameFocus, sections) {
+            LaunchedWhenInteractive(renameFocus, sections) {
                 val anchor =
                     sections.findScrollAnchor(
                         renameFocusKey,
@@ -517,12 +520,12 @@ internal fun ChatListScreen(
         var listFocused by remember { mutableStateOf(false) }
         val restoreInboxFocus = inboxFocusPending && state.filter == ChatListFilter.Inbox
         if (restoreInboxFocus) {
-            LaunchedEffect(listState) {
+            LaunchedWhenInteractive(listState) {
                 listFocus.requestFocus()
                 inboxFocusPending = false
             }
         }
-        val undoFocus = undoReturnFocus.pending
+        val undoFocus = undoReturnFocus.pending.takeIf { interactive }
         val inputMode = LocalInputModeManager.current
         fun finishUndoFocus(request: DirectoryReturnFocus.Request) {
             if (
@@ -1304,13 +1307,15 @@ private fun ProjectRow(
             .joinToString()
     var menuOpen by remember { mutableStateOf(false) }
     val rowFocus = remember { FocusRequester() }
+    val interactive = LocalDestinationInteractive.current
     if (focusAfterMove != null) {
-        LaunchedEffect(focusAfterMove) {
+        LaunchedWhenInteractive(focusAfterMove) {
             rowFocus.requestFocus()
             onMoveFocusFinished(focusAfterMove)
         }
     }
-    if (renameFocus != null) RestoreRenameOriginFocus(renameFocus, rowFocus, onRenameFocusFinished)
+    if (interactive && renameFocus != null)
+        RestoreRenameOriginFocus(renameFocus, rowFocus, onRenameFocusFinished)
     var rowFocused by remember { mutableStateOf(false) }
     var restoreMenuFocus by remember { mutableStateOf(false) }
     val canOpenMenu = newChat != null || canRename || canDelete || organizationActions.isNotEmpty()
@@ -1322,7 +1327,7 @@ private fun ProjectRow(
                 menuOpen = true
             })
     LaunchedEffect(canOpenMenu) { if (!canOpenMenu) menuOpen = false }
-    LaunchedEffect(menuOpen, deleteDialogOpen) {
+    LaunchedWhenInteractive(menuOpen, deleteDialogOpen, restoreMenuFocus) {
         if (!menuOpen && !deleteDialogOpen && restoreMenuFocus) {
             restoreMenuFocus = false
             rowFocus.requestFocus()
@@ -1522,12 +1527,14 @@ private fun ChatRow(
     var menuOpen by remember(threadId) { mutableStateOf(false) }
     val localFocus = remember { FocusRequester() }
     val rowFocus = undoFocus ?: localFocus
-    if (renameFocus != null) RestoreRenameOriginFocus(renameFocus, rowFocus, onRenameFocusFinished)
+    val interactive = LocalDestinationInteractive.current
+    if (interactive && renameFocus != null)
+        RestoreRenameOriginFocus(renameFocus, rowFocus, onRenameFocusFinished)
     var rowFocused by remember { mutableStateOf(false) }
     var restoreMenuFocus by remember { mutableStateOf(false) }
     val canOpenMenu = actions.isNotEmpty() && pendingAction == null
     LaunchedEffect(canOpenMenu) { if (!canOpenMenu) menuOpen = false }
-    LaunchedEffect(menuOpen, deleteDialogOpen) {
+    LaunchedWhenInteractive(menuOpen, deleteDialogOpen, restoreMenuFocus) {
         if (!menuOpen && !deleteDialogOpen && restoreMenuFocus) {
             restoreMenuFocus = false
             if (enabled) rowFocus.requestFocus()
