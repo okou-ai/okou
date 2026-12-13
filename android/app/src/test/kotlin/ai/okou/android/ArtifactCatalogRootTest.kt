@@ -1392,6 +1392,33 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
         compose.onNodeWithText(fixture.summary.title).assertDoesNotExist()
     }
 
+    private fun assertInitialReadFeedback(text: String) {
+        val feedback =
+            compose
+                .onNodeWithText(text)
+                .assertIsDisplayed()
+                .assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.LiveRegion,
+                        LiveRegionMode.Polite,
+                    ),
+                )
+        val label = feedback.getUnclippedBoundsInRoot()
+        val area = compose.onNodeWithTag("artifact_read_error_area").getUnclippedBoundsInRoot()
+        assertEquals(12.dp, label.left - area.left)
+        assertEquals(12.dp, area.right - label.right)
+        assertEquals(24.dp, label.top - area.top)
+        val layouts = mutableListOf<TextLayoutResult>()
+        feedback.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val style = layouts.single().layoutInput.style
+        assertEquals(14.sp, style.fontSize)
+        assertEquals(20.sp, style.lineHeight)
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
+internal class ArtifactCatalogLinkReturnRootTest : ArtifactCatalogRootTestFixture() {
     private fun installRelatedChats(
         fixture: ArtifactApiFixture,
         communicationStatus: AtomicInteger = AtomicInteger(200),
@@ -1438,15 +1465,95 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
         compose.onNodeWithText("Handoff conversation").performClick()
     }
 
+    private fun visitOtherChatResources() {
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        compose.onNodeWithText("Chat resources").performClick()
+        awaitText("No chat resources yet")
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithTag("conversation").assertIsDisplayed()
+    }
+
     @Test
-    fun sourceChatBackWaitsForCommitBeforeRetryingTheVideoPoster() {
-        val fixture = ArtifactApiFixture(app.fixture, includeVideo = true)
+    fun backRevealsCachedResourcesAfterVisitingBothChats() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        installRelatedChats(fixture)
+        openRelatedChat(fixture)
+        val chat = compose.onNodeWithTag("conversation").assertIsDisplayed()
+        visitOtherChatResources()
+        val before = fixture.catalogScopes.toList()
+        val back = PredictiveBackGesture(compose)
+        back.assertShrinks(chat)
+        val original = compose.onNodeWithText(fixture.summary.title, useUnmergedTree = true)
+        original.assertExists()
+        compose.onNodeWithText("Related chats", useUnmergedTree = true).assertExists()
+        back.cancel()
+        chat.assertIsDisplayed()
+        assertEquals(before, fixture.catalogScopes.toList())
+
+        back.assertShrinks(chat)
+        original.assertExists()
+        assertEquals(before, fixture.catalogScopes.toList())
+        back.commit()
+        awaitText(fixture.summary.title)
+    }
+
+    @Test
+    fun backRevealsTheCachedDocumentAfterVisitingBothChats() {
+        val fixture = ArtifactApiFixture(app.fixture)
         installRelatedChats(fixture)
         val reads = AtomicInteger()
         val respond = app.fixture.commandResponse
         app.fixture.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/api/artifacts/catalog/${fixture.summary.id}") {
+                reads.incrementAndGet()
+                val detail = JSONObject(checkNotNull(respond(request)?.getBody()).readUtf8())
+                detail.put("sourceChatThreadId", CHAT_IN_PROJECT)
+                jsonResponse(detail.toString())
+            } else respond(request)
+        }
+        app.responseGate.countDown()
+        openChatResources(fixture.sourceTitle)
+        awaitText(fixture.summary.title)
+        compose.onNodeWithText(fixture.summary.title).performClick()
+        val body = fixture.summaryBody.lineSequence().first().substringAfter(". ")
+        awaitText(body, partial = true)
+        compose.onNodeWithTag("artifact_source_conversation").performClick()
+        val chat = compose.onNodeWithTag("conversation").assertIsDisplayed()
+        visitOtherChatResources()
+        val before = reads.get()
+        val back = PredictiveBackGesture(compose)
+        back.assertShrinks(chat)
+        val document = compose.onNodeWithText(body, substring = true, useUnmergedTree = true)
+        document.assertExists()
+        back.cancel()
+        chat.assertIsDisplayed()
+        back.assertShrinks(chat)
+        document.assertExists()
+        assertEquals(before, reads.get())
+        back.commit()
+        awaitText(body, partial = true)
+    }
+
+    @Test
+    fun sourceChatBackWaitsForCommitBeforeRetryingTheVideoPoster() {
+        checkVideoReturn(visitResources = false)
+    }
+
+    @Test
+    fun backToAnUnloadedVideoWaitsForCommitToReloadIt() {
+        checkVideoReturn(visitResources = true)
+    }
+
+    private fun checkVideoReturn(visitResources: Boolean) {
+        val fixture = ArtifactApiFixture(app.fixture, includeVideo = true)
+        installRelatedChats(fixture)
+        val reads = AtomicInteger()
+        val details = AtomicInteger()
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
             when (request.requestUrl?.encodedPath) {
                 "/api/artifacts/catalog/${fixture.video.id}" -> {
+                    details.incrementAndGet()
                     val detail = JSONObject(checkNotNull(respond(request)?.getBody()).readUtf8())
                     detail.put("sourceChatThreadId", CHAT_IN_PROJECT)
                     detail.getJSONObject("file").put("previewImageUrl", "/artifacts/poster0001.png")
@@ -1468,17 +1575,25 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
         awaitText("View source conversation")
         compose.onNodeWithText("View source conversation").performClick()
         val chat = compose.onNodeWithTag("conversation").assertIsDisplayed()
+        if (visitResources) visitOtherChatResources()
         val before = reads.get()
+        val beforeDetails = details.get()
         val back = PredictiveBackGesture(compose)
         back.assertShrinks(chat)
-        compose.onNodeWithContentDescription("Play", useUnmergedTree = true).assertExists()
+        if (visitResources) {
+            compose.onNodeWithTag("artifact_video_controls", useUnmergedTree = true).assertExists()
+        } else {
+            compose.onNodeWithContentDescription("Play", useUnmergedTree = true).assertExists()
+        }
         back.cancel()
         chat.assertIsDisplayed()
         assertEquals(before, reads.get())
 
         back.assertShrinks(chat)
         assertEquals(before, reads.get())
+        assertEquals(beforeDetails, details.get())
         back.commit()
+        if (visitResources) compose.waitUntilExactlyOneExists(hasContentDescription("Play"), 8_000)
         compose.onNodeWithContentDescription("Play").assertIsDisplayed()
         waitUntilMainIdle("poster request after return", 8_000) { reads.get() > before }
     }
@@ -1519,10 +1634,20 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
 
     @Test
     fun backDropsCachedResourcesWhenTheSourceChatLosesAccess() {
+        checkAccessLoss(visitResources = false)
+    }
+
+    @Test
+    fun backDropsCachedResourcesAfterVisitingBothChatsAndLosingAccess() {
+        checkAccessLoss(visitResources = true)
+    }
+
+    private fun checkAccessLoss(visitResources: Boolean) {
         val fixture = ArtifactApiFixture(app.fixture)
         installRelatedChats(fixture)
         openRelatedChat(fixture)
         val chat = compose.onNodeWithTag("conversation").assertIsDisplayed()
+        if (visitResources) visitOtherChatResources()
         val chats = ready.chats
         waitUntilMainIdle("source resources persisted", 10_000) {
             runBlocking {
@@ -1601,6 +1726,11 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
         awaitText("Related chats are no longer available")
         compose.onNodeWithText("Handoff conversation").assertDoesNotExist()
     }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
+internal class ArtifactWorkflowResourcesRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     @Config(
@@ -1884,7 +2014,6 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
             }
         }
     }
-
     private fun assertInitialReadFeedback(text: String) {
         val feedback =
             compose

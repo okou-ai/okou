@@ -184,6 +184,11 @@ during the gesture because access was lost, immediately remove A's messages
 and cached resources from the preview, even if A is still listed. Keep B
 selected and keep previews known to belong to other chats. Cancelling
 must not refresh A or mark it read. Commit to resume A and its normal refresh.
+If the link started in A's resources, opening and closing B's resources
+must leave A's cached rows and document available during Back. Reveal the
+original selection without switching catalogs or starting another read.
+When the cached content is gone, keep the page frame until Back commits.
+Use the known media type even if the catalog listed a video as a generic file.
 If A is hidden or removed while dragging Back from B, dismiss the preview
 of A, including its resources or inline artifact. Keep B selected when the
 gesture ends. A fresh Back handles the unavailable chat on release.

@@ -20,6 +20,7 @@ import kotlinx.coroutines.test.setMain
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -32,6 +33,52 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 class ArtifactPreviewCacheTest {
+    @Test
+    fun backPeeksDoNotPromoteOldCatalogsOrDocuments() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val owners = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = ArtifactApiFixture(api, extraFiles = 2).apply { install() }
+                val model = ArtifactCatalogModel(api.service.artifacts) { throw it }
+                owners.put("catalog", model)
+                val queries = (1..9).map { ArtifactQuery(keyword = "reference $it") }
+                model.setActive(true, queries.first())
+                for (query in queries) {
+                    if (query == queries.last()) {
+                        assertNotNull(model.peekCachedCatalog(queries.first())?.page)
+                    }
+                    model.query(query, debounce = false)
+                    model.state.first { it.query == query && it.reading == null }
+                }
+                assertNull(model.peekCachedCatalog(queries.first()))
+                assertNotNull(model.peekCachedCatalog(queries[1])?.page)
+
+                val files =
+                    listOf(fixture.summary, fixture.checklist) + fixture.allItems.takeLast(2)
+                for (file in files) {
+                    if (file == files.last()) {
+                        assertNotNull(model.peekCachedPreview(files.first().id)?.content)
+                    }
+                    model.select(file.id)
+                    val loaded =
+                        model.state.first {
+                            val preview = it.preview
+                            preview != null &&
+                                preview.id == file.id &&
+                                (preview.content != null || preview.problem != null)
+                        }
+                    assertNotNull(loaded.preview?.content)
+                }
+                assertNull(model.peekCachedPreview(files.first().id))
+                assertNotNull(model.peekCachedPreview(files[1].id)?.content)
+            }
+        } finally {
+            owners.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test
     fun backgroundAccessLossKeepsPreviewsFromOtherChats() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))

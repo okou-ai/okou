@@ -251,11 +251,12 @@ internal fun ArtifactSelectionPreview(
     startupBackFocus: ArtifactPreviewBackFocus? = null,
     openingIsImage: Boolean = false,
     openingIsVideo: Boolean = false,
+    visit: ArtifactPreviewVisit? = model.previewVisit,
 ) {
     // Back clears the shared selection before the outgoing preview finishes drawing.
     val interactive = LocalDestinationInteractive.current
     val gallery =
-        retainLivePageContent(interactive, model.previewVisit)?.takeIf {
+        retainLivePageContent(interactive, visit)?.takeIf {
             it.initialLink == selectedId
         }
     if (gallery != null) {
@@ -281,7 +282,7 @@ internal fun ArtifactSelectionPreview(
         val preview =
             retainLivePageContent(interactive || state.preview != null, state.preview)?.takeIf {
                 it.id == id
-            }
+            } ?: if (!interactive) model.peekCachedPreview(id) else null
         val original = preview?.access?.save.takeUnless { preview?.problem.isImageUnavailable }
         val imagePreview = preview ?: ArtifactPreviewState(id, null)
         val export =

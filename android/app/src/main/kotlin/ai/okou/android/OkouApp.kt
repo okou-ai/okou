@@ -4355,6 +4355,10 @@ internal fun OkouApp(
                                             ?: history.peekCachedConversation(resourcesId)
                                             ?: ConversationUiState(),
                                     resourceFocusKey = linkFocusKey,
+                                    returnVisit =
+                                        linkedFrom?.preview?.takeIf {
+                                            linkedFrom.navigation.chatResourcesId == resourcesId
+                                        },
                                     availableRelatedChats = availableChats,
                                     threads = threads,
                                     onSource = ::showArtifactSource,
