@@ -121,7 +121,7 @@ where
             }
         }
     };
-    let reason = {
+    let (reason, drain_timed_out) = {
         let transmit = async {
             let mut buffer = vec![0; BUFFER_SIZE];
             let mut heartbeat = tokio::time::interval(HEARTBEAT_INTERVAL);
@@ -141,33 +141,38 @@ where
         tokio::pin!(transmit);
         tokio::pin!(serve);
         tokio::select! {
-            Some(reason) = receive => reason,
+            Some(reason) = receive => (reason, false),
             result = &mut transmit => match result {
-                Ok(()) => serve.await,
-                Err(reason) => reason.into(),
+                Ok(()) => (serve.await, false),
+                Err(reason) => (reason.into(), false),
             },
             reason = &mut serve => {
                 // Give transmit a short window to flush any final control frame (e.g. Goaway/Error)
                 // without hanging indefinitely if the peer stopped reading.
-                let _ = tokio::time::timeout(std::time::Duration::from_secs(1), &mut transmit).await;
-                reason
+                let timed_out =
+                    tokio::time::timeout(std::time::Duration::from_secs(1), &mut transmit)
+                        .await
+                        .is_err();
+                (reason, timed_out)
             }
         }
     };
-    let _ = tokio::time::timeout(std::time::Duration::from_secs(1), async {
-        if relay {
-            let close = serde_json::json!({"type":"close","reason":reason});
-            let _ = sink.send(Message::Text(close.to_string().into())).await;
-        }
-        if sink.close().await.is_ok() && !relay {
-            while let Some(Ok(message)) = messages.next().await {
-                if message.is_close() {
-                    break;
+    if !drain_timed_out {
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(1), async {
+            if relay {
+                let close = serde_json::json!({"type":"close","reason":reason});
+                let _ = sink.send(Message::Text(close.to_string().into())).await;
+            }
+            if sink.close().await.is_ok() && !relay {
+                while let Some(Ok(message)) = messages.next().await {
+                    if message.is_close() {
+                        break;
+                    }
                 }
             }
-        }
-    })
-    .await;
+        })
+        .await;
+    }
     reason
 }
 
@@ -220,5 +225,37 @@ mod tests {
         .expect("pump must finish promptly");
         assert_eq!(reason, "access_revoked");
         client_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn pump_returns_promptly_when_peer_stops_reading() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        // Hold the client socket open without ever reading so the TCP send buffer fills.
+        let _stalled_client = TcpStream::connect(addr).await.unwrap();
+        let (server_tcp, _) = listener.accept().await.unwrap();
+        let ws = WebSocketStream::from_raw_socket(server_tcp, Role::Server, None).await;
+        let reason = tokio::time::timeout(
+            std::time::Duration::from_secs(4),
+            pump(ws, false, |mut io| async move {
+                let chunk = vec![b'x'; 64 * 1024];
+                // Fill the loopback send/recv buffers until `sink.send` stalls on backpressure.
+                for _ in 0..512 {
+                    if tokio::time::timeout(
+                        std::time::Duration::from_millis(50),
+                        io.write_all(&chunk),
+                    )
+                    .await
+                    .is_err()
+                    {
+                        break;
+                    }
+                }
+                "access_revoked".to_string()
+            }),
+        )
+        .await
+        .expect("pump must not hang when transmit is stalled on a non-reading peer");
+        assert_eq!(reason, "access_revoked");
     }
 }

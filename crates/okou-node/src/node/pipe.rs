@@ -9,7 +9,7 @@ use super::{
 use crate::config::{validate_https_or_loopback, validate_wss_or_loopback};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Deserialize;
-use std::{future::poll_fn, io, net::Ipv4Addr, time::Duration};
+use std::{future::poll_fn, io, net::Ipv4Addr, task::Poll, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, BufReader, DuplexStream},
     net::{TcpListener, TcpStream},
@@ -192,11 +192,7 @@ impl Pipe {
               Some(_)=tasks.join_next()=>{},
               socket=self.accept(&mut carrier),if tasks.len()<MAX_STREAMS=>{
                  let mut socket=socket.map_err(|_|"Local listener closed")?;
-                 let mut stream=timeout(Duration::from_secs(10),poll_fn(|cx|conn.poll_new_outbound(cx)))
-                     .await
-                     .map_err(|_|"Cannot open stream")?
-                     .map_err(|_|"Cannot open stream")?
-                     .compat();
+                 let mut stream=open_outbound(&mut conn).await?.compat();
                  let open=self.open.clone();
                  tasks.spawn(async move {
                      write_json(&mut stream,&open).await?;
@@ -222,5 +218,54 @@ impl Pipe {
             }
         }
         self.listener.accept().await.map(|(s, _)| s)
+    }
+}
+
+async fn open_outbound<T>(conn: &mut Connection<T>) -> Result<yamux::Stream, String>
+where
+    T: futures_util::AsyncRead + futures_util::AsyncWrite + Unpin,
+{
+    timeout(
+        Duration::from_secs(10),
+        poll_fn(|cx| {
+            // Drain dropped-stream notifications and drive I/O so `poll_new_outbound`
+            // reflects completed tasks and cannot stall waiting for connection progress.
+            match conn.poll_next_inbound(cx) {
+                Poll::Ready(Some(Err(_)) | None | Some(Ok(_))) => {
+                    return Poll::Ready(Err("Node disconnected".to_string()));
+                }
+                Poll::Pending => {}
+            }
+            match conn.poll_new_outbound(cx) {
+                Poll::Ready(Ok(stream)) => Poll::Ready(Ok(stream)),
+                Poll::Ready(Err(yamux::ConnectionError::TooManyStreams)) => Poll::Pending,
+                Poll::Ready(Err(_)) => Poll::Ready(Err("Cannot open stream".to_string())),
+                Poll::Pending => Poll::Pending,
+            }
+        }),
+    )
+    .await
+    .map_err(|_| "Cannot open stream".to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn open_outbound_reclaims_dropped_stream_before_opening() {
+        let (client_io, _server_io) = tokio::io::duplex(4096);
+        let mut config = Config::default();
+        config.set_max_num_streams(2);
+        let mut conn = Connection::new(client_io.compat(), config, Mode::Client);
+
+        let _control = open_outbound(&mut conn).await.unwrap();
+        let data = open_outbound(&mut conn).await.unwrap();
+        drop(data);
+
+        // Without driving `poll_next_inbound`, yamux would reject this with `TooManyStreams`.
+        let _next = open_outbound(&mut conn)
+            .await
+            .expect("should reclaim dropped stream slot");
     }
 }
