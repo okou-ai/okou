@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.36.1](https://github.com/okou-ai/okou/compare/runner-remote-v0.36.0...runner-remote-v0.36.1) (2026-12-13)
+
 ## [0.36.0](https://github.com/okou-ai/okou/compare/runner-remote-v0.35.10...runner-remote-v0.36.0) (2026-12-12)
 
 

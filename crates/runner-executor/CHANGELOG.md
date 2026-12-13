@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.32.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.31.0...runner-executor-v0.32.0) (2026-12-13)
+
+
+### Features
+
+* send voice messages directly to gpt-6.3 astra in codex ([#55832](https://github.com/okou-ai/okou/issues/55832)) ([6e98602](https://github.com/okou-ai/okou/commit/6e98602e930eb9fa51ce8f0491afc8b3038fcc1a))
+
 ## [0.31.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.18...runner-executor-v0.31.0) (2026-12-12)
 
 
