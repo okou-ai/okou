@@ -19,6 +19,7 @@ pub mod link_ws;
 pub(crate) mod mux;
 pub mod pipe;
 pub mod policy;
+pub(crate) mod process_group;
 mod registry;
 mod resources;
 pub mod sandbox;
