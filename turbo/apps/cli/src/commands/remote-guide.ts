@@ -1,0 +1,49 @@
+export const REMOTE_GUIDE = `macOS desktop control
+
+Use the connected Mac for native GUI tasks. Cloud Browser has a separate
+session. The commands below run agent-desktop on the Mac via okou remote exec.
+
+Connect
+1. Run okou remote list --json and identify the intended Desktop. Set CONN_ID
+   to its exact id. Confirm accessAllowed is true. If off, run
+   okou remote request-access "$CONN_ID" --reason "<purpose>", share the exact
+   approval URL and wait for owner approval. Recheck access before operating.
+2. Start an isolated session for this task:
+   okou remote exec --connection-id "$CONN_ID" --reason "Start isolated GUI session" 'agent-desktop session start --name okou-run --no-trace'
+   Set SID to data.session_id. Pass it on each subsequent call:
+   okou remote exec --connection-id "$CONN_ID" --reason "Check desktop permissions" "AGENT_DESKTOP_SESSION='$SID' agent-desktop status"
+   Check Accessibility and Screen Recording. Ask for unlock if screen_locked
+   or no_console_session. Use the same wrapper with a specific reason below.
+
+Observe, act, verify
+- Inspect with agent-desktop snapshot -i --compact --app "<app>" or use
+  agent-desktop find --app "<app>" --role button --name "<label>" --first.
+  Resolve ambiguous windows with list-windows and --window-id. For overlays
+  inspect list-surfaces and snapshot --surface <kind> before acting behind them.
+- Check data.complete and truncated even on success. For large trees use
+  snapshot --skeleton -i --compact then snapshot --root '@<snapshot_id>:e<N>'.
+  Increase --timeout-ms if needed. A partial read cannot prove absence.
+- Use qualified refs verbatim in the same session, for example
+  agent-desktop click '@s8f3k2p9:e5'. Refresh stale refs. Prefer check/uncheck
+  to toggle. Never use Copy to read a value: it overwrites the user's clipboard.
+- Stay headless by default. --headed takes focus and moves the pointer. Use
+  only for a necessary step that warrants interruption, such as opening a menu
+  unavailable headlessly. Return to headless immediately. Never use --force
+  for closing apps or blocked shortcuts without explicit user authorization
+  for that destructive effect.
+- Check data.disposition or error.disposition. Retry or substitute only when
+  disposition.retry is safe. A failure can still have delivered the action.
+  For uncertain results inspect live state and never blindly replay the action.
+  Check each batch entry's ok flag even on exit 0. Batches can succeed partially.
+- Verify changes independently with a fresh snapshot or condition-based wait.
+  Text in a field alone does not prove the app saved it.
+
+Visual inspection and cleanup
+- When necessary, capture only the relevant window on the Mac with
+  agent-desktop screenshot --app "<app>" /tmp/<unique-file>.png then use
+  okou remote download --connection-id "$CONN_ID" --reason "Inspect window" /tmp/<unique-file>.png /tmp/<unique-file>.png
+  A window on another Space may be accessible even if capture fails.
+- Remove only temporary files created for this task on both sides. End the session:
+  okou remote exec --connection-id "$CONN_ID" --reason "End GUI session" "agent-desktop session end '$SID'"
+  Report the verified outcome, any focus interruption and unresolved blockers
+  or cleanup failures. Omit routine session details unless requested.`;

@@ -106,6 +106,7 @@ it("exposes unified exec, upload, download, and pipe subcommands without shell",
       return cmd.name();
     });
   expect(visibleSubcommands).toEqual([
+    "guide",
     "list",
     "show",
     "rename",
@@ -454,4 +455,13 @@ it("shows and manages one Gateway by its registration ID while ignoring a draini
   });
   await remote.parseAsync(["delete", desktopConnectionId], { from: "user" });
   expect(mutations).toEqual([{ displayName: "Studio" }, "deleted"]);
+});
+
+it("explains the desktop access and uncertain delivery checks before connecting", async () => {
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  await remoteCommand.parseAsync(["guide"], { from: "user" });
+  expect(log).toHaveBeenCalledWith(expect.stringContaining("accessAllowed"));
+  expect(log).toHaveBeenCalledWith(
+    expect.stringContaining("disposition.retry"),
+  );
 });

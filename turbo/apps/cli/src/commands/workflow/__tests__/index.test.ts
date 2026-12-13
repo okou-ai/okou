@@ -212,3 +212,9 @@ test("renders workspace examples and nested help", async () => {
     expect(help.join("\n")).toContain(expected);
   }
 });
+
+test("directs workflow setup to the automation command for scheduling", async () => {
+  await workflowCommand.parseAsync(["guide"], { from: "user" });
+  expect(text()).toContain("okou workflow automation add --help");
+  expect(text()).toContain("okou workflow automation list");
+});
