@@ -450,14 +450,7 @@ private fun HistoryMarkdownBlocks(
                         fenced = block.fenced,
                     )
                 is HistoryMarkdownBlock.Code ->
-                    if (code != null)
-                        ConversationCodeCard(
-                            block.source,
-                            code.reader,
-                            ConversationCodeTarget(code.messageId, code.index, blockPath),
-                            blockModifier,
-                            artifacts,
-                        )
+                    ConversationCodeCard(block.source, code, blockPath, blockModifier, artifacts)
                 is HistoryMarkdownBlock.Divider ->
                     Box(blockModifier) {
                         HorizontalDivider(

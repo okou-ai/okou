@@ -56,7 +56,7 @@ import org.robolectric.shadows.ShadowDialog
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class ArtifactMarkdownRootTest : ArtifactCatalogRootTestFixture() {
+internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
     @Test
     fun predictiveBackFromADocumentImageReturnsToTheOpeningOccurrence() {
         openDocument()
@@ -233,6 +233,22 @@ internal class ArtifactMarkdownRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithContentDescription("Back to artifact preview").assertDoesNotExist()
     }
 
+    private fun awaitUnavailableImage() {
+        compose.waitUntilExactlyOneExists(
+            hasContentDescription("Launch measurement") and
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    "Image unavailable",
+                ),
+            10_000,
+        )
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
     @Test
     fun documentRendersSelectableBlocksWithMaterialHeadingsAndTableCopy() {
         openDocument(
@@ -464,19 +480,10 @@ internal class ArtifactMarkdownRootTest : ArtifactCatalogRootTestFixture() {
             clipboard.primaryClip?.getItemAt(0)?.text?.toString() == expected
         }
     }
+}
 
-    private fun awaitUnavailableImage() {
-        compose.waitUntilExactlyOneExists(
-            hasContentDescription("Launch measurement") and
-                SemanticsMatcher.expectValue(
-                    SemanticsProperties.StateDescription,
-                    "Image unavailable",
-                ),
-            10_000,
-        )
-    }
-
-    private fun openDocument(
+internal abstract class ArtifactMarkdownRootFixture : ArtifactCatalogRootTestFixture() {
+    protected fun openDocument(
         images: InlineImageFixture = InlineImageFixture(app.fixture),
         markdown: String? = null,
     ): ArtifactApiFixture {
@@ -510,7 +517,7 @@ internal class ArtifactMarkdownRootTest : ArtifactCatalogRootTestFixture() {
         return fixture
     }
 
-    private fun awaitSourceChat(title: String) {
+    protected fun awaitSourceChat(title: String) {
         val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
         val api = app.fixture
         val milestones = ConcurrentHashMap<String, Long>()
