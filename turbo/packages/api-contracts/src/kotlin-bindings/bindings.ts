@@ -845,6 +845,18 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: remoteDevicesContract.approve,
   },
   {
+    name: "approveRemoteConnection",
+    request: "ApproveRemoteConnectionRequest",
+    response: "RemoteDevice",
+    route: remoteDevicesContract.approveConnection,
+  },
+  {
+    name: "setRemoteDeviceServiceAccess",
+    request: "SetRemoteDeviceServiceAccessRequest",
+    response: "Unit",
+    route: remoteDevicesContract.setServiceAccess,
+  },
+  {
     name: "onboardingStatus",
     response: "OnboardingStatus",
     route: onboardingStatusContract.getStatus,
@@ -1869,8 +1881,18 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "input",
   },
   {
+    name: "ApproveRemoteConnectionRequest",
+    schema: remoteDevicesContract.approveConnection.body,
+    direction: "input",
+  },
+  {
+    name: "SetRemoteDeviceServiceAccessRequest",
+    schema: remoteDevicesContract.setServiceAccess.body,
+    direction: "input",
+  },
+  {
     name: "RemoteDevice",
-    schema: remoteDevicesContract.approve.responses[200],
+    schema: remoteDevicesContract.approveConnection.responses[200],
     direction: "output",
   },
   {

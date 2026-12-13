@@ -4,6 +4,7 @@ import ai.okou.android.TestAuthentication
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.RemoteDeviceService
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.RemoteDevice
 import ai.okou.android.api.generated.RemoteDeviceDirectory
@@ -184,11 +185,22 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
                 ),
             )
 
-        override suspend fun approveRemoteDevice(threadId: String, deviceId: String): RemoteDevice {
+        override suspend fun approveRemoteConnection(
+            threadId: String,
+            deviceId: String,
+        ): RemoteDevice {
             grants += deviceId
             beforeGrantResponse()
             accessAllowed = true
             return RemoteDevice(deviceId, "Desktop", true, null)
+        }
+
+        override suspend fun approveRemoteDeviceService(
+            deviceId: String,
+            service: RemoteDeviceService,
+            threadId: String,
+        ) {
+            error("Unexpected service grant")
         }
 
         override suspend fun observeInput(threadId: String, eventId: String): InputObservation {
