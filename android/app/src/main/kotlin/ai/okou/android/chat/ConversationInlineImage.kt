@@ -240,6 +240,7 @@ internal fun ConversationInlineImage(
             }
         }
         val focusOutline = find?.target?.highlighted == true || (focused && keyboardMode)
+        val latestInteractive by rememberUpdatedState(LocalDestinationInteractive.current)
         val visibility = state?.visibility ?: Modifier
         val activation =
             if (action != null)
@@ -249,7 +250,7 @@ internal fun ConversationInlineImage(
                     role = if (opensLink) null else Role.Button,
                     onClickLabel =
                         actionLabel.takeIf { opensLink || showFallbackAction || isVideo },
-                    onClick = action,
+                    onClick = { if (latestInteractive) action() },
                 )
             else if (find != null) Modifier.focusable() else Modifier
         Box(

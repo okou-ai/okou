@@ -3,6 +3,7 @@ package ai.okou.android.state
 import ai.okou.android.CommittedSearchInput
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.PaneReadAnnouncements
+import ai.okou.android.artifacts.ArtifactDocumentStack
 import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewVisit
@@ -872,6 +873,7 @@ internal data class ConversationLinkReturn(
     val source: ConversationLinkSource,
     val fromPreview: Boolean = false,
     val preview: ArtifactPreviewVisit? = null,
+    val documentStack: ArtifactDocumentStack? = null,
 )
 
 @Composable
@@ -1022,11 +1024,6 @@ private const val MAX_SAVED_CONVERSATION_EVENT_ID_CHARS = 36
 @Composable
 internal fun rememberMermaidSourceExpansion(): MutableState<Boolean?> = rememberSaveable {
     mutableStateOf(null)
-}
-
-@Composable
-internal fun rememberMermaidCardHeightPx(): MutableIntState = rememberSaveable {
-    mutableIntStateOf(0)
 }
 
 @Composable

@@ -68,6 +68,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -216,7 +217,9 @@ internal fun ArtifactPreview(
                                             .focusProperties { canFocus = active }
                                             .focusable()
                                     else if (documentActions != null)
-                                        Modifier.focusRequester(titleFocus).focusable()
+                                        Modifier.focusRequester(titleFocus)
+                                            .focusProperties { canFocus = active }
+                                            .focusable()
                                     else Modifier,
                                 ),
                             style = MaterialTheme.typography.titleLarge,
@@ -494,7 +497,11 @@ private fun PreviewContent(
                 val markup = content.markdown
                 if (markup != null) {
                     documentState.SaveableStateProvider("markdown") {
-                        markup.Content(style, documentActions)
+                        CompositionLocalProvider(
+                            LocalDestinationInteractive provides interactiveActive,
+                        ) {
+                            markup.Content(style, documentActions)
+                        }
                     }
                 } else Text(content.text, Modifier.fillMaxWidth(), style = style)
             }

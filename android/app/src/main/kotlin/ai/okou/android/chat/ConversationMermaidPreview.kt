@@ -78,9 +78,11 @@ internal fun ConversationMermaidPreview(
     val shape = RoundedCornerShape(8.dp)
     val focusKey = mermaidFocusKey("${target.messageId}/${target.bodyIndex}", target.path)
     val focus = remember { FocusRequester() }
+    val interactive = LocalDestinationInteractive.current
+    val latestInteractive by rememberUpdatedState(interactive)
     val openPreview = artifacts?.openPreview
     val restoration =
-        if (artifacts?.restoreKey == focusKey)
+        if (artifacts?.restoreKey == focusKey && interactive)
             Modifier.focusRequester(focus).onGloballyPositioned {
                 if (focus.requestFocus()) artifacts.restored()
             }
@@ -88,10 +90,11 @@ internal fun ConversationMermaidPreview(
     val interaction =
         if (openPreview != null)
             Modifier.clip(shape)
-                .focusProperties { canFocus = true }
+                .focusProperties { canFocus = interactive }
                 .then(restoration)
                 .updateFocusOutline(shape, MaterialTheme.colorScheme.onSurface, keyboardOnly = true)
                 .clickable(onClickLabel = openLabel, role = Role.Button) {
+                    if (!latestInteractive) return@clickable
                     val page =
                         ArtifactPreviewEntry(
                             MermaidChatImageSource,

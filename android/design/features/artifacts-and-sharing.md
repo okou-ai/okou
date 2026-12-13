@@ -161,10 +161,13 @@ Browse inline images and videos together in document order, excluding
 media with an active outer link. Back from a reader, viewer or linked
 destination restores the document page, scroll position and keyboard
 focus at the opener. When a paragraph or table cell contains several
-links, focus returns to the exact link that opened the destination. After
-following several file links into a chat, return through the files in
-reverse order. If a file changes or becomes unavailable, stop there and
-discard the remaining path.
+links, focus returns to the exact link that opened the destination. If a
+linked chat, message or run is unavailable, return to the opening
+document, restore focus at the opener and report the failure in its
+Snackbar. After following several file links (up to 16 nested levels)
+into a chat, return through the files in reverse order. If a file
+changes or becomes unavailable, stop there and discard the remaining
+path.
 
 ### Loading neighboring results
 

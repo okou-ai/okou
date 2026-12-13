@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.InteractiveLifecycleStartEffect
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
@@ -19,7 +20,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import androidx.activity.result.ActivityResultLauncher
 import androidx.annotation.StringRes
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -51,6 +51,8 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
 
@@ -94,7 +96,7 @@ internal class ArtifactPreviewVisit(
     val initialLink = entries[start].source
     val opensImage = entries[start].isImage
     val readingHistory = ArtifactPreviewPageHistory()
-    val documentNavigation = ArtifactDocumentNavigation()
+    val documentStack = ArtifactDocumentStack()
     var selectedIndex = start
     var entries by mutableStateOf(entries)
         private set
@@ -145,7 +147,7 @@ internal class ArtifactPreviewVisit(
     }
 
     fun denyAccess() {
-        documentNavigation.clear()
+        documentStack.clear()
         receivedPage = null
         edge = ArtifactPreviewEdge.Denied
     }
@@ -237,6 +239,45 @@ internal fun ArtifactPreviewSequence(
     onSource: ((ConversationLink.Chat) -> Unit)? = null,
     scopeTitle: String? = null,
     initiallyExpanded: Boolean = false,
+    depth: Int = 0,
+) {
+    val content: @Composable () -> Unit = {
+        ArtifactPreviewSequenceContent(
+            model = model,
+            visit = visit,
+            wide = wide,
+            onBack = onBack,
+            backLabel = backLabel,
+            page = page,
+            saveLauncher = saveLauncher,
+            threads = threads,
+            onSource = onSource,
+            scopeTitle = scopeTitle,
+            initiallyExpanded = initiallyExpanded,
+            depth = depth,
+        )
+    }
+    if (depth == 0 && !visit.imagesOnly) {
+        ArtifactDocumentHost(model, wide, threads, onSource, content)
+    } else {
+        content()
+    }
+}
+
+@Composable
+private fun ArtifactPreviewSequenceContent(
+    model: ArtifactCatalogModel,
+    visit: ArtifactPreviewVisit,
+    wide: Boolean,
+    onBack: () -> Unit,
+    @StringRes backLabel: Int,
+    page: ArtifactPageState,
+    saveLauncher: ActivityResultLauncher<Intent>,
+    threads: List<ConfirmedChat>,
+    onSource: ((ConversationLink.Chat) -> Unit)?,
+    scopeTitle: String?,
+    initiallyExpanded: Boolean,
+    depth: Int,
 ) {
     // The preview slot can host another visit. Resume only this visit's settled page.
     val pager = remember(visit) { PagerState(visit.selectedIndex) { visit.entries.size } }
@@ -244,14 +285,19 @@ internal fun ArtifactPreviewSequence(
     val settledPage = pager.settledPage
     val selectedEntry = visit.entries[settledPage]
     val selected = selectedEntry.source
-    val restoreSourceFocus = page.restoreSourceArtifactId == selected
+    val pendingSourceReturn =
+        model.documentStack.pendingReturn?.takeIf {
+            it.fromSourceButton && it.depth == depth && it.artifactId == selected
+        }
+    val restoreSourceFocus = page.restoreSourceArtifactId == selected || pendingSourceReturn != null
     val catalog by model.state.collectAsStateWithLifecycle()
     val state =
         retainLivePageContent(
-            LocalDestinationInteractive.current || model.previewVisit === visit,
+            LocalDestinationInteractive.current || model.activeVisit === visit,
             catalog,
         )
-    val current = state.preview?.takeIf { it.id == selected }
+    val current = state.preview(selected)
+    val currentMarkdown = (current?.content as? ArtifactContent.Text)?.markdown
     val revoked = model.previewVisitProblem(selected)
     val image = current?.item?.kind?.let { it == ArtifactKind.Image } ?: selectedEntry.isImage
     val video = current?.item?.kind?.let { it == ArtifactKind.Video } ?: selectedEntry.isVideo
@@ -259,11 +305,30 @@ internal fun ArtifactPreviewSequence(
     val original = current?.access?.save.takeIf { revoked == null }
     val export =
         rememberArtifactExportControls(model, state, page, selected, saveLauncher, original)
+    val unavailableChat =
+        model.documentStack.unavailableChat?.takeIf {
+            it.depth == depth && it.artifactId == selected
+        }
+    LaunchedWhenInteractive(unavailableChat) {
+        if (unavailableChat != null) {
+            export.onLinkCopyFeedback(
+                CopyFeedbackNotice(R.string.conversation_link_unavailable, isError = true),
+            )
+            model.documentStack.consumeChatUnavailable(depth, selected)
+        }
+    }
+    if (LocalDestinationInteractive.current && currentMarkdown?.hasInlineMedia == true) {
+        key(model, selected) {
+            LifecycleEventEffect(Lifecycle.Event.ON_START) {
+                model.inlineImages.revisit(artifactDocumentImageScope(selected))
+            }
+        }
+    }
     val currentStarted = current?.hasReadResult == true || revoked != null
-    LaunchedWhenInteractive(model, visit, selectedEntry, settledPage) {
+    LaunchedWhenInteractive(model, visit, selectedEntry, settledPage, depth) {
         if (page.restoreSourceArtifactId != selected) page.restoreSourceArtifactId = null
         visit.selectedIndex = settledPage
-        model.select(selected, selectedEntry.item)
+        model.select(selected, selectedEntry.item, depth = depth)
     }
     LaunchedWhenInteractive(model, visit, settledPage, visit.entries.size, currentStarted) {
         model.prepareNeighbors(visit, settledPage, currentStarted)
@@ -302,224 +367,216 @@ internal fun ArtifactPreviewSequence(
         if (onSource == null) return
         export.leavePreview()
         page.restoreSourceArtifactId = selected
+        model.openDocumentSourceChat(depth, selected)
         onSource(ConversationLink.Chat(source.id, null))
     }
     val finishSourceReturn: () -> Unit = {
         if (page.restoreSourceArtifactId == selected) page.restoreSourceArtifactId = null
+        model.documentStack.finishReturn(pendingSourceReturn)
     }
     val mediaSource =
         sourceChat(current).takeIf { fullScreenMedia && revoked == null && onSource != null }
     val linkSource = current?.linkSource.takeIf { revoked == null }
     val hasMediaActions = mediaSource != null || original != null || linkSource != null
-    val reading: @Composable (ArtifactDocumentActions?) -> Unit = { documentActions ->
-        visit.readingHistory.Content { savedPages ->
-            ImageViewerGroup(
-                pager,
-                wide,
-                onBack,
-                activeUnavailable =
-                    !image || revoked != null || current?.problem.isImageUnavailable,
-                mixedTypes = !visit.imagesOnly,
-                keepNeighbors = true,
-                expandedState = expanded,
-                toolbar = { expanded, toggle ->
-                    ArtifactLinkControls(
-                        selected,
-                        linkSource,
-                        current?.item?.title.orEmpty(),
-                        model,
-                        export.onLinkCopyFeedback,
-                    ) { links ->
-                        ImageViewerToolbar(
-                            backLabel,
-                            onBack,
-                            wide,
-                            expanded,
-                            toggle,
-                            export.enabled,
-                            original?.let { { export.save(it) } },
-                            export.share,
-                            onSource = mediaSource?.let { { openSource(it) } },
-                            links = links,
-                            restoreSourceFocus = restoreSourceFocus && fullScreenMedia,
-                            onSourceFocusRestored = finishSourceReturn,
-                            scopeTitle = scopeTitle,
-                            imageActions = image,
-                            wideDetailInset = !fullScreenMedia,
+    visit.readingHistory.Content { savedPages ->
+        ImageViewerGroup(
+            pager,
+            wide,
+            onBack,
+            activeUnavailable = !image || revoked != null || current?.problem.isImageUnavailable,
+            mixedTypes = !visit.imagesOnly,
+            keepNeighbors = true,
+            expandedState = expanded,
+            toolbar = { expanded, toggle ->
+                ArtifactLinkControls(
+                    selected,
+                    linkSource,
+                    current?.item?.title.orEmpty(),
+                    model,
+                    export.onLinkCopyFeedback,
+                ) { links ->
+                    ImageViewerToolbar(
+                        backLabel,
+                        onBack,
+                        wide,
+                        expanded,
+                        toggle,
+                        export.enabled,
+                        original?.let { { export.save(it) } },
+                        export.share,
+                        onSource = mediaSource?.let { { openSource(it) } },
+                        links = links,
+                        restoreSourceFocus = restoreSourceFocus && fullScreenMedia,
+                        onSourceFocusRestored = finishSourceReturn,
+                        scopeTitle = scopeTitle,
+                        imageActions = image,
+                        wideDetailInset = !fullScreenMedia,
+                    )
+                }
+            },
+        ) { index, zoom, viewer, pagingActions, modifier, animationScale ->
+            val entry = visit.entries[index]
+            val active = index == pager.settledPage
+            val read = state.preview(entry.source)
+            val problem = model.previewVisitProblem(entry.source)
+            val preview =
+                if (problem == null || read?.problem != null) read
+                else
+                    read?.copy(content = null, access = null, problem = problem)
+                        ?: ArtifactPreviewState(entry.source, entry.item, problem = problem)
+            val entryIsImage =
+                preview?.item?.kind?.let { it == ArtifactKind.Image } ?: entry.isImage
+            val entryIsVideo =
+                preview?.item?.kind?.let { it == ArtifactKind.Video } ?: entry.isVideo
+            savedPages.SaveableStateProvider(index) {
+                Box(modifier) {
+                    if (entryIsImage) {
+                        val id = entry.source
+                        val thumbnail = rememberEntryOpeningThumbnail(model, visit.threadId, entry)
+                        ImageViewerPage(
+                            preview,
+                            model,
+                            entry.description.ifBlank {
+                                preview?.item?.title?.takeIf { it.isNotBlank() }
+                                    ?: stringResource(R.string.artifact_image)
+                            },
+                            zoom,
+                            viewer,
+                            Modifier.fillMaxSize(),
+                            animationScale,
+                            localFile = entry.localFile,
+                            thumbnail = thumbnail.takeIf { model.canUseOpeningThumbnail(id) },
+                            pagingActions = pagingActions,
+                            focusForPaging = active && visit.hasPaging,
+                            preserveEntryFocus = { active && restoreSourceFocus },
+                            onViewportFocusRestored =
+                                finishSourceReturn.takeIf {
+                                    active &&
+                                        restoreSourceFocus &&
+                                        !hasMediaActions &&
+                                        preview?.hasReadResult == true
+                                },
+                            saveResult = export.result.takeIf { active },
+                            shareSnackbar = export.snackbar.takeIf { active },
+                            sharing = active && export.sharing,
                         )
-                    }
-                },
-            ) { index, zoom, viewer, pagingActions, modifier, animationScale ->
-                val entry = visit.entries[index]
-                val active = index == pager.settledPage
-                val read = state.preview(entry.source)
-                val problem = model.previewVisitProblem(entry.source)
-                val preview =
-                    if (problem == null || read?.problem != null) read
-                    else
-                        read?.copy(content = null, access = null, problem = problem)
-                            ?: ArtifactPreviewState(entry.source, entry.item, problem = problem)
-                val entryIsImage =
-                    preview?.item?.kind?.let { it == ArtifactKind.Image } ?: entry.isImage
-                val entryIsVideo =
-                    preview?.item?.kind?.let { it == ArtifactKind.Video } ?: entry.isVideo
-                savedPages.SaveableStateProvider(index) {
-                    Box(modifier) {
-                        if (entryIsImage) {
-                            val id = entry.source
-                            val thumbnail =
-                                rememberEntryOpeningThumbnail(model, visit.threadId, entry)
-                            ImageViewerPage(
-                                preview,
-                                model,
+                    } else if (entryIsVideo) {
+                        val id = entry.source
+                        val thumbnail = rememberEntryOpeningThumbnail(model, visit.threadId, entry)
+                        val initialAutoPlay =
+                            remember(visit, index) { visit.consumeInitialAutoPlay(index) }
+                        val mediaState = remember(visit, id) { visit.mediaState(id) }
+                        VideoViewerPage(
+                            preview = preview,
+                            model = model,
+                            description =
                                 entry.description.ifBlank {
                                     preview?.item?.title?.takeIf { it.isNotBlank() }
-                                        ?: stringResource(R.string.artifact_image)
+                                        ?: stringResource(R.string.artifact_video)
                                 },
-                                zoom,
-                                viewer,
-                                Modifier.fillMaxSize(),
-                                animationScale,
-                                localFile = entry.localFile,
-                                thumbnail = thumbnail.takeIf { model.canUseOpeningThumbnail(id) },
-                                pagingActions = pagingActions,
-                                focusForPaging = active && visit.hasPaging,
-                                preserveEntryFocus = { active && restoreSourceFocus },
-                                onViewportFocusRestored =
-                                    finishSourceReturn.takeIf {
-                                        active &&
-                                            restoreSourceFocus &&
-                                            !hasMediaActions &&
-                                            preview?.hasReadResult == true
-                                    },
-                                saveResult = export.result.takeIf { active },
-                                shareSnackbar = export.snackbar.takeIf { active },
-                                sharing = active && export.sharing,
-                            )
-                        } else if (entryIsVideo) {
-                            val id = entry.source
-                            val thumbnail =
-                                rememberEntryOpeningThumbnail(model, visit.threadId, entry)
-                            val initialAutoPlay =
-                                remember(visit, index) { visit.consumeInitialAutoPlay(index) }
-                            val mediaState = remember(visit, id) { visit.mediaState(id) }
-                            VideoViewerPage(
-                                preview = preview,
-                                model = model,
-                                description =
-                                    entry.description.ifBlank {
-                                        preview?.item?.title?.takeIf { it.isNotBlank() }
-                                            ?: stringResource(R.string.artifact_video)
-                                    },
-                                modifier = Modifier.fillMaxSize(),
-                                active = active,
-                                paging = pager.isScrollInProgress,
-                                autoPlay = initialAutoPlay,
-                                animationScale = animationScale,
-                                localFile = entry.localFile,
-                                thumbnail = thumbnail.takeIf { model.canUseOpeningThumbnail(id) },
-                                pagingActions = pagingActions,
-                                focusForPaging = active && visit.hasPaging,
-                                preserveEntryFocus = { active && restoreSourceFocus },
-                                onViewportFocusRestored =
-                                    finishSourceReturn.takeIf {
-                                        active &&
-                                            restoreSourceFocus &&
-                                            !hasMediaActions &&
-                                            preview?.hasReadResult == true
-                                    },
-                                saveResult = export.result.takeIf { active },
-                                shareSnackbar = export.snackbar.takeIf { active },
-                                sharing = active && export.sharing,
-                                playerOpened = mediaState.opened,
-                                playbackPosition = mediaState.position,
-                                onRenewMediaAccess = { model.renewMediaAccess(id) },
-                            )
-                        } else {
-                            val label = preview?.item?.title ?: entry.description
-                            val source = sourceChat(preview).takeIf { onSource != null }
-                            val paging =
-                                if (active && visit.hasPaging) {
-                                    val viewportFocus = remember { FocusRequester() }
-                                    val focusOnEntry = remember {
-                                        !restoreSourceFocus && documentActions?.restoring != true
+                            modifier = Modifier.fillMaxSize(),
+                            active = active,
+                            paging = pager.isScrollInProgress,
+                            autoPlay = initialAutoPlay,
+                            animationScale = animationScale,
+                            localFile = entry.localFile,
+                            thumbnail = thumbnail.takeIf { model.canUseOpeningThumbnail(id) },
+                            pagingActions = pagingActions,
+                            focusForPaging = active && visit.hasPaging,
+                            preserveEntryFocus = { active && restoreSourceFocus },
+                            onViewportFocusRestored =
+                                finishSourceReturn.takeIf {
+                                    active &&
+                                        restoreSourceFocus &&
+                                        !hasMediaActions &&
+                                        preview?.hasReadResult == true
+                                },
+                            saveResult = export.result.takeIf { active },
+                            shareSnackbar = export.snackbar.takeIf { active },
+                            sharing = active && export.sharing,
+                            playerOpened = mediaState.opened,
+                            playbackPosition = mediaState.position,
+                            onRenewMediaAccess = { model.renewMediaAccess(id) },
+                        )
+                    } else {
+                        val label = preview?.item?.title ?: entry.description
+                        val source = sourceChat(preview).takeIf { onSource != null }
+                        val markdown = (preview?.content as? ArtifactContent.Text)?.markdown
+                        val actions =
+                            if (markdown != null)
+                                rememberDocumentActions(
+                                    model = model,
+                                    id = entry.source,
+                                    depth = depth,
+                                    revision = markdown.revision,
+                                    expanded = expanded.value,
+                                    export = export,
+                                    threads = threads,
+                                    onSource = onSource,
+                                    active = active,
+                                )
+                            else null
+                        val paging =
+                            if (active && visit.hasPaging) {
+                                val viewportFocus = remember { FocusRequester() }
+                                val focusOnEntry = remember {
+                                    !restoreSourceFocus && actions?.restoring != true
+                                }
+                                val focusForMissingSource =
+                                    source == null &&
+                                        (((!focusOnEntry || restoreSourceFocus) &&
+                                            preview?.problem.isImageUnavailable) ||
+                                            (restoreSourceFocus && preview?.info != null))
+                                if (focusOnEntry) {
+                                    LaunchedWhenInteractive(viewportFocus) {
+                                        viewportFocus.requestFocus()
                                     }
-                                    val focusForMissingSource =
-                                        source == null &&
-                                            (((!focusOnEntry || restoreSourceFocus) &&
-                                                preview?.problem.isImageUnavailable) ||
-                                                (restoreSourceFocus && preview?.info != null))
-                                    if (focusOnEntry) {
-                                        LaunchedWhenInteractive(viewportFocus) {
-                                            viewportFocus.requestFocus()
-                                        }
+                                }
+                                if (focusForMissingSource) {
+                                    LaunchedWhenInteractive(viewportFocus) {
+                                        if (viewportFocus.requestFocus()) finishSourceReturn()
                                     }
-                                    if (focusForMissingSource) {
-                                        LaunchedWhenInteractive(viewportFocus) {
-                                            if (viewportFocus.requestFocus()) finishSourceReturn()
-                                        }
-                                    }
-                                    Modifier.focusRequester(viewportFocus).focusable().semantics {
-                                        contentDescription = label
-                                        customActions = pagingActions
-                                    }
-                                } else Modifier
-                            val audioMediaState =
-                                remember(visit, entry.source) { visit.mediaState(entry.source) }
-                            val actions = documentActions.takeIf { active }
-                            val position = rememberScrollState()
-                            // A neighbor omits interactive blocks and can be shorter. Let that
-                            // layout clamp its own scroll offset, never the reader's saved one.
-                            val passiveDocument =
-                                actions == null &&
-                                    (preview?.content as? ArtifactContent.Text)?.markdown != null
-                            ArtifactPreview(
-                                preview ?: ArtifactPreviewState(entry.source, entry.item),
-                                if (passiveDocument)
-                                    remember(position) { ScrollState(position.value) }
-                                else position,
-                                wide && !expanded.value,
-                                source,
-                                restoreSourceFocus = active && restoreSourceFocus,
-                                onSourceFocusRestored = finishSourceReturn,
-                                onSource = { if (index == pager.settledPage) openSource(it) },
-                                saveResult = export.result.takeIf { active },
-                                sharing = active && export.sharing,
-                                shareSnackbar = export.snackbar.takeIf { active },
-                                onBrowserLaunchFailure =
-                                    export.onBrowserLaunchFailure.takeIf { active },
-                                active = active,
-                                paging = pager.isScrollInProgress,
-                                localFile = entry.localFile,
-                                modifier = paging,
-                                documentActions = actions,
-                                mediaState = audioMediaState,
-                                onRenewMediaAccess = { model.renewMediaAccess(entry.source) },
-                            )
-                        }
-                        if (active && index == visit.entries.lastIndex) {
-                            PreviewEdgeFeedback(
-                                visit.edge,
-                                Modifier.align(Alignment.BottomEnd).padding(16.dp),
-                            )
-                        }
+                                }
+                                Modifier.focusRequester(viewportFocus).focusable().semantics {
+                                    contentDescription = label
+                                    customActions = pagingActions
+                                }
+                            } else Modifier
+                        val audioMediaState =
+                            remember(visit, entry.source) { visit.mediaState(entry.source) }
+                        val position = rememberScrollState()
+                        ArtifactPreview(
+                            preview ?: ArtifactPreviewState(entry.source, entry.item),
+                            position,
+                            wide && !expanded.value,
+                            source,
+                            restoreSourceFocus = active && restoreSourceFocus,
+                            onSourceFocusRestored = finishSourceReturn,
+                            onSource = { if (index == pager.settledPage) openSource(it) },
+                            saveResult = export.result.takeIf { active },
+                            sharing = active && export.sharing,
+                            shareSnackbar = export.snackbar.takeIf { active },
+                            onBrowserLaunchFailure =
+                                export.onBrowserLaunchFailure.takeIf { active },
+                            active = active,
+                            paging = pager.isScrollInProgress,
+                            localFile = entry.localFile,
+                            modifier = paging,
+                            documentActions = actions,
+                            mediaState = audioMediaState,
+                            onRenewMediaAccess = { model.renewMediaAccess(entry.source) },
+                        )
+                    }
+                    if (active && index == visit.entries.lastIndex) {
+                        PreviewEdgeFeedback(
+                            visit.edge,
+                            Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                        )
                     }
                 }
             }
         }
     }
-    if (visit.imagesOnly) reading(null)
-    else
-        ArtifactDocumentLayers(
-            model,
-            current,
-            wide,
-            expanded.value,
-            export,
-            threads,
-            onSource,
-            content = reading,
-        )
 }
 
 @Composable

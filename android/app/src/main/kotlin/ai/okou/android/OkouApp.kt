@@ -56,6 +56,7 @@ import ai.okou.android.chat.ConversationToolbarActions
 import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.ForYouRowKey
 import ai.okou.android.chat.HistoryPhase
+import ai.okou.android.chat.LocalConversationMermaidRenderer
 import ai.okou.android.chat.MermaidChatImageSource
 import ai.okou.android.chat.MessageLinkAnchor
 import ai.okou.android.chat.NewConversationWelcome
@@ -178,6 +179,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -817,9 +819,10 @@ internal fun OkouApp(
     var connectorSheetVisible by remember(chats, target) { mutableStateOf(false) }
     val savedCodeVisit = rememberConversationCodeVisit()
     val renderContext = LocalContext.current.applicationContext
+    val mermaidRenderer = remember(renderContext) { ConversationMermaidRenderer(renderContext) }
     val codeReading =
-        remember(listOwner, savedCodeVisit, renderContext) {
-            ConversationCodeReading(savedCodeVisit, ConversationMermaidRenderer(renderContext))
+        remember(listOwner, savedCodeVisit, mermaidRenderer) {
+            ConversationCodeReading(savedCodeVisit, mermaidRenderer)
         }
     LaunchedEffect(listOwner, activeChatId) {
         if (listOwner != null) codeReading.retainChat(activeChatId)
@@ -1648,8 +1651,15 @@ internal fun OkouApp(
         linkPosition =
             ConversationLinkPosition(source = source.source).takeUnless { source.fromPreview }
         linkFocusKey = source.source.key.takeUnless { source.fromPreview }
-        if (source.fromPreview && source.preview != null)
-            chatArtifacts?.showArtifactVisit(source.preview)
+        if (source.fromPreview) {
+            if (source.preview != null) chatArtifacts?.showArtifactVisit(source.preview)
+            else if (source.documentStack != null) {
+                chatArtifacts?.restoreStandaloneDocumentStack(
+                    source.navigation.chatArtifactLink,
+                    source.documentStack,
+                )
+            }
+        }
         val search =
             if (navigation.search == SearchRoute.OpenBeforeLink) source.navigation.search
             else navigation.search
@@ -1704,6 +1714,9 @@ internal fun OkouApp(
                     MessageLinkAnchor(destination.id, destination.isRun),
                 )
         returnFromLink()
+        if (source.fromPreview && chatArtifacts?.documentStack?.reportChatUnavailable() == true) {
+            return
+        }
         showConversationNavigationError(source.threadId, linkUnavailable)
     }
 
@@ -1757,6 +1770,8 @@ internal fun OkouApp(
                 }
                 if (destination.id == current.id && link.anchor == null && !fromArtifact) return
                 val preview = chatArtifacts?.previewVisit.takeIf { fromArtifact }
+                val documentStack =
+                    chatArtifacts?.documentStack?.takeIf { fromArtifact && preview == null }
                 val next =
                     linkReturns +
                         ConversationLinkReturn(
@@ -1765,6 +1780,7 @@ internal fun OkouApp(
                             source,
                             fromArtifact,
                             preview,
+                            documentStack,
                         )
                 linkReturns = next.takeLast(16)
                 linkDepth++
@@ -2080,6 +2096,12 @@ internal fun OkouApp(
             )
     }
 
+    fun returnFromUnavailableDocumentLink(sourceId: String) {
+        if (artifactSource != sourceId) return
+        artifacts?.documentStack?.reportChatUnavailable()
+        returnFromArtifactSource()
+    }
+
     LaunchedEffect(
         target,
         selection,
@@ -2098,6 +2120,7 @@ internal fun OkouApp(
             if (artifactSource != null) {
                 if (thread != null) listOwner?.history?.open(thread)
                 else if (selection.missingFromReadyList) {
+                    artifacts?.documentStack?.reportChatUnavailable()
                     returnFromArtifactSource()
                 }
             } else if (pending != null && navigation.target == target) {
@@ -4664,7 +4687,16 @@ internal fun OkouApp(
                                                             confirmed,
                                                         )
                                                     }
-                                                },
+                                                }
+                                                    ?: artifactSource
+                                                        ?.takeIf { currentMain }
+                                                        ?.let { sourceId ->
+                                                            { _ ->
+                                                                returnFromUnavailableDocumentLink(
+                                                                    sourceId,
+                                                                )
+                                                            }
+                                                        },
                                             onNotificationRunUnavailable =
                                                 notificationPosition?.let { position ->
                                                     {
@@ -5045,53 +5077,55 @@ internal fun OkouApp(
     // saveable state (including SaveableStateProvider("workflow")) restores across recreation
     // and direct-connector detours.
     key("workspace_scaffold") {
-        Scaffold(
-            modifier =
-                Modifier.fillMaxSize()
-                    .onGloballyPositioned { workflowOverlay.contentCoordinates = it }
-                    .pointerInput(workflowOverlay) {
-                        awaitEachGesture {
-                            val down =
-                                awaitFirstDown(
-                                    requireUnconsumed = false,
-                                    pass = PointerEventPass.Initial,
-                                )
-                            workflowOverlay.onContentPress(down.position)
-                        }
-                    },
-            containerColor = MaterialTheme.colorScheme.background,
-            contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = {
-                if (
-                    screen !is WorkspaceScreen.DirectConnector &&
-                        screen !is WorkspaceScreen.DirectWorkflow &&
-                        !showChatList &&
-                        !searchPaneVisible &&
-                        visibleConversationId == null
-                ) {
-                    // The visible host can move into the model picker during the same notice.
-                    WorkspaceFeedbackTimeout(snackbar)
-                    if (!feedbackInOverlay)
-                        WorkspaceFeedbackHost(
-                            snackbar,
-                            Modifier.padding(bottom = 8.dp),
-                            manageTimeout = false,
-                        )
-                }
-            },
-        ) { insets ->
-            LivePageHost(
-                screen,
-                window,
-                Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets),
-                transition = { from, to ->
-                    workspaceScreenDirection(from, to)?.let { WorkspacePageTransition(it) }
+        CompositionLocalProvider(LocalConversationMermaidRenderer provides mermaidRenderer) {
+            Scaffold(
+                modifier =
+                    Modifier.fillMaxSize()
+                        .onGloballyPositioned { workflowOverlay.contentCoordinates = it }
+                        .pointerInput(workflowOverlay) {
+                            awaitEachGesture {
+                                val down =
+                                    awaitFirstDown(
+                                        requireUnconsumed = false,
+                                        pass = PointerEventPass.Initial,
+                                    )
+                                workflowOverlay.onContentPress(down.position)
+                            }
+                        },
+                containerColor = MaterialTheme.colorScheme.background,
+                contentWindowInsets = WindowInsets.safeDrawing,
+                snackbarHost = {
+                    if (
+                        screen !is WorkspaceScreen.DirectConnector &&
+                            screen !is WorkspaceScreen.DirectWorkflow &&
+                            !showChatList &&
+                            !searchPaneVisible &&
+                            visibleConversationId == null
+                    ) {
+                        // The visible host can move into the model picker during the same notice.
+                        WorkspaceFeedbackTimeout(snackbar)
+                        if (!feedbackInOverlay)
+                            WorkspaceFeedbackHost(
+                                snackbar,
+                                Modifier.padding(bottom = 8.dp),
+                                manageTimeout = false,
+                            )
+                    }
                 },
-                contentKey = WorkspaceScreen::key,
-                enabled = animateNavigation,
-                predictiveBack = outerPredictiveBack,
-                content = pageContent,
-            )
+            ) { insets ->
+                LivePageHost(
+                    screen,
+                    window,
+                    Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets),
+                    transition = { from, to ->
+                        workspaceScreenDirection(from, to)?.let { WorkspacePageTransition(it) }
+                    },
+                    contentKey = WorkspaceScreen::key,
+                    enabled = animateNavigation,
+                    predictiveBack = outerPredictiveBack,
+                    content = pageContent,
+                )
+            }
         }
     }
 }

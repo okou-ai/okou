@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
 import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactDocumentActions
 import ai.okou.android.artifacts.ArtifactItem
@@ -1930,10 +1931,12 @@ private fun TableCopyHeader(
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboard.current
     val imageLabel = stringResource(R.string.artifact_image)
+    val latestInteractive by rememberUpdatedState(LocalDestinationInteractive.current)
     ConversationBlockHeader(
         stringResource(R.string.conversation_table),
         R.string.conversation_table_copy,
         onCopy = {
+            if (!latestInteractive) return@ConversationBlockHeader
             copy.job.launch(scope) {
                 val text =
                     withCurrentCopyImages(artifacts) { authorized ->
@@ -2177,6 +2180,7 @@ internal class ArtifactMarkdownDocument(
                 }
                 formatted
             } else blocks
+        val interactive = LocalDestinationInteractive.current
         val artifacts = actions?.media
         val links = actions?.links
         val code = actions?.let {
@@ -2186,15 +2190,17 @@ internal class ArtifactMarkdownDocument(
         val copy =
             if (actions != null) remember { ConversationCopyActions { feedback?.invoke(it) } }
             else null
-        RestoreMarkdownFocus(
-            content,
-            DocumentBlock,
-            artifacts,
-            links,
-            code,
-            false,
-            artifacts?.restoreReply,
-        )
+        if (interactive) {
+            RestoreMarkdownFocus(
+                content,
+                DocumentBlock,
+                artifacts,
+                links,
+                code,
+                false,
+                artifacts?.restoreReply,
+            )
+        }
         CompositionLocalProvider(LocalConversationCopy provides copy) {
             HistoryMarkdownBlocks(
                 content,

@@ -48,6 +48,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -283,11 +284,17 @@ internal fun ArtifactSelectionPreview(
     }
     key(selectedId) {
         val id = selectedId
-        val restoreSourceFocus = page.restoreSourceArtifactId == id
-        val preview =
-            retainLivePageContent(interactive || state.preview?.id == id, state.preview)?.takeIf {
-                it.id == id
+        val pendingSourceReturn =
+            model.documentStack.pendingReturn?.takeIf {
+                it.fromSourceButton && it.depth == 0 && it.artifactId == id
             }
+        val restoreSourceFocus = page.restoreSourceArtifactId == id || pendingSourceReturn != null
+        val preview =
+            retainLivePageContent(
+                    interactive || state.preview(id) != null,
+                    state.preview(id),
+                )
+                ?.takeIf { it.id == id }
         val original = preview?.access?.save.takeUnless { preview?.problem.isImageUnavailable }
         val imagePreview = preview ?: ArtifactPreviewState(id, null)
         val export =
@@ -299,6 +306,16 @@ internal fun ArtifactSelectionPreview(
                 saveLauncher,
                 original,
             )
+        val unavailableChat =
+            model.documentStack.unavailableChat?.takeIf { it.depth == 0 && it.artifactId == id }
+        LaunchedWhenInteractive(unavailableChat) {
+            if (unavailableChat != null) {
+                export.onLinkCopyFeedback(
+                    CopyFeedbackNotice(R.string.conversation_link_unavailable, isError = true),
+                )
+                model.documentStack.consumeChatUnavailable(0, id)
+            }
+        }
         val source =
             preview
                 ?.info
@@ -310,7 +327,12 @@ internal fun ArtifactSelectionPreview(
         val openSource: (ConfirmedChat) -> Unit = {
             export.leavePreview()
             page.restoreSourceArtifactId = id
+            model.openDocumentSourceChat(0, id)
             onSource?.invoke(ConversationLink.Chat(it.id, null))
+        }
+        val finishSourceReturn: () -> Unit = {
+            if (page.restoreSourceArtifactId == id) page.restoreSourceArtifactId = null
+            model.documentStack.finishReturn(pendingSourceReturn)
         }
         ArtifactLinkControls(
             id,
@@ -339,7 +361,7 @@ internal fun ArtifactSelectionPreview(
                     links = links,
                     onSource = source?.let { { openSource(it) } },
                     restoreSourceFocus = restoreSourceFocus,
-                    onSourceFocusRestored = { page.restoreSourceArtifactId = null },
+                    onSourceFocusRestored = finishSourceReturn,
                     scopeTitle = scopeTitle,
                     startupLoading = startupLoading,
                     startupBackFocus = startupBackFocus,
@@ -364,23 +386,44 @@ internal fun ArtifactSelectionPreview(
                     links = links,
                     onSource = source?.let { { openSource(it) } },
                     restoreSourceFocus = restoreSourceFocus,
-                    onSourceFocusRestored = { page.restoreSourceArtifactId = null },
+                    onSourceFocusRestored = finishSourceReturn,
                     scopeTitle = scopeTitle,
                     startupLoading = startupLoading,
                     startupBackFocus = startupBackFocus,
                     onRenewMediaAccess = { model.renewMediaAccess(id) },
                 )
             } else {
-                var expanded by rememberImageViewerExpanded()
-                val position = rememberScrollState()
-                val mediaOpened = rememberArtifactMediaOpened()
-                val mediaPosition = rememberArtifactMediaPosition()
-                val mediaState =
-                    remember(mediaOpened, mediaPosition) {
-                        ArtifactPreviewMediaState(mediaOpened, mediaPosition)
+                ArtifactDocumentHost(model, wide, threads, onSource) {
+                    var expanded by rememberImageViewerExpanded()
+                    val position = rememberScrollState()
+                    val mediaOpened = rememberArtifactMediaOpened()
+                    val mediaPosition = rememberArtifactMediaPosition()
+                    val mediaState =
+                        remember(mediaOpened, mediaPosition) {
+                            ArtifactPreviewMediaState(mediaOpened, mediaPosition)
+                        }
+                    val markdown = (preview?.content as? ArtifactContent.Text)?.markdown
+                    if (LocalDestinationInteractive.current && markdown?.hasInlineMedia == true) {
+                        key(model, id) {
+                            LifecycleEventEffect(Lifecycle.Event.ON_START) {
+                                model.inlineImages.revisit(artifactDocumentImageScope(id))
+                            }
+                        }
                     }
-                ArtifactDocumentLayers(model, preview, wide, expanded, export, threads, onSource) {
-                    documentActions ->
+                    val documentActions =
+                        if (markdown != null)
+                            rememberDocumentActions(
+                                model = model,
+                                id = id,
+                                depth = 0,
+                                revision = markdown.revision,
+                                expanded = expanded,
+                                export = export,
+                                threads = threads,
+                                onSource = onSource,
+                                active = true,
+                            )
+                        else null
                     ImageViewerSurface(
                         wide,
                         expanded,
@@ -411,7 +454,7 @@ internal fun ArtifactSelectionPreview(
                             wide && !expanded,
                             source,
                             restoreSourceFocus = restoreSourceFocus,
-                            onSourceFocusRestored = { page.restoreSourceArtifactId = null },
+                            onSourceFocusRestored = finishSourceReturn,
                             onSource = openSource,
                             saveResult = export.result,
                             sharing = export.sharing,
