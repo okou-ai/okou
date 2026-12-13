@@ -16,10 +16,7 @@ use crate::node::context::{NodeContext, NodeContextOptions, NodeKind, Permission
 use crate::node::server;
 use crate::node::session::PROTOCOL_VERSION;
 use crate::node::ticket::TicketKeys;
-use crate::node::wake::{
-    DEFAULT_MAX_RECENT_PIPE_IDS, WakeDispatcher, log_rejection, parse_wake_request,
-    spawn_detached_pipe,
-};
+use crate::node::wake::{self, WakeDispatcher};
 const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 /// Lets cancelled exec streams finish SIGTERM → SIGKILL before the process exits.
 const EXEC_TERMINATION_GRACE: Duration = Duration::from_millis(2500);
@@ -141,19 +138,5 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
 
 /// Starts a relay tunnel.
 pub fn start_pipe(ctx: &Arc<NodeContext>, payload: &serde_json::Value, seen: &mut HashSet<String>) {
-    let request = match parse_wake_request(payload, false) {
-        Ok(request) => request,
-        Err(reject) => {
-            log_rejection(reject);
-            return;
-        }
-    };
-    if !seen.insert(request.pipe_id.clone()) {
-        return;
-    }
-    if seen.len() > DEFAULT_MAX_RECENT_PIPE_IDS {
-        seen.clear();
-        seen.insert(request.pipe_id.clone());
-    }
-    spawn_detached_pipe(ctx, request);
+    wake::start_detached_pipe(ctx, payload, seen);
 }

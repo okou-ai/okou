@@ -19,16 +19,10 @@ use crate::{
 };
 
 /// Maximum number of recently finished pipe IDs retained in the FIFO deduplication ring.
-pub(crate) const DEFAULT_MAX_RECENT_PIPE_IDS: usize = 1024;
+const DEFAULT_MAX_RECENT_PIPE_IDS: usize = 1024;
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum WakeReject {
-    Invalid(String),
-    Unscoped,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum WakeOutcome {
+enum WakeOutcome {
     Started,
     Invalid(String),
     RejectedUnscoped,
@@ -90,31 +84,37 @@ impl Drop for ActivePipeGuard {
     }
 }
 
-pub(crate) fn parse_wake_request(
+fn parse_wake_request(
     payload: &serde_json::Value,
     shareable: bool,
-) -> Result<PipeWakeRequest, WakeReject> {
-    let request = parse_pipe_wake_payload(payload).map_err(WakeReject::Invalid)?;
+) -> Result<PipeWakeRequest, WakeOutcome> {
+    let request = parse_pipe_wake_payload(payload).map_err(|err| {
+        tracing::warn!(error = %err, "Ignoring invalid pipeWake payload");
+        WakeOutcome::Invalid(err)
+    })?;
     if shareable && !request.managed {
-        return Err(WakeReject::Unscoped);
+        tracing::warn!("Rejected unscoped relay on shareable host");
+        return Err(WakeOutcome::RejectedUnscoped);
     }
     Ok(request)
 }
 
-pub(crate) fn log_rejection(reject: WakeReject) {
-    match reject {
-        WakeReject::Invalid(err) => {
-            tracing::warn!(error = %err, "Ignoring invalid pipeWake payload");
-        }
-        WakeReject::Unscoped => {
-            tracing::warn!("Rejected unscoped relay on shareable host");
-        }
+/// Legacy compatibility entry point backing `control::start_pipe`.
+pub(crate) fn start_detached_pipe(
+    ctx: &Arc<NodeContext>,
+    payload: &serde_json::Value,
+    seen: &mut HashSet<String>,
+) {
+    let Ok(mut request) = parse_wake_request(payload, false) else {
+        return;
+    };
+    if !seen.insert(request.pipe_id.clone()) {
+        return;
     }
-}
-
-/// Registers any Desktop pairing attached to the wake and spawns a detached tunnel task.
-/// Retained for the public `control::start_pipe` compatibility entry point.
-pub(crate) fn spawn_detached_pipe(ctx: &Arc<NodeContext>, mut request: PipeWakeRequest) {
+    if seen.len() > DEFAULT_MAX_RECENT_PIPE_IDS {
+        seen.clear();
+        seen.insert(request.pipe_id.clone());
+    }
     if let Some(pairing) = request.desktop.take() {
         ctx.desktops.register(pairing);
     }
@@ -154,11 +154,7 @@ impl WakeDispatcher {
     }
 
     pub(crate) fn dispatch(&mut self, payload: &serde_json::Value) {
-        match self.dispatch_with(payload, link_relay::run_woken_tunnel) {
-            WakeOutcome::Started | WakeOutcome::Duplicate => {}
-            WakeOutcome::Invalid(err) => log_rejection(WakeReject::Invalid(err)),
-            WakeOutcome::RejectedUnscoped => log_rejection(WakeReject::Unscoped),
-        }
+        let _ = self.dispatch_with(payload, link_relay::run_woken_tunnel);
     }
 
     fn dispatch_with<F, Fut>(&mut self, payload: &serde_json::Value, runner: F) -> WakeOutcome
@@ -170,8 +166,7 @@ impl WakeDispatcher {
 
         let mut request = match parse_wake_request(payload, self.shareable) {
             Ok(request) => request,
-            Err(WakeReject::Invalid(err)) => return WakeOutcome::Invalid(err),
-            Err(WakeReject::Unscoped) => return WakeOutcome::RejectedUnscoped,
+            Err(outcome) => return outcome,
         };
 
         {
@@ -291,11 +286,14 @@ mod tests {
             );
             done_rx.await.unwrap();
         }
-        // Let completed tasks finish dropping their ActivePipeGuard.
-        while dispatcher.tasks.len() > 1 {
-            tokio::task::yield_now().await;
-            while dispatcher.tasks.try_join_next().is_some() {}
-        }
+        // Wait for the 3 completed tasks to finish dropping their ActivePipeGuard.
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while dispatcher.tasks.len() > 1 {
+                dispatcher.tasks.join_next().await;
+            }
+        })
+        .await
+        .expect("completed wake tasks should drain promptly");
 
         // `a` is still active so a duplicate wake must be rejected despite FIFO churn.
         assert_eq!(

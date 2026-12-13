@@ -3,7 +3,7 @@
 use super::{
     frame::write_json,
     link_relay, link_ws,
-    mux::{MuxClient, OPEN_STREAM_TIMEOUT},
+    mux::{MuxClient, MuxError, OPEN_STREAM_TIMEOUT},
     session::MAX_STREAMS,
 };
 use crate::config::validate_wss_or_loopback;
@@ -45,7 +45,13 @@ async fn multiplex(io: DuplexStream, mut control: UnixStream, listener: UnixList
             _=mux.closed()=>return "Relay closed".into(),
             result=listener.accept(),if streams.len()<=MAX_STREAMS=>{
                 let Ok((mut socket,_))=result else {return "Client listener closed".into();};
-                let Ok(mut stream)=mux.open_stream(OPEN_STREAM_TIMEOUT).await else {return "Cannot open stream".into();};
+                let mut stream = match mux.open_stream(OPEN_STREAM_TIMEOUT).await {
+                    Ok(stream) => stream,
+                    Err(MuxError::Closed) => return "Relay closed".into(),
+                    Err(MuxError::TooManyStreams | MuxError::TimedOut) => {
+                        return "Cannot open stream".into();
+                    }
+                };
                 streams.spawn(async move {
                     tokio::io::copy_bidirectional(&mut socket,&mut stream).await
                 });
