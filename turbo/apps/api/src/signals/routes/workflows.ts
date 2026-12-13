@@ -1,3 +1,4 @@
+import { reconcileAccountBoundAutomationWatches$ } from "../services/automation-event-watch-lifecycle.service";
 import { visibleWorkflowCondition } from "../services/workflow-visibility";
 import { workflowRecencyRoutes } from "./workflow-recency";
 import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
@@ -15,7 +16,6 @@ import {
   workflowCopySlugQuery,
   copySlugConflict,
   type PreparedCopiedWebhook,
-  type CopyWorkflowDatabaseResult,
 } from "./workflow-copy-publication-plans";
 import { randomUUID } from "node:crypto";
 
@@ -97,16 +97,15 @@ import {
   mintWorkflowWebhookToken,
 } from "../services/workflow-webhook-automation-config.service";
 import { childAutonomyBudget } from "../services/autonomy-budget.service";
-import { bestEffort, settle } from "../utils";
-import { reconcileGmailWatchesForUser$ } from "../services/gmail-automation-watch.service";
-import { reconcileGoogleCalendarWatchesForUser$ } from "../services/google-calendar-automation-watch.service";
-import { reconcileGoogleFormsWatchesForUser$ } from "../services/google-forms-automation-watch.service";
-import { reconcileGoogleMeetSubscriptionsForUser$ } from "../services/google-meet-automation-watch.service";
+import { settle } from "../utils";
 import {
   loadVisibleWorkflowById$,
   type VisibleWorkflow,
   requireWorkflowPermission,
   canEditWorkflow,
+  canManageWorkflow,
+  workflowSummaryColumns,
+  type WorkflowSharingRow,
   workflowSummary,
   workflowList,
   type WorkflowMember,
@@ -207,31 +206,25 @@ const createWorkflowBody$ = bodyResultOf(workflowsCollectionContract.create);
 const updateWorkflowBody$ = bodyResultOf(workflowsDetailContract.update);
 const copyWorkflowBody$ = bodyResultOf(workflowsDetailContract.copy);
 
+const listedWorkflows$ = workflowList(organizationAuthContext$);
 const listWorkflowsInner$ = computed(async (get) => {
-  const auth = get(organizationAuthContext$);
-  const workflows = await get(
-    workflowList({
-      orgId: auth.orgId,
-      member: memberFromAuth(auth),
-    }),
-  );
-  return { status: 200 as const, body: [...workflows] };
-});
-
-const listComposerWorkflowsInner$ = computed(async (get) => {
-  const auth = get(organizationAuthContext$);
-  const workflows = await get(
-    workflowList({
-      orgId: auth.orgId,
-      member: memberFromAuth(auth),
-    }),
-  );
+  const member = memberFromAuth(get(organizationAuthContext$));
+  const rows = await get(listedWorkflows$);
   return {
     status: 200 as const,
-    body: workflows.flatMap((workflow) => {
+    body: rows.map((row) => {
+      return workflowSummary({ ...row, member });
+    }),
+  };
+});
+const listComposerWorkflowsInner$ = computed(async (get) => {
+  const workflows = await get(listedWorkflows$);
+  return {
+    status: 200 as const,
+    body: workflows.flatMap(({ workflow, shadowedBy }) => {
       // A private override shadows the public workflow of the same name, so
       // only the override is a command the composer can offer.
-      return workflow.shadowedBy
+      return shadowedBy
         ? []
         : [
             {
@@ -966,63 +959,6 @@ async function prepareCopiedWebhooks(
   return prepared;
 }
 
-const reconcileCopiedWorkflowAutomationWatches$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly copied: Extract<
-        CopyWorkflowDatabaseResult,
-        {
-          kind: "ok";
-        }
-      >;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const owner = { orgId: args.orgId, userId: args.userId };
-    if (args.copied.accountConnectorSlugs.includes("gmail")) {
-      await bestEffort(
-        set(
-          reconcileGmailWatchesForUser$,
-          { orgId: args.orgId, userId: args.userId },
-          signal,
-        ),
-        signal,
-      );
-    }
-    if (args.copied.accountConnectorSlugs.includes("google-calendar")) {
-      await bestEffort(
-        set(reconcileGoogleCalendarWatchesForUser$, owner, signal),
-        signal,
-      );
-    }
-    if (args.copied.accountConnectorSlugs.includes("google-forms")) {
-      await bestEffort(
-        set(
-          reconcileGoogleFormsWatchesForUser$,
-          {
-            orgId: owner.orgId,
-            userId: owner.userId,
-          },
-          signal,
-        ),
-        signal,
-      );
-    }
-    if (args.copied.accountConnectorSlugs.includes("google-meet")) {
-      await bestEffort(
-        set(
-          reconcileGoogleMeetSubscriptionsForUser$,
-          { orgId: owner.orgId, userId: owner.userId },
-          signal,
-        ),
-        signal,
-      );
-    }
-  },
-);
 const prepareCopiedWorkflowContent$ = command(
   async (
     { set },
@@ -1096,17 +1032,22 @@ const publishCopiedWorkflow$ = command(
     signal.throwIfAborted();
     const preparedWebhooks = await prepareCopiedWebhooks(args, source, signal);
     const targetWorkflowId = randomUUID();
-    const threadPreparation = await set(
-      prepareWorkflowUserAutomationThread$,
-      {
-        orgId: args.orgId,
-        userId: args.userId,
-        workflowId: targetWorkflowId,
-        workflowTitle:
-          source.sourceWorkflow.displayName ?? source.sourceWorkflow.name,
-      },
-      signal,
-    );
+    const threadPreparation = source.sourceAutomations.some((row) => {
+      return row.kind === "event";
+    })
+      ? await set(
+          prepareWorkflowUserAutomationThread$,
+          {
+            orgId: args.orgId,
+            userId: args.userId,
+            workflowId: targetWorkflowId,
+            workflowTitle:
+              source.sourceWorkflow.displayName ?? source.sourceWorkflow.name,
+          },
+          signal,
+        )
+      : null;
+    signal.throwIfAborted();
     return await (async () => {
       const content = await set(
         prepareCopiedWorkflowContent$,
@@ -1147,15 +1088,13 @@ const publishCopiedWorkflow$ = command(
       if (copied.kind === "conflict") {
         return conflict(copied.message);
       }
-      await set(
-        reconcileCopiedWorkflowAutomationWatches$,
-        {
-          orgId: args.orgId,
-          userId: args.userId,
-          copied,
-        },
-        signal,
-      );
+      for (const connectorSlug of copied.accountConnectorSlugs) {
+        await set(
+          reconcileAccountBoundAutomationWatches$,
+          { orgId: args.orgId, userId: args.userId, connectorSlug },
+          signal,
+        );
+      }
       const [visible] = await get(db$)
         .select({
           workflow: workflows,
@@ -1432,48 +1371,115 @@ const runWorkflowInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-interface VisibilityTransition {
-  readonly workflow: WorkflowRow;
-  readonly member: WorkflowMember;
-}
+const loadWorkflowSharing$ = command(
+  async ({ get }, workflowId: string, signal: AbortSignal) => {
+    const auth = get(organizationAuthContext$);
+    const [workflow] = await get(db$)
+      .select({
+        ...workflowSummaryColumns(),
+        orgId: workflows.orgId,
+        organizationRole: workflows.organizationRole,
+      })
+      .from(workflows)
+      .where(
+        and(
+          eq(workflows.orgId, auth.orgId),
+          eq(workflows.id, workflowId),
+          visibleWorkflowCondition(auth.userId),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return workflow
+      ? { workflow, member: memberFromAuth(auth) }
+      : workflowNotFound(workflowId);
+  },
+);
 
-const applyWorkflowVisibility$ = command(
+type SharingChange =
+  | { readonly action: "publish" | "demotion" }
+  | {
+      readonly action: "sharing update";
+      readonly visibility: "organization" | "private";
+      readonly organizationRole: "viewer" | "editor";
+    };
+const changeWorkflowSharing$ = command(
   async (
     { set },
-    args: {
-      readonly workflow: Pick<
-        WorkflowRow,
-        | "id"
-        | "orgId"
-        | "ownerUserId"
-        | "name"
-        | "officialDefinitionName"
-        | "visibility"
-        | "organizationRole"
-      >;
-      readonly updatedByUserId: string;
-      readonly visibility: "public" | "private";
-      readonly organizationRole?: "viewer" | "editor";
-    },
+    workflowId: string,
+    change: SharingChange,
     signal: AbortSignal,
-  ): Promise<boolean | ReturnType<typeof conflict>> => {
+  ) => {
+    const loaded = await set(loadWorkflowSharing$, workflowId, signal);
+    signal.throwIfAborted();
+    if ("status" in loaded) {
+      return loaded;
+    }
+    const { workflow, member } = loaded;
+    if (workflow.officialDefinitionName !== null) {
+      return conflict(OFFICIAL_WORKFLOW_READ_ONLY_MESSAGE);
+    }
+    const denied = requireWorkflowPermission(
+      workflow,
+      member,
+      {
+        publish: "publish this workflow",
+        demotion: "demote public workflows",
+        "sharing update": "change workflow sharing",
+      }[change.action],
+    );
+    if (denied) {
+      return denied;
+    }
+    if (change.action === "publish" && workflow.visibility === "public") {
+      return loaded;
+    }
+    const visibility =
+      change.action === "publish" ||
+      (change.action === "sharing update" &&
+        change.visibility === "organization")
+        ? "public"
+        : "private";
+    const organizationRole =
+      change.action === "sharing update" && visibility === "public"
+        ? change.organizationRole
+        : "viewer";
+    // Legacy demotion checks the private slug even if already private.
+    if (change.action === "demotion" || workflow.visibility !== visibility) {
+      const slugError = await set(
+        requireWorkflowSlugAvailable$,
+        {
+          orgId: workflow.orgId,
+          ownerUserId: workflow.ownerUserId,
+          visibility,
+          name: workflow.name,
+          excludeWorkflowId:
+            change.action === "demotion" ? undefined : workflow.id,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (slugError) {
+        return slugError;
+      }
+    }
     const db = set(writeDb$);
     const visibilityChanged = await settle(
       db
         .update(workflows)
         .set({
-          visibility: args.visibility,
-          organizationRole: args.organizationRole ?? "viewer",
-          updatedBy: args.updatedByUserId,
+          visibility,
+          organizationRole,
+          updatedBy: member.userId,
           updatedAt: nowDate(),
         })
         .where(
           and(
-            eq(workflows.id, args.workflow.id),
-            eq(workflows.orgId, args.workflow.orgId),
-            eq(workflows.ownerUserId, args.workflow.ownerUserId),
-            eq(workflows.visibility, args.workflow.visibility),
-            eq(workflows.organizationRole, args.workflow.organizationRole),
+            eq(workflows.id, workflow.id),
+            eq(workflows.orgId, workflow.orgId),
+            eq(workflows.ownerUserId, workflow.ownerUserId),
+            eq(workflows.visibility, workflow.visibility),
+            eq(workflows.organizationRole, workflow.organizationRole),
             isNull(workflows.officialDefinitionName),
           ),
         )
@@ -1482,249 +1488,79 @@ const applyWorkflowVisibility$ = command(
     );
     if (!visibilityChanged.ok) {
       if (
-        !isOrdinaryWorkflowNameConflict(
-          visibilityChanged.error,
-          args.visibility,
-        )
+        !isOrdinaryWorkflowNameConflict(visibilityChanged.error, visibility)
       ) {
         throw visibilityChanged.error;
       }
-      return workflowSlugConflict(args.visibility, args.workflow.name);
+      return workflowSlugConflict(visibility, workflow.name);
     }
     signal.throwIfAborted();
-    return visibilityChanged.value.length === 1;
-  },
-);
 
-function summaryFrom(
-  args: VisibilityTransition,
-  patch: {
-    readonly visibility?: "public" | "private";
-  },
-) {
-  const updatedWorkflow: WorkflowRow = {
-    ...args.workflow,
-    ...(patch.visibility !== undefined ? { visibility: patch.visibility } : {}),
-  };
-  return workflowSummary({
-    workflow: updatedWorkflow,
-    member: args.member,
-  });
-}
-
-type NotFoundResponse = ReturnType<typeof notFound>;
-
-const loadVisibilityTransition$ = command(
-  async (
-    { get },
-    args: {
-      readonly orgId: string;
-      readonly member: WorkflowMember;
-      readonly workflowId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<VisibilityTransition | NotFoundResponse> => {
-    const [visible] = await get(db$)
-      .select({
-        workflow: workflows,
-      })
-      .from(workflows)
-      .where(
-        and(
-          eq(workflows.orgId, args.orgId),
-          eq(workflows.id, args.workflowId),
-          visibleWorkflowCondition(args.member.userId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!visible) {
-      return workflowNotFound(args.workflowId);
+    if (visibilityChanged.value.length !== 1) {
+      return conflict(
+        `Workflow changed during ${change.action}; retry the request`,
+      );
     }
-    return { ...visible, member: args.member };
+    const updated: WorkflowSharingRow = {
+      ...workflow,
+      visibility,
+      organizationRole,
+    };
+    return { workflow: updated, member };
   },
 );
-
-const publishInner$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const auth = get(organizationAuthContext$);
-  const member = memberFromAuth(auth);
-  const params = get(pathParamsOf(workflowVisibilityContract.publish));
-
-  const loaded = await set(
-    loadVisibilityTransition$,
-    {
-      orgId: auth.orgId,
-      member,
-      workflowId: params.workflowId,
-    },
-    signal,
+function workflowVisibilityRoute(action: "publish" | "demotion") {
+  const params$ = pathParamsOf(
+    action === "publish"
+      ? workflowVisibilityContract.publish
+      : workflowVisibilityContract.demote,
   );
-  signal.throwIfAborted();
-  if ("status" in loaded) {
-    return loaded;
-  }
-  const { workflow } = loaded;
-  if (workflow.officialDefinitionName !== null) {
-    return conflict(OFFICIAL_WORKFLOW_READ_ONLY_MESSAGE);
-  }
-
-  if (workflow.ownerUserId !== member.userId) {
-    return forbidden("Only the workflow owner can publish this workflow");
-  }
-  if (workflow.visibility === "public") {
-    return { status: 200 as const, body: summaryFrom(loaded, {}) };
-  }
-
-  const slugError = await set(
-    requireWorkflowSlugAvailable$,
-    {
-      orgId: auth.orgId,
-      ownerUserId: workflow.ownerUserId,
-      visibility: "public",
-      name: workflow.name,
-      excludeWorkflowId: workflow.id,
-    },
-    signal,
-  );
-  signal.throwIfAborted();
-  if (slugError) {
-    return slugError;
-  }
-
-  const updated = await set(
-    applyWorkflowVisibility$,
-    {
-      workflow,
-      updatedByUserId: auth.userId,
-      visibility: "public",
-    },
-    signal,
-  );
-  signal.throwIfAborted();
-  if (typeof updated !== "boolean") {
-    return updated;
-  }
-  if (!updated) {
-    return conflict("Workflow changed during publish; retry the request");
-  }
-  return {
-    status: 200 as const,
-    body: summaryFrom(loaded, {
-      visibility: "public",
-    }),
-  };
-});
-
-const demoteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const auth = get(organizationAuthContext$);
-  const member = memberFromAuth(auth);
-  const params = get(pathParamsOf(workflowVisibilityContract.demote));
-
-  const loaded = await set(
-    loadVisibilityTransition$,
-    {
-      orgId: auth.orgId,
-      member,
-      workflowId: params.workflowId,
-    },
-    signal,
-  );
-  signal.throwIfAborted();
-  if ("status" in loaded) {
-    return loaded;
-  }
-  if (loaded.workflow.officialDefinitionName !== null) {
-    return conflict(OFFICIAL_WORKFLOW_READ_ONLY_MESSAGE);
-  }
-  const reviewError = requireWorkflowPermission(
-    loaded.workflow,
-    member,
-    "demote public workflows",
-  );
-  if (reviewError) {
-    return reviewError;
-  }
-
-  const slugError = await set(
-    requireWorkflowSlugAvailable$,
-    {
-      orgId: auth.orgId,
-      ownerUserId: loaded.workflow.ownerUserId,
-      visibility: "private",
-      name: loaded.workflow.name,
-    },
-    signal,
-  );
-  signal.throwIfAborted();
-  if (slugError) {
-    return slugError;
-  }
-
-  const updated = await set(
-    applyWorkflowVisibility$,
-    {
-      workflow: loaded.workflow,
-      updatedByUserId: auth.userId,
-      visibility: "private",
-    },
-    signal,
-  );
-  signal.throwIfAborted();
-  if (typeof updated !== "boolean") {
-    return updated;
-  }
-  if (!updated) {
-    return conflict("Workflow changed during demotion; retry the request");
-  }
-  return {
-    status: 200 as const,
-    body: summaryFrom(loaded, {
-      visibility: "private",
-    }),
-  };
-});
-
-function workflowAccess(workflow: WorkflowRow, member: WorkflowMember) {
-  return {
-    visibility:
-      workflow.visibility === "public"
-        ? ("organization" as const)
-        : ("private" as const),
-    organizationRole: workflow.organizationRole,
-    canEdit: canEditWorkflow(workflow, member),
-    canManage: workflowSummary({ workflow, member }).canManage,
-  };
-}
-
-const loadWorkflowSharing$ = command(
-  async ({ get, set }, workflowId: string, signal: AbortSignal) => {
-    set(setResHeader$, "Cache-Control", "private, no-store");
-    const auth = get(organizationAuthContext$);
-    return await set(
-      loadVisibilityTransition$,
-      {
-        orgId: auth.orgId,
-        member: memberFromAuth(auth),
-        workflowId,
-      },
+  return command(async ({ get, set }, signal: AbortSignal) => {
+    const result = await set(
+      changeWorkflowSharing$,
+      get(params$).workflowId,
+      { action },
       signal,
     );
-  },
-);
+    signal.throwIfAborted();
+    if ("status" in result) {
+      return result;
+    }
+    return { status: 200 as const, body: workflowSummary(result) };
+  });
+}
+const publishInner$ = workflowVisibilityRoute("publish");
+const demoteInner$ = workflowVisibilityRoute("demotion");
+
+function workflowAccess({
+  workflow,
+  member,
+}: {
+  workflow: WorkflowSharingRow;
+  member: WorkflowMember;
+}) {
+  return {
+    status: 200 as const,
+    body: {
+      visibility:
+        workflow.visibility === "public"
+          ? ("organization" as const)
+          : ("private" as const),
+      organizationRole: workflow.organizationRole,
+      canEdit: canEditWorkflow(workflow, member),
+      canManage: canManageWorkflow(workflow, member),
+    },
+  };
+}
 
 const getWorkflowAccessInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const { workflowId } = get(
       pathParamsOf(workflowVisibilityContract.getAccess),
     );
+    set(setResHeader$, "Cache-Control", "private, no-store");
     const loaded = await set(loadWorkflowSharing$, workflowId, signal);
-    if ("status" in loaded) {
-      return loaded;
-    }
-    return {
-      status: 200 as const,
-      body: workflowAccess(loaded.workflow, loaded.member),
-    };
+    return "status" in loaded ? loaded : workflowAccess(loaded);
   },
 );
 
@@ -1741,66 +1577,14 @@ const updateWorkflowAccessInner$ = command(
     if (!parsed.ok) {
       return parsed.response;
     }
-    const loaded = await set(loadWorkflowSharing$, workflowId, signal);
-    if ("status" in loaded) {
-      return loaded;
-    }
-    if (loaded.workflow.officialDefinitionName !== null) {
-      return conflict(OFFICIAL_WORKFLOW_READ_ONLY_MESSAGE);
-    }
-    const denied = requireWorkflowPermission(
-      loaded.workflow,
-      loaded.member,
-      "change workflow sharing",
-    );
-    if (denied) {
-      return denied;
-    }
-    const visibility =
-      parsed.data.visibility === "organization" ? "public" : "private";
-    const organizationRole =
-      visibility === "private" ? "viewer" : parsed.data.organizationRole;
-    if (loaded.workflow.visibility !== visibility) {
-      const slugError = await set(
-        requireWorkflowSlugAvailable$,
-        {
-          orgId: loaded.workflow.orgId,
-          ownerUserId: loaded.workflow.ownerUserId,
-          visibility,
-          name: loaded.workflow.name,
-          excludeWorkflowId: workflowId,
-        },
-        signal,
-      );
-      if (slugError) {
-        return slugError;
-      }
-    }
+    set(setResHeader$, "Cache-Control", "private, no-store");
     const updated = await set(
-      applyWorkflowVisibility$,
-      {
-        workflow: loaded.workflow,
-        updatedByUserId: loaded.member.userId,
-        visibility,
-        organizationRole,
-      },
+      changeWorkflowSharing$,
+      workflowId,
+      { action: "sharing update", ...parsed.data },
       signal,
     );
-    if (typeof updated !== "boolean") {
-      return updated;
-    }
-    if (!updated) {
-      return conflict(
-        "Workflow changed during sharing update; retry the request",
-      );
-    }
-    return {
-      status: 200 as const,
-      body: workflowAccess(
-        { ...loaded.workflow, visibility, organizationRole },
-        loaded.member,
-      ),
-    };
+    return "status" in updated ? updated : workflowAccess(updated);
   },
 );
 

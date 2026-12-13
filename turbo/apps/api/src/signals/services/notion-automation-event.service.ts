@@ -1,3 +1,8 @@
+import {
+  configuredProjectionColumns,
+  ownerProjectionSelection,
+  ownerProjectionCondition,
+} from "./workflow-automation-account-projection.service";
 import { automationWorkflowJoinCondition } from "./workflow-visibility";
 import {
   notionChildPageCreatedEventConfigSchema,
@@ -51,7 +56,10 @@ import {
   type infer as zInfer,
 } from "zod";
 
-import { pgBooleanDecoder } from "../../lib/db-structured-result";
+import {
+  pgBooleanDecoder,
+  zodDriverValueDecoder,
+} from "../../lib/db-structured-result";
 import { logger } from "../../lib/log";
 import { isForeignKeyViolation } from "../../lib/pg-errors";
 import { now, nowDate } from "../../lib/time";
@@ -76,8 +84,7 @@ import { runWorkflowAutomationNow$ } from "./workflow-automation-run.service";
 import { NotionAutomationSourceChangedError } from "./workflow-notion-queue.service";
 import {
   NOTION_ACCOUNT_CHANGED_SKIP_REASON,
-  notionAutomationProjectionColumns,
-  notionAutomationProjectionCondition,
+  notionPendingEventsSkipWrite,
   notionAutomationProjectionValues,
   notionConfigConnectorId,
 } from "./notion-automation-account.service";
@@ -585,7 +592,6 @@ const publishNotionProjectionUpdate$ = command(
     });
     // Only retarget the observed resource if the selection still resolves to
     // the prepared account. A concurrent reconfiguration owns its new scope.
-    const currentTime = nowDate();
     const retargeted = db.$with("retargeted_notion_automation").as(
       db
         .update(workflowAutomations)
@@ -593,7 +599,7 @@ const publishNotionProjectionUpdate$ = command(
         .where(
           and(
             eq(workflowAutomations.id, automation.id),
-            notionAutomationProjectionCondition(scope),
+            ownerProjectionCondition(scope, "notion"),
             eq(workflowAutomations.workflowId, automation.workflowId),
             sql`${workflowAutomations.eventType} IS NOT DISTINCT FROM ${automation.eventType}`,
             requireEnabled ? eq(workflowAutomations.enabled, true) : undefined,
@@ -606,61 +612,19 @@ const publishNotionProjectionUpdate$ = command(
         )
         .returning({ id: workflowAutomations.id }),
     );
+    const pending = notionPendingEventsSkipWrite(
+      inArray(
+        notionWorkflowPendingEvents.automationId,
+        db.select({ id: retargeted.id }).from(retargeted),
+      ),
+      NOTION_ACCOUNT_CHANGED_SKIP_REASON,
+    );
     await db
       .with(retargeted)
-      .update(notionWorkflowPendingEvents)
-      .set({
-        status: "skipped",
-        skipReason: NOTION_ACCOUNT_CHANGED_SKIP_REASON,
-        processedAt: currentTime,
-        updatedAt: currentTime,
-      })
-      .where(
-        and(
-          inArray(
-            notionWorkflowPendingEvents.automationId,
-            db.select({ id: retargeted.id }).from(retargeted),
-          ),
-          inArray(notionWorkflowPendingEvents.status, ["pending", "running"]),
-        ),
-      );
+      .update(pending.table)
+      .set(pending.values)
+      .where(pending.where);
     signal.throwIfAborted();
-  },
-);
-
-const repairNotionAutomationProjection$ = command(
-  async (
-    { set },
-    args: {
-      readonly automationId: string;
-      readonly orgId: string;
-      readonly userId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const db = set(writeDb$);
-    const [automation] = await db
-      .select(notionAutomationProjectionColumns())
-      .from(workflowAutomations)
-      .where(
-        and(
-          eq(workflowAutomations.id, args.automationId),
-          notionAutomationProjectionCondition(args),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!automation) {
-      return;
-    }
-    const update = await set(
-      selectNotionProjectionUpdate$,
-      { ...automation, orgId: args.orgId, ownerUserId: args.userId },
-      signal,
-    );
-    if (update !== null) {
-      await set(publishNotionProjectionUpdate$, update, false, signal);
-    }
   },
 );
 
@@ -670,19 +634,33 @@ export const repairNotionAutomationAccountProjectionsForOwner$ = command(
     owner: { readonly orgId: string; readonly userId: string },
     signal: AbortSignal,
   ): Promise<void> => {
-    const db = set(writeDb$);
-    const rows = await db
-      .select({ id: workflowAutomations.id })
+    const rows = await set(writeDb$)
+      .select({
+        ...configuredProjectionColumns(),
+        orgId: workflowAutomations.orgId,
+        ownerUserId: workflowAutomations.ownerUserId,
+        selectedConnectorId: ownerProjectionSelection(owner, "notion").mapWith(
+          zodDriverValueDecoder(uuid().nullable()),
+        ),
+      })
       .from(workflowAutomations)
-      .where(notionAutomationProjectionCondition(owner))
+      .where(ownerProjectionCondition(owner, "notion"))
       .orderBy(asc(workflowAutomations.id));
     signal.throwIfAborted();
-    for (const row of rows) {
-      await set(
-        repairNotionAutomationProjection$,
-        { ...owner, automationId: row.id },
-        signal,
+    for (const automation of rows) {
+      const { selectedConnectorId } = automation;
+      const values = notionAutomationProjectionValues(
+        automation,
+        selectedConnectorId,
       );
+      if (values !== null) {
+        await set(
+          publishNotionProjectionUpdate$,
+          { automation, selectedConnectorId, values },
+          false,
+          signal,
+        );
+      }
     }
   },
 );

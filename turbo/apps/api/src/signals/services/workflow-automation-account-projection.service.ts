@@ -4,24 +4,14 @@ import { and, eq, inArray, not, sql, type SQL } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { notionWorkflowPendingEvents } from "@okouai/db/schema/notion-event";
 
+import { gmailAutomationProjectionConfig } from "./gmail-automation-account.service";
+import { notionAutomationProjectionValues } from "./notion-automation-account.service";
 import {
-  gmailAutomationProjectionColumns,
-  gmailAutomationProjectionConfig,
-  gmailAutomationProjectionCondition,
-} from "./gmail-automation-account.service";
-import {
-  googleCalendarAutomationProjectionColumns,
-  googleCalendarAutomationProjectionCondition,
-} from "./google-calendar-automation-account.service";
-import {
-  googleMeetAutomationProjectionColumns,
-  googleMeetAutomationProjectionCondition,
-} from "./google-meet-automation-account.service";
-import {
-  notionAutomationProjectionColumns,
-  notionAutomationProjectionCondition,
-  notionAutomationProjectionValues,
-} from "./notion-automation-account.service";
+  automationAccountEventTypes,
+  WORKFLOW_AUTOMATION_ACCOUNT_CONNECTOR_SLUGS,
+  type WorkflowAutomationAccountConnectorSlug,
+} from "./workflow-automation-account-classification.service";
+import { workflowAutomationConnectorSelectionSql } from "./workflow-automation-account.service";
 
 export type ProjectedAutomation =
   | Pick<
@@ -40,47 +30,75 @@ export interface PreparedDefaultAccountProjection {
   readonly event_config: typeof workflowAutomations.$inferSelect.eventConfig;
 }
 
-export function workflowAutomationOwnerProjectionReadPlan(args: {
+type ProjectionSlug = Exclude<
+  WorkflowAutomationAccountConnectorSlug,
+  "google-forms"
+>;
+interface ProjectionOwner {
   readonly orgId: string;
   readonly userId: string;
-  readonly target: ConnectorAccountTarget;
-}) {
-  if (args.target.kind !== "builtin") {
+}
+export function projectionColumns() {
+  return {
+    id: workflowAutomations.id,
+    workflowId: workflowAutomations.workflowId,
+    eventConnectorId: workflowAutomations.eventConnectorId,
+  };
+}
+export function configuredProjectionColumns() {
+  return {
+    ...projectionColumns(),
+    eventType: workflowAutomations.eventType,
+    eventConfig: workflowAutomations.eventConfig,
+  };
+}
+
+export function ownerProjectionCondition(
+  owner: ProjectionOwner,
+  slug: ProjectionSlug,
+) {
+  return and(
+    eq(workflowAutomations.orgId, owner.orgId),
+    eq(workflowAutomations.ownerUserId, owner.userId),
+    eq(workflowAutomations.kind, "event"),
+    inArray(workflowAutomations.eventType, automationAccountEventTypes(slug)),
+  );
+}
+export function ownerProjectionSelection(
+  owner: ProjectionOwner,
+  connectorSlug: "notion" | "google-meet",
+) {
+  const selection = workflowAutomationConnectorSelectionSql({
+    orgId: owner.orgId,
+    userId: owner.userId,
+    workflowId: sql`${workflowAutomations.workflowId}`,
+    connectorSlug,
+  });
+  return sql`(${selection})`;
+}
+export function workflowAutomationOwnerProjectionReadPlan(
+  args: ProjectionOwner & { readonly target: ConnectorAccountTarget },
+) {
+  const { target } = args;
+  if (target.kind !== "builtin") {
     return null;
   }
-  switch (args.target.connectorSlug) {
-    case "gmail": {
-      return {
-        connectorSlug: "gmail" as const,
-        columns: gmailAutomationProjectionColumns(),
-        where: gmailAutomationProjectionCondition(args),
-      };
-    }
-    case "google-calendar": {
-      return {
-        connectorSlug: "google-calendar" as const,
-        columns: googleCalendarAutomationProjectionColumns(),
-        where: googleCalendarAutomationProjectionCondition(args),
-      };
-    }
-    case "google-meet": {
-      return {
-        connectorSlug: "google-meet" as const,
-        columns: googleMeetAutomationProjectionColumns(),
-        where: googleMeetAutomationProjectionCondition(args),
-      };
-    }
-    case "notion": {
-      return {
-        connectorSlug: "notion" as const,
-        columns: notionAutomationProjectionColumns(),
-        where: notionAutomationProjectionCondition(args),
-      };
-    }
-    default: {
-      return null;
-    }
+  const connectorSlug = WORKFLOW_AUTOMATION_ACCOUNT_CONNECTOR_SLUGS.find(
+    (slug) => {
+      return slug === target.connectorSlug;
+    },
+  );
+  if (!connectorSlug || connectorSlug === "google-forms") {
+    return null;
   }
+  return {
+    connectorSlug,
+    columns:
+      connectorSlug === "gmail" || connectorSlug === "notion"
+        ? configuredProjectionColumns()
+        : projectionColumns(),
+    where: ownerProjectionCondition(args, connectorSlug),
+  };
 }
 
 /** Pure write descriptors; the publication owner executes every write together. */
@@ -135,7 +153,7 @@ export function workflowAutomationProjectionValues(
   if (automation.eventConnectorId === eventConnectorId) {
     return null;
   }
-  if ("eventType" in automation) {
+  if (connectorSlug === "gmail" && "eventType" in automation) {
     const eventConfig = gmailAutomationProjectionConfig(automation);
     return { eventConnectorId, eventConfig };
   }

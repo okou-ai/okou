@@ -59,29 +59,34 @@ interface WorkflowShadow {
   readonly displayName: string | null;
 }
 
-function canManageWorkflow(
-  workflow: WorkflowSummaryRow,
-  member: WorkflowMember,
-): boolean {
-  return (
-    workflow.officialDefinitionName === null &&
-    workflow.ownerUserId === member.userId
-  );
+export type WorkflowSharingRow = WorkflowSummaryRow &
+  Pick<WorkflowRow, "orgId" | "organizationRole">;
+export function workflowSummaryColumns() {
+  return {
+    id: workflows.id,
+    name: workflows.name,
+    visibility: workflows.visibility,
+    ownerUserId: workflows.ownerUserId,
+    displayName: workflows.displayName,
+    description: workflows.description,
+    officialDefinitionName: workflows.officialDefinitionName,
+    importSource: workflows.importSource,
+    createdAt: workflows.createdAt,
+  };
 }
 
-function canPublishWorkflow(
+export function canManageWorkflow(
   workflow: WorkflowSummaryRow,
   member: WorkflowMember,
 ): boolean {
   return (
     workflow.officialDefinitionName === null &&
-    workflow.visibility === "private" &&
     workflow.ownerUserId === member.userId
   );
 }
 
 export function requireWorkflowPermission(
-  workflow: WorkflowRow,
+  workflow: WorkflowSummaryRow,
   member: WorkflowMember,
   action: string,
 ) {
@@ -99,7 +104,10 @@ export function requireWorkflowPermission(
   };
 }
 
-export function canEditWorkflow(workflow: WorkflowRow, member: WorkflowMember) {
+export function canEditWorkflow(
+  workflow: WorkflowSharingRow,
+  member: WorkflowMember,
+) {
   return (
     workflow.officialDefinitionName === null &&
     (workflow.ownerUserId === member.userId ||
@@ -155,6 +163,7 @@ export function workflowSummary(args: {
   readonly shadowedBy?: WorkflowShadow | null;
   readonly officialDefinitionLifecycle?: "active" | "retired" | "unavailable";
 }): WorkflowSummary {
+  const canManage = canManageWorkflow(args.workflow, args.member);
   return {
     id: args.workflow.id,
     name: args.workflow.name,
@@ -163,8 +172,8 @@ export function workflowSummary(args: {
     visibility: args.workflow.visibility,
     ownerUserId: args.workflow.ownerUserId,
     createdAt: args.workflow.createdAt.toISOString(),
-    canManage: canManageWorkflow(args.workflow, args.member),
-    canPublish: canPublishWorkflow(args.workflow, args.member),
+    canManage,
+    canPublish: canManage && args.workflow.visibility === "private",
     official:
       args.workflow.officialDefinitionName === null
         ? null
@@ -190,48 +199,6 @@ function workflowRunPrioritySort(userId: string): SQL[] {
     ),
     asc(workflows.createdAt),
   ];
-}
-
-function shadowWinnerFromRows(
-  rows: readonly { readonly workflow: WorkflowSummaryRow }[],
-  member: WorkflowMember,
-): Map<string, WorkflowShadow> {
-  const groups = new Map<string, WorkflowSummaryRow[]>();
-  for (const row of rows) {
-    const key = row.workflow.name;
-    groups.set(key, [...(groups.get(key) ?? []), row.workflow]);
-  }
-
-  const winners = new Map<string, WorkflowShadow>();
-  for (const [key, workflows] of groups) {
-    const winner = workflows
-      .filter((workflow) => {
-        return (
-          workflow.officialDefinitionName === null &&
-          (workflow.visibility === "public" ||
-            workflow.ownerUserId === member.userId)
-        );
-      })
-      .sort((a, b) => {
-        const aPrivateOwner =
-          a.visibility === "private" && a.ownerUserId === member.userId;
-        const bPrivateOwner =
-          b.visibility === "private" && b.ownerUserId === member.userId;
-        if (aPrivateOwner !== bPrivateOwner) {
-          return aPrivateOwner ? -1 : 1;
-        }
-        return a.createdAt.getTime() - b.createdAt.getTime();
-      })[0];
-    if (!winner) {
-      continue;
-    }
-    winners.set(key, {
-      id: winner.id,
-      name: winner.name,
-      displayName: winner.displayName,
-    });
-  }
-  return winners;
 }
 
 export const readWorkflowShadowWinner$ = command(
@@ -270,45 +237,38 @@ export const readWorkflowShadowWinner$ = command(
   },
 );
 
-export function workflowList(args: {
-  readonly orgId: string;
-  readonly member: WorkflowMember;
-}): Computed<Promise<readonly WorkflowSummary[]>> {
-  return computed(async (get): Promise<readonly WorkflowSummary[]> => {
-    const db = get(db$);
-    const rows = await db
-      .select({
-        workflow: {
-          id: workflows.id,
-          name: workflows.name,
-          visibility: workflows.visibility,
-          ownerUserId: workflows.ownerUserId,
-          displayName: workflows.displayName,
-          description: workflows.description,
-          officialDefinitionName: workflows.officialDefinitionName,
-          importSource: workflows.importSource,
-          createdAt: workflows.createdAt,
-        },
-      })
+export function workflowList(
+  auth$: Computed<{ readonly orgId: string; readonly userId: string }>,
+) {
+  return computed(async (get) => {
+    const auth = get(auth$);
+    const rows = await get(db$)
+      .select(workflowSummaryColumns())
       .from(workflows)
       .where(
         and(
-          eq(workflows.orgId, args.orgId),
-          userWorkflowCondition(args.member.userId),
+          eq(workflows.orgId, auth.orgId),
+          userWorkflowCondition(auth.userId),
         ),
       )
       .orderBy(asc(workflows.name));
 
-    const winners = shadowWinnerFromRows(rows, args.member);
-    return rows.map((row) => {
-      const key = row.workflow.name;
-      const winner = winners.get(key);
-      return workflowSummary({
-        workflow: row.workflow,
-        member: args.member,
+    // Scope and the two slug indexes leave at most one private and one
+    // public row per name. Only the caller's private row can shadow another.
+    const privateByName = new Map<string, WorkflowShadow>();
+    for (const { id, name, visibility, displayName } of rows) {
+      if (visibility === "private") {
+        privateByName.set(name, { id, name, displayName });
+      }
+    }
+    return rows.map((workflow) => {
+      return {
+        workflow,
         shadowedBy:
-          winner && winner.id !== row.workflow.id ? winner : undefined,
-      });
+          workflow.visibility === "public"
+            ? privateByName.get(workflow.name)
+            : undefined,
+      };
     });
   });
 }
