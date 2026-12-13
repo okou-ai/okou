@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
+import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.OkouTypography
 import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactItem
@@ -17,6 +18,7 @@ import ai.okou.android.artifacts.label
 import ai.okou.android.artifacts.messageArtifactIdentity
 import ai.okou.android.artifacts.messageArtifactLink
 import ai.okou.android.artifacts.parseMessageArtifact
+import ai.okou.android.copyPlainTextWithFeedback
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image as ComposeImage
 import androidx.compose.foundation.background
@@ -48,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,6 +64,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -72,9 +76,12 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -126,7 +133,9 @@ internal data class ChatArtifactActions(
 
 internal val MessageArtifactCardSpacing = 8.dp
 internal val HistoryMarkdownBlockSpacing = 12.dp
-private val MarkdownTableCellPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+private val MarkdownTableHorizontalPadding = 12.dp
+private val MarkdownTableCellPadding =
+    PaddingValues(horizontal = MarkdownTableHorizontalPadding, vertical = 8.dp)
 
 internal fun imageFocusReply(focusKey: String?): String? =
     focusKey?.takeIf { it.startsWith("image/") }?.substringAfter('/')?.substringBefore('/')
@@ -490,7 +499,7 @@ private fun HistoryMarkdownBlocks(
                     }
                 is HistoryMarkdownBlock.Table ->
                     HistoryMarkdownTable(
-                        block.rows,
+                        block,
                         blockModifier,
                         blockHighlighted,
                         "$focusPrefix/$index",
@@ -981,7 +990,10 @@ private sealed interface HistoryMarkdownBlock {
         }
     }
 
-    data class Table(val rows: List<List<HistoryMarkdownCell>>) : HistoryMarkdownBlock
+    data class Table(
+        val rows: List<List<HistoryMarkdownCell>>,
+        val source: ReplyMarkdownSource,
+    ) : HistoryMarkdownBlock
 
     data class Code(val source: ConversationCodeSource) : HistoryMarkdownBlock
 
@@ -1366,17 +1378,19 @@ private fun HistoryMarkdownContent.findPassages(
     if (start < text.length) yield(MarkdownFindPassage(index, visibleFindSlice(start, text.length)))
 }
 
-internal fun conversationMarkdownCode(source: String, path: String): ConversationCodeSource? {
-    val target =
-        path.split('/').fold<String, Node?>(parseCodeMarkdownDocument(source)) { parent, index ->
-            index.toIntOrNull()?.let {
-                val children =
-                    if (parent is ListItem) parent.listItemContentBlocks() else parent?.children()
-                children?.elementAtOrNull(it)
-            }
-        } as? FencedCodeBlock
-    return target?.conversationCodeSource(source.markdownLineEndings())
-}
+private fun Node.blockAt(path: String): Node? =
+    path.split('/').fold<String, Node?>(this) { parent, index ->
+        index.toIntOrNull()?.let {
+            val children =
+                if (parent is ListItem) parent.listItemContentBlocks() else parent?.children()
+            children?.elementAtOrNull(it)
+        }
+    }
+
+internal fun conversationMarkdownCode(source: String, path: String): ConversationCodeSource? =
+    parseCodeMarkdownDocument(source)
+        .blockAt(path)
+        ?.conversationCodeSource(source.markdownLineEndings())
 
 internal fun workspaceSearchMarkdownExcerpt(
     source: String,
@@ -1501,6 +1515,15 @@ private fun parseSearchMarkdown(source: String): Node =
     if (mayContainUrlCandidate(source)) parseConversationMarkdownWithLinks(source)
     else parseWorkspaceSearchMarkdownDocument(source)
 
+// Keep actions bound to the visible parse while a newer streamed layout is being prepared.
+private class ReplyMarkdownSource(
+    val text: String,
+    val timeFormat: MarkdownTimeFormat?,
+    showCode: Boolean,
+) {
+    val lineEndings = if (showCode) lazy { text.markdownLineEndings() } else null
+}
+
 private fun historyMarkdownBlocks(
     source: String,
     artifactCards: Boolean,
@@ -1512,7 +1535,8 @@ private fun historyMarkdownBlocks(
     readOnlyImageLabel: String? = null,
     timeFormat: MarkdownTimeFormat? = null,
 ): List<HistoryMarkdownBlock> {
-    val fenced = showCode && ("~~~" in source || "```" in source)
+    val needsCodeSpans =
+        showCode && ("~~~" in source || "```" in source || "    " in source || '\t' in source)
     // Share has no link actions, but still excludes URL fragments from color previews.
     val readOnlyColors = readOnlyImageLabel != null && '#' in source
     val needsInlineSpans =
@@ -1521,10 +1545,10 @@ private fun historyMarkdownBlocks(
     val document =
         when {
             needsInlineSpans -> parseConversationMarkdownWithLinks(source)
-            fenced -> parseCodeMarkdownDocument(source)
+            needsCodeSpans -> parseCodeMarkdownDocument(source)
             else -> parseHistoryMarkdownDocument(source)
         }
-    val endings = if (fenced) lazy { source.markdownLineEndings() } else null
+    val reply = ReplyMarkdownSource(source, timeFormat, showCode)
     val hasImageSyntax = inlineImages && "![" in source
     val seenArtifacts =
         if (!artifactCards) null
@@ -1536,11 +1560,10 @@ private fun historyMarkdownBlocks(
                 seenArtifacts,
                 interactiveLinks,
                 hasImageSyntax,
-                endings,
+                reply,
                 requireUrlTerminator,
                 actionContext,
                 readOnlyImageLabel,
-                timeFormat,
             )
         }
         .toList()
@@ -1550,14 +1573,13 @@ private fun Node.historyMarkdownBlock(
     seenArtifacts: MutableSet<String>?,
     interactiveLinks: Boolean,
     inlineImages: Boolean,
-    lineEndings: Lazy<List<String>>?,
+    reply: ReplyMarkdownSource,
     requireUrlTerminator: Boolean,
     actionContext: ConversationActionContext?,
     readOnlyImageLabel: String?,
-    timeFormat: MarkdownTimeFormat?,
 ): HistoryMarkdownBlock {
-    if (this is FencedCodeBlock) {
-        if (isMathFence()) {
+    if (this is FencedCodeBlock || this is IndentedCodeBlock) {
+        if (this is FencedCodeBlock && isMathFence()) {
             val raw = literal.trimEnd('\n')
             val source = if (closingFenceLength != null) renderableMathSource(raw) else null
             val fallback = raw.ifEmpty {
@@ -1565,8 +1587,8 @@ private fun Node.historyMarkdownBlock(
             }
             return HistoryMarkdownBlock.Math(MathFormula(fallback, source), fenced = true)
         }
-        if (lineEndings != null) {
-            conversationCodeSource(lineEndings.value)?.let {
+        if (reply.lineEndings != null) {
+            conversationCodeSource(reply.lineEndings.value)?.let {
                 return HistoryMarkdownBlock.Code(it)
             }
         }
@@ -1581,11 +1603,10 @@ private fun Node.historyMarkdownBlock(
                             seenArtifacts,
                             interactiveLinks,
                             inlineImages,
-                            lineEndings,
+                            reply,
                             requireUrlTerminator,
                             actionContext,
                             readOnlyImageLabel,
-                            timeFormat,
                         )
                     }
                     .toList(),
@@ -1601,8 +1622,9 @@ private fun Node.historyMarkdownBlock(
                     requireUrlTerminator = requireUrlTerminator,
                     actionContext = actionContext,
                     readOnlyImageLabel = readOnlyImageLabel,
-                    timeFormat = timeFormat,
+                    timeFormat = reply.timeFormat,
                 ),
+                reply,
             )
         is ListBlock -> {
             val startNumber = (this as? OrderedList)?.markerStartNumber
@@ -1625,11 +1647,10 @@ private fun Node.historyMarkdownBlock(
                                         seenArtifacts,
                                         interactiveLinks,
                                         inlineImages,
-                                        lineEndings,
+                                        reply,
                                         requireUrlTerminator,
                                         actionContext,
                                         readOnlyImageLabel,
-                                        timeFormat,
                                     )
                                 }
                                 .toList(),
@@ -1652,7 +1673,7 @@ private fun Node.historyMarkdownBlock(
                     actionContext = actionContext,
                     actions = actions,
                     readOnlyImageLabel = readOnlyImageLabel,
-                    timeFormat = timeFormat,
+                    timeFormat = reply.timeFormat,
                     paragraphBreak = { "" },
                 )
             val text =
@@ -1844,8 +1865,114 @@ private fun TableBlock.markdownRows(): Sequence<Node> = children().flatMap { it.
 private fun Node.markdownCells(): Sequence<TableCell> = children().filterIsInstance<TableCell>()
 
 @Composable
-private fun HistoryMarkdownTable(
+private fun tableColumnWidths(
     rows: List<List<HistoryMarkdownCell>>,
+    available: Dp,
+    showCards: Boolean,
+    links: ConversationLinkActions?,
+): List<Dp> {
+    val measurer = rememberTextMeasurer()
+    val body = MaterialTheme.typography.bodyMedium
+    val density = LocalDensity.current
+    // Changes to focus and open callbacks do not affect link styling.
+    val mailOnly = links?.takeUnless { it.canOpenNonMail }?.isNativeMail
+    return remember(
+        rows,
+        measurer,
+        body,
+        density,
+        available,
+        showCards,
+        links?.canOpenNonMail,
+        mailOnly,
+    ) {
+        with(density) {
+            val maximum = 240.dp
+            val header = body.copy(fontWeight = FontWeight.SemiBold)
+            // Modifier.padding rounds each side separately.
+            val padding = MarkdownTableHorizontalPadding.roundToPx() * 2
+            val constraints = Constraints(maxWidth = maximum.roundToPx() - padding)
+            fun width(text: AnnotatedString, style: TextStyle): Dp {
+                if (text.isEmpty()) return 0.dp
+                if (text.length > 96) return maximum
+                val textWidth =
+                    measurer.conversationTextWidth(text, style, constraints, density, links)
+                return (textWidth + padding).toDp()
+            }
+            // Bound extra text layout to the header and one body sample per column.
+            val preferred =
+                rows.first().mapIndexed { column, first ->
+                    var longest = AnnotatedString("")
+                    var image = false
+                    rows.forEachIndexed { index, row ->
+                        val content = row.getOrNull(column)?.content ?: return@forEachIndexed
+                        // Leave room for both labels between the thumbnail and chevron.
+                        if (showCards && content.cards.isNotEmpty()) return@mapIndexed maximum
+                        if (content.images.isNotEmpty()) image = true
+                        val text = content.text
+                        if (index > 0 && text.length > longest.length) longest = text
+                    }
+                    maxOf(width(first.content.text, header), width(longest, body))
+                        .coerceIn(if (image) 168.dp else 64.dp, maximum)
+                }
+            // Grow proportionally until the widest column reaches its cap. Never shrink images.
+            val scale =
+                (available / preferred.fold(0.dp, Dp::plus)).coerceIn(1f, maximum / preferred.max())
+            preferred.map { it * scale }
+        }
+    }
+}
+
+@Composable
+private fun TableCopyHeader(
+    source: ReplyMarkdownSource,
+    path: String,
+    artifacts: ChatArtifactActions?,
+    copy: ConversationCopyActions,
+    highlighted: Boolean,
+) {
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboard.current
+    val imageLabel = stringResource(R.string.artifact_image)
+    ConversationBlockHeader(
+        stringResource(R.string.conversation_table),
+        R.string.conversation_table_copy,
+        onCopy = {
+            copy.job.launch(scope) {
+                val text =
+                    withCurrentCopyImages(artifacts) { authorized ->
+                        val document =
+                            if (mayContainUrlCandidate(source.text))
+                                parseConversationMarkdownWithLinks(source.text)
+                            else parseCodeMarkdownDocument(source.text)
+                        (document.blockAt(path) as? TableBlock)?.markdownForCopy(
+                            imageLabel,
+                            authorized,
+                            source.timeFormat,
+                        )
+                    }
+                if (text == null) {
+                    copy.feedback(
+                        CopyFeedbackNotice(R.string.conversation_table_copy_failed, isError = true),
+                    )
+                } else {
+                    clipboard
+                        .copyPlainTextWithFeedback(
+                            text,
+                            R.string.conversation_table_copied,
+                            R.string.conversation_table_copy_failed,
+                        )
+                        ?.let(copy.feedback)
+                }
+            }
+        },
+        highlighted = highlighted,
+    )
+}
+
+@Composable
+private fun HistoryMarkdownTable(
+    table: HistoryMarkdownBlock.Table,
     modifier: Modifier,
     highlighted: Boolean,
     focusPrefix: String,
@@ -1858,65 +1985,69 @@ private fun HistoryMarkdownTable(
     highlight: ConversationFindHighlight?,
     messageBlock: String,
 ) {
-    val columns = rows.firstOrNull()?.size ?: return
-    if (columns == 0) return
+    val rows = table.rows
+    if (rows.firstOrNull().isNullOrEmpty()) return
     val colors = MaterialTheme.colorScheme
     BoxWithConstraints(modifier) {
-        val cellWidth = (maxWidth / columns).coerceIn(112.dp, 240.dp)
         val widths =
-            List(columns) { column ->
-                if (rows.any { it.getOrNull(column)?.content?.images?.isNotEmpty() == true })
-                    maxOf(cellWidth, 168.dp)
-                else cellWidth
-            }
+            tableColumnWidths(rows, maxWidth, showCards = artifactTurnKey != null, links = links)
+        val gridWidth = widths.fold(0.dp, Dp::plus)
         Surface(
-            Modifier.conversationFrame(),
+            Modifier.width(gridWidth).conversationFrame(),
             shape = RoundedCornerShape(12.dp),
             color = if (highlighted) colors.secondaryContainer else colors.background,
             contentColor = if (highlighted) colors.onSecondaryContainer else colors.onSurface,
             border = BorderStroke(1.dp, colors.outlineVariant),
         ) {
-            Column(
-                Modifier.horizontalScroll(rememberScrollState())
-                    .width(widths.fold(0.dp) { total, width -> total + width }),
-            ) {
-                for ((index, row) in rows.withIndex()) {
-                    if (index != 0) HorizontalDivider(color = colors.outlineVariant)
-                    Row(
-                        if (index == 0 && !highlighted)
-                            Modifier.background(colors.surfaceContainerHigh)
-                        else Modifier,
-                    ) {
-                        for ((column, cell) in row.withIndex()) {
-                            val cellPath = "$path/$index/$column"
-                            val selected = highlight.takeIf { cellPath == hit }
-                            val cellStyle =
-                                MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = if (index == 0) FontWeight.SemiBold else null,
+            Column {
+                LocalConversationCopy.current?.let { copy ->
+                    TableCopyHeader(table.source, path, artifacts, copy, highlighted)
+                }
+                Column(Modifier.horizontalScroll(rememberScrollState()).width(gridWidth)) {
+                    for ((index, row) in rows.withIndex()) {
+                        if (index != 0) HorizontalDivider(color = colors.outlineVariant)
+                        Row(
+                            when {
+                                highlighted -> Modifier
+                                index == 0 -> Modifier.background(colors.surfaceContainerHigh)
+                                index % 2 == 0 -> Modifier.background(colors.surfaceContainerLow)
+                                else -> Modifier
+                            },
+                        ) {
+                            for ((column, cell) in row.withIndex()) {
+                                val cellPath = "$path/$index/$column"
+                                val selected = highlight.takeIf { cellPath == hit }
+                                val cellStyle =
+                                    MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = if (index == 0) FontWeight.SemiBold else null,
+                                    )
+                                HistoryMarkdownContent(
+                                    cell.content,
+                                    if (selected?.target?.highlighted == true)
+                                        cellStyle.copy(color = colors.onSecondaryContainer)
+                                    else cellStyle,
+                                    "$focusPrefix/$index/$column",
+                                    links,
+                                    // Reveal the entire cell, including space for the highlight
+                                    // outline.
+                                    Modifier.width(widths[column])
+                                        .conversationFindHighlight(
+                                            selected,
+                                            MarkdownTableCellPadding,
+                                        )
+                                        .padding(MarkdownTableCellPadding),
+                                    artifacts,
+                                    artifactTurnKey,
+                                    alignment = cell.alignment,
+                                    imageScope =
+                                        ImageFocusScope(
+                                            messageBlock,
+                                            cellPath,
+                                            findImage,
+                                            highlight,
+                                        ),
                                 )
-                            HistoryMarkdownContent(
-                                cell.content,
-                                if (selected?.target?.highlighted == true)
-                                    cellStyle.copy(color = colors.onSecondaryContainer)
-                                else cellStyle,
-                                "$focusPrefix/$index/$column",
-                                links,
-                                // Reveal the entire cell, including space for the highlight
-                                // outline.
-                                Modifier.width(widths[column])
-                                    .conversationFindHighlight(selected, MarkdownTableCellPadding)
-                                    .padding(MarkdownTableCellPadding),
-                                artifacts,
-                                artifactTurnKey,
-                                alignment = cell.alignment,
-                                imageScope =
-                                    ImageFocusScope(
-                                        messageBlock,
-                                        cellPath,
-                                        findImage,
-                                        highlight,
-                                    ),
-                            )
+                            }
                         }
                     }
                 }
@@ -1931,11 +2062,21 @@ internal fun conversationMarkdownForCopy(
     authorizedImages: Map<String, String> = emptyMap(),
     timeFormat: MarkdownTimeFormat? = null,
 ): String {
+    val document =
+        if (mayContainUrlCandidate(source)) parseConversationMarkdownWithLinks(source)
+        else parseHistoryMarkdownDocument(source)
+    return document.markdownForCopy(imageLabel, authorizedImages, timeFormat)
+}
+
+private fun Node.markdownForCopy(
+    imageLabel: String,
+    authorizedImages: Map<String, String>,
+    timeFormat: MarkdownTimeFormat?,
+): String {
     val copy = ReplyCopy(imageLabel, authorizedImages)
     val text =
         renderHistoryMarkdownNode(
-                if (mayContainUrlCandidate(source)) parseConversationMarkdownWithLinks(source)
-                else parseHistoryMarkdownDocument(source),
+                this,
                 replyCopy = copy,
                 timeFormat = timeFormat,
             )

@@ -4,6 +4,7 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.ControlFailureSnackbar
 import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.LatestCopyJob
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
@@ -121,6 +122,18 @@ private const val TimelineActivity = "conversation_activity"
 private val DefaultTimelineEndClearance = 16.dp
 private val ReadingEdgeFadeHeight = 24.dp
 internal val LocalConversationOverlayEpoch = compositionLocalOf { 0 }
+
+// Provisional replies can copy from the transcript before Full Code navigation is available.
+internal class ConversationCopyActions(val feedback: (CopyFeedbackNotice) -> Unit) {
+    val job = LatestCopyJob()
+}
+
+internal val LocalConversationCopy = compositionLocalOf<ConversationCopyActions?> { null }
+
+// Transcript actions share a clipboard destination. Standalone readers own their own copy.
+@Composable
+internal fun rememberConversationCopyJob(): LatestCopyJob =
+    LocalConversationCopy.current?.job ?: remember { LatestCopyJob() }
 
 internal data class ConversationActivityRow(
     @StringRes val label: Int,
@@ -1024,6 +1037,12 @@ internal fun ConversationRoute(
                 }
                 val codeFocus = LocalFocusManager.current
                 val codeKeyboard = LocalSoftwareKeyboardController.current
+                // Pending formatting must not overwrite a later copy.
+                val currentCopyFeedback by rememberUpdatedState(onCopyFeedback)
+                val copyActions =
+                    remember(threadId) {
+                        ConversationCopyActions { currentCopyFeedback?.invoke(it) }
+                    }
                 val code = codeReading?.let { reading ->
                     ConversationCodeActions(
                         open = { target, previewOffsetPx ->
@@ -1034,7 +1053,7 @@ internal fun ConversationRoute(
                         },
                         returning = returningCode.takeIf { interactive && readingReady },
                         restored = reading::restored,
-                        feedback = { onCopyFeedback?.invoke(it) },
+                        feedback = copyActions.feedback,
                         mermaid = reading.mermaid,
                     )
                 }
@@ -1182,9 +1201,7 @@ internal fun ConversationRoute(
                                                     ConversationTurnActionsBar(
                                                         actions = rowActions,
                                                         artifacts = visibleArtifacts,
-                                                        onCopyFeedback = {
-                                                            onCopyFeedback?.invoke(it)
-                                                        },
+                                                        onCopyFeedback = copyActions.feedback,
                                                         onShareReply = onShareReply,
                                                         shareReplyId = shareReplyId,
                                                         onForkReply = onForkReply,
@@ -1264,9 +1281,7 @@ internal fun ConversationRoute(
                                                     ConversationTurnActionsBar(
                                                         actions = rowActions,
                                                         artifacts = visibleArtifacts,
-                                                        onCopyFeedback = {
-                                                            onCopyFeedback?.invoke(it)
-                                                        },
+                                                        onCopyFeedback = copyActions.feedback,
                                                         onShareReply = onShareReply,
                                                         shareReplyId = shareReplyId,
                                                         onForkReply = onForkReply,
@@ -1390,6 +1405,7 @@ internal fun ConversationRoute(
                                                         )
                                                     }
                                                 CompositionLocalProvider(
+                                                    LocalConversationCopy provides copyActions,
                                                     LocalConversationInputReceipts provides
                                                         transcript?.inputReceipts.orEmpty(),
                                                     LocalMarkdownTimeFormat provides
@@ -1454,9 +1470,7 @@ internal fun ConversationRoute(
                                                         ConversationTurnActionsBar(
                                                             actions = rowActions,
                                                             artifacts = visibleArtifacts,
-                                                            onCopyFeedback = {
-                                                                onCopyFeedback?.invoke(it)
-                                                            },
+                                                            onCopyFeedback = copyActions.feedback,
                                                             onShareReply = onShareReply,
                                                             shareReplyId = shareReplyId,
                                                             onForkReply = onForkReply,

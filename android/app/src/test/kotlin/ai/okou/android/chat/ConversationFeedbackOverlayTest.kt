@@ -21,6 +21,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHasClickAction
@@ -45,6 +47,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -180,6 +183,74 @@ class ConversationFeedbackOverlayTest {
         compose.waitUntil(5_000) { compose.runOnIdle { clipboard.attempts == 3 } }
         failure.assertDoesNotExist()
         confirmation.assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun copyingCodeSupersedesPendingReplyAndTableCopies() {
+        val thread = CHAT_PERSONAL
+        fixture.setHistoryEvents(
+            thread,
+            listOf(
+                historyEventWire(
+                    eventId(1),
+                    1,
+                    thread = thread,
+                    payload = """{"content":"| Task |\n| --- |\n| Review |\n\n    ship"}""",
+                ),
+                historyEventWire(
+                    eventId(2),
+                    2,
+                    thread = thread,
+                    type = "run.completed",
+                    payload = "null",
+                ),
+            ),
+        )
+        val model = createListModel()
+        val release = CompletableDeferred<Unit>()
+        val clipboard =
+            object : Clipboard {
+                var started = 0
+                var finished = 0
+                var entry: ClipEntry? = null
+
+                override suspend fun getClipEntry() = entry
+
+                override suspend fun setClipEntry(clipEntry: ClipEntry?) {
+                    try {
+                        if (++started <= 2) release.await()
+                        entry = clipEntry
+                    } finally {
+                        finished++
+                    }
+                }
+            }
+        compose.setContent {
+            val list = model.uiState.collectAsStateWithLifecycle()
+            OkouTheme {
+                CompositionLocalProvider(LocalClipboard provides clipboard) {
+                    ConversationRoute(
+                        model.history,
+                        thread,
+                        list,
+                        codeReading = remember { ConversationCodeReading(mutableStateOf(null)) },
+                    )
+                }
+            }
+        }
+        awaitOpen(model, thread)
+        try {
+            compose.waitUntilExactlyOneExists(hasContentDescription("Copy table"), 5_000)
+            listOf("Copy reply", "Copy table", "Copy code").forEachIndexed { index, label ->
+                compose.onNodeWithContentDescription(label).performClick()
+                compose.waitUntil(5_000) { compose.runOnIdle { clipboard.started == index + 1 } }
+            }
+        } finally {
+            release.complete(Unit)
+        }
+        compose.waitUntil(5_000) { compose.runOnIdle { clipboard.finished == 3 } }
+        assertEquals("ship", compose.runOnIdle { clipboard.entry?.clipData?.getItemAt(0)?.text })
     }
 
     @Test

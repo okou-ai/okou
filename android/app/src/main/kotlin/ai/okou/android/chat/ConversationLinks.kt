@@ -38,12 +38,15 @@ import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import java.net.URI
 import java.net.URISyntaxException
@@ -187,6 +190,62 @@ internal fun ChatResourceOrigin.External.sourceLink(): ConversationLink.Web? {
 }
 
 private const val ChatLinkIcon = "chat-link-icon"
+private val LinkStyle = SpanStyle(fontWeight = FontWeight.SemiBold)
+
+private fun Density.chatLinkPlaceholder() =
+    Placeholder(20.dp.toSp(), 16.dp.toSp(), PlaceholderVerticalAlign.TextCenter)
+
+// TextMeasurer does not apply TextLinkStyles or insert the decorations drawn by Text.
+internal fun TextMeasurer.conversationTextWidth(
+    text: AnnotatedString,
+    style: TextStyle,
+    constraints: Constraints,
+    density: Density,
+    actions: ConversationLinkActions?,
+): Int {
+    val annotations = text.getStringAnnotations(0, text.length)
+    if (annotations.isEmpty())
+        return measure(text, style, softWrap = false, constraints = constraints).size.width
+    val placeholders = mutableListOf<AnnotatedString.Range<Placeholder>>()
+    val sample = buildAnnotatedString {
+        var start = 0
+        fun appendUntil(end: Int) {
+            append(text, start, end)
+            start = end
+        }
+        fun icon(placeholder: Placeholder) {
+            placeholders.add(AnnotatedString.Range(placeholder, length, length + 1))
+            append('\u2060')
+        }
+        for (range in annotations.sortedBy { it.start }) {
+            when (range.tag) {
+                ConversationColorAnnotation -> {
+                    appendUntil(range.end)
+                    icon(MarkdownSwatchPlaceholder)
+                }
+                ConversationLinkAnnotation -> {
+                    val link = conversationLink(range.item) ?: continue
+                    if (actions?.canOpen(link) != true) continue
+                    appendUntil(range.start)
+                    if (link is ConversationLink.Chat) icon(density.chatLinkPlaceholder())
+                    val label = length
+                    appendUntil(range.end)
+                    addStyle(LinkStyle, label, length)
+                }
+            }
+        }
+        appendUntil(text.length)
+    }
+    return measure(
+            sample,
+            style,
+            softWrap = false,
+            placeholders = placeholders,
+            constraints = constraints,
+        )
+        .size
+        .width
+}
 
 @Composable
 internal fun ConversationLinkText(
@@ -314,9 +373,8 @@ private fun ConversationFormattedText(
                             if (chat) "chat" else "web",
                             TextLinkStyles(
                                 style =
-                                    SpanStyle(
+                                    LinkStyle.copy(
                                         color = if (chat) onSurface else Color.Unspecified,
-                                        fontWeight = FontWeight.SemiBold,
                                         textDecoration = linkDecoration,
                                     ),
                                 focusedStyle = SpanStyle(background = focusFill),
@@ -349,15 +407,7 @@ private fun ConversationFormattedText(
                 if (links.any { (_, link) -> link is ConversationLink.Chat }) {
                     put(
                         ChatLinkIcon,
-                        InlineTextContent(
-                            with(density) {
-                                Placeholder(
-                                    20.dp.toSp(),
-                                    16.dp.toSp(),
-                                    PlaceholderVerticalAlign.TextCenter,
-                                )
-                            },
-                        ) {
+                        InlineTextContent(density.chatLinkPlaceholder()) {
                             Icon(
                                 painterResource(R.drawable.ic_chat),
                                 contentDescription = null,

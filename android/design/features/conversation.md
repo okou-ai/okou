@@ -61,6 +61,25 @@ width for replies. Body uses Material 3 default `bodyLarge` (16/24sp), H1 uses
 700), inline code stays in plain `Monospace` with body text, and paragraph gap
 is 12dp. Wide tables scroll in their own frame with 14/20sp text, 8 × 12dp cell
 padding, 12dp corners and `SurfaceContainerHigh` header.
+Size each column from its header and one body sample at the current font
+scale. Include bold text, monospace inline code, link labels, chat icons
+and color swatches in the measurement. Wider values can wrap.
+Allow 64–240dp including padding, with a 168dp minimum for inline images.
+Use 240dp for a visible image artifact card so its thumbnail and chevron
+leave room for the title and type at large font scales.
+Give wider content more space and scroll the grid horizontally when it
+outgrows the frame. Use `SurfaceContainerLow` on alternate body rows and
+keep Find's `SecondaryContainer` highlight above the row treatment.
+
+In interactive replies, put `Table` and a `Copy table` icon button in the
+same fixed header as a [code card](#code-and-diagrams), outside the grid's
+horizontal scroll. Keep the action available when a reply arrives before
+the first send is confirmed. Share selection and preview stay read-only.
+Copy only that table, including its header and empty cells,
+with the reply's tab and line separators and permitted image descriptions
+and links. Android 13+ supplies clipboard confirmation. On earlier versions
+show `Table copied`. Show `Couldn’t copy table.` on failure.
+
 Render visible user and Okou content, including JSON explicitly sent or
 received, and show quota or model state in its own UI.
 
@@ -790,7 +809,9 @@ reports browser launch failure in the conversation Snackbar.
 Show Copy reply when there is copyable text, including during streaming. Copy
 reads paragraphs, lists and table rows and columns in order. Insert an image
 description and stable permitted link where the image occurred. A linked image
-copies the outer destination. Copy the full rendered text. Android 13 and later
+copies the outer destination. Copy the full rendered text. In the conversation,
+starting Copy reply, Copy table or Copy code cancels any pending copy from
+those actions. Keep the most recent choice on the clipboard. Android 13 and later
 supply system feedback after a successful write. Earlier releases use
 `Reply copied` once in a Snackbar. If the clipboard rejects the write, show
 `Couldn’t copy reply.` in the conversation Snackbar on all supported releases.
@@ -860,6 +881,9 @@ focus to the usage action when the panel closes.
 - Copy a reply with a table and an authorized inline image. Share a persisted
   reply after a steer and verify Preview contains the corresponding prompt
   and reply. Dismiss Preview to the same draft and reading position.
+- Before the first send is confirmed, copy a table from an incoming reply.
+  Verify the clipboard contains only the table. Then copy the whole reply
+  and verify it includes both the surrounding text and the table.
 - Copy a plain-text reply, including in a provisional conversation. Verify
   the complete text, `Reply copied` on Android 12L and earlier, and system
   confirmation on Android 13 and later. If the write is rejected, verify the
@@ -2146,11 +2170,18 @@ directly. Retain measured frame, anchor and focus.
 
 ## Code and diagrams
 
-Keep fenced code in its reply and syntax-highlight where the
+Keep fenced and indented code in the same style of card in its reply.
+Use `Code` for indented blocks and preserve the content after removing
+Markdown indentation, including blank lines and original line endings.
+Syntax-highlight where the
 declared language is supported. Otherwise display source and its
 language label, defaulting to `Code`. HTML and Shell render as source
 and math follows Markdown rules. Preserve source whitespace, LTR
 ordering, and line breaks. Inline code stays with body text.
+
+Apply color only, with at least 4.5:1 contrast, for JSON, Kotlin,
+JavaScript, TypeScript, JSX, TSX, Python, Java, Rust, Go, SQL, HTML, XML,
+CSS, Shell (including Bash), YAML, TOML, Markdown, Swift, C, C++ and diff.
 
 - Show all source up to 12 lines, then the first 12 and the footer
   `Showing 12 / N lines` with `View full code`. Count source breaks, with CRLF
@@ -2169,6 +2200,17 @@ ordering, and line breaks. Inline code stays with body text.
   (including Gantt calendar exclusions), other diagram families, or diagrams
   beyond the preview budget, keep copyable source and show
   `Couldn’t render this diagram` once in that block. Rerender after valid source changes.
+- When opening a diagram, show the preview immediately. Redraw from the
+  opened source and colors for zoom and PNG export, up to 4096px per side
+  and 4 million pixels. Keep the preview if a sharper render fails.
+  Use the [image toolbar](artifacts-and-sharing.md#frame-and-app-bar)
+  with `Share image` and `Save image`. Share a read-only PNG through the
+  system chooser and save through the system document picker. Keep the
+  actions disabled during preparation and export. Show save confirmation
+  or failure in the viewer. Cancelling the picker returns to the diagram.
+  Follow the [live destination rules](../shared/layout-and-navigation.md#primary-page-transitions)
+  during Back previews. Defer the larger render until the viewer is
+  interactive and discard a picker result delivered to an inactive viewer.
 - Give default chart labels `OnSurface` or `OnSurfaceVariant` and keep axes,
   borders, and gridlines visible on the card. Keep categorical and status hues
   distinct in both appearances. Use toned fills for dark appearance and verify
@@ -2188,7 +2230,7 @@ ordering, and line breaks. Inline code stays with body text.
   predictive Back from expanded Full Code finish a full-window exit before
   settling in the two-pane layout. The expand and collapse controls reflow
   the same reader in place.
-- Copy full received fence contents at the time of tap with original
+- Copy full received code contents at the time of tap with original
   spacing and line breaks. Android 13+ shows system feedback. Earlier
   versions show `Code copied` in the reading region. Show `Couldn’t copy code.`
   on error. Announce language, preview count and actions as a block.
@@ -2426,6 +2468,23 @@ are reached through Find.
   font, wide code, invalid diagram and full code during streaming.
   Verify selection, exact copy, contrast, clipped gestures, and
   return to the original block.
+- In light and dark appearance check color contrast for each supported
+  grammar. Open a 13-line indented block nested in a list or quote, copy
+  it and return to its focused action. Check the 12-line boundary.
+- At 320dp with 200% text and in a wide pane, compare a short key and long
+  value column, image cells and alternating rows with Find active. Keep
+  short bold and inline code values on one line beside a wide column. Check
+  that a short chat link and a hex color each fit on one line with their
+  icon or swatch. Copy the table and check that only text is pasted. Verify
+  that an image artifact card beside a long value shows a short title
+  (`Map`) and type (`Image`) on one line each and opens the image. Scroll
+  sideways and use the keyboard to copy one of two tables. Verify the
+  accessible action name and the exact pasted text. Start Copy reply and
+  Copy table, then Copy code before they finish. Paste only the code.
+- Zoom a wide diagram, save and share it, then open the resulting PNGs.
+  Check dimensions and labels, cancellation, an unavailable destination,
+  a failed share, an inactive viewer receiving a picker result, and Back
+  to the original preview.
 - In a wide window, expand Full Code. Cancel a Back gesture and verify the
   reader stays expanded. Commit the gesture or use toolbar Back and verify
   the exit continues as the list and conversation return.

@@ -227,25 +227,15 @@ internal fun ConversationCodeCard(
         border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
         Column {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp, end = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    language,
-                    Modifier.weight(1f),
-                    color = colors.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                CodeIconButton(
-                    R.drawable.ic_content_copy,
-                    R.string.conversation_code_copy,
-                    copy,
-                )
-            }
+            ConversationBlockHeader(language, R.string.conversation_code_copy, copy)
             if (diagram != null) {
-                ConversationMermaidPreview(diagram, target, artifacts)
+                ConversationMermaidPreview(
+                    diagram,
+                    checkNotNull(renderer),
+                    checkNotNull(request),
+                    target,
+                    artifacts,
+                )
                 val label =
                     if (sourceExpanded) R.string.conversation_mermaid_hide_source
                     else R.string.conversation_mermaid_show_source
@@ -630,6 +620,29 @@ private fun CodeText(
 }
 
 @Composable
+internal fun ConversationBlockHeader(
+    label: String,
+    @StringRes copyLabel: Int,
+    onCopy: () -> Unit,
+    highlighted: Boolean = false,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp, end = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            Modifier.weight(1f),
+            color = if (highlighted) colors.onSecondaryContainer else colors.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+        CodeIconButton(R.drawable.ic_content_copy, copyLabel, onCopy)
+    }
+}
+
+@Composable
 private fun CodeIconButton(
     @DrawableRes icon: Int,
     @StringRes description: Int,
@@ -657,9 +670,10 @@ private fun copyConversationCode(
 ): () -> Unit {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
+    val copyJob = rememberConversationCopyJob()
     val currentFeedback by rememberUpdatedState(feedback)
     return {
-        scope.launch {
+        copyJob.launch(scope) {
             clipboard
                 .copyPlainTextWithFeedback(
                     source,

@@ -63,6 +63,10 @@
     <string name="conversation_code_copy">Copier le code</string>
     <string name="conversation_code_copied">Code copié</string>
     <string name="conversation_code_copy_failed">Impossible de copier le code</string>
+    <string name="conversation_table">Tableau</string>
+    <string name="conversation_table_copy">Copier le tableau</string>
+    <string name="conversation_table_copied">Tableau copié</string>
+    <string name="conversation_table_copy_failed">Impossible de copier le tableau</string>
     <string name="conversation_mermaid_show_source">Afficher le code source</string>
     <string name="conversation_mermaid_hide_source">Masquer le code source</string>
     <string name="conversation_mermaid_unavailable">Impossible d’afficher ce diagramme</string>
