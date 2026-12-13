@@ -163,7 +163,6 @@
     <string name="settings_push_diagnostics_play_services">Serviços do Google Play</string>
     <string name="settings_push_diagnostics_app_permission">Notificações do app</string>
     <string name="settings_push_diagnostics_channel">Canal de execuções de chat</string>
-    <string name="settings_push_diagnostics_not_applicable">Não se aplica</string>
     <string name="settings_push_diagnostics_channel_missing">Não criado</string>
     <string name="settings_push_diagnostics_no_event">Sem registro</string>
     <string name="settings_push_diagnostics_registered">Registrado</string>

@@ -163,7 +163,6 @@
     <string name="settings_push_diagnostics_play_services">Google Play 서비스</string>
     <string name="settings_push_diagnostics_app_permission">앱 알림</string>
     <string name="settings_push_diagnostics_channel">채팅 실행 알림 채널</string>
-    <string name="settings_push_diagnostics_not_applicable">해당 없음</string>
     <string name="settings_push_diagnostics_channel_missing">생성되지 않음</string>
     <string name="settings_push_diagnostics_no_event">기록 없음</string>
     <string name="settings_push_diagnostics_registered">등록됨</string>

@@ -8,7 +8,6 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.pm.Signature
 import android.content.pm.SigningInfo
-import android.os.Build
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -35,7 +34,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [24, 35])
+@Config(sdk = [28, 35])
 class AndroidUpdateClientTest {
     @get:Rule val files = TemporaryFolder()
 
@@ -343,25 +342,19 @@ class AndroidUpdateClientTest {
         val previous = File(directory, "${"f".repeat(64)}.apk").apply { writeText("old APK") }
         fun setSigners(info: PackageInfo, signature: String) {
             val signers = arrayOf(Signature(signature))
-            if (Build.VERSION.SDK_INT >= 28) {
-                info.signingInfo = SigningInfo().apply { shadowOf(this).setSignatures(signers) }
-            } else {
-                info.signatures = signers
-            }
+            info.signingInfo = SigningInfo().apply { shadowOf(this).setSignatures(signers) }
         }
         val manager = shadowOf(context.packageManager)
-        val flags =
-            if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES
-            else PackageManager.GET_SIGNATURES
+        val flags = PackageManager.GET_SIGNING_CERTIFICATES
         val installed = context.packageManager.getPackageInfo(context.packageName, flags)
-        installed.versionCode = 401
+        installed.longVersionCode = 401L
         setSigners(installed, "1234")
         manager.installPackage(installed)
         val archive =
             PackageInfo().apply {
                 packageName = context.packageName
                 versionName = "0.13.0"
-                versionCode = 402
+                longVersionCode = 402L
                 setSigners(this, "1234")
             }
         manager.setPackageArchiveInfo(file.path, archive)
@@ -370,7 +363,7 @@ class AndroidUpdateClientTest {
             updater.initialize(release)
             assertFalse(previous.exists())
             assertEquals(file, updater.recover(release))
-            archive.versionCode = installed.versionCode
+            archive.longVersionCode = installed.longVersionCode
             manager.setPackageArchiveInfo(file.path, archive)
             try {
                 updater.recover(release)
@@ -380,7 +373,7 @@ class AndroidUpdateClientTest {
             }
             assertFalse(file.exists())
             file.writeBytes(bytes)
-            archive.versionCode = 402
+            archive.longVersionCode = 402L
             setSigners(archive, "5678")
             manager.setPackageArchiveInfo(file.path, archive)
             try {

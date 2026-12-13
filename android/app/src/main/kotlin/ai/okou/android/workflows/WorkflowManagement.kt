@@ -35,7 +35,6 @@ import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceSearchFocusOutline
 import android.app.TimePickerDialog
 import android.icu.text.ListFormatter
-import android.os.Build
 import android.text.format.DateFormat as AndroidDateFormat
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
@@ -340,9 +339,7 @@ private fun scheduleTitle(schedule: RuleFields): String =
                 remember(locale, schedule.weeklyDays) {
                     val names = DateFormatSymbols.getInstance(locale).shortWeekdays
                     val selected = schedule.weeklyDays.sorted().map { names[it % 7 + 1] }
-                    if (Build.VERSION.SDK_INT >= 26)
-                        ListFormatter.getInstance(locale).format(selected)
-                    else selected.joinToString()
+                    ListFormatter.getInstance(locale).format(selected)
                 }
             stringResource(R.string.workflow_weekly_schedule, days, schedule.time)
         }

@@ -51,7 +51,7 @@ class ReleaseSigningTest(unittest.TestCase):
         manifest = fixture / "AndroidManifest.xml"
         manifest.write_text(f'''<manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="ai.okou.android" android:versionCode="{code}" android:versionName="{version}">
-    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="37" />
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="37" />
     <application android:hasCode="false" />
 </manifest>''')
         raw = self.work / f"raw-{version}.apk"
